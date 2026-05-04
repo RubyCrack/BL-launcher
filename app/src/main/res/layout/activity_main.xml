@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_hbo"
+    android:keepScreenOn="true"
+    android:clipChildren="false">
+
+    <!-- TÍTULO -->
+    <TextView
+        android:id="@+id/titulo"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/titulo_quien_conduce"
+        android:textColor="#FFFFFF"
+        android:textSize="24sp"
+        android:fontFamily="@font/montserrat"
+        android:layout_marginTop="40dp"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        android:textStyle="bold"/>
+
+
+    <!-- RELOJ -->
+    <TextClock
+        android:id="@+id/reloj"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:format12Hour="hh:mm a"
+        android:format24Hour="HH:mm"
+        android:textColor="#808080"
+        android:textSize="18sp"
+        android:fontFamily="@font/montserrat"
+        android:letterSpacing="0.05"
+        android:layout_marginTop="4dp"
+        app:layout_constraintTop_toBottomOf="@id/titulo"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- CONTENEDOR DE PERFILES -->
+    <LinearLayout
+        android:id="@+id/contenedorPerfiles"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        app:layout_constraintTop_toBottomOf="@id/reloj"
+        app:layout_constraintBottom_toTopOf="@id/adminPerfiles"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <!-- Perfil PERFIL 1 -->
+        <LinearLayout
+            android:id="@+id/btnPapa"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="24dp"
+            android:gravity="center"
+            android:clickable="true"
+            android:focusable="true"
+            android:clipChildren="false"
+            android:background="@null"
+            android:defaultFocusHighlightEnabled="false">
+
+            <!-- FrameLayout EXTERIOR — contiene glow + foto -->
+            <FrameLayout
+                android:layout_width="190dp"
+                android:layout_height="190dp"
+                android:gravity="center"
+                android:clipChildren="false">
+
+                <!-- GLOW fuera del clip — se ve entero -->
+                <ImageView
+                    android:id="@+id/glowPapa"
+                    android:layout_width="190dp"
+                    android:layout_height="190dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/glow_papa"
+                    android:alpha="0"
+                    android:scaleX="0.3"
+                    android:scaleY="0.3"
+                    android:contentDescription="@null"/>
+
+                <!-- FrameLayout INTERIOR — recorta la foto en círculo -->
+                <FrameLayout
+                    android:id="@+id/framePapa"
+                    android:layout_width="170dp"
+                    android:layout_height="170dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_perfil_papa"
+                    android:clipToOutline="true">
+
+                    <ImageView
+                        android:id="@+id/imgPerfilPapa"
+                        android:layout_width="170dp"
+                        android:layout_height="170dp"
+                        android:layout_gravity="center"
+                        android:src="@android:drawable/sym_def_app_icon"
+                        android:scaleType="centerCrop"
+                        android:contentDescription="@string/desc_papa"/>
+                </FrameLayout>
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/txtNombrePapa"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/perfil_papa"
+                android:textColor="#E5E5E5"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:letterSpacing="0.1"
+                android:layout_marginTop="16dp"/>
+        </LinearLayout>
+
+        <!-- Separador -->
+        <Space
+            android:layout_width="48dp"
+            android:layout_height="1dp"/>
+
+        <!-- Perfil PERFIL 2 -->
+        <LinearLayout
+            android:id="@+id/btnRuben"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="24dp"
+            android:gravity="center"
+            android:clickable="true"
+            android:focusable="true"
+            android:clipChildren="false"
+            android:background="@null"
+            android:defaultFocusHighlightEnabled="false">
+
+            <FrameLayout
+                android:layout_width="190dp"
+                android:layout_height="190dp"
+                android:gravity="center"
+                android:clipChildren="false">
+
+                <ImageView
+                    android:id="@+id/glowRuben"
+                    android:layout_width="190dp"
+                    android:layout_height="190dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/glow_ruben"
+                    android:alpha="0"
+                    android:scaleX="0.3"
+                    android:scaleY="0.3"
+                    android:contentDescription="@null"/>
+
+                <FrameLayout
+                    android:id="@+id/frameRuben"
+                    android:layout_width="170dp"
+                    android:layout_height="170dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_perfil_ruben"
+                    android:clipToOutline="true">
+
+                    <ImageView
+                        android:id="@+id/imgPerfilRuben"
+                        android:layout_width="170dp"
+                        android:layout_height="170dp"
+                        android:layout_gravity="center"
+                        android:src="@android:drawable/sym_def_app_icon"
+                        android:scaleType="centerCrop"
+                        android:contentDescription="@string/desc_ruben"/>
+                </FrameLayout>
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/txtNombreRuben"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/perfil_ruben"
+                android:textColor="#E5E5E5"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:letterSpacing="0.1"
+                android:layout_marginTop="16dp"/>
+        </LinearLayout>
+
+    </LinearLayout>
+    <!-- ↑ CIERRE contenedorPerfiles -->
+
+    <!-- LINK ADMINISTRAR -->
+    <TextView
+        android:id="@+id/adminPerfiles"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/admin_perfiles"
+        android:fontFamily="@font/montserrat"
+        android:textColor="#808080"
+        android:textSize="13sp"
+        android:letterSpacing="0.08"
+        android:clickable="true"
+        android:focusable="true"
+        android:padding="12dp"
+        android:layout_marginBottom="30dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+
+</androidx.constraintlayout.widget.ConstraintLayout>

@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#141414">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <!-- TÍTULO -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/admin_perfiles"
+            android:fontFamily="@font/montserrat"
+            android:textStyle="bold"
+            android:textColor="#FFFFFF"
+            android:textSize="22sp"
+            android:layout_marginBottom="32dp"/>
+        <TextClock
+            android:id="@+id/relojAdmin"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:format12Hour="hh:mm a"
+            android:format24Hour="HH:mm"
+            android:textColor="#808080"
+            android:textSize="18sp"
+            android:fontFamily="@font/montserrat"
+            android:letterSpacing="0.05"
+            android:layout_marginBottom="24dp"/>
+        <!-- TARJETA PERFIL 1 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:background="#1F1F1F"
+            android:padding="16dp"
+            android:layout_marginBottom="16dp">
+
+            <ImageView
+                android:id="@+id/imgPapa"
+                android:layout_width="90dp"
+                android:layout_height="90dp"
+                android:background="@drawable/bg_perfil_papa"
+                android:src="@android:drawable/sym_def_app_icon"
+                android:scaleType="centerCrop"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/desc_papa"/>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginStart="16dp"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Nombre del perfil"
+                    android:fontFamily="@font/montserrat"
+                    android:textColor="#808080"
+                    android:textSize="12sp"/>
+
+                <EditText
+                    android:id="@+id/editNombrePapa"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp"
+                    android:background="@null"
+                    android:inputType="textPersonName"
+                    android:maxLines="1"/>
+
+                <TextView
+                    android:id="@+id/btnCambiarFotoPapa"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="CAMBIAR FOTO"
+                    android:fontFamily="@font/montserrat"
+                    android:textColor="#E50914"
+                    android:textSize="12sp"
+                    android:layout_marginTop="8dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:padding="4dp"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- TARJETA PERFIL 2 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:background="#1F1F1F"
+            android:padding="16dp"
+            android:layout_marginBottom="32dp">
+
+            <ImageView
+                android:id="@+id/imgRuben"
+                android:layout_width="90dp"
+                android:layout_height="90dp"
+                android:background="@drawable/bg_perfil_ruben"
+                android:src="@android:drawable/sym_def_app_icon"
+                android:scaleType="centerCrop"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/desc_ruben"/>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginStart="16dp"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Nombre del perfil"
+                    android:fontFamily="@font/montserrat"
+                    android:textColor="#808080"
+                    android:textSize="12sp"/>
+
+                <EditText
+                    android:id="@+id/editNombreRuben"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp"
+                    android:background="@null"
+                    android:inputType="textPersonName"
+                    android:maxLines="1"/>
+
+                <TextView
+                    android:id="@+id/btnCambiarFotoRuben"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="CAMBIAR FOTO"
+                    android:fontFamily="@font/montserrat"
+                    android:textColor="#E50914"
+                    android:textSize="12sp"
+                    android:layout_marginTop="8dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:padding="4dp"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- BOTONES -->
+        <TextView
+            android:id="@+id/btnGuardar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="GUARDAR CAMBIOS"
+            android:fontFamily="@font/montserrat"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:gravity="center"
+            android:background="#E50914"
+            android:padding="16dp"
+            android:layout_marginBottom="12dp"
+            android:clickable="true"
+            android:focusable="true"/>
+
+        <TextView
+            android:id="@+id/btnVolver"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="VOLVER"
+            android:fontFamily="@font/montserrat"
+            android:textColor="#808080"
+            android:textSize="14sp"
+            android:gravity="center"
+            android:padding="16dp"
+            android:clickable="true"
+            android:focusable="true"/>
+
+    </LinearLayout>
+</ScrollView>
