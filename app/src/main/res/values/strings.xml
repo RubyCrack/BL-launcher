@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">BL launcher</string>
+    <string name="titulo_quien_conduce">¿Quién está conduciendo?</string>
+    <string name="perfil_papa">PAPÁ</string>
+    <string name="perfil_ruben">RUBÉN</string>
+    <string name="desc_papa">Perfil Papa</string>
+    <string name="desc_ruben">Perfil Ruben</string>
+    <string name="admin_perfiles">ADMINISTRAR PERFILES</string>
+</resources>
