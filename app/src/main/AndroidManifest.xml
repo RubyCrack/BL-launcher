@@ -16,7 +16,12 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.LauncherRuby.Splash">
+            android:theme="@style/Theme.LauncherRuby.Splash"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            android:excludeFromRecents="true"
+            android:stateNotNeeded="true">
             <intent-filter android:priority="1">
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
@@ -32,7 +37,7 @@
             android:name=".AdminActivity"
             android:exported="false"
             android:screenOrientation="landscape"
-            android:theme="@style/Theme.LauncherRuby.Transparent"
+            android:theme="@style/Theme.LauncherRuby"
             android:windowSoftInputMode="adjustResize" />
 
     </application>

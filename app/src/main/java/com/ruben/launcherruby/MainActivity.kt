@@ -10,10 +10,10 @@ import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import com.ruben.launcherruby.databinding.ActivityMainBinding
 import java.io.File
 
 class MainActivity : AppCompatActivity() {
@@ -23,6 +23,7 @@ class MainActivity : AppCompatActivity() {
         private const val PKG_RUBEN = "com.telenav.launcher"
     }
 
+    private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: SharedPreferences
     private var animando = false
 
@@ -33,7 +34,6 @@ class MainActivity : AppCompatActivity() {
 
         prefs = getSharedPreferences(AdminActivity.PREFS, MODE_PRIVATE)
 
-        // Lógica de re-entrada rápida (Botón HOME)
         if (intent?.hasCategory(Intent.CATEGORY_HOME) == true) {
             val sesion = prefs.getString(AdminActivity.KEY_SESION_ACTIVA, null)
             if (sesion != null) {
@@ -42,10 +42,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        setContentView(R.layout.activity_main)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
 
-        // Botón de Ajustes nativos del coche (¡Ya devuelto a su sitio!)
-        findViewById<ImageView>(R.id.btnConfiguracion)?.setOnClickListener {
+        binding.btnConfiguracion.setOnClickListener {
             try {
                 startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
             } catch (e: Exception) {
@@ -57,9 +57,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun configurarUI() {
-        // Redondeo de los marcos (Solucionado el error de tipo de la línea 60)
-        listOf(R.id.framePapa, R.id.frameRuben).forEach { id ->
-            findViewById<View>(id)?.apply {
+        listOf(binding.framePapa, binding.frameRuben).forEach { vista ->
+            vista.apply {
                 outlineProvider = object : ViewOutlineProvider() {
                     override fun getOutline(view: View, outline: Outline) {
                         outline.setOval(0, 0, view.width, view.height)
@@ -71,19 +70,19 @@ class MainActivity : AppCompatActivity() {
 
         cargarDatos()
 
-        findViewById<View>(R.id.adminPerfiles)?.setOnClickListener {
+        binding.adminPerfiles.setOnClickListener {
             if (!animando) {
                 startActivity(Intent(this, AdminActivity::class.java))
                 overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
             }
         }
 
-        findViewById<View>(R.id.btnPapa)?.setOnClickListener {
-            if (!animando) animarSeleccion(it, R.id.btnRuben, R.id.glowPapa, PKG_PAPA)
+        binding.btnPapa.setOnClickListener {
+            if (!animando) animarSeleccion(it, binding.btnRuben, binding.glowPapa, PKG_PAPA)
         }
 
-        findViewById<View>(R.id.btnRuben)?.setOnClickListener {
-            if (!animando) animarSeleccion(it, R.id.btnPapa, R.id.glowRuben, PKG_RUBEN)
+        binding.btnRuben.setOnClickListener {
+            if (!animando) animarSeleccion(it, binding.btnPapa, binding.glowRuben, PKG_RUBEN)
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -94,13 +93,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ejecutarAnimacionEntrada() {
-        val views = listOfNotNull(
-            findViewById<View>(R.id.titulo),
-            findViewById<View>(R.id.reloj),
-            findViewById<View>(R.id.fecha), // Añadida la fecha a la animación
-            findViewById<View>(R.id.btnPapa),
-            findViewById<View>(R.id.btnRuben),
-            findViewById<View>(R.id.adminPerfiles)
+        val views = listOf(
+            binding.titulo,
+            binding.reloj,
+            binding.fecha,
+            binding.btnPapa,
+            binding.btnRuben,
+            binding.adminPerfiles
         )
 
         views.forEachIndexed { index, view ->
@@ -116,53 +115,106 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun animarSeleccion(view: View, otroId: Int, glowId: Int, pkg: String) {
+    private fun animarSeleccion(view: View, otroLayout: View, glow: ImageView, pkg: String) {
         animando = true
-        val glow = findViewById<ImageView>(glowId)
-        val otro = findViewById<View>(otroId)
 
-        view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(100).withEndAction {
-            glow?.animate()?.alpha(1f)?.scaleX(1.5f)?.scaleY(1.5f)?.setDuration(300)?.start()
+        val cx = resources.displayMetrics.widthPixels / 2f
+        val cy = resources.displayMetrics.heightPixels / 2f
+        val loc = IntArray(2).also { view.getLocationOnScreen(it) }
+        val dx = cx - (loc[0] + view.width / 2f)
+        val dy = cy - (loc[1] + view.height / 2f)
 
-            otro?.animate()?.alpha(0f)?.setDuration(400)?.start()
-            findViewById<View>(R.id.titulo)?.animate()?.alpha(0f)?.setDuration(400)?.start()
-            findViewById<View>(R.id.reloj)?.animate()?.alpha(0f)?.setDuration(400)?.start()
-            findViewById<View>(R.id.fecha)?.animate()?.alpha(0f)?.setDuration(400)?.start()
-            findViewById<View>(R.id.adminPerfiles)?.animate()?.alpha(0f)?.setDuration(400)?.start()
+        // 1. Todo lo demás desaparece
+        listOf(otroLayout, binding.titulo, binding.reloj,
+            binding.fecha, binding.adminPerfiles).forEach {
+            it.animate().alpha(0f).setDuration(250).start()
+        }
 
-            val cx = resources.displayMetrics.widthPixels / 2f
-            val cy = resources.displayMetrics.heightPixels / 2f
-            val loc = IntArray(2).also { view.getLocationOnScreen(it) }
+        // 2. Glow aparece donde está el perfil y explota hacia fuera
+        //    SIN translación — crece desde su posición natural
+        glow.alpha = 0f
+        glow.scaleX = 0.8f
+        glow.scaleY = 0.8f
+        glow.translationX = 0f
+        glow.translationY = 0f
+        glow.animate()
+            .alpha(1f)
+            .scaleX(1.0f).scaleY(1.0f)
+            .setDuration(150)
+            .withEndAction {
+                // Explota y desaparece mientras el perfil viaja al centro
+                glow.animate()
+                    .alpha(0f)
+                    .scaleX(2.0f).scaleY(2.0f)
+                    .setDuration(500)
+                    .start()
+            }.start()
 
-            view.animate()
-                .translationX(cx - (loc[0] + view.width / 2f))
-                .translationY(cy - (loc[1] + view.height / 2f))
-                .scaleX(1.20f)
-                .scaleY(1.20f)
-                .setDuration(600)
-                .setInterpolator(DecelerateInterpolator())
-                .withEndAction { ejecutarLanzamiento(pkg) }
-                .start()
-        }.start()
+        // 3. Perfil: rebote y viaje al centro
+        view.animate()
+            .scaleX(0.92f).scaleY(0.92f)
+            .setDuration(80)
+            .withEndAction {
+                view.animate()
+                    .translationX(dx).translationY(dy)
+                    .scaleX(1.15f).scaleY(1.15f)
+                    .setDuration(400)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction { ejecutarLanzamiento(pkg) }
+                    .start()
+            }.start()
+    }
+
+    // ── Resetear todo al volver ───────────────────────────────────────────────
+    override fun onResume() {
+        super.onResume()
+        if (!::binding.isInitialized) return
+
+        animando = false
+
+        // Resetear glows
+        listOf(binding.glowPapa, binding.glowRuben).forEach {
+            it.apply {
+                alpha = 0f
+                scaleX = 0.5f; scaleY = 0.5f
+                translationX = 0f; translationY = 0f
+            }
+        }
+
+        // Resetear posición y escala de perfiles
+        listOf(binding.btnPapa, binding.btnRuben).forEach {
+            it.apply {
+                translationX = 0f; translationY = 0f
+                scaleX = 1f; scaleY = 1f
+            }
+        }
+
+        // Restaurar visibilidad de todos los elementos
+        listOf(
+            binding.titulo, binding.reloj, binding.fecha,
+            binding.btnPapa, binding.btnRuben, binding.adminPerfiles
+        ).forEach { it.animate().alpha(1f).setDuration(300).start() }
+
+        // Asegurar que el botón de configuración sea visible
+        binding.btnConfiguracion.alpha = 1f
+
+        cargarDatos()
     }
 
     private fun cargarDatos() {
-        findViewById<TextView>(R.id.txtNombrePapa)?.text = prefs.getString(AdminActivity.KEY_NOMBRE_PAPA, getString(R.string.nombre_papa_default))
-        findViewById<TextView>(R.id.txtNombreRuben)?.text = prefs.getString(AdminActivity.KEY_NOMBRE_RUBEN, getString(R.string.nombre_ruben_default))
+        binding.txtNombrePapa.text = prefs.getString(
+            AdminActivity.KEY_NOMBRE_PAPA, getString(R.string.nombre_papa_default))
+        binding.txtNombreRuben.text = prefs.getString(
+            AdminActivity.KEY_NOMBRE_RUBEN, getString(R.string.nombre_ruben_default))
 
-        val pathPapa = prefs.getString(AdminActivity.KEY_FOTO_PAPA, null)
-        val pathRuben = prefs.getString(AdminActivity.KEY_FOTO_RUBEN, null)
-
-        cargarFotoLocal(pathPapa, R.id.imgPerfilPapa)
-        cargarFotoLocal(pathRuben, R.id.imgPerfilRuben)
+        cargarFotoLocal(prefs.getString(AdminActivity.KEY_FOTO_PAPA, null), binding.imgPerfilPapa)
+        cargarFotoLocal(prefs.getString(AdminActivity.KEY_FOTO_RUBEN, null), binding.imgPerfilRuben)
     }
 
-    private fun cargarFotoLocal(path: String?, imageViewId: Int) {
+    private fun cargarFotoLocal(path: String?, imageView: ImageView) {
         if (!path.isNullOrEmpty()) {
             val file = File(path)
-            if (file.exists()) {
-                findViewById<ImageView>(imageViewId)?.setImageURI(Uri.fromFile(file))
-            }
+            if (file.exists()) imageView.setImageURI(Uri.fromFile(file))
         }
     }
 
@@ -170,20 +222,26 @@ class MainActivity : AppCompatActivity() {
         val intent = packageManager.getLaunchIntentForPackage(pkg)
         if (intent != null) {
             prefs.edit().putString(AdminActivity.KEY_SESION_ACTIVA, pkg).apply()
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             startActivity(intent)
             finish()
         } else {
+            // CORREGIDO: sin recreate() — simplemente avisa y desbloquea
             animando = false
-            Toast.makeText(this, "${getString(R.string.error_launcher)} $pkg", Toast.LENGTH_LONG).show()
-            recreate()
+            Toast.makeText(
+                this,
+                "${getString(R.string.error_launcher)} $pkg",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
     private fun lanzarLauncherDirecto(pkg: String) {
         val intent = packageManager.getLaunchIntentForPackage(pkg)
         if (intent != null) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             startActivity(intent)
             finish()
         }

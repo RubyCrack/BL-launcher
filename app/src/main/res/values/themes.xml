@@ -18,4 +18,5 @@
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowIsFloating">true</item>
     </style>
+    parent="Theme.MaterialComponents.DayNight.NoActionBar"
 </resources>
