@@ -1,4 +1,5 @@
-<img width="2760" height="1504" alt="bl_launcher_icon" src="https://github.com/user-attachments/assets/4a0e3400-3b75-44d1-96cd-aaec94b9b4c0" />
+<img width="1672" height="941" alt="BlackBird Design" src="https://github.com/user-attachments/assets/f3ac0e92-5acc-496c-b2c0-884274b19696" />
+
 
 
 # 🦅 BlackBird Launcher (BL-launcher)
@@ -6,8 +7,6 @@
 Un Launcher de Android personalizado y ultraligero diseñado específicamente para radios de coche (Head Units), optimizado para el **Citroën C4**. 
 
 Inspirado en las interfaces premium de Smart TV (estilo HBO/Netflix), este launcher soluciona el problema de compartir el coche permitiendo seleccionar rápidamente "Quién está conduciendo" para cargar las apps favoritas de cada conductor de forma automática.
-
----
 
 ---
 
