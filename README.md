@@ -22,18 +22,18 @@ Inspirado en las interfaces premium de Smart TV (estilo HBO/Netflix), este launc
 ---
 
 ## ⚙️ Hardware y Compatibilidad
-Este proyecto está optimizado para funcionar en entornos de radio de coche con las siguientes especificaciones (aunque es adaptable a otras):
+Este proyecto está optimizado para funcionar en entornos de radio de coche con Android, (radio con el que se ha hecho las pruebas):
 
 * **Sistema Operativo:** Android 9.0 (API Nivel 28)
 * **Resolución Optimizada:** 1024 x 600 (Orientación Horizontal / Landscape)
-* **Procesador (SoC):** Compatible con placas base **AutoChips AC8257 / MTK8257** (y similares).
+* **Procesador (SoC):** Compatible con placas base **AutoChips AC8257**.
 * **Vehículo de Pruebas:** Citroën C4
 
 ---
 
 ## 🛠️ Stack Tecnológico
 * **Lenguaje:** Kotlin 100%
-* **Entorno:** Android Studio (macOS M-Series / Intel)
+* **Entorno:** Android Studio
 * **Diseño:** XML Clásico con ViewOutlineProvider para recortes circulares dinámicos.
 * **Persistencia:** SharedPreferences y almacenamiento de archivos local (File I/O).
 
@@ -41,10 +41,7 @@ Este proyecto está optimizado para funcionar en entornos de radio de coche con 
 
 ## 🚀 Instalación
 1. Descarga el archivo `BlackBird_v1.1.apk` desde la sección de **Releases** (o compílalo tú mismo con Android Studio).
-2. Cópialo en un pendrive FAT32.
-3. *Nota para placas 8257:* Si necesitas flashear la radio desde cero, asegúrate de incluir tu carpeta de configuración OEM comprimida en `iviconfig8257.zip` en la raíz del USB junto a la APK para no perder los ajustes del CanBus.
-4. Conecta el USB al coche e instala la APK usando el explorador de archivos nativo.
-5. Al pulsar el botón "Home" del coche, selecciona **BlackBird Launcher** y dale a "Siempre".
+2. Al pulsar el botón "Home" del coche, selecciona **BlackBird Launcher** y dale a "Siempre".
 
 ---
 
