@@ -1,9 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">BL launcher</string>
+    <string name="app_name">BlackBird Launcher</string>
+
     <string name="titulo_quien_conduce">¿Quién está conduciendo?</string>
-    <string name="perfil_papa">PERFIL 1</string>
-    <string name="perfil_ruben">PERFIL 2</string>
-    <string name="desc_papa">Perfil Papa</string>
-    <string name="desc_ruben">Perfil Ruben</string>
+    <string name="admin_perfiles_btn">ADMIN. PERFILES</string>
+    <string name="nombre_papa_default">PERFIL 1</string>
+    <string name="nombre_ruben_default">PERFIL 2</string>
+    <string name="txt_splash">BLACKBIRD</string>
+
     <string name="admin_perfiles">ADMINISTRAR PERFILES</string>
+    <string name="btn_guardar">GUARDAR CAMBIOS</string>
+    <string name="btn_volver">VOLVER</string>
+
+    <string name="toast_vacios">Escribe ambos nombres para continuar</string>
+    <string name="toast_guardados">¡Cambios guardados con éxito!</string>
+    <string name="error_launcher">Aplicación no encontrada:</string>
+    <string name="error_generic">Error al procesar la solicitud</string>
+
+    <string name="desc_papa">Perfil de Perfil 1</string>
+    <string name="desc_ruben">Perfil de Rubén</string>
 </resources>

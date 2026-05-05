@@ -1,177 +1,191 @@
 package com.ruben.launcherruby
 
 import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.Outline
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.View
 import android.view.ViewOutlineProvider
-import android.graphics.Outline
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val PKG_PAPA  = "com.android.launcher3"
         private const val PKG_RUBEN = "com.telenav.launcher"
-        private const val KEY_SESION_ACTIVA = "sesion_activa"
     }
 
+    private lateinit var prefs: SharedPreferences
     private var animando = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_LauncherRuby)
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        // 1. Lógica de Sesión con retraso de 2 segundos
-        val prefs = getSharedPreferences(AdminActivity.PREFS, MODE_PRIVATE)
-        val sesionIniciada = prefs.getString(KEY_SESION_ACTIVA, null)
+        prefs = getSharedPreferences(AdminActivity.PREFS, MODE_PRIVATE)
 
-        if (sesionIniciada != null) {
-            Handler(Looper.getMainLooper()).postDelayed({
-                // Comprobamos si el usuario NO ha entrado en Admin (que borraría la sesión)
-                val sesionTodaviaActiva = prefs.getString(KEY_SESION_ACTIVA, null)
-                if (sesionTodaviaActiva != null) {
-                    lanzarLauncher(sesionTodaviaActiva)
-                }
-            }, 2000) // Margen de 2 segundos para dar tiempo a pulsar "Admin"
+        // Lógica de re-entrada rápida (Botón HOME)
+        if (intent?.hasCategory(Intent.CATEGORY_HOME) == true) {
+            val sesion = prefs.getString(AdminActivity.KEY_SESION_ACTIVA, null)
+            if (sesion != null) {
+                lanzarLauncherDirecto(sesion)
+                return
+            }
         }
 
-        // 2. Configuración de la interfaz
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
 
-        // Ajuste de esferas (Limpiado para evitar avisos de Redundant Qualifier)
-        listOf(
-            findViewById<View>(R.id.framePapa),
-            findViewById<View>(R.id.frameRuben)
-        ).forEach { frame ->
-            frame.outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setOval(0, 0, view.width, view.height)
-                }
+        // Botón de Ajustes nativos del coche (¡Ya devuelto a su sitio!)
+        findViewById<ImageView>(R.id.btnConfiguracion)?.setOnClickListener {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+            } catch (e: Exception) {
+                Toast.makeText(this, getString(R.string.error_generic), Toast.LENGTH_SHORT).show()
             }
-            frame.clipToOutline = true
+        }
+
+        configurarUI()
+    }
+
+    private fun configurarUI() {
+        // Redondeo de los marcos (Solucionado el error de tipo de la línea 60)
+        listOf(R.id.framePapa, R.id.frameRuben).forEach { id ->
+            findViewById<View>(id)?.apply {
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setOval(0, 0, view.width, view.height)
+                    }
+                }
+                clipToOutline = true
+            }
+        }
+
+        cargarDatos()
+
+        findViewById<View>(R.id.adminPerfiles)?.setOnClickListener {
+            if (!animando) {
+                startActivity(Intent(this, AdminActivity::class.java))
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            }
+        }
+
+        findViewById<View>(R.id.btnPapa)?.setOnClickListener {
+            if (!animando) animarSeleccion(it, R.id.btnRuben, R.id.glowPapa, PKG_PAPA)
+        }
+
+        findViewById<View>(R.id.btnRuben)?.setOnClickListener {
+            if (!animando) animarSeleccion(it, R.id.btnPapa, R.id.glowRuben, PKG_RUBEN)
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { }
+            override fun handleOnBackPressed() {}
         })
 
-        // Ocultar elementos para la animación
-        listOf<View>(
-            findViewById(R.id.titulo),
-            findViewById(R.id.reloj),
-            findViewById(R.id.btnPapa),
-            findViewById(R.id.btnRuben),
-            findViewById(R.id.adminPerfiles)
-        ).forEach { it.alpha = 0f }
+        ejecutarAnimacionEntrada()
+    }
 
-        animarEntrada()
-        cargarDatosPerfiles()
+    private fun ejecutarAnimacionEntrada() {
+        val views = listOfNotNull(
+            findViewById<View>(R.id.titulo),
+            findViewById<View>(R.id.reloj),
+            findViewById<View>(R.id.fecha), // Añadida la fecha a la animación
+            findViewById<View>(R.id.btnPapa),
+            findViewById<View>(R.id.btnRuben),
+            findViewById<View>(R.id.adminPerfiles)
+        )
 
-        // Configuración de botones
-        findViewById<LinearLayout>(R.id.btnPapa).setOnClickListener {
-            if (!animando) animarSeleccion(
-                seleccionado = findViewById(R.id.btnPapa),
-                otro         = findViewById(R.id.btnRuben),
-                glow         = findViewById(R.id.glowPapa),
-                packageName  = PKG_PAPA
-            )
-        }
-
-        findViewById<LinearLayout>(R.id.btnRuben).setOnClickListener {
-            if (!animando) animarSeleccion(
-                seleccionado = findViewById(R.id.btnRuben),
-                otro         = findViewById(R.id.btnPapa),
-                glow         = findViewById(R.id.glowRuben),
-                packageName  = PKG_RUBEN
-            )
-        }
-
-        findViewById<TextView>(R.id.adminPerfiles).setOnClickListener {
-            if (!animando) {
-                // Si entramos en Admin, es buena idea parar el auto-lanzamiento
-                // El código de AdminActivity ya se encarga de borrar la sesión al guardar/volver
-                startActivity(Intent(this, AdminActivity::class.java))
-            }
+        views.forEachIndexed { index, view ->
+            view.alpha = 0f
+            view.translationY = 30f
+            view.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(700)
+                .setStartDelay(index * 120L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
         }
     }
 
-    private fun animarEntrada() {
-        val duracion = 400L
-        val delay    = 150L
-        findViewById<View>(R.id.titulo).animate().alpha(1f).setDuration(duracion).start()
-        findViewById<View>(R.id.reloj).animate().alpha(1f).setDuration(duracion).setStartDelay(delay).start()
-        findViewById<View>(R.id.btnPapa).animate().alpha(1f).translationYBy(-20f).setDuration(duracion).setStartDelay(delay * 2).start()
-        findViewById<View>(R.id.btnRuben).animate().alpha(1f).translationYBy(-20f).setDuration(duracion).setStartDelay(delay * 2).start()
-        findViewById<View>(R.id.adminPerfiles).animate().alpha(1f).setDuration(duracion).setStartDelay(delay * 3).start()
-    }
-
-    private fun animarSeleccion(seleccionado: LinearLayout, otro: LinearLayout, glow: ImageView, packageName: String) {
+    private fun animarSeleccion(view: View, otroId: Int, glowId: Int, pkg: String) {
         animando = true
-        otro.animate().alpha(0f).setDuration(300).start()
-        findViewById<View>(R.id.titulo).animate().alpha(0f).setDuration(300).start()
-        findViewById<View>(R.id.reloj).animate().alpha(0f).setDuration(300).start()
-        findViewById<View>(R.id.adminPerfiles).animate().alpha(0f).setDuration(300).start()
+        val glow = findViewById<ImageView>(glowId)
+        val otro = findViewById<View>(otroId)
 
-        val screenCenterX = resources.displayMetrics.widthPixels / 2f
-        val screenCenterY = resources.displayMetrics.heightPixels / 2f
-        val location = IntArray(2).apply { seleccionado.getLocationOnScreen(this) }
-        val dx = screenCenterX - (location[0] + seleccionado.width / 2f)
-        val dy = screenCenterY - (location[1] + seleccionado.height / 2f)
+        view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(100).withEndAction {
+            glow?.animate()?.alpha(1f)?.scaleX(1.5f)?.scaleY(1.5f)?.setDuration(300)?.start()
 
-        glow.animate().alpha(1f).scaleX(1.2f).scaleY(1.2f).setDuration(200).withEndAction {
-            glow.animate().alpha(0f).scaleX(3.5f).scaleY(3.5f).setDuration(500).start()
+            otro?.animate()?.alpha(0f)?.setDuration(400)?.start()
+            findViewById<View>(R.id.titulo)?.animate()?.alpha(0f)?.setDuration(400)?.start()
+            findViewById<View>(R.id.reloj)?.animate()?.alpha(0f)?.setDuration(400)?.start()
+            findViewById<View>(R.id.fecha)?.animate()?.alpha(0f)?.setDuration(400)?.start()
+            findViewById<View>(R.id.adminPerfiles)?.animate()?.alpha(0f)?.setDuration(400)?.start()
+
+            val cx = resources.displayMetrics.widthPixels / 2f
+            val cy = resources.displayMetrics.heightPixels / 2f
+            val loc = IntArray(2).also { view.getLocationOnScreen(it) }
+
+            view.animate()
+                .translationX(cx - (loc[0] + view.width / 2f))
+                .translationY(cy - (loc[1] + view.height / 2f))
+                .scaleX(1.20f)
+                .scaleY(1.20f)
+                .setDuration(600)
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction { ejecutarLanzamiento(pkg) }
+                .start()
         }.start()
-
-        seleccionado.animate().translationX(dx).translationY(dy).scaleX(1.3f).scaleY(1.3f).setDuration(450).withEndAction {
-            Handler(Looper.getMainLooper()).postDelayed({ lanzarLauncher(packageName) }, 150)
-        }.start()
     }
 
-    override fun onResume() {
-        super.onResume()
-        animando = false
-        listOf<View>(findViewById(R.id.titulo), findViewById(R.id.reloj), findViewById(R.id.btnPapa), findViewById(R.id.btnRuben), findViewById(R.id.adminPerfiles))
-            .forEach { it.animate().alpha(1f).setDuration(300).start() }
+    private fun cargarDatos() {
+        findViewById<TextView>(R.id.txtNombrePapa)?.text = prefs.getString(AdminActivity.KEY_NOMBRE_PAPA, getString(R.string.nombre_papa_default))
+        findViewById<TextView>(R.id.txtNombreRuben)?.text = prefs.getString(AdminActivity.KEY_NOMBRE_RUBEN, getString(R.string.nombre_ruben_default))
 
-        findViewById<View>(R.id.btnPapa).apply { translationX = 0f; translationY = 0f; scaleX = 1f; scaleY = 1f }
-        findViewById<View>(R.id.btnRuben).apply { translationX = 0f; translationY = 0f; scaleX = 1f; scaleY = 1f }
-        cargarDatosPerfiles()
+        val pathPapa = prefs.getString(AdminActivity.KEY_FOTO_PAPA, null)
+        val pathRuben = prefs.getString(AdminActivity.KEY_FOTO_RUBEN, null)
+
+        cargarFotoLocal(pathPapa, R.id.imgPerfilPapa)
+        cargarFotoLocal(pathRuben, R.id.imgPerfilRuben)
     }
 
-    private fun cargarDatosPerfiles() {
-        val prefs = getSharedPreferences(AdminActivity.PREFS, MODE_PRIVATE)
-        findViewById<TextView>(R.id.txtNombrePapa).text = prefs.getString(AdminActivity.KEY_NOMBRE_PAPA, "PERFIL 1")
-        findViewById<TextView>(R.id.txtNombreRuben).text = prefs.getString(AdminActivity.KEY_NOMBRE_RUBEN, "PERFIL 2")
-
-        val fotoPapa = prefs.getString(AdminActivity.KEY_FOTO_PAPA, null)
-        val fotoRuben = prefs.getString(AdminActivity.KEY_FOTO_RUBEN, null)
-
-        if (fotoPapa != null) try { findViewById<ImageView>(R.id.imgPerfilPapa).setImageURI(Uri.parse(fotoPapa)) } catch (e: Exception) {}
-        if (fotoRuben != null) try { findViewById<ImageView>(R.id.imgPerfilRuben).setImageURI(Uri.parse(fotoRuben)) } catch (e: Exception) {}
-    }
-
-    private fun lanzarLauncher(packageName: String) {
-        try {
-            val prefs = getSharedPreferences(AdminActivity.PREFS, MODE_PRIVATE)
-            prefs.edit().putString(KEY_SESION_ACTIVA, packageName).apply()
-            val intent = packageManager.getLaunchIntentForPackage(packageName)
-            if (intent != null) {
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                startActivity(intent)
-                finish()
+    private fun cargarFotoLocal(path: String?, imageViewId: Int) {
+        if (!path.isNullOrEmpty()) {
+            val file = File(path)
+            if (file.exists()) {
+                findViewById<ImageView>(imageViewId)?.setImageURI(Uri.fromFile(file))
             }
-        } catch (e: Exception) {
+        }
+    }
+
+    private fun ejecutarLanzamiento(pkg: String) {
+        val intent = packageManager.getLaunchIntentForPackage(pkg)
+        if (intent != null) {
+            prefs.edit().putString(AdminActivity.KEY_SESION_ACTIVA, pkg).apply()
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            startActivity(intent)
+            finish()
+        } else {
             animando = false
-            Toast.makeText(this, "Error: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "${getString(R.string.error_launcher)} $pkg", Toast.LENGTH_LONG).show()
+            recreate()
+        }
+    }
+
+    private fun lanzarLauncherDirecto(pkg: String) {
+        val intent = packageManager.getLaunchIntentForPackage(pkg)
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            startActivity(intent)
+            finish()
         }
     }
 }
