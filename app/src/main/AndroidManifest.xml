@@ -10,32 +10,29 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="false"
         android:hardwareAccelerated="true"
-        android:largeHeap="false"
         android:theme="@style/Theme.LauncherRuby">
 
-        <!-- Actividad principal — Selector de perfiles -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleInstance"
-            android:stateNotNeeded="true"
-            android:screenOrientation="landscape"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:windowSoftInputMode="stateAlwaysHidden"
-            android:excludeFromRecents="true">
-
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.LauncherRuby.Splash">
             <intent-filter android:priority="1">
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
         </activity>
 
-        <!-- Actividad de administración de perfiles -->
         <activity
             android:name=".AdminActivity"
             android:exported="false"
             android:screenOrientation="landscape"
+            android:theme="@style/Theme.LauncherRuby.Transparent"
             android:windowSoftInputMode="adjustResize" />
 
     </application>
