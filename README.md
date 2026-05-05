@@ -1,0 +1,1 @@
+Launcher para radio Android, específicamente tiene un uso para 2 launchers, launcher3 (el que viene de fábrica con la radio) y vivid launcher (instalado a parte) este menú permite elegir entre ambos sin que uno tenga que estar abierto por encima del otro
