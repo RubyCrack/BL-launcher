@@ -1,6 +1,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
-    <style name="Base.Theme.LauncherRuby" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Base.Theme.LauncherRuby" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowNoTitle">true</item>
     </style>
@@ -13,10 +13,9 @@
     <style name="Theme.LauncherRuby.Splash" parent="Theme.LauncherRuby">
         <item name="android:windowBackground">@drawable/splash_background</item>
     </style>
-    <style name="Theme.LauncherRuby.Transparent" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.LauncherRuby.Transparent" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowIsFloating">true</item>
     </style>
-    parent="Theme.MaterialComponents.DayNight.NoActionBar"
 </resources>

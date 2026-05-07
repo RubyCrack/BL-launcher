@@ -108,8 +108,8 @@ class MainActivity : AppCompatActivity() {
             view.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setDuration(700)
-                .setStartDelay(index * 120L)
+                .setDuration(450)
+                .setStartDelay(index * 80L)
                 .setInterpolator(DecelerateInterpolator())
                 .start()
         }
