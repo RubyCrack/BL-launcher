@@ -18,11 +18,6 @@ import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
-    companion object {
-        private const val PKG_PAPA  = "com.android.launcher3"
-        private const val PKG_RUBEN = "com.telenav.launcher"
-    }
-
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: SharedPreferences
     private var animando = false
@@ -78,11 +73,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnPapa.setOnClickListener {
-            if (!animando) animarSeleccion(it, binding.btnRuben, binding.glowPapa, PKG_PAPA)
+            if (!animando) {
+                val paquetePapa = prefs.getString(AdminActivity.KEY_PKG_PAPA, "com.android.launcher3") ?: "com.android.launcher3"
+                animarSeleccion(it, binding.btnRuben, binding.glowPapa, paquetePapa)
+            }
         }
 
         binding.btnRuben.setOnClickListener {
-            if (!animando) animarSeleccion(it, binding.btnPapa, binding.glowRuben, PKG_RUBEN)
+            if (!animando) {
+                val paqueteRuben = prefs.getString(AdminActivity.KEY_PKG_RUBEN, "com.telenav.launcher") ?: "com.telenav.launcher"
+                animarSeleccion(it, binding.btnPapa, binding.glowRuben, paqueteRuben)
+            }
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -124,14 +125,11 @@ class MainActivity : AppCompatActivity() {
         val dx = cx - (loc[0] + view.width / 2f)
         val dy = cy - (loc[1] + view.height / 2f)
 
-        // 1. Todo lo demás desaparece
         listOf(otroLayout, binding.titulo, binding.reloj,
             binding.fecha, binding.adminPerfiles).forEach {
             it.animate().alpha(0f).setDuration(250).start()
         }
 
-        // 2. Glow aparece donde está el perfil y explota hacia fuera
-        //    SIN translación — crece desde su posición natural
         glow.alpha = 0f
         glow.scaleX = 0.8f
         glow.scaleY = 0.8f
@@ -142,7 +140,6 @@ class MainActivity : AppCompatActivity() {
             .scaleX(1.0f).scaleY(1.0f)
             .setDuration(150)
             .withEndAction {
-                // Explota y desaparece mientras el perfil viaja al centro
                 glow.animate()
                     .alpha(0f)
                     .scaleX(2.0f).scaleY(2.0f)
@@ -150,7 +147,6 @@ class MainActivity : AppCompatActivity() {
                     .start()
             }.start()
 
-        // 3. Perfil: rebote y viaje al centro
         view.animate()
             .scaleX(0.92f).scaleY(0.92f)
             .setDuration(80)
@@ -165,14 +161,12 @@ class MainActivity : AppCompatActivity() {
             }.start()
     }
 
-    // ── Resetear todo al volver ───────────────────────────────────────────────
     override fun onResume() {
         super.onResume()
         if (!::binding.isInitialized) return
 
         animando = false
 
-        // Resetear glows
         listOf(binding.glowPapa, binding.glowRuben).forEach {
             it.apply {
                 alpha = 0f
@@ -181,7 +175,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Resetear posición y escala de perfiles
         listOf(binding.btnPapa, binding.btnRuben).forEach {
             it.apply {
                 translationX = 0f; translationY = 0f
@@ -189,13 +182,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Restaurar visibilidad de todos los elementos
         listOf(
             binding.titulo, binding.reloj, binding.fecha,
             binding.btnPapa, binding.btnRuben, binding.adminPerfiles
         ).forEach { it.animate().alpha(1f).setDuration(300).start() }
 
-        // Asegurar que el botón de configuración sea visible
         binding.btnConfiguracion.alpha = 1f
 
         cargarDatos()
@@ -227,7 +218,6 @@ class MainActivity : AppCompatActivity() {
             startActivity(intent)
             finish()
         } else {
-            // CORREGIDO: sin recreate() — simplemente avisa y desbloquea
             animando = false
             Toast.makeText(
                 this,

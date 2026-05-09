@@ -1,6 +1,7 @@
 package com.ruben.launcherruby
 
 import android.Manifest
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Outline
@@ -25,12 +26,18 @@ class AdminActivity : AppCompatActivity() {
         const val KEY_FOTO_PAPA     = "foto_papa"
         const val KEY_FOTO_RUBEN    = "foto_ruben"
         const val KEY_SESION_ACTIVA = "sesion_activa"
+        const val KEY_PKG_PAPA      = "pkg_papa"
+        const val KEY_PKG_RUBEN     = "pkg_ruben"
     }
 
     private lateinit var binding: ActivityAdminBinding
     private lateinit var prefs: SharedPreferences
 
-    // 1. GESTIÓN DE PERMISOS DINÁMICOS
+    private var opcionesLauncher = mutableListOf<Pair<String, String>>()
+    private var indicePapa = 0
+    private var indiceRuben = 0
+
+    // GESTIÓN DE PERMISOS DINÁMICOS
     private val requestPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
         if (!isGranted) {
             Toast.makeText(this, "Si no das permiso, algunas fotos podrían no cargar", Toast.LENGTH_LONG).show()
@@ -59,7 +66,6 @@ class AdminActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // 2. MAGIA DE VIEWBINDING (Sustituye al setContentView tradicional)
         binding = ActivityAdminBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -71,15 +77,60 @@ class AdminActivity : AppCompatActivity() {
         }
 
         configurarCirculosAdmin()
+        escanearLaunchersInstalados()
         cargarDatos()
 
-        // 3. USO DE VIEWBINDING (Ya no hay findViewById)
+        binding.txtLauncherPapa.setOnClickListener {
+            if (opcionesLauncher.isNotEmpty()) {
+                indicePapa = (indicePapa + 1) % opcionesLauncher.size
+                binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
+            }
+        }
+
+        binding.txtLauncherRuben.setOnClickListener {
+            if (opcionesLauncher.isNotEmpty()) {
+                indiceRuben = (indiceRuben + 1) % opcionesLauncher.size
+                binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
+            }
+        }
+
+        binding.btnSelectorManual.setOnClickListener {
+            val intent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            startActivity(Intent.createChooser(intent, "Selecciona Launcher"))
+        }
+
         binding.framePapaAdmin.setOnClickListener { pickFotoPapa.launch(arrayOf("image/*")) }
         binding.frameRubenAdmin.setOnClickListener { pickFotoRuben.launch(arrayOf("image/*")) }
         binding.btnGuardar.setOnClickListener { guardarCambios() }
         binding.btnVolver.setOnClickListener {
             finish()
             overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }
+    }
+
+    private fun escanearLaunchersInstalados() {
+        val intent = Intent(Intent.ACTION_MAIN)
+        intent.addCategory(Intent.CATEGORY_HOME)
+
+        val resolveInfos = packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        opcionesLauncher.clear()
+
+        for (info in resolveInfos) {
+            val pkgName = info.activityInfo.packageName
+            val appName = info.loadLabel(packageManager).toString().uppercase()
+
+            // Filtramos nuestro propio launcher (BlackBird)
+            if (pkgName != packageName) {
+                opcionesLauncher.add(Pair(appName, pkgName))
+            }
+        }
+
+        // Medida de seguridad
+        if (opcionesLauncher.isEmpty()) {
+            opcionesLauncher.add(Pair("RADIO ORIGINAL", "com.android.launcher3"))
         }
     }
 
@@ -127,6 +178,16 @@ class AdminActivity : AppCompatActivity() {
             val file = File(pathRuben)
             if (file.exists()) binding.imgRubenAdmin.setImageURI(Uri.fromFile(file))
         }
+
+        if (opcionesLauncher.isNotEmpty()) {
+            val pkgPapa = prefs.getString(KEY_PKG_PAPA, "com.android.launcher3")
+            indicePapa = opcionesLauncher.indexOfFirst { it.second == pkgPapa }.coerceAtLeast(0)
+            binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
+
+            val pkgRuben = prefs.getString(KEY_PKG_RUBEN, "com.telenav.launcher")
+            indiceRuben = opcionesLauncher.indexOfFirst { it.second == pkgRuben }.coerceAtLeast(0)
+            binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
+        }
     }
 
     private fun guardarCambios() {
@@ -138,11 +199,17 @@ class AdminActivity : AppCompatActivity() {
             return
         }
 
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_NOMBRE_PAPA, nPapa)
             .putString(KEY_NOMBRE_RUBEN, nRuben)
             .remove(KEY_SESION_ACTIVA)
-            .apply()
+
+        if (opcionesLauncher.isNotEmpty()) {
+            editor.putString(KEY_PKG_PAPA, opcionesLauncher[indicePapa].second)
+            editor.putString(KEY_PKG_RUBEN, opcionesLauncher[indiceRuben].second)
+        }
+
+        editor.apply()
 
         Toast.makeText(this, getString(R.string.toast_guardados), Toast.LENGTH_SHORT).show()
         finish()
