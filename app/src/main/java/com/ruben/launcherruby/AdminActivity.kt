@@ -37,7 +37,6 @@ class AdminActivity : AppCompatActivity() {
     private var indicePapa = 0
     private var indiceRuben = 0
 
-    // GESTIÓN DE PERMISOS DINÁMICOS
     private val requestPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
         if (!isGranted) {
             Toast.makeText(this, "Si no das permiso, algunas fotos podrían no cargar", Toast.LENGTH_LONG).show()
@@ -71,7 +70,6 @@ class AdminActivity : AppCompatActivity() {
 
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
 
-        // Pedir permiso de almacenamiento si no lo tenemos (Android 9 lo requiere)
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             requestPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
@@ -111,6 +109,27 @@ class AdminActivity : AppCompatActivity() {
         }
     }
 
+    // --- NUEVO: MODO INMERSIVO ABSOLUTO ---
+    override fun onResume() {
+        super.onResume()
+        ocultarBarrasSistema()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) ocultarBarrasSistema()
+    }
+
+    private fun ocultarBarrasSistema() {
+        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_FULLSCREEN)
+    }
+    // ----------------------------------------
+
     private fun escanearLaunchersInstalados() {
         val intent = Intent(Intent.ACTION_MAIN)
         intent.addCategory(Intent.CATEGORY_HOME)
@@ -121,14 +140,10 @@ class AdminActivity : AppCompatActivity() {
         for (info in resolveInfos) {
             val pkgName = info.activityInfo.packageName
             val appName = info.loadLabel(packageManager).toString().uppercase()
-
-            // Filtramos nuestro propio launcher (BlackBird)
             if (pkgName != packageName) {
                 opcionesLauncher.add(Pair(appName, pkgName))
             }
         }
-
-        // Medida de seguridad
         if (opcionesLauncher.isEmpty()) {
             opcionesLauncher.add(Pair("RADIO ORIGINAL", "com.android.launcher3"))
         }
