@@ -11,12 +11,17 @@ Inspirado en las interfaces premium de Smart TV (estilo HBO/Netflix), este launc
 ## 📸 Capturas de Pantalla (V1.7)
 
 ### Pantalla Principal
-<img width="873" height="491" alt="menu" src="https://github.com/user-attachments/assets/06e0e519-364f-43f8-a714-fd6f713ff772" />
+<p align="center">
+  <img width="873" height="491" alt="menu" src="https://github.com/user-attachments/assets/06e0e519-364f-43f8-a714-fd6f713ff772" />
+</p>
+
 
 *El centro de control dinámico con GPS, Clima y Música integrada.*
 
 ### Menú de Administración Pro
-<img width="872" height="492" alt="Admin_perfiles" src="https://github.com/user-attachments/assets/b44249fa-614c-4d7f-8d7e-8950464fdf18" />
+<p align="center">
+  <img width="872" height="492" alt="Admin_perfiles" src="https://github.com/user-attachments/assets/b44249fa-614c-4d7f-8d7e-8950464fdf18" />
+</p>
 
 *Configuración rápida con buscador de ciudades inteligente y selección de launchers.*
 
