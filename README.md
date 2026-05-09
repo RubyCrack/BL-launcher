@@ -56,6 +56,7 @@ Esta versión consolida el launcher como una herramienta de información en tiem
     * **Nominatim (OSM):** Búsqueda de localizaciones gratuita y abierta.
 * **Compatibilidad:** Desde Android 9.0 (API 28) hasta Android 14+ (Kernel de radio AutoChips AC8257).
 * **Diseño:** XML Clásico con `ViewOutlineProvider` para recortes circulares dinámicos y Montserrat Font Family.
+* **RECORDATORIO** Esta aplicación está optimizada para resoluciones 1024x600
 
 ---
 
