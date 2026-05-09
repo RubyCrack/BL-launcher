@@ -29,6 +29,11 @@ import com.ruben.launcherruby.databinding.ActivityMainBinding
 import java.io.File
 import java.util.Locale
 import android.view.KeyEvent
+import android.media.session.MediaSessionManager
+import android.media.session.MediaController
+import android.media.MediaMetadata
+import android.content.ComponentName
+import android.media.session.PlaybackState
 
 @Suppress("DEPRECATION")
 class MainActivity : AppCompatActivity() {
@@ -45,6 +50,8 @@ class MainActivity : AppCompatActivity() {
     // Motor del GPS
     private lateinit var locationManager: LocationManager
 
+    private var activeMediaController: MediaController? = null
+
     private val requestLocationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permisos ->
         if (permisos[Manifest.permission.ACCESS_FINE_LOCATION] == true || permisos[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
             iniciarGPS()
@@ -56,35 +63,23 @@ class MainActivity : AppCompatActivity() {
     // Antena inteligente para interceptar Deezer y Spotify
     private val musicReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val accion = intent?.action ?: ""
-            val artist = intent?.getStringExtra("artist") ?: ""
-            val track  = intent?.getStringExtra("track") ?: ""
+            // Buscamos el nombre de la canción en todas las etiquetas posibles
+            val track = intent?.getStringExtra("track")
+                ?: intent?.getStringExtra("trackName")
+                ?: intent?.getStringExtra("deezer.android.app.track")
+                ?: ""
 
-            // 1. Capturamos si la música está sonando o no
-            // Spotify y Deezer suelen enviar un boolean llamado "playing"
-            val estaSonando = intent?.getBooleanExtra("playing", false) ?: false
+            val artist = intent?.getStringExtra("artist")
+                ?: intent?.getStringExtra("artistName")
+                ?: ""
 
             if (track.isNotEmpty()) {
-                val textoMusica = if (artist.isNotEmpty()) "$artist - $track" else track
-                binding.txtCancion.text = textoMusica
+                binding.txtCancion.text = if (artist.isNotEmpty()) "$artist - $track" else track
 
-                // 2. Lógica de Icono Dinámica (Marca + Estado)
-                if (estaSonando) {
-                    // Si suena, mostramos el logo de la App (Spotify o Deezer)
-                    if (accion.contains("spotify", ignoreCase = true)) {
-                        binding.iconoMusica.setImageResource(R.drawable.ic_spotify)
-                    } else {
-                        binding.iconoMusica.setImageResource(R.drawable.ic_deezer)
-                    }
-                    binding.iconoMusica.alpha = 1.0f // Brillo total
-                } else {
-                    // Si está en pausa, ponemos el icono universal de "PLAY"
-                    // para que el usuario sepa que al tocar ahí, se reanudará
-                    binding.iconoMusica.setImageResource(android.graphics.drawable.Icon.createWithResource(context!!, android.R.drawable.ic_media_play).resId)
-                    binding.iconoMusica.alpha = 0.7f // Un poco más apagado para indicar "espera"
+                // Detectamos que es Deezer por el nombre de la acción del intent
+                if (intent?.action?.contains("deezer") == true) {
+                    binding.iconoMusica.setImageResource(R.drawable.ic_deezer)
                 }
-
-                binding.iconoMusica.imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
             }
         }
     }
@@ -147,6 +142,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         configurarUI()
+        iniciarEscuchaMultimedia()
+        solicitarAccesoEspecial()
     }
 
     private fun configurarUI() {
@@ -307,12 +304,17 @@ class MainActivity : AppCompatActivity() {
 
         // Registro de antena de música
         val intentFilter = IntentFilter().apply {
+            // Los de siempre (Spotify y estándar)
             addAction("com.android.music.metachanged")
             addAction("com.spotify.music.metadatachanged")
-            // (Puedes añadir más si quieres, pero con estos dos ya cubres casi todo)
-            addAction("com.android.music.playstatechanged")
-            addAction("com.spotify.music.playbackstatechanged")
-            addAction("com.deezer.android.playbackstatechanged")
+
+            // 🔥 LOS ESPECÍFICOS PARA TU APK MODIFICADA 🔥
+            addAction("deezer.android.app.metachanged")
+            addAction("deezer.android.app.playbackstatechanged")
+            addAction("deezer.android.app.playstatechanged")
+
+            // Por si acaso también los estándar de Deezer
+            addAction("com.deezer.android.metachanged")
         }
         ContextCompat.registerReceiver(this, musicReceiver, intentFilter, ContextCompat.RECEIVER_EXPORTED)
     }
@@ -416,6 +418,111 @@ class MainActivity : AppCompatActivity() {
 
         intent.putExtra(Intent.EXTRA_KEY_EVENT, eventUp)
         sendOrderedBroadcast(intent, null)
+    }
+
+    private fun iniciarEscuchaMultimedia() {
+        if (!tienePermisoNotificaciones()) return
+
+        try {
+            val mm = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+            val componentName = ComponentName(this, NotificationReceiver::class.java)
+
+            fun actualizarUI(controller: MediaController?) {
+                activeMediaController = controller
+                val meta = controller?.metadata
+                val titulo = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                val artista = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                val pkg = controller?.packageName ?: ""
+
+                runOnUiThread {
+                    if (!titulo.isNullOrEmpty()) {
+                        binding.txtCancion.text = if (artista.isNullOrEmpty()) titulo else "$artista - $titulo"
+
+                        when {
+                            pkg.contains("deezer") -> binding.iconoMusica.setImageResource(R.drawable.ic_deezer)
+                            pkg.contains("spotify") -> binding.iconoMusica.setImageResource(R.drawable.ic_spotify)
+                            else -> binding.iconoMusica.setImageResource(android.R.drawable.ic_media_play)
+                        }
+                    }
+                }
+
+                // Control Play/Pause (Icono de la App)
+                binding.iconoMusica.setOnClickListener {
+                    activeMediaController?.let { controller ->
+                        val state = controller.playbackState?.state
+                        if (state == PlaybackState.STATE_PLAYING) {
+                            controller.transportControls.pause()
+                        } else {
+                            controller.transportControls.play()
+                        }
+                    } ?: enviarComandoMedia(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+
+                    // Pequeña vibración visual al tocar
+                    it.animate().scaleX(0.8f).scaleY(0.8f).setDuration(100).withEndAction {
+                        it.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
+                    }.start()
+                }
+
+                // Control Siguiente
+                binding.btnMusicaSiguiente.setOnClickListener {
+                    activeMediaController?.transportControls?.skipToNext()
+                        ?: enviarComandoMedia(KeyEvent.KEYCODE_MEDIA_NEXT)
+                }
+
+                // Control Anterior
+                binding.btnMusicaAnterior.setOnClickListener {
+                    activeMediaController?.transportControls?.skipToPrevious()
+                        ?: enviarComandoMedia(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                }
+            }
+
+            val callback = object : MediaController.Callback() {
+                override fun onMetadataChanged(metadata: MediaMetadata?) {
+                    actualizarUI(activeMediaController)
+                }
+                override fun onPlaybackStateChanged(state: PlaybackState?) {
+                    actualizarUI(activeMediaController)
+                }
+            }
+
+            val sesiones = mm.getActiveSessions(componentName)
+            if (sesiones.isNotEmpty()) {
+                val controller = sesiones[0]
+                actualizarUI(controller)
+                controller.registerCallback(callback)
+            }
+
+            mm.addOnActiveSessionsChangedListener({ controllers ->
+                if (!controllers.isNullOrEmpty()) {
+                    val c = controllers[0]
+                    actualizarUI(c)
+                    c.registerCallback(callback)
+                }
+            }, componentName)
+
+        } catch (e: SecurityException) {
+            android.util.Log.e("BlackBird", "Error de seguridad: ${e.message}")
+        }
+    }
+
+    private fun tienePermisoNotificaciones(): Boolean {
+        val contenido = android.provider.Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+        return contenido?.contains(packageName) == true
+    }
+
+    // 2. Función para mandar al usuario a los ajustes si no lo tiene
+    private fun solicitarAccesoEspecial() {
+        if (!tienePermisoNotificaciones()) {
+            try {
+                val intent = Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                Toast.makeText(this, "Activa BlackBird para ver la música", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                // Si por lo que sea no puede abrir la pantalla exacta, abre los ajustes generales
+                startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+            }
+        }
     }
 
 }

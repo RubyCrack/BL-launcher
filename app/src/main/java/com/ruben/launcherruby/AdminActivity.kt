@@ -68,66 +68,66 @@ class AdminActivity : AppCompatActivity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        binding = ActivityAdminBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            binding = ActivityAdminBinding.inflate(layoutInflater)
+            setContentView(binding.root)
 
-        prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
 
-        // Pedir permiso de almacenamiento si es necesario
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-
-        configurarCirculosAdmin()
-        escanearLaunchersInstalados()
-        cargarDatos()
-
-        // Lógica de selección de Launcher (Cíclica)
-        binding.txtLauncherPapa.setOnClickListener {
-            if (opcionesLauncher.isNotEmpty()) {
-                indicePapa = (indicePapa + 1) % opcionesLauncher.size
-                binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
+            // Pedir permiso de almacenamiento si es necesario
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
             }
-        }
 
-        binding.txtLauncherRuben.setOnClickListener {
-            if (opcionesLauncher.isNotEmpty()) {
-                indiceRuben = (indiceRuben + 1) % opcionesLauncher.size
-                binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
-            }
-        }
+            configurarCirculosAdmin()
+            escanearLaunchersInstalados()
+            cargarDatos()
 
-        binding.btnSelectorManual.setOnClickListener {
-            val intent = Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_HOME)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            startActivity(Intent.createChooser(intent, "Selecciona Launcher"))
-        }
-
-        binding.framePapaAdmin.setOnClickListener { pickFotoPapa.launch(arrayOf("image/*")) }
-        binding.frameRubenAdmin.setOnClickListener { pickFotoRuben.launch(arrayOf("image/*")) }
-        binding.btnGuardar.setOnClickListener { guardarCambios() }
-        binding.btnVolver.setOnClickListener {
-            finish()
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-        }
-
-        // --- BUSCADOR INTELIGENTE EN VIVO ---
-        binding.editUbicacion.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val query = s.toString().trim()
-                if (query.length > 2) { // Empezar a buscar a partir de 3 letras
-                    ejecutarBusquedaRemota(query)
+            // Lógica de selección de Launcher (Cíclica)
+            binding.txtLauncherPapa.setOnClickListener {
+                if (opcionesLauncher.isNotEmpty()) {
+                    indicePapa = (indicePapa + 1) % opcionesLauncher.size
+                    binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
                 }
             }
-            override fun afterTextChanged(s: android.text.Editable?) {}
-        })
 
-    }
+            binding.txtLauncherRuben.setOnClickListener {
+                if (opcionesLauncher.isNotEmpty()) {
+                    indiceRuben = (indiceRuben + 1) % opcionesLauncher.size
+                    binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
+                }
+            }
+
+            binding.btnSelectorManual.setOnClickListener {
+                val intent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                startActivity(Intent.createChooser(intent, "Selecciona Launcher"))
+            }
+
+            binding.framePapaAdmin.setOnClickListener { pickFotoPapa.launch(arrayOf("image/*")) }
+            binding.frameRubenAdmin.setOnClickListener { pickFotoRuben.launch(arrayOf("image/*")) }
+            binding.btnGuardar.setOnClickListener { guardarCambios() }
+            binding.btnVolver.setOnClickListener {
+                finish()
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            }
+
+            // --- BUSCADOR INTELIGENTE EN VIVO ---
+            binding.editUbicacion.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    val query = s.toString().trim()
+                    if (query.length > 2) { // Empezar a buscar a partir de 3 letras
+                        ejecutarBusquedaRemota(query)
+                    }
+                }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+
+        }
 
     @Suppress("DEPRECATION")
     override fun onResume() {
