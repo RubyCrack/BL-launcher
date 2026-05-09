@@ -28,6 +28,7 @@ import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.databinding.ActivityMainBinding
 import java.io.File
 import java.util.Locale
+import android.view.KeyEvent
 
 @Suppress("DEPRECATION")
 class MainActivity : AppCompatActivity() {
@@ -38,7 +39,6 @@ class MainActivity : AppCompatActivity() {
 
     // Control de tiempo para no saturar internet (Actualiza cada 15 mins)
     private var ultimaActualizacionTiempo: Long = 0
-
     // Motor de voz
     private var tts: TextToSpeech? = null
 
@@ -58,17 +58,30 @@ class MainActivity : AppCompatActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val accion = intent?.action ?: ""
             val artist = intent?.getStringExtra("artist") ?: ""
-            val track = intent?.getStringExtra("track") ?: ""
+            val track  = intent?.getStringExtra("track") ?: ""
+
+            // 1. Capturamos si la música está sonando o no
+            // Spotify y Deezer suelen enviar un boolean llamado "playing"
+            val estaSonando = intent?.getBooleanExtra("playing", false) ?: false
 
             if (track.isNotEmpty()) {
                 val textoMusica = if (artist.isNotEmpty()) "$artist - $track" else track
                 binding.txtCancion.text = textoMusica
 
-                // CAMBIO DE ICONO DINÁMICO
-                if (accion.contains("spotify", ignoreCase = true)) {
-                    binding.iconoMusica.setImageResource(R.drawable.ic_spotify)
+                // 2. Lógica de Icono Dinámica (Marca + Estado)
+                if (estaSonando) {
+                    // Si suena, mostramos el logo de la App (Spotify o Deezer)
+                    if (accion.contains("spotify", ignoreCase = true)) {
+                        binding.iconoMusica.setImageResource(R.drawable.ic_spotify)
+                    } else {
+                        binding.iconoMusica.setImageResource(R.drawable.ic_deezer)
+                    }
+                    binding.iconoMusica.alpha = 1.0f // Brillo total
                 } else {
-                    binding.iconoMusica.setImageResource(R.drawable.ic_deezer)
+                    // Si está en pausa, ponemos el icono universal de "PLAY"
+                    // para que el usuario sepa que al tocar ahí, se reanudará
+                    binding.iconoMusica.setImageResource(android.graphics.drawable.Icon.createWithResource(context!!, android.R.drawable.ic_media_play).resId)
+                    binding.iconoMusica.alpha = 0.7f // Un poco más apagado para indicar "espera"
                 }
 
                 binding.iconoMusica.imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
@@ -120,7 +133,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Tiempo por defecto (Madrid)
-        actualizarTiempoReal(40.4168, -3.7038)
+        val latDef = prefs.getFloat(AdminActivity.KEY_LAT_DEFAULT, 40.4168f) // Madrid por defecto
+        val lonDef = prefs.getFloat(AdminActivity.KEY_LON_DEFAULT, -3.7038f)
+
+        actualizarTiempoReal(latDef.toDouble(), lonDef.toDouble())
 
         binding.btnConfiguracion.setOnClickListener {
             try {
@@ -173,6 +189,25 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {}
         })
+
+        // Control Play/Pause (Icono de la App)
+        binding.iconoMusica.setOnClickListener {
+            enviarComandoMedia(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            // Pequeña vibración visual al tocar
+            it.animate().scaleX(0.8f).scaleY(0.8f).setDuration(100).withEndAction {
+                it.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
+            }.start()
+        }
+
+        // Control Siguiente
+        binding.btnMusicaSiguiente.setOnClickListener {
+            enviarComandoMedia(KeyEvent.KEYCODE_MEDIA_NEXT)
+        }
+
+        // Control Anterior
+        binding.btnMusicaAnterior.setOnClickListener {
+            enviarComandoMedia(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
 
         ejecutarAnimacionEntrada()
     }
@@ -275,6 +310,9 @@ class MainActivity : AppCompatActivity() {
             addAction("com.android.music.metachanged")
             addAction("com.spotify.music.metadatachanged")
             // (Puedes añadir más si quieres, pero con estos dos ya cubres casi todo)
+            addAction("com.android.music.playstatechanged")
+            addAction("com.spotify.music.playbackstatechanged")
+            addAction("com.deezer.android.playbackstatechanged")
         }
         ContextCompat.registerReceiver(this, musicReceiver, intentFilter, ContextCompat.RECEIVER_EXPORTED)
     }
@@ -330,6 +368,7 @@ class MainActivity : AppCompatActivity() {
             locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
             val locationListener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
+                    if (location == null) return
                     val speedKmH = (location.speed * 3.6).toInt()
                     binding.txtVelocidad.text = speedKmH.toString()
                     actualizarTiempoReal(location.latitude, location.longitude)
@@ -365,4 +404,18 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { ultimaActualizacionTiempo = 0 }
         }.start()
     }
+
+    private fun enviarComandoMedia(keyCode: Int) {
+        val eventDown = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)
+        val eventUp = KeyEvent(KeyEvent.ACTION_UP, keyCode)
+
+        val intent = Intent(Intent.ACTION_MEDIA_BUTTON)
+
+        intent.putExtra(Intent.EXTRA_KEY_EVENT, eventDown)
+        sendOrderedBroadcast(intent, null)
+
+        intent.putExtra(Intent.EXTRA_KEY_EVENT, eventUp)
+        sendOrderedBroadcast(intent, null)
+    }
+
 }

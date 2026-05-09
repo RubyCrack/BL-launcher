@@ -135,7 +135,8 @@
 
                 <ImageView
                     android:id="@+id/glowPapa"
-                    android:layout_width="180dp" android:layout_height="180dp" android:layout_gravity="center"
+                    android:layout_width="170dp"
+                    android:layout_height="170dp" android:layout_gravity="center"
                     android:src="@drawable/glow_papa"
                     android:alpha="0"/>
 
@@ -188,8 +189,8 @@
 
                 <ImageView
                     android:id="@+id/glowRuben"
-                    android:layout_width="155dp"
-                    android:layout_height="155dp"
+                    android:layout_width="170dp"
+                    android:layout_height="170dp"
                     android:layout_gravity="center"
                     android:src="@drawable/glow_ruben"
                     android:alpha="0"/>
@@ -263,10 +264,9 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:background="@drawable/bg_perfil_ruben"
-        android:backgroundTint="#80000000"
+        android:background="@drawable/bg_controles_musica"
         android:gravity="center"
-        android:paddingHorizontal="20dp"
+        android:paddingHorizontal="15dp"
         android:paddingVertical="8dp"
         android:layout_marginBottom="70dp"
         app:layout_constraintBottom_toBottomOf="parent"
@@ -274,12 +274,23 @@
         app:layout_constraintEnd_toEndOf="parent">
 
         <ImageView
+            android:id="@+id/btnMusicaAnterior"
+            android:layout_width="35dp"
+            android:layout_height="35dp"
+            android:padding="8dp"
+            android:src="@android:drawable/ic_media_previous"
+            app:tint="#FFFFFF"
+            android:background="?attr/selectableItemBackgroundBorderless"/>
+
+        <ImageView
             android:id="@+id/iconoMusica"
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:layout_marginEnd="8dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="10dp"
+            android:padding="5dp"
             android:src="@android:drawable/ic_media_play"
-            app:tint="#FFFFFF" />
+            app:tint="#FFFFFF"
+            android:background="?attr/selectableItemBackgroundBorderless"/>
 
         <TextView
             android:id="@+id/txtCancion"
@@ -290,8 +301,18 @@
             android:textSize="12sp"
             android:fontFamily="@font/montserrat"
             android:textStyle="bold"
-            android:maxWidth="250dp"
+            android:maxWidth="200dp"
             android:ellipsize="marquee"
-            android:singleLine="true"/>
+            android:singleLine="true"
+            android:layout_marginEnd="10dp"/>
+
+        <ImageView
+            android:id="@+id/btnMusicaSiguiente"
+            android:layout_width="35dp"
+            android:layout_height="35dp"
+            android:padding="8dp"
+            android:src="@android:drawable/ic_media_next"
+            app:tint="#FFFFFF"
+            android:background="?attr/selectableItemBackgroundBorderless"/>
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>
