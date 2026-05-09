@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.databinding.ActivityAdminBinding
 import java.io.File
 import java.io.FileOutputStream
+import android.location.Geocoder
 
 class AdminActivity : AppCompatActivity() {
 
@@ -28,19 +29,23 @@ class AdminActivity : AppCompatActivity() {
         const val KEY_SESION_ACTIVA = "sesion_activa"
         const val KEY_PKG_PAPA      = "pkg_papa"
         const val KEY_PKG_RUBEN     = "pkg_ruben"
+        const val KEY_UBICACION_NOM = "ubicacion_nombre"
+        const val KEY_LAT_DEFAULT   = "lat_default"
+        const val KEY_LON_DEFAULT   = "lon_default"
     }
 
     private lateinit var binding: ActivityAdminBinding
     private lateinit var prefs: SharedPreferences
 
+    private var searchJob: Thread? = null // Para cancelar búsquedas viejas si escribes rápido
+
     private var opcionesLauncher = mutableListOf<Pair<String, String>>()
     private var indicePapa = 0
     private var indiceRuben = 0
 
+    // --- LANZADORES DE PERMISOS Y FOTOS ---
     private val requestPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-        if (!isGranted) {
-            Toast.makeText(this, "Si no das permiso, algunas fotos podrían no cargar", Toast.LENGTH_LONG).show()
-        }
+        if (!isGranted) Toast.makeText(this, "Aviso: Las fotos podrían no cargar sin permiso", Toast.LENGTH_LONG).show()
     }
 
     private val pickFotoPapa = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -70,6 +75,7 @@ class AdminActivity : AppCompatActivity() {
 
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
 
+        // Pedir permiso de almacenamiento si es necesario
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             requestPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
@@ -78,6 +84,7 @@ class AdminActivity : AppCompatActivity() {
         escanearLaunchersInstalados()
         cargarDatos()
 
+        // Lógica de selección de Launcher (Cíclica)
         binding.txtLauncherPapa.setOnClickListener {
             if (opcionesLauncher.isNotEmpty()) {
                 indicePapa = (indicePapa + 1) % opcionesLauncher.size
@@ -107,17 +114,25 @@ class AdminActivity : AppCompatActivity() {
             finish()
             overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         }
+
+        // --- BUSCADOR INTELIGENTE EN VIVO ---
+        binding.editUbicacion.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val query = s.toString().trim()
+                if (query.length > 2) { // Empezar a buscar a partir de 3 letras
+                    ejecutarBusquedaRemota(query)
+                }
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+
     }
 
-    // --- NUEVO: MODO INMERSIVO ABSOLUTO ---
+    @Suppress("DEPRECATION")
     override fun onResume() {
         super.onResume()
         ocultarBarrasSistema()
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) ocultarBarrasSistema()
     }
 
     private fun ocultarBarrasSistema() {
@@ -128,25 +143,18 @@ class AdminActivity : AppCompatActivity() {
                 or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_FULLSCREEN)
     }
-    // ----------------------------------------
 
     private fun escanearLaunchersInstalados() {
-        val intent = Intent(Intent.ACTION_MAIN)
-        intent.addCategory(Intent.CATEGORY_HOME)
-
+        val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
         val resolveInfos = packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
         opcionesLauncher.clear()
 
         for (info in resolveInfos) {
             val pkgName = info.activityInfo.packageName
             val appName = info.loadLabel(packageManager).toString().uppercase()
-            if (pkgName != packageName) {
-                opcionesLauncher.add(Pair(appName, pkgName))
-            }
+            if (pkgName != packageName) opcionesLauncher.add(Pair(appName, pkgName))
         }
-        if (opcionesLauncher.isEmpty()) {
-            opcionesLauncher.add(Pair("RADIO ORIGINAL", "com.android.launcher3"))
-        }
+        if (opcionesLauncher.isEmpty()) opcionesLauncher.add(Pair("RADIO ORIGINAL", "com.android.launcher3"))
     }
 
     private fun guardarImagenLocal(uri: Uri, fileName: String): String? {
@@ -160,7 +168,6 @@ class AdminActivity : AppCompatActivity() {
             file.absolutePath
         } catch (e: Exception) {
             e.printStackTrace()
-            Toast.makeText(this, getString(R.string.error_generic), Toast.LENGTH_SHORT).show()
             null
         }
     }
@@ -179,28 +186,30 @@ class AdminActivity : AppCompatActivity() {
     }
 
     private fun cargarDatos() {
+        // Cargar ciudad guardada
+        binding.editUbicacion.setText(prefs.getString(KEY_UBICACION_NOM, "Salamanca, ES"))
+
+        // Cargar nombres
         binding.editNombrePapa.setText(prefs.getString(KEY_NOMBRE_PAPA, getString(R.string.nombre_papa_default)))
         binding.editNombreRuben.setText(prefs.getString(KEY_NOMBRE_RUBEN, getString(R.string.nombre_ruben_default)))
 
-        val pathPapa = prefs.getString(KEY_FOTO_PAPA, null)
-        if (!pathPapa.isNullOrEmpty()) {
-            val file = File(pathPapa)
-            if (file.exists()) binding.imgPapaAdmin.setImageURI(Uri.fromFile(file))
+        // Cargar fotos si existen
+        listOf(Pair(KEY_FOTO_PAPA, binding.imgPapaAdmin), Pair(KEY_FOTO_RUBEN, binding.imgRubenAdmin)).forEach { (key, img) ->
+            val path = prefs.getString(key, null)
+            if (!path.isNullOrEmpty()) {
+                val file = File(path)
+                if (file.exists()) img.setImageURI(Uri.fromFile(file))
+            }
         }
 
-        val pathRuben = prefs.getString(KEY_FOTO_RUBEN, null)
-        if (!pathRuben.isNullOrEmpty()) {
-            val file = File(pathRuben)
-            if (file.exists()) binding.imgRubenAdmin.setImageURI(Uri.fromFile(file))
-        }
-
+        // Seleccionar en la lista los launchers que ya estaban guardados
         if (opcionesLauncher.isNotEmpty()) {
-            val pkgPapa = prefs.getString(KEY_PKG_PAPA, "com.android.launcher3")
-            indicePapa = opcionesLauncher.indexOfFirst { it.second == pkgPapa }.coerceAtLeast(0)
+            val pkgP = prefs.getString(KEY_PKG_PAPA, "com.android.launcher3")
+            indicePapa = opcionesLauncher.indexOfFirst { it.second == pkgP }.coerceAtLeast(0)
             binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
 
-            val pkgRuben = prefs.getString(KEY_PKG_RUBEN, "com.telenav.launcher")
-            indiceRuben = opcionesLauncher.indexOfFirst { it.second == pkgRuben }.coerceAtLeast(0)
+            val pkgR = prefs.getString(KEY_PKG_RUBEN, "com.telenav.launcher")
+            indiceRuben = opcionesLauncher.indexOfFirst { it.second == pkgR }.coerceAtLeast(0)
             binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
         }
     }
@@ -208,26 +217,92 @@ class AdminActivity : AppCompatActivity() {
     private fun guardarCambios() {
         val nPapa = binding.editNombrePapa.text.toString().trim().uppercase()
         val nRuben = binding.editNombreRuben.text.toString().trim().uppercase()
+        val ciudad = binding.editUbicacion.text.toString().trim()
 
-        if (nPapa.isEmpty() || nRuben.isEmpty()) {
-            Toast.makeText(this, getString(R.string.toast_vacios), Toast.LENGTH_SHORT).show()
+        if (nPapa.isEmpty() || nRuben.isEmpty() || ciudad.isEmpty()) {
+            Toast.makeText(this, "Rellena todos los campos", Toast.LENGTH_SHORT).show()
             return
         }
 
         val editor = prefs.edit()
-            .putString(KEY_NOMBRE_PAPA, nPapa)
-            .putString(KEY_NOMBRE_RUBEN, nRuben)
-            .remove(KEY_SESION_ACTIVA)
+        editor.putString(KEY_NOMBRE_PAPA, nPapa)
+        editor.putString(KEY_NOMBRE_RUBEN, nRuben)
+        editor.putString(KEY_UBICACION_NOM, ciudad)
 
+        // 🔥 IMPORTANTE: Guardamos también el PAQUETE del launcher seleccionado
         if (opcionesLauncher.isNotEmpty()) {
             editor.putString(KEY_PKG_PAPA, opcionesLauncher[indicePapa].second)
             editor.putString(KEY_PKG_RUBEN, opcionesLauncher[indiceRuben].second)
         }
 
-        editor.apply()
+        // --- TRADUCIR CIUDAD A COORDENADAS ---
+        try {
+            val geocoder = Geocoder(this)
+            val direcciones = geocoder.getFromLocationName(ciudad, 1)
+            if (!direcciones.isNullOrEmpty()) {
+                val loc = direcciones[0]
+                editor.putFloat(KEY_LAT_DEFAULT, loc.latitude.toFloat())
+                editor.putFloat(KEY_LON_DEFAULT, loc.longitude.toFloat())
+            } else {
+                Toast.makeText(this, "Ciudad no encontrada, usando última válida", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
 
-        Toast.makeText(this, getString(R.string.toast_guardados), Toast.LENGTH_SHORT).show()
+        editor.apply()
+        Toast.makeText(this, "Configuración guardada", Toast.LENGTH_SHORT).show()
+
         finish()
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
+
+    private fun ejecutarBusquedaRemota(query: String) {
+        // 1. Cancelamos la búsqueda anterior inmediatamente
+        searchJob?.interrupt()
+
+        searchJob = Thread {
+            try {
+                // 💡 MEJORA 1: Debounce (Espera 500ms antes de llamar a Internet)
+                // Si el usuario escribe otra letra antes de medio segundo, este hilo muere
+                // y no gastamos datos ni procesador de la radio innecesariamente.
+                Thread.sleep(500)
+
+                val urlString = "https://nominatim.openstreetmap.org/search?q=${query.replace(" ", "+")}&countrycodes=es&format=json&addressdetails=1&limit=5"
+                val connection = java.net.URL(urlString).openConnection() as java.net.HttpURLConnection
+                connection.setRequestProperty("User-Agent", "BlackBirdLauncher-CarApp")
+
+                if (connection.responseCode == 200) {
+                    val response = connection.inputStream.bufferedReader().use { it.readText() }
+                    val jsonArray = org.json.JSONArray(response)
+                    val resultados = mutableListOf<String>()
+
+                    for (i in 0 until jsonArray.length()) {
+                        val obj = jsonArray.getJSONObject(i)
+                        val nombreLargo = obj.getString("display_name")
+                        val partes = nombreLargo.split(",")
+                        // Limpiamos el nombre: "Salamanca, Castilla y León" en vez de toda la dirección postal
+                        val nombreCorto = if (partes.size > 2) "${partes[0]}, ${partes[1]}" else partes[0]
+                        resultados.add(nombreCorto.trim())
+                    }
+
+                    runOnUiThread {
+                        // 🎨 MEJORA 2: Usamos tu item_dropdown personalizado
+                        val adapter = android.widget.ArrayAdapter(this, R.layout.item_dropdown, resultados)
+                        binding.editUbicacion.setAdapter(adapter)
+
+                        // Solo mostramos si el usuario todavía tiene el foco en el buscador
+                        if (!isFinishing && binding.editUbicacion.hasFocus()) {
+                            binding.editUbicacion.showDropDown()
+                        }
+                    }
+                }
+            } catch (e: InterruptedException) {
+                // Es normal: el hilo se canceló porque el usuario escribió otra letra
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+        searchJob?.start()
     }
 }
