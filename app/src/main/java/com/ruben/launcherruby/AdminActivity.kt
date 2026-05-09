@@ -151,10 +151,30 @@ class AdminActivity : AppCompatActivity() {
 
         for (info in resolveInfos) {
             val pkgName = info.activityInfo.packageName
-            val appName = info.loadLabel(packageManager).toString().uppercase()
-            if (pkgName != packageName) opcionesLauncher.add(Pair(appName, pkgName))
+
+            // 🛡️ ESCUDO 1: Ignoramos los procesos fantasma del sistema Android
+            if (pkgName.contains("fallback", ignoreCase = true) ||
+                pkgName.contains("setupwizard", ignoreCase = true)) {
+                continue
+            }
+
+            var appName = info.loadLabel(packageManager).toString().trim().uppercase()
+
+            // 🛡️ ESCUDO 2: Si el launcher no tiene nombre, le ponemos uno para que NUNCA mida 0 píxeles
+            if (appName.isEmpty()) {
+                appName = "SISTEMA ($pkgName)"
+            }
+
+            // Añadimos a la lista si no es nuestro propio Launcher Ruby
+            if (pkgName != packageName) {
+                opcionesLauncher.add(Pair(appName, pkgName))
+            }
         }
-        if (opcionesLauncher.isEmpty()) opcionesLauncher.add(Pair("RADIO ORIGINAL", "com.android.launcher3"))
+
+        // Salvavidas por si falla todo
+        if (opcionesLauncher.isEmpty()) {
+            opcionesLauncher.add(Pair("RADIO ORIGINAL", "com.android.launcher3"))
+        }
     }
 
     private fun guardarImagenLocal(uri: Uri, fileName: String): String? {
