@@ -4,47 +4,69 @@
 
 Un Launcher de Android personalizado y ultraligero diseñado específicamente para radios de coche (Head Units). 
 
-Inspirado en las interfaces premium de Smart TV (estilo HBO/Netflix), este launcher soluciona el problema de compartir el coche permitiendo seleccionar rápidamente "Quién está conduciendo" para cargar las apps favoritas de cada conductor de forma automática.
-
-<img width="1257" height="704" alt="{9E9D47D8-63BD-49F3-9469-52BA5581F0AE}" src="https://github.com/user-attachments/assets/9bceb91b-4540-4484-b225-a758e08d088f" />
+Inspirado en las interfaces premium de Smart TV (estilo HBO/Netflix), este launcher soluciona el problema de compartir el coche permitiendo seleccionar rápidamente **"Quién está conduciendo"** para cargar las apps favoritas de cada conductor de forma automática.
 
 ---
 
-## ✨ Características Principales (Features)
-* **Gestión de Perfiles Dual:** Interfaz rápida para elegir entre dos conductores principales (ej. Papá y Rubén).
-* **Auto-Lanzamiento Inteligente:** Recuerda la última sesión y lanza el launcher por defecto de ese usuario. Incluye un retardo de 2.5 segundos que permite cancelar la acción si se desea cambiar de perfil.
-* **Diseño Premium y Deportivo:** Círculos XL (220dp) con un elegante borde base "Rojo Vino" y un halo de selección "Neón Rojo" multicapa.
-* **Animaciones Instantáneas:** Respuesta háptica visual ultrarrápida al seleccionar un perfil, con cálculo matemático de centrado para pantallas apaisadas.
-* **Imágenes Blindadas:** Las fotos de perfil seleccionadas se clonan y guardan de forma local y privada en la app. No se perderán aunque se borren de la galería del coche o se extraiga el USB.
-* **Recuperación Inmediata (Auto-Reset):** Gracias a la gestión inteligente del ciclo de vida (`onResume`), si el usuario vuelve atrás desde su perfil, el launcher restaura instantáneamente la pantalla de inicio sin cuelgues ni pantallas en negro.
-* **Modo Administrador Seguro:** Menú de configuración para cambiar nombres y fotos con reseteo automático de sesión al guardar cambios.
+## 📸 Capturas de Pantalla (V1.7)
+<p align="center">
+  ### Pantalla Principal
+</p>
+
+<p align="center">
+  <img width="873" height="491" alt="menu" src="https://github.com/user-attachments/assets/06e0e519-364f-43f8-a714-fd6f713ff772" />
+</p>
+
+<p align="center">
+  *El centro de control dinámico con GPS, Clima y Música integrada.*
+</p>
+
+<p align="center">
+  ### Menú de Administración Pro
+</p>
+<p align="center">
+  <img width="872" height="492" alt="Admin_perfiles" src="https://github.com/user-attachments/assets/b44249fa-614c-4d7f-8d7e-8950464fdf18" />
+</p>
+
+<p align="center">
+  *Configuración rápida con buscador de ciudades inteligente y selección de launchers.*
+</p>
 
 ---
 
-## ⚙️ Hardware y Compatibilidad
-Este proyecto está optimizado para funcionar en entornos de radio de coche con Android (radio con la que se han hecho las pruebas):
+## ✨ Características de la V1.7 "The Cockpit Experience"
 
-* **Sistema Operativo:** Android 9.0 (API Nivel 28)
-* **Resolución Optimizada:** 1024 x 600 (Orientación Horizontal / Landscape)
-* **Procesador (SoC):** Compatible con placas base **AutoChips AC8257**.
-* **Vehículo de Pruebas:** Citroën C4
+Esta versión consolida el launcher como una herramienta de información en tiempo real:
+
+* 🛰️ **Velocímetro GPS de Alta Precisión:** Lectura real de velocidad en km/h sincronizada con la antena del vehículo.
+* 🌦️ **Clima Dinámico Pro:** Widget meteorológico que se auto-geolocaliza según la posición del coche usando la API de Open-Meteo.
+* 🎵 **Control Multimedia Total:** * Botones de control directo (Anterior, Play/Pause, Siguiente).
+    * **Iconos Inteligentes:** El widget detecta si suena Spotify o Deezer y cambia el logo automáticamente.
+    * **Estado Visual:** El icono central cambia a un botón de "Play" cuando la música se detiene.
+* 🔍 **Buscador Geográfico Nominatim:** Configuración de ubicación mediante búsqueda por nombre de ciudad, con un menú desplegable anclado lateralmente para no tapar la interfaz.
+* 🚜 **Admin Compacto y Ergonómico:** Interfaz de ajustes optimizada para evitar scrolls innecesarios y facilitar el uso con guantes o en movimiento.
 
 ---
 
 ## 🛠️ Stack Tecnológico
+
 * **Lenguaje:** Kotlin 100%
-* **Entorno:** Android Studio
-* **Arquitectura UI:** ViewBinding (código seguro, limpio y libre de `findViewById`) y XML Clásico con ViewOutlineProvider para recortes circulares dinámicos.
-* **Persistencia:** SharedPreferences y almacenamiento de archivos local (File I/O).
-* **Seguridad:** Gestión de Permisos Dinámicos modernos (ActivityResultContracts).
+* **Arquitectura:** ViewBinding para un código seguro y eficiente.
+* **APIs Externas:** * **Open-Meteo:** Datos meteorológicos sin necesidad de claves de API complejas.
+    * **Nominatim (OSM):** Búsqueda de localizaciones gratuita y abierta.
+* **Compatibilidad:** Desde Android 9.0 (API 28) hasta Android 14+ (Kernel de radio AutoChips AC8257).
+* **Diseño:** XML Clásico con `ViewOutlineProvider` para recortes circulares dinámicos y Montserrat Font Family.
+* **RECORDATORIO** Esta aplicación está optimizada para resoluciones 1024x600
 
 ---
 
-## 🚀 Instalación
-1. Descarga el archivo `BlackBird_v1.3.apk` desde la sección de **Releases** (o compílalo tú mismo con Android Studio).
-2. Instala la APK en tu radio usando un explorador de archivos o un pendrive USB.
-3. Al pulsar el botón "Home" del coche, selecciona **BlackBird Launcher** y dale a "Siempre".
+## 🚀 Instalación y Uso
+
+1.  Descarga la última APK desde la sección de **Releases**.
+2.  Instala en tu radio mediante USB o explorador de archivos.
+3.  Establece **BlackBird** como aplicación de inicio predeterminada.
+4.  Configura tus perfiles en el menú inferior y ¡disfruta de la conducción!
 
 ---
 
-*Desarrollado con pasión para mejorar la experiencia de conducción diaria.* 🚗💨
+Desarrollado con pasión para mejorar la experiencia de conducción diaria. 🚗💨
