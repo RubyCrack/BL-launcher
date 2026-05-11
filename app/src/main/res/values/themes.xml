@@ -1,21 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Base.Theme.LauncherRuby" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+
+    <!-- Base: fullscreen, sin ActionBar, sin título -->
+    <style name="Base.Theme.LauncherRuby" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+
     </style>
 
+    <!-- Tema principal de la app -->
     <style name="Theme.LauncherRuby" parent="Base.Theme.LauncherRuby" />
-    <style name="Theme.LauncherRuby.Translucent" parent="Theme.LauncherRuby">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">#B3000000</item> <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
-    </style>
+
+    <!-- Splash screen: fondo personalizado -->
     <style name="Theme.LauncherRuby.Splash" parent="Theme.LauncherRuby">
         <item name="android:windowBackground">@drawable/splash_background</item>
     </style>
-    <style name="Theme.LauncherRuby.Transparent" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="android:windowBackground">@android:color/transparent</item>
+
+    <!--
+        Translúcido: para SettingsActivity.
+        - windowIsTranslucent=true  → Android mantiene renderizado la Activity de debajo
+        - windowBackground=#B3000000 → oscurece el fondo un 70% (igual que Vivid)
+        - Animation.Dialog           → transición suave al abrir/cerrar
+        NOTA: NO usar windowIsFloating=true aquí, haría la ventana tamaño diálogo.
+    -->
+    <style name="Theme.LauncherRuby.Translucent" parent="Theme.LauncherRuby">
         <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowBackground">#B3000000</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
     </style>
+
 </resources>
