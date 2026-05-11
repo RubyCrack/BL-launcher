@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!-- Brightness label -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Brightness"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp"
+        android:fontFamily="@font/montserrat"
+        android:textStyle="bold"
+        android:layout_marginBottom="12dp" />
+
+    <!-- Segmented: Manual · Auto -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="44dp"
+        android:orientation="horizontal"
+        android:background="@drawable/bg_segmented_control"
+        android:layout_marginBottom="24dp">
+
+        <TextView
+            android:id="@+id/btnBrilloManual"
+            android:layout_width="100dp"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="Manual"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:fontFamily="@font/montserrat"
+            android:background="@drawable/bg_segment_item"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <TextView
+            android:id="@+id/btnBrilloAuto"
+            android:layout_width="100dp"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="Auto"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:fontFamily="@font/montserrat"
+            android:background="@drawable/bg_segment_item"
+            android:alpha="0.5"
+            android:clickable="true"
+            android:focusable="true" />
+
+    </LinearLayout>
+
+    <!-- Slider de brillo (visible solo en modo Manual) -->
+    <LinearLayout
+        android:id="@+id/layoutSeekBrillo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="8dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Nivel"
+                android:textColor="#AAFFFFFF"
+                android:textSize="13sp"
+                android:fontFamily="@font/montserrat" />
+
+            <TextView
+                android:id="@+id/txtBrilloValor"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="70%"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold" />
+
+        </LinearLayout>
+
+        <SeekBar
+            android:id="@+id/seekBrillo"
+            android:layout_width="280dp"
+            android:layout_height="wrap_content"
+            android:max="90"
+            android:progress="60"
+            android:progressTint="#FFFFFF"
+            android:thumbTint="#FFFFFF" />
+
+    </LinearLayout>
+
+</LinearLayout>

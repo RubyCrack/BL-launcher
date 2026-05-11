@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="52dp"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingHorizontal="8dp"
+    android:background="?attr/selectableItemBackground"
+    android:clickable="true"
+    android:focusable="true">
+
+    <!-- Señal (barras ASCII desde código) -->
+    <TextView
+        android:id="@+id/txtWifiSenal"
+        android:layout_width="44dp"
+        android:layout_height="wrap_content"
+        android:text="▂···"
+        android:textColor="#AAFFFFFF"
+        android:textSize="13sp"
+        android:fontFamily="monospace"
+        android:layout_marginEnd="12dp" />
+
+    <!-- Nombre SSID -->
+    <TextView
+        android:id="@+id/txtWifiNombre"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:text="Red Wi-Fi"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp"
+        android:fontFamily="@font/montserrat"
+        android:maxLines="1"
+        android:ellipsize="end" />
+
+    <!-- Estado (Conectado / vacío) -->
+    <TextView
+        android:id="@+id/txtWifiEstado"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Conectado"
+        android:textColor="#4CAF50"
+        android:textSize="12sp"
+        android:fontFamily="@font/montserrat"
+        android:visibility="gone" />
+
+</LinearLayout>
