@@ -49,6 +49,10 @@ object Prefs {
         const val GPS_INTERVALO_MS  = "gps_intervalo_ms"
         const val GPS_DISTANCIA_M   = "gps_distancia_m"
         const val VELOCIMETRO_ON    = "velocimetro_visible"
+        const val LAT_CASA    = "lat_casa"
+        const val LON_CASA    = "lon_casa"
+        const val LAT_TRABAJO = "lat_trabajo"
+        const val LON_TRABAJO = "lon_trabajo"
 
         // ── Modo nocturno ─────────────────────────────────────────────────
         const val MODO_NOCHE        = "modo_noche"
@@ -62,6 +66,7 @@ object Prefs {
 
         // ── Música ────────────────────────────────────────────────────────
         const val MUSICA_PKG_PREF   = "musica_paquete_preferido"
+        const val MUSICA_PERMISO_PEDIDO = "permiso_musica_pedido"
     }
 
     object Default {

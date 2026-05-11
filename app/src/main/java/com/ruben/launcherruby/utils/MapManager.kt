@@ -25,7 +25,8 @@ class MapManager(
     private val prefs: SharedPreferences
 ) : OnMapReadyCallback {
 
-    private var googleMap: GoogleMap? = null
+    var googleMap: GoogleMap? = null
+        private set
     private var marcadorDestino: Marker? = null
     private var miUbicacion: LatLng? = null
 
@@ -125,4 +126,5 @@ class MapManager(
             googleMap?.animateCamera(CameraUpdateFactory.newLatLngZoom(it, 17f))
         }
     }
+
 }
