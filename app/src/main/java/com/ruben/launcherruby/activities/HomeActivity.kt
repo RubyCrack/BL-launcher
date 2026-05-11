@@ -43,6 +43,9 @@ class HomeActivity : AppCompatActivity(),
     private lateinit var musicManager: MusicManager
     private lateinit var weatherManager: WeatherManager
 
+    private var ultimoEstadoNoche: Boolean? = null
+    private var animacionRotacion: android.animation.ObjectAnimator? = null
+
     // ── Reloj ────────────────────────────────────────────────────────────────
     private val handlerReloj = Handler(Looper.getMainLooper())
     private val runnableReloj = object : Runnable {
@@ -62,17 +65,28 @@ class HomeActivity : AppCompatActivity(),
             val estado = ultimoEstado
             if (estado != null && estado.duracion > 0 && musicManager.estaReproduciendo()) {
                 binding.musicProgress.max = estado.duracion.toInt()
-                binding.musicProgress.progress =
-                    (estado.posicion + (System.currentTimeMillis() - ultimoTimestamp))
-                        .coerceAtMost(estado.duracion).toInt()
+                binding.musicProgress.progress = (estado.posicion + (System.currentTimeMillis() - ultimoTimestamp))
+                    .coerceAtMost(estado.duracion).toInt()
             }
             progressHandler.postDelayed(this, 1_000)
         }
     }
 
+
+
     private var ultimoEstado: MusicManager.MusicState? = null
     private var ultimoTimestamp = 0L
     private var modoExpandido = false
+
+    private val speechLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val texto = result.data?.getStringArrayListExtra(
+                android.speech.RecognizerIntent.EXTRA_RESULTS
+            )?.firstOrNull() ?: return@registerForActivityResult
+            binding.editBusqueda.setText(texto)
+            binding.btnBuscar.performClick()
+        }
+    }
 
     // ── GPS / velocímetro ────────────────────────────────────────────────────
     private var locationManager: LocationManager? = null
@@ -114,8 +128,8 @@ class HomeActivity : AppCompatActivity(),
         configurarGestoExpandir()
 
         handlerReloj.post(runnableReloj)
-        progressHandler.post(progressTask)
         aplicarModoNoche()
+        actualizarWidgetsMapa()
 
         weatherManager.pedirConPrefs()
 
@@ -154,6 +168,7 @@ class HomeActivity : AppCompatActivity(),
         progressHandler.removeCallbacks(progressTask)
         detenerGPS()
         mapManager.liberar()
+        animacionRotacion?.cancel()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -167,7 +182,9 @@ class HomeActivity : AppCompatActivity(),
     // FIX 2: ID correcto → txtTiempoDock (el XML lo llama así, no txtTiempo)
 
     override fun onWeatherChanged(state: WeatherManager.WeatherState) {
-        binding.txtTiempoDock.text = state.textoCorto
+        binding.txtTiempoDock.text    = state.textoCorto
+        binding.txtMapTempValor.text  = "${state.temperatura}°"
+        binding.txtMapTempRango.text  = "${state.emoji} ${state.temperatura}°${state.unidad}"
     }
 
     // ── MusicManager.MusicListener ───────────────────────────────────────────
@@ -198,11 +215,18 @@ class HomeActivity : AppCompatActivity(),
         )
 
         if (state.caratula != null) {
-            binding.imgAlbum.setImageBitmap(state.caratula)
-            if (modoNocheForzado != "on") aplicarFondoDinamico(state.caratula)
+            if (binding.imgAlbum.tag != state.titulo) {
+                binding.imgAlbum.setImageBitmap(state.caratula)
+                binding.imgAlbum.tag = state.titulo // Guardamos el título actual como marca
+
+                if (modoNocheForzado != "on") aplicarFondoDinamico(state.caratula!!)
+            }
         } else {
-            binding.imgAlbum.setImageResource(R.drawable.ic_music_note)
-            if (modoNocheForzado != "on") aplicarColoresDefecto()
+            if (binding.imgAlbum.tag != null) {
+                binding.imgAlbum.setImageResource(R.drawable.ic_music_note)
+                binding.imgAlbum.tag = null
+                if (modoNocheForzado != "on") aplicarColoresDefecto()
+            }
         }
 
         if (modoExpandido) {
@@ -210,6 +234,16 @@ class HomeActivity : AppCompatActivity(),
             binding.txtMiniArtista.text = state.artista
             state.caratula?.let { binding.imgMiniAlbum.setImageBitmap(it) }
         }
+
+        if (state.reproduciendo) iniciarRotacionCaratula()
+        else pararRotacionCaratula()
+        if (state.reproduciendo) {
+            progressHandler.removeCallbacks(progressTask)
+            progressHandler.post(progressTask)
+        } else {
+            progressHandler.removeCallbacks(progressTask)
+        }
+
     }
 
     // ── GPS ──────────────────────────────────────────────────────────────────
@@ -268,17 +302,19 @@ class HomeActivity : AppCompatActivity(),
             else  -> esHoraNocturna()
         }
 
+        if (esNoche == ultimoEstadoNoche) return
+        ultimoEstadoNoche = esNoche
         if (esNoche) {
             binding.animatedBackground.setColores(
                 Color.parseColor("#0D0D1A"),
                 Color.parseColor("#050505")
             )
             binding.mapOverlayNoche.visibility = View.VISIBLE
-            binding.bottomDock.setBackgroundColor(Color.parseColor("#0D0D0D"))
             binding.txtClock.setTextColor(Color.parseColor("#666666"))
             val attrs = window.attributes
             attrs.screenBrightness = 0.25f
             window.attributes = attrs
+            binding.bottomDock.setBackgroundResource(R.drawable.bg_dock)
         } else {
             binding.mapOverlayNoche.visibility = View.GONE
             binding.bottomDock.setBackgroundColor(Color.parseColor("#1A1A1A"))
@@ -288,6 +324,7 @@ class HomeActivity : AppCompatActivity(),
             attrs.screenBrightness =
                 prefs.getInt(Prefs.Key.BRILLO_VALOR, Prefs.Default.BRILLO_VALOR) / 100f
             window.attributes = attrs
+            binding.bottomDock.setBackgroundColor(Color.parseColor("#1A1A1A"))
         }
 
         actualizarBotonNoche()
@@ -369,7 +406,7 @@ class HomeActivity : AppCompatActivity(),
         binding.btnSpotifyLikes.setOnClickListener    { abrirUriSpotify("spotify:collection:tracks") }
         binding.btnSpotifyPlaylists.setOnClickListener { abrirUriSpotify("spotify:collection:playlists") }
         binding.btnSpotifyPodcasts.setOnClickListener  { abrirUriSpotify("spotify:collection:podcasts") }
-
+        binding.btnSpotifyArtists.setOnClickListener { abrirUriSpotify("spotify:collection:artists") }
         // ── Buscador de mapa ─────────────────────────────────────────────────────
 
         binding.btnBuscar.setOnClickListener {
@@ -407,6 +444,59 @@ class HomeActivity : AppCompatActivity(),
                 binding.btnBuscar.performClick()
                 true
             } else false
+        }
+
+        // Zoom
+        binding.btnZoomIn.setOnClickListener  {
+            mapManager.googleMap?.animateCamera(
+                com.google.android.gms.maps.CameraUpdateFactory.zoomIn()
+            )
+        }
+        binding.btnZoomOut.setOnClickListener {
+            mapManager.googleMap?.animateCamera(
+                com.google.android.gms.maps.CameraUpdateFactory.zoomOut()
+            )
+        }
+
+        // Micrófono — búsqueda por voz
+        binding.btnMicrofono.setOnClickListener {
+            val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "¿A dónde vamos?")
+            }
+            try { speechLauncher.launch(intent) }
+            catch (_: Exception) { binding.editBusqueda.requestFocus() }
+        }
+
+        // Mejora #7: Forzar scroll de texto (Marquee)
+        binding.txtSongName.isSelected = true
+        binding.txtArtistAndAlbum.isSelected = true
+
+        // Lógica de Casa
+        binding.btnIrCasa.setOnClickListener {
+            val lat = prefs.getString(Prefs.Key.LAT_CASA, null)
+            val lon = prefs.getString(Prefs.Key.LON_CASA, null)
+            if (lat != null && lon != null) {
+                mapManager.buscar("$lat,$lon", object : MapManager.BusquedaListener {
+                    override fun onResultadoEncontrado(nombre: String) {}
+                    override fun onSinResultados() {}
+                    override fun onErrorBusqueda() {}
+                })
+            } else Toast.makeText(this, "Configura tu casa en Ajustes", Toast.LENGTH_SHORT).show()
+        }
+
+        // Lógica de Trabajo
+        binding.btnIrTrabajo.setOnClickListener {
+            val lat = prefs.getString(Prefs.Key.LAT_TRABAJO, null)
+            val lon = prefs.getString(Prefs.Key.LON_TRABAJO, null)
+            if (lat != null && lon != null) {
+                mapManager.buscar("$lat,$lon", object : MapManager.BusquedaListener {
+                    override fun onResultadoEncontrado(nombre: String) {}
+                    override fun onSinResultados() {}
+                    override fun onErrorBusqueda() {}
+                })
+            } else Toast.makeText(this, "Configura tu trabajo en Ajustes", Toast.LENGTH_SHORT).show()
         }
 
     }
@@ -481,29 +571,32 @@ class HomeActivity : AppCompatActivity(),
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
-
     private fun aplicarFondoDinamico(bitmap: android.graphics.Bitmap) {
         Palette.from(bitmap).generate { palette ->
             val colorVibrante = palette?.getVibrantColor(Color.parseColor("#1A1A2E"))
                 ?: Color.parseColor("#1A1A2E")
-            binding.animatedBackground.setColores(colorVibrante, ajustarBrillo(colorVibrante, 0.2f))
+
+            // Creamos un segundo color más oscuro para el degradado
+            val colorOscuro = ajustarBrillo(colorVibrante, 0.4f)
+
+            // ✅ USAMOS TU VISTA ANIMADA (Esto arregla el Error 1)
+            binding.animatedBackground.setColores(colorVibrante, colorOscuro)
+
+            // El glow (brillo) de la carátula
+            binding.albumGlowView.setColorFilter(colorVibrante, android.graphics.PorterDuff.Mode.SRC_ATOP)
+            binding.albumGlowView.alpha = 0.7f
         }
     }
 
     private fun aplicarColoresDefecto() {
+        // ✅ Eliminamos Blurry.delete y usamos colores base
         binding.animatedBackground.setColores(
             Color.parseColor("#1A1A2E"),
             Color.parseColor("#0A0A0A")
         )
+        binding.albumGlowView.clearColorFilter()
+        binding.albumGlowView.alpha = 0.3f
     }
-
-    private fun ajustarBrillo(color: Int, factor: Float) = Color.argb(
-        Color.alpha(color),
-        (Color.red(color)   * factor).toInt().coerceIn(0, 255),
-        (Color.green(color) * factor).toInt().coerceIn(0, 255),
-        (Color.blue(color)  * factor).toInt().coerceIn(0, 255)
-    )
-
     private fun obtenerAppsDeMusica(): List<String> {
         val paquetes = mutableSetOf<String>()
         packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON), 0)
@@ -527,15 +620,11 @@ class HomeActivity : AppCompatActivity(),
     }
 
     private fun solicitarPermisoSiNecesario() {
-        if (!musicManager.tienePermisoNotificaciones()) {
+        val yaPedido = prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)
+        if (!musicManager.tienePermisoNotificaciones() && !yaPedido) {
+            prefs.edit().putBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, true).apply()
             try {
-                startActivity(
-                    Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-                Toast.makeText(this,
-                    "Activa el permiso de notificaciones para ver la música",
-                    Toast.LENGTH_LONG).show()
+                startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: Exception) {
                 startActivity(Intent(Settings.ACTION_SETTINGS))
             }
@@ -552,5 +641,29 @@ class HomeActivity : AppCompatActivity(),
                         or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         or View.SYSTEM_UI_FLAG_FULLSCREEN
                 )
+    }
+
+    private fun actualizarWidgetsMapa() {
+        val cal = Calendar.getInstance()
+        val locale = Locale.getDefault()
+
+        binding.txtMapDiaSemana.text = SimpleDateFormat("EEE", locale).format(cal.time)
+        binding.txtMapDia.text       = cal.get(Calendar.DAY_OF_MONTH).toString()
+        binding.txtMapMes.text       = SimpleDateFormat("MMM", locale).format(cal.time)
+        binding.txtMapAnio.text      = cal.get(Calendar.YEAR).toString()
+    }
+
+    private fun iniciarRotacionCaratula() {
+    }
+
+    private fun pararRotacionCaratula() {
+    }
+
+    private fun ajustarBrillo(color: Int, factor: Float): Int {
+        val a = Color.alpha(color)
+        val r = (Color.red(color) * factor).toInt().coerceIn(0, 255)
+        val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
+        val b = (Color.blue(color) * factor).toInt().coerceIn(0, 255)
+        return Color.argb(a, r, g, b)
     }
 }
