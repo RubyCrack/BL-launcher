@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/transparent"
+    tools:context=".activities.HomeActivity">
+
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/guidelineHome"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        app:layout_constraintGuide_percent="0.65"/>
+
+    <View
+        android:id="@+id/backgroundGradient"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@drawable/bg_map_gradient"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"/>
+
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/mapContainer"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="12dp"
+        app:cardCornerRadius="36dp"
+        app:strokeWidth="1dp"
+        app:strokeColor="#18FFFFFF"
+        app:cardBackgroundColor="#12000000"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toStartOf="@id/guidelineHome">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <com.google.android.gms.maps.MapView
+                android:id="@+id/mapView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"/>
+
+            <View
+                android:id="@+id/mapOverlayNoche"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#99000000"
+                android:visibility="gone"/>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_margin="16dp"
+                android:padding="8dp"
+                android:background="@drawable/bg_search_bar"
+                android:elevation="8dp">
+
+                <EditText
+                    android:id="@+id/editBusqueda"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:hint="Buscar destino..."
+                    android:textColor="@android:color/white"
+                    android:textColorHint="#99FFFFFF"
+                    android:background="@android:color/transparent"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:importantForAutofill="no"
+                    android:padding="10dp"/>
+
+                <ImageButton
+                    android:id="@+id/btnLimpiarBusqueda"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@android:drawable/ic_menu_close_clear_cancel"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:visibility="gone"
+                    android:contentDescription="Limpiar"
+                    app:tint="@android:color/white"/>
+
+                <ImageButton
+                    android:id="@+id/btnBuscar"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@android:drawable/ic_menu_search"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Buscar"
+                    app:tint="@android:color/white"/>
+            </LinearLayout>
+        </FrameLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <androidx.cardview.widget.CardView
+        android:id="@+id/musicWidget"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="12dp"
+        app:cardBackgroundColor="#00000000"
+        app:cardCornerRadius="28dp"
+        app:cardElevation="0dp"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintStart_toEndOf="@id/guidelineHome"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/containerPadreMusica"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <com.ruben.launcherruby.views.AnimatedGradientView
+                android:id="@+id/animatedBackground"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/contentLayout"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:padding="15dp">
+
+                <androidx.constraintlayout.widget.ConstraintLayout
+                    android:id="@+id/layoutMiniMusica"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    android:visibility="gone"
+                    app:layout_constraintTop_toTopOf="parent">
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardMiniAlbum"
+                        android:layout_width="50dp" android:layout_height="50dp"
+                        app:cardCornerRadius="8dp"
+                        app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent">
+                        <ImageView android:id="@+id/imgMiniAlbum" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:src="@drawable/ic_music_note" />
+                    </com.google.android.material.card.MaterialCardView>
+                    <TextView android:id="@+id/txtMiniTitulo" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Título" android:textColor="#FFFFFF" android:textStyle="bold" app:layout_constraintStart_toEndOf="@id/cardMiniAlbum" app:layout_constraintEnd_toStartOf="@id/imgAppMini" app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toTopOf="@id/txtMiniArtista" />
+                    <TextView android:id="@+id/txtMiniArtista" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Artista" android:textColor="#B3FFFFFF" app:layout_constraintStart_toEndOf="@id/cardMiniAlbum" app:layout_constraintEnd_toStartOf="@id/imgAppMini" app:layout_constraintTop_toBottomOf="@id/txtMiniTitulo" />
+                    <ImageView android:id="@+id/imgAppMini" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_spotify" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
+
+                <androidx.constraintlayout.widget.ConstraintLayout
+                    android:id="@+id/layoutReproductorNormal"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:layout_constraintBottom_toTopOf="@id/layoutSpotifyExtra">
+
+                    <androidx.cardview.widget.CardView
+                        android:id="@+id/btnSelectorMusica"
+                        android:layout_width="wrap_content" android:layout_height="32dp"
+                        app:cardBackgroundColor="#33FFFFFF" app:cardCornerRadius="16dp"
+                        app:layout_constraintTop_toTopOf="parent" app:layout_constraintEnd_toEndOf="parent">
+                        <LinearLayout android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center_vertical" android:paddingHorizontal="10dp">
+                            <ImageView android:id="@+id/imgAppActual" android:layout_width="18dp" android:layout_height="18dp" android:src="@android:drawable/ic_media_play" app:tint="#FFFFFF" />
+                            <ImageView android:layout_width="14dp" android:layout_height="14dp" android:layout_marginStart="4dp" android:src="@android:drawable/arrow_down_float" app:tint="#FFFFFF" />
+                        </LinearLayout>
+                    </androidx.cardview.widget.CardView>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardAlbum"
+                        android:layout_width="150dp" android:layout_height="150dp"
+                        android:layout_marginTop="10dp" app:cardCornerRadius="16dp"
+                        app:layout_constraintTop_toBottomOf="@id/btnSelectorMusica" app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent">
+                        <ImageView android:id="@+id/imgAlbum" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:src="@drawable/ic_music_note" />
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <TextView android:id="@+id/txtSongName" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Título" android:textColor="#FFFFFF" android:textSize="18sp" android:textStyle="bold" android:gravity="center" app:layout_constraintTop_toBottomOf="@id/cardAlbum" />
+                    <TextView android:id="@+id/txtArtistAndAlbum" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Artista" android:textColor="#B3FFFFFF" android:gravity="center" app:layout_constraintTop_toBottomOf="@id/txtSongName" />
+                    <ProgressBar android:id="@+id/musicProgress" style="@style/Widget.AppCompat.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="10dp" android:progressDrawable="@drawable/custom_progress_bar" app:layout_constraintTop_toBottomOf="@id/txtArtistAndAlbum" />
+
+                    <LinearLayout android:id="@+id/controlsLayout" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center" app:layout_constraintTop_toBottomOf="@id/musicProgress">
+                        <ImageButton android:id="@+id/btnPrev" android:layout_width="54dp" android:layout_height="54dp" android:src="@android:drawable/ic_media_previous" android:background="?attr/selectableItemBackgroundBorderless" app:tint="#FFFFFF" />
+                        <ImageButton android:id="@+id/btnPlayPause" android:layout_width="64dp" android:layout_height="64dp" android:src="@android:drawable/ic_media_play" android:background="?attr/selectableItemBackgroundBorderless" app:tint="#FFFFFF" />
+                        <ImageButton android:id="@+id/btnNext" android:layout_width="54dp" android:layout_height="54dp" android:src="@android:drawable/ic_media_next" android:background="?attr/selectableItemBackgroundBorderless" app:tint="#FFFFFF" />
+                    </LinearLayout>
+                </androidx.constraintlayout.widget.ConstraintLayout>
+
+                <TableLayout
+                    android:id="@+id/layoutSpotifyExtra"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:visibility="gone" android:stretchColumns="0,1"
+                    app:layout_constraintBottom_toBottomOf="parent">
+                    <TableRow android:layout_marginBottom="8dp">
+                        <androidx.cardview.widget.CardView android:id="@+id/btnSpotifyLikes" android:layout_width="0dp" android:layout_height="85dp" android:layout_margin="4dp" app:cardBackgroundColor="#6A5ACD" app:cardCornerRadius="14dp">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Likes" android:textColor="#FFFFFF" android:layout_gravity="center" />
+                        </androidx.cardview.widget.CardView>
+                        <androidx.cardview.widget.CardView android:id="@+id/btnSpotifyPodcasts" android:layout_width="0dp" android:layout_height="85dp" android:layout_margin="4dp" app:cardBackgroundColor="#2E8B57" app:cardCornerRadius="14dp">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Podcasts" android:textColor="#FFFFFF" android:layout_gravity="center" />
+                        </androidx.cardview.widget.CardView>
+                    </TableRow>
+                    <TableRow>
+                        <androidx.cardview.widget.CardView android:id="@+id/btnSpotifyPlaylists" android:layout_width="0dp" android:layout_height="85dp" android:layout_margin="4dp" app:cardBackgroundColor="#CD5C5C" app:cardCornerRadius="14dp">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Playlists" android:textColor="#FFFFFF" android:layout_gravity="center" />
+                        </androidx.cardview.widget.CardView>
+                        <androidx.cardview.widget.CardView android:id="@+id/btnSpotifyArtists" android:layout_width="0dp" android:layout_height="85dp" android:layout_margin="4dp" app:cardBackgroundColor="#5F9EA0" app:cardCornerRadius="14dp">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Artists" android:textColor="#FFFFFF" android:layout_gravity="center" />
+                        </androidx.cardview.widget.CardView>
+                    </TableRow>
+                </TableLayout>
+
+            </androidx.constraintlayout.widget.ConstraintLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
+    </androidx.cardview.widget.CardView>
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/bottomDock"
+        android:layout_width="match_parent"
+        android:layout_height="80dp"
+        android:background="#1A1A1A"
+        app:layout_constraintBottom_toBottomOf="parent">
+
+        <LinearLayout
+            android:layout_width="wrap_content" android:layout_height="match_parent"
+            android:orientation="horizontal" android:gravity="center"
+            app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toStartOf="@+id/statusLayout">
+            <ImageButton android:id="@+id/btnVolverAlSelector" android:layout_width="54dp" android:layout_height="54dp" android:src="@drawable/ic_telefono" android:background="?attr/selectableItemBackgroundBorderless" android:layout_marginHorizontal="8dp" app:tint="#FFFFFF" />
+            <ImageButton android:id="@+id/btnAbrirMaps" android:layout_width="54dp" android:layout_height="54dp" android:src="@drawable/ic_navigation" android:background="?attr/selectableItemBackgroundBorderless" android:layout_marginHorizontal="8dp" app:tint="#FFFFFF" />
+            <ImageButton android:id="@+id/btnAbrirCajonApps" android:layout_width="54dp" android:layout_height="54dp" android:src="@drawable/ic_grid" android:background="?attr/selectableItemBackgroundBorderless" android:layout_marginHorizontal="8dp" app:tint="#FFFFFF" />
+            <ImageButton android:id="@+id/btnAjustesVivid" android:layout_width="54dp" android:layout_height="54dp" android:src="@drawable/ic_gear" android:background="?attr/selectableItemBackgroundBorderless" android:layout_marginHorizontal="8dp" app:tint="#FFFFFF" />
+            <ImageButton android:id="@+id/btnAjustes" android:layout_width="54dp" android:layout_height="54dp" android:src="@drawable/ic_setting_custom" android:background="?attr/selectableItemBackgroundBorderless" android:layout_marginHorizontal="8dp" app:tint="#FFFFFF" />
+            <ImageButton android:id="@+id/btnModoNoche" android:layout_width="54dp" android:layout_height="54dp" android:src="@android:drawable/ic_menu_day" android:background="?attr/selectableItemBackgroundBorderless" android:layout_marginHorizontal="8dp" app:tint="#FFFFFF" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/statusLayout"
+            android:layout_width="wrap_content" android:layout_height="match_parent"
+            android:gravity="center_vertical" android:paddingEnd="20dp"
+            app:layout_constraintEnd_toEndOf="parent">
+            <LinearLayout android:id="@+id/speedWidget" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="15dp">
+                <TextView android:id="@+id/txtVelocidad" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#FFFFFF" android:textSize="26sp" android:textStyle="bold" />
+                <TextView android:id="@+id/txtKmh" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text=" km/h" android:textColor="#FFFFFF" android:textSize="12sp" />
+            </LinearLayout>
+            <TextView android:id="@+id/txtClock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="00:00" android:textColor="#FFFFFF" android:textSize="24sp" android:textStyle="bold" android:layout_marginEnd="15dp" />
+            <TextView android:id="@+id/txtTiempoDock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--°C" android:textColor="#CCFFFFFF" />
+        </LinearLayout>
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>

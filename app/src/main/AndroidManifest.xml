@@ -2,7 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="SelectedPhotoAccess,LockedOrientationActivity,DataExtractionRules">
-
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -15,6 +14,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <application
         android:allowBackup="false"
@@ -27,7 +34,16 @@
         tools:ignore="DataExtractionRules">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".test.TestMapActivity"
+            android:exported="true"
+            android:screenOrientation="landscape" />
+
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="AIzaSyCC5Cgsqwzu7h1nO8UQ5th5HlDtTHjL-cs" />
+
+        <activity
+            android:name=".activities.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/Theme.LauncherRuby.Splash"
@@ -47,19 +63,43 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
         <activity
-            android:name=".AdminActivity"
+            android:name=".activities.HomeActivity"
             android:exported="false"
             android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:theme="@style/Theme.LauncherRuby"
+            tools:ignore="LockedOrientationActivity" />
+
+        <activity
+            android:name=".activities.AppsActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.LauncherRuby"
+            tools:ignore="LockedOrientationActivity" />
+
+        <activity
+            android:name=".activities.SettingsActivity"
+            android:theme="@style/Theme.LauncherRuby.Translucent"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|uiMode" />
+
+        <activity
+            android:name=".activities.AdminActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden"
             android:theme="@style/Theme.LauncherRuby"
             android:windowSoftInputMode="adjustResize"
             tools:ignore="LockedOrientationActivity" />
 
-        <service android:name=".NotificationReceiver"
-            android:label="BlackBird Music Monitor"
+        <service
+            android:name=".utils.NotificationReceiver"
+            android:label="BlackBird Music"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-            android:exported="true">
+            android:exported="true"
+            android:stopWithTask="false">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
