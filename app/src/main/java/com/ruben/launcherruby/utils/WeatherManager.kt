@@ -11,17 +11,11 @@ import java.net.URL
 /**
  * WeatherManager — fuente única de verdad para temperatura y estado del tiempo.
  *
- * FIX: eliminado el cast redundante .toFloat() sobre Prefs.Default.LAT_DEFAULT
- * y Prefs.Default.LON_DEFAULT. Ambos ya están declarados como Float en Prefs.kt
- * (40.965f / -5.664f), así que pasarlos como segundo argumento de prefs.getFloat()
- * no necesita conversión adicional.
- *
- * Antes:
- *   prefs.getFloat(Prefs.Key.LAT_DEFAULT, Prefs.Default.LAT_DEFAULT.toFloat())
- *                                                                    ^^^^^^^^
- *                                               innecesario: ya es Float
- * Ahora:
- *   prefs.getFloat(Prefs.Key.LAT_DEFAULT, Prefs.Default.LAT_DEFAULT)
+ * FIXES aplicados en esta versión:
+ *  - ultimaActualizacion ahora se persiste en SharedPreferences. Antes se reseteaba
+ *    a 0 cada vez que el sistema mataba y relanzaba la Activity, lo que provocaba
+ *    una llamada a la API en cada onResume aunque hubieran pasado solo segundos.
+ *    Ahora el throttle de 15 minutos sobrevive reinicios de Activity.
  */
 class WeatherManager(
     private val context: Context,
@@ -33,15 +27,16 @@ class WeatherManager(
     }
 
     data class WeatherState(
-        val temperatura: Int    = 0,
-        val emoji: String       = "🌡️",
-        val textoCorto: String  = "",
-        val weathercode: Int    = -1,
-        val unidad: String      = "C"
+        val temperatura: Int   = 0,
+        val emoji: String      = "🌡️",
+        val textoCorto: String = "",
+        val weathercode: Int   = -1,
+        val unidad: String     = "C"
     )
 
     companion object {
         const val THROTTLE_MS = 900_000L   // 15 minutos entre llamadas a la API
+        private const val KEY_LAST_FETCH = "weather_last_fetch"
 
         fun emojiDeWeathercode(code: Int): String = when (code) {
             0          -> "☀️"
@@ -61,20 +56,18 @@ class WeatherManager(
     private val handlerRed = Handler(hiloRed.looper)
     private val handlerUI  = Handler(Looper.getMainLooper())
 
-    private var ultimaActualizacion = 0L
+    // FIX: timestamp persistido en SharedPreferences — sobrevive reinicios de Activity
+    private var ultimaActualizacion: Long
+        get()      = prefs.getLong(KEY_LAST_FETCH, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_FETCH, value).apply()
+
     private var ultimaLat = Double.NaN
     private var ultimaLon = Double.NaN
 
     // ── API pública ──────────────────────────────────────────────────────────
 
-    /**
-     * Solicita el tiempo para las coordenadas dadas.
-     * Si lat/lon son NaN, usa las últimas conocidas o las de prefs como fallback.
-     * Respeta el throttle de 15 minutos salvo que [forzar] sea true.
-     */
     @JvmOverloads
     fun pedir(lat: Double = Double.NaN, lon: Double = Double.NaN, forzar: Boolean = false) {
-        // FIX: Prefs.Default.LAT_DEFAULT ya es Float — sin .toFloat() redundante
         val latFinal = when {
             !lat.isNaN()       -> lat
             !ultimaLat.isNaN() -> ultimaLat
@@ -95,18 +88,12 @@ class WeatherManager(
         fetchEnSegundoPlano(latFinal, lonFinal)
     }
 
-    /**
-     * Atajo: lee lat/lon directamente de prefs y solicita el tiempo.
-     * Útil en onCreate cuando aún no hay fix GPS.
-     */
     fun pedirConPrefs(forzar: Boolean = false) {
-        // FIX: sin .toFloat() redundante
         val lat = prefs.getFloat(Prefs.Key.LAT_DEFAULT, Prefs.Default.LAT_DEFAULT).toDouble()
         val lon = prefs.getFloat(Prefs.Key.LON_DEFAULT, Prefs.Default.LON_DEFAULT).toDouble()
         pedir(lat, lon, forzar)
     }
 
-    /** Llamar en onDestroy() para liberar el HandlerThread. */
     fun liberar() = hiloRed.quitSafely()
 
     // ── Lógica interna ───────────────────────────────────────────────────────
@@ -141,7 +128,7 @@ class WeatherManager(
                     handlerUI.post { listener.onWeatherChanged(state) }
                 }
             } catch (e: Exception) {
-                // Reseteamos el timestamp para que el siguiente intento no espere 15 min
+                // Resetear timestamp para que el siguiente intento no espere 15 min
                 ultimaActualizacion = 0L
                 e.printStackTrace()
             }

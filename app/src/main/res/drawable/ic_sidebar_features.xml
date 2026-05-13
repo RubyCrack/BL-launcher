@@ -2,9 +2,9 @@
     android:width="22dp"
     android:height="22dp"
     android:viewportWidth="24"
-    android:viewportHeight="24"
-    android:tint="#FFFFFF">
+    android:viewportHeight="24">
 
+    <!-- CORREGIDO: android:tint eliminado — los paths ya son blancos explícitamente -->
     <path
         android:fillColor="@android:color/transparent"
         android:strokeColor="#FFFFFF"

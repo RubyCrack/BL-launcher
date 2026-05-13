@@ -33,7 +33,7 @@
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:fontFamily="@font/montserrat"
-            android:background="@drawable/bg_segment_item"
+            android:background="@drawable/bg_segment_item_left"
             android:alpha="0.5"
             android:clickable="true"
             android:focusable="true" />
@@ -47,7 +47,7 @@
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:fontFamily="@font/montserrat"
-            android:background="@drawable/bg_segment_item"
+            android:background="@drawable/bg_segment_item_middle"
             android:clickable="true"
             android:focusable="true" />
 
@@ -60,7 +60,7 @@
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:fontFamily="@font/montserrat"
-            android:background="@drawable/bg_segment_item"
+            android:background="@drawable/bg_segment_item_right"
             android:alpha="0.5"
             android:clickable="true"
             android:focusable="true" />

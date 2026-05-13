@@ -14,7 +14,7 @@
         android:textColor="#FFFFFF"
         android:textStyle="bold"
         android:textSize="15sp"
-        android:layout_marginBottom="8dp"/>
+        android:layout_marginBottom="8dp" />
 
     <LinearLayout
         android:layout_width="160dp"
@@ -53,34 +53,33 @@
         android:textStyle="bold"
         android:textSize="15sp"
         android:layout_marginTop="20dp"
-        android:layout_marginBottom="8dp"/>
+        android:layout_marginBottom="8dp" />
 
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="#1AFFFFFF"
-        android:layout_marginBottom="4dp"/>
+        android:layout_marginBottom="4dp" />
 
-    <ScrollView
+    <!-- Mensaje cuando no hay redes o WiFi está apagado -->
+    <TextView
+        android:id="@+id/txtSinRedes"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Buscando redes..."
+        android:textColor="#80FFFFFF"
+        android:gravity="center"
+        android:padding="20dp"
+        android:visibility="visible" />
+
+    <!-- RecyclerView: recicla vistas en lugar de inflarlas todas a la vez.
+         Crítico para PowerVR GE8300 con listas largas de redes WiFi. -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/listaRedes"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:scrollbars="vertical">
+        android:scrollbars="vertical"
+        android:visibility="gone" />
 
-        <LinearLayout
-            android:id="@+id/listaRedes"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/txtSinRedes"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Buscando redes..."
-                android:textColor="#80FFFFFF"
-                android:gravity="center"
-                android:padding="20dp" />
-        </LinearLayout>
-    </ScrollView>
 </LinearLayout>
