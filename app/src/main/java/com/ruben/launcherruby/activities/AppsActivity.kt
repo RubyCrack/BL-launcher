@@ -13,8 +13,11 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityAppsBinding
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-// --- 1. LA FICHA (Para que no de error de Unresolved Reference) ---
 data class AppInfo(
     val nombre: String,
     val paquete: String,
@@ -30,14 +33,42 @@ class AppsActivity : AppCompatActivity() {
         binding = ActivityAppsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // Configuramos la cuadrícula (5 columnas para que quepan muchas apps)
-        binding.rvApps.layoutManager = GridLayoutManager(this, 5)
+        ocultarBarrasSistema()
 
-        val appsCargadas = obtenerAppsInstaladas()
+        // 6 columnas suele quedar mejor en pantallas horizontales de coche
+        binding.rvApps.layoutManager = GridLayoutManager(this, 6)
 
-        binding.rvApps.adapter = AppsAdapter(appsCargadas) { app ->
-            val intent = packageManager.getLaunchIntentForPackage(app.paquete)
-            if (intent != null) startActivity(intent)
+        // Botón de volver al launcher
+        binding.btnCerrarApps.setOnClickListener {
+            finish()
+        }
+
+        // Cargar apps en segundo plano para no congelar la pantalla
+        cargarAppsAsincrono()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) ocultarBarrasSistema()
+    }
+
+    private fun cargarAppsAsincrono() {
+        binding.progressBarApps.visibility = View.VISIBLE
+        binding.rvApps.visibility = View.GONE
+
+        // Usamos Corrutinas para trabajar en segundo plano
+        CoroutineScope(Dispatchers.IO).launch {
+            val appsCargadas = obtenerAppsInstaladas()
+
+            // Volvemos al hilo principal para pintar la UI
+            withContext(Dispatchers.Main) {
+                binding.progressBarApps.visibility = View.GONE
+                binding.rvApps.visibility = View.VISIBLE
+                binding.rvApps.adapter = AppsAdapter(appsCargadas) { app ->
+                    val intent = packageManager.getLaunchIntentForPackage(app.paquete)
+                    if (intent != null) startActivity(intent)
+                }
+            }
         }
     }
 
@@ -51,15 +82,27 @@ class AppsActivity : AppCompatActivity() {
             val paquete = app.activityInfo.packageName
             val icono = app.loadIcon(packageManager)
 
-            if (paquete != packageName) {
+            if (paquete != packageName) { // No mostramos nuestro propio launcher
                 lista.add(AppInfo(nombre, paquete, icono))
             }
         }
         return lista.sortedBy { it.nombre.lowercase() }
     }
+
+    @Suppress("DEPRECATION")
+    private fun ocultarBarrasSistema() {
+        window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_FULLSCREEN
+                )
+    }
 }
 
-// --- 2. EL ADAPTADOR (El que dibuja los iconos) ---
+// --- EL ADAPTADOR ---
 class AppsAdapter(
     private val apps: List<AppInfo>,
     private val onClick: (AppInfo) -> Unit
@@ -79,7 +122,14 @@ class AppsAdapter(
         val app = apps[position]
         holder.nombre.text = app.nombre
         holder.icono.setImageDrawable(app.icono)
-        holder.itemView.setOnClickListener { onClick(app) }
+
+        // Animación suave al pulsar
+        holder.itemView.setOnClickListener {
+            it.animate().scaleX(0.9f).scaleY(0.9f).setDuration(100).withEndAction {
+                it.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
+                onClick(app)
+            }.start()
+        }
     }
 
     override fun getItemCount() = apps.size

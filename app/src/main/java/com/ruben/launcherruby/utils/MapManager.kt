@@ -16,6 +16,8 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
+import android.content.Intent
+import android.net.Uri
 import com.ruben.launcherruby.R // <--- ASEGÚRATE DE QUE ESTO ESTÉ BIEN IMPORTADO
 import java.util.Locale
 
@@ -29,12 +31,6 @@ class MapManager(
         private set
     private var marcadorDestino: Marker? = null
     private var miUbicacion: LatLng? = null
-
-    interface BusquedaListener {
-        fun onResultadoEncontrado(nombre: String)
-        fun onSinResultados()
-        fun onErrorBusqueda()
-    }
 
     // ── Ciclo de vida que llama HomeActivity ──
     fun inicializar() {
@@ -55,10 +51,18 @@ class MapManager(
         googleMap?.uiSettings?.isMapToolbarEnabled = false
         googleMap?.uiSettings?.isZoomControlsEnabled = false
 
-        // 2. Aplicamos el estilo oscuro de Vivid
+        googleMap?.isTrafficEnabled = true  // verde en carreteras igual que Bibid
+
+        // Marcador azul de posición (requiere permiso ya concedido)
+        try {
+            googleMap?.isMyLocationEnabled = true
+            googleMap?.uiSettings?.isMyLocationButtonEnabled = false // tú tienes tu propio botón
+        } catch (e: SecurityException) {
+            Log.e("MapManager", "Permiso ubicación no concedido")
+        }
+
         aplicarEstiloMapa()
 
-        Log.d("MapManager", "Google Maps listo y con estilo aplicado")
     }
 
     private fun aplicarEstiloMapa() {
@@ -86,42 +90,34 @@ class MapManager(
     }
 
     // ── Buscador y Chinchetas ──
-    fun buscar(consulta: String, listener: BusquedaListener) {
-        Thread {
-            try {
-                val geocoder = Geocoder(context, Locale.getDefault())
-                val resultados: MutableList<Address>? = geocoder.getFromLocationName(consulta, 1)
+    fun buscar(consulta: String) {
+        try {
+            val uri = Uri.parse("geo:0,0?q=${Uri.encode(consulta)}")
+            val intent = Intent(Intent.ACTION_VIEW, uri)
+            intent.setPackage("com.google.android.apps.maps")
 
-                Handler(Looper.getMainLooper()).post {
-                    if (!resultados.isNullOrEmpty()) {
-                        val destino = resultados[0]
-                        val destinoLatLng = LatLng(destino.latitude, destino.longitude)
-                        val nombreSitio = destino.featureName ?: destino.locality ?: consulta
-
-                        marcadorDestino?.remove()
-                        marcadorDestino = googleMap?.addMarker(
-                            MarkerOptions()
-                                .position(destinoLatLng)
-                                .title(nombreSitio)
-                        )
-
-                        googleMap?.animateCamera(CameraUpdateFactory.newLatLngZoom(destinoLatLng, 15f))
-                        listener.onResultadoEncontrado(nombreSitio)
-                    } else {
-                        listener.onSinResultados()
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-                Handler(Looper.getMainLooper()).post { listener.onErrorBusqueda() }
+            // Si no tiene Google Maps instalado, abre cualquier app de mapas
+            if (intent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(intent)
+            } else {
+                val intentGenerico = Intent(Intent.ACTION_VIEW, uri)
+                context.startActivity(intentGenerico)
             }
-        }.start()
+        } catch (e: Exception) {
+            Log.e("MapManager", "Error abriendo Maps: $e")
+        }
     }
 
     fun limpiarBusqueda() {
         marcadorDestino?.remove()
         marcadorDestino = null
 
+        miUbicacion?.let {
+            googleMap?.animateCamera(CameraUpdateFactory.newLatLngZoom(it, 17f))
+        }
+    }
+
+    fun centrarEnMiUbicacion() {
         miUbicacion?.let {
             googleMap?.animateCamera(CameraUpdateFactory.newLatLngZoom(it, 17f))
         }

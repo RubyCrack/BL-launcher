@@ -2,8 +2,8 @@ package com.ruben.launcherruby.utils
 
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -14,16 +14,14 @@ import android.view.KeyEvent
 /**
  * MusicManager — fuente única de verdad para multimedia.
  *
- * FIXES:
- *  - Race condition en iniciar(): escuchaActiva = true se establece ANTES de
- *    addOnActiveSessionsChangedListener, no después. Si el listener disparaba
- *    durante el registro, el flag todavía era false y se podían registrar
- *    listeners duplicados en llamadas rápidas a iniciar().
- *  - iniciar() solo llama publicarEstado() si hay un controlador activo,
- *    evitando notificar un estado vacío innecesariamente.
- *  - OnActiveSessionsChangedListener se guarda y desregistra en liberar()
- *    → elimina memory leak por acumulación de listeners en cada onResume().
- *  - paquetePreferido se persiste en SharedPreferences.
+ * FIXES aplicados en esta versión:
+ *  - enviarComandoMedia() usa AudioManager.dispatchMediaKeyEvent() en lugar de
+ *    sendOrderedBroadcast() con Intent implícito. Desde Android 8+ los broadcasts
+ *    implícitos están limitados; dispatchMediaKeyEvent es la forma correcta y limpia.
+ *  - El resto de fixes ya existentes se mantienen:
+ *      · Race condition en iniciar() resuelto
+ *      · OnActiveSessionsChangedListener guardado y desregistrado en liberar()
+ *      · paquetePreferido persistido en SharedPreferences
  */
 class MusicManager(
     private val context: Context,
@@ -35,28 +33,28 @@ class MusicManager(
     }
 
     data class MusicState(
-        val titulo: String          = "",
-        val artista: String         = "",
-        val album: String           = "",
-        val caratula: Bitmap?       = null,
-        val reproduciendo: Boolean  = false,
-        val paqueteApp: String      = "",
-        val duracion: Long          = 0L,
-        val posicion: Long          = 0L
+        val titulo: String         = "",
+        val artista: String        = "",
+        val album: String          = "",
+        val caratula: Bitmap?      = null,
+        val reproduciendo: Boolean = false,
+        val paqueteApp: String     = "",
+        val duracion: Long         = 0L,
+        val posicion: Long         = 0L
     )
 
-    private val prefs                 = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-    private var mediaSessionManager  : MediaSessionManager? = null
-    private var controladorActivo    : MediaController? = null
-    private var sessionListener      : MediaSessionManager.OnActiveSessionsChangedListener? = null
-    private var escuchaActiva         = false
+    private val prefs                = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+    private var mediaSessionManager : MediaSessionManager? = null
+    private var controladorActivo   : MediaController? = null
+    private var sessionListener     : MediaSessionManager.OnActiveSessionsChangedListener? = null
+    private var escuchaActiva        = false
 
     private var paquetePreferido: String?
         get()      = prefs.getString(Prefs.Key.MUSICA_PKG_PREF, null)
         set(value) = prefs.edit().putString(Prefs.Key.MUSICA_PKG_PREF, value).apply()
 
     private val mediaCallback = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) = publicarEstado()
+        override fun onMetadataChanged(metadata: MediaMetadata?)  = publicarEstado()
         override fun onPlaybackStateChanged(state: PlaybackState?) = publicarEstado()
     }
 
@@ -68,7 +66,6 @@ class MusicManager(
         if (!tienePermisoNotificaciones()) return
 
         if (escuchaActiva) {
-            // FIX: solo publicamos si hay algo que publicar
             if (controladorActivo != null) publicarEstado()
             return
         }
@@ -78,17 +75,14 @@ class MusicManager(
             val cn = ComponentName(context, NotificationReceiver::class.java)
             mediaSessionManager = mm
 
-            // FIX: conectar sesión primero
             conectarSesion(mm.getActiveSessions(cn))
 
             val sl = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
                 conectarSesion(controllers ?: emptyList())
             }
 
-            // FIX: marcar activa y guardar listener ANTES de registrarlo,
-            // para que cualquier disparo inmediato del sistema encuentre el flag correcto
-            sessionListener  = sl
-            escuchaActiva    = true
+            sessionListener = sl
+            escuchaActiva   = true
             mm.addOnActiveSessionsChangedListener(sl, cn)
 
         } catch (e: Exception) {
@@ -104,10 +98,10 @@ class MusicManager(
         }
         try { controladorActivo?.unregisterCallback(mediaCallback) }
         catch (_: Exception) {}
-        sessionListener      = null
-        controladorActivo    = null
-        mediaSessionManager  = null
-        escuchaActiva        = false
+        sessionListener     = null
+        controladorActivo   = null
+        mediaSessionManager = null
+        escuchaActiva       = false
     }
 
     // ── Controles ────────────────────────────────────────────────────────────
@@ -115,8 +109,10 @@ class MusicManager(
     fun togglePlayPause() {
         val ctrl = controladorActivo
         if (ctrl != null) {
-            if (ctrl.playbackState?.state == PlaybackState.STATE_PLAYING) ctrl.transportControls.pause()
-            else ctrl.transportControls.play()
+            if (ctrl.playbackState?.state == PlaybackState.STATE_PLAYING)
+                ctrl.transportControls.pause()
+            else
+                ctrl.transportControls.play()
         } else {
             enviarComandoMedia(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         }
@@ -188,13 +184,11 @@ class MusicManager(
         uiHandler.post { listener.onMusicStateChanged(state) }
     }
 
+    // FIX: usa AudioManager.dispatchMediaKeyEvent en vez de sendOrderedBroadcast
+    // con Intent implícito (limitado desde Android 8+)
     private fun enviarComandoMedia(keyCode: Int) {
-        listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach { action ->
-            val intent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
-                putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(action, keyCode))
-                paquetePreferido?.let { setPackage(it) }
-            }
-            context.sendOrderedBroadcast(intent, null)
-        }
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
     }
 }
