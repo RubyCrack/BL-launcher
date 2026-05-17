@@ -37,11 +37,17 @@ Inspirado en las interfaces premium de automoción y Smart TV, BlackBird evoluci
 Esta versión redefine por completo la experiencia a bordo, blindando el rendimiento y la personalización:
 
 • 🖥️ **Dashboards Duales y App Drawer Nativo:** Elige entre el diseño clásico expandido o el nuevo *Card Dashboard* (inspirado en Spotify/Modern Car UI). Además, incluye un cajón de aplicaciones propio (`AppsActivity`) rápido y ordenado alfabéticamente, eliminando dependencias externas.
-• 🎨 **Motor de Temas "Vivid 2.0" & Glassmorphism:** Interfaz translúcida avanzada con bordes de 1dp que simulan cristal. Cuenta con 7 perfiles de color y un sistema de **Fondo Dinámico Inteligente** (vía Palette API) que analiza la carátula de la canción actual para teñir la interfaz en tiempo real (exclusivo en el tema Dark).
+
+• 🎨 **Motor de Temas "Themes 2.0" & Glassmorphism:** Interfaz translúcida avanzada con bordes de 1dp que simulan cristal. Cuenta con 7 perfiles de color y un sistema de **Fondo Dinámico Inteligente** (vía Palette API) que analiza la carátula de la canción actual para teñir la interfaz en tiempo real (exclusivo en el tema Dark).
+
 • 🎵 **Espectrómetro FFT Real por Hardware:** El visualizador `RadioWaveView` se conecta de forma nativa a la sesión de audio del sistema mediante la API `Visualizer` de Android. Analiza frecuencias físicas reales para que sus 28 barras dancen al compás exacto de la música o la radio. Cuenta con un *fallback* matemático simulado si no se otorgan permisos.
+
 • 📻 **Multimedia Inteligente con Filtro Selectivo:** Motor reescrito sobre `MediaController` nativo. Distingue automáticamente si reproduces streaming o apps de radio (ej: RockFM) para ocultar barras de progreso innecesarias, aplica un *Debounce* de 300ms para evitar parpadeos visuales en transiciones rápidas y bloquea anuncios en el motor de color.
+
 • 📍 **Geolocalización de Alta Precisión:** Velocímetro GPS nativo por satélite en tiempo real y geocodificación proactiva cruzada entre intents nativos y la API abierta de Nominatim para traducir coordenadas a nombres de ciudades reales sin romper instalaciones antiguas.
+
 • ⚙️ **Automatización y Centro de Control Avanzado:** Configuración ergonómica optimizada para pantallas de 720p. Permite ajustar el retorno automático a Home, el auto-lanzamiento de multimedia, sliders nativos para el modo noche programado, un RecyclerView optimizado para escaneo Wi-Fi en vivo (▂···) y una pestaña de gestión transparente de permisos críticos (Ubicación, Audio, Bluetooth).
+
 
 ---
 
