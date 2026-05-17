@@ -74,12 +74,9 @@ Para garantizar que la app sea "blindada" y no colapse en procesadores de radios
 ## 🚀 Instalación y Uso
 
 1. Descarga la última APK firmada desde la sección de **Releases**.
-2. 
-3. Instala la app en tu radio mediante una memoria USB o tu explorador de archivos preferido.
-4. 
-5. Presiona el botón Home de la radio y establece **BlackBird** como tu Launcher/Aplicación de inicio predeterminada de Android.
-6. 
-7. Entra al panel de Ajustes, otorga los permisos necesarios para exprimir el hardware y configura tus perfiles para disfrutar de la conducción inteligente.
+2. Instala la app en tu radio mediante una memoria USB o tu explorador de archivos preferido.
+3. Presiona el botón Home de la radio y establece **BlackBird** como tu Launcher/Aplicación de inicio predeterminada de Android.
+4. Entra al panel de Ajustes, otorga los permisos necesarios para exprimir el hardware y configura tus perfiles para disfrutar de la conducción inteligente.
 
 ---
 Developed with 🖤 for car modding enthusiasts and daily commuters. 🚗💨
