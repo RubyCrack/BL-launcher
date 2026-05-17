@@ -56,11 +56,17 @@ Esta versión redefine por completo la experiencia a bordo, blindando el rendimi
 Para garantizar que la app sea "blindada" y no colapse en procesadores de radios asiáticas (*Kernel 4.9 / SoC AutoChips AC8257*), el núcleo se ha fragmentado en Managers estancos e hilos asíncronos:
 
 • **Lenguaje:** Kotlin 100% con Corrutinas y Flujos asíncronos (`StateFlow / Launchers IO`).
+
 • **Arquitectura:** Estructura desacoplada guiada por gestores dedicados (`MusicManager`, `MapManager`, `WeatherManager`, `ThemeManager`) y ViewBinding estricto.
+
 • **Aislamiento de APIs (Lazy Loading):** Contenedores estancos exclusivos (`WindowInsetsApi30`, `GeocoderApi33`) para ocultar funciones modernas a Android 9, eliminando los temidos errores de runtime `VerifyError`.
+
 • **Rendimiento Gráfico Optimizado:** El procesado de iconos se realiza en hilos de fondo (`Dispatchers.IO`) y el `AnimatedGradientView` se ha refinado ajustando el umbral de refresco de shader (64f) para no sobrecalentar la GPU PowerVR GE8300.
+
 • **APIs y Librerías Nativas:** Google Maps API (con puente de seguridad en `local.properties`), Open-Meteo con caché inteligente en SharedPreferences (anti-garajes sin señal), OSMdroid, AndroidX Media, Palette API y Blurry para desenfoques.
+
 • **Compatibilidad:** Diseñado para Android 9.0 (API 28) con soporte completo y actualizado hasta **Android 15 (API 35)**.
+
 • **Resolución Target:** Optimizado minuciosamente para pantallas automotrices de **1024x600** y **1280x720 (720p)**.
 
 ---
@@ -68,9 +74,12 @@ Para garantizar que la app sea "blindada" y no colapse en procesadores de radios
 ## 🚀 Instalación y Uso
 
 1. Descarga la última APK firmada desde la sección de **Releases**.
-2. Instala la app en tu radio mediante una memoria USB o tu explorador de archivos preferido.
-3. Presiona el botón Home de la radio y establece **BlackBird** como tu Launcher/Aplicación de inicio predeterminada de Android.
-4. Entra al panel de Ajustes, otorga los permisos necesarios para exprimir el hardware y configura tus perfiles para disfrutar de la conducción inteligente.
+2. 
+3. Instala la app en tu radio mediante una memoria USB o tu explorador de archivos preferido.
+4. 
+5. Presiona el botón Home de la radio y establece **BlackBird** como tu Launcher/Aplicación de inicio predeterminada de Android.
+6. 
+7. Entra al panel de Ajustes, otorga los permisos necesarios para exprimir el hardware y configura tus perfiles para disfrutar de la conducción inteligente.
 
 ---
 Developed with 🖤 for car modding enthusiasts and daily commuters. 🚗💨
