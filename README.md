@@ -2,71 +2,81 @@
 
 # 🦅 BlackBird Launcher (BL-launcher)
 
-Un Launcher de Android personalizado y ultraligero diseñado específicamente para radios de coche (Head Units). 
+Un Launcher de Android integral y de alto rendimiento diseñado específicamente para radios de coche (Head Units) con hardware optimizado. 
 
-Inspirado en las interfaces premium de Smart TV (estilo HBO/Netflix), este launcher soluciona el problema de compartir el coche permitiendo seleccionar rápidamente **"Quién está conduciendo"** para cargar las apps favoritas de cada conductor de forma automática.
+Inspirado en las interfaces premium de automoción y Smart TV, BlackBird evoluciona de un simple selector de perfiles a un centro de control absoluto para tu vehículo. Resuelve de forma brillante el problema de compartir el coche permitiendo cargar perfiles personalizados con las aplicaciones favoritas de cada conductor de manera instantánea, todo envuelto en una estética moderna y fluida.
 
 ---
 
-## 📸 Capturas de Pantalla (V1.7)
-<p align="center">
-  ### Pantalla Principal
-</p>
+## 📸 Capturas de Pantalla (Evolución Dual)
 
+<p align="center">
+  <b>Dashboard Dual (Modo Tarjeta / Card Dashboard)</b>
+</p>
 <p align="center">
   <img width="873" height="491" alt="menu" src="https://github.com/user-attachments/assets/06e0e519-364f-43f8-a714-fd6f713ff772" />
 </p>
-
 <p align="center">
-  *El centro de control dinámico con GPS, Clima y Música integrada.*
+  <i>Estética Modern Car UI. Divide la pantalla inteligentemente (65% Mapa / 35% Multimedia) para una conducción sin distracciones.</i>
 </p>
 
 <p align="center">
-  ### Menú de Administración Pro
+  <b>Nuevo Centro de Control 2.0 (Ajustes Reales)</b>
 </p>
 <p align="center">
   <img width="872" height="492" alt="Admin_perfiles" src="https://github.com/user-attachments/assets/b44249fa-614c-4d7f-8d7e-8950464fdf18" />
 </p>
-
 <p align="center">
-  *Configuración rápida con buscador de ciudades inteligente y selección de launchers.*
+  <i>Panel avanzado con sidebar lateral interactivo, control de automatizaciones y diagnóstico de permisos en vivo.</i>
 </p>
 
 ---
 
-## ✨ Características de la V1.7 "The Cockpit Experience"
+## ✨ Características Destacadas de la V2.4 "The Cockpit Update"
 
-Esta versión consolida el launcher como una herramienta de información en tiempo real:
+Esta versión redefine por completo la experiencia a bordo, blindando el rendimiento y la personalización:
 
-* 🛰️ **Velocímetro GPS de Alta Precisión:** Lectura real de velocidad en km/h sincronizada con la antena del vehículo.
-* 🌦️ **Clima Dinámico Pro:** Widget meteorológico que se auto-geolocaliza según la posición del coche usando la API de Open-Meteo.
-* 🎵 **Control Multimedia Total:** * Botones de control directo (Anterior, Play/Pause, Siguiente).
-    * **Iconos Inteligentes:** El widget detecta si suena Spotify o Deezer y cambia el logo automáticamente.
-    * **Estado Visual:** El icono central cambia a un botón de "Play" cuando la música se detiene.
-* 🔍 **Buscador Geográfico Nominatim:** Configuración de ubicación mediante búsqueda por nombre de ciudad, con un menú desplegable anclado lateralmente para no tapar la interfaz.
-* 🚜 **Admin Compacto y Ergonómico:** Interfaz de ajustes optimizada para evitar scrolls innecesarios y facilitar el uso con guantes o en movimiento.
+• 🖥️ **Dashboards Duales y App Drawer Nativo:** Elige entre el diseño clásico expandido o el nuevo *Card Dashboard* (inspirado en Spotify/Modern Car UI). Además, incluye un cajón de aplicaciones propio (`AppsActivity`) rápido y ordenado alfabéticamente, eliminando dependencias externas.
+
+• 🎨 **Motor de Temas "Themes 2.0" & Glassmorphism:** Interfaz translúcida avanzada con bordes de 1dp que simulan cristal. Cuenta con 7 perfiles de color y un sistema de **Fondo Dinámico Inteligente** (vía Palette API) que analiza la carátula de la canción actual para teñir la interfaz en tiempo real (exclusivo en el tema Dark).
+
+• 🎵 **Espectrómetro FFT Real por Hardware:** El visualizador `RadioWaveView` se conecta de forma nativa a la sesión de audio del sistema mediante la API `Visualizer` de Android. Analiza frecuencias físicas reales para que sus 28 barras dancen al compás exacto de la música o la radio. Cuenta con un *fallback* matemático simulado si no se otorgan permisos.
+
+• 📻 **Multimedia Inteligente con Filtro Selectivo:** Motor reescrito sobre `MediaController` nativo. Distingue automáticamente si reproduces streaming o apps de radio (ej: RockFM) para ocultar barras de progreso innecesarias, aplica un *Debounce* de 300ms para evitar parpadeos visuales en transiciones rápidas y bloquea anuncios en el motor de color.
+
+• 📍 **Geolocalización de Alta Precisión:** Velocímetro GPS nativo por satélite en tiempo real y geocodificación proactiva cruzada entre intents nativos y la API abierta de Nominatim para traducir coordenadas a nombres de ciudades reales sin romper instalaciones antiguas.
+
+• ⚙️ **Automatización y Centro de Control Avanzado:** Configuración ergonómica optimizada para pantallas de 720p. Permite ajustar el retorno automático a Home, el auto-lanzamiento de multimedia, sliders nativos para el modo noche programado, un RecyclerView optimizado para escaneo Wi-Fi en vivo (▂···) y una pestaña de gestión transparente de permisos críticos (Ubicación, Audio, Bluetooth).
+
 
 ---
 
-## 🛠️ Stack Tecnológico
+## 🛠️ Stack Tecnológico & Arquitectura Modular
 
-* **Lenguaje:** Kotlin 100%
-* **Arquitectura:** ViewBinding para un código seguro y eficiente.
-* **APIs Externas:** * **Open-Meteo:** Datos meteorológicos sin necesidad de claves de API complejas.
-    * **Nominatim (OSM):** Búsqueda de localizaciones gratuita y abierta.
-* **Compatibilidad:** Desde Android 9.0 (API 28) hasta Android 14+ (Kernel de radio AutoChips AC8257).
-* **Diseño:** XML Clásico con `ViewOutlineProvider` para recortes circulares dinámicos y Montserrat Font Family.
-* **RECORDATORIO** Esta aplicación está optimizada para resoluciones 1024x600
+Para garantizar que la app sea "blindada" y no colapse en procesadores de radios asiáticas (*Kernel 4.9 / SoC AutoChips AC8257*), el núcleo se ha fragmentado en Managers estancos e hilos asíncronos:
+
+• **Lenguaje:** Kotlin 100% con Corrutinas y Flujos asíncronos (`StateFlow / Launchers IO`).
+
+• **Arquitectura:** Estructura desacoplada guiada por gestores dedicados (`MusicManager`, `MapManager`, `WeatherManager`, `ThemeManager`) y ViewBinding estricto.
+
+• **Aislamiento de APIs (Lazy Loading):** Contenedores estancos exclusivos (`WindowInsetsApi30`, `GeocoderApi33`) para ocultar funciones modernas a Android 9, eliminando los temidos errores de runtime `VerifyError`.
+
+• **Rendimiento Gráfico Optimizado:** El procesado de iconos se realiza en hilos de fondo (`Dispatchers.IO`) y el `AnimatedGradientView` se ha refinado ajustando el umbral de refresco de shader (64f) para no sobrecalentar la GPU PowerVR GE8300.
+
+• **APIs y Librerías Nativas:** Google Maps API (con puente de seguridad en `local.properties`), Open-Meteo con caché inteligente en SharedPreferences (anti-garajes sin señal), OSMdroid, AndroidX Media, Palette API y Blurry para desenfoques.
+
+• **Compatibilidad:** Diseñado para Android 9.0 (API 28) con soporte completo y actualizado hasta **Android 15 (API 35)**.
+
+• **Resolución Target:** Optimizado minuciosamente para pantallas automotrices de **1024x600** y **1280x720 (720p)**.
 
 ---
 
 ## 🚀 Instalación y Uso
 
-1.  Descarga la última APK desde la sección de **Releases**.
-2.  Instala en tu radio mediante USB o explorador de archivos.
-3.  Establece **BlackBird** como aplicación de inicio predeterminada.
-4.  Configura tus perfiles en el menú inferior y ¡disfruta de la conducción!
+1. Descarga la última APK firmada desde la sección de **Releases**.
+2. Instala la app en tu radio mediante una memoria USB o tu explorador de archivos preferido.
+3. Presiona el botón Home de la radio y establece **BlackBird** como tu Launcher/Aplicación de inicio predeterminada de Android.
+4. Entra al panel de Ajustes, otorga los permisos necesarios para exprimir el hardware y configura tus perfiles para disfrutar de la conducción inteligente.
 
 ---
-
-Desarrollado con pasión para mejorar la experiencia de conducción diaria. 🚗💨
+Developed with 🖤 for car modding enthusiasts and daily commuters. 🚗💨
