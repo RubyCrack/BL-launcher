@@ -8,13 +8,13 @@
     android:background="@android:color/transparent"
     tools:context=".activities.HomeActivity">
 
-    <!-- Guideline vertical 65% / 35% -->
+    <!-- Guideline vertical 68% / 32% -->
     <androidx.constraintlayout.widget.Guideline
         android:id="@+id/guidelineHome"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        app:layout_constraintGuide_percent="0.65"/>
+        app:layout_constraintGuide_percent="0.68"/>
 
     <!-- Fondo degradado global -->
     <ImageView
@@ -22,25 +22,25 @@
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:scaleType="centerCrop"
-        android:background="@drawable/bg_map_gradient"
+        android:src="@drawable/bg_map_gradient"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"/>
 
     <!-- ════════════════════════════════════════════════════════
-         PANEL IZQUIERDO — Mapa (65%)
+         PANEL IZQUIERDO — Mapa (68%)
          ════════════════════════════════════════════════════════ -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/mapContainer"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_margin="12dp"
-        app:cardCornerRadius="36dp"
-        app:strokeWidth="1dp"
-        app:strokeColor="#1EFFFFFF"
-        app:cardBackgroundColor="#12000000"
-        app:cardElevation="8dp"
+        android:layout_margin="16dp"
+        app:cardCornerRadius="32dp"
+        app:strokeWidth="1.5dp"
+        app:strokeColor="#26FFFFFF"
+        app:cardBackgroundColor="#0D000000"
+        app:cardElevation="0dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toTopOf="@id/bottomDock"
         app:layout_constraintStart_toStartOf="parent"
@@ -62,6 +62,34 @@
                 android:background="#99000000"
                 android:visibility="gone"
                 android:clickable="false"/>
+
+            <!-- ── Velocímetro (Arriba Derecha) ── -->
+            <LinearLayout
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:layout_gravity="end|top"
+                android:layout_margin="16dp"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:background="@drawable/bg_zoom_btn"
+                android:backgroundTint="#CC111111"
+                android:elevation="4dp">
+                <TextView
+                    android:id="@+id/txtVelocidad"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0"
+                    android:textColor="#FFFFFF"
+                    android:textSize="20sp"
+                    android:textStyle="bold"/>
+                <TextView
+                    android:id="@+id/txtKmh"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="km/h"
+                    android:textColor="#88FFFFFF"
+                    android:textSize="9sp"/>
+            </LinearLayout>
 
             <!-- Botones de zoom + mi ubicación -->
             <LinearLayout
@@ -186,7 +214,7 @@
                             android:layout_width="0dp"
                             android:layout_height="match_parent"
                             android:layout_weight="1"
-                            android:hint="Search"
+                            android:hint="Buscar..."
                             android:textColor="#FFFFFF"
                             android:textColorHint="#55FFFFFF"
                             android:textSize="14sp"
@@ -230,67 +258,37 @@
                     android:layout_height="50dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
+                    android:paddingHorizontal="16dp"
                     android:paddingBottom="4dp">
 
+                    <!-- CAMBIO 3a — Widget de RPM (Reemplaza Calendario) -->
                     <LinearLayout
+                        android:id="@+id/widgetRpm"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:orientation="horizontal"
                         android:gravity="center_vertical">
-
                         <TextView
-                            android:id="@+id/txtMapDiaSemana"
+                            android:id="@+id/txtRpm"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Lun"
-                            android:textColor="#99FFFFFF"
-                            android:textSize="10sp"
-                            android:textStyle="bold"
-                            android:letterSpacing="0.1"/>
-
-                        <TextView
-                            android:id="@+id/txtMapDia"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="5dp"
-                            android:text="11"
+                            android:text="--"
                             android:textColor="#FFFFFF"
-                            android:textSize="24sp"
+                            android:textSize="20sp"
                             android:textStyle="bold"/>
-
-                        <LinearLayout
+                        <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:layout_marginStart="4dp">
-
-                            <TextView
-                                android:id="@+id/txtMapMes"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="May"
-                                android:textColor="#99FFFFFF"
-                                android:textSize="10sp"/>
-
-                            <TextView
-                                android:id="@+id/txtMapAnio"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="2026"
-                                android:textColor="#44FFFFFF"
-                                android:textSize="9sp"/>
-                        </LinearLayout>
+                            android:layout_marginStart="4dp"
+                            android:text="rpm"
+                            android:textColor="#99FFFFFF"
+                            android:textSize="9sp"/>
                     </LinearLayout>
 
-                    <View
-                        android:layout_width="1dp"
-                        android:layout_height="26dp"
-                        android:background="#28FFFFFF"
-                        android:layout_marginHorizontal="10dp"/>
+                    <View android:layout_width="1dp" android:layout_height="24dp" android:background="#20FFFFFF" android:layout_marginHorizontal="8dp"/>
 
+                    <!-- CAMBIO 3b — Widget de Clima (Soporta API y CANbus) -->
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
@@ -298,69 +296,107 @@
                         android:orientation="horizontal"
                         android:gravity="center_vertical">
 
-                        <TextView
-                            android:id="@+id/txtMapEmoji"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="🌡️"
-                            android:textSize="18sp"/>
-
                         <LinearLayout
+                            android:id="@+id/tempWeatherSource"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:layout_marginStart="5dp">
-
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:visibility="visible">
+                            <TextView
+                                android:id="@+id/txtMapEmoji"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="🌡️"
+                                android:textSize="18sp"/>
                             <TextView
                                 android:id="@+id/txtMapTempValor"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
                                 android:text="--°"
                                 android:textColor="#FFFFFF"
-                                android:textSize="15sp"
+                                android:textSize="16sp"
                                 android:textStyle="bold"/>
+                        </LinearLayout>
 
+                        <LinearLayout
+                            android:id="@+id/tempCanbusSource"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:visibility="gone">
                             <TextView
-                                android:id="@+id/txtMapTempRango"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="-- / --"
-                                android:textColor="#88FFFFFF"
-                                android:textSize="9sp"/>
+                                android:text="🚗"
+                                android:textSize="18sp"/>
+                            <TextView
+                                android:id="@+id/txtMapTempCanbus"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:text="--°"
+                                android:textColor="#4CAF50"
+                                android:textSize="16sp"
+                                android:textStyle="bold"/>
                         </LinearLayout>
                     </LinearLayout>
 
-                    <View
-                        android:layout_width="1dp"
-                        android:layout_height="26dp"
-                        android:background="#28FFFFFF"
-                        android:layout_marginHorizontal="10dp"/>
+                    <View android:layout_width="1dp" android:layout_height="24dp" android:background="#20FFFFFF" android:layout_marginHorizontal="8dp"/>
 
+                    <!-- 3. Reloj -->
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:orientation="horizontal"
                         android:gravity="center_vertical">
+                        <TextView
+                            android:id="@+id/txtClockMap"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="00:00"
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp"
+                            android:textStyle="bold"/>
+                    </LinearLayout>
 
+                    <!-- Widgets ocultos para compatibilidad (Calendario eliminado) -->
+                    <TextView android:id="@+id/txtMapDiaSemana" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
+                    <TextView android:id="@+id/txtMapDia" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
+
+                    <View android:layout_width="1dp" android:layout_height="24dp" android:background="#20FFFFFF" android:layout_marginHorizontal="8dp"/>
+
+                    <!-- 4. Widgets / Status -->
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1.2"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical|end">
+                        <ImageView
+                            android:id="@+id/iconGps"
+                            android:layout_width="14dp"
+                            android:layout_height="14dp"
+                            android:src="@drawable/ic_location"
+                            app:tint="#4CAF50"/>
+                        <ImageView
+                            android:id="@+id/iconBluetooth"
+                            android:layout_width="14dp"
+                            android:layout_height="14dp"
+                            android:layout_marginStart="8dp"
+                            android:src="@drawable/ic_bluetooth"
+                            app:tint="#888888"/>
                         <ImageButton
                             android:id="@+id/btnMapWidget1"
                             android:layout_width="28dp"
                             android:layout_height="28dp"
+                            android:layout_marginStart="8dp"
                             android:src="@android:drawable/ic_menu_agenda"
                             android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="Widgets"
-                            app:tint="#88FFFFFF"/>
-
-                        <TextView
-                            android:id="@+id/txtMapWidgetLabel"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Android\nwidgets"
-                            android:textColor="#88FFFFFF"
-                            android:textSize="9sp"
-                            android:gravity="start"
-                            android:layout_marginStart="5dp"/>
+                            app:tint="#80FFFFFF"/>
                     </LinearLayout>
 
                 </LinearLayout>
@@ -370,15 +406,15 @@
     </com.google.android.material.card.MaterialCardView>
 
     <!-- ════════════════════════════════════════════════════════
-         PANEL DERECHO — Música (35%)
+         PANEL DERECHO — Música (32%)
          ════════════════════════════════════════════════════════ -->
     <androidx.cardview.widget.CardView
         android:id="@+id/musicWidget"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_margin="12dp"
+        android:layout_margin="16dp"
         app:cardBackgroundColor="#00000000"
-        app:cardCornerRadius="36dp"
+        app:cardCornerRadius="32dp"
         app:cardElevation="0dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toTopOf="@id/bottomDock"
@@ -401,7 +437,6 @@
                 app:layout_constraintEnd_toEndOf="parent"/>
 
             <!-- ── MODO NORMAL ── -->
-            <!-- FIX: anclado a parent top/bottom, no a layoutSpotifyExtra que está GONE -->
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/layoutReproductorNormal"
                 android:layout_width="0dp"
@@ -465,7 +500,7 @@
                     android:layout_height="0dp"
                     android:layout_marginTop="44dp"
                     app:cardCornerRadius="24dp"
-                    app:cardElevation="16dp"
+                    app:cardElevation="4dp"
                     app:strokeWidth="1dp"
                     app:strokeColor="#33FFFFFF"
                     app:layout_constraintWidth_percent="0.55"
@@ -498,7 +533,6 @@
                     android:marqueeRepeatLimit="marquee_forever"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
-
                     app:layout_constraintTop_toBottomOf="@id/cardAlbum"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"/>
@@ -523,6 +557,16 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"/>
 
+                <com.ruben.launcherruby.views.RadioWaveView
+                    android:id="@+id/radioWaveView"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="10dp"
+                    android:visibility="gone"
+                    app:layout_constraintTop_toBottomOf="@id/txtArtistAndAlbum"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"/>
+
                 <!-- Controles prev/play/next — pill de cristal -->
                 <LinearLayout
                     android:id="@+id/controlsLayout"
@@ -533,7 +577,7 @@
                     android:orientation="horizontal"
                     android:paddingHorizontal="12dp"
                     android:background="@drawable/bg_controles_musica"
-                    app:layout_constraintTop_toBottomOf="@id/txtArtistAndAlbum"
+                    app:layout_constraintTop_toBottomOf="@id/radioWaveView"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent">
 
@@ -581,7 +625,6 @@
                     app:layout_constraintEnd_toEndOf="parent"/>
 
             </androidx.constraintlayout.widget.ConstraintLayout>
-            <!-- fin layoutReproductorNormal -->
 
             <!-- ── MODO MINI (expandido) ── -->
             <androidx.constraintlayout.widget.ConstraintLayout
@@ -706,78 +749,125 @@
     </androidx.cardview.widget.CardView>
 
     <!-- ════════════════════════════════════════════════════════
-         DOCK INFERIOR
+         DOCK INFERIOR (UNIFICADO)
          ════════════════════════════════════════════════════════ -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/bottomDock"
         android:layout_width="match_parent"
-        android:layout_height="72dp"
-        android:background="@drawable/bg_dock"
-        android:layout_marginHorizontal="6dp"
-        android:layout_marginBottom="4dp"
-        android:paddingHorizontal="12dp"
+        android:layout_height="56dp"
+        android:background="#050505"
         app:layout_constraintBottom_toBottomOf="parent">
 
         <LinearLayout
-            android:id="@+id/dockIconsLeft"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginStart="4dp"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent">
+            android:gravity="center">
 
-            <LinearLayout android:layout_width="52dp" android:layout_height="52dp" android:background="@drawable/bg_dock_icon" android:gravity="center" android:layout_marginHorizontal="4dp">
-                <ImageButton android:id="@+id/btnVolverAlSelector" android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/ic_telefono" android:background="@android:color/transparent" app:tint="#FFFFFF"/>
-            </LinearLayout>
+            <!-- Home (Actúa como botón volver al selector) -->
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.2">
+                <ImageButton
+                    android:id="@+id/btnHome"
+                    android:layout_width="72dp"
+                    android:layout_height="40dp"
+                    android:layout_gravity="center"
+                    android:src="@android:drawable/ic_menu_today"
+                    android:background="@drawable/bg_dock_active"
+                    android:padding="8dp"
+                    app:tint="#FFFFFF"/>
+            </FrameLayout>
 
-            <LinearLayout android:layout_width="52dp" android:layout_height="52dp" android:background="@drawable/bg_dock_icon" android:gravity="center" android:layout_marginHorizontal="4dp">
-                <ImageButton android:id="@+id/btnAbrirMaps" android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/ic_navigation" android:background="@android:color/transparent" app:tint="#FFFFFF"/>
-            </LinearLayout>
+            <ImageButton
+                android:id="@+id/btnPhone"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:src="@drawable/ic_telefono"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:padding="14dp"
+                app:tint="#AAFFFFFF"/>
 
-            <LinearLayout android:layout_width="52dp" android:layout_height="52dp" android:background="@drawable/bg_dock_icon" android:gravity="center" android:layout_marginHorizontal="4dp">
-                <ImageButton android:id="@+id/btnAbrirCajonApps" android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/ic_grid" android:background="@android:color/transparent" app:tint="#FFFFFF"/>
-            </LinearLayout>
+            <ImageButton
+                android:id="@+id/btnApps"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:src="@drawable/ic_grid"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:padding="14dp"
+                app:tint="#AAFFFFFF"/>
 
-            <LinearLayout android:layout_width="52dp" android:layout_height="52dp" android:background="@drawable/bg_dock_icon" android:gravity="center" android:layout_marginHorizontal="4dp">
-                <ImageButton android:id="@+id/btnAjustesVivid" android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/ic_gear" android:background="@android:color/transparent" app:tint="#FFFFFF"/>
-            </LinearLayout>
+            <ImageButton
+                android:id="@+id/btnMusic"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:src="@drawable/ic_music_note"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:padding="18dp"
+                android:scaleType="fitCenter"
+                app:tint="#AAFFFFFF"/> <!-- CHANGED: Mayor padding y fitCenter para equilibrar logos externos -->
 
-            <LinearLayout android:layout_width="52dp" android:layout_height="52dp" android:background="@drawable/bg_dock_icon" android:gravity="center" android:layout_marginHorizontal="4dp">
-                <ImageButton android:id="@+id/btnAjustes" android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/ic_setting_custom" android:background="@android:color/transparent" app:tint="#FFFFFF"/>
-            </LinearLayout>
+            <ImageButton
+                android:id="@+id/btnNav"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:src="@drawable/ic_navigation"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:padding="14dp"
+                app:tint="#AAFFFFFF"/>
 
-            <LinearLayout android:layout_width="52dp" android:layout_height="52dp" android:background="@drawable/bg_dock_icon" android:gravity="center" android:layout_marginHorizontal="4dp">
-                <ImageButton android:id="@+id/btnModoNoche" android:layout_width="32dp" android:layout_height="32dp" android:src="@android:drawable/ic_menu_day" android:background="@android:color/transparent" app:tint="#FFFFFF"/>
-            </LinearLayout>
+            <ImageButton
+                android:id="@+id/btnWeb"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:src="@android:drawable/ic_menu_search"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:padding="14dp"
+                app:tint="#AAFFFFFF"/>
 
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/statusLayout"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:paddingEnd="8dp"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent">
-
-            <ImageView android:id="@+id/iconGps" android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_location" android:layout_marginEnd="6dp" app:tint="#4CAF50"/>
-            <ImageView android:id="@+id/iconBluetooth" android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_bluetooth" android:layout_marginEnd="10dp" app:tint="#888888"/>
-
-            <LinearLayout android:id="@+id/speedWidget" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:gravity="center_vertical">
-                <TextView android:id="@+id/txtVelocidad" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold"/>
-                <TextView android:id="@+id/txtKmh" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text=" km/h" android:textColor="#AAFFFFFF" android:textSize="11sp"/>
-            </LinearLayout>
-
-            <TextView android:id="@+id/txtClock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="00:00" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" android:layout_marginEnd="12dp"/>
-            <TextView android:id="@+id/txtTiempoDock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--°C" android:textColor="#CCFFFFFF" android:textSize="13sp"/>
+            <ImageButton
+                android:id="@+id/btnSettings"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:src="@drawable/ic_gear"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:padding="14dp"
+                app:tint="#AAFFFFFF"/>
 
         </LinearLayout>
 
     </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <!-- Stubs ocultos para compatibilidad con HomeActivity -->
+    <ImageButton
+        android:id="@+id/btnModoNoche"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"/>
+
+    <ImageButton
+        android:id="@+id/btnAjustesVivid"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"/>
+
+    <ImageButton
+        android:id="@+id/btnAjustes"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"/>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -1,27 +1,31 @@
 package com.ruben.launcherruby.activities
 
-import android.Manifest
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.graphics.Outline
 import android.location.Geocoder
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
-import android.view.ViewOutlineProvider
+import android.view.WindowManager
 import android.widget.ArrayAdapter
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityAdminBinding
-import com.ruben.launcherruby.utils.Prefs
+import com.ruben.launcherruby.utils.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -30,39 +34,28 @@ class AdminActivity : AppCompatActivity() {
     private lateinit var binding: ActivityAdminBinding
     private lateinit var prefs: SharedPreferences
 
-    private var searchJob: Thread? = null
-
+    private var searchJob: Job? = null
     private var opcionesLauncher = mutableListOf<Pair<String, String>>()
-    private var indicePapa  = 0
+    private var indicePapa = 0
     private var indiceRuben = 0
 
-    // ── Permisos y selectores de foto ────────────────────────────────────────
+    // ── Selectores de foto ───────────────────────────────────────────────────
 
-    private val requestPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-            if (!isGranted)
-                Toast.makeText(this, "Aviso: Las fotos podrían no cargar sin permiso", Toast.LENGTH_LONG).show()
+    private val pickFotoPapa = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            val path = FileUtils.guardarImagenLocal(this, it, "foto_papa_perfil.jpg") ?: return@let
+            prefs.edit().putString(Prefs.Key.FOTO_PAPA, path).apply()
+            binding.imgPapaAdmin.setImageURI(Uri.fromFile(File(path)))
         }
+    }
 
-    private val pickFotoPapa =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            uri?.let {
-                val path = guardarImagenLocal(it, "foto_papa_perfil.jpg") ?: return@let
-                prefs.edit().putString(Prefs.Key.FOTO_PAPA, path).apply()
-                binding.imgPapaAdmin.setImageURI(Uri.fromFile(File(path)))
-            }
+    private val pickFotoRuben = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            val path = FileUtils.guardarImagenLocal(this, it, "foto_ruben_perfil.jpg") ?: return@let
+            prefs.edit().putString(Prefs.Key.FOTO_RUBEN, path).apply()
+            binding.imgRubenAdmin.setImageURI(Uri.fromFile(File(path)))
         }
-
-    private val pickFotoRuben =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            uri?.let {
-                val path = guardarImagenLocal(it, "foto_ruben_perfil.jpg") ?: return@let
-                prefs.edit().putString(Prefs.Key.FOTO_RUBEN, path).apply()
-                binding.imgRubenAdmin.setImageURI(Uri.fromFile(File(path)))
-            }
-        }
-
-    // ── Ciclo de vida ────────────────────────────────────────────────────────
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,18 +63,26 @@ class AdminActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         prefs = getSharedPreferences(Prefs.FILE, MODE_PRIVATE)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-
-        configurarCirculosAdmin()
-        escanearAppsLanzables()   // FIX: escanea TODAS las apps, no solo HOME launchers
+        escanearAppsLanzables()
         cargarDatos()
+        configurarListeners()
+    }
 
-        // Selección cíclica de launcher para cada perfil
+    override fun onResume() {
+        super.onResume()
+        window.ocultarBarrasSistema()
+        aplicarTema()
+    }
+
+    private fun aplicarTema() {
+        val tema = prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val accentViews = listOf(binding.btnGuardar, binding.txtLauncherPapa, binding.txtLauncherRuben)
+        ThemeManager.applyTheme(tema, binding.animatedBackground, binding.backgroundGradient, accentViews)
+    }
+
+    private fun configurarListeners() {
         binding.txtLauncherPapa.setOnClickListener {
             if (opcionesLauncher.isNotEmpty()) {
                 indicePapa = (indicePapa + 1) % opcionesLauncher.size
@@ -96,243 +97,175 @@ class AdminActivity : AppCompatActivity() {
         }
 
         binding.btnSelectorManual.setOnClickListener {
-            startActivity(Intent.createChooser(
-                Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) },
-                "Selecciona Launcher"
-            ))
+            val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
+            startActivity(Intent.createChooser(intent, "Selecciona Launcher"))
         }
 
-        binding.framePapaAdmin.setOnClickListener  { pickFotoPapa.launch(arrayOf("image/*")) }
+        binding.framePapaAdmin.setOnClickListener { pickFotoPapa.launch(arrayOf("image/*")) }
         binding.frameRubenAdmin.setOnClickListener { pickFotoRuben.launch(arrayOf("image/*")) }
-        binding.btnGuardar.setOnClickListener      { guardarCambios() }
-        binding.btnVolver.setOnClickListener {
-            finish()
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-        }
+
+        binding.btnGuardar.setOnClickListener { guardarCambios() }
+        binding.btnVolver.setOnClickListener { finish() }
 
         binding.editUbicacion.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (s.toString().trim().length > 2) ejecutarBusquedaRemota(s.toString().trim())
+                val query = s.toString().trim()
+                if (query.length > 2) ejecutarBusquedaRemota(query)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
     }
 
-    @Suppress("DEPRECATION")
-    override fun onResume() {
-        super.onResume()
-        ocultarBarrasSistema()
-    }
-
-    // ── Escaneo de apps ──────────────────────────────────────────────────────
-
-    /**
-     * FIX PRINCIPAL: antes solo se consultaban apps con CATEGORY_HOME, por lo que
-     * el launcher del coche (que no se declara HOME) nunca aparecía en la lista.
-     *
-     * Ahora se escanean en dos pasadas:
-     *   1. Apps con CATEGORY_HOME  →  launchers del sistema (BLACKBIRD, launcher3…)
-     *   2. Todas las apps lanzables (CATEGORY_LAUNCHER) que NO sean del sistema
-     *      (paquetes android.*, com.android.*, com.google.android.*)
-     *      →  apps de coche, navegación, etc.
-     *
-     * El resultado se une, se deduplicada por paquete y se ordena alfabéticamente.
-     */
     private fun escanearAppsLanzables() {
         opcionesLauncher.clear()
         val visto = mutableSetOf<String>()
 
-        // ── Pasada 1: launchers HOME ─────────────────────────────────────────
+        // 1. Launchers HOME
         val intentHome = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
-        packageManager.queryIntentActivities(intentHome, PackageManager.MATCH_DEFAULT_ONLY)
-            .forEach { info ->
-                val pkg = info.activityInfo.packageName
-                if (pkg.contains("fallback",    ignoreCase = true)) return@forEach
-                if (pkg.contains("setupwizard", ignoreCase = true)) return@forEach
-                if (!visto.add(pkg)) return@forEach
-
-                val nombre = if (pkg == packageName) "BLACKBIRD LAUNCHER"
-                else info.loadLabel(packageManager).toString().trim().uppercase()
-                    .ifEmpty { "SISTEMA ($pkg)" }
+        packageManager.queryIntentActivities(intentHome, PackageManager.MATCH_DEFAULT_ONLY).forEach { info ->
+            val pkg = info.activityInfo.packageName
+            if (visto.add(pkg)) {
+                val nombre = if (pkg == packageName) "BLACKBIRD" else info.loadLabel(packageManager).toString().uppercase()
                 opcionesLauncher.add(nombre to pkg)
             }
-
-        // ── Pasada 2: apps lanzables no-sistema ──────────────────────────────
-        val intentLauncher = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
-        packageManager.queryIntentActivities(intentLauncher, 0)
-            .forEach { info ->
-                val pkg = info.activityInfo.packageName
-                // Excluir paquetes del sistema Android puro y nuestro propio launcher
-                if (pkg == packageName)              return@forEach
-                if (pkg.startsWith("android"))       return@forEach
-                if (pkg.startsWith("com.android."))  return@forEach
-                if (pkg.startsWith("com.google.android.")) return@forEach
-                if (!visto.add(pkg))                 return@forEach   // deduplicar
-
-                val nombre = info.loadLabel(packageManager).toString().trim().uppercase()
-                    .ifEmpty { pkg.uppercase() }
-                opcionesLauncher.add(nombre to pkg)
-            }
-
-        // Ordenar alfabéticamente, con BLACKBIRD siempre primero
-        opcionesLauncher.sortWith(compareBy(
-            { if (it.second == packageName) 0 else 1 },
-            { it.first }
-        ))
-
-        // Salvavidas
-        if (opcionesLauncher.isEmpty()) {
-            opcionesLauncher.add("RADIO ORIGINAL" to "com.android.launcher3")
         }
+
+        // 2. Apps lanzables no-sistema
+        val intentLauncher = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+        packageManager.queryIntentActivities(intentLauncher, 0).forEach { info ->
+            val pkg = info.activityInfo.packageName
+            if (!pkg.startsWith("com.android") && !pkg.startsWith("com.google.android") && visto.add(pkg)) {
+                opcionesLauncher.add(info.loadLabel(packageManager).toString().uppercase() to pkg)
+            }
+        }
+        opcionesLauncher.sortBy { it.first }
     }
 
-    // ── Datos ────────────────────────────────────────────────────────────────
-
     private fun cargarDatos() {
-        binding.editUbicacion.setText(
-            prefs.getString(Prefs.Key.UBICACION_NOM, Prefs.Default.UBICACION_NOM)
-        )
-        binding.editNombrePapa.setText(
-            prefs.getString(Prefs.Key.NOMBRE_PAPA, getString(com.ruben.launcherruby.R.string.nombre_papa_default))
-        )
-        binding.editNombreRuben.setText(
-            prefs.getString(Prefs.Key.NOMBRE_RUBEN, getString(com.ruben.launcherruby.R.string.nombre_ruben_default))
-        )
+        binding.editUbicacion.setText(prefs.getString(Prefs.Key.UBICACION_NOM, Prefs.Default.UBICACION_NOM))
+        binding.editNombrePapa.setText(prefs.getString(Prefs.Key.NOMBRE_PAPA, getString(R.string.nombre_papa_default)))
+        binding.editNombreRuben.setText(prefs.getString(Prefs.Key.NOMBRE_RUBEN, getString(R.string.nombre_ruben_default)))
 
-        listOf(Prefs.Key.FOTO_PAPA to binding.imgPapaAdmin,
-            Prefs.Key.FOTO_RUBEN to binding.imgRubenAdmin).forEach { (key, img) ->
-            val path = prefs.getString(key, null)
-            if (!path.isNullOrEmpty()) {
-                val f = File(path)
-                if (f.exists()) img.setImageURI(Uri.fromFile(f))
-            }
+        val pathPapa = prefs.getString(Prefs.Key.FOTO_PAPA, null)
+        if (pathPapa != null && File(pathPapa).exists()) {
+            binding.imgPapaAdmin.setImageURI(Uri.fromFile(File(pathPapa)))
+        }
+
+        val pathRuben = prefs.getString(Prefs.Key.FOTO_RUBEN, null)
+        if (pathRuben != null && File(pathRuben).exists()) {
+            binding.imgRubenAdmin.setImageURI(Uri.fromFile(File(pathRuben)))
         }
 
         if (opcionesLauncher.isNotEmpty()) {
-            // FIX: si el paquete guardado no está en la lista (app desinstalada),
-            // quedamos en el índice 0 y mostramos un aviso visual en lugar de
-            // silenciosamente seleccionar una app incorrecta.
             val pkgP = prefs.getString(Prefs.Key.PKG_PAPA, null)
-            indicePapa = opcionesLauncher.indexOfFirst { it.second == pkgP }
-            if (indicePapa < 0) {
-                indicePapa = 0
-                if (pkgP != null)
-                    Toast.makeText(this, "App de Papá no encontrada, selecciona otra", Toast.LENGTH_LONG).show()
-            }
+            indicePapa = opcionesLauncher.indexOfFirst { it.second == pkgP }.coerceAtLeast(0)
             binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
 
             val pkgR = prefs.getString(Prefs.Key.PKG_RUBEN, null)
-            indiceRuben = opcionesLauncher.indexOfFirst { it.second == pkgR }
-            if (indiceRuben < 0) {
-                indiceRuben = 0
-                if (pkgR != null)
-                    Toast.makeText(this, "App de Rubén no encontrada, selecciona otra", Toast.LENGTH_LONG).show()
-            }
+            indiceRuben = opcionesLauncher.indexOfFirst { it.second == pkgR }.coerceAtLeast(0)
             binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
         }
     }
 
     private fun guardarCambios() {
-        val nPapa  = binding.editNombrePapa.text.toString().trim().uppercase()
-        val nRuben = binding.editNombreRuben.text.toString().trim().uppercase()
-        val ciudad = binding.editUbicacion.text.toString().trim()
+        val nP = binding.editNombrePapa.text.toString().trim()
+        val nR = binding.editNombreRuben.text.toString().trim()
+        val ubi = binding.editUbicacion.text.toString().trim()
 
-        if (nPapa.isEmpty() || nRuben.isEmpty() || ciudad.isEmpty()) {
-            Toast.makeText(this, "Rellena todos los campos", Toast.LENGTH_SHORT).show()
+        if (nP.isEmpty() || nR.isEmpty() || ubi.isEmpty()) {
+            AlertUtils.show(this, getString(R.string.toast_vacios))
             return
         }
 
-        val editor = prefs.edit()
-        editor.putString(Prefs.Key.NOMBRE_PAPA,   nPapa)
-        editor.putString(Prefs.Key.NOMBRE_RUBEN,  nRuben)
-        editor.putString(Prefs.Key.UBICACION_NOM, ciudad)
-        if (opcionesLauncher.isNotEmpty()) {
-            editor.putString(Prefs.Key.PKG_PAPA,  opcionesLauncher[indicePapa].second)
-            editor.putString(Prefs.Key.PKG_RUBEN, opcionesLauncher[indiceRuben].second)
-        }
-        editor.apply()
+        prefs.edit().apply {
+            putString(Prefs.Key.NOMBRE_PAPA, nP)
+            putString(Prefs.Key.NOMBRE_RUBEN, nR)
+            putString(Prefs.Key.UBICACION_NOM, ubi)
+            if (opcionesLauncher.isNotEmpty()) {
+                putString(Prefs.Key.PKG_PAPA, opcionesLauncher[indicePapa].second)
+                putString(Prefs.Key.PKG_RUBEN, opcionesLauncher[indiceRuben].second)
+            }
+        }.apply()
 
-        Toast.makeText(this, "Configuración guardada ✓", Toast.LENGTH_SHORT).show()
-        finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-
-        // Geocoding en segundo plano — la Activity ya cerró, usamos applicationContext
-        val appContext = applicationContext
-        Thread {
+        // Geocoding en segundo plano con Corrutinas
+        lifecycleScope.launch(Dispatchers.IO) {
             try {
-                @Suppress("DEPRECATION")
-                val dirs = Geocoder(appContext).getFromLocationName(ciudad, 1)
-                if (!dirs.isNullOrEmpty()) {
-                    appContext.getSharedPreferences(Prefs.FILE, MODE_PRIVATE).edit()
-                        .putFloat(Prefs.Key.LAT_DEFAULT, dirs[0].latitude.toFloat())
-                        .putFloat(Prefs.Key.LON_DEFAULT, dirs[0].longitude.toFloat())
-                        .apply()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    GeocoderApi33.obtenerUbicacion(this@AdminActivity, ubi) { address ->
+                        if (!isDestroyed && address != null) {
+                            runOnUiThread { guardarLatLon(address) }
+                        }
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    val geocoder = Geocoder(this@AdminActivity)
+                    val address = geocoder.getFromLocationName(ubi, 1)?.firstOrNull()
+                    if (!isDestroyed && address != null) {
+                        runOnUiThread { guardarLatLon(address) }
+                    }
                 }
             } catch (e: Exception) { e.printStackTrace() }
-        }.start()
+        }
+
+        AlertUtils.show(this, getString(R.string.toast_guardados))
+        finish()
     }
 
-    // ── Helpers ──────────────────────────────────────────────────────────────
-
-    private fun configurarCirculosAdmin() {
-        listOf(binding.framePapaAdmin, binding.frameRubenAdmin).forEach { vista ->
-            vista.outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setOval(0, 0, view.width, view.height)
+    /**
+     * Clase interna para aislar llamadas a APIs nuevas (Tiramisu+)
+     * Esto evita que el Class Verifier de Android 9 (API 28) falle al cargar AdminActivity.
+     */
+    private object GeocoderApi33 {
+        @android.annotation.TargetApi(Build.VERSION_CODES.TIRAMISU)
+        fun obtenerUbicacion(context: android.content.Context, query: String, callback: (android.location.Address?) -> Unit) {
+            try {
+                Geocoder(context).getFromLocationName(query, 1) { addresses ->
+                    callback(addresses.firstOrNull())
                 }
+            } catch (e: Exception) {
+                callback(null)
             }
-            vista.clipToOutline = true
         }
     }
 
-    private fun guardarImagenLocal(uri: Uri, fileName: String): String? = try {
-        val input  = contentResolver.openInputStream(uri) ?: return null
-        val file   = File(filesDir, fileName)
-        FileOutputStream(file).use { input.copyTo(it) }
-        input.close()
-        file.absolutePath
-    } catch (e: Exception) { e.printStackTrace(); null }
+    private fun guardarLatLon(address: android.location.Address) {
+        prefs.edit()
+            .putFloat(Prefs.Key.LAT_DEFAULT, address.latitude.toFloat())
+            .putFloat(Prefs.Key.LON_DEFAULT, address.longitude.toFloat())
+            .apply()
+    }
 
     private fun ejecutarBusquedaRemota(query: String) {
-        searchJob?.interrupt()
-        searchJob = Thread {
+        searchJob?.cancel()
+        searchJob = lifecycleScope.launch(Dispatchers.IO) {
+            delay(500)
             try {
-                Thread.sleep(500)
-                val url = "https://nominatim.openstreetmap.org/search" +
-                        "?q=${query.replace(" ", "+")}&countrycodes=es&format=json&addressdetails=1&limit=5"
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    setRequestProperty("User-Agent", "BlackBirdLauncher-CarApp")
+                val url = URL("https://nominatim.openstreetmap.org/search?q=${query.replace(" ", "+")}&countrycodes=es&format=json&limit=5")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "BlackBirdLauncher")
                 }
                 if (conn.responseCode == 200) {
-                    val arr  = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
-                    val list = (0 until arr.length()).map {
-                        val partes = arr.getJSONObject(it).getString("display_name").split(",")
-                        (if (partes.size > 2) "${partes[0]}, ${partes[1]}" else partes[0]).trim()
+                    val text = conn.inputStream.bufferedReader().use { it.readText() }
+                    val array = JSONArray(text)
+                    val results = (0 until array.length()).map {
+                        val parts = array.getJSONObject(it).getString("display_name").split(",")
+                        (if (parts.size > 1) "${parts[0]}, ${parts[1]}" else parts[0]).trim()
                     }
-                    runOnUiThread {
-                        if (isFinishing) return@runOnUiThread
-                        binding.editUbicacion.setAdapter(
-                            ArrayAdapter(this, com.ruben.launcherruby.R.layout.item_dropdown, list)
-                        )
-                        if (binding.editUbicacion.hasFocus()) binding.editUbicacion.showDropDown()
+                    withContext(Dispatchers.Main) {
+                        if (!isFinishing) {
+                            val adapter = ArrayAdapter(this@AdminActivity, android.R.layout.simple_dropdown_item_1line, results)
+                            binding.editUbicacion.setAdapter(adapter)
+                            if (binding.editUbicacion.hasFocus()) binding.editUbicacion.showDropDown()
+                        }
                     }
                 }
-            } catch (_: InterruptedException) {
             } catch (e: Exception) { e.printStackTrace() }
         }
-        searchJob?.start()
     }
 
-    private fun ocultarBarrasSistema() {
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        or View.SYSTEM_UI_FLAG_FULLSCREEN
-                )
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.ocultarBarrasSistema()
     }
 }

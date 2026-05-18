@@ -15,7 +15,6 @@
         android:textColor="#FFFFFF"
         android:textSize="22sp"
         android:fontFamily="@font/montserrat"
-        android:textStyle="bold"
         android:layout_marginBottom="12dp" />
 
     <TextView

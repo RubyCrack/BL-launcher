@@ -1,7 +1,9 @@
 package com.ruben.launcherruby.activities
 
 import android.content.Intent
-import android.graphics.drawable.Drawable
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -13,27 +15,26 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityAppsBinding
-import kotlinx.coroutines.CoroutineScope
+import com.ruben.launcherruby.models.AppInfo
+import com.ruben.launcherruby.utils.Prefs
+import com.ruben.launcherruby.utils.ThemeManager
+import com.ruben.launcherruby.utils.ocultarBarrasSistema
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class AppInfo(
-    val nombre: String,
-    val paquete: String,
-    val icono: Drawable
-)
-
 class AppsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityAppsBinding
-
+    private val prefs by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
+    
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityAppsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        ocultarBarrasSistema()
+        window.ocultarBarrasSistema()
 
         // 6 columnas suele quedar mejor en pantallas horizontales de coche
         binding.rvApps.layoutManager = GridLayoutManager(this, 6)
@@ -47,17 +48,22 @@ class AppsActivity : AppCompatActivity() {
         cargarAppsAsincrono()
     }
 
+    override fun onResume() {
+        super.onResume()
+        ThemeManager.applyTheme(prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), binding.animatedBackground)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) ocultarBarrasSistema()
+        if (hasFocus) window.ocultarBarrasSistema()
     }
 
     private fun cargarAppsAsincrono() {
         binding.progressBarApps.visibility = View.VISIBLE
         binding.rvApps.visibility = View.GONE
 
-        // Usamos Corrutinas para trabajar en segundo plano
-        CoroutineScope(Dispatchers.IO).launch {
+        // Usamos Corrutinas vinculadas al ciclo de vida para evitar leaks
+        lifecycleScope.launch(Dispatchers.IO) {
             val appsCargadas = obtenerAppsInstaladas()
 
             // Volvemos al hilo principal para pintar la UI
@@ -65,7 +71,7 @@ class AppsActivity : AppCompatActivity() {
                 binding.progressBarApps.visibility = View.GONE
                 binding.rvApps.visibility = View.VISIBLE
                 binding.rvApps.adapter = AppsAdapter(appsCargadas) { app ->
-                    val intent = packageManager.getLaunchIntentForPackage(app.paquete)
+                    val intent = packageManager.getLaunchIntentForPackage(app.packageName)
                     if (intent != null) startActivity(intent)
                 }
             }
@@ -78,27 +84,26 @@ class AppsActivity : AppCompatActivity() {
         val apps = packageManager.queryIntentActivities(intent, 0)
 
         for (app in apps) {
-            val nombre = app.loadLabel(packageManager).toString()
-            val paquete = app.activityInfo.packageName
-            val icono = app.loadIcon(packageManager)
+            val label = app.loadLabel(packageManager).toString()
+            val packageName = app.activityInfo.packageName
+            val icon = app.loadIcon(packageManager)
 
-            if (paquete != packageName) { // No mostramos nuestro propio launcher
-                lista.add(AppInfo(nombre, paquete, icono))
+            // Thread-safety: convertimos a BitmapDrawable en IO antes de pasar a la UI (Android 9)
+            val iconSafe = if (icon is BitmapDrawable) {
+                icon
+            } else {
+                val bitmap = Bitmap.createBitmap(icon.intrinsicWidth, icon.intrinsicHeight, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                icon.setBounds(0, 0, canvas.width, canvas.height)
+                icon.draw(canvas)
+                BitmapDrawable(resources, bitmap)
+            }
+
+            if (packageName != this.packageName) { // No mostramos nuestro propio launcher
+                lista.add(AppInfo(label, packageName, iconSafe))
             }
         }
-        return lista.sortedBy { it.nombre.lowercase() }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun ocultarBarrasSistema() {
-        window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        or View.SYSTEM_UI_FLAG_FULLSCREEN
-                )
+        return lista.sortedBy { it.label.lowercase() }
     }
 }
 
@@ -120,8 +125,8 @@ class AppsAdapter(
 
     override fun onBindViewHolder(holder: AppViewHolder, position: Int) {
         val app = apps[position]
-        holder.nombre.text = app.nombre
-        holder.icono.setImageDrawable(app.icono)
+        holder.nombre.text = app.label
+        holder.icono.setImageDrawable(app.icon)
 
         // Animación suave al pulsar
         holder.itemView.setOnClickListener {

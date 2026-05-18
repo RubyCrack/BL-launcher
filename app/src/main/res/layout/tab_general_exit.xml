@@ -3,7 +3,8 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:paddingTop="8dp">
 
     <TextView
         android:layout_width="wrap_content"
@@ -15,60 +16,57 @@
         android:textStyle="bold"
         android:layout_marginBottom="20dp" />
 
-    <!-- Salir del launcher -->
     <TextView
         android:id="@+id/btnExit"
-        android:layout_width="200dp"
+        android:layout_width="220dp"
         android:layout_height="44dp"
-        android:gravity="center"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="16dp"
         android:text="Exit launcher"
         android:textColor="#FFFFFF"
         android:textSize="14sp"
         android:fontFamily="@font/montserrat"
-        android:textStyle="bold"
+        android:drawableStart="@android:drawable/ic_menu_close_clear_cancel"
+        android:drawableTint="#FFFFFF"
+        android:drawablePadding="12dp"
         android:background="@drawable/bg_segment_item"
         android:layout_marginBottom="12dp"
         android:clickable="true"
         android:focusable="true" />
 
-    <!-- Reiniciar sistema -->
     <TextView
         android:id="@+id/btnReboot"
-        android:layout_width="200dp"
+        android:layout_width="220dp"
         android:layout_height="44dp"
-        android:gravity="center"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="16dp"
         android:text="Reboot device"
         android:textColor="#FFFFFF"
         android:textSize="14sp"
         android:fontFamily="@font/montserrat"
-        android:textStyle="bold"
+        android:drawableStart="@android:drawable/ic_menu_rotate"
+        android:drawableTint="#FFFFFF"
+        android:drawablePadding="12dp"
         android:background="@drawable/bg_segment_item"
         android:layout_marginBottom="12dp"
         android:clickable="true"
         android:focusable="true" />
 
-    <!-- Restablecer configuración -->
     <TextView
         android:id="@+id/btnReset"
-        android:layout_width="200dp"
+        android:layout_width="220dp"
         android:layout_height="44dp"
-        android:gravity="center"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="16dp"
         android:text="Reset settings"
         android:textColor="#FF6B6B"
         android:textSize="14sp"
         android:fontFamily="@font/montserrat"
-        android:textStyle="bold"
+        android:drawableStart="@android:drawable/ic_menu_revert"
+        android:drawableTint="#FF6B6B"
+        android:drawablePadding="12dp"
         android:background="@drawable/bg_segment_item"
         android:clickable="true"
         android:focusable="true" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Clears all BlackBird settings. Does not affect system."
-        android:textColor="#66FFFFFF"
-        android:textSize="11sp"
-        android:fontFamily="@font/montserrat"
-        android:layout_marginTop="8dp" />
 
 </LinearLayout>

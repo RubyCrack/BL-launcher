@@ -5,7 +5,7 @@
     android:layout_width="190dp"
     android:layout_height="wrap_content"
     android:layout_marginBottom="10dp"
-    app:cardBackgroundColor="#16000000"
+    app:cardBackgroundColor="#CC111111"
     app:cardCornerRadius="28dp"
     app:cardElevation="0dp"
     app:cardUseCompatPadding="true"

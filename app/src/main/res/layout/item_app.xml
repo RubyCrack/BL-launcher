@@ -14,8 +14,7 @@
         android:id="@+id/imgAppIcon"
         android:layout_width="64dp"
         android:layout_height="64dp"
-        android:scaleType="fitCenter"
-        android:elevation="4dp" />
+        android:scaleType="fitCenter"/>
 
     <TextView
         android:id="@+id/txtAppName"
