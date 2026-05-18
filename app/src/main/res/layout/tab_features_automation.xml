@@ -60,7 +60,8 @@
         android:paddingHorizontal="16dp"
         android:layout_marginBottom="8dp"
         android:clickable="true"
-        android:focusable="true">
+        android:focusable="true"
+        android:visibility="gone"> <!-- CHANGED: Ocultado por falta de implementación -->
 
         <ImageView
             android:id="@+id/imgAutoLaunch1"
@@ -99,7 +100,8 @@
         android:background="#22FFFFFF"
         android:paddingHorizontal="16dp"
         android:clickable="true"
-        android:focusable="true">
+        android:focusable="true"
+        android:visibility="gone"> <!-- CHANGED: Ocultado por falta de implementación -->
 
         <ImageView
             android:id="@+id/imgAutoLaunch2"

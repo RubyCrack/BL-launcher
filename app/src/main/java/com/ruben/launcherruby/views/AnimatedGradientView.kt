@@ -15,12 +15,6 @@ import kotlin.math.sin
 
 /**
  * AnimatedGradientView optimizado para PowerVR GE8300 (AC8257).
- *
- * FIXES:
- *  - Animación pausada cuando la ventana no es visible (batería).
- *  - Shader reconstruido solo cuando el centro se mueve >4px o cambian colores.
- *  - Framerate limitado a ~30fps (suficiente para un fondo lento).
- *  - Radio y centro precalculados en onSizeChanged(), no en cada frame.
  */
 class AnimatedGradientView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
@@ -98,7 +92,7 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     private fun centroMovido(x: Float, y: Float): Boolean {
         val dx = x - ultimoCentroX; val dy = y - ultimoCentroY
-        return (dx * dx + dy * dy) > 16f
+        return (dx * dx + dy * dy) > 64f
     }
 
     private fun iniciarAnimador() {

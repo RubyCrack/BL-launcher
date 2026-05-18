@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.activities
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.annotation.SuppressLint
 import android.app.WallpaperManager
 import android.content.BroadcastReceiver
@@ -9,12 +11,14 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import androidx.core.view.children
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -24,76 +28,65 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
-import com.ruben.launcherruby.utils.Prefs
+import com.ruben.launcherruby.utils.*
 import java.io.File
-import java.io.FileOutputStream
 
 // @Suppress solo para systemUiVisibility — API 28 no tiene WindowInsetsController
 @Suppress("DEPRECATION")
 class SettingsActivity : AppCompatActivity() {
 
-    // ── Estado de instancia (NO companion — el companion sobrevive a la app entera
-    //    y puede desfasarse del Bundle en recreaciones por presión de memoria) ──────
     private var ultimaSeccion = "theme"
     private var ultimoTab     = "dashboard"
 
     private lateinit var binding: ActivitySettingsBinding
     private val prefs by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
 
-    // Vistas infladas una sola vez y reutilizadas
     private val viewCache = mutableMapOf<String, View>()
 
-    // Hilo WiFi — lazy: solo arranca si el usuario entra en Connections
     private val hiloWifi: HandlerThread by lazy {
         HandlerThread("hilo-wifi").also { it.start() }
     }
     private val handlerWifi: Handler by lazy { Handler(hiloWifi.looper) }
     private val handlerUI = Handler(Looper.getMainLooper())
 
-    // BroadcastReceiver para scan WiFi — evita el race condition del postDelayed fijo
     private var wifiScanReceiver: BroadcastReceiver? = null
 
-    // Colores cacheados — parseColor es costoso en Cortex-A53 si se llama en cada tap
     private val colorSidebarInactivo = Color.parseColor("#BBFFFFFF")
     private val colorSidebarActivo   = Color.WHITE
 
-    // Fondo del botón activo creado una sola vez
     private val fondoSidebarActivo = GradientDrawable().apply {
         setColor(Color.parseColor("#33FFFFFF"))
         cornerRadius = 16f
     }
 
-    // ── Selectores de imagen ─────────────────────────────────────────────────
-
     private val pickWallpaper = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
-            val path = guardarImagenLocal(it, "wallpaper_custom.jpg") ?: return@let
+            val path = FileUtils.guardarImagenLocal(this, it, "wallpaper_custom.jpg") ?: return@let
             prefs.edit().putString(Prefs.Key.WALLPAPER_PATH, path).apply()
             try {
                 val bmp = android.graphics.BitmapFactory.decodeFile(path)
                 if (bmp != null) WallpaperManager.getInstance(this).setBitmap(bmp)
             } catch (_: Exception) {}
             viewCache.remove("theme_wall")
-            Toast.makeText(this, "Fondo guardado ✓", Toast.LENGTH_SHORT).show()
+            AlertUtils.show(this, "Fondo guardado ✓")
             mostrarSeccionTheme("wallpaper")
         }
     }
 
     private val pickSplash = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
-            val path = guardarImagenLocal(it, "splash_custom.jpg") ?: return@let
+            val path = FileUtils.guardarImagenLocal(this, it, "splash_custom.jpg") ?: return@let
             prefs.edit().putString(Prefs.Key.SPLASH_PATH, path).apply()
             viewCache.remove("theme_spl")
-            Toast.makeText(this, "Splash guardado ✓", Toast.LENGTH_SHORT).show()
+            AlertUtils.show(this, "Splash guardado ✓")
             mostrarSeccionTheme("splash")
         }
     }
-
-    // ── Ciclo de vida ────────────────────────────────────────────────────────
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -105,7 +98,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        ocultarBarrasSistema()
+        window.ocultarBarrasSistema()
         configurarSidebar()
 
         val seccion = savedInstanceState?.getString("seccion") ?: ultimaSeccion
@@ -122,49 +115,28 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        ocultarBarrasSistema()
+        window.ocultarBarrasSistema()
         aplicarBrilloGuardado()
+        ThemeManager.applyTheme(prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), binding.animatedBackground)
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        // Cancela callbacks pendientes del hilo UI antes de nada
         handlerUI.removeCallbacksAndMessages(null)
-
-        // Desregistra el receiver WiFi si quedó activo
         desregistrarWifiReceiver()
-
-        // Solo paramos el HandlerThread si el lazy fue evaluado (i.e., si el hilo existe)
-        // Comprobamos isAlive en lugar de usar ::hiloWifi.isInitialized, porque
-        // los lazy de clase no exponen isInitialized sin reflection
         try {
             if (hiloWifi.isAlive) {
                 handlerWifi.removeCallbacksAndMessages(null)
                 hiloWifi.quitSafely()
             }
         } catch (_: Exception) {}
-
         viewCache.clear()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) ocultarBarrasSistema()
+        if (hasFocus) window.ocultarBarrasSistema()
     }
-
-    private fun ocultarBarrasSistema() {
-        // systemUiVisibility deprecated en API 30+, pero estamos en API 28
-        window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        or View.SYSTEM_UI_FLAG_FULLSCREEN
-                )
-    }
-
-    // ── Sidebar ──────────────────────────────────────────────────────────────
 
     private fun configurarSidebar() {
         binding.btnMenuFeatures.setOnClickListener    { mostrarSeccionFeatures("general") }
@@ -193,10 +165,6 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Muestra una pestaña en un contenedor usando caché para no inflar el mismo layout
-     * dos veces. Gestiona correctamente el parent para evitar vistas huérfanas o duplicadas.
-     */
     private fun mostrarTab(contenedor: FrameLayout, cacheKey: String, layoutRes: Int, init: (View) -> Unit) {
         val vista = viewCache.getOrPut(cacheKey) {
             layoutInflater.inflate(layoutRes, contenedor, false).also { init(it) }
@@ -207,54 +175,97 @@ class SettingsActivity : AppCompatActivity() {
         contenedor.addView(vista)
     }
 
-    // ════════════════════════════════════════════════════════════════════════
-    // THEME — Dashboard, Wallpaper, Splash
-    // ════════════════════════════════════════════════════════════════════════
-
     private fun mostrarSeccionTheme(tabInicial: String) {
         ultimaSeccion = "theme"
         marcarSidebarActivo(binding.btnMenuTheme)
         binding.contenidoSettings.removeAllViews()
 
-        val vista     = layoutInflater.inflate(R.layout.section_features, binding.contenidoSettings, false)
+        val vista     = layoutInflater.inflate(R.layout.section_tabs, binding.contenidoSettings, false)
         val contenido = vista.findViewById<FrameLayout>(R.id.featuresContenido)
         val tabDash   = vista.findViewById<TextView>(R.id.tabDashboard)
         val tabWall   = vista.findViewById<TextView>(R.id.tabWallpaper)
         val tabSpl    = vista.findViewById<TextView>(R.id.tabSplash)
 
         fun marcarTab(activo: TextView) =
-            listOf(tabDash, tabWall, tabSpl).forEach { it.alpha = if (it == activo) 1f else 0.5f }
+            listOf(tabDash, tabWall, tabSpl).forEach {
+                it.alpha = if (it == activo) 1f else 0.5f
+                it.paint.isFakeBoldText = (it == activo)
+                it.invalidate()
+            }
 
-        val showDashboard = {
+        lateinit var showDashboard: () -> Unit
+        showDashboard = {
             ultimoTab = "dashboard"
             marcarTab(tabDash)
             mostrarTab(contenido, "theme_dash", R.layout.tab_features_dashboard) { v ->
                 val dotClassic = v.findViewById<View>(R.id.dotClassic)
                 val dotCard    = v.findViewById<View>(R.id.dotCard)
+                val themeCont  = v.findViewById<LinearLayout>(R.id.themeContainer)
 
-                val imgPreview = v.findViewById<ImageView>(R.id.imgClassicDashboardPreview)
-                val file = File(filesDir, "dashboard_preview.jpg")
-                if (file.exists()) {
-                    val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
-                    imgPreview?.setImageBitmap(bitmap)
+                val temas = listOf("Light", "Dark", "Sky Glass", "Rose Dusk", "Arctic Drive", "Emerald Night", "Midnight Drive")
+                val temaActual = prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+
+                themeCont.removeAllViews()
+                temas.forEach { tema ->
+                    val btn = TextView(this).apply {
+                        text = tema
+                        setTextColor(if (tema == temaActual) Color.WHITE else Color.parseColor("#BBFFFFFF"))
+                        textSize = 14f
+                        setPadding(32, 16, 32, 16)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                            setMargins(0, 0, 24, 0)
+                        }
+                        background = GradientDrawable().apply {
+                            if (tema == temaActual) {
+                                setColor(Color.BLACK)
+                                cornerRadius = 40f
+                                setStroke(4, Color.WHITE)
+                            } else {
+                                setColor(Color.parseColor("#1AFFFFFF"))
+                                cornerRadius = 40f
+                            }
+                        }
+                        setOnClickListener {
+                            prefs.edit().putString(Prefs.Key.UI_THEME, tema).apply()
+                            AlertUtils.show(this@SettingsActivity, "Tema $tema aplicado")
+                            ThemeManager.applyTheme(tema, binding.animatedBackground)
+                            themeCont.children.forEach { child ->
+                                if (child is TextView) {
+                                    val esteEsElActual = child.text == tema
+                                    child.setTextColor(if (esteEsElActual) Color.WHITE else Color.parseColor("#BBFFFFFF"))
+                                    (child.background as? GradientDrawable)?.apply {
+                                        if (esteEsElActual) { setColor(Color.BLACK); setStroke(4, Color.WHITE) }
+                                        else { setColor(Color.parseColor("#1AFFFFFF")); setStroke(0, Color.TRANSPARENT) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    themeCont.addView(btn)
                 }
+
+                val imgClassic = v.findViewById<ImageView>(R.id.imgClassicDashboardPreview)
+                val imgCard    = v.findViewById<ImageView>(R.id.imgCardDashboardPreview)
+
+                File(filesDir, "dashboard_classic.jpg").let { if (it.exists()) imgClassic?.setImageURI(Uri.fromFile(it)) }
+                File(filesDir, "dashboard_card.jpg").let { if (it.exists()) imgCard?.setImageURI(Uri.fromFile(it)) }
 
                 fun actualizar(tipo: String) {
                     dotClassic.visibility = if (tipo == "classic") View.VISIBLE else View.GONE
                     dotCard.visibility    = if (tipo == "card")    View.VISIBLE else View.GONE
                 }
 
-                actualizar(prefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO) ?: Prefs.Default.DASHBOARD_TIPO)
+                actualizar(prefs.getString(Prefs.Key.DASHBOARD_TIPO, "classic") ?: "classic")
 
-                v.findViewById<androidx.cardview.widget.CardView>(R.id.cardClassicDashboard).setOnClickListener {
+                v.findViewById<View>(R.id.cardClassicDashboard).setOnClickListener {
                     prefs.edit().putString(Prefs.Key.DASHBOARD_TIPO, "classic").apply()
                     actualizar("classic")
-                    Toast.makeText(this, "Dashboard Clásico seleccionado", Toast.LENGTH_SHORT).show()
+                    AlertUtils.show(this, "Dashboard Clásico seleccionado")
                 }
-                v.findViewById<androidx.cardview.widget.CardView>(R.id.cardCardDashboard).setOnClickListener {
+                v.findViewById<View>(R.id.cardCardDashboard).setOnClickListener {
                     prefs.edit().putString(Prefs.Key.DASHBOARD_TIPO, "card").apply()
                     actualizar("card")
-                    Toast.makeText(this, "Card Dashboard — próximamente", Toast.LENGTH_SHORT).show()
+                    AlertUtils.show(this, "Card Dashboard seleccionado")
                 }
             }
         }
@@ -279,15 +290,13 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 actualizarPuntos()
 
-                // Botón Predeterminado
                 v.findViewById<View>(R.id.cardWallpaperDefault)?.setOnClickListener {
                     prefs.edit().remove(Prefs.Key.WALLPAPER_PATH).apply()
                     imgPreview?.setImageDrawable(null)
                     actualizarPuntos()
-                    Toast.makeText(this, "Fondo predeterminado", Toast.LENGTH_SHORT).show()
+                    AlertUtils.show(this, "Fondo predeterminado")
                 }
 
-                // Botón Personalizado
                 v.findViewById<View>(R.id.btnBrowseWallpaper)?.setOnClickListener {
                     pickWallpaper.launch(arrayOf("image/*"))
                 }
@@ -319,11 +328,8 @@ class SettingsActivity : AppCompatActivity() {
             else        -> showDashboard()
         }
         binding.contenidoSettings.addView(vista)
-    }
 
-    // ════════════════════════════════════════════════════════════════════════
-    // DISPLAY — DarkMode, Brillo, Unidades, GPS, Modo Noche
-    // ════════════════════════════════════════════════════════════════════════
+    }
 
     private fun mostrarSeccionDisplay(tabInicial: String) {
         ultimaSeccion = "display"
@@ -339,9 +345,11 @@ class SettingsActivity : AppCompatActivity() {
         val tabNoche  = vista.findViewById<TextView>(R.id.tabNoche)
 
         fun marcarTab(activo: TextView) =
-            listOf(tabDark, tabBright, tabUnit, tabGps, tabNoche).forEach { it.alpha = if (it == activo) 1f else 0.5f }
-
-        // ── Dark Mode ────────────────────────────────────────────────────────
+            listOf(tabDark, tabBright, tabUnit, tabGps, tabNoche).forEach {
+                it.alpha = if (it == activo) 1f else 0.5f
+                it.paint.isFakeBoldText = (it == activo)
+                it.invalidate()
+            }
 
         val showDarkMode = {
             ultimoTab = "darkmode"
@@ -360,14 +368,9 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     when (modo) {
                         "light" -> { btnLight?.isSelected = true; btnLight?.alpha = 1f; btnLight?.setTextColor(Color.BLACK) }
-                        "dark"  -> { btnDark?.isSelected  = true; btnDark?.alpha  = 1f; btnDark?.setTextColor(Color.BLACK) }
-                        "auto"  -> { btnAuto?.isSelected  = true; btnAuto?.alpha  = 1f; btnAuto?.setTextColor(Color.BLACK) }
+                        "dark" -> { btnDark?.isSelected = true; btnDark?.alpha = 1f; btnDark?.setTextColor(Color.BLACK) }
+                        "auto" -> { btnAuto?.isSelected = true; btnAuto?.alpha = 1f; btnAuto?.setTextColor(Color.BLACK) }
                     }
-                    AppCompatDelegate.setDefaultNightMode(when (modo) {
-                        "light" -> AppCompatDelegate.MODE_NIGHT_NO
-                        "dark"  -> AppCompatDelegate.MODE_NIGHT_YES
-                        else    -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-                    })
                 }
 
                 seleccionarModo(prefs.getString(Prefs.Key.MODO_OSCURO, Prefs.Default.MODO_OSCURO) ?: Prefs.Default.MODO_OSCURO)
@@ -390,8 +393,6 @@ class SettingsActivity : AppCompatActivity() {
                 btnOn?.setOnClickListener  { seleccionarPantalla(true) }
             }
         }
-
-        // ── Brillo ───────────────────────────────────────────────────────────
 
         val showBrightness = {
             ultimoTab = "brightness"
@@ -444,8 +445,6 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        // ── Unidades ─────────────────────────────────────────────────────────
-
         val showUnit = {
             ultimoTab = "unit"
             marcarTab(tabUnit)
@@ -467,8 +466,6 @@ class SettingsActivity : AppCompatActivity() {
                 selector(v.findViewById(R.id.btnCelsius),  v.findViewById(R.id.btnFahrenheit), Prefs.Key.UNIDAD_TEMP,  "C",  "F",  Prefs.Default.UNIDAD_TEMP)
             }
         }
-
-        // ── GPS ──────────────────────────────────────────────────────────────
 
         val showGps = {
             ultimoTab = "gps"
@@ -515,8 +512,10 @@ class SettingsActivity : AppCompatActivity() {
                     }
                 })
 
-                etLat?.setText(prefs.getFloat(Prefs.Key.LAT_DEFAULT, Prefs.Default.LAT_DEFAULT).toString())
-                etLon?.setText(prefs.getFloat(Prefs.Key.LON_DEFAULT, Prefs.Default.LON_DEFAULT).toString())
+                val latStr = prefs.getSafeFloat(Prefs.Key.LAT_DEFAULT, Prefs.Default.LAT_DEFAULT).toString()
+                val lonStr = prefs.getSafeFloat(Prefs.Key.LON_DEFAULT, Prefs.Default.LON_DEFAULT).toString()
+                etLat?.setText(latStr)
+                etLon?.setText(lonStr)
 
                 v.findViewById<View>(R.id.btnObtenerActuales)?.setOnClickListener {
                     val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
@@ -526,29 +525,32 @@ class SettingsActivity : AppCompatActivity() {
                         if (loc != null) {
                             etLat?.setText(loc.latitude.toString())
                             etLon?.setText(loc.longitude.toString())
-                            Toast.makeText(this@SettingsActivity, "Ubicación actualizada ✓", Toast.LENGTH_SHORT).show()
+                            AlertUtils.show(this@SettingsActivity, "Ubicación actualizada ✓")
                         } else {
-                            Toast.makeText(this@SettingsActivity, "Sin señal GPS", Toast.LENGTH_LONG).show()
+                            AlertUtils.show(this@SettingsActivity, "Sin señal GPS")
                         }
                     } catch (_: SecurityException) {
-                        Toast.makeText(this@SettingsActivity, "Permiso de ubicación denegado", Toast.LENGTH_SHORT).show()
+                        AlertUtils.show(this@SettingsActivity, "Permiso de ubicación denegado")
                     }
                 }
 
                 v.findViewById<View>(R.id.btnGuardarCoordenadas)?.setOnClickListener {
-                    val lat = etLat?.text.toString().toFloatOrNull()
-                    val lon = etLon?.text.toString().toFloatOrNull()
-                    if (lat != null && lon != null) {
-                        prefs.edit().putFloat(Prefs.Key.LAT_DEFAULT, lat).putFloat(Prefs.Key.LON_DEFAULT, lon).apply()
-                        Toast.makeText(this@SettingsActivity, "Guardado ✓", Toast.LENGTH_SHORT).show()
+                    val lat = etLat?.text.toString().trim()
+                    val lon = etLon?.text.toString().trim()
+                    val latF = lat.toFloatOrNull()
+                    val lonF = lon.toFloatOrNull()
+                    if (latF != null && lonF != null) {
+                        prefs.edit()
+                            .putFloat(Prefs.Key.LAT_DEFAULT, latF)
+                            .putFloat(Prefs.Key.LON_DEFAULT, lonF)
+                            .apply()
+                        AlertUtils.show(this@SettingsActivity, "Guardado ✓")
                     } else {
-                        Toast.makeText(this@SettingsActivity, "Coordenadas inválidas", Toast.LENGTH_SHORT).show()
+                        AlertUtils.show(this@SettingsActivity, "Coordenadas inválidas")
                     }
                 }
             }
         }
-
-        // ── Modo Noche ───────────────────────────────────────────────────────
 
         val showNoche = {
             ultimoTab = "noche"
@@ -615,23 +617,24 @@ class SettingsActivity : AppCompatActivity() {
         binding.contenidoSettings.addView(vista)
     }
 
-    // ════════════════════════════════════════════════════════════════════════
-    // GENERAL — About, Update, Exit
-    // ════════════════════════════════════════════════════════════════════════
-
     private fun mostrarSeccionGeneral(tabInicial: String) {
         ultimaSeccion = "general"
         marcarSidebarActivo(binding.btnMenuGeneral)
         binding.contenidoSettings.removeAllViews()
 
-        val vista     = layoutInflater.inflate(R.layout.section_general, binding.contenidoSettings, false)
-        val contenido = vista.findViewById<FrameLayout>(R.id.generalContenido)
-        val tabAbout  = vista.findViewById<TextView>(R.id.tabAbout)
-        val tabUpdate = vista.findViewById<TextView>(R.id.tabUpdate)
-        val tabExit   = vista.findViewById<TextView>(R.id.tabExit)
+        val vista       = layoutInflater.inflate(R.layout.section_general, binding.contenidoSettings, false)
+        val contenido   = vista.findViewById<FrameLayout>(R.id.generalContenido)
+        val tabAbout    = vista.findViewById<TextView>(R.id.tabAbout)
+        val tabUpdate   = vista.findViewById<TextView>(R.id.tabUpdate)
+        val tabExit     = vista.findViewById<TextView>(R.id.tabExit)
+        val tabPermisos = vista.findViewById<TextView?>(R.id.tabPermisos)
 
         fun marcarTab(a: TextView) =
-            listOf(tabAbout, tabUpdate, tabExit).forEach { it.alpha = if (it == a) 1f else 0.5f }
+            listOfNotNull(tabAbout, tabUpdate, tabExit, tabPermisos).forEach {
+                it.alpha = if (it == a) 1f else 0.5f
+                it.paint.isFakeBoldText = (it == a)
+                it.invalidate()
+            }
 
         val showAbout = {
             ultimoTab = "about"
@@ -656,7 +659,7 @@ class SettingsActivity : AppCompatActivity() {
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RubyCrack/BL-launcher/releases")))
                     } catch (_: Exception) {
-                        Toast.makeText(this, "No hay navegador disponible", Toast.LENGTH_SHORT).show()
+                        AlertUtils.show(this, "No hay navegador disponible")
                     }
                 }
             }
@@ -688,16 +691,103 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        tabAbout.setOnClickListener  { showAbout() }
-        tabUpdate.setOnClickListener { showUpdate() }
-        tabExit.setOnClickListener   { showExit() }
-        when (tabInicial) { "update" -> showUpdate(); "exit" -> showExit(); else -> showAbout() }
+        // ── NUEVO: showPermisos dentro de mostrarSeccionGeneral ──
+        val showPermisos = {
+            ultimoTab = "permisos"
+            marcarTab(tabPermisos!!)
+            mostrarTab(contenido, "gen_permisos", R.layout.tab_general_permisos) { v ->
+
+                fun actualizarFila(estadoView: TextView, btnView: TextView, concedido: Boolean) {
+                    estadoView.setTextColor(if (concedido) Color.parseColor("#4CAF50") else Color.parseColor("#F44336"))
+                    btnView.visibility = if (concedido) View.GONE else View.VISIBLE
+                }
+
+                val estadoUbi = v.findViewById<TextView>(R.id.estadoUbicacion)
+                val btnUbi    = v.findViewById<TextView>(R.id.btnUbicacion)
+                actualizarFila(estadoUbi, btnUbi,
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+                            == PackageManager.PERMISSION_GRANTED)
+                btnUbi.setOnClickListener {
+                    requestPermissions(arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION), 2001)
+                }
+
+                val estadoAud = v.findViewById<TextView>(R.id.estadoAudio)
+                val btnAud    = v.findViewById<TextView>(R.id.btnAudio)
+                actualizarFila(estadoAud, btnAud,
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                            == PackageManager.PERMISSION_GRANTED)
+                btnAud.setOnClickListener {
+                    if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2002)
+                    } else {
+                        AlertUtils.show(this, "Activa el micrófono manualmente en Ajustes del sistema")
+                        try {
+                            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = android.net.Uri.fromParts("package", packageName, null)
+                            })
+                        } catch (_: Exception) {}
+                    }
+                }
+
+                val estadoNot = v.findViewById<TextView>(R.id.estadoNotificaciones)
+                val btnNot    = v.findViewById<TextView>(R.id.btnNotificaciones)
+                val tieneNoti = android.provider.Settings.Secure.getString(
+                    contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
+                actualizarFila(estadoNot, btnNot, tieneNoti)
+                btnNot.setOnClickListener {
+                    try { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
+                    catch (_: Exception) {}
+                }
+
+                val estadoImg = v.findViewById<TextView>(R.id.estadoImagenes)
+                val btnImg    = v.findViewById<TextView>(R.id.btnImagenes)
+                val tieneImg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+                }
+                actualizarFila(estadoImg, btnImg, tieneImg)
+                btnImg.setOnClickListener {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        requestPermissions(arrayOf(Manifest.permission.READ_MEDIA_IMAGES), 2003)
+                    } else {
+                        requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 2003)
+                    }
+                }
+
+                val estadoBt = v.findViewById<TextView>(R.id.estadoBluetooth)
+                val btnBt    = v.findViewById<TextView>(R.id.btnBluetooth)
+                val tieneBt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH) == PackageManager.PERMISSION_GRANTED
+                }
+                actualizarFila(estadoBt, btnBt, tieneBt)
+                btnBt.setOnClickListener {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 2004)
+                    } else {
+                        requestPermissions(arrayOf(Manifest.permission.BLUETOOTH), 2004)
+                    }
+                }
+            }
+        }
+
+        tabAbout.setOnClickListener    { showAbout() }
+        tabUpdate.setOnClickListener   { showUpdate() }
+        tabExit.setOnClickListener     { showExit() }
+        tabPermisos?.setOnClickListener { showPermisos() }
+
+        when (tabInicial) {
+            "update"   -> showUpdate()
+            "exit"     -> showExit()
+            "permisos" -> showPermisos()
+            else       -> showAbout()
+        }
         binding.contenidoSettings.addView(vista)
     }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // CONNECTIONS — WiFi, Celular
-    // ════════════════════════════════════════════════════════════════════════
 
     @SuppressLint("MissingPermission")
     private fun mostrarSeccionConnections() {
@@ -711,10 +801,12 @@ class SettingsActivity : AppCompatActivity() {
         val tabCelular = vista.findViewById<TextView>(R.id.tabCelular)
 
         fun marcarTab(a: TextView) =
-            listOf(tabWifi, tabCelular).forEach { it?.alpha = if (it == a) 1f else 0.5f }
+            listOfNotNull(tabWifi, tabCelular).forEach {
+                it.alpha = if (it == a) 1f else 0.5f
+                it.paint.isFakeBoldText = (it == a)
+                it.invalidate()
+            }
 
-        // showWifi usa mostrarTab (igual que el resto) — corrige el bug original donde
-        // cada entrada inflaba el layout de nuevo sin usar viewCache
         val showWifi = {
             marcarTab(tabWifi)
             mostrarTab(contenido, "conn_wifi", R.layout.tab_connections_wifi) { v ->
@@ -722,8 +814,6 @@ class SettingsActivity : AppCompatActivity() {
                 val btnOn       = v.findViewById<TextView>(R.id.btnWifiOn)
                 val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
 
-                // RecyclerView en lugar de LinearLayout + ScrollView para no cargar
-                // todas las vistas a la vez en la GPU PowerVR GE8300
                 val recycler    = v.findViewById<RecyclerView>(R.id.listaRedes)
                 val txtSinRedes = v.findViewById<TextView>(R.id.txtSinRedes)
 
@@ -738,8 +828,6 @@ class SettingsActivity : AppCompatActivity() {
                     btnOn?.setTextColor(if (isOn) Color.BLACK else Color.WHITE)
                 }
 
-                // Actualiza la lista desde los resultados ya disponibles (llamado desde
-                // el BroadcastReceiver o directamente si ya hay resultados cacheados)
                 fun actualizarListaRedes() {
                     handlerWifi.removeCallbacksAndMessages(null)
                     handlerWifi.post {
@@ -764,15 +852,12 @@ class SettingsActivity : AppCompatActivity() {
                             }
                         } catch (_: SecurityException) {
                             handlerUI.post {
-                                Toast.makeText(this@SettingsActivity, "Falta permiso de ubicación para ver redes", Toast.LENGTH_SHORT).show()
+                                AlertUtils.show(this@SettingsActivity, "Falta permiso de ubicación para ver redes")
                             }
                         } catch (e: Exception) { e.printStackTrace() }
                     }
                 }
 
-                // BroadcastReceiver — reemplaza el postDelayed fijo que fallaba en CPU lenta.
-                // Android 9 (API 28) aplica throttling al scan (mínimo ~30s entre scans),
-                // por lo que los resultados pueden tener hasta 30s de antigüedad.
                 desregistrarWifiReceiver()
                 wifiScanReceiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context?, intent: Intent?) {
@@ -785,13 +870,15 @@ class SettingsActivity : AppCompatActivity() {
                 val estadoInicial = try { wifiManager.isWifiEnabled } catch (_: Exception) { false }
                 actualizarBotonVisual(estadoInicial)
 
-                // En Android 10+ no podemos activar/desactivar WiFi desde app tercera
                 btnOff?.setOnClickListener {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         try { startActivity(Intent(Settings.Panel.ACTION_WIFI)) }
                         catch (_: Exception) { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
                     } else {
-                        try { @Suppress("DEPRECATION") wifiManager.isWifiEnabled = false } catch (_: Exception) {}
+                        try {
+                            @Suppress("DEPRECATION")
+                            wifiManager.isWifiEnabled = false
+                        } catch (_: Exception) {}
                         actualizarBotonVisual(false)
                     }
                 }
@@ -801,16 +888,19 @@ class SettingsActivity : AppCompatActivity() {
                         try { startActivity(Intent(Settings.Panel.ACTION_WIFI)) }
                         catch (_: Exception) { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
                     } else {
-                        try { @Suppress("DEPRECATION") wifiManager.isWifiEnabled = true } catch (_: Exception) {}
+                        try {
+                            @Suppress("DEPRECATION")
+                            wifiManager.isWifiEnabled = true
+                        } catch (_: Exception) {}
                         actualizarBotonVisual(true)
-                        // Lanzamos el scan; el receiver recibe el resultado cuando esté listo
-                        try { @Suppress("DEPRECATION") wifiManager.startScan() } catch (_: Exception) {}
+                        try {
+                            @Suppress("DEPRECATION")
+                            wifiManager.startScan()
+                        } catch (_: Exception) {}
                     }
                 }
 
                 if (estadoInicial) {
-                    // Mostramos resultados cacheados del sistema inmediatamente mientras
-                    // esperamos el callback del nuevo scan
                     actualizarListaRedes()
                     try { @Suppress("DEPRECATION") wifiManager.startScan() } catch (_: Exception) {}
                 }
@@ -838,10 +928,6 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    // ════════════════════════════════════════════════════════════════════════
-    // FEATURES — General, Music, Automation, Driver
-    // ════════════════════════════════════════════════════════════════════════
-
     private fun mostrarSeccionFeatures(tabInicial: String) {
         ultimaSeccion = "features"
         marcarSidebarActivo(binding.btnMenuFeatures)
@@ -855,45 +941,99 @@ class SettingsActivity : AppCompatActivity() {
         val tabAut = vista.findViewById<TextView>(R.id.tabFeatAutomation)
         val tabDrv = vista.findViewById<TextView>(R.id.tabFeatDriver)
 
-        fun marcarTab(a: TextView) = listOf(tabGen, tabMus, tabAut, tabDrv).forEach {
-            it.alpha = if (it == a) 1f else 0.5f
-        }
+        fun marcarTab(a: TextView) =
+            listOf(tabGen, tabMus, tabAut, tabDrv).forEach {
+                it.alpha = if (it == a) 1f else 0.5f
+                it.paint.isFakeBoldText = (it == a)
+                it.invalidate()
+            }
 
         val showGen = {
+            viewCache.remove("feat_gen")
             marcarTab(tabGen)
             mostrarTab(contenido, "feat_gen", R.layout.tab_feautres_general) { v ->
                 val btnWOff = v.findViewById<TextView>(R.id.btnWidgetOff)
                 val btnWOn  = v.findViewById<TextView>(R.id.btnWidgetOn)
-                fun setW(on: Boolean) {
-                    prefs.edit().putBoolean("show_android_widget", on).apply()
-                    btnWOff.background = if (!on) getDrawable(R.drawable.bg_toggle_selected) else null
-                    btnWOff.setTextColor(if (!on) Color.BLACK else Color.WHITE)
-                    btnWOn.background = if (on) getDrawable(R.drawable.bg_toggle_selected) else null
-                    btnWOn.setTextColor(if (on) Color.BLACK else Color.WHITE)
-                }
-                setW(prefs.getBoolean("show_android_widget", true))
-                btnWOff.setOnClickListener { setW(false) }
-                btnWOn.setOnClickListener  { setW(true) }
+
+                configurarToggle(btnWOff, btnWOn, Prefs.Key.SHOW_ANDROID_WIDGET, true)
 
                 val btnRNever = v.findViewById<TextView>(R.id.btnReturnNever)
                 val btnR30    = v.findViewById<TextView>(R.id.btnReturn30s)
                 val btnR1m    = v.findViewById<TextView>(R.id.btnReturn1m)
                 fun setR(time: String) {
-                    prefs.edit().putString("auto_return", time).apply()
+                    prefs.edit().putString(Prefs.Key.AUTO_RETURN, time).apply()
                     listOf(btnRNever, btnR30, btnR1m).forEach {
                         it.background = null
                         it.setTextColor(Color.WHITE)
                     }
                     when(time) {
-                        "never" -> { btnRNever.background = getDrawable(R.drawable.bg_toggle_selected); btnRNever.setTextColor(Color.BLACK) }
-                        "30s"   -> { btnR30.background = getDrawable(R.drawable.bg_toggle_selected); btnR30.setTextColor(Color.BLACK) }
-                        "1m"    -> { btnR1m.background = getDrawable(R.drawable.bg_toggle_selected); btnR1m.setTextColor(Color.BLACK) }
+                        "never" -> { btnRNever.background = ContextCompat.getDrawable(this, R.drawable.bg_toggle_selected); btnRNever.setTextColor(Color.BLACK) }
+                        "30s"   -> { btnR30.background = ContextCompat.getDrawable(this, R.drawable.bg_toggle_selected); btnR30.setTextColor(Color.BLACK) }
+                        "1m"    -> { btnR1m.background = ContextCompat.getDrawable(this, R.drawable.bg_toggle_selected); btnR1m.setTextColor(Color.BLACK) }
                     }
                 }
-                setR(prefs.getString("auto_return", "never") ?: "never")
+                setR(prefs.getString(Prefs.Key.AUTO_RETURN, "never") ?: "never")
                 btnRNever.setOnClickListener { setR("never") }
                 btnR30.setOnClickListener    { setR("30s") }
                 btnR1m.setOnClickListener    { setR("1m") }
+
+                val txtNavApp = v.findViewById<TextView>(R.id.txtNavAppSeleccionada)
+                val btnNavApp = v.findViewById<TextView>(R.id.btnSeleccionarNavApp)
+                val imgNavApp = v.findViewById<ImageView>(R.id.imgNavApp)
+
+                val appsNav = packageManager.queryIntentActivities(
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=test")), 0
+                ).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+                    .distinctBy { it.second }
+
+                var indiceNav = appsNav.indexOfFirst {
+                    it.second == prefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
+                }.coerceAtLeast(0)
+
+                txtNavApp?.text = if (appsNav.isNotEmpty()) appsNav[indiceNav].first else "No encontrada"
+
+                if (appsNav.isNotEmpty()) {
+                    try { imgNavApp?.setImageDrawable(packageManager.getApplicationIcon(appsNav[indiceNav].second)) } catch (_: Exception) {}
+                }
+
+                btnNavApp?.setOnClickListener {
+                    if (appsNav.isNotEmpty()) {
+                        mostrarMenuSeleccionApp("Selecciona App de Navegación", appsNav) { nombre, pkg ->
+                            txtNavApp?.text = nombre
+                            try { imgNavApp?.setImageDrawable(packageManager.getApplicationIcon(pkg)) } catch (_: Exception) {}
+                            prefs.edit().putString(Prefs.Key.PKG_NAV, pkg).apply()
+                        }
+                    }
+                }
+
+                val txtPhoneApp = v.findViewById<TextView>(R.id.txtPhoneAppSeleccionada)
+                val btnPhoneApp = v.findViewById<TextView>(R.id.btnSeleccionarPhoneApp)
+                val imgPhoneApp = v.findViewById<ImageView>(R.id.imgPhoneApp)
+
+                val appsPhone = packageManager.queryIntentActivities(
+                    Intent(Intent.ACTION_DIAL), 0
+                ).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+                    .distinctBy { it.second }
+
+                var indicePhone = appsPhone.indexOfFirst {
+                    it.second == prefs.getString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE)
+                }.coerceAtLeast(0)
+
+                txtPhoneApp?.text = if (appsPhone.isNotEmpty()) appsPhone[indicePhone].first else "No encontrada"
+
+                if (appsPhone.isNotEmpty()) {
+                    try { imgPhoneApp?.setImageDrawable(packageManager.getApplicationIcon(appsPhone[indicePhone].second)) } catch (_: Exception) {}
+                }
+
+                btnPhoneApp?.setOnClickListener {
+                    if (appsPhone.isNotEmpty()) {
+                        mostrarMenuSeleccionApp("Selecciona App de Teléfono", appsPhone) { nombre, pkg ->
+                            txtPhoneApp?.text = nombre
+                            try { imgPhoneApp?.setImageDrawable(packageManager.getApplicationIcon(pkg)) } catch (_: Exception) {}
+                            prefs.edit().putString(Prefs.Key.PKG_PHONE, pkg).apply()
+                        }
+                    }
+                }
             }
         }
 
@@ -902,29 +1042,63 @@ class SettingsActivity : AppCompatActivity() {
             mostrarTab(contenido, "feat_mus", R.layout.tab_features_music) { v ->
                 val btnResOff = v.findViewById<TextView>(R.id.btnResumeOff)
                 val btnResOn  = v.findViewById<TextView>(R.id.btnResumeOn)
-                fun setRes(on: Boolean) {
-                    prefs.edit().putBoolean("auto_resume", on).apply()
-                    btnResOff.background = if (!on) getDrawable(R.drawable.bg_toggle_selected) else null
-                    btnResOff.setTextColor(if (!on) Color.BLACK else Color.WHITE)
-                    btnResOn.background = if (on) getDrawable(R.drawable.bg_toggle_selected) else null
-                    btnResOn.setTextColor(if (on) Color.BLACK else Color.WHITE)
-                }
-                setRes(prefs.getBoolean("auto_resume", false))
-                btnResOff.setOnClickListener { setRes(false) }
-                btnResOn.setOnClickListener  { setRes(true) }
+                configurarToggle(btnResOff, btnResOn, Prefs.Key.AUTO_RESUME, false)
 
                 val btnWidOff = v.findViewById<TextView>(R.id.btnMusicWidgetOff)
                 val btnWidOn  = v.findViewById<TextView>(R.id.btnMusicWidgetOn)
-                fun setWid(on: Boolean) {
-                    prefs.edit().putBoolean("show_music_widget", on).apply()
-                    btnWidOff.background = if (!on) getDrawable(R.drawable.bg_toggle_selected) else null
-                    btnWidOff.setTextColor(if (!on) Color.BLACK else Color.WHITE)
-                    btnWidOn.background = if (on) getDrawable(R.drawable.bg_toggle_selected) else null
-                    btnWidOn.setTextColor(if (on) Color.BLACK else Color.WHITE)
+                configurarToggle(btnWidOff, btnWidOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)
+
+                // DESPUÉS
+                val btnVisOff = v.findViewById<TextView>(R.id.btnVisualizerOff)
+                val btnVisOn  = v.findViewById<TextView>(R.id.btnVisualizerOn)
+
+                // Inicializamos el visual SIN disparar el diálogo
+                configurarToggle(btnVisOff, btnVisOn, Prefs.Key.RADIO_VISUALIZER, false)
+
+                // Solo sobreescribimos el click del botón ON para añadir la lógica de permiso
+                btnVisOn.setOnClickListener {
+                    val yaActivo = prefs.getBoolean(Prefs.Key.RADIO_VISUALIZER, false)
+                    if (!yaActivo) {
+                        // Activamos visualmente el toggle primero
+                        prefs.edit().putBoolean(Prefs.Key.RADIO_VISUALIZER, true).apply()
+                        btnVisOff.background = null
+                        btnVisOff.setTextColor(Color.WHITE)
+                        btnVisOn.background = ContextCompat.getDrawable(this, R.drawable.bg_toggle_selected)
+                        btnVisOn.setTextColor(Color.BLACK)
+
+                        // Pedimos permiso o mandamos a ajustes si está bloqueado
+                        if (ContextCompat.checkSelfPermission(this@SettingsActivity, Manifest.permission.RECORD_AUDIO)
+                            != PackageManager.PERMISSION_GRANTED) {
+
+                            AlertDialog.Builder(this@SettingsActivity)
+                                .setTitle("Permiso de audio")
+                                .setMessage("El visualizador necesita acceso al audio del sistema para mostrar las ondas en tiempo real.\n\nEste permiso NO graba tu voz ni el micrófono — solo lee la música que se está reproduciendo.")
+                                .setPositiveButton("Entendido") { _, _ ->
+                                    if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+                                        // Primera vez O bloqueado permanentemente — intentamos pedir directamente
+                                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
+                                    } else {
+                                        // Ya fue denegado antes y Android bloquea el diálogo — mandamos a ajustes
+                                        AlertUtils.show(this@SettingsActivity,
+                                            "Activa el permiso de Micrófono en Ajustes > Apps > LauncherRuby > Permisos")
+                                        try {
+                                            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                data = android.net.Uri.fromParts("package", packageName, null)
+                                            })
+                                        } catch (_: Exception) {}
+                                    }
+                                }
+                                .setNegativeButton("Cancelar") { _, _ ->
+                                    prefs.edit().putBoolean(Prefs.Key.RADIO_VISUALIZER, false).apply()
+                                    btnVisOff.background = ContextCompat.getDrawable(this, R.drawable.bg_toggle_selected)
+                                    btnVisOff.setTextColor(Color.BLACK)
+                                    btnVisOn.background = null
+                                    btnVisOn.setTextColor(Color.WHITE)
+                                }
+                                .show()
+                        }
+                    }
                 }
-                setWid(prefs.getBoolean("show_music_widget", true))
-                btnWidOff.setOnClickListener { setWid(false) }
-                btnWidOn.setOnClickListener  { setWid(true) }
             }
         }
 
@@ -932,9 +1106,9 @@ class SettingsActivity : AppCompatActivity() {
             marcarTab(tabAut)
             mostrarTab(contenido, "feat_aut", R.layout.tab_features_automation) { v ->
                 val switchReturn = v.findViewById<Switch>(R.id.switchReturnHome)
-                switchReturn?.isChecked = prefs.getBoolean("auto_launch_return", true)
+                switchReturn?.isChecked = prefs.getBoolean(Prefs.Key.AUTO_LAUNCH_RETURN, true)
                 switchReturn?.setOnCheckedChangeListener { _, isChecked ->
-                    prefs.edit().putBoolean("auto_launch_return", isChecked).apply()
+                    prefs.edit().putBoolean(Prefs.Key.AUTO_LAUNCH_RETURN, isChecked).apply()
                 }
             }
         }
@@ -944,16 +1118,7 @@ class SettingsActivity : AppCompatActivity() {
             mostrarTab(contenido, "feat_drv", R.layout.tab_feautres_driver) { v ->
                 val btnDOff = v.findViewById<TextView>(R.id.btnDriverOff)
                 val btnDOn  = v.findViewById<TextView>(R.id.btnDriverOn)
-                fun setD(on: Boolean) {
-                    prefs.edit().putBoolean("driver_assist", on).apply()
-                    btnDOff.background = if (!on) getDrawable(R.drawable.bg_toggle_selected) else null
-                    btnDOff.setTextColor(if (!on) Color.BLACK else Color.WHITE)
-                    btnDOn.background = if (on) getDrawable(R.drawable.bg_toggle_selected) else null
-                    btnDOn.setTextColor(if (on) Color.BLACK else Color.WHITE)
-                }
-                setD(prefs.getBoolean("driver_assist", false))
-                btnDOff.setOnClickListener { setD(false) }
-                btnDOn.setOnClickListener  { setD(true) }
+                configurarToggle(btnDOff, btnDOn, Prefs.Key.DRIVER_ASSIST, false)
             }
         }
 
@@ -971,10 +1136,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.contenidoSettings.addView(vista)
     }
 
-    // ════════════════════════════════════════════════════════════════════════
-    // SECCIONES RESERVADAS (Features, User)
-    // ════════════════════════════════════════════════════════════════════════
-
     private fun mostrarSeccionReservada(nombre: String, boton: TextView) {
         marcarSidebarActivo(boton)
         binding.contenidoSettings.removeAllViews()
@@ -984,27 +1145,24 @@ class SettingsActivity : AppCompatActivity() {
         binding.contenidoSettings.addView(v)
     }
 
-    // ── Helpers ──────────────────────────────────────────────────────────────
-
     private fun ejecutarReboot() {
         try {
-            Runtime.getRuntime().exec(arrayOf("reboot"))
-        } catch (_: SecurityException) {
-            Toast.makeText(this, "Sin permiso para reiniciar. Usa los ajustes del sistema.", Toast.LENGTH_LONG).show()
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            pm.reboot(null)
+        } catch (e: SecurityException) {
+            AlertUtils.show(this, "Sin permiso para reiniciar. Usa los ajustes del sistema.")
             try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
-        } catch (e: java.io.IOException) {
-            Toast.makeText(this, "Error al reiniciar: ${e.message}", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            AlertUtils.show(this, "Error al reiniciar: ${e.message}")
         }
     }
 
     private fun restablecerConfig() {
-        // commit() en lugar de apply() — la nueva Activity arranca inmediatamente
-        // después y necesita leer las prefs ya limpias desde disco
         prefs.edit().clear().commit()
-        listOf("foto_papa_perfil.jpg", "foto_ruben_perfil.jpg", "wallpaper_custom.jpg", "splash_custom.jpg")
+        listOf("foto_papa_perfil.jpg", "foto_ruben_perfil.jpg", "wallpaper_custom.jpg", "splash_custom.jpg", "dashboard_classic.jpg", "dashboard_card.jpg")
             .forEach { try { File(filesDir, it).delete() } catch (_: Exception) {} }
         viewCache.clear()
-        Toast.makeText(this, "Configuración restablecida ✓", Toast.LENGTH_SHORT).show()
+        AlertUtils.show(this, "Configuración restablecida ✓")
         startActivity(Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         })
@@ -1022,22 +1180,55 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun guardarImagenLocal(uri: Uri, fileName: String): String? = try {
-        val inputStream = contentResolver.openInputStream(uri) ?: return null
-        val file = File(filesDir, fileName)
-        FileOutputStream(file).use { inputStream.copyTo(it) }
-        inputStream.close()
-        file.absolutePath
-    } catch (e: Exception) {
-        e.printStackTrace()
-        null
+    private fun configurarToggle(btnOff: TextView, btnOn: TextView, prefKey: String, valorInicial: Boolean, onChange: ((Boolean) -> Unit)? = null) {
+        fun actualizar(on: Boolean) {
+            prefs.edit().putBoolean(prefKey, on).apply()
+            btnOff.background = if (!on) ContextCompat.getDrawable(this, R.drawable.bg_toggle_selected) else null
+            btnOff.setTextColor(if (!on) Color.BLACK else Color.WHITE)
+            btnOn.background = if (on) ContextCompat.getDrawable(this, R.drawable.bg_toggle_selected) else null
+            btnOn.setTextColor(if (on) Color.BLACK else Color.WHITE)
+            onChange?.invoke(on)
+        }
+        actualizar(prefs.getBoolean(prefKey, valorInicial))
+        btnOff.setOnClickListener { actualizar(false) }
+        btnOn.setOnClickListener  { actualizar(true) }
     }
 
-    // ════════════════════════════════════════════════════════════════════════
-    // RecyclerView adapter para la lista de redes WiFi
-    // Sustituye al LinearLayout dinámico — la GPU PowerVR GE8300 recicla vistas
-    // en lugar de tenerlas todas infladas en memoria
-    // ════════════════════════════════════════════════════════════════════════
+    private fun mostrarMenuSeleccionApp(titulo: String, apps: List<Pair<String, String>>, onSeleccion: (String, String) -> Unit) {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_app_selection, null)
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .create()
+
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+
+        // Configurar título y fondo
+        dialogView.findViewById<TextView>(R.id.txtDialogTitle).text = titulo
+        val animatedBg = dialogView.findViewById<com.ruben.launcherruby.views.AnimatedGradientView>(R.id.dialogAnimatedBackground)
+        ThemeManager.applyTheme(prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), animatedBg)
+
+        val rv = dialogView.findViewById<RecyclerView>(R.id.rvAppList)
+        rv.layoutManager = LinearLayoutManager(this)
+        rv.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+                val icon = v.findViewById<ImageView>(R.id.imgAppIcon)
+                val name = v.findViewById<TextView>(R.id.txtAppName)
+            }
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+                VH(layoutInflater.inflate(R.layout.item_dialog_app, parent, false))
+            override fun getItemCount() = apps.size
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val (nombre, pkg) = apps[position]
+                (holder as VH).name.text = nombre
+                try { holder.icon.setImageDrawable(packageManager.getApplicationIcon(pkg)) } catch (_: Exception) {}
+                holder.itemView.setOnClickListener {
+                    onSeleccion(nombre, pkg)
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
+    }
 
     private inner class WifiAdapter(
         private val redes: List<android.net.wifi.ScanResult>,
@@ -1076,6 +1267,27 @@ class SettingsActivity : AppCompatActivity() {
             holder.txtSenal.setCompoundDrawablesWithIntrinsicBounds(iconoRes, 0, 0, 0)
 
             holder.v.setOnClickListener { onClick() }
+        }
+    }
+    // Añadir en SettingsActivity.kt
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1001) {
+            if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
+                prefs.edit().putBoolean(Prefs.Key.RADIO_VISUALIZER, false).apply()
+                viewCache.remove("feat_mus")
+                mostrarSeccionFeatures("music")
+                AlertUtils.show(this, "Permiso de audio denegado. El visualizador ha sido desactivado.")
+            }
+        }
+        // NUEVO: refrescar tab de permisos al volver
+        if (requestCode in listOf(2001, 2002, 2003, 2004)) {
+            viewCache.remove("gen_permisos")
+            mostrarSeccionGeneral("permisos")
         }
     }
 }

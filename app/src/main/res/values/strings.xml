@@ -20,4 +20,12 @@
     <string name="desc_papa">Perfil de Perfil 1</string>
     <string name="desc_ruben">Perfil de Rubén</string>
     <string name="sin_reproduccion">Sin reproducción</string>
+    <string name="saludo_manana">Buenos días</string>
+    <string name="saludo_tarde">Buenas tardes</string>
+    <string name="saludo_noche">Buenas noches</string>
+    <string name="hola_papa">Hola Perfil 1, buen viaje.</string>
+    <string name="hola_ruben">Hola Rubén, disfruta del trayecto.</string>
+    <string name="app_no_instalada">La app «%1$s» no está instalada.</string>
+    <string name="permiso_gps_denegado">Permiso de GPS denegado</string>
+    <string name="esperando_musica">Esperando música...</string>
 </resources>

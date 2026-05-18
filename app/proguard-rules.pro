@@ -1,21 +1,45 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ── Google Maps ───────────────────────────────────────────────
+-keep class com.google.android.gms.maps.** { *; }
+-keep interface com.google.android.gms.maps.** { *; }
+-keep class com.google.android.gms.location.** { *; }
+-dontwarn com.google.android.gms.**
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# ── osmdroid ──────────────────────────────────────────────────
+-keep class org.osmdroid.** { *; }
+-dontwarn org.osmdroid.**
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# ── Coroutines ────────────────────────────────────────────────
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-dontwarn kotlinx.coroutines.**
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# ── ViewBinding ───────────────────────────────────────────────
+-keep class com.ruben.launcherruby.databinding.** { *; }
+
+# ── Tu app — Activities y Utils ───────────────────────────────
+-keep class com.ruben.launcherruby.activities.** { *; }
+-keep class com.ruben.launcherruby.utils.** { *; }
+-keep class com.ruben.launcherruby.models.** { *; }
+-keep class com.ruben.launcherruby.views.** { *; }
+
+# ── Blurry ────────────────────────────────────────────────────
+-keep class jp.wasabeef.blurry.** { *; }
+-dontwarn jp.wasabeef.**
+
+# ── AndroidX Media (MediaSession) ─────────────────────────────
+-keep class androidx.media.** { *; }
+-dontwarn androidx.media.**
+
+# ── Palette ───────────────────────────────────────────────────
+-keep class androidx.palette.** { *; }
+
+# ── JSON (org.json — incluido en Android, no tocar) ───────────
+-keep class org.json.** { *; }
+
+# ── NotificationListenerService ───────────────────────────────
+-keep class com.ruben.launcherruby.utils.NotificationReceiver { *; }
+
+# ── Evitar que se ofusquen los nombres de Prefs ───────────────
+-keepclassmembers class com.ruben.launcherruby.utils.Prefs* {
+    public static final *;
+}
