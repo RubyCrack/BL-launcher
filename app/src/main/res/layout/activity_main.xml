@@ -6,13 +6,11 @@
     android:layout_height="match_parent"
     android:background="#0A0A14">
 
-    <!-- Fondo con gradiente animado -->
     <com.ruben.launcherruby.views.AnimatedGradientView
         android:id="@+id/animatedBgMain"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Overlay oscuro para legibilidad -->
     <ImageView
         android:id="@+id/backgroundGradient"
         android:layout_width="0dp"
@@ -24,12 +22,12 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- ── BLOQUE SUPERIOR: Saludo + Reloj + Clima/Velocidad ── -->
+    <!-- INFO BLOQUE: saludo + reloj + fecha -->
     <LinearLayout
         android:id="@+id/bloqueInfo"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="40dp"
+        android:layout_marginTop="50dp"
         android:gravity="center"
         android:orientation="vertical"
         android:alpha="0"
@@ -45,7 +43,7 @@
             android:letterSpacing="0.05"
             android:text="Buenas tardes,"
             android:textColor="#CCFFFFFF"
-            android:textSize="16sp" />
+            android:textSize="22sp" />
 
         <TextClock
             android:id="@+id/reloj"
@@ -55,32 +53,32 @@
             android:format12Hour="hh:mm a"
             android:format24Hour="HH:mm"
             android:textColor="#FFFFFF"
-            android:textSize="48sp"
+            android:textSize="72sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/fecha"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="4dp"
             android:fontFamily="@font/montserrat"
             android:letterSpacing="0.08"
             android:text="Friday, 15 May"
             android:textColor="#80FFFFFF"
-            android:textSize="13sp" />
+            android:textSize="18sp" />
 
     </LinearLayout>
 
-    <!-- ── Píldora superior derecha: Clima + Velocidad ── -->
+    <!-- Pastilla info: clima + velocidad -->
     <LinearLayout
         android:layout_width="wrap_content"
-        android:layout_height="36dp"
-        android:layout_marginEnd="20dp"
-        android:layout_marginTop="20dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="24dp"
+        android:layout_marginTop="24dp"
         android:background="@drawable/bg_controles_musica"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="14dp"
+        android:paddingHorizontal="16dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
@@ -91,13 +89,13 @@
             android:fontFamily="@font/montserrat"
             android:text="🌍 --°C"
             android:textColor="#FFFFFF"
-            android:textSize="12sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <View
             android:layout_width="1dp"
-            android:layout_height="16dp"
-            android:layout_marginHorizontal="10dp"
+            android:layout_height="22dp"
+            android:layout_marginHorizontal="12dp"
             android:background="#44FFFFFF" />
 
         <TextView
@@ -107,7 +105,7 @@
             android:fontFamily="@font/montserrat"
             android:text="0"
             android:textColor="#FFFFFF"
-            android:textSize="14sp"
+            android:textSize="18sp"
             android:textStyle="bold" />
 
         <TextView
@@ -116,13 +114,11 @@
             android:fontFamily="@font/montserrat"
             android:text=" km/h"
             android:textColor="#99FFFFFF"
-            android:textSize="10sp" />
+            android:textSize="13sp" />
 
     </LinearLayout>
 
-    <!-- ══════════════════════════════════════════════════════
-         CONTENEDOR PERFILES — centrado en pantalla
-         ══════════════════════════════════════════════════════ -->
+    <!-- Perfiles -->
     <LinearLayout
         android:id="@+id/contenedorPerfiles"
         android:layout_width="0dp"
@@ -130,32 +126,30 @@
         android:layout_marginHorizontal="32dp"
         android:gravity="center"
         android:orientation="horizontal"
-        app:layout_constraintBottom_toTopOf="@id/widgetMusica"
+        app:layout_constraintBottom_toTopOf="@id/adminPerfiles"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/bloqueInfo"
         app:layout_constraintVertical_chainStyle="packed"
         app:layout_constraintVertical_bias="0.5">
 
-        <!-- ── Botón Papá ── -->
+        <!-- Papá -->
         <LinearLayout
             android:id="@+id/btnPapa"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="16dp"
             android:gravity="center"
             android:orientation="vertical"
             android:background="@android:color/transparent"
             android:alpha="0"
             android:padding="8dp">
 
-            <!-- Glow detrás del avatar — SIN fondo rectangular -->
             <FrameLayout
-                android:layout_width="160dp"
-                android:layout_height="160dp">
+                android:layout_width="240dp"
+                android:layout_height="240dp">
 
-                <!-- Glow circular (uso ImageView con src de glow oval) -->
                 <ImageView
                     android:id="@+id/glowPapa"
                     android:layout_width="match_parent"
@@ -165,25 +159,22 @@
                     android:alpha="0"
                     android:layout_gravity="center" />
 
-                <!-- Avatar circular: solo el FrameLayout se clipea, sin CardView -->
                 <FrameLayout
-                    android:layout_width="150dp"
-                    android:layout_height="150dp"
+                    android:layout_width="228dp"
+                    android:layout_height="228dp"
                     android:layout_gravity="center"
                     android:clipToOutline="true"
                     android:outlineProvider="background">
 
-                    <!-- Fondo circular decorativo (stroke ring) -->
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:background="@drawable/perfil_borde_admin" />
 
-                    <!-- Foto — clipToOutline en código para círculo limpio -->
                     <ImageView
                         android:id="@+id/imgPerfilPapa"
-                        android:layout_width="142dp"
-                        android:layout_height="142dp"
+                        android:layout_width="220dp"
+                        android:layout_height="220dp"
                         android:layout_gravity="center"
                         android:scaleType="centerCrop"
                         android:src="@drawable/ic_sidebar_user" />
@@ -196,23 +187,23 @@
                 android:id="@+id/txtNombrePapa"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="22dp"
                 android:fontFamily="@font/montserrat"
                 android:letterSpacing="0.12"
                 android:text="PAPÁ"
                 android:textColor="#FFFFFF"
-                android:textSize="15sp"
+                android:textSize="20sp"
                 android:textStyle="bold" />
 
         </LinearLayout>
 
-        <!-- ── Botón Rubén ── -->
+        <!-- Rubén -->
         <LinearLayout
             android:id="@+id/btnRuben"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="16dp"
             android:gravity="center"
             android:orientation="vertical"
             android:background="@android:color/transparent"
@@ -220,8 +211,8 @@
             android:padding="8dp">
 
             <FrameLayout
-                android:layout_width="160dp"
-                android:layout_height="160dp">
+                android:layout_width="240dp"
+                android:layout_height="240dp">
 
                 <ImageView
                     android:id="@+id/glowRuben"
@@ -233,8 +224,8 @@
                     android:layout_gravity="center" />
 
                 <FrameLayout
-                    android:layout_width="150dp"
-                    android:layout_height="150dp"
+                    android:layout_width="228dp"
+                    android:layout_height="228dp"
                     android:layout_gravity="center"
                     android:clipToOutline="true"
                     android:outlineProvider="background">
@@ -246,8 +237,8 @@
 
                     <ImageView
                         android:id="@+id/imgPerfilRuben"
-                        android:layout_width="142dp"
-                        android:layout_height="142dp"
+                        android:layout_width="220dp"
+                        android:layout_height="220dp"
                         android:layout_gravity="center"
                         android:scaleType="centerCrop"
                         android:src="@drawable/ic_sidebar_user" />
@@ -260,53 +251,72 @@
                 android:id="@+id/txtNombreRuben"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="22dp"
                 android:fontFamily="@font/montserrat"
                 android:letterSpacing="0.12"
                 android:text="RUBÉN"
                 android:textColor="#FFFFFF"
-                android:textSize="15sp"
+                android:textSize="20sp"
                 android:textStyle="bold" />
 
         </LinearLayout>
 
     </LinearLayout>
 
-    <!-- ══════════════════════════════════════════════════════
-         WIDGET MÚSICA — píldora inferior
-         ══════════════════════════════════════════════════════ -->
+    <!-- Botón ADMIN. PERFILES centrado, entre los perfiles y el widget de música -->
+    <TextView
+        android:id="@+id/adminPerfiles"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:alpha="1"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:clickable="true"
+        android:focusable="true"
+        android:fontFamily="@font/montserrat"
+        android:letterSpacing="0.08"
+        android:paddingHorizontal="24dp"
+        android:paddingVertical="10dp"
+        android:text="ADMIN. PERFILES"
+        android:textColor="#CCFFFFFF"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        app:layout_constraintBottom_toTopOf="@id/widgetMusica"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/contenedorPerfiles"
+        app:layout_constraintVertical_bias="0.5" />
+
+    <!-- Widget música — igual que el original -->
     <LinearLayout
         android:id="@+id/widgetMusica"
         android:layout_width="0dp"
-        android:layout_height="64dp"
+        android:layout_height="76dp"
         android:layout_marginHorizontal="48dp"
-        android:layout_marginBottom="28dp"
+        android:layout_marginBottom="32dp"
         android:background="@drawable/bg_controles_musica"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
+        android:paddingHorizontal="20dp"
         android:alpha="0"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
 
-        <!-- Icono app música / Botón principal -->
         <ImageView
             android:id="@+id/iconoMusica"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:src="@drawable/ic_music_note"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:focusable="true"
             android:scaleType="fitCenter" />
 
-        <!-- Info canción + Admin -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginHorizontal="12dp"
+            android:layout_marginHorizontal="16dp"
             android:orientation="vertical">
 
             <TextView
@@ -321,55 +331,46 @@
                 android:maxLines="1"
                 android:text="Esperando música..."
                 android:textColor="#FFFFFF"
-                android:textSize="13sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/adminPerfiles"
+                android:id="@+id/txtArtista"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/montserrat"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:letterSpacing="0.05"
                 android:maxLines="1"
                 android:ellipsize="end"
-                android:text="ADMIN. PERFILES"
-                android:textColor="#CCFFFFFF"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:clickable="true"
-                android:focusable="true" />
+                android:textColor="#99FFFFFF"
+                android:textSize="12sp" />
+
         </LinearLayout>
 
-        <!-- Controles secundarios -->
         <ImageButton
             android:id="@+id/btnMusicaAnterior"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Anterior"
-            android:padding="6dp"
+            android:padding="8dp"
             android:src="@android:drawable/ic_media_previous"
             app:tint="#FFFFFF" />
 
         <ImageButton
             android:id="@+id/btnMusicaSiguiente"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Siguiente"
-            android:padding="6dp"
+            android:padding="8dp"
             android:src="@android:drawable/ic_media_next"
             app:tint="#FFFFFF" />
 
         <ImageButton
             android:id="@+id/btnConfiguracion"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Configuración"
-            android:layout_marginStart="8dp"
-            android:padding="8dp"
+            android:layout_marginStart="12dp"
+            android:padding="10dp"
             android:src="@drawable/ic_gear"
             app:tint="#FFFFFF" />
 

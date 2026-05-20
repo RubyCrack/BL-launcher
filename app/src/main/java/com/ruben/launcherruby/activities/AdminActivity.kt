@@ -9,12 +9,10 @@ import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.View
 import android.view.WindowManager
 import android.widget.ArrayAdapter
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityAdminBinding
@@ -43,17 +41,25 @@ class AdminActivity : AppCompatActivity() {
 
     private val pickFotoPapa = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
-            val path = FileUtils.guardarImagenLocal(this, it, "foto_papa_perfil.jpg") ?: return@let
-            prefs.edit().putString(Prefs.Key.FOTO_PAPA, path).apply()
-            binding.imgPapaAdmin.setImageURI(Uri.fromFile(File(path)))
+            lifecycleScope.launch {
+                val path = FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_papa_perfil.jpg")
+                if (path != null) {
+                    prefs.edit().putString(Prefs.Key.FOTO_PAPA, path).apply()
+                    binding.imgPapaAdminPhoto.setImageURI(Uri.fromFile(File(path)))
+                }
+            }
         }
     }
 
     private val pickFotoRuben = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
-            val path = FileUtils.guardarImagenLocal(this, it, "foto_ruben_perfil.jpg") ?: return@let
-            prefs.edit().putString(Prefs.Key.FOTO_RUBEN, path).apply()
-            binding.imgRubenAdmin.setImageURI(Uri.fromFile(File(path)))
+            lifecycleScope.launch {
+                val path = FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_ruben_perfil.jpg")
+                if (path != null) {
+                    prefs.edit().putString(Prefs.Key.FOTO_RUBEN, path).apply()
+                    binding.imgRubenAdminPhoto.setImageURI(Uri.fromFile(File(path)))
+                }
+            }
         }
     }
 
@@ -65,7 +71,7 @@ class AdminActivity : AppCompatActivity() {
         prefs = getSharedPreferences(Prefs.FILE, MODE_PRIVATE)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        escanearAppsLanzables()
+        escanearLaunchersHome()
         cargarDatos()
         configurarListeners()
     }
@@ -77,32 +83,55 @@ class AdminActivity : AppCompatActivity() {
     }
 
     private fun aplicarTema() {
-        val tema = prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        val accentViews = listOf(binding.btnGuardar, binding.txtLauncherPapa, binding.txtLauncherRuben)
-        ThemeManager.applyTheme(tema, binding.animatedBackground, binding.backgroundGradient, accentViews)
+        val tema = prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) ?: "Dark"
+
+        // Lista de elementos visuales a actualizar
+        val viewsAActualizar = listOf(
+            binding.btnGuardar,
+            binding.txtAdminTitle,
+            binding.editNombrePapa,
+            binding.editNombreRuben
+        )
+
+        // Lógica de color para textos y botones
+        val esTemaClaro = (tema == "Light")
+        val colorTexto = if (esTemaClaro) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+
+        binding.txtAdminTitle.setTextColor(colorTexto)
+        binding.editNombrePapa.setTextColor(colorTexto)
+        binding.editNombreRuben.setTextColor(colorTexto)
+
+        // Botón Guardar (usamos backgroundTint para visibilidad)
+        val colorBoton = if (esTemaClaro) android.graphics.Color.DKGRAY else android.graphics.Color.parseColor("#4CAF50")
+        binding.btnGuardar.backgroundTintList = android.content.res.ColorStateList.valueOf(colorBoton)
+
+        // Mantener tu llamada al ThemeManager para el fondo
+        ThemeManager.applyTheme(tema, binding.animatedBackground, binding.backgroundGradient, emptyList())
     }
 
     private fun configurarListeners() {
-        binding.txtLauncherPapa.setOnClickListener {
+        // Toca el bloque launcher → cicla al siguiente; al llegar al final vuelve al primero
+        binding.framePapaAdmin.setOnClickListener {
             if (opcionesLauncher.isNotEmpty()) {
                 indicePapa = (indicePapa + 1) % opcionesLauncher.size
                 binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
             }
         }
-        binding.txtLauncherRuben.setOnClickListener {
+        binding.frameRubenAdmin.setOnClickListener {
             if (opcionesLauncher.isNotEmpty()) {
                 indiceRuben = (indiceRuben + 1) % opcionesLauncher.size
                 binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
             }
         }
 
+        // Toca la foto → elige imagen
+        binding.imgPapaAdmin.setOnClickListener { pickFotoPapa.launch(arrayOf("image/*")) }
+        binding.imgRubenAdmin.setOnClickListener { pickFotoRuben.launch(arrayOf("image/*")) }
+
         binding.btnSelectorManual.setOnClickListener {
             val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
             startActivity(Intent.createChooser(intent, "Selecciona Launcher"))
         }
-
-        binding.framePapaAdmin.setOnClickListener { pickFotoPapa.launch(arrayOf("image/*")) }
-        binding.frameRubenAdmin.setOnClickListener { pickFotoRuben.launch(arrayOf("image/*")) }
 
         binding.btnGuardar.setOnClickListener { guardarCambios() }
         binding.btnVolver.setOnClickListener { finish() }
@@ -117,29 +146,28 @@ class AdminActivity : AppCompatActivity() {
         })
     }
 
-    private fun escanearAppsLanzables() {
+    /**
+     * Solo carga launchers HOME — apps que pueden actuar como launcher del sistema.
+     * Evita mezclar apps normales en la lista.
+     */
+    private fun escanearLaunchersHome() {
         opcionesLauncher.clear()
-        val visto = mutableSetOf<String>()
 
-        // 1. Launchers HOME
         val intentHome = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
-        packageManager.queryIntentActivities(intentHome, PackageManager.MATCH_DEFAULT_ONLY).forEach { info ->
+        val launchers = packageManager.queryIntentActivities(intentHome, PackageManager.MATCH_DEFAULT_ONLY)
+
+        launchers.forEach { info ->
             val pkg = info.activityInfo.packageName
-            if (visto.add(pkg)) {
-                val nombre = if (pkg == packageName) "BLACKBIRD" else info.loadLabel(packageManager).toString().uppercase()
-                opcionesLauncher.add(nombre to pkg)
+            val nombre = if (pkg == packageName) {
+                "BLACKBIRD"
+            } else {
+                info.loadLabel(packageManager).toString().uppercase()
             }
+            opcionesLauncher.add(nombre to pkg)
         }
 
-        // 2. Apps lanzables no-sistema
-        val intentLauncher = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
-        packageManager.queryIntentActivities(intentLauncher, 0).forEach { info ->
-            val pkg = info.activityInfo.packageName
-            if (!pkg.startsWith("com.android") && !pkg.startsWith("com.google.android") && visto.add(pkg)) {
-                opcionesLauncher.add(info.loadLabel(packageManager).toString().uppercase() to pkg)
-            }
-        }
-        opcionesLauncher.sortBy { it.first }
+        // Orden alfabético, excepto BLACKBIRD siempre primero
+        opcionesLauncher.sortWith(compareBy({ it.first != "BLACKBIRD" }, { it.first }))
     }
 
     private fun cargarDatos() {
@@ -149,21 +177,21 @@ class AdminActivity : AppCompatActivity() {
 
         val pathPapa = prefs.getString(Prefs.Key.FOTO_PAPA, null)
         if (pathPapa != null && File(pathPapa).exists()) {
-            binding.imgPapaAdmin.setImageURI(Uri.fromFile(File(pathPapa)))
+            binding.imgPapaAdminPhoto.setImageURI(Uri.fromFile(File(pathPapa)))
         }
 
         val pathRuben = prefs.getString(Prefs.Key.FOTO_RUBEN, null)
         if (pathRuben != null && File(pathRuben).exists()) {
-            binding.imgRubenAdmin.setImageURI(Uri.fromFile(File(pathRuben)))
+            binding.imgRubenAdminPhoto.setImageURI(Uri.fromFile(File(pathRuben)))
         }
 
         if (opcionesLauncher.isNotEmpty()) {
-            val pkgP = prefs.getString(Prefs.Key.PKG_PAPA, null)
-            indicePapa = opcionesLauncher.indexOfFirst { it.second == pkgP }.coerceAtLeast(0)
+            val pkgP = prefs.getString(Prefs.Key.PKG_PAPA, packageName)
+            indicePapa = opcionesLauncher.indexOfFirst { it.second == pkgP }.takeIf { it >= 0 } ?: 0
             binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
 
-            val pkgR = prefs.getString(Prefs.Key.PKG_RUBEN, null)
-            indiceRuben = opcionesLauncher.indexOfFirst { it.second == pkgR }.coerceAtLeast(0)
+            val pkgR = prefs.getString(Prefs.Key.PKG_RUBEN, packageName)
+            indiceRuben = opcionesLauncher.indexOfFirst { it.second == pkgR }.takeIf { it >= 0 } ?: 0
             binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
         }
     }
@@ -188,7 +216,6 @@ class AdminActivity : AppCompatActivity() {
             }
         }.apply()
 
-        // Geocoding en segundo plano con Corrutinas
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -212,10 +239,6 @@ class AdminActivity : AppCompatActivity() {
         finish()
     }
 
-    /**
-     * Clase interna para aislar llamadas a APIs nuevas (Tiramisu+)
-     * Esto evita que el Class Verifier de Android 9 (API 28) falle al cargar AdminActivity.
-     */
     private object GeocoderApi33 {
         @android.annotation.TargetApi(Build.VERSION_CODES.TIRAMISU)
         fun obtenerUbicacion(context: android.content.Context, query: String, callback: (android.location.Address?) -> Unit) {

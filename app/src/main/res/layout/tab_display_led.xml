@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    tab_display_led.xml
+    Sección LED — estilo exacto del proyecto BlackBird:
+    · Labels uppercase #88FFFFFF 10sp letterSpacing 0.1, sin marginBottom grande
+    · Toggles: bg_toggle_container + padding="4dp", botones TextView de anchura fija
+    · SeekBars sin wrap, con color propio en el canal y valor numérico a la derecha
+    · Separadores: View 1dp #1AFFFFFF entre bloques
+    · Sin ScrollView (contenido cabe en landscape en una radio)
+-->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!-- ── LED MODE ──────────────────────────────────────────────────────── -->
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="LED MODE"
+        android:textColor="#88FFFFFF"
+        android:textSize="10sp"
+        android:letterSpacing="0.1"
+        android:fontFamily="@font/montserrat"
+        android:layout_marginBottom="10dp" />
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="44dp"
+        android:orientation="horizontal"
+        android:background="@drawable/bg_toggle_container"
+        android:padding="4dp"
+        android:layout_marginBottom="8dp">
+
+        <TextView
+            android:id="@+id/btnLedDynamic"
+            android:layout_width="100dp"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="Dynamic"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:fontFamily="@font/montserrat"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <TextView
+            android:id="@+id/btnLedStatic"
+            android:layout_width="100dp"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="Static"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:fontFamily="@font/montserrat"
+            android:clickable="true"
+            android:focusable="true" />
+
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/txtLedModeDesc"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Color follows album art while music plays."
+        android:textColor="#66FFFFFF"
+        android:textSize="11sp"
+        android:fontFamily="@font/montserrat"
+        android:layout_marginBottom="20dp" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#1AFFFFFF"
+        android:layout_marginBottom="20dp" />
+
+    <!-- ── BUTTON COLOR (solo en modo Static) ────────────────────────────── -->
+
+    <LinearLayout
+        android:id="@+id/layoutLedStaticControls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="BUTTON COLOR"
+            android:textColor="#88FFFFFF"
+            android:textSize="10sp"
+            android:letterSpacing="0.1"
+            android:fontFamily="@font/montserrat"
+            android:layout_marginBottom="14dp" />
+
+        <!-- Preview: círculo + hex -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="16dp">
+
+            <View
+                android:id="@+id/viewLedColorPreview"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_circle_led_preview"
+                android:layout_marginEnd="14dp" />
+
+            <TextView
+                android:id="@+id/txtLedColorHex"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="#FF5500"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold" />
+
+        </LinearLayout>
+
+        <!-- R -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="6dp">
+
+            <TextView
+                android:layout_width="16dp"
+                android:layout_height="wrap_content"
+                android:text="R"
+                android:textColor="#FFAA6666"
+                android:textSize="12sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold"
+                android:layout_marginEnd="12dp" />
+
+            <SeekBar
+                android:id="@+id/seekLedR"
+                android:layout_width="220dp"
+                android:layout_height="wrap_content"
+                android:max="255"
+                android:progressTint="#FFAA6666"
+                android:thumbTint="#FFAA6666" />
+
+            <TextView
+                android:id="@+id/txtLedR"
+                android:layout_width="36dp"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:text="255"
+                android:textColor="#AAFFFFFF"
+                android:textSize="12sp"
+                android:fontFamily="@font/montserrat"
+                android:layout_marginStart="10dp" />
+
+        </LinearLayout>
+
+        <!-- G -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="6dp">
+
+            <TextView
+                android:layout_width="16dp"
+                android:layout_height="wrap_content"
+                android:text="G"
+                android:textColor="#FF66AA66"
+                android:textSize="12sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold"
+                android:layout_marginEnd="12dp" />
+
+            <SeekBar
+                android:id="@+id/seekLedG"
+                android:layout_width="220dp"
+                android:layout_height="wrap_content"
+                android:max="255"
+                android:progressTint="#FF66AA66"
+                android:thumbTint="#FF66AA66" />
+
+            <TextView
+                android:id="@+id/txtLedG"
+                android:layout_width="36dp"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:text="0"
+                android:textColor="#AAFFFFFF"
+                android:textSize="12sp"
+                android:fontFamily="@font/montserrat"
+                android:layout_marginStart="10dp" />
+
+        </LinearLayout>
+
+        <!-- B -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="16dp">
+
+            <TextView
+                android:layout_width="16dp"
+                android:layout_height="wrap_content"
+                android:text="B"
+                android:textColor="#FF6688CC"
+                android:textSize="12sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold"
+                android:layout_marginEnd="12dp" />
+
+            <SeekBar
+                android:id="@+id/seekLedB"
+                android:layout_width="220dp"
+                android:layout_height="wrap_content"
+                android:max="255"
+                android:progressTint="#FF6688CC"
+                android:thumbTint="#FF6688CC" />
+
+            <TextView
+                android:id="@+id/txtLedB"
+                android:layout_width="36dp"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:text="0"
+                android:textColor="#AAFFFFFF"
+                android:textSize="12sp"
+                android:fontFamily="@font/montserrat"
+                android:layout_marginStart="10dp" />
+
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#1AFFFFFF"
+            android:layout_marginBottom="14dp" />
+
+        <!-- PRESETS -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="PRESETS"
+            android:textColor="#88FFFFFF"
+            android:textSize="10sp"
+            android:letterSpacing="0.1"
+            android:fontFamily="@font/montserrat"
+            android:layout_marginBottom="10dp" />
+
+        <!-- Círculos creados programáticamente en SettingsActivity -->
+        <LinearLayout
+            android:id="@+id/layoutLedPresets"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="16dp" />
+
+    </LinearLayout>
+
+    <!-- ── Nota informativa ───────────────────────────────────────────────── -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="⚡ Physical button LEDs update in real time. If the car doesn't respond, check the CANbus connection."
+        android:textColor="#66FFFFFF"
+        android:textSize="11sp"
+        android:fontFamily="@font/montserrat" />
+
+</LinearLayout>
