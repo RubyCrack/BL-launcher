@@ -7,6 +7,10 @@ import android.util.Log
 import android.view.View
 import android.widget.ImageView
 import com.ruben.launcherruby.views.AnimatedGradientView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 object ThemeManager {
 
@@ -25,7 +29,6 @@ object ThemeManager {
     fun getThemeColors(themeName: String?): ThemeColors =
         themes[themeName] ?: themes["Dark"]!!
 
-    // ── Aplicar tema a las vistas ─────────────────────────────────────────
     fun applyTheme(
         themeName: String?,
         animatedBg: AnimatedGradientView?,
@@ -34,7 +37,6 @@ object ThemeManager {
     ) {
         val colors = getThemeColors(themeName)
 
-        // Suavizar el primario en temas vibrantes para que no aplaste el contenido
         val primarySoft = if (themeName != "Light" && themeName != "Dark") {
             dimColor(colors.primary, 0.5f)
         } else {
@@ -56,9 +58,6 @@ object ThemeManager {
         accentViews?.forEach { view ->
             view.backgroundTintList = ColorStateList.valueOf(colors.accent)
             if (view is android.widget.TextView) {
-                // El texto toma el propio color accent del tema para que cada
-                // tema muestre su identidad visual en velocidad, temperatura, etc.
-                // Excepción: "Light" usa blanco para que sea legible sobre fondo claro.
                 val textColor = accentTextColor(themeName, colors.accent)
                 view.setTextColor(textColor)
             }
@@ -67,53 +66,37 @@ object ThemeManager {
 
     private fun accentTextColor(themeName: String?, accent: Int): Int =
         when (themeName) {
-            // En Light el fondo es claro y el accent oscuro → texto oscuro, correcto.
-            // Si prefieres blanco en Light, cambia a Color.WHITE.
             "Light" -> accent
-            // En todos los demás el accent ya es un color vivo y legible sobre fondo oscuro.
             else    -> accent
         }
 
-    // ── LEDs físicos (AC8257) ─────────────────────────────────────────────
+    // FIX #15: Ejecutar en IO — los Broadcasts y Settings son I/O
     fun updatePhysicalButtonsColor(context: android.content.Context, color: Int) {
-        val hex = "%02x%02x%02x".format(
-            Color.red(color), Color.green(color), Color.blue(color)
-        )
-        var successMethod = -1
+        val hex = "%02x%02x%02x".format(Color.red(color), Color.green(color), Color.blue(color))
 
-        // Método 1 — Broadcast estándar XYAuto AC8257
-        runCatching {
-            context.sendBroadcast(
-                android.content.Intent("com.xyauto.canbus.ACTION_LAMP_COLOR")
-                    .putExtra("color", hex)
-            )
-            successMethod = 1
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            var successMethod = -1
+
+            runCatching {
+                context.sendBroadcast(android.content.Intent("com.xyauto.canbus.ACTION_LAMP_COLOR").putExtra("color", hex))
+                successMethod = 1
+            }
+
+            if (successMethod < 0) runCatching {
+                context.sendBroadcast(android.content.Intent("com.jancar.ivi.ACTION_LED_COLOR").putExtra("color", hex))
+                successMethod = 2
+            }
+
+            if (successMethod < 0) runCatching {
+                android.provider.Settings.System.putString(context.contentResolver, "lamp_color", hex)
+                successMethod = 3
+            }
+
+            if (successMethod > 0) Log.d("ThemeManager", "LED #$hex → método $successMethod")
+            else Log.w("ThemeManager", "LED update fallido para #$hex")
         }
-
-        // Método 2 — Broadcast variante Jancar / AC8257
-        if (successMethod < 0) runCatching {
-            context.sendBroadcast(
-                android.content.Intent("com.jancar.ivi.ACTION_LED_COLOR")
-                    .putExtra("color", hex)
-            )
-            successMethod = 2
-        }
-
-        // Método 3 — Settings.System fallback
-        if (successMethod < 0) runCatching {
-            android.provider.Settings.System.putString(
-                context.contentResolver, "lamp_color", hex
-            )
-            successMethod = 3
-        }
-
-        if (successMethod > 0) Log.d("ThemeManager", "LED #$hex → método $successMethod")
-        else Log.w("ThemeManager", "LED update fallido para #$hex")
     }
 
-    // ── Utilidades de color ───────────────────────────────────────────────
-
-    /** Oscurece un color multiplicando cada canal por [factor] (0..1). */
     fun dimColor(color: Int, factor: Float): Int {
         val a = Color.alpha(color)
         val r = (Color.red(color)   * factor).toInt().coerceIn(0, 255)
@@ -122,7 +105,6 @@ object ThemeManager {
         return Color.argb(a, r, g, b)
     }
 
-    /** Luminancia perceptiva relativa (0 = negro, 1 = blanco). */
     fun luminance(color: Int): Double =
         (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0
 }

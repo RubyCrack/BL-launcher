@@ -28,7 +28,7 @@ class AppsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityAppsBinding
     private val prefs by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
-    
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityAppsBinding.inflate(layoutInflater)
@@ -36,16 +36,18 @@ class AppsActivity : AppCompatActivity() {
 
         window.ocultarBarrasSistema()
 
-        // 6 columnas suele quedar mejor en pantallas horizontales de coche
-        binding.rvApps.layoutManager = GridLayoutManager(this, 6)
+        val recyclerView = findViewById<RecyclerView>(R.id.rvApps)
 
-        // Botón de volver al launcher
-        binding.btnCerrarApps.setOnClickListener {
-            finish()
+        recyclerView.apply {
+            // Bajamos a 5 columnas para que los iconos grandes quepan perfectos
+            layoutManager = GridLayoutManager(this@AppsActivity, 5)
+            setHasFixedSize(true)
+            setItemViewCacheSize(20)
         }
 
-        // Cargar apps en segundo plano para no congelar la pantalla
-        cargarAppsAsincrono()
+        binding.btnCerrarApps.setOnClickListener { finish() }
+
+        cargarAppsAsincrono(recyclerView)
     }
 
     override fun onResume() {
@@ -53,89 +55,48 @@ class AppsActivity : AppCompatActivity() {
         ThemeManager.applyTheme(prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), binding.animatedBackground)
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) window.ocultarBarrasSistema()
-    }
-
-    private fun cargarAppsAsincrono() {
+    private fun cargarAppsAsincrono(recyclerView: RecyclerView) {
         binding.progressBarApps.visibility = View.VISIBLE
         binding.rvApps.visibility = View.GONE
 
-        // Usamos Corrutinas vinculadas al ciclo de vida para evitar leaks
-        lifecycleScope.launch(Dispatchers.IO) {
+        lifecycleScope.launch(Dispatchers.Default) {
             val appsCargadas = obtenerAppsInstaladas()
 
-            // Volvemos al hilo principal para pintar la UI
             withContext(Dispatchers.Main) {
-                binding.progressBarApps.visibility = View.GONE
-                binding.rvApps.visibility = View.VISIBLE
-                binding.rvApps.adapter = AppsAdapter(appsCargadas) { app ->
-                    val intent = packageManager.getLaunchIntentForPackage(app.packageName)
-                    if (intent != null) startActivity(intent)
+                if (!isFinishing && !isDestroyed) {
+                    binding.progressBarApps.visibility = View.GONE
+                    binding.rvApps.visibility = View.VISIBLE
+                    recyclerView.adapter = AppsAdapter(appsCargadas) { app ->
+                        packageManager.getLaunchIntentForPackage(app.packageName)?.let {
+                            startActivity(it)
+                        }
+                    }
                 }
             }
         }
     }
 
     private fun obtenerAppsInstaladas(): List<AppInfo> {
-        val lista = mutableListOf<AppInfo>()
         val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = packageManager.queryIntentActivities(intent, 0)
 
-        for (app in apps) {
-            val label = app.loadLabel(packageManager).toString()
-            val packageName = app.activityInfo.packageName
-            val icon = app.loadIcon(packageManager)
+        return apps.mapNotNull { resolveInfo ->
+            val packageName = resolveInfo.activityInfo.packageName
+            if (packageName == this.packageName) return@mapNotNull null
 
-            // Thread-safety: convertimos a BitmapDrawable en IO antes de pasar a la UI (Android 9)
-            val iconSafe = if (icon is BitmapDrawable) {
-                icon
-            } else {
-                val bitmap = Bitmap.createBitmap(icon.intrinsicWidth, icon.intrinsicHeight, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
-                icon.setBounds(0, 0, canvas.width, canvas.height)
-                icon.draw(canvas)
-                BitmapDrawable(resources, bitmap)
-            }
+            val label = resolveInfo.loadLabel(packageManager).toString()
+            val icon = resolveInfo.loadIcon(packageManager)
 
-            if (packageName != this.packageName) { // No mostramos nuestro propio launcher
-                lista.add(AppInfo(label, packageName, iconSafe))
-            }
-        }
-        return lista.sortedBy { it.label.lowercase() }
+            val bitmap = Bitmap.createBitmap(
+                icon.intrinsicWidth.coerceAtLeast(1),
+                icon.intrinsicHeight.coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888
+            )
+            val canvas = Canvas(bitmap)
+            icon.setBounds(0, 0, canvas.width, canvas.height)
+            icon.draw(canvas)
+
+            AppInfo(label, packageName, BitmapDrawable(resources, bitmap))
+        }.sortedBy { it.label.lowercase() }
     }
-}
-
-// --- EL ADAPTADOR ---
-class AppsAdapter(
-    private val apps: List<AppInfo>,
-    private val onClick: (AppInfo) -> Unit
-) : RecyclerView.Adapter<AppsAdapter.AppViewHolder>() {
-
-    class AppViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        val icono: ImageView = view.findViewById(R.id.imgAppIcon)
-        val nombre: TextView = view.findViewById(R.id.txtAppName)
-    }
-
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppViewHolder {
-        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false)
-        return AppViewHolder(view)
-    }
-
-    override fun onBindViewHolder(holder: AppViewHolder, position: Int) {
-        val app = apps[position]
-        holder.nombre.text = app.label
-        holder.icono.setImageDrawable(app.icon)
-
-        // Animación suave al pulsar
-        holder.itemView.setOnClickListener {
-            it.animate().scaleX(0.9f).scaleY(0.9f).setDuration(100).withEndAction {
-                it.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
-                onClick(app)
-            }.start()
-        }
-    }
-
-    override fun getItemCount() = apps.size
 }

@@ -51,35 +51,65 @@ class MapManager(
     private var ultimoBearing: Float = 0f
 
     // ── Radares ──
-    // Un único mapa id OSM → Marker evita duplicados y permite diff incremental
     private val radaresCargados = mutableMapOf<Long, Marker>()
     private var ultimaPosicionRadar: Location? = null
-    @Volatile private var consultaEnCurso = false   // evita llamadas solapadas
+    @Volatile private var consultaEnCurso = false
+    @Volatile private var timestampUltimaConsulta = 0L
+
+    // Handler principal para postDelayed de marcadores
+    // Lo guardamos para poder cancelar todos los callbacks en liberar()
+    private val handlerMarcadores = Handler(Looper.getMainLooper())
+    private val callbacksMarcadores = mutableListOf<Runnable>()
 
     // Icono cacheado: se crea una sola vez y se reutiliza
     private val iconoRadar: BitmapDescriptor by lazy { crearIconoRadar() }
 
+    // OkHttpClient compartido — una sola instancia, con pool de conexiones
     private val clienteHttp = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        // Reutilizar conexión TCP con Overpass para reducir latencia en consultas repetidas
+        .retryOnConnectionFailure(false) // no reintentar: si falla, la siguiente posición ya reintentará
         .build()
 
-    companion object {
-        private const val ZOOM_NORMAL          = 18f
-        private const val TILT                 = 45f
-        private const val RADIO_RADAR_METROS   = 1000  // metros — más ajustado al consultar más seguido
+    // Llamada HTTP activa — guardamos referencia para poder cancelarla en liberar()
+    private var llamadaActiva: Call? = null
 
-        // Distancia mínima para re-consultar según velocidad
-        private const val DIST_CIUDAD_M        = 400f  // < 50 km/h  → cada 400 m
-        private const val DIST_CARRETERA_M     = 250f  // 50–100 km/h → cada 250 m
-        private const val DIST_AUTOPISTA_M     = 150f  // > 100 km/h  → cada 150 m
+    companion object {
+        private const val ZOOM_NORMAL         = 18f
+        private const val TILT                = 0f
+        private const val RADIO_RADAR_METROS  = 1000
+
+        private const val DIST_CIUDAD_M       = 400f   // < 50 km/h
+        private const val DIST_CARRETERA_M    = 250f   // 50–100 km/h
+        private const val DIST_AUTOPISTA_M    = 150f   // > 100 km/h
+
+        // Si la consulta lleva más de este tiempo, se considera colgada y se desbloquea
+        private const val TIMEOUT_CONSULTA_MS = 15_000L
+
+        // Separación entre addMarker consecutivos para no saturar el UI thread
+        private const val MS_ENTRE_MARCADORES = 32L    // ~2 frames a 60fps
     }
 
-    /** Distancia mínima de re-consulta adaptada a la velocidad actual */
+    // ── Distancia mínima de re-consulta según velocidad ──
     private fun distanciaConsulta(speedMs: Float): Float = when {
         speedMs * 3.6f > 100 -> DIST_AUTOPISTA_M
         speedMs * 3.6f > 50  -> DIST_CARRETERA_M
         else                  -> DIST_CIUDAD_M
+    }
+
+    // ── Guarda si la consulta está bloqueada de verdad o simplemente colgada ──
+    private fun puedeConsultar(): Boolean {
+        if (!consultaEnCurso) return true
+        val tiempoTranscurrido = System.currentTimeMillis() - timestampUltimaConsulta
+        if (tiempoTranscurrido > TIMEOUT_CONSULTA_MS) {
+            Log.w("MapManager", "Consulta Overpass colgada (${tiempoTranscurrido}ms), desbloqueando")
+            llamadaActiva?.cancel()   // cancelar la llamada HTTP si sigue viva
+            llamadaActiva = null
+            consultaEnCurso = false
+            return true
+        }
+        return false
     }
 
     // ── Ciclo de vida ──
@@ -90,9 +120,20 @@ class MapManager(
 
     fun reanudar() { mapView.onResume() }
     fun pausar()   { mapView.onPause() }
-    fun liberar()  {
+
+    fun liberar() {
+        // 1. Cancelar llamada HTTP en vuelo
+        llamadaActiva?.cancel()
+        llamadaActiva = null
+
+        // 2. Cancelar todos los postDelayed de marcadores pendientes
+        callbacksMarcadores.forEach { handlerMarcadores.removeCallbacks(it) }
+        callbacksMarcadores.clear()
+
+        // 3. Limpiar marcadores del mapa
         radaresCargados.values.forEach { it.remove() }
         radaresCargados.clear()
+
         mapView.onDestroy()
     }
 
@@ -103,7 +144,7 @@ class MapManager(
         map.uiSettings.isCompassEnabled      = false
         map.uiSettings.isMapToolbarEnabled   = false
         map.uiSettings.isZoomControlsEnabled = false
-        map.isTrafficEnabled                 = true
+        map.isTrafficEnabled                 = false   // costoso en hardware limitado
 
         try {
             map.isMyLocationEnabled = true
@@ -139,22 +180,31 @@ class MapManager(
             moverCamara(nuevaPosicion)
         }
 
-        // Consultar radares según distancia recorrida adaptada a la velocidad
-        // Si el GPS no informa velocidad (speed = 0 parado o sin dato) usamos umbral ciudad
-        if (!consultaEnCurso) {
+        // Consultar radares con protección anti-bloqueo
+        if (puedeConsultar()) {
             val distanciaMin      = distanciaConsulta(location.speed)
             val distanciaRecorida = ultimaPosicionRadar?.distanceTo(location) ?: Float.MAX_VALUE
 
             if (distanciaRecorida >= distanciaMin) {
-                ultimaPosicionRadar = location
+                ultimaPosicionRadar       = location
+                timestampUltimaConsulta   = System.currentTimeMillis()
                 consultarRadares(location.latitude, location.longitude)
             }
         }
     }
 
+    // Data class para los datos de radar — usada en consulta y diff
+    private data class RadarInfoInterno(
+        val id: Long,
+        val posicion: LatLng,
+        val titulo: String
+    )
+
+    // ── Radares: consulta Overpass API con diff incremental ──
     // ── Radares: consulta Overpass API con diff incremental ──
     private fun consultarRadares(lat: Double, lng: Double) {
         consultaEnCurso = true
+
         val query = """
             [out:json][timeout:10];
             (
@@ -170,76 +220,95 @@ class MapManager(
             .post(query.toRequestBody("text/plain".toMediaType()))
             .build()
 
-        clienteHttp.newCall(request).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                consultaEnCurso = false
-                Log.e("MapManager", "Error consultando radares: $e")
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                val cuerpo = response.body?.string() ?: run {
+        llamadaActiva = clienteHttp.newCall(request).also { call ->
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: java.io.IOException) {
+                    if (!call.isCanceled()) Log.e("MapManager", "Error consultando radares: $e")
                     consultaEnCurso = false
-                    return
+                    llamadaActiva = null
                 }
-                response.close()
 
-                try {
-                    val elementos = JSONObject(cuerpo).getJSONArray("elements")
-
-                    // Parsear datos en el hilo de red antes de saltar al main thread
-                    data class RadarInfo(
-                        val id: Long,
-                        val posicion: LatLng,
-                        val titulo: String
-                    )
-
-                    val nuevos = (0 until elementos.length()).map { i ->
-                        val nodo   = elementos.getJSONObject(i)
-                        val tags   = nodo.optJSONObject("tags")
-                        val velMax = tags?.optString("maxspeed", "") ?: ""
-                        RadarInfo(
-                            id       = nodo.getLong("id"),
-                            posicion = LatLng(nodo.getDouble("lat"), nodo.getDouble("lon")),
-                            titulo   = if (velMax.isNotEmpty()) "Radar · $velMax km/h" else "Radar"
-                        )
-                    }
-
-                    Handler(Looper.getMainLooper()).post {
-                        val idsNuevos = nuevos.map { it.id }.toSet()
-
-                        // 1. Eliminar marcadores que ya no están en el radio
-                        val idsEliminar = radaresCargados.keys.filter { it !in idsNuevos }
-                        idsEliminar.forEach { id ->
-                            radaresCargados[id]?.remove()
-                            radaresCargados.remove(id)
-                        }
-
-                        // 2. Añadir solo los que son nuevos
-                        nuevos.filter { it.id !in radaresCargados }.forEach { info ->
-                            googleMap?.addMarker(
-                                MarkerOptions()
-                                    .position(info.posicion)
-                                    .icon(iconoRadar)
-                                    .title(info.titulo)
-                                    .anchor(0.5f, 0.5f)
-                                    .zIndex(10f)
-                            )?.let { radaresCargados[info.id] = it }
-                        }
-
-                        Log.d("MapManager",
-                            "Radares: ${nuevos.size} en radio | " +
-                                    "+${nuevos.count { it.id !in radaresCargados }} añadidos | " +
-                                    "-${idsEliminar.size} eliminados"
-                        )
-
+                override fun onResponse(call: Call, response: Response) {
+                    val cuerpo = response.body?.string() ?: run {
                         consultaEnCurso = false
+                        llamadaActiva = null
+                        return
                     }
-                } catch (e: Exception) {
-                    consultaEnCurso = false
-                    Log.e("MapManager", "Error parseando radares: $e")
+                    response.close()
+
+                    try {
+                        val elementos = JSONObject(cuerpo).getJSONArray("elements")
+
+                        val nuevos = (0 until elementos.length()).map { i ->
+                            val nodo   = elementos.getJSONObject(i)
+                            val tags   = nodo.optJSONObject("tags")
+                            val velMax = tags?.optString("maxspeed", "") ?: ""
+                            RadarInfoInterno(
+                                id       = nodo.getLong("id"),
+                                posicion = LatLng(nodo.getDouble("lat"), nodo.getDouble("lon")),
+                                titulo   = if (velMax.isNotEmpty()) "Radar · $velMax km/h" else "Radar"
+                            )
+                        }
+
+                        // FIX #10: Usar el handler de la clase, que se cancela seguro en liberar()
+                        val runnable = Runnable {
+                            if (googleMap != null) {
+                                aplicarDiffRadares(nuevos.associate { it.id to it })
+                            }
+                            llamadaActiva = null
+                            consultaEnCurso = false
+                        }
+                        callbacksMarcadores.add(runnable)
+                        handlerMarcadores.post(runnable)
+
+                    } catch (e: Exception) {
+                        consultaEnCurso = false
+                        llamadaActiva = null
+                        Log.e("MapManager", "Error parseando radares: $e")
+                    }
+                }
+            })
+        }
+    }
+
+    // ── Diff incremental de radares con añadido escalonado ──
+    private fun aplicarDiffRadares(nuevos: Map<Long, RadarInfoInterno>) {
+        // 1. Eliminar los que ya no están en radio
+        val idsEliminar = radaresCargados.keys.filter { it !in nuevos }
+        idsEliminar.forEach { id ->
+            radaresCargados[id]?.remove()
+            radaresCargados.remove(id)
+        }
+
+        // 2. Identificar los realmente nuevos (no duplicados)
+        val nuevosAañadir = nuevos
+            .filter { (id, _) -> id !in radaresCargados }
+            .values
+            .toList()
+
+        // 3. Añadir escalonado: un marcador cada ~2 frames para no saturar el UI thread
+        nuevosAañadir.forEachIndexed { index, info ->
+            val runnable = Runnable {
+                if (googleMap != null) {
+                    googleMap?.addMarker(
+                        MarkerOptions()
+                            .position(info.posicion)
+                            .icon(iconoRadar)
+                            .title(info.titulo)
+                            .anchor(0.5f, 0.5f)
+                            .zIndex(10f)
+                    )?.let { radaresCargados[info.id] = it }
                 }
             }
-        })
+            callbacksMarcadores.add(runnable)
+            handlerMarcadores.postDelayed(runnable, index * MS_ENTRE_MARCADORES)
+        }
+
+        Log.d("MapManager",
+            "Radares: ${nuevos.size} en radio | " +
+                    "+${nuevosAañadir.size} añadidos (escalonados) | " +
+                    "-${idsEliminar.size} eliminados"
+        )
     }
 
     // ── Icono de radar generado por código (cacheado vía lazy) ──
@@ -282,7 +351,9 @@ class MapManager(
             .bearing(ultimoBearing)
             .tilt(TILT)
             .build()
-        googleMap?.animateCamera(CameraUpdateFactory.newCameraPosition(camara))
+        // moveCamera en lugar de animateCamera: evita animaciones encadenadas
+        // que saturan la GPU en hardware limitado como el ac8257
+        googleMap?.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
     }
 
     fun centrarEnMiUbicacion() {

@@ -95,6 +95,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private lateinit var carManager:     CarTelemetryManager
     private var mapManager: MapManager? = null
 
+
+
     // ── Estado interno ────────────────────────────────────────────────────
     private var dashboardActual:    String? = null
     private var ultimoEstadoNoche:  Boolean? = null
@@ -105,6 +107,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     // FIX: AtomicBoolean para acceso seguro desde el callback de Palette (hilo arbitrario)
     private val paletteActiva       = AtomicBoolean(false)
     private var locationManager:    LocationManager? = null
+    private var menuMusicaPopup: PopupWindow? = null
 
     // ── Formatters (lazy para no crearlos si no se usan) ──────────────────
     private val fmtHora12  by lazy { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
@@ -201,7 +204,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
         }
 
-        aplicarFuenteTemperatura()
+        // Sincronizar LEDs al volver de Settings o arrancar
+        sincronizarLedsFisicos(null)
     }
 
     override fun onPause() {
@@ -216,9 +220,17 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         super.onDestroy()
         musicManager.liberar()
         weatherManager.liberar()
+
+        // FIX: Asegurar que el GPS y el coche dejan de usar la CPU
         detenerGPS()
+        carManager.desregistrar()
+
         radioWaveView?.detener()
         mapManager?.liberar()
+
+        // FIX: Cerrar el popup de música para evitar excepción WindowLeaked
+        menuMusicaPopup?.dismiss()
+        menuMusicaPopup = null
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -341,6 +353,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     // ─────────────────────────────────────────────────────────────────────
 
     override fun onWeatherChanged(state: WeatherManager.WeatherState) {
+        cardUi?.txtTempSourceLabel?.text = if (state.fuenteCanbus) "CANbus" else "API"
         txtTiempoDock.text = state.textoCorto
         classicUi?.let { b ->
             b.txtMapTempValor.text = "${state.temperatura}°"
@@ -351,7 +364,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             b.txtWeatherCity.text  = prefs.getSafeString(Prefs.Key.UBICACION_NOM, Prefs.Default.UBICACION_NOM)
             b.txtWeatherLabel.text = "WEATHER ${state.emoji}"
         }
-        aplicarFuenteTemperatura()
+
     }
 
     private fun onMusicStateChanged(state: MusicManager.MusicState) {
@@ -367,13 +380,26 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun onCarTelemetryChanged(state: CarTelemetryManager.CarState) {
-        if (state.timeout) { carManager.dumpTelemetryState(); return }
+        if (state.timeout) {
+            carManager.dumpTelemetryState()
+            // +++ Al perder el CANbus, notificar al WeatherManager para volver a la API
+            weatherManager.actualizarTemperaturaCanbus(null)
+            return
+        }
 
-        // FIX: Dato<Int> → mostrar solo si tiene valor conocido
         val tempTexto = when (val t = state.temperaturaExterior) {
-            is CarTelemetryManager.Dato.Valor -> "${t.v}°"
+            is CarTelemetryManager.Dato.Valor -> {
+                // +++ Temperatura CANbus disponible: pasársela al WeatherManager
+                // (tiene prioridad automática sobre la API)
+                weatherManager.actualizarTemperaturaCanbus(t.v)
+                "${t.v}°"
+            }
             else -> null
         }
+        // Las líneas de txtMapTempCanbus / txtTiempoDockCanbus se pueden dejar
+        // o eliminar: ahora WeatherManager emite el estado y onWeatherChanged()
+        // actualiza toda la UI de temperatura de forma centralizada.
+        // Si las dejas, simplemente actualizan un campo que ya está sincronizado.
         tempTexto?.let { txt ->
             classicUi?.txtMapTempCanbus?.text = txt
             cardUi?.txtTiempoDockCanbus?.text = txt
@@ -384,7 +410,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         cardUi?.txtRpmCard?.text = rpmTexto
         tachoViewCard?.setRpm(state.rpm)
 
-        // FIX: extraer Boolean? de Dato<Boolean> para comparación simple
         val lucesActuales: Boolean? = when (val l = state.lucesEncendidas) {
             is CarTelemetryManager.Dato.Valor -> l.v
             else -> null
@@ -401,11 +426,57 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     private fun actualizarVisibilidadControles(state: MusicManager.MusicState) {
         val esRadio = musicManager.esRadioActiva()
-        val controlVisibility = if (esRadio) View.GONE else View.VISIBLE
-        listOf(btnNext, btnPrev, txtTimeCurrent, txtTimeTotal, controlsLayout)
-            .forEach { it?.visibility = controlVisibility }
-        musicProgress.visibility = controlVisibility
-        btnPlayPause.visibility  = if (esRadio) View.GONE else View.VISIBLE
+        val usaSkip = musicManager.radioUsaSkip()
+
+        // ── Progreso y tiempos: solo en música ──────────────────────────────
+        musicProgress.visibility = if (esRadio) View.GONE else View.VISIBLE
+        txtTimeCurrent?.visibility = if (esRadio) View.GONE else View.VISIBLE
+        txtTimeTotal?.visibility   = if (esRadio) View.GONE else View.VISIBLE
+
+        // ── Play/Pause: oculto siempre en radio ─────────────────────────────
+        btnPlayPause.visibility = if (esRadio) View.GONE else View.VISIBLE
+
+        // ── controlsLayout (fondo pill): visible en música y en radio-skip ──
+        // En radio-skip actúa de fondo decorativo para los botones de emisora.
+        controlsLayout?.visibility = when {
+            !esRadio  -> View.VISIBLE   // música: contiene play/pause
+            usaSkip   -> View.VISIBLE   // radio genérica: fondo del pill de emisoras
+            else      -> View.GONE      // radio FM nativa: sin controles
+        }
+
+        // ── btnPrev / btnNext ────────────────────────────────────────────────
+        when {
+            !esRadio -> {
+                // Música: iconos estándar de canción
+                btnPrev?.let {
+                    it.visibility = View.VISIBLE
+                    (it as? android.widget.ImageButton)?.setImageResource(android.R.drawable.ic_media_previous)
+                }
+                btnNext?.let {
+                    it.visibility = View.VISIBLE
+                    (it as? android.widget.ImageButton)?.setImageResource(android.R.drawable.ic_media_next)
+                }
+            }
+            usaSkip -> {
+                // Radio genérica: icono de emisora (ic_radio_prev / ic_radio_next si existen,
+                // o fallback a los iconos de salto estándar sin romper compilación)
+                val icPrev = runCatching { R.drawable.ic_radio_prev }.getOrDefault(android.R.drawable.ic_media_previous)
+                val icNext = runCatching { R.drawable.ic_radio_next }.getOrDefault(android.R.drawable.ic_media_next)
+                btnPrev?.let {
+                    it.visibility = View.VISIBLE
+                    (it as? android.widget.ImageButton)?.setImageResource(icPrev)
+                }
+                btnNext?.let {
+                    it.visibility = View.VISIBLE
+                    (it as? android.widget.ImageButton)?.setImageResource(icNext)
+                }
+            }
+            else -> {
+                // Radio FM nativa: sin controles de salto
+                btnPrev?.visibility = View.GONE
+                btnNext?.visibility = View.GONE
+            }
+        }
     }
 
     private fun gestionarVisualizador(state: MusicManager.MusicState) {
@@ -499,25 +570,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // Temperatura
-    // ─────────────────────────────────────────────────────────────────────
-
-    private fun aplicarFuenteTemperatura() {
-        val usaCanbus = prefs.getSafeString(
-            Prefs.Key.WIDGET_TEMP_SOURCE,
-            Prefs.Default.WIDGET_TEMP_SOURCE
-        ) == "canbus"
-
-        classicUi?.let { b ->
-            b.tempWeatherSource?.visibility = if (usaCanbus) View.GONE else View.VISIBLE
-            b.tempCanbusSource?.visibility  = if (usaCanbus) View.VISIBLE else View.GONE
-        }
-        txtTiempoDock.visibility          = if (usaCanbus) View.GONE else View.VISIBLE
-        cardUi?.txtTiempoDockCanbus?.visibility = if (usaCanbus) View.VISIBLE else View.GONE
-        cardUi?.txtTempSourceLabel?.text  = if (usaCanbus) "CANbus" else "API"
-    }
-
-    // ─────────────────────────────────────────────────────────────────────
     // Tema y fondo
     // ─────────────────────────────────────────────────────────────────────
 
@@ -538,16 +590,17 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             animatedBackground?.setColores(vibrant, dimmed)
             backgroundGradient?.setColorFilter(dimmed, android.graphics.PorterDuff.Mode.MULTIPLY)
 
-            ultimoEstado?.takeIf { it.esCaratulaParaPalette }?.let {
-                val ledColor = palette?.vibrantSwatch?.rgb ?: palette?.dominantSwatch?.rgb
-                if (ledColor != null) ThemeManager.updatePhysicalButtonsColor(applicationContext, ledColor)
-            }
+            // Extraer color de la carátula (si aplica) y enviarlo al Helper
+            val ledColor = if (ultimoEstado?.esCaratulaParaPalette == true) {
+                palette?.vibrantSwatch?.rgb ?: palette?.dominantSwatch?.rgb
+            } else null
+
+            sincronizarLedsFisicos(ledColor)
 
             val lum = (0.299 * Color.red(vibrant) + 0.587 * Color.green(vibrant) +
                     0.114 * Color.blue(vibrant)) / 255
             radioWaveView?.setColor(
-                if (lum > 0.5) Color.parseColor("#CC000000")
-                else           Color.parseColor("#CCFFFFFF")
+                if (lum > 0.5) WAVE_COLOR_DARK else WAVE_COLOR_LIGHT
             )
 
             cardUi?.musicProgress?.progressTintList =
@@ -788,11 +841,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             }
             b.btnCompass.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
             b.weatherWidget.setOnClickListener {
-                val actual = prefs.getSafeString(Prefs.Key.WIDGET_TEMP_SOURCE, Prefs.Default.WIDGET_TEMP_SOURCE)
-                prefs.edit()
-                    .putString(Prefs.Key.WIDGET_TEMP_SOURCE, if (actual == "weather") "canbus" else "weather")
-                    .apply()
-                aplicarFuenteTemperatura()
+                weatherManager.pedirConPrefs(ignorarThrottle = true)
             }
         }
     }
@@ -802,9 +851,14 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     // ─────────────────────────────────────────────────────────────────────
 
     private fun mostrarSelectorMusica(anchorView: View) {
+        // Cerramos si ya hay uno abierto
+        menuMusicaPopup?.dismiss()
+
         val popupView  = layoutInflater.inflate(R.layout.popup_musica, null)
         val contenedor = popupView.findViewById<LinearLayout>(R.id.menuContenedor)
-        val popup      = PopupWindow(
+
+        // 1. Creamos y MOSTRAMOS el popup INMEDIATAMENTE (Truco de fluidez)
+        menuMusicaPopup = PopupWindow(
             popupView,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -812,33 +866,38 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         ).apply {
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             elevation = 20f
+            // Lo mostramos ya, aunque esté vacío
+            showAsDropDown(anchorView, -200, 15)
         }
 
-        obtenerAppsDeMusica().forEach { pkg ->
-            runCatching {
-                val appInfo = packageManager.getApplicationInfo(pkg, 0)
-                val fila    = layoutInflater.inflate(R.layout.item_menu_musica, contenedor, false)
-                fila.findViewById<ImageView>(R.id.imgMenuApp)
-                    .setImageDrawable(packageManager.getApplicationIcon(appInfo))
-                fila.findViewById<TextView>(R.id.txtMenuApp).text =
-                    packageManager.getApplicationLabel(appInfo).toString()
-                fila.setOnClickListener { musicManager.seleccionarApp(pkg); popup.dismiss() }
-                contenedor.addView(fila)
+        // 2. Carga asíncrona (Dispatchers.IO)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val appsMusica = obtenerAppsDeMusica() // Llama a tu función original
+
+            withContext(Dispatchers.Main) {
+                // Comprobar que la activity no se haya cerrado y que el popup siga visible
+                if (isFinishing || isDestroyed || menuMusicaPopup?.isShowing != true) return@withContext
+
+                // 3. Rellenamos el popup que ya está en pantalla
+                appsMusica.forEach { pkg ->
+                    runCatching {
+                        val appInfo = packageManager.getApplicationInfo(pkg, 0)
+                        val fila    = layoutInflater.inflate(R.layout.item_menu_musica, contenedor, false)
+                        fila.findViewById<ImageView>(R.id.imgMenuApp)
+                            .setImageDrawable(packageManager.getApplicationIcon(appInfo))
+                        fila.findViewById<TextView>(R.id.txtMenuApp).text =
+                            packageManager.getApplicationLabel(appInfo).toString()
+
+                        fila.setOnClickListener {
+                            musicManager.seleccionarApp(pkg)
+                            menuMusicaPopup?.dismiss()
+                        }
+                        contenedor.addView(fila)
+                    }
+                }
             }
         }
-        popup.showAsDropDown(anchorView, -200, 15)
     }
-
-    /**
-     * FIX Selector de música — solo muestra reproductores reales.
-     *
-     * La consulta CATEGORY_LAUNCHER original traía cualquier app instalada.
-     * Ahora usamos tres fuentes precisas:
-     *  1. Apps declaradas en CATEGORY_APP_MUSIC
-     *  2. Receptores de ACTION_MEDIA_BUTTON (reproductores reales)
-     *  3. App activa actualmente
-     *  4. Whitelist de reproductores conocidos
-     */
     private fun obtenerAppsDeMusica(): List<String> {
         val paquetes = mutableSetOf<String>()
 
@@ -864,7 +923,17 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             "com.amazon.mp3",
             "com.apple.android.music",
             "com.tidal.wave",
-            "com.soundcloud.android"
+            "com.soundcloud.android",
+            "com.android.car.radio",        // Radio FM nativa head-unit
+            "com.ivoox.app.android",        // iVoox
+            "es.cope.android",              // COPE
+            "com.onda.android",             // Onda Cero
+            "es.cadenaser.android",         // Cadena SER
+            "com.mytuner.radio",            // myTuner Radio (agregador genérico)
+            "com.radio.fmradio",             // FM Radio genérica de sistema
+            "com.jancar.radio",
+            "com.xyauto.radio",
+            "com.android.fmradio",
         ).forEach { pkg ->
             runCatching { packageManager.getPackageInfo(pkg, 0); paquetes.add(pkg) }
         }
@@ -880,8 +949,25 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             }
     }
 
+    // ── Helper para controlar los LEDs físicos ────────────────────────────
+    private fun sincronizarLedsFisicos(colorDinamico: Int? = null) {
+        val ledMode = prefs.getSafeString(Prefs.Key.LED_MODE, Prefs.Default.LED_MODE)
+
+        if (ledMode == "static") {
+            // Modo Estático: Forzamos el color guardado en Ajustes
+            val staticColor = prefs.getInt(Prefs.Key.LED_STATIC_COLOR, Prefs.Default.LED_STATIC_COLOR)
+            ThemeManager.updatePhysicalButtonsColor(applicationContext, staticColor)
+        } else {
+            // Modo Dinámico: Usamos el color de la carátula o el Rojo Puro por defecto
+            val colorFinal = colorDinamico ?: android.graphics.Color.parseColor("#FFFF0000")
+            ThemeManager.updatePhysicalButtonsColor(applicationContext, colorFinal)
+        }
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     companion object {
         private const val REQ_RECORD_AUDIO = 1001
+        private val WAVE_COLOR_DARK  = Color.parseColor("#CC000000")
+        private val WAVE_COLOR_LIGHT = Color.parseColor("#CCFFFFFF")
     }
 }

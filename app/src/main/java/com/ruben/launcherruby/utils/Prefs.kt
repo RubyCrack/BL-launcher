@@ -23,6 +23,11 @@ object Prefs {
         const val PKG_PAPA           = "pkg_papa"
         const val PKG_RUBEN          = "pkg_ruben"
 
+        // ── LEDs físicos ──────────────────────────────────────────────────────
+        const val LED_MODE          = "led_mode"          // "dynamic" | "static"
+        const val LED_STATIC_COLOR  = "led_static_color"  // Int ARGB empaquetado
+        // ──────────────────────────────────────────────────────────────────────
+
         // ── Ubicación ─────────────────────────────────────────────────────
         const val UBICACION_NOM      = "ubicacion_nombre"
         const val LAT_DEFAULT        = "lat_default_f"    // Float — sufijo _f para no colisionar con clave String legada
@@ -109,5 +114,8 @@ object Prefs {
         const val RADIO_VISUALIZER    = false
         const val AUTO_RESUME         = false
         const val SHOW_MUSIC_WIDGET   = true
+        // LEDs físicos
+        const val LED_MODE         = "dynamic"
+        const val LED_STATIC_COLOR = 0xFFFF0000.toInt()
     }
 }

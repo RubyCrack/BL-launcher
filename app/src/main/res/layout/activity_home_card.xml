@@ -30,10 +30,10 @@
         android:id="@+id/mapContainer"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginStart="8dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginEnd="4dp"
-        app:cardCornerRadius="24dp"
+        android:layout_marginStart="6dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="3dp"
+        app:cardCornerRadius="20dp"
         app:strokeWidth="1dp"
         app:strokeColor="#1AFFFFFF"
         app:cardBackgroundColor="#111111"
@@ -109,8 +109,8 @@
 
             <!-- ── Velocímetro (Arriba Derecha) ── -->
             <LinearLayout
-                android:layout_width="64dp"
-                android:layout_height="64dp"
+                android:layout_width="72dp"
+                android:layout_height="72dp"
                 android:layout_gravity="end|top"
                 android:layout_margin="12dp"
                 android:orientation="vertical"
@@ -124,7 +124,7 @@
                     android:layout_height="wrap_content"
                     android:text="131"
                     android:textColor="#FFFFFF"
-                    android:textSize="20sp"
+                    android:textSize="26sp"
                     android:textStyle="bold"/>
                 <TextView
                     android:id="@+id/txtKmh"
@@ -250,9 +250,9 @@
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginStart="4dp"
-        android:layout_marginEnd="8dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginStart="3dp"
+        android:layout_marginEnd="6dp"
+        android:layout_marginTop="6dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toTopOf="@id/bottomDock"
         app:layout_constraintStart_toEndOf="@id/guidelineHome"
@@ -519,10 +519,10 @@
 
                     <TextView
                         android:id="@+id/txtSongName"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:textColor="#FFFFFF"
-                        android:textSize="14sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         android:maxLines="1"
                         android:ellipsize="marquee"/>
@@ -532,7 +532,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:textColor="#AAFFFFFF"
-                        android:textSize="11sp"
+                        android:textSize="10sp"
                         android:maxLines="1"
                         android:ellipsize="marquee"
                         android:marqueeRepeatLimit="marquee_forever"/>
@@ -586,7 +586,8 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"/>
 
-                <!-- Controles -->
+                <!-- Controles — NOTA: btnPrev y btnNext viven FUERA del FrameLayout
+                     para poder mostrarse solos en modo radio (emisora) sin play/pause. -->
                 <FrameLayout
                     android:id="@+id/controlsLayout"
                     android:layout_width="match_parent"
@@ -598,41 +599,44 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent">
 
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:orientation="horizontal"
-                        android:gravity="center">
-
-                        <ImageButton
-                            android:id="@+id/btnPrev"
-                            android:layout_width="40dp"
-                            android:layout_height="40dp"
-                            android:src="@android:drawable/ic_media_previous"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            app:tint="#FFFFFF"/>
-
-                        <ImageButton
-                            android:id="@+id/btnPlayPause"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:layout_marginHorizontal="20dp"
-                            android:src="@android:drawable/ic_media_play"
-                            android:background="@drawable/bg_zoom_btn"
-                            android:backgroundTint="#FFFFFF"
-                            android:padding="10dp"
-                            app:tint="#000000"/>
-
-                        <ImageButton
-                            android:id="@+id/btnNext"
-                            android:layout_width="40dp"
-                            android:layout_height="40dp"
-                            android:src="@android:drawable/ic_media_next"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            app:tint="#FFFFFF"/>
-
-                    </LinearLayout>
+                    <!-- Solo play/pause en el centro; prev y next flotan encima desde fuera -->
+                    <ImageButton
+                        android:id="@+id/btnPlayPause"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:layout_gravity="center"
+                        android:src="@android:drawable/ic_media_play"
+                        android:background="@drawable/bg_zoom_btn"
+                        android:backgroundTint="#FFFFFF"
+                        android:padding="10dp"
+                        app:tint="#000000"/>
                 </FrameLayout>
+
+                <!-- btnPrev: anclado a la izquierda de controlsLayout, superpuesto -->
+                <ImageButton
+                    android:id="@+id/btnPrev"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@android:drawable/ic_media_previous"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="#FFFFFF"
+                    app:layout_constraintTop_toTopOf="@id/controlsLayout"
+                    app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
+                    app:layout_constraintStart_toStartOf="@id/controlsLayout"
+                    android:layout_marginStart="8dp"/>
+
+                <!-- btnNext: anclado a la derecha de controlsLayout, superpuesto -->
+                <ImageButton
+                    android:id="@+id/btnNext"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@android:drawable/ic_media_next"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="#FFFFFF"
+                    app:layout_constraintTop_toTopOf="@id/controlsLayout"
+                    app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
+                    app:layout_constraintEnd_toEndOf="@id/controlsLayout"
+                    android:layout_marginEnd="8dp"/>
 
             </androidx.constraintlayout.widget.ConstraintLayout>
         </androidx.cardview.widget.CardView>
@@ -645,7 +649,7 @@
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/bottomDock"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="60dp"
         android:background="#050505"
         app:layout_constraintBottom_toBottomOf="parent">
 
@@ -662,8 +666,8 @@
                 android:layout_weight="1.2">
                 <ImageButton
                     android:id="@+id/btnHome"
-                    android:layout_width="72dp"
-                    android:layout_height="40dp"
+                    android:layout_width="68dp"
+                    android:layout_height="42dp"
                     android:layout_gravity="center"
                     android:src="@android:drawable/ic_menu_today"
                     android:background="@drawable/bg_dock_active"
