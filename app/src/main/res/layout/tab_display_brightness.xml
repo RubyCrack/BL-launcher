@@ -5,33 +5,31 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
-    <!-- Brightness label -->
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Brightness"
         android:textColor="#FFFFFF"
-        android:textSize="14sp"
+        android:textSize="18sp"
         android:fontFamily="@font/montserrat"
         android:textStyle="bold"
-        android:layout_marginBottom="12dp" />
+        android:layout_marginBottom="14dp" />
 
-    <!-- Segmented: Manual · Auto -->
     <LinearLayout
         android:layout_width="wrap_content"
-        android:layout_height="44dp"
+        android:layout_height="50dp"
         android:orientation="horizontal"
         android:background="@drawable/bg_segmented_control"
-        android:layout_marginBottom="24dp">
+        android:layout_marginBottom="28dp">
 
         <TextView
             android:id="@+id/btnBrilloManual"
-            android:layout_width="100dp"
+            android:layout_width="120dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="Manual"
             android:textColor="#FFFFFF"
-            android:textSize="14sp"
+            android:textSize="16sp"
             android:fontFamily="@font/montserrat"
             android:background="@drawable/bg_segment_item"
             android:clickable="true"
@@ -39,12 +37,12 @@
 
         <TextView
             android:id="@+id/btnBrilloAuto"
-            android:layout_width="100dp"
+            android:layout_width="120dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="Auto"
             android:textColor="#FFFFFF"
-            android:textSize="14sp"
+            android:textSize="16sp"
             android:fontFamily="@font/montserrat"
             android:background="@drawable/bg_segment_item"
             android:alpha="0.5"
@@ -53,7 +51,6 @@
 
     </LinearLayout>
 
-    <!-- Slider de brillo (visible solo en modo Manual) -->
     <LinearLayout
         android:id="@+id/layoutSeekBrillo"
         android:layout_width="match_parent"
@@ -66,7 +63,7 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="8dp">
+            android:layout_marginBottom="12dp">
 
             <TextView
                 android:layout_width="0dp"
@@ -74,7 +71,7 @@
                 android:layout_weight="1"
                 android:text="Nivel"
                 android:textColor="#AAFFFFFF"
-                android:textSize="13sp"
+                android:textSize="16sp"
                 android:fontFamily="@font/montserrat" />
 
             <TextView
@@ -83,7 +80,7 @@
                 android:layout_height="wrap_content"
                 android:text="70%"
                 android:textColor="#FFFFFF"
-                android:textSize="14sp"
+                android:textSize="18sp"
                 android:fontFamily="@font/montserrat"
                 android:textStyle="bold" />
 
@@ -91,8 +88,8 @@
 
         <SeekBar
             android:id="@+id/seekBrillo"
-            android:layout_width="280dp"
-            android:layout_height="wrap_content"
+            android:layout_width="340dp"
+            android:layout_height="32dp"
             android:max="90"
             android:progress="60"
             android:progressTint="#FFFFFF"

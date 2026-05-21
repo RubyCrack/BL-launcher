@@ -197,12 +197,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             b.navProgressBar.visibility = View.GONE
         }
 
-        if (prefs.getSafeBool(Prefs.Key.RADIO_VISUALIZER, Prefs.Default.RADIO_VISUALIZER) &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
-        }
+        // La solicitud de RECORD_AUDIO la gestiona gestionarVisualizador() de forma lazy.
+        // No hace falta pedirla aquí — evitamos un diálogo de permiso inesperado en onResume.
 
         // Sincronizar LEDs al volver de Settings o arrancar
         sincronizarLedsFisicos(null)
@@ -244,13 +240,16 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+
         if (requestCode == REQ_RECORD_AUDIO &&
-            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED &&
-            musicManager.esRadioActiva() &&
-            prefs.getSafeBool(Prefs.Key.RADIO_VISUALIZER, Prefs.Default.RADIO_VISUALIZER)
+            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         ) {
-            radioWaveView?.iniciarConVisualizer(0)
-            radioWaveView?.visibility = View.VISIBLE
+            // Permiso concedido en HomeActivity: re-evaluar visualizador.
+            // Solo actúa si el modo sigue siendo "reactive".
+            val modo = prefs.getSafeString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE)
+            if (modo == "reactive") {
+                ultimoEstado?.let { gestionarVisualizador(it) }
+            }
         }
     }
 
@@ -480,20 +479,44 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun gestionarVisualizador(state: MusicManager.MusicState) {
-        val esRadio          = musicManager.esRadioActiva()
-        val visualizerActivo = prefs.getSafeBool(Prefs.Key.RADIO_VISUALIZER, Prefs.Default.RADIO_VISUALIZER)
-        val wv               = radioWaveView ?: return
+        val wv      = radioWaveView ?: return
+        val esRadio = musicManager.esRadioActiva()
+        val modo    = prefs.getSafeString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE)
 
-        if (esRadio && visualizerActivo && state.reproduciendo) {
-            val tienePermiso = ContextCompat.checkSelfPermission(
-                this, Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-
-            if (tienePermiso) wv.iniciarConVisualizer(0) else wv.iniciar()
-            wv.visibility = View.VISIBLE
-        } else {
+        // Si no es radio, no está reproduciendo o el usuario eligió Off → detener
+        if (!esRadio || !state.reproduciendo || modo == "off") {
             wv.detener()
             wv.visibility = View.GONE
+            return
+        }
+
+        wv.visibility = View.VISIBLE
+
+        when (modo) {
+            "reactive" -> {
+                val tienePermiso = ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+
+                if (tienePermiso) {
+                    // Preferimos la sesión real del reproductor activo.
+                    // En AC8257/Android 9 la sesión global (0) también funciona,
+                    // pero la sesión específica evita capturar efectos de sistema.
+                    val sessionId = musicManager.getAudioSessionId()
+                    wv.iniciarConVisualizer(if (sessionId > 0) sessionId else 0)
+                } else {
+                    // Sin permiso → fallback a simulado + solicitar una sola vez
+                    wv.iniciar()
+                    if (!prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)) {
+                        prefs.edit().putBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, true).apply()
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+                    }
+                }
+            }
+            else -> {
+                // "simulated" (o cualquier valor desconocido) → animación matemática
+                wv.iniciar()
+            }
         }
     }
 

@@ -11,39 +11,40 @@ import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.abs
 import kotlin.math.sin
+import com.ruben.launcherruby.utils.AudioEnergyFilter
 
 /**
- * RadioWaveView v2.0 — AC8257 / PowerVR GE8300 optimizado
+ * RadioWaveView v2.2 — AC8257 / PowerVR GE8300 optimizado
  *
- * FIX #4 — 3× sin() × 28 barras eliminados del onDraw.
+ * FIX #4  — 3× sin() × 28 barras eliminados del onDraw (v2.0).
+ * FIX #11 — double-buffer FFT, cero alloc por callback (v2.0).
+ * FIX #14 — postInvalidate movido al animador, fuera de onDraw (v2.0).
  *
- *   Problema original: simulatedAmplitude() ejecutaba 3 llamadas sin()
- *   por barra × 28 barras = 84 sin() por frame, a 60 fps en el Main Thread.
- *   Un Cortex-A53 sin FPU de doble precisión paga esto caro.
+ * FIX v2.1:
+ *   - Throttle manual (ultimoFrameMs + currentTimeMillis) eliminado.
+ *     Sustituido por un animador con duración fija + LinearInterpolator,
+ *     consistente con AnimatedGradientView v2.1. Sin jitter.
+ *   - onWindowVisibilityChanged: pausa simAnimator (SIMULATED) y
+ *     deshabilita el Visualizer nativo (VISUALIZER) cuando la vista
+ *     no es visible. En el Cortex-A53, el animador seguía quemando
+ *     CPU e invalidando vistas aunque la pantalla estuviese apagada.
+ *   - detener(): invalidate() solo si la vista está adjunta y visible.
+ *   - amplitudeFor(): fftData capturado una sola vez fuera del bucle
+ *     de onDraw, eliminando 27 lecturas @Volatile redundantes por frame.
+ *   - BAR_COUNT, GAP_RATIO y PHASE_STEP movidos a companion object
+ *     como const val (no dependen del estado de la instancia).
+ *   - Visualizer se deshabilita en onWindowVisibilityChanged para
+ *     detener los callbacks nativos cuando la vista no es visible.
  *
- *   Solución: las 28 amplitudes se precalculan en ampTable[] por el
- *   ValueAnimator (sigue en Main Thread pero fuera del path crítico de
- *   onDraw). onDraw solo lee el array — cero operaciones trig.
- *   El animador corre a 30 fps (MS_POR_FRAME = 33ms), no a 60.
- *
- * FIX #11 — fft.clone() eliminado del callback nativo del Visualizer.
- *
- *   Problema original: cada callback allocaba un new ByteArray (1024 bytes),
- *   generando ~900 allocations/min en sesiones largas de música.
- *
- *   Solución: double-buffer fijo (fftBufA / fftBufB). El callback copia
- *   en el buffer inactivo con copyInto() y hace swap atómico de referencia.
- *   Cero alloc tras la inicialización.
- *
- * FIX #14 — postInvalidateOnAnimation() movido al animador.
- *
- *   Eliminado de onDraw. El animador es la única fuente de redraws en
- *   modo SIMULATED. En modo STOPPED no hay invalidaciones.
- *
- * Seguridad de hilos:
- *   - fftData @Volatile: escritura desde hilo nativo Visualizer,
- *     lectura desde hilo UI. El double-buffer garantiza que onDraw
- *     nunca lee un array a medio escribir.
+ * FIX v2.2 — AudioEnergyFilter integrado:
+ *   - postInvalidate() en onFftDataCapture ahora está gateado por
+ *     AudioEnergyFilter.analyze(). Si el buffer contiene silencio o
+ *     un sonido de sistema (notificación, pitido de UI, aviso GPS),
+ *     el frame se descarta antes de llegar al Main Thread.
+ *   - Las ondas solo se mueven cuando hay audio musical real.
+ *   - Cero allocations adicionales: el filtro trabaja in-place sobre
+ *     el buffer ya existente del double-buffer (FIX #11).
+ *   - energyFilter expuesto como propiedad para ajuste fino externo.
  */
 class RadioWaveView @JvmOverloads constructor(
     context: Context,
@@ -51,6 +52,15 @@ class RadioWaveView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     private enum class Mode { STOPPED, SIMULATED, VISUALIZER }
+
+    companion object {
+        // FIX v2.1 — constantes de clase, no de instancia
+        private const val BAR_COUNT  = 28
+        private const val GAP_RATIO  = 0.35f
+        // Incremento de phase por frame a ~30 fps para mantener la velocidad
+        // visual equivalente al 0.07f × cada 33ms del código anterior
+        private const val PHASE_STEP = 0.07f
+    }
 
     @Volatile private var mode = Mode.STOPPED
 
@@ -60,17 +70,11 @@ class RadioWaveView @JvmOverloads constructor(
 
     private val rect = RectF()
 
-    private val BAR_COUNT = 28
-    private val GAP_RATIO = 0.35f
-
     // ── FIX #4 — Tabla de amplitudes precalculada ─────────────────────────
     // Escrita por el animador (Main Thread), leída por onDraw (Main Thread).
-    // No necesita sincronización extra porque ambos corren en el mismo hilo.
     private val ampTable = FloatArray(BAR_COUNT) { 0.5f }
     private var phase    = 0f
 
-    // Control de framerate del animador simulado (~30 fps)
-    private val MS_POR_FRAME = 33L
     private var simAnimator: ValueAnimator? = null
 
     // ── FIX #11 — Double-buffer para FFT (cero alloc por callback) ────────
@@ -79,6 +83,12 @@ class RadioWaveView @JvmOverloads constructor(
     @Volatile private var fftData: ByteArray? = null
 
     private var visualizer: Visualizer? = null
+
+    // ── FIX v2.2 — Filtro de audio musical ───────────────────────────────
+    // Expuesto como propiedad para permitir ajuste fino desde HomeActivity
+    // en caso de que una app de radio específica necesite parámetros distintos.
+    // Ejemplo: radioWaveView?.energyFilter?.holdFrames = 25
+    val energyFilter = AudioEnergyFilter()
 
     // ── API pública ───────────────────────────────────────────────────────
 
@@ -116,7 +126,11 @@ class RadioWaveView @JvmOverloads constructor(
                         val dest = if (fftData === fftBufA) fftBufB!! else fftBufA!!
                         fft.copyInto(dest)
                         fftData = dest     // swap atómico (@Volatile)
-                        postInvalidate()
+                        // FIX v2.2 — solo propagar al Main Thread si hay audio musical.
+                        // El filtro descarta silencio y sonidos de sistema (notificaciones,
+                        // pitidos de UI, avisos GPS) antes de disparar un draw pass.
+                        // Cero allocations: trabaja in-place sobre el buffer ya existente.
+                        if (energyFilter.analyze(dest)) postInvalidate()
                     }
                 },
                 Visualizer.getMaxCaptureRate() / 2,
@@ -136,29 +150,27 @@ class RadioWaveView @JvmOverloads constructor(
 
     /**
      * Inicia la animación simulada (sin permiso de audio).
-     * El ValueAnimator alimenta ampTable[] a ~30 fps;
-     * onDraw solo lee el array — cero trig en el draw path.
+     *
+     * FIX v2.1 — eliminado el throttle manual con currentTimeMillis.
+     * El animador tiene duración fija (20s por ciclo completo de phase)
+     * y LinearInterpolator, igual que AnimatedGradientView v2.1.
+     * recalcAmpTable() se llama en cada listener — fuera del hot path de onDraw.
      */
     fun iniciar() {
         detenerAnimadorSimulado()
         mode       = Mode.SIMULATED
         visibility = VISIBLE
 
-        var ultimoFrameMs = 0L
-        simAnimator = ValueAnimator.ofFloat(0f, Float.MAX_VALUE).apply {
-            duration     = Long.MAX_VALUE
+        simAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration     = 20_000L
             repeatCount  = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             addUpdateListener {
-                val ahora = System.currentTimeMillis()
-                if (ahora - ultimoFrameMs >= MS_POR_FRAME) {
-                    ultimoFrameMs = ahora
-                    // FIX #4 — trig aquí, fuera del hot path de onDraw
-                    phase += 0.07f
-                    recalcAmpTable()
-                    // FIX #14 — la única fuente de invalidate en modo SIMULATED
-                    invalidate()
-                }
+                // FIX #4 — trig aquí, fuera del hot path de onDraw
+                phase += PHASE_STEP
+                recalcAmpTable()
+                // FIX #14 — única fuente de invalidate en modo SIMULATED
+                invalidate()
             }
             start()
         }
@@ -170,10 +182,32 @@ class RadioWaveView @JvmOverloads constructor(
         detenerAnimadorSimulado()
         fftData = null
         releaseVisualizer()
-        invalidate()
+        energyFilter.reset()   // FIX v2.2 — limpiar energía residual del ciclo anterior
+        // FIX v2.1 — invalidate() solo si la vista está adjunta y visible;
+        // evita un draw pass inútil cuando se llama con la vista oculta o
+        // durante el teardown de la Activity.
+        if (isAttachedToWindow && visibility == VISIBLE) invalidate()
     }
 
     // ── Ciclo de vida ─────────────────────────────────────────────────────
+
+    /**
+     * FIX v2.1 — Pausa/reanuda según visibilidad para no quemar CPU
+     * en el Cortex-A53 cuando la pantalla está apagada o la vista oculta.
+     *
+     * SIMULATED:  pausa/reanuda el ValueAnimator.
+     * VISUALIZER: deshabilita/habilita el Visualizer nativo para detener
+     *             los callbacks nativos + postInvalidate() innecesarios.
+     */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        val visible = visibility == VISIBLE
+        when (mode) {
+            Mode.SIMULATED  -> if (visible) simAnimator?.resume() else simAnimator?.pause()
+            Mode.VISUALIZER -> runCatching { visualizer?.enabled = visible }
+            Mode.STOPPED    -> Unit
+        }
+    }
 
     override fun onDetachedFromWindow() {
         detenerAnimadorSimulado()
@@ -183,9 +217,10 @@ class RadioWaveView @JvmOverloads constructor(
 
     // ── Dibujado ──────────────────────────────────────────────────────────
     //
-    // FIX #4 — onDraw ya no ejecuta ninguna operación trigonométrica.
-    //           Solo lee ampTable[] (SIMULATED) o fftData[] (VISUALIZER).
-    // FIX #14 — No hay postInvalidate ni postInvalidateOnAnimation aquí.
+    // FIX #4  — Sin operaciones trigonométricas. Solo lectura de arrays.
+    // FIX #14 — Sin postInvalidate ni postInvalidateOnAnimation aquí.
+    // FIX v2.1 — fftData capturado una vez fuera del bucle (una sola
+    //            lectura @Volatile por frame en lugar de 28).
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
@@ -196,8 +231,12 @@ class RadioWaveView @JvmOverloads constructor(
         val barW     = (w - totalGap) / BAR_COUNT
         val gap      = totalGap / (BAR_COUNT - 1)
 
+        // FIX v2.1 — captura única de fftData: elimina 27 lecturas @Volatile
+        // redundantes (una por barra adicional) en modo VISUALIZER.
+        val currentFft = if (mode == Mode.VISUALIZER) fftData else null
+
         for (i in 0 until BAR_COUNT) {
-            val amp  = amplitudeFor(i)
+            val amp  = amplitudeFor(i, currentFft)
             val barH = (amp * (h - 8f)).coerceAtLeast(6f)
             val x    = i * (barW + gap)
             val y    = (h - barH) / 2f
@@ -205,13 +244,12 @@ class RadioWaveView @JvmOverloads constructor(
             paint.alpha = (100 + (amp * 155f).toInt()).coerceIn(80, 255)
             canvas.drawRoundRect(rect, 4f, 4f, paint)
         }
-        // FIX #14 — Sin phase++, sin postInvalidateOnAnimation aquí.
     }
 
     // ── Privado ───────────────────────────────────────────────────────────
 
     /**
-     * FIX #4 — Precalcula ampTable[] con las 84 operaciones trig.
+     * FIX #4 — Precalcula ampTable[] con las operaciones trig.
      * Se llama desde el animador (~30 fps), nunca desde onDraw.
      */
     private fun recalcAmpTable() {
@@ -219,26 +257,25 @@ class RadioWaveView @JvmOverloads constructor(
         for (i in 0 until BAR_COUNT) {
             val t = p + i * 0.55f
             ampTable[i] = abs(
-                sin(t) * 0.45f
+                sin(t)            * 0.45f
                         + sin(t * 1.8f + 1f) * 0.3f
                         + sin(t * 0.6f + 2f) * 0.25f
             )
         }
     }
 
-    private fun amplitudeFor(index: Int): Float = when (mode) {
-        Mode.VISUALIZER -> {
-            val data = fftData
-            if (data != null) {
-                val i = (index * (data.size / 2) / BAR_COUNT)
-                    .coerceIn(0, data.size / 2 - 1)
-                (abs(data[i].toInt()) / 128f).coerceIn(0.05f, 1f)
-            } else {
-                ampTable[index]
-            }
+    /**
+     * FIX v2.1 — Recibe currentFft como parámetro para evitar releer
+     * la propiedad @Volatile en cada una de las 28 iteraciones del bucle.
+     */
+    private fun amplitudeFor(index: Int, currentFft: ByteArray?): Float = when {
+        currentFft != null -> {
+            val i = (index * (currentFft.size / 2) / BAR_COUNT)
+                .coerceIn(0, currentFft.size / 2 - 1)
+            (abs(currentFft[i].toInt()) / 128f).coerceIn(0.05f, 1f)
         }
-        Mode.SIMULATED -> ampTable[index]   // FIX #4 — solo lectura de array
-        Mode.STOPPED   -> 0.08f + (index % 3) * 0.02f
+        mode == Mode.SIMULATED -> ampTable[index]
+        else                   -> 0.08f + (index % 3) * 0.02f   // STOPPED
     }
 
     private fun detenerAnimadorSimulado() {

@@ -13,9 +13,9 @@
         android:layout_height="wrap_content"
         android:text="Sección"
         android:textColor="#FFFFFF"
-        android:textSize="22sp"
+        android:textSize="24sp"
         android:fontFamily="@font/montserrat"
-        android:layout_marginBottom="12dp" />
+        android:layout_marginBottom="16dp" />
 
     <TextView
         android:id="@+id/txtReservadaInfo"
@@ -23,7 +23,7 @@
         android:layout_height="wrap_content"
         android:text="Próximamente."
         android:textColor="#66FFFFFF"
-        android:textSize="14sp"
+        android:textSize="17sp"
         android:fontFamily="@font/montserrat"
         android:gravity="center" />
 

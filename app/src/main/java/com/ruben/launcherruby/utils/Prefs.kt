@@ -76,6 +76,7 @@ object Prefs {
         const val MUSICA_PERMISO_PEDIDO = "permiso_musica_pedido"
         const val AUTO_RESUME          = "auto_resume"
         const val SHOW_MUSIC_WIDGET    = "show_music_widget"
+        const val WAVE_MODE = "wave_mode"
     }
 
     object Default {
@@ -114,6 +115,7 @@ object Prefs {
         const val RADIO_VISUALIZER    = false
         const val AUTO_RESUME         = false
         const val SHOW_MUSIC_WIDGET   = true
+        const val WAVE_MODE = "simulated"
         // LEDs físicos
         const val LED_MODE         = "dynamic"
         const val LED_STATIC_COLOR = 0xFFFF0000.toInt()
