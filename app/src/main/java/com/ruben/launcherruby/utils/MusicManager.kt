@@ -20,9 +20,6 @@ class MusicManager(private val context: Context) {
         val nombreMostrable: String? = null,
         val ignorarDuracion: Boolean = false,
         val estadosReproduciendo: Set<Int> = setOf(PlaybackState.STATE_PLAYING),
-        // Si true, los controles next/prev se envían como skipToNext/skipToPrevious
-        // en vez de como ACTION_FM_SEEK — para apps de radio genéricas que gestionan
-        // sus propias emisoras con la sesión de medios estándar.
         val usaSkipParaEmisora: Boolean = false
     )
 
@@ -39,82 +36,46 @@ class MusicManager(private val context: Context) {
     )
 
     // ── Perfiles explícitos ───────────────────────────────────────────────
-    // Para apps conocidas con comportamiento especial.
-    // Las apps genéricas de radio sin perfil explícito se detectan
-    // automáticamente en esRadioGenerica().
+
+    // FIX v2.1 — Helper que elimina las 7 entradas casi idénticas del mapa,
+    // reduciendo el riesgo de inconsistencias al añadir nuevas radios.
+    private fun radioApp(nombre: String, usaSkip: Boolean = true) = AppProfile(
+        esRadio              = true,
+        nombreMostrable      = nombre,
+        ignorarDuracion      = true,
+        estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING),
+        usaSkipParaEmisora   = usaSkip
+    )
+
     private val perfilesFallback: Map<String, AppProfile> = mapOf(
         // Radio FM de sistema (radios nativas de Android Automotive / head-units)
-        "com.android.car.radio" to AppProfile(
-            esRadio           = true,
-            nombreMostrable   = "Radio FM",
-            ignorarDuracion   = true,
-            estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING),
-            usaSkipParaEmisora = false  // usa ACTION_FM_SEEK vía skipToNext broadcast
-        ),
+        "com.android.car.radio" to radioApp("Radio FM", usaSkip = false),
         // RockFM
-        "fm.rockfm.radio" to AppProfile(
-            esRadio           = true,
-            nombreMostrable   = "Rock FM",
-            ignorarDuracion   = true,
-            estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING),
-            usaSkipParaEmisora = true
-        ),
+        "fm.rockfm.radio"       to radioApp("Rock FM"),
         // Otras radios conocidas — añade aquí las que instale el usuario
-        "com.ivoox.app.android" to AppProfile(
-            esRadio           = true,
-            nombreMostrable   = "iVoox",
-            ignorarDuracion   = true,
-            estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING),
-            usaSkipParaEmisora = true
-        ),
-        "es.cope.android" to AppProfile(
-            esRadio           = true,
-            nombreMostrable   = "COPE",
-            ignorarDuracion   = true,
-            estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING),
-            usaSkipParaEmisora = true
-        ),
-        "com.onda.android" to AppProfile(
-            esRadio           = true,
-            nombreMostrable   = "Onda Cero",
-            ignorarDuracion   = true,
-            estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING),
-            usaSkipParaEmisora = true
-        ),
-        "es.cadenaser.android" to AppProfile(
-            esRadio           = true,
-            nombreMostrable   = "Cadena SER",
-            ignorarDuracion   = true,
-            estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING),
-            usaSkipParaEmisora = true
-        ),
-        "com.mytuner.radio" to AppProfile(
-            esRadio           = true,
-            nombreMostrable   = "myTuner Radio",
-            ignorarDuracion   = true,
-            estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING),
-            usaSkipParaEmisora = true
-        ),
-        "com.radio.fmradio" to AppProfile(
-            esRadio           = true,
-            nombreMostrable   = "FM Radio",
-            ignorarDuracion   = true,
-            estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING),
-            usaSkipParaEmisora = false
-        )
+        "com.ivoox.app.android" to radioApp("iVoox"),
+        "es.cope.android"       to radioApp("COPE"),
+        "com.onda.android"      to radioApp("Onda Cero"),
+        "es.cadenaser.android"  to radioApp("Cadena SER"),
+        "com.mytuner.radio"     to radioApp("myTuner Radio"),
+        "com.radio.fmradio"     to radioApp("FM Radio", usaSkip = false)
     )
 
     private fun perfilPara(packageName: String): AppProfile? = perfilesFallback[packageName]
 
     // ── Detección heurística de radio genérica ────────────────────────────
-    // Activa cuando una app NO tiene perfil explícito pero sus metadatos
-    // indican que es una radio en streaming: sin duración conocida y los
-    // datos del artista contienen separador " - " (formato típico "Emisora - Canción")
-    // o el título es una frecuencia (ej. "98.3 FM").
+
+    // FIX v2.1 — Regex compilado una sola vez como propiedad del objeto.
+    // Antes se compilaba en cada llamada a esRadioGenerica(), generando
+    // una instancia nueva por invocación (Pattern + Matcher en JVM).
+    private val regexFrecuencia = Regex(
+        """^\d{2,3}[.,]\d\s*(FM|AM|MHz|KHz)""",
+        RegexOption.IGNORE_CASE
+    )
+
     private fun esRadioGenerica(meta: MediaMetadata?, playbackState: PlaybackState?): Boolean {
-        // Si ya tiene un perfil explícito, no aplicamos la heurística
         val duracion = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: -1L
-        if (duracion > 0L) return false  // tiene duración → es música, no radio en streaming
+        if (duracion > 0L) return false
 
         val estado = playbackState?.state ?: return false
         if (estado != PlaybackState.STATE_PLAYING &&
@@ -123,32 +84,45 @@ class MusicManager(private val context: Context) {
         val titulo  = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
         val artista = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
 
-        // Heurística 1: el título contiene frecuencia FM/AM
-        if (titulo.contains(Regex("""^\d{2,3}[.,]\d\s*(FM|AM|MHz|KHz)""", RegexOption.IGNORE_CASE))) return true
-
-        // Heurística 2: formato "Emisora - Canción" en artista o título
+        if (titulo.contains(regexFrecuencia)) return true
         if (artista.contains(" - ") || titulo.contains(" - ")) return true
-
-        // Heurística 3: título vacío pero hay algo reproduciéndose sin duración
-        // (muchas apps de radio dejan el título vacío mientras cargan la emisora)
         if (titulo.isEmpty() && artista.isEmpty() && duracion <= 0L) return true
 
         return false
     }
 
-    // ── Perfil efectivo para un paquete + metadatos (combina explícito + heurístico)
-    private fun perfilEfectivo(packageName: String, meta: MediaMetadata?, playbackState: PlaybackState?): AppProfile? {
+    // FIX v2.1 — perfilEfectivo() ya NO se llama múltiples veces por ciclo.
+    // Se cachea en perfilCache, que se invalida solo al cambiar de sesión.
+    // Antes se llamaba en publicarEstado(), estaReproduciendo(), esRadioActiva(),
+    // radioUsaSkip(), siguienteEmisora() y emisoraAnterior() — con el Regex
+    // compilándose de nuevo en cada una de esas llamadas.
+    private var perfilCache: AppProfile? = null
+
+    private fun perfilEfectivo(
+        packageName: String,
+        meta: MediaMetadata?,
+        playbackState: PlaybackState?
+    ): AppProfile? {
         perfilPara(packageName)?.let { return it }
         return if (esRadioGenerica(meta, playbackState)) {
             AppProfile(
                 esRadio              = true,
-                nombreMostrable      = null,  // se mostrará el nombre de la app
+                nombreMostrable      = null,
                 ignorarDuracion      = true,
                 estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING),
-                usaSkipParaEmisora   = true   // las apps de radio genéricas usan skip estándar
+                usaSkipParaEmisora   = true
             )
         } else null
     }
+
+    /** Devuelve el perfil cacheado del controlador activo; lo calcula si es null. */
+    private fun perfilActual(): AppProfile? =
+        perfilCache ?: controladorActivo?.let { ctrl ->
+            perfilEfectivo(ctrl.packageName, ctrl.metadata, ctrl.playbackState)
+                .also { perfilCache = it }
+        }
+
+    // ─────────────────────────────────────────────────────────────────────
 
     private val prefs: SharedPreferences by lazy {
         context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
@@ -157,8 +131,14 @@ class MusicManager(private val context: Context) {
     private val _state = MutableStateFlow(MusicState())
     val state: StateFlow<MusicState> = _state.asStateFlow()
 
-    // FIX #8: Scope en Default para no bloquear el Main Thread al sacar carátulas
+    // FIX #8: Scope en Default para trabajo pesado (Palette, metadatos)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    // FIX v2.1 — Scope dedicado en Main.immediate para emisiones de UI.
+    // Evita el patrón scope.launch(Dispatchers.Main) repetido en cada publicación,
+    // que cambia de dispatcher en cada llamada.
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     private val updateSignal = Channel<Unit>(Channel.CONFLATED)
     private var debounceJob: Job? = null
 
@@ -168,6 +148,7 @@ class MusicManager(private val context: Context) {
     private var escuchaActiva = false
 
     private var ultimoEstadoRadioValido: MusicState? = null
+
     // FIX #9: Caché para evitar la reflexión constante
     private var cachedAudioSessionId: Int? = null
 
@@ -176,7 +157,11 @@ class MusicManager(private val context: Context) {
         set(value) { prefs.edit().putString(Prefs.Key.MUSICA_PKG_PREF, value).apply() }
 
     private val mediaCallback = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) { señalarCambio() }
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            // El perfil puede cambiar si los metadatos cambian (ej. radio genérica que pone duración)
+            perfilCache = null
+            señalarCambio()
+        }
         override fun onPlaybackStateChanged(state: PlaybackState?) { señalarCambio() }
     }
 
@@ -199,12 +184,17 @@ class MusicManager(private val context: Context) {
         }
     }
 
+    // FIX v2.1 — Orden correcto en liberar(): cancelar el debounceJob antes
+    // de cerrar el Channel y cancelar el scope, evitando CancellationException
+    // silenciadas por SupervisorJob al intentar enviar al Channel ya cerrado.
     fun liberar() {
+        debounceJob?.cancel()
         controladorActivo?.unregisterCallback(mediaCallback)
         sessionListener?.let { mediaSessionManager?.removeOnActiveSessionsChangedListener(it) }
         escuchaActiva = false
         updateSignal.close()
         scope.cancel()
+        mainScope.cancel()
     }
 
     fun togglePlayPause() {
@@ -222,39 +212,31 @@ class MusicManager(private val context: Context) {
     }
 
     // ── Controles de emisora ──────────────────────────────────────────────
-    // Para radios con perfil usaSkipParaEmisora = true (apps genéricas de radio)
-    // se usa el skipToNext/skipToPrevious estándar de MediaSession.
-    // Para la radio de sistema (com.android.car.radio) se envía un broadcast
-    // ACTION_FM_SEEK que el driver de la radio FM nativa interpreta directamente.
 
     fun siguienteEmisora() {
         val ctrl   = controladorActivo ?: return
-        val perfil = perfilEfectivo(ctrl.packageName, ctrl.metadata, ctrl.playbackState)
+        val perfil = perfilActual()
         if (perfil?.usaSkipParaEmisora == true) {
             ctrl.transportControls.skipToNext()
         } else {
-            // Radio FM nativa: broadcast seek hacia arriba
             context.sendBroadcast(
-                Intent("android.intent.action.FM_SEEK")
-                    .putExtra("direction", 1)  // 1 = hacia arriba en frecuencia
+                Intent("android.intent.action.FM_SEEK").putExtra("direction", 1)
             )
         }
     }
 
     fun emisoraAnterior() {
         val ctrl   = controladorActivo ?: return
-        val perfil = perfilEfectivo(ctrl.packageName, ctrl.metadata, ctrl.playbackState)
+        val perfil = perfilActual()
         if (perfil?.usaSkipParaEmisora == true) {
             ctrl.transportControls.skipToPrevious()
         } else {
             context.sendBroadcast(
-                Intent("android.intent.action.FM_SEEK")
-                    .putExtra("direction", -1)  // -1 = hacia abajo en frecuencia
+                Intent("android.intent.action.FM_SEEK").putExtra("direction", -1)
             )
         }
     }
 
-    // Retrocompatibilidad: si no es radio, next/prev se comportan como siempre
     fun siguiente() {
         if (esRadioActiva()) siguienteEmisora() else controladorActivo?.transportControls?.skipToNext()
     }
@@ -275,21 +257,18 @@ class MusicManager(private val context: Context) {
     fun estaReproduciendo(): Boolean {
         val ctrl   = controladorActivo ?: return false
         val estado = ctrl.playbackState?.state ?: return false
-        val perfil = perfilEfectivo(ctrl.packageName, ctrl.metadata, ctrl.playbackState)
+        val perfil = perfilActual()
         return perfil?.estadosReproduciendo?.contains(estado) ?: (estado == PlaybackState.STATE_PLAYING)
     }
 
-    // Devuelve true tanto para radios con perfil explícito como para radios genéricas detectadas
     fun esRadioActiva(): Boolean {
-        val ctrl = controladorActivo ?: return false
-        return perfilEfectivo(ctrl.packageName, ctrl.metadata, ctrl.playbackState)?.esRadio == true
+        controladorActivo ?: return false
+        return perfilActual()?.esRadio == true
     }
 
-    // Indica si la radio activa usa skip estándar (para que HomeActivity
-    // muestre los botones next/prev con el icono correcto de emisora)
     fun radioUsaSkip(): Boolean {
-        val ctrl = controladorActivo ?: return false
-        return perfilEfectivo(ctrl.packageName, ctrl.metadata, ctrl.playbackState)?.usaSkipParaEmisora == true
+        controladorActivo ?: return false
+        return perfilActual()?.usaSkipParaEmisora == true
     }
 
     fun tienePermisoNotificaciones(): Boolean =
@@ -297,7 +276,7 @@ class MusicManager(private val context: Context) {
             context.contentResolver, "enabled_notification_listeners"
         )?.contains(context.packageName) == true
 
-    // FIX #9: Lectura con caché
+    // FIX #9: Lectura con caché de reflexión
     fun getAudioSessionId(): Int {
         cachedAudioSessionId?.let { return it }
         val id = try {
@@ -333,22 +312,23 @@ class MusicManager(private val context: Context) {
         }
 
         controladorActivo = nuevo
-        cachedAudioSessionId = null // Invalida la caché al cambiar de sesión
+        // Invalida ambas cachés al cambiar de sesión
+        cachedAudioSessionId = null
+        perfilCache          = null
         controladorActivo?.registerCallback(mediaCallback)
         señalarCambio()
     }
 
     private fun publicarEstado() {
         val ctrl = controladorActivo ?: run {
-            scope.launch(Dispatchers.Main) {
-                _state.value = MusicState(paqueteApp = paquetePreferido ?: "")
-            }
+            mainScope.launch { _state.value = MusicState(paqueteApp = paquetePreferido ?: "") }
             return
         }
 
         val meta          = ctrl.metadata
         val playbackState = ctrl.playbackState
-        val perfil        = perfilEfectivo(ctrl.packageName, meta, playbackState)
+        // FIX v2.1 — usa perfilActual() (cacheado) en lugar de recalcular perfilEfectivo()
+        val perfil        = perfilActual()
         val estadoInt     = playbackState?.state ?: PlaybackState.STATE_NONE
 
         val reproduciendo = perfil?.estadosReproduciendo?.contains(estadoInt)
@@ -358,7 +338,6 @@ class MusicManager(private val context: Context) {
             ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: ""
         if (artista.isEmpty()) {
-            // Para radios sin perfil explícito, intentamos usar el nombre de la app
             artista = perfil?.nombreMostrable ?: run {
                 if (perfil?.esRadio == true) {
                     runCatching {
@@ -409,7 +388,7 @@ class MusicManager(private val context: Context) {
                     esCaratulaParaPalette = false
                 )
         }
-        scope.launch(Dispatchers.Main) { _state.value = nuevo }
+        mainScope.launch { _state.value = nuevo }
     }
 
     private fun publicarEstadoMusica(
@@ -434,7 +413,7 @@ class MusicManager(private val context: Context) {
             posicion              = playbackState?.position ?: 0L,
             esCaratulaParaPalette = !esGenerica
         )
-        scope.launch(Dispatchers.Main) { _state.value = nuevo }
+        mainScope.launch { _state.value = nuevo }
     }
 
     private fun esCaratulaGenerica(

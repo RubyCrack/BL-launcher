@@ -12,6 +12,14 @@ import java.io.File
 import java.io.FileOutputStream
 
 object FileUtils {
+
+    // FIX v2.1 — Scope de nivel de objeto para guardarImagenLocalAsync().
+    // El patrón anterior creaba un CoroutineScope nuevo en cada llamada
+    // que quedaba sin referencia y no podía cancelarse.
+    // Con este scope el lifecycle está ligado al objeto (singleton de app),
+    // que es el comportamiento correcto para una operación de IO de utilidad.
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     /** Suspend: debe llamarse desde una coroutine (launch(IO) o viewModelScope). */
     suspend fun guardarImagenLocal(
         context: Context,
@@ -37,7 +45,7 @@ object FileUtils {
         fileName: String,
         onDone: (String?) -> Unit
     ) {
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        ioScope.launch {
             val path = guardarImagenLocal(context, uri, fileName)
             withContext(Dispatchers.Main) { onDone(path) }
         }

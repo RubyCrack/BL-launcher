@@ -16,6 +16,11 @@ object ThemeManager {
 
     data class ThemeColors(val primary: Int, val secondary: Int, val accent: Int)
 
+    // FIX v2.1 — Scope de nivel de objeto para no crear un CoroutineScope
+    // desechable en cada llamada a updatePhysicalButtonsColor().
+    // Si en algún punto la app tiene un teardown global, llamar a ioScope.cancel().
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val themes = mapOf(
         "Light"          to ThemeColors(0xFFD4CFC9.toInt(), 0xFFEAE6E1.toInt(), 0xFF2C7BE5.toInt()),
         "Dark"           to ThemeColors(0xFF121212.toInt(), 0xFF050505.toInt(), 0xFF4CAF50.toInt()),
@@ -58,23 +63,24 @@ object ThemeManager {
         accentViews?.forEach { view ->
             view.backgroundTintList = ColorStateList.valueOf(colors.accent)
             if (view is android.widget.TextView) {
-                val textColor = accentTextColor(themeName, colors.accent)
+                // FIX v2.1 — accentTextColor() era código muerto (ambas ramas devolvían accent).
+                // Implementación real: en tema Light, si el accent es muy claro usamos oscuro
+                // para garantizar contraste mínimo sobre fondos claros.
+                val textColor = if (themeName == "Light" && luminance(colors.accent) > 0.6) {
+                    Color.BLACK
+                } else {
+                    colors.accent
+                }
                 view.setTextColor(textColor)
             }
         }
     }
 
-    private fun accentTextColor(themeName: String?, accent: Int): Int =
-        when (themeName) {
-            "Light" -> accent
-            else    -> accent
-        }
-
-    // FIX #15: Ejecutar en IO — los Broadcasts y Settings son I/O
+    // FIX #15 + FIX v2.1: IO en scope de objeto (no nuevo scope desechable por llamada)
     fun updatePhysicalButtonsColor(context: android.content.Context, color: Int) {
         val hex = "%02x%02x%02x".format(Color.red(color), Color.green(color), Color.blue(color))
 
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        ioScope.launch {
             var successMethod = -1
 
             runCatching {
