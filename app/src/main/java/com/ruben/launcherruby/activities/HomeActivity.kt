@@ -741,6 +741,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         if (rootView.width == 0 || rootView.height == 0) return
 
         lifecycleScope.launch(Dispatchers.Main) {
+            delay(500)
+            if (isDestroyed || isFinishing) return@launch
             val escala = 0.25f
             val bmp    = Bitmap.createBitmap(
                 (rootView.width  * escala).toInt(),
