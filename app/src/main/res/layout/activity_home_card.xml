@@ -341,17 +341,60 @@
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintStart_toStartOf="parent"/>
 
-                <TextView
-                    android:id="@+id/txtTempSourceLabel"
+                <!-- Fila de iconos de estado: fuente temp + WiFi, Bluetooth, GPS -->
+                <LinearLayout
+                    android:id="@+id/statusIconsRow"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="API"
-                    android:textColor="#66FFFFFF"
-                    android:textSize="7sp"
-                    android:textAllCaps="true"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
                     app:layout_constraintTop_toTopOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintBottom_toTopOf="@id/imgWeatherIcon"/>
+                    app:layout_constraintEnd_toEndOf="parent">
+
+                    <!-- Fuente de temperatura: "API" o "CANbus" -->
+                    <TextView
+                        android:id="@+id/txtTempSourceLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="API"
+                        android:textColor="#66FFFFFF"
+                        android:textSize="7sp"
+                        android:textAllCaps="true"
+                        android:layout_marginEnd="5dp"/>
+
+                    <ImageView
+                        android:id="@+id/iconWifi"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="3dp"
+                        android:src="@drawable/ic_wifi_4_bar"
+                        app:tint="#AAFFFFFF"/>
+
+                    <ImageView
+                        android:id="@+id/iconBluetooth"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="3dp"
+                        android:src="@drawable/ic_bluetooth"
+                        app:tint="#AAFFFFFF"/>
+
+                    <ImageView
+                        android:id="@+id/iconGps"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:src="@drawable/ic_location"
+                        app:tint="#AAFFFFFF"/>
+
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/imgWeatherIcon"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:src="@android:drawable/ic_menu_day"
+                    app:tint="#FFFFFF"
+                    app:layout_constraintTop_toBottomOf="@id/statusIconsRow"
+                    app:layout_constraintEnd_toEndOf="parent"/>
 
                 <TextView
                     android:id="@+id/txtWeatherDesc"
@@ -363,6 +406,7 @@
                     android:textStyle="bold"
                     app:layout_constraintTop_toBottomOf="@id/txtWeatherLabel"
                     app:layout_constraintStart_toStartOf="parent"/>
+
                 <TextView
                     android:id="@+id/txtTiempoDock"
                     android:layout_width="wrap_content"
@@ -396,14 +440,6 @@
                     android:textSize="10sp"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintStart_toStartOf="parent"/>
-                <ImageView
-                    android:id="@+id/imgWeatherIcon"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:src="@android:drawable/ic_menu_day"
-                    app:tint="#FFFFFF"
-                    app:layout_constraintTop_toTopOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent"/>
 
                 <!-- Widgets ocultos para compatibilidad -->
                 <TextView android:id="@+id/txtCalMonth" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" />
@@ -522,17 +558,19 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:textColor="#FFFFFF"
-                        android:textSize="12sp"
+                        android:textSize="16sp"
                         android:textStyle="bold"
+                        android:gravity="center"
                         android:maxLines="1"
                         android:ellipsize="marquee"/>
 
                     <TextView
                         android:id="@+id/txtArtistAndAlbum"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:textColor="#AAFFFFFF"
-                        android:textSize="10sp"
+                        android:textSize="12sp"
+                        android:gravity="center"
                         android:maxLines="1"
                         android:ellipsize="marquee"
                         android:marqueeRepeatLimit="marquee_forever"/>
@@ -586,33 +624,18 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"/>
 
-                <!-- Controles — NOTA: btnPrev y btnNext viven FUERA del FrameLayout
-                     para poder mostrarse solos en modo radio (emisora) sin play/pause. -->
-                <FrameLayout
+                <!-- Controles — tres botones en cadena horizontal centrada directamente
+                     en el ConstraintLayout padre. -->
+                <View
                     android:id="@+id/controlsLayout"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="48dp"
-                    android:layout_marginBottom="0dp"
                     android:layout_marginHorizontal="12dp"
                     android:background="@drawable/bg_controles_musica"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent">
+                    app:layout_constraintEnd_toEndOf="parent"/>
 
-                    <!-- Solo play/pause en el centro; prev y next flotan encima desde fuera -->
-                    <ImageButton
-                        android:id="@+id/btnPlayPause"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:layout_gravity="center"
-                        android:src="@android:drawable/ic_media_play"
-                        android:background="@drawable/bg_zoom_btn"
-                        android:backgroundTint="#FFFFFF"
-                        android:padding="10dp"
-                        app:tint="#000000"/>
-                </FrameLayout>
-
-                <!-- btnPrev: anclado a la izquierda de controlsLayout, superpuesto -->
                 <ImageButton
                     android:id="@+id/btnPrev"
                     android:layout_width="40dp"
@@ -623,9 +646,24 @@
                     app:layout_constraintTop_toTopOf="@id/controlsLayout"
                     app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
                     app:layout_constraintStart_toStartOf="@id/controlsLayout"
-                    android:layout_marginStart="8dp"/>
+                    app:layout_constraintEnd_toStartOf="@id/btnPlayPause"
+                    app:layout_constraintHorizontal_chainStyle="packed"
+                    android:layout_marginEnd="16dp"/>
 
-                <!-- btnNext: anclado a la derecha de controlsLayout, superpuesto -->
+                <ImageButton
+                    android:id="@+id/btnPlayPause"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:src="@android:drawable/ic_media_play"
+                    android:background="@drawable/bg_zoom_btn"
+                    android:backgroundTint="#FFFFFF"
+                    android:padding="10dp"
+                    app:tint="#000000"
+                    app:layout_constraintTop_toTopOf="@id/controlsLayout"
+                    app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
+                    app:layout_constraintStart_toEndOf="@id/btnPrev"
+                    app:layout_constraintEnd_toStartOf="@id/btnNext"/>
+
                 <ImageButton
                     android:id="@+id/btnNext"
                     android:layout_width="40dp"
@@ -635,8 +673,9 @@
                     app:tint="#FFFFFF"
                     app:layout_constraintTop_toTopOf="@id/controlsLayout"
                     app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
+                    app:layout_constraintStart_toEndOf="@id/btnPlayPause"
                     app:layout_constraintEnd_toEndOf="@id/controlsLayout"
-                    android:layout_marginEnd="8dp"/>
+                    android:layout_marginStart="16dp"/>
 
             </androidx.constraintlayout.widget.ConstraintLayout>
         </androidx.cardview.widget.CardView>
@@ -769,20 +808,6 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"/>
     <!-- Widgets ocultos para compatibilidad con la lógica de HomeActivity -->
-    <ImageView
-        android:id="@+id/iconGps"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:visibility="gone"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"/>
-    <ImageView
-        android:id="@+id/iconBluetooth"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:visibility="gone"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"/>
     <LinearLayout
         android:id="@+id/speedWidget"
         android:layout_width="0dp"
