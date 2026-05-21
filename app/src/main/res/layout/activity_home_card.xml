@@ -109,8 +109,8 @@
 
             <!-- ── Velocímetro (Arriba Derecha) ── -->
             <LinearLayout
-                android:layout_width="72dp"
-                android:layout_height="72dp"
+                android:layout_width="110dp"
+                android:layout_height="110dp"
                 android:layout_gravity="end|top"
                 android:layout_margin="12dp"
                 android:orientation="vertical"
@@ -122,9 +122,8 @@
                     android:id="@+id/txtVelocidad"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="131"
                     android:textColor="#FFFFFF"
-                    android:textSize="26sp"
+                    android:textSize="42sp"
                     android:textStyle="bold"/>
                 <TextView
                     android:id="@+id/txtKmh"
@@ -132,7 +131,7 @@
                     android:layout_height="wrap_content"
                     android:text="km/h"
                     android:textColor="#88FFFFFF"
-                    android:textSize="9sp"/>
+                    android:textSize="13sp"/>
             </LinearLayout>
 
             <!-- ── Botones Flotantes (Lado Derecho) ── -->
@@ -258,12 +257,21 @@
         app:layout_constraintStart_toEndOf="@id/guidelineHome"
         app:layout_constraintEnd_toEndOf="parent">
 
+        <!-- Guideline que separa RPM del clima: RPM ocupa el 18% superior -->
+        <androidx.constraintlayout.widget.Guideline
+            android:id="@+id/guidelineClima"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            app:layout_constraintGuide_percent="0.18"/>
+
+        <!-- Guideline que marca el fin del bloque RPM+clima: 32% total -->
         <androidx.constraintlayout.widget.Guideline
             android:id="@+id/guidelineV_Right"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            app:layout_constraintGuide_percent="0.25"/>
+            app:layout_constraintGuide_percent="0.32"/>
 
         <androidx.constraintlayout.widget.Guideline
             android:id="@+id/guidelineH_Right"
@@ -283,9 +291,9 @@
             android:layout_marginEnd="4dp"
             android:layout_marginBottom="8dp"
             app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toTopOf="@id/guidelineV_Right"
+            app:layout_constraintBottom_toTopOf="@id/guidelineClima"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintEnd_toStartOf="@id/guidelineH_Right">
+            app:layout_constraintEnd_toEndOf="parent">
 
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:layout_width="match_parent"
@@ -313,7 +321,6 @@
             </androidx.constraintlayout.widget.ConstraintLayout>
         </androidx.cardview.widget.CardView>
 
-        <!-- ── Clima ── -->
         <androidx.cardview.widget.CardView
             android:id="@+id/weatherWidget"
             android:layout_width="0dp"
@@ -323,92 +330,144 @@
             app:cardBackgroundColor="#CC121212"
             app:cardCornerRadius="20dp"
             app:cardElevation="0dp"
-            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/guidelineClima"
             app:layout_constraintBottom_toTopOf="@id/guidelineV_Right"
-            app:layout_constraintStart_toEndOf="@id/guidelineH_Right"
+            app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent">
+
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:padding="8dp">
-                <TextView
-                    android:id="@+id/txtWeatherLabel"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="WEATHER"
-                    android:textColor="#88FFFFFF"
-                    android:textSize="8sp"
-                    app:layout_constraintTop_toTopOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"/>
 
+                <!-- Hora grande a la izquierda -->
                 <TextView
-                    android:id="@+id/txtTempSourceLabel"
+                    android:id="@+id/txtClockStrip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="API"
-                    android:textColor="#66FFFFFF"
-                    android:textSize="7sp"
-                    android:textAllCaps="true"
-                    app:layout_constraintTop_toTopOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintBottom_toTopOf="@id/imgWeatherIcon"/>
-
-                <TextView
-                    android:id="@+id/txtWeatherDesc"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Sunny"
+                    android:text="12:00"
                     android:textColor="#FFFFFF"
-                    android:textSize="11sp"
+                    android:textSize="18sp"
                     android:textStyle="bold"
-                    app:layout_constraintTop_toBottomOf="@id/txtWeatherLabel"
+                    android:fontFamily="sans-serif-condensed"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintStart_toStartOf="parent"/>
+
+                <!-- Fecha debajo de la hora -->
+                <TextView
+                    android:id="@+id/txtDateStrip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="jue, 21 may"
+                    android:textColor="#66FFFFFF"
+                    android:textSize="8sp"
+                    android:layout_marginStart="2dp"
+                    app:layout_constraintBottom_toBottomOf="@id/txtClockStrip"
+                    app:layout_constraintStart_toEndOf="@id/txtClockStrip"/>
+
+                <!-- Separador vertical -->
+                <View
+                    android:id="@+id/dividerStrip"
+                    android:layout_width="1dp"
+                    android:layout_height="0dp"
+                    android:background="#33FFFFFF"
+                    android:layout_marginHorizontal="10dp"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintStart_toEndOf="@id/txtClockStrip"
+                    app:layout_constraintEnd_toStartOf="@id/imgWeatherIcon"/>
+
+                <!-- Icono a la izquierda -->
+                <ImageView
+                    android:id="@+id/imgWeatherIcon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@android:drawable/ic_menu_day"
+                    app:tint="#FFFFFF"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintStart_toEndOf="@id/dividerStrip"
+                    android:layout_marginStart="10dp"/>
+
+                <!-- Temperatura principal (grande, centrada verticalmente) -->
                 <TextView
                     android:id="@+id/txtTiempoDock"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="13°C"
                     android:textColor="#FFFFFF"
-                    android:textSize="22sp"
+                    android:textSize="20sp"
                     android:textStyle="bold"
-                    app:layout_constraintBottom_toTopOf="@id/txtWeatherCity"
-                    app:layout_constraintStart_toStartOf="parent"/>
+                    android:layout_marginStart="6dp"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintStart_toEndOf="@id/imgWeatherIcon"/>
 
-                <!-- Temperatura desde CANbus -->
+                <!-- Temperatura CANbus (misma posición, oculta por defecto) -->
                 <TextView
                     android:id="@+id/txtTiempoDockCanbus"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="--°"
                     android:textColor="#4CAF50"
-                    android:textSize="22sp"
+                    android:textSize="20sp"
                     android:textStyle="bold"
                     android:visibility="gone"
-                    app:layout_constraintBottom_toTopOf="@id/txtWeatherCity"
-                    app:layout_constraintStart_toStartOf="parent"/>
+                    android:layout_marginStart="6dp"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintStart_toEndOf="@id/imgWeatherIcon"/>
 
+                <!-- Descripción + ciudad apiladas a la derecha de la temp -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:layout_marginStart="4dp"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintStart_toEndOf="@id/txtTiempoDock"
+                    app:layout_constraintEnd_toEndOf="parent">
+
+                    <TextView
+                        android:id="@+id/txtWeatherDesc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Sunny"
+                        android:textColor="#CCFFFFFF"
+                        android:textSize="9sp"
+                        android:maxLines="1"
+                        android:ellipsize="end"/>
+
+                    <TextView
+                        android:id="@+id/txtWeatherCity"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="---"
+                        android:textColor="#66FFFFFF"
+                        android:textSize="8sp"
+                        android:maxLines="1"
+                        android:ellipsize="end"/>
+                </LinearLayout>
+
+                <!-- Etiqueta fuente (API/CAN) arriba a la derecha, mínima -->
                 <TextView
-                    android:id="@+id/txtWeatherCity"
+                    android:id="@+id/txtTempSourceLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="---"
-                    android:textColor="#AAFFFFFF"
-                    android:textSize="10sp"
-                    app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"/>
-                <ImageView
-                    android:id="@+id/imgWeatherIcon"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:src="@android:drawable/ic_menu_day"
-                    app:tint="#FFFFFF"
+                    android:text="API"
+                    android:textColor="#44FFFFFF"
+                    android:textSize="6sp"
+                    android:textAllCaps="true"
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"/>
 
-                <!-- Widgets ocultos para compatibilidad -->
-                <TextView android:id="@+id/txtCalMonth" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" />
-                <TextView android:id="@+id/txtCalDayName" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" />
-                <TextView android:id="@+id/txtCalDayNum" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" />
+                <!-- Widgets ocultos de compatibilidad -->
+                <TextView android:id="@+id/txtWeatherLabel" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent"/>
+                <TextView android:id="@+id/txtCalMonth" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent"/>
+                <TextView android:id="@+id/txtCalDayName" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent"/>
+                <TextView android:id="@+id/txtCalDayNum" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent"/>
 
             </androidx.constraintlayout.widget.ConstraintLayout>
         </androidx.cardview.widget.CardView>
@@ -509,13 +568,15 @@
                 <LinearLayout
                     android:id="@+id/textGroup"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="0dp"
                     android:orientation="vertical"
-                    android:gravity="center"
+                    android:gravity="center_vertical"
+                    android:minHeight="36dp"
                     app:layout_constraintTop_toBottomOf="@id/cardAlbum"
                     app:layout_constraintBottom_toTopOf="@id/musicProgress"
                     app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent">
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintVertical_bias="0.5">
 
                     <TextView
                         android:id="@+id/txtSongName"
@@ -545,7 +606,7 @@
                     style="@style/Widget.AppCompat.ProgressBar.Horizontal"
                     android:layout_width="0dp"
                     android:layout_height="3dp"
-                    android:layout_marginBottom="16dp"
+                    android:layout_marginBottom="6dp"
                     android:progress="40"
                     android:progressTint="#4CAF50"
                     android:progressBackgroundTint="#33FFFFFF"
@@ -612,7 +673,7 @@
                         app:tint="#000000"/>
                 </FrameLayout>
 
-                <!-- btnPrev: anclado a la izquierda de controlsLayout, superpuesto -->
+                <!-- btnPrev: anclado a la izquierda de btnPlayPause, más junto -->
                 <ImageButton
                     android:id="@+id/btnPrev"
                     android:layout_width="40dp"
@@ -622,10 +683,10 @@
                     app:tint="#FFFFFF"
                     app:layout_constraintTop_toTopOf="@id/controlsLayout"
                     app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
-                    app:layout_constraintStart_toStartOf="@id/controlsLayout"
-                    android:layout_marginStart="8dp"/>
+                    app:layout_constraintEnd_toStartOf="@id/btnPlayPause"
+                    android:layout_marginEnd="16dp"/>
 
-                <!-- btnNext: anclado a la derecha de controlsLayout, superpuesto -->
+                <!-- btnNext: anclado a la derecha de btnPlayPause, más junto -->
                 <ImageButton
                     android:id="@+id/btnNext"
                     android:layout_width="40dp"
@@ -635,8 +696,8 @@
                     app:tint="#FFFFFF"
                     app:layout_constraintTop_toTopOf="@id/controlsLayout"
                     app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
-                    app:layout_constraintEnd_toEndOf="@id/controlsLayout"
-                    android:layout_marginEnd="8dp"/>
+                    app:layout_constraintStart_toEndOf="@id/btnPlayPause"
+                    android:layout_marginStart="16dp"/>
 
             </androidx.constraintlayout.widget.ConstraintLayout>
         </androidx.cardview.widget.CardView>

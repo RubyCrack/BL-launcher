@@ -25,8 +25,10 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityMainBinding
 import com.ruben.launcherruby.utils.*
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
@@ -39,6 +41,7 @@ class MainActivity : AppCompatActivity() {
     private var animando = false
     private var tts: TextToSpeech? = null
     private var respirandoActivo = false
+    private var animadorRespiracion: android.animation.ObjectAnimator? = null
 
     private var locationManager: LocationManager? = null
     private lateinit var musicManager: MusicManager
@@ -211,10 +214,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun aplicarTemaGlobal() {
         val tema = prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        
+
         // Vistas de acento en MainActivity (Velocidad y Clima)
         val accentViews = listOf(binding.txtVelocidad, binding.txtTiempo)
-        
+
         ThemeManager.applyTheme(tema, binding.animatedBgMain, binding.backgroundGradient, accentViews)
     }
 
@@ -271,53 +274,43 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ejecutarAnimacionEntrada() {
-        binding.btnPapa.translationX = -300f;  binding.btnPapa.alpha = 0f
-        binding.btnRuben.translationX = 300f; binding.btnRuben.alpha = 0f
-        binding.txtSaludo.alpha = 0f; binding.reloj.alpha = 0f; binding.fecha.alpha = 0f
-        binding.widgetMusica.alpha = 0f; binding.widgetMusica.translationY = 50f
+        // Solo animar los elementos principales, sin solapar todo
+        binding.btnPapa.translationX  = -300f; binding.btnPapa.alpha  = 0f
+        binding.btnRuben.translationX =  300f; binding.btnRuben.alpha = 0f
 
-        binding.btnPapa.animate().translationX(0f).alpha(1f).setDuration(800).setStartDelay(200).start()
-        binding.btnRuben.animate().translationX(0f).alpha(1f).setDuration(800).setStartDelay(300).start()
+        binding.btnPapa.animate().translationX(0f).alpha(1f).setDuration(500).start()
+        binding.btnRuben.animate().translationX(0f).alpha(1f).setDuration(500).setStartDelay(80).start()
 
-        binding.txtSaludo.animate().alpha(1f).setDuration(1000).start()
-        binding.reloj.animate().alpha(1f).setDuration(1000).setStartDelay(100).start()
-        binding.fecha.animate().alpha(1f).setDuration(1000).setStartDelay(200).start()
-        
-        binding.widgetMusica.animate().alpha(1f).translationY(0f).setDuration(800).setStartDelay(500).start()
-        
+        // El resto aparece directamente, sin animar (el usuario no los mira al seleccionar perfil)
+        binding.txtSaludo.alpha   = 1f
+        binding.reloj.alpha       = 1f
+        binding.fecha.alpha       = 1f
+        binding.widgetMusica.alpha = 1f
+        binding.widgetMusica.translationY = 0f
+
         iniciarRespiracion()
     }
 
     private fun iniciarRespiracion() {
-        if (isDestroyed || isFinishing) return
-        // CHANGED: Flag para evitar que se acumulen múltiples hilos de animación recursiva
-        if (respirandoActivo) return
-        
+        if (isDestroyed || isFinishing || respirandoActivo) return
         respirandoActivo = true
-        binding.contenedorPerfiles.animate()
-            .scaleX(1.025f).scaleY(1.025f)
-            .setDuration(4000)
-            .setInterpolator(AccelerateDecelerateInterpolator())
-            .withEndAction { 
-                if (isDestroyed || isFinishing) {
-                    respirandoActivo = false
-                    return@withEndAction
-                }
-                binding.contenedorPerfiles.animate()
-                    .scaleX(1f).scaleY(1f)
-                    .setDuration(4000)
-                    .withEndAction { 
-                        respirandoActivo = false
-                        iniciarRespiracion() 
-                    }
-                    .start()
-            }.start()
+        animadorRespiracion = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+            binding.contenedorPerfiles,
+            android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.025f),
+            android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.025f)
+        ).apply {
+            duration      = 4000L
+            repeatCount   = android.animation.ObjectAnimator.INFINITE
+            repeatMode    = android.animation.ObjectAnimator.REVERSE
+            interpolator  = AccelerateDecelerateInterpolator()
+            start()
+        }
     }
 
     private fun pararRespiracion() {
-        // CHANGED: Limpieza del flag al detener la animación
         respirandoActivo = false
-        binding.contenedorPerfiles.animate().cancel()
+        animadorRespiracion?.cancel()
+        animadorRespiracion = null
         binding.contenedorPerfiles.scaleX = 1f
         binding.contenedorPerfiles.scaleY = 1f
     }
@@ -396,8 +389,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun iniciarTTS() {
-        tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) tts?.language = Locale("es", "ES")
+        lifecycleScope.launch(Dispatchers.IO) {
+            tts = TextToSpeech(this@MainActivity) { status ->
+                if (status == TextToSpeech.SUCCESS) tts?.language = Locale("es", "ES")
+            }
         }
     }
 
@@ -414,7 +409,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun cargarFotoLocal(path: String?, imageView: ImageView) {
         if (path != null && File(path).exists()) {
-            imageView.setImageURI(android.net.Uri.fromFile(File(path)))
+            lifecycleScope.launch(Dispatchers.IO) {
+                val bmp = android.graphics.BitmapFactory.decodeFile(path)
+                withContext(Dispatchers.Main) {
+                    if (!isDestroyed) imageView.setImageBitmap(bmp)
+                }
+            }
         } else {
             imageView.setImageResource(R.drawable.ic_sidebar_user)
         }
