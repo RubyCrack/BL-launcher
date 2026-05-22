@@ -1,17 +1,17 @@
 package com.ruben.launcherruby.utils
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
+import android.graphics.BitmapFactory
 import android.location.Location
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.animation.LinearInterpolator
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.MapView
@@ -24,96 +24,87 @@ import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
 import com.ruben.launcherruby.R
-import okhttp3.Call
-import okhttp3.Callback
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import org.json.JSONObject
-import java.io.IOException
-import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
+/**
+ * Responsabilidad: ciclo de vida del MapView, movimiento de cámara
+ * y coordinación entre RadarRepository y RadarOverlayManager.
+ *
+ * Ya NO gestiona HTTP ni iconos de radar directamente.
+ *
+ * INTERPOLACIÓN: el marcador del coche se mueve frame a frame entre la posición
+ * GPS anterior y la nueva usando un ValueAnimator. Esto elimina los "saltos"
+ * de 1s que se percibían aunque el GPS actualizase correctamente.
+ */
 class MapManager(
     private val context: Context,
     private val mapView: MapView,
-    private val prefs: SharedPreferences,
     private val onNavegacion: ((distancia: String, calle: String) -> Unit)? = null
 ) : OnMapReadyCallback {
 
     var googleMap: GoogleMap? = null
         private set
 
+    // ── UI thread handler — para mover marcador y cámara de forma segura ──
+    private val uiHandler = Handler(Looper.getMainLooper())
+
     private var marcadorDestino: Marker? = null
     private var miUbicacion: LatLng? = null
-    private var estaNavegando = false
-    private var ultimoBearing: Float = 0f
 
-    // ── Radares ──
-    private val radaresCargados = mutableMapOf<Long, Marker>()
+    // Marcador del coche propio
+    private var marcadorPosicion: Marker? = null
+    private var iconoCoche: BitmapDescriptor? = null
+
+    // @Volatile: compartido entre hilo GPS y UI thread
+    @Volatile private var ultimoBearing: Float = 0f
+
+    // ── Interpolación del marcador ──────────────────────────────────────────
+    // posDesde: última posición confirmada por GPS (punto de partida de la animación)
+    // posHasta: nueva posición GPS recibida (destino de la animación)
+    // El ValueAnimator interpola entre ambas en el intervalo GPS (~1s),
+    // produciendo movimiento suave a la frecuencia de vsync del dispositivo.
+    private var posDesde: LatLng? = null
+    private var animadorMarcador: ValueAnimator? = null
+
+    // Interpolación del bearing (rotación del coche): evita saltos bruscos al girar
+    private var bearingDesde: Float = 0f
+
+    // Colaboradores
+    private val radarRepo    = RadarRepository()
+    private val radarOverlay = RadarOverlayManager()
+
+    // Control de distancia para re-consulta
     private var ultimaPosicionRadar: Location? = null
-    @Volatile private var consultaEnCurso = false
-    @Volatile private var timestampUltimaConsulta = 0L
-
-    // Handler principal para postDelayed de marcadores
-    // Lo guardamos para poder cancelar todos los callbacks en liberar()
-    private val handlerMarcadores = Handler(Looper.getMainLooper())
-    private val callbacksMarcadores = mutableListOf<Runnable>()
-
-    // Icono cacheado: se crea una sola vez y se reutiliza
-    private val iconoRadar: BitmapDescriptor by lazy { crearIconoRadar() }
-
-    // OkHttpClient compartido — una sola instancia, con pool de conexiones
-    private val clienteHttp = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        // Reutilizar conexión TCP con Overpass para reducir latencia en consultas repetidas
-        .retryOnConnectionFailure(false) // no reintentar: si falla, la siguiente posición ya reintentará
-        .build()
-
-    // Llamada HTTP activa — guardamos referencia para poder cancelarla en liberar()
-    private var llamadaActiva: Call? = null
+    private var primeraConsultaHecha = false
 
     companion object {
-        private const val ZOOM_NORMAL         = 18f
-        private const val TILT                = 0f
-        private const val RADIO_RADAR_METROS  = 1000
+        private const val ZOOM_NORMAL           = 18f
+        private const val TILT                  = 0f
 
-        private const val DIST_CIUDAD_M       = 400f   // < 50 km/h
-        private const val DIST_CARRETERA_M    = 250f   // 50–100 km/h
-        private const val DIST_AUTOPISTA_M    = 150f   // > 100 km/h
+        private const val DIST_CIUDAD_M         = 400f
+        private const val DIST_CARRETERA_M      = 250f
+        private const val DIST_AUTOPISTA_M      = 150f
 
-        // Si la consulta lleva más de este tiempo, se considera colgada y se desbloquea
-        private const val TIMEOUT_CONSULTA_MS = 15_000L
+        // FIX GE8300: 1200 ms — libera ciclos de render respecto al original de 800 ms.
+        private const val INTERVALO_CAMARA_MS   = 1200L
+        private const val UMBRAL_BEARING_GRADOS = 15f
 
-        // Separación entre addMarker consecutivos para no saturar el UI thread
-        private const val MS_ENTRE_MARCADORES = 32L    // ~2 frames a 60fps
+        // Duración de la animación del marcador.
+        // Debe ser ≤ el intervalo GPS para que la animación termine justo antes
+        // de que llegue el siguiente punto. 900 ms deja 100 ms de margen.
+        private const val DURACION_INTERP_MS    = 900L
+
+        private const val COCHE_ANCHO_PX = 48
+        private const val COCHE_ALTO_PX  = 80
+
+        private const val TAG = "MapManager"
     }
 
-    // ── Distancia mínima de re-consulta según velocidad ──
-    private fun distanciaConsulta(speedMs: Float): Float = when {
-        speedMs * 3.6f > 100 -> DIST_AUTOPISTA_M
-        speedMs * 3.6f > 50  -> DIST_CARRETERA_M
-        else                  -> DIST_CIUDAD_M
-    }
-
-    // ── Guarda si la consulta está bloqueada de verdad o simplemente colgada ──
-    private fun puedeConsultar(): Boolean {
-        if (!consultaEnCurso) return true
-        val tiempoTranscurrido = System.currentTimeMillis() - timestampUltimaConsulta
-        if (tiempoTranscurrido > TIMEOUT_CONSULTA_MS) {
-            Log.w("MapManager", "Consulta Overpass colgada (${tiempoTranscurrido}ms), desbloqueando")
-            llamadaActiva?.cancel()   // cancelar la llamada HTTP si sigue viva
-            llamadaActiva = null
-            consultaEnCurso = false
-            return true
-        }
-        return false
-    }
+    private var ultimoMovimientoCamara = 0L
+    private var ultimoBearingCamara: Float = 0f
 
     // ── Ciclo de vida ──
-    fun inicializar(savedInstanceState: android.os.Bundle?) {
+    fun inicializar(savedInstanceState: Bundle?) {
         mapView.onCreate(savedInstanceState)
         mapView.getMapAsync(this)
     }
@@ -122,37 +113,36 @@ class MapManager(
     fun pausar()   { mapView.onPause() }
 
     fun liberar() {
-        // 1. Cancelar llamada HTTP en vuelo
-        llamadaActiva?.cancel()
-        llamadaActiva = null
+        // Cancelar el animador antes que el handler para evitar posts huérfanos
+        animadorMarcador?.cancel()
+        animadorMarcador = null
 
-        // 2. Cancelar todos los postDelayed de marcadores pendientes
-        callbacksMarcadores.forEach { handlerMarcadores.removeCallbacks(it) }
-        callbacksMarcadores.clear()
-
-        // 3. Limpiar marcadores del mapa
-        radaresCargados.values.forEach { it.remove() }
-        radaresCargados.clear()
-
+        radarRepo.cancelar()
+        radarOverlay.liberar()
+        uiHandler.removeCallbacksAndMessages(null)
         mapView.onDestroy()
     }
 
-    // ── Mapa listo ──
+    // ── Mapa listo (siempre en UI thread) ──
     override fun onMapReady(map: GoogleMap) {
         googleMap = map
 
         map.uiSettings.isCompassEnabled      = false
         map.uiSettings.isMapToolbarEnabled   = false
         map.uiSettings.isZoomControlsEnabled = false
-        map.isTrafficEnabled                 = false   // costoso en hardware limitado
+        map.isTrafficEnabled                 = false
+        map.isBuildingsEnabled               = false
+        // FIX GE8300: desactivar geometría de interiores.
+        map.isIndoorEnabled                  = false
 
         try {
-            map.isMyLocationEnabled = true
-            map.uiSettings.isMyLocationButtonEnabled = false
+            map.isMyLocationEnabled = false
         } catch (e: SecurityException) {
-            Log.e("MapManager", "Permiso ubicación no concedido")
+            Log.e(TAG, "Permiso ubicación no concedido")
         }
 
+        iconoCoche = crearIconoCoche()
+        radarOverlay.inicializar()
         aplicarEstiloMapa()
     }
 
@@ -161,13 +151,27 @@ class MapManager(
             val ok = googleMap?.setMapStyle(
                 MapStyleOptions.loadRawResourceStyle(context, R.raw.map_style_dark)
             )
-            if (ok == false) Log.e("MapManager", "Error al aplicar el estilo JSON.")
+            if (ok == false) Log.e(TAG, "Error al aplicar el estilo JSON.")
         } catch (e: Exception) {
-            Log.e("MapManager", "No se pudo cargar el estilo: $e")
+            Log.e(TAG, "No se pudo cargar el estilo: $e")
         }
     }
 
-    // ── Actualizar posición ──
+    private fun crearIconoCoche(): BitmapDescriptor? {
+        return try {
+            val original = BitmapFactory.decodeResource(context.resources, R.drawable.ic_c4)
+            val scaled   = Bitmap.createScaledBitmap(original, COCHE_ANCHO_PX, COCHE_ALTO_PX, true)
+            if (original != scaled) original.recycle()
+            val descriptor = BitmapDescriptorFactory.fromBitmap(scaled)
+            scaled.recycle()
+            descriptor
+        } catch (e: Exception) {
+            Log.e(TAG, "No se pudo cargar ic_c4.png: $e")
+            null
+        }
+    }
+
+    // ── Actualizar posición — puede llamarse desde cualquier hilo ──
     fun actualizarPosicion(location: Location) {
         val nuevaPosicion = LatLng(location.latitude, location.longitude)
         miUbicacion = nuevaPosicion
@@ -176,174 +180,120 @@ class MapManager(
             ultimoBearing = location.bearing
         }
 
-        if (marcadorDestino == null) {
-            moverCamara(nuevaPosicion)
+        uiHandler.post {
+            iniciarInterpolacionMarcador(nuevaPosicion)
+            if (marcadorDestino == null) {
+                moverCamaraThrottled(nuevaPosicion)
+            }
         }
 
-        // Consultar radares con protección anti-bloqueo
-        if (puedeConsultar()) {
+        if (radarRepo.puedeConsultar()) {
             val distanciaMin      = distanciaConsulta(location.speed)
-            val distanciaRecorida = ultimaPosicionRadar?.distanceTo(location) ?: Float.MAX_VALUE
+            val distanciaRecorida = ultimaPosicionRadar?.distanceTo(location) ?: 0f
 
-            if (distanciaRecorida >= distanciaMin) {
-                ultimaPosicionRadar       = location
-                timestampUltimaConsulta   = System.currentTimeMillis()
-                consultarRadares(location.latitude, location.longitude)
+            if (!primeraConsultaHecha || distanciaRecorida >= distanciaMin) {
+                primeraConsultaHecha = true
+                ultimaPosicionRadar  = location
+                radarRepo.consultar(location.latitude, location.longitude) { radares ->
+                    googleMap?.let { map ->
+                        radarOverlay.actualizar(map, radares)
+                    }
+                }
             }
         }
     }
 
-    // Data class para los datos de radar — usada en consulta y diff
-    private data class RadarInfoInterno(
-        val id: Long,
-        val posicion: LatLng,
-        val titulo: String
-    )
+    // ── Interpolación suave del marcador — solo llamar desde UI thread ──────
+    //
+    // Cada vez que llega un punto GPS nuevo:
+    //   1. Cancelamos la animación anterior (si aún no terminó, partimos desde
+    //      donde se quedó para no "teleportar" el marcador).
+    //   2. Lanzamos un ValueAnimator de 0f → 1f con duración DURACION_INTERP_MS.
+    //   3. En cada frame, interpolamos lat/lng y bearing linealmente y los
+    //      aplicamos directamente al Marker — sin crear objetos nuevos por frame.
+    //
+    // Por qué ValueAnimator en lugar de una coroutine con delay():
+    //   - ValueAnimator usa el Choreographer de Android, que sincroniza con vsync.
+    //   - Una coroutine con delay(16) no garantiza sincronización con el frame,
+    //     puede acumularse y produce micro-stutters en el Cortex-A53.
+    private fun iniciarInterpolacionMarcador(destino: LatLng) {
+        val map   = googleMap ?: return
+        val icono = iconoCoche ?: return
 
-    // ── Radares: consulta Overpass API con diff incremental ──
-    // ── Radares: consulta Overpass API con diff incremental ──
-    private fun consultarRadares(lat: Double, lng: Double) {
-        consultaEnCurso = true
-
-        val query = """
-            [out:json][timeout:10];
-            (
-              node["highway"="speed_camera"](around:$RADIO_RADAR_METROS,$lat,$lng);
-              node["enforcement"="maxspeed"](around:$RADIO_RADAR_METROS,$lat,$lng);
-              node["man_made"="surveillance"]["surveillance:type"="camera"](around:$RADIO_RADAR_METROS,$lat,$lng);
-            );
-            out body;
-        """.trimIndent()
-
-        val request = Request.Builder()
-            .url("https://overpass-api.de/api/interpreter")
-            .post(query.toRequestBody("text/plain".toMediaType()))
-            .build()
-
-        llamadaActiva = clienteHttp.newCall(request).also { call ->
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: java.io.IOException) {
-                    if (!call.isCanceled()) Log.e("MapManager", "Error consultando radares: $e")
-                    consultaEnCurso = false
-                    llamadaActiva = null
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    val cuerpo = response.body?.string() ?: run {
-                        consultaEnCurso = false
-                        llamadaActiva = null
-                        return
-                    }
-                    response.close()
-
-                    try {
-                        val elementos = JSONObject(cuerpo).getJSONArray("elements")
-
-                        val nuevos = (0 until elementos.length()).map { i ->
-                            val nodo   = elementos.getJSONObject(i)
-                            val tags   = nodo.optJSONObject("tags")
-                            val velMax = tags?.optString("maxspeed", "") ?: ""
-                            RadarInfoInterno(
-                                id       = nodo.getLong("id"),
-                                posicion = LatLng(nodo.getDouble("lat"), nodo.getDouble("lon")),
-                                titulo   = if (velMax.isNotEmpty()) "Radar · $velMax km/h" else "Radar"
-                            )
-                        }
-
-                        // FIX #10: Usar el handler de la clase, que se cancela seguro en liberar()
-                        val runnable = Runnable {
-                            if (googleMap != null) {
-                                aplicarDiffRadares(nuevos.associate { it.id to it })
-                            }
-                            llamadaActiva = null
-                            consultaEnCurso = false
-                        }
-                        callbacksMarcadores.add(runnable)
-                        handlerMarcadores.post(runnable)
-
-                    } catch (e: Exception) {
-                        consultaEnCurso = false
-                        llamadaActiva = null
-                        Log.e("MapManager", "Error parseando radares: $e")
-                    }
-                }
-            })
-        }
-    }
-
-    // ── Diff incremental de radares con añadido escalonado ──
-    private fun aplicarDiffRadares(nuevos: Map<Long, RadarInfoInterno>) {
-        // 1. Eliminar los que ya no están en radio
-        val idsEliminar = radaresCargados.keys.filter { it !in nuevos }
-        idsEliminar.forEach { id ->
-            radaresCargados[id]?.remove()
-            radaresCargados.remove(id)
+        // Primera posición: crear el marcador y salir (nada que interpolar aún)
+        if (marcadorPosicion == null) {
+            marcadorPosicion = map.addMarker(
+                MarkerOptions()
+                    .position(destino)
+                    .icon(icono)
+                    .anchor(0.5f, 0.5f)
+                    .flat(true)
+                    .zIndex(20f)
+            )
+            posDesde     = destino
+            bearingDesde = ultimoBearing
+            return
         }
 
-        // 2. Identificar los realmente nuevos (no duplicados)
-        val nuevosAañadir = nuevos
-            .filter { (id, _) -> id !in radaresCargados }
-            .values
-            .toList()
+        // Punto de partida: donde el animador anterior se detuvo (o el último GPS)
+        val desde       = posDesde ?: destino
+        val bearingFin  = ultimoBearing
 
-        // 3. Añadir escalonado: un marcador cada ~2 frames para no saturar el UI thread
-        nuevosAañadir.forEachIndexed { index, info ->
-            val runnable = Runnable {
-                if (googleMap != null) {
-                    googleMap?.addMarker(
-                        MarkerOptions()
-                            .position(info.posicion)
-                            .icon(iconoRadar)
-                            .title(info.titulo)
-                            .anchor(0.5f, 0.5f)
-                            .zIndex(10f)
-                    )?.let { radaresCargados[info.id] = it }
-                }
+        // Cancelar sin resetear — el update listener ya no disparará más callbacks
+        animadorMarcador?.cancel()
+
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration    = DURACION_INTERP_MS
+            interpolator = LinearInterpolator()   // velocidad constante, sin ease-in/out
+
+            addUpdateListener { va ->
+                val t      = va.animatedValue as Float
+                val marker = marcadorPosicion ?: return@addUpdateListener
+
+                // Interpolación lineal de latitud y longitud
+                val lat = desde.latitude  + (destino.latitude  - desde.latitude)  * t
+                val lng = desde.longitude + (destino.longitude - desde.longitude) * t
+                marker.position = LatLng(lat, lng)
+
+                // Interpolación del bearing: elegir el camino corto en el círculo
+                // para evitar que el coche gire 350° en lugar de 10° al cruzar 0°/360°
+                var delta = bearingFin - bearingDesde
+                if (delta > 180f)  delta -= 360f
+                if (delta < -180f) delta += 360f
+                marker.rotation = bearingDesde + delta * t
             }
-            callbacksMarcadores.add(runnable)
-            handlerMarcadores.postDelayed(runnable, index * MS_ENTRE_MARCADORES)
         }
 
-        Log.d("MapManager",
-            "Radares: ${nuevos.size} en radio | " +
-                    "+${nuevosAañadir.size} añadidos (escalonados) | " +
-                    "-${idsEliminar.size} eliminados"
-        )
+        // Guardar posición final para que la siguiente animación parta desde aquí
+        animator.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                posDesde     = destino
+                bearingDesde = bearingFin
+            }
+            override fun onAnimationCancel(animation: android.animation.Animator) {
+                // Guardar la posición actual interpolada como nuevo punto de partida
+                val marker = marcadorPosicion
+                if (marker != null) posDesde = marker.position
+                bearingDesde = marcadorPosicion?.rotation ?: bearingDesde
+            }
+        })
+
+        animadorMarcador = animator
+        animator.start()
     }
 
-    // ── Icono de radar generado por código (cacheado vía lazy) ──
-    private fun crearIconoRadar(): BitmapDescriptor {
-        val size   = 64
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val cx     = size / 2f
-        val cy     = size / 2f
+    // ── Throttle de cámara — solo llamar desde UI thread ──
+    private fun moverCamaraThrottled(posicion: LatLng) {
+        val ahora = System.currentTimeMillis()
+        // FIX GE8300: solo el tiempo limita la frecuencia — eliminado el bypass por bearing
+        if (ahora - ultimoMovimientoCamara < INTERVALO_CAMARA_MS) return
 
-        Paint(Paint.ANTI_ALIAS_FLAG).also {
-            it.color = Color.parseColor("#CCFF3B30")
-            it.style = Paint.Style.FILL
-            canvas.drawCircle(cx, cy, cx - 2f, it)
-        }
+        ultimoMovimientoCamara = ahora
+        ultimoBearingCamara    = ultimoBearing
 
-        Paint(Paint.ANTI_ALIAS_FLAG).also {
-            it.color       = Color.WHITE
-            it.style       = Paint.Style.STROKE
-            it.strokeWidth = 3f
-            canvas.drawCircle(cx, cy, cx - 3f, it)
-        }
-
-        Paint(Paint.ANTI_ALIAS_FLAG).also {
-            it.color          = Color.WHITE
-            it.textSize       = 28f
-            it.textAlign      = Paint.Align.CENTER
-            it.isFakeBoldText = true
-            canvas.drawText("R", cx, cy + 10f, it)
-        }
-
-        return BitmapDescriptorFactory.fromBitmap(bitmap)
+        moverCamara(posicion)
     }
 
-    // ── Cámara ──
     private fun moverCamara(posicion: LatLng) {
         val camara = CameraPosition.Builder()
             .target(posicion)
@@ -351,18 +301,15 @@ class MapManager(
             .bearing(ultimoBearing)
             .tilt(TILT)
             .build()
-        // moveCamera en lugar de animateCamera: evita animaciones encadenadas
-        // que saturan la GPU en hardware limitado como el ac8257
         googleMap?.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
     }
 
     fun centrarEnMiUbicacion() {
-        miUbicacion?.let { moverCamara(it) }
+        miUbicacion?.let { uiHandler.post { moverCamara(it) } }
     }
 
     // ── Buscador ──
     fun buscar(consulta: String) {
-        estaNavegando = true
         try {
             val uri    = Uri.parse("geo:0,0?q=${Uri.encode(consulta)}")
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {
@@ -373,14 +320,20 @@ class MapManager(
             context.startActivity(target)
             onNavegacion?.invoke("Calculando...", consulta)
         } catch (e: Exception) {
-            Log.e("MapManager", "Error abriendo Maps: $e")
+            Log.e(TAG, "Error abriendo Maps: $e")
         }
     }
 
     fun limpiarBusqueda() {
-        estaNavegando = false
         marcadorDestino?.remove()
         marcadorDestino = null
-        miUbicacion?.let { moverCamara(it) }
+        miUbicacion?.let { uiHandler.post { moverCamara(it) } }
+    }
+
+    // ── Helpers ──
+    private fun distanciaConsulta(speedMs: Float): Float = when {
+        speedMs * 3.6f > 100 -> DIST_AUTOPISTA_M
+        speedMs * 3.6f > 50  -> DIST_CARRETERA_M
+        else                  -> DIST_CIUDAD_M
     }
 }

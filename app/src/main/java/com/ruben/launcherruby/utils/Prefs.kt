@@ -68,6 +68,7 @@ object Prefs {
         const val AUTO_RETURN        = "auto_return"
         const val PKG_NAV            = "pkg_navegacion"
         const val PKG_PHONE          = "pkg_telefono"
+        const val PKG_SEARCH         = "pkg_search"
         const val WIDGET_TEMP_SOURCE = "widget_temp_source"
 
         // ── Música ────────────────────────────────────────────────────────
@@ -107,6 +108,7 @@ object Prefs {
         const val DASHBOARD_TIPO  = "classic"
         const val PKG_NAV         = "com.google.android.apps.maps"
         const val PKG_PHONE       = "com.android.dialer"
+        const val PKG_SEARCH = "com.android.chrome"
 
         // Widget temperatura — fuente única de verdad
         const val WIDGET_TEMP_SOURCE = "weather"

@@ -1131,6 +1131,10 @@ class SettingsActivity : AppCompatActivity() {
                 val btnPhoneApp = v.findViewById<TextView>(R.id.btnSeleccionarPhoneApp)
                 val imgPhoneApp = v.findViewById<ImageView>(R.id.imgPhoneApp)
 
+                val txtSearchApp = v.findViewById<TextView>(R.id.txtSearchAppSeleccionada)
+                val btnSearchApp = v.findViewById<TextView>(R.id.btnSeleccionarSearchApp)
+                val imgSearchApp = v.findViewById<ImageView>(R.id.imgSearchApp)
+
                 // FIX #3: Carga asíncrona para no bloquear la pantalla al entrar en General
                 lifecycleScope.launch(Dispatchers.IO) {
                     // Apps Navegación
@@ -1159,6 +1163,23 @@ class SettingsActivity : AppCompatActivity() {
                         try { packageManager.getApplicationIcon(appsPhone[indicePhone].second) } catch (_: Exception) { null }
                     } else null
 
+                    // Apps Búsqueda (navegadores + apps con ACTION_WEB_SEARCH)
+                    val searchIntentBrowser = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"))
+                    val searchIntentWeb     = Intent(Intent.ACTION_WEB_SEARCH).apply { putExtra(android.app.SearchManager.QUERY, "test") }
+                    val appsSearchRaw = (
+                            packageManager.queryIntentActivities(searchIntentBrowser, 0) +
+                                    packageManager.queryIntentActivities(searchIntentWeb, 0)
+                            )
+                    val appsSearch = appsSearchRaw.map {
+                        it.loadLabel(packageManager).toString() to it.activityInfo.packageName
+                    }.distinctBy { it.second }.sortedBy { it.first }
+
+                    val searchPref   = prefs.getString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH)
+                    val indiceSearch = appsSearch.indexOfFirst { it.second == searchPref }.coerceAtLeast(0)
+                    val searchIcon   = if (appsSearch.isNotEmpty()) {
+                        try { packageManager.getApplicationIcon(appsSearch[indiceSearch].second) } catch (_: Exception) { null }
+                    } else null
+
                     withContext(Dispatchers.Main) {
                         if (isFinishing || isDestroyed) return@withContext
 
@@ -1184,6 +1205,19 @@ class SettingsActivity : AppCompatActivity() {
                                     txtPhoneApp?.text = nombre
                                     try { imgPhoneApp?.setImageDrawable(packageManager.getApplicationIcon(pkg)) } catch (_: Exception) {}
                                     prefs.edit().putString(Prefs.Key.PKG_PHONE, pkg).apply()
+                                }
+                            }
+                        }
+
+                        txtSearchApp?.text = if (appsSearch.isNotEmpty()) appsSearch[indiceSearch].first else "No encontrada"
+                        searchIcon?.let { imgSearchApp?.setImageDrawable(it) }
+
+                        btnSearchApp?.setOnClickListener {
+                            if (appsSearch.isNotEmpty()) {
+                                mostrarMenuSeleccionApp("Selecciona App de Búsqueda", appsSearch) { nombre, pkg ->
+                                    txtSearchApp?.text = nombre
+                                    try { imgSearchApp?.setImageDrawable(packageManager.getApplicationIcon(pkg)) } catch (_: Exception) {}
+                                    prefs.edit().putString(Prefs.Key.PKG_SEARCH, pkg).apply()
                                 }
                             }
                         }
