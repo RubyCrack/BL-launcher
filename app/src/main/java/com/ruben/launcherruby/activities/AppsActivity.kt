@@ -1,9 +1,6 @@
 package com.ruben.launcherruby.activities
 
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -36,23 +33,26 @@ class AppsActivity : AppCompatActivity() {
 
         window.ocultarBarrasSistema()
 
-        val recyclerView = findViewById<RecyclerView>(R.id.rvApps)
-
-        recyclerView.apply {
-            // Bajamos a 5 columnas para que los iconos grandes quepan perfectos
+        binding.rvApps.apply {
             layoutManager = GridLayoutManager(this@AppsActivity, 5)
             setHasFixedSize(true)
-            setItemViewCacheSize(20)
+            // FIX: reducido de 20 a 10 — con 5 columnas y pantalla de coche
+            // hay ~3-4 filas visibles, 10 vistas cacheadas es más que suficiente
+            // y evita consumo de memoria innecesario en la GE8300.
+            setItemViewCacheSize(10)
         }
 
         binding.btnCerrarApps.setOnClickListener { finish() }
 
-        cargarAppsAsincrono(recyclerView)
+        cargarAppsAsincrono(binding.rvApps)
     }
 
     override fun onResume() {
         super.onResume()
-        ThemeManager.applyTheme(prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), binding.animatedBackground)
+        ThemeManager.applyTheme(
+            prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME),
+            binding.animatedBackground
+        )
     }
 
     private fun cargarAppsAsincrono(recyclerView: RecyclerView) {
@@ -85,18 +85,42 @@ class AppsActivity : AppCompatActivity() {
             if (packageName == this.packageName) return@mapNotNull null
 
             val label = resolveInfo.loadLabel(packageManager).toString()
+
+            // FIX rendimiento: se elimina la conversión manual a Bitmap (Canvas + BitmapDrawable).
+            // En el Cortex-A53 crear un Bitmap + Canvas por cada icono es lo más costoso
+            // de esta función. El Drawable original funciona perfectamente en ImageView
+            // sin necesidad de rasterizarlo a mano.
             val icon = resolveInfo.loadIcon(packageManager)
 
-            val bitmap = Bitmap.createBitmap(
-                icon.intrinsicWidth.coerceAtLeast(1),
-                icon.intrinsicHeight.coerceAtLeast(1),
-                Bitmap.Config.ARGB_8888
-            )
-            val canvas = Canvas(bitmap)
-            icon.setBounds(0, 0, canvas.width, canvas.height)
-            icon.draw(canvas)
-
-            AppInfo(label, packageName, BitmapDrawable(resources, bitmap))
+            AppInfo(label, packageName, icon)
         }.sortedBy { it.label.lowercase() }
+    }
+
+    // ── Adapter interno ───────────────────────────────────────────────────
+
+    private inner class AppsAdapter(
+        private val apps: List<AppInfo>,
+        private val onAppClick: (AppInfo) -> Unit
+    ) : RecyclerView.Adapter<AppsAdapter.ViewHolder>() {
+
+        inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+            val icon: ImageView = itemView.findViewById(R.id.imgAppIcon)
+            val name: TextView  = itemView.findViewById(R.id.txtAppName)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+            val view = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_app, parent, false)
+            return ViewHolder(view)
+        }
+
+        override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+            val app = apps[position]
+            holder.icon.setImageDrawable(app.icon)
+            holder.name.text = app.label
+            holder.itemView.setOnClickListener { onAppClick(app) }
+        }
+
+        override fun getItemCount() = apps.size
     }
 }

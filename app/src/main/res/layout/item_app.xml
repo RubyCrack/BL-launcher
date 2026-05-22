@@ -5,26 +5,40 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:gravity="center"
-    android:padding="16dp"
+    android:padding="12dp"
     android:background="?attr/selectableItemBackgroundBorderless"
     android:clickable="true"
     android:focusable="true">
 
-    <ImageView
-        android:id="@+id/imgAppIcon"
-        android:layout_width="84dp"
-        android:layout_height="84dp"
-        android:scaleType="fitCenter"/>
+    <!--
+        Contenedor del icono con fondo redondeado sutil.
+        El fondo da profundidad sin tapar el icono.
+    -->
+    <FrameLayout
+        android:layout_width="72dp"
+        android:layout_height="72dp"
+        android:background="@drawable/bg_app_icon">
+
+        <ImageView
+            android:id="@+id/imgAppIcon"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_gravity="center"
+            android:scaleType="fitCenter" />
+
+    </FrameLayout>
 
     <TextView
         android:id="@+id/txtAppName"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:gravity="center"
-        android:textColor="#FFFFFF"
-        android:textSize="16sp"
+        android:textColor="#DDFFFFFF"
+        android:textSize="12sp"
         android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.02"
         android:maxLines="1"
         android:ellipsize="end" />
+
 </LinearLayout>

@@ -174,7 +174,7 @@
             android:background="@drawable/bg_toggle_container"
             android:paddingHorizontal="16dp"
             android:gravity="center_vertical"
-            android:layout_marginBottom="16dp">
+            android:layout_marginBottom="24dp">
 
             <ImageView
                 android:id="@+id/imgPhoneApp"
@@ -196,6 +196,57 @@
 
             <TextView
                 android:id="@+id/btnSeleccionarPhoneApp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="CAMBIAR"
+                android:textColor="#4CAF50"
+                android:textSize="14sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:padding="8dp"
+                android:clickable="true"
+                android:focusable="true"/>
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="APP DE BÚSQUEDA"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:layout_marginBottom="12dp"/>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="60dp"
+            android:orientation="horizontal"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="16dp">
+
+            <ImageView
+                android:id="@+id/imgSearchApp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:scaleType="fitCenter"
+                android:layout_marginEnd="16dp"/>
+
+            <TextView
+                android:id="@+id/txtSearchAppSeleccionada"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Google"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold"/>
+
+            <TextView
+                android:id="@+id/btnSeleccionarSearchApp"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="CAMBIAR"

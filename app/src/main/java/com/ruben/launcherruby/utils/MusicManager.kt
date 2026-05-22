@@ -48,26 +48,21 @@ class MusicManager(private val context: Context) {
     )
 
     private val perfilesFallback: Map<String, AppProfile> = mapOf(
-        // Radio FM de sistema (radios nativas de Android Automotive / head-units)
         "com.android.car.radio" to radioApp("Radio FM", usaSkip = false),
-        // RockFM
         "fm.rockfm.radio"       to radioApp("Rock FM"),
-        // Otras radios conocidas — añade aquí las que instale el usuario
         "com.ivoox.app.android" to radioApp("iVoox"),
         "es.cope.android"       to radioApp("COPE"),
         "com.onda.android"      to radioApp("Onda Cero"),
         "es.cadenaser.android"  to radioApp("Cadena SER"),
         "com.mytuner.radio"     to radioApp("myTuner Radio"),
-        "com.radio.fmradio"     to radioApp("FM Radio", usaSkip = false)
+        "com.radio.fmradio"     to radioApp("FM Radio", usaSkip = false),
+        "com.jancar.radio"      to radioApp("Radio", usaSkip = false),
+        "com.xyauto.radio"      to radioApp("Radio", usaSkip = false),
     )
 
     private fun perfilPara(packageName: String): AppProfile? = perfilesFallback[packageName]
 
     // ── Detección heurística de radio genérica ────────────────────────────
-
-    // FIX v2.1 — Regex compilado una sola vez como propiedad del objeto.
-    // Antes se compilaba en cada llamada a esRadioGenerica(), generando
-    // una instancia nueva por invocación (Pattern + Matcher en JVM).
     private val regexFrecuencia = Regex(
         """^\d{2,3}[.,]\d\s*(FM|AM|MHz|KHz)""",
         RegexOption.IGNORE_CASE
@@ -293,7 +288,7 @@ class MusicManager(private val context: Context) {
     @OptIn(FlowPreview::class)
     private fun iniciarDebounce() {
         debounceJob = scope.launch {
-            updateSignal.consumeAsFlow().debounce(300L).collect { publicarEstado() }
+            updateSignal.consumeAsFlow().debounce(150L).collect { publicarEstado() }
         }
     }
 
@@ -315,6 +310,7 @@ class MusicManager(private val context: Context) {
         // Invalida ambas cachés al cambiar de sesión
         cachedAudioSessionId = null
         perfilCache          = null
+        ultimoEstadoRadioValido = null
         controladorActivo?.registerCallback(mediaCallback)
         señalarCambio()
     }
@@ -388,7 +384,9 @@ class MusicManager(private val context: Context) {
                     esCaratulaParaPalette = false
                 )
         }
-        mainScope.launch { _state.value = nuevo }
+        mainScope.launch {
+            if (_state.value != nuevo) _state.value = nuevo
+        }
     }
 
     private fun publicarEstadoMusica(

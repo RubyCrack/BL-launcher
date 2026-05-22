@@ -76,8 +76,8 @@
   },
   {
     "featureType": "road.local",
-    "elementType": "labels.text.fill",
-    "stylers": [{ "color": "#8890a0" }]
+    "elementType": "labels",
+    "stylers": [{ "visibility": "off" }]
   },
   {
     "featureType": "road.arterial",
