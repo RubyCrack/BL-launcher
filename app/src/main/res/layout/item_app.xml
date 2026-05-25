@@ -11,22 +11,16 @@
     android:focusable="true">
 
     <!--
-        Contenedor del icono con fondo redondeado sutil.
-        El fondo da profundidad sin tapar el icono.
+        FIX: Eliminado FrameLayout intermedio.
+        Aplicamos el fondo directamente al ImageView con padding para mantener el tamaño visual.
     -->
-    <FrameLayout
+    <ImageView
+        android:id="@+id/imgAppIcon"
         android:layout_width="72dp"
         android:layout_height="72dp"
-        android:background="@drawable/bg_app_icon">
-
-        <ImageView
-            android:id="@+id/imgAppIcon"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
-            android:layout_gravity="center"
-            android:scaleType="fitCenter" />
-
-    </FrameLayout>
+        android:padding="10dp"
+        android:background="@drawable/bg_app_icon"
+        android:scaleType="fitCenter" />
 
     <TextView
         android:id="@+id/txtAppName"

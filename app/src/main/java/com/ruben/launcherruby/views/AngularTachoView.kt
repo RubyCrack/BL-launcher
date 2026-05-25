@@ -87,6 +87,9 @@ class AngularTachoView @JvmOverloads constructor(
     // Colores por zona precalculados para los 5 MAJOR_MARKS (evita barColor en draw)
     private val majorColors = IntArray(5)
 
+    // FIX: Etiquetas pre-calculadas para evitar Int.toString() en onDraw (ahorro de allocations)
+    private val majorLabels = Array(MAJOR_MARKS.size) { (MAJOR_MARKS[it] / 1000).toString() }
+
     // ── Tipografía ────────────────────────────────────────────────────────
     private val tfBold: Typeface by lazy {
         Typeface.create("sans-serif-condensed", Typeface.BOLD)
@@ -306,7 +309,8 @@ class AngularTachoView @JvmOverloads constructor(
             paintTickMajor.color = if (rpm >= REDLINE_RPM) COLOR_RED_SOLID else COLOR_LABEL
             canvas.drawLine(x, y, x, y - tickMajorLen, paintTickMajor)
             paintNumber.color = majorColors[i]
-            canvas.drawText((rpm / 1000).toString(), x, y - tickNumberY, paintNumber)
+            // FIX: Usar etiquetas pre-calculadas en lugar de (rpm / 1000).toString()
+            canvas.drawText(majorLabels[i], x, y - tickNumberY, paintNumber)
         }
 
         // 5 — Subtítulo técnico

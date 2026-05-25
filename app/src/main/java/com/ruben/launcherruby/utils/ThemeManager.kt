@@ -83,8 +83,11 @@ object ThemeManager {
         }
     }
 
+    private fun toHex(n: Int): String = n.toString(16).padStart(2, '0')
+
     fun updatePhysicalButtonsColor(context: android.content.Context, color: Int) {
-        val hex = "%02x%02x%02x".format(Color.red(color), Color.green(color), Color.blue(color))
+        // Optimización: evitar String.format que es pesado en Android 9
+        val hex = toHex(Color.red(color)) + toHex(Color.green(color)) + toHex(Color.blue(color))
 
         ioScope.launch {
             // FIX 4: timeout de 500 ms por intent de broadcast.

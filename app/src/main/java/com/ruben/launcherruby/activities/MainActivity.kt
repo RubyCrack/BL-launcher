@@ -53,9 +53,15 @@ class MainActivity : AppCompatActivity() {
             if (::binding.isInitialized) binding.txtVelocidad.text = velocidad.toString()
         }
         @Deprecated("Deprecated in API 29")
-        override fun onStatusChanged(p0: String?, p1: Int, p2: Bundle?) {}
-        override fun onProviderEnabled(p0: String) {}
-        override fun onProviderDisabled(p0: String) {}
+        override fun onStatusChanged(p0: String?, p1: Int, p2: Bundle?) {
+            // Deprecated in API 29, but still required for implementation in API 28
+        }
+        override fun onProviderEnabled(p0: String) {
+            // No action needed when provider is enabled
+        }
+        override fun onProviderDisabled(p0: String) {
+            // No action needed when provider is disabled
+        }
     }
 
     private val pedirPermisoGPS: ActivityResultLauncher<Array<String>> =
@@ -130,7 +136,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        try { locationManager?.removeUpdates(locationListener) } catch (_: Exception) {}
+        try { 
+            locationManager?.removeUpdates(locationListener) 
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "Error removiendo updates GPS: ${e.message}")
+        }
     }
 
     private fun observarFlujosDeDatos() {
@@ -149,7 +159,11 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (::musicManager.isInitialized)   musicManager.liberar()
         if (::weatherManager.isInitialized) weatherManager.liberar()
-        try { locationManager?.removeUpdates(locationListener) } catch (_: Exception) {}
+        try { 
+            locationManager?.removeUpdates(locationListener) 
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "Error destruyendo GPS: ${e.message}")
+        }
         tts?.shutdown()
         super.onDestroy()
     }
@@ -196,7 +210,9 @@ class MainActivity : AppCompatActivity() {
             observarFlujosDeDatos()
         }
 
-        iniciarTTS()
+        // OPT: Diferir TTS para no retrasar el inflado de la UI inicial
+        binding.root.post { iniciarTTS() }
+        
         solicitarOIniciarGPS()
         weatherManager.pedirConPrefs()
         configurarUI()
@@ -261,7 +277,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {}
+            override fun handleOnBackPressed() {
+                // Back press is disabled in the launcher selection screen to prevent accidental exit
+            }
         })
 
         ejecutarAnimacionEntrada()
@@ -356,10 +374,7 @@ class MainActivity : AppCompatActivity() {
         val paquete = prefs.getString(clavePackage, null)
 
         if (paquete == packageName || paquete.isNullOrEmpty()) {
-            val intent = Intent(this, HomeActivity::class.java)
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            startActivity(intent)
-            finish()
+            lanzarHomeInterno()
             return
         }
 
@@ -369,11 +384,22 @@ class MainActivity : AppCompatActivity() {
             startActivity(intent)
             finish()
         } else {
-            AlertUtils.show(this, getString(R.string.app_no_instalada, paquete))
-            prefs.edit().remove(Prefs.Key.SESION_ACTIVA).remove(Prefs.Key.SESION_CONFIRMADA).apply()
-            animando = false
-            if (!::binding.isInitialized) inflarUI()
+            manejarAppNoEncontrada(paquete)
         }
+    }
+
+    private fun lanzarHomeInterno() {
+        val intent = Intent(this, HomeActivity::class.java)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        startActivity(intent)
+        finish()
+    }
+
+    private fun manejarAppNoEncontrada(paquete: String) {
+        AlertUtils.show(this, getString(R.string.app_no_instalada, paquete))
+        prefs.edit().remove(Prefs.Key.SESION_ACTIVA).remove(Prefs.Key.SESION_CONFIRMADA).apply()
+        animando = false
+        if (!::binding.isInitialized) inflarUI()
     }
 
     private fun solicitarOIniciarGPS() {
@@ -398,9 +424,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun iniciarTTS() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            tts = TextToSpeech(this@MainActivity) { status ->
-                if (status == TextToSpeech.SUCCESS) tts?.language = Locale("es", "ES")
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                tts = TextToSpeech(this@MainActivity) { status ->
+                    if (status == TextToSpeech.SUCCESS) tts?.language = Locale("es", "ES")
+                }
             }
         }
     }
@@ -418,10 +446,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun cargarFotoLocal(path: String?, imageView: ImageView) {
         if (path != null && File(path).exists()) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                val bmp = android.graphics.BitmapFactory.decodeFile(path)
-                withContext(Dispatchers.Main) {
-                    if (!isDestroyed) imageView.setImageBitmap(bmp)
+            lifecycleScope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    // OPT: Usar inSampleSize para decodificar una versión pequeña si el original es muy grande
+                    val options = android.graphics.BitmapFactory.Options().apply {
+                        inJustDecodeBounds = true
+                        android.graphics.BitmapFactory.decodeFile(path, this)
+                        // Si es mayor de 256px, escalamos
+                        inSampleSize = if (outWidth > 256) outWidth / 256 else 1
+                        inJustDecodeBounds = false
+                        // Optimizar para RAM
+                        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                    }
+                    android.graphics.BitmapFactory.decodeFile(path, options)
+                }
+                
+                if (!isDestroyed) {
+                    imageView.setImageBitmap(bmp)
+                } else {
+                    bmp?.recycle()
                 }
             }
         } else {

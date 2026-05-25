@@ -126,13 +126,11 @@ class MusicManager(private val context: Context) {
     private val _state = MutableStateFlow(MusicState())
     val state: StateFlow<MusicState> = _state.asStateFlow()
 
-    // FIX #8: Scope en Default para trabajo pesado (Palette, metadatos)
+    // FIX: Scope único con SupervisorJob para evitar fugas y simplificar gestión
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    // FIX v2.1 — Scope dedicado en Main.immediate para emisiones de UI.
-    // Evita el patrón scope.launch(Dispatchers.Main) repetido en cada publicación,
-    // que cambia de dispatcher en cada llamada.
-    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // FIX: Dispatchers.Main.immediate para evitar saltos de hilo innecesarios en la UI
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val updateSignal = Channel<Unit>(Channel.CONFLATED)
     private var debounceJob: Job? = null
@@ -189,7 +187,12 @@ class MusicManager(private val context: Context) {
         escuchaActiva = false
         updateSignal.close()
         scope.cancel()
-        mainScope.cancel()
+        uiScope.cancel()
+        
+        // Limpiar el estado final para evitar retener bitmaps en memoria
+        _state.value = MusicState()
+        ultimoEstadoRadioValido = null
+        perfilCache = null
     }
 
     fun togglePlayPause() {
@@ -317,7 +320,7 @@ class MusicManager(private val context: Context) {
 
     private fun publicarEstado() {
         val ctrl = controladorActivo ?: run {
-            mainScope.launch { _state.value = MusicState(paqueteApp = paquetePreferido ?: "") }
+            uiScope.launch { _state.value = MusicState(paqueteApp = paquetePreferido ?: "") }
             return
         }
 
@@ -384,7 +387,7 @@ class MusicManager(private val context: Context) {
                     esCaratulaParaPalette = false
                 )
         }
-        mainScope.launch {
+        uiScope.launch {
             if (_state.value != nuevo) _state.value = nuevo
         }
     }
@@ -411,7 +414,7 @@ class MusicManager(private val context: Context) {
             posicion              = playbackState?.position ?: 0L,
             esCaratulaParaPalette = !esGenerica
         )
-        mainScope.launch { _state.value = nuevo }
+        uiScope.launch { _state.value = nuevo }
     }
 
     private fun esCaratulaGenerica(

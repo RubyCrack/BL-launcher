@@ -26,7 +26,9 @@ class AnimatedGradientView @JvmOverloads constructor(
     // shaderSucio = true → buildShader() en el próximo onDraw
     private var shaderSucio = true
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // Desactivar ANTI_ALIAS_FLAG para el fondo degradado ahorra ciclos de fragment shader 
+    // en la PowerVR GE8300. En un degradado radial no hay bordes dentados que suavizar.
+    private val paint = Paint()
 
     private var anchura = 0f
     private var altura  = 0f
@@ -82,7 +84,8 @@ class AnimatedGradientView @JvmOverloads constructor(
         super.onSizeChanged(w, h, oldw, oldh)
         anchura = w.toFloat()
         altura  = h.toFloat()
-        radio   = maxOf(anchura, altura) * 1.2f
+        // Reducir radio al 90% para aliviar el fill-rate de la GPU
+        radio   = maxOf(anchura, altura) * 0.9f
         shaderSucio = true
     }
 

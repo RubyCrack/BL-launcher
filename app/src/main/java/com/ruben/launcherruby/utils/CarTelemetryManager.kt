@@ -86,7 +86,8 @@ class CarTelemetryManager(context: Context) {
     //            Usa: adb logcat -s BBird_Sniffer
     //   false → producción: solo procesa los campos conocidos.
     // ─────────────────────────────────────────────────────────────────────
-    private val MODO_BUSQUEDA = true
+    // Producción: Sniffer desactivado para ahorrar CPU/I/O
+    private val MODO_BUSQUEDA = false
 
     // ─────────────────────────────────────────────────────────────────────
     // Acciones de Broadcast — Jancar/SYU (PSA/Citroën firmware)
@@ -386,20 +387,18 @@ class CarTelemetryManager(context: Context) {
     // ─────────────────────────────────────────────────────────────────────
 
     /**
-     * Reinicia el temporizador de watchdog cada vez que llega un frame.
-     * Si no llega nada en 10 s se pone CarState.timeout = true.
-     *
-     * ¿Por qué 10 s?
-     *   El logcat muestra que sendSpeedAndRotation2Launcher llega ≈ cada 500 ms
-     *   y parsePsaTripComputer ≈ cada 6-7 s. 10 s deja margen sin ser excesivo.
+     * Watchdog — detecta pérdida de señal CAN tras 10 s de silencio
      */
     private fun reiniciarWatchdog() {
         timeoutJob?.cancel()
         timeoutJob = scope.launch {
-            delay(10_000L)
-            _state.value = _state.value.copy(timeout = true)
-            Log.w("BBird_Telemetry", "TIMEOUT — Sin datos CANbus tras 10 s. " +
-                    "¿CanBusService inicializado? ¿Acción correcta en CAN_ACTIONS?")
+            try {
+                delay(10_000L)
+                _state.value = _state.value.copy(timeout = true)
+                Log.w("BBird_Telemetry", "TIMEOUT — Sin datos CANbus tras 10 s.")
+            } catch (_: CancellationException) {
+                // Reinicio normal
+            }
         }
     }
 

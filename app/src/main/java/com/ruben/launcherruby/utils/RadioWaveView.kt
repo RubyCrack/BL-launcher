@@ -75,6 +75,9 @@ class RadioWaveView @JvmOverloads constructor(
     private var fftBufB: ByteArray? = null
     @Volatile private var fftData: ByteArray? = null   // cruza hilos → @Volatile necesario
 
+    // FIX: Cachear el tamaño medio para evitar división por 2 en cada iteración de onDraw
+    private var cachedHalfSize = 0
+
     private var visualizer: Visualizer? = null
 
     // ── FIX v2.2 — Filtro de audio musical ───────────────────────────────
@@ -96,6 +99,7 @@ class RadioWaveView @JvmOverloads constructor(
             fftBufA = ByteArray(bufSize)
             fftBufB = ByteArray(bufSize)
             fftData = fftBufA
+            cachedHalfSize = bufSize / 2
 
             v.captureSize = bufSize
             v.setDataCaptureListener(
@@ -215,8 +219,9 @@ class RadioWaveView @JvmOverloads constructor(
 
     private fun amplitudeFor(index: Int, currentFft: ByteArray?): Float = when {
         currentFft != null -> {
-            val i = (index * (currentFft.size / 2) / BAR_COUNT)
-                .coerceIn(0, currentFft.size / 2 - 1)
+            // FIX: Usar cachedHalfSize pre-calculado para evitar redundancia
+            val i = (index * cachedHalfSize / BAR_COUNT)
+                .coerceIn(0, cachedHalfSize - 1)
             (abs(currentFft[i].toInt()) / 128f).coerceIn(0.05f, 1f)
         }
         mode == Mode.SIMULATED -> ampTable[index]
