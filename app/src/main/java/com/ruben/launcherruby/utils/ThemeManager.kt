@@ -85,33 +85,33 @@ object ThemeManager {
 
     private fun toHex(n: Int): String = n.toString(16).padStart(2, '0')
 
+    private const val ACTION_XY_LAMP   = "com.xyauto.canbus.ACTION_LAMP_COLOR"
+    private const val ACTION_JAN_LED   = "com.jancar.ivi.ACTION_LED_COLOR"
+    private const val PERM_XY_CANBUS   = "com.xyauto.canbus.PERMISSION_LAMP_COLOR"
+    private const val PERM_JAN_CANBUS  = "com.jancar.canbus.PERMISSION_LED_COLOR"
+
     fun updatePhysicalButtonsColor(context: android.content.Context, color: Int) {
         // Optimización: evitar String.format que es pesado en Android 9
         val hex = toHex(Color.red(color)) + toHex(Color.green(color)) + toHex(Color.blue(color))
 
         ioScope.launch {
             // FIX 4: timeout de 500 ms por intent de broadcast.
-            // En algunos HALs de MediaTek el sendBroadcast puede bloquearse si el
-            // receptor del sistema está ocupado. Sin timeout los jobs se acumulan
-            // en el ioScope sin poder cancelarse, consumiendo memoria y threads.
             var successMethod = -1
 
             runCatching {
                 withTimeout(500L) {
-                    context.sendBroadcast(
-                        android.content.Intent("com.xyauto.canbus.ACTION_LAMP_COLOR")
-                            .putExtra("color", hex)
-                    )
+                    val intent = android.content.Intent(ACTION_XY_LAMP).putExtra("color", hex)
+                    // FIX S5320: Enviar broadcast con permiso para mayor seguridad
+                    context.sendBroadcast(intent, PERM_XY_CANBUS)
                     successMethod = 1
                 }
             }
 
             if (successMethod < 0) runCatching {
                 withTimeout(500L) {
-                    context.sendBroadcast(
-                        android.content.Intent("com.jancar.ivi.ACTION_LED_COLOR")
-                            .putExtra("color", hex)
-                    )
+                    val intent = android.content.Intent(ACTION_JAN_LED).putExtra("color", hex)
+                    // FIX S5320: Enviar broadcast con permiso para mayor seguridad
+                    context.sendBroadcast(intent, PERM_JAN_CANBUS)
                     successMethod = 2
                 }
             }

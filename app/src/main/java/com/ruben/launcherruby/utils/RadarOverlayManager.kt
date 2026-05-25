@@ -64,14 +64,14 @@ class RadarOverlayManager {
 
         handler.post {
             // 1. Eliminar los que ya no están en radio
-            val idsEliminar = marcadores.keys.filter { it !in nuevosMap }
-            idsEliminar.forEach { id ->
+            val idsToRemove = marcadores.keys.filter { it !in nuevosMap }
+            idsToRemove.forEach { id ->
                 marcadores[id]?.remove()
                 marcadores.remove(id)
             }
 
             // 2. Identificar los realmente nuevos
-            val aAñadir = nuevosMap
+            val toAdd = nuevosMap
                 .filter { (id, _) -> id !in marcadores }
                 .values
                 .toList()
@@ -79,8 +79,8 @@ class RadarOverlayManager {
             val iconoLocal = icono ?: return@post
 
             // 3. Añadir escalonado para no saturar el UI thread
-            aAñadir.forEachIndexed { index, info ->
-                val r = Runnable {
+            toAdd.forEachIndexed { index, info ->
+                val addMarkerTask = Runnable {
                     // Guard: liberar() puede haber limpiado el mapa antes de que
                     // este postDelayed dispare.
                     if (icono == null) return@Runnable
@@ -94,14 +94,14 @@ class RadarOverlayManager {
                             .zIndex(10f)
                     )?.let { marcadores[info.id] = it }
                 }
-                pendientes.add(r)
-                handler.postDelayed(r, index * MS_ENTRE_MARCADORES)
+                pendientes.add(addMarkerTask)
+                handler.postDelayed(addMarkerTask, index * MS_ENTRE_MARCADORES)
             }
 
             Log.d(TAG,
                 "Radares: ${nuevos.size} en radio | " +
-                        "+${aAñadir.size} añadidos | " +
-                        "-${idsEliminar.size} eliminados"
+                        "+${toAdd.size} añadidos | " +
+                        "-${idsToRemove.size} eliminados"
             )
         }
     }

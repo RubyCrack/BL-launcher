@@ -153,9 +153,9 @@ class MusicManager(private val context: Context) {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
             // El perfil puede cambiar si los metadatos cambian (ej. radio genérica que pone duración)
             perfilCache = null
-            señalarCambio()
+            requestUpdate()
         }
-        override fun onPlaybackStateChanged(state: PlaybackState?) { señalarCambio() }
+        override fun onPlaybackStateChanged(state: PlaybackState?) { requestUpdate() }
     }
 
     fun iniciar() {
@@ -217,9 +217,9 @@ class MusicManager(private val context: Context) {
         if (perfil?.usaSkipParaEmisora == true) {
             ctrl.transportControls.skipToNext()
         } else {
-            context.sendBroadcast(
-                Intent("android.intent.action.FM_SEEK").putExtra("direction", 1)
-            )
+            val intent = Intent("android.intent.action.FM_SEEK").putExtra("direction", 1)
+            // S5320: Broadcasting intents with permission for security
+            context.sendBroadcast(intent, "android.permission.MODIFY_AUDIO_SETTINGS")
         }
     }
 
@@ -229,9 +229,9 @@ class MusicManager(private val context: Context) {
         if (perfil?.usaSkipParaEmisora == true) {
             ctrl.transportControls.skipToPrevious()
         } else {
-            context.sendBroadcast(
-                Intent("android.intent.action.FM_SEEK").putExtra("direction", -1)
-            )
+            val intent = Intent("android.intent.action.FM_SEEK").putExtra("direction", -1)
+            // S5320: Broadcasting intents with permission for security
+            context.sendBroadcast(intent, "android.permission.MODIFY_AUDIO_SETTINGS")
         }
     }
 
@@ -295,7 +295,7 @@ class MusicManager(private val context: Context) {
         }
     }
 
-    private fun señalarCambio() { updateSignal.trySend(Unit) }
+    private fun requestUpdate() { updateSignal.trySend(Unit) }
 
     private fun conectarSesion(controllers: List<MediaController>) {
         val nuevo = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
@@ -315,7 +315,7 @@ class MusicManager(private val context: Context) {
         perfilCache          = null
         ultimoEstadoRadioValido = null
         controladorActivo?.registerCallback(mediaCallback)
-        señalarCambio()
+        requestUpdate()
     }
 
     private fun publicarEstado() {
@@ -326,13 +326,26 @@ class MusicManager(private val context: Context) {
 
         val meta          = ctrl.metadata
         val playbackState = ctrl.playbackState
-        // FIX v2.1 — usa perfilActual() (cacheado) en lugar de recalcular perfilEfectivo()
         val perfil        = perfilActual()
         val estadoInt     = playbackState?.state ?: PlaybackState.STATE_NONE
 
         val reproduciendo = perfil?.estadosReproduciendo?.contains(estadoInt)
             ?: (estadoInt == PlaybackState.STATE_PLAYING)
 
+        val artista = obtenerNombreArtista(ctrl, meta, perfil)
+        val caratula = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val esGenerica = esCaratulaGenerica(meta, perfil)
+
+        if (perfil?.esRadio == true) {
+            publicarEstadoRadio(artista, caratula, reproduciendo, ctrl.packageName, perfil, esGenerica)
+        } else {
+            val params = MusicaParams(meta, artista, caratula, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica)
+            publicarEstadoMusica(params)
+        }
+    }
+
+    private fun obtenerNombreArtista(ctrl: MediaController, meta: MediaMetadata?, perfil: AppProfile?): String {
         var artista = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: ""
@@ -347,16 +360,34 @@ class MusicManager(private val context: Context) {
                 } else ""
             }
         }
+        return artista
+    }
 
-        val caratula   = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        val esGenerica = esCaratulaGenerica(meta, ctrl.packageName, perfil)
+    private data class MusicaParams(
+        val meta: MediaMetadata?,
+        val artista: String,
+        val caratula: Bitmap?,
+        val reproduciendo: Boolean,
+        val packageName: String,
+        val perfil: AppProfile?,
+        val playbackState: PlaybackState?,
+        val esGenerica: Boolean
+    )
 
-        if (perfil?.esRadio == true) {
-            publicarEstadoRadio(artista, caratula, reproduciendo, ctrl.packageName, perfil, esGenerica)
-        } else {
-            publicarEstadoMusica(meta, artista, caratula, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica)
-        }
+    private fun publicarEstadoMusica(p: MusicaParams) {
+        val nuevo = MusicState(
+            titulo                = p.meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "",
+            artista               = p.artista,
+            album                 = p.meta?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "",
+            caratula              = p.caratula,
+            reproduciendo         = p.reproduciendo,
+            paqueteApp            = p.packageName,
+            duracion              = if (p.perfil?.ignorarDuracion == true) 0L
+            else p.meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
+            posicion              = p.playbackState?.position ?: 0L,
+            esCaratulaParaPalette = !p.esGenerica
+        )
+        uiScope.launch { _state.value = nuevo }
     }
 
     private fun publicarEstadoRadio(
@@ -392,34 +423,8 @@ class MusicManager(private val context: Context) {
         }
     }
 
-    private fun publicarEstadoMusica(
-        meta: MediaMetadata?,
-        artista: String,
-        caratula: Bitmap?,
-        reproduciendo: Boolean,
-        packageName: String,
-        perfil: AppProfile?,
-        playbackState: PlaybackState?,
-        esGenerica: Boolean
-    ) {
-        val nuevo = MusicState(
-            titulo                = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "",
-            artista               = artista,
-            album                 = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "",
-            caratula              = caratula,
-            reproduciendo         = reproduciendo,
-            paqueteApp            = packageName,
-            duracion              = if (perfil?.ignorarDuracion == true) 0L
-            else meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
-            posicion              = playbackState?.position ?: 0L,
-            esCaratulaParaPalette = !esGenerica
-        )
-        uiScope.launch { _state.value = nuevo }
-    }
-
     private fun esCaratulaGenerica(
         meta: MediaMetadata?,
-        packageName: String,
         perfil: AppProfile?
     ): Boolean {
         if (perfil?.esRadio != true) return false

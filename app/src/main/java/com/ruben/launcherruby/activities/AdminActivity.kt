@@ -186,27 +186,27 @@ class AdminActivity : AppCompatActivity() {
     }
 
     private fun guardarCambios() {
-        val nP = binding.editNombrePapa.text.toString().trim()
-        val nR = binding.editNombreRuben.text.toString().trim()
-        val ubi = binding.editUbicacion.text.toString().trim()
+        val nombrePapa = binding.editNombrePapa.text.toString().trim()
+        val nombreRuben = binding.editNombreRuben.text.toString().trim()
+        val ubicacion = binding.editUbicacion.text.toString().trim()
 
-        if (nP.isEmpty() || nR.isEmpty() || ubi.isEmpty()) {
+        if (nombrePapa.isEmpty() || nombreRuben.isEmpty() || ubicacion.isEmpty()) {
             AlertUtils.show(this, getString(R.string.toast_vacios))
             return
         }
 
-        actualizarPreferencias(nP, nR, ubi)
-        resolverCoordenadasAsync(ubi)
+        actualizarPreferencias(nombrePapa, nombreRuben, ubicacion)
+        resolverCoordenadasAsync(ubicacion)
 
         AlertUtils.show(this, getString(R.string.toast_guardados))
         finish()
     }
 
-    private fun actualizarPreferencias(nP: String, nR: String, ubi: String) {
+    private fun actualizarPreferencias(nombrePapa: String, nombreRuben: String, ubicacion: String) {
         prefs.edit().apply {
-            putString(Prefs.Key.NOMBRE_PAPA, nP)
-            putString(Prefs.Key.NOMBRE_RUBEN, nR)
-            putString(Prefs.Key.UBICACION_NOM, ubi)
+            putString(Prefs.Key.NOMBRE_PAPA, nombrePapa)
+            putString(Prefs.Key.NOMBRE_RUBEN, nombreRuben)
+            putString(Prefs.Key.UBICACION_NOM, ubicacion)
             if (opcionesLauncher.isNotEmpty()) {
                 putString(Prefs.Key.PKG_PAPA, opcionesLauncher[indicePapa].second)
                 putString(Prefs.Key.PKG_RUBEN, opcionesLauncher[indiceRuben].second)
@@ -214,18 +214,18 @@ class AdminActivity : AppCompatActivity() {
         }.apply()
     }
 
-    private fun resolverCoordenadasAsync(ubi: String) {
+    private fun resolverCoordenadasAsync(ubicacion: String) {
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        GeocoderApi33.obtenerUbicacion(this@AdminActivity, ubi) { address ->
+                        GeocoderApi33.obtenerUbicacion(this@AdminActivity, ubicacion) { address ->
                             if (!isDestroyed && address != null) {
                                 runOnUiThread { guardarLatLon(address) }
                             }
                         }
                     } else {
-                        obtenerUbicacionLegacy(ubi)
+                        obtenerUbicacionLegacy(ubicacion)
                     }
                 } catch (e: Exception) {
                     android.util.Log.e("AdminActivity", "Error Geocoder: ${e.message}")
@@ -235,9 +235,9 @@ class AdminActivity : AppCompatActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun obtenerUbicacionLegacy(ubi: String) {
+    private fun obtenerUbicacionLegacy(ubicacion: String) {
         val geocoder = Geocoder(this@AdminActivity)
-        val address = geocoder.getFromLocationName(ubi, 1)?.firstOrNull()
+        val address = geocoder.getFromLocationName(ubicacion, 1)?.firstOrNull()
         if (!isDestroyed && address != null) {
             runOnUiThread { guardarLatLon(address) }
         }
