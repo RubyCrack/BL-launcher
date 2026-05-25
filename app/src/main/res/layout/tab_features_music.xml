@@ -5,146 +5,179 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
-    <!-- Auto resume media after reboot -->
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Auto resume media after reboot"
-        android:textColor="#CCFFFFFF"
-        android:textSize="13sp"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
         android:fontFamily="@font/montserrat"
-        android:layout_marginBottom="10dp" />
+        android:textStyle="bold"
+        android:layout_marginBottom="12dp" />
 
     <LinearLayout
         android:layout_width="wrap_content"
-        android:layout_height="44dp"
+        android:layout_height="50dp"
         android:orientation="horizontal"
         android:background="@drawable/bg_toggle_container"
         android:padding="4dp"
-        android:layout_marginBottom="20dp"> <!-- CHANGED: Unificado con el resto de contenedores ON/OFF -->
+        android:layout_marginBottom="24dp">
 
         <TextView
             android:id="@+id/btnResumeOff"
-            android:layout_width="80dp"
+            android:layout_width="120dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="OFF"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textSize="16sp"
             android:fontFamily="@font/montserrat"
             android:clickable="true"
             android:focusable="true" />
 
         <TextView
             android:id="@+id/btnResumeOn"
-            android:layout_width="80dp"
+            android:layout_width="120dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="ON"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textSize="16sp"
             android:fontFamily="@font/montserrat"
             android:clickable="true"
             android:focusable="true" />
 
     </LinearLayout>
 
-    <!-- Show vivid music widget -->
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Show music widget"
-        android:textColor="#CCFFFFFF"
-        android:textSize="13sp"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
         android:fontFamily="@font/montserrat"
-        android:layout_marginBottom="10dp" />
+        android:textStyle="bold"
+        android:layout_marginBottom="12dp" />
 
     <LinearLayout
         android:layout_width="wrap_content"
-        android:layout_height="44dp"
+        android:layout_height="50dp"
         android:orientation="horizontal"
         android:background="@drawable/bg_toggle_container"
         android:padding="4dp"
-        android:layout_marginBottom="20dp">
+        android:layout_marginBottom="24dp">
 
         <TextView
             android:id="@+id/btnMusicWidgetOff"
-            android:layout_width="80dp"
+            android:layout_width="120dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="OFF"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textSize="16sp"
             android:fontFamily="@font/montserrat"
             android:clickable="true"
             android:focusable="true" />
 
         <TextView
             android:id="@+id/btnMusicWidgetOn"
-            android:layout_width="80dp"
+            android:layout_width="120dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="ON"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textSize="16sp"
             android:fontFamily="@font/montserrat"
             android:clickable="true"
             android:focusable="true" />
 
     </LinearLayout>
 
-    <!-- Radio live visualizer -->
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Radio live visualizer"
-        android:textColor="#CCFFFFFF"
-        android:textSize="13sp"
+        android:text="Wave visualizer"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
         android:fontFamily="@font/montserrat"
-        android:layout_marginBottom="10dp" />
+        android:textStyle="bold"
+        android:layout_marginBottom="12dp" />
 
     <LinearLayout
         android:layout_width="wrap_content"
-        android:layout_height="44dp"
+        android:layout_height="50dp"
         android:orientation="horizontal"
-        android:background="@drawable/bg_toggle_container"
-        android:padding="4dp"
-        android:layout_marginBottom="8dp">   <!-- CHANGED: de 20dp a 8dp para acercar el hint -->
+        android:gravity="center_vertical"
+        android:layout_marginBottom="12dp">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:background="@drawable/bg_toggle_container"
+            android:padding="4dp">
+
+            <TextView
+                android:id="@+id/btnWaveOff"
+                android:layout_width="100dp"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="Off"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/btnWaveSimulated"
+                android:layout_width="120dp"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="Simulated"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/btnWaveReactive"
+                android:layout_width="120dp"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="Reactive"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:clickable="true"
+                android:focusable="true" />
+
+        </LinearLayout>
 
         <TextView
-            android:id="@+id/btnVisualizerOff"
-            android:layout_width="80dp"
-            android:layout_height="match_parent"
+            android:id="@+id/btnWaveInfo"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="12dp"
             android:gravity="center"
-            android:text="OFF"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp"
-            android:fontFamily="@font/montserrat"
-            android:clickable="true"
-            android:focusable="true" />
-
-        <TextView
-            android:id="@+id/btnVisualizerOn"
-            android:layout_width="80dp"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="ON"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp"
-            android:fontFamily="@font/montserrat"
+            android:text="ⓘ"
+            android:textColor="#AAFFFFFF"
+            android:textSize="22sp"
+            android:visibility="gone"
             android:clickable="true"
             android:focusable="true" />
 
     </LinearLayout>
 
-    <!-- NUEVO: Hint debajo del toggle -->
     <TextView
-        android:layout_width="wrap_content"
+        android:id="@+id/txtWaveModeDesc"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="⚡ Si no hay permiso de audio o el dispositivo no lo soporta, se usa una animación simulada por defecto."
-        android:textColor="#88FFFFFF"
-        android:textSize="11sp"
+        android:text=""
+        android:textColor="#AAFFFFFF"
+        android:textSize="14sp"
         android:fontFamily="@font/montserrat"
-        android:layout_marginBottom="20dp" />
+        android:layout_marginBottom="24dp" />
 
 </LinearLayout>

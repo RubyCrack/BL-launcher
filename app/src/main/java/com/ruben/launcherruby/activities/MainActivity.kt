@@ -72,36 +72,45 @@ class MainActivity : AppCompatActivity() {
 
         prefs = getSharedPreferences(Prefs.FILE, MODE_PRIVATE)
 
-        // ── LÓGICA DE SESIÓN REAL ACTUALIZADA ─────────────────────────────
-        val vieneDeHome      = intent?.hasCategory(Intent.CATEGORY_HOME) == true
-        val esLauncherIcono  = intent?.action == Intent.ACTION_MAIN && intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true
-        val sesion           = prefs.getString(Prefs.Key.SESION_ACTIVA, null)
+        // ── LÓGICA DE SESIÓN ──────────────────────────────────────────────
+        val tieneHome       = intent?.hasCategory(Intent.CATEGORY_HOME)     == true
+        val tieneLauncher   = intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true
+        val esAccionMain    = intent?.action == Intent.ACTION_MAIN
+        val sesion          = prefs.getString(Prefs.Key.SESION_ACTIVA, null)
         val sesionConfirmada = prefs.getBoolean(Prefs.Key.SESION_CONFIRMADA, false)
 
-        if (sesionConfirmada) {
-            prefs.edit().remove(Prefs.Key.SESION_CONFIRMADA).apply()
-        }
-
-        // Caso 0: Si viene desde el icono del launcher, SIEMPRE mostramos selección.
-        // Esto permite cambiar de perfil sin matar la app.
-        if (esLauncherIcono) {
+        // Caso 0: El usuario abrió la app DESDE EL CAJÓN de apps.
+        // Condición estricta: CATEGORY_LAUNCHER presente pero SIN CATEGORY_HOME.
+        // Cuando viene del botón Home físico, el sistema incluye CATEGORY_HOME
+        // (con o sin CATEGORY_LAUNCHER según la ROM). Esta distinción es la clave
+        // para no borrar la sesión cuando el usuario simplemente pulsa Home
+        // estando en Spotify o cualquier otra app.
+        if (esAccionMain && tieneLauncher && !tieneHome) {
+            prefs.edit()
+                .remove(Prefs.Key.SESION_ACTIVA)
+                .remove(Prefs.Key.SESION_CONFIRMADA)
+                .apply()
             inflarUI()
             return
         }
 
-        // Caso 1: Botón Home del sistema pulsado. Redirigimos si hay sesión.
-        if (sesion != null && vieneDeHome) {
+        // Caso 1: Botón Home del sistema. Redirigimos directo al launcher del perfil.
+        if (tieneHome && sesion != null) {
             lanzarLauncherDePerfil(sesion)
             return
         }
 
-        // Caso 2: Sesión recién confirmada (acaba de elegir perfil)
-        if (sesion != null && sesionConfirmada) {
-            lanzarLauncherDePerfil(sesion)
-            return
+        // Caso 2: Sesión recién confirmada — el usuario acaba de elegir perfil.
+        // IMPORTANTE: leer sesionConfirmada ANTES de borrarlo de prefs.
+        if (sesionConfirmada) {
+            prefs.edit().remove(Prefs.Key.SESION_CONFIRMADA).apply()
+            if (sesion != null) {
+                lanzarLauncherDePerfil(sesion)
+                return
+            }
         }
 
-        // Caso 3: Cold Start real o reset.
+        // Caso 3: Cold start real, reset, o sesión nula. Mostrar selector.
         inflarUI()
     }
 

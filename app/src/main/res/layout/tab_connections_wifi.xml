@@ -13,12 +13,12 @@
         android:text="Wi-Fi"
         android:textColor="#FFFFFF"
         android:textStyle="bold"
-        android:textSize="15sp"
-        android:layout_marginBottom="8dp" />
+        android:textSize="18sp"
+        android:layout_marginBottom="12dp" />
 
     <LinearLayout
-        android:layout_width="160dp"
-        android:layout_height="40dp"
+        android:layout_width="200dp"
+        android:layout_height="50dp"
         android:orientation="horizontal"
         android:background="@drawable/bg_segmented_control">
 
@@ -31,6 +31,7 @@
             android:gravity="center"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
+            android:textSize="16sp"
             android:background="@drawable/bg_segment_item" />
 
         <TextView
@@ -42,6 +43,7 @@
             android:gravity="center"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
+            android:textSize="16sp"
             android:background="@drawable/bg_segment_item" />
     </LinearLayout>
 
@@ -51,35 +53,32 @@
         android:text="Available Networks"
         android:textColor="#FFFFFF"
         android:textStyle="bold"
-        android:textSize="15sp"
-        android:layout_marginTop="20dp"
-        android:layout_marginBottom="8dp" />
+        android:textSize="18sp"
+        android:layout_marginTop="24dp"
+        android:layout_marginBottom="12dp" />
 
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="#1AFFFFFF"
-        android:layout_marginBottom="4dp" />
+        android:layout_marginBottom="8dp" />
 
-    <!-- Mensaje cuando no hay redes o WiFi está apagado -->
     <TextView
         android:id="@+id/txtSinRedes"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="Buscando redes..."
         android:textColor="#80FFFFFF"
+        android:textSize="16sp"
         android:gravity="center"
-        android:padding="20dp"
+        android:padding="24dp"
         android:visibility="visible" />
 
-    <!-- RecyclerView: recicla vistas en lugar de inflarlas todas a la vez.
-         Crítico para PowerVR GE8300 con listas largas de redes WiFi. -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/listaRedes"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:scrollbars="vertical"
-        android:visibility="gone" />
+        android:scrollbars="vertical" />
 
 </LinearLayout>

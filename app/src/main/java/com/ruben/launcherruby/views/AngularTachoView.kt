@@ -191,7 +191,7 @@ class AngularTachoView @JvmOverloads constructor(
         paintNumber.typeface = tfBold
         paintNumber.textSize = 14f * d
         paintSub.typeface    = tfBold
-        paintSub.textSize    = 9f * d
+        paintSub.textSize    = 13f * d
 
         // ── Puntos estructurales (geometría Audi RS angular) ──────────────
         val padX = 20f * d

@@ -68,6 +68,7 @@ object Prefs {
         const val AUTO_RETURN        = "auto_return"
         const val PKG_NAV            = "pkg_navegacion"
         const val PKG_PHONE          = "pkg_telefono"
+        const val PKG_SEARCH         = "pkg_search"
         const val WIDGET_TEMP_SOURCE = "widget_temp_source"
 
         // ── Música ────────────────────────────────────────────────────────
@@ -76,6 +77,12 @@ object Prefs {
         const val MUSICA_PERMISO_PEDIDO = "permiso_musica_pedido"
         const val AUTO_RESUME          = "auto_resume"
         const val SHOW_MUSIC_WIDGET    = "show_music_widget"
+        const val WAVE_MODE = "wave_mode"
+
+        // ── Slots modulares del panel de música (Card dashboard) ─────────
+        // Valores posibles: "siguiente_cancion" | "shuffle_repeat" | "clima" | "rpm" | "vacio"
+        const val SLOT_CARD_A    = "slot_card_a"    // zona superior del hueco libre
+        const val SLOT_CARD_B    = "slot_card_b"    // zona inferior del hueco libre
     }
 
     object Default {
@@ -106,6 +113,7 @@ object Prefs {
         const val DASHBOARD_TIPO  = "classic"
         const val PKG_NAV         = "com.google.android.apps.maps"
         const val PKG_PHONE       = "com.android.dialer"
+        const val PKG_SEARCH = "com.android.chrome"
 
         // Widget temperatura — fuente única de verdad
         const val WIDGET_TEMP_SOURCE = "weather"
@@ -114,8 +122,13 @@ object Prefs {
         const val RADIO_VISUALIZER    = false
         const val AUTO_RESUME         = false
         const val SHOW_MUSIC_WIDGET   = true
+        const val WAVE_MODE = "simulated"
         // LEDs físicos
         const val LED_MODE         = "dynamic"
         const val LED_STATIC_COLOR = 0xFFFF0000.toInt()
+
+        // Slots modulares
+        const val SLOT_CARD_A = "siguiente_cancion"
+        const val SLOT_CARD_B = "shuffle_repeat"
     }
 }
