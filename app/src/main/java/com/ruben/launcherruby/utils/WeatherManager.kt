@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 class WeatherManager(
     context: Context,
@@ -41,6 +42,12 @@ class WeatherManager(
     // se apaga y deja de enviar CANbus)
     private var ultimoEstadoApi: WeatherState? = null
 
+    // FIX 2: AtomicBoolean para evitar dos peticiones HTTP simultáneas.
+    // Si pedir() se llama dos veces muy seguidas antes de que la primera escriba
+    // el timestamp en prefs, ambas pasarían el throttle. El CAS garantiza que
+    // solo una entra, igual que en RadarRepository.
+    private val consultaEnCurso = AtomicBoolean(false)
+
     init {
         _state.value = cargarUltimoEstado()
     }
@@ -66,6 +73,18 @@ class WeatherManager(
         }
     }
 
+    // ── Helper de conversión de temperatura ──────────────────────────────
+    /**
+     * FIX 3: Centraliza la conversión Celsius→Fahrenheit que antes estaba
+     * duplicada en actualizarTemperaturaCanbus() y pedir().
+     * Retorna el par (valor display, unidad display).
+     */
+    private fun convertirTemp(celsius: Int): Pair<Int, String> {
+        val useFahrenheit = prefs?.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
+        return if (useFahrenheit) Pair((celsius * 9 / 5) + 32, "°F")
+        else Pair(celsius, "°C")
+    }
+
     // ── Fuente CANbus ─────────────────────────────────────────────────────
     /**
      * Llamado desde HomeActivity cada vez que llega una temperatura válida
@@ -87,9 +106,8 @@ class WeatherManager(
             return
         }
 
-        val useFahrenheit = prefs?.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
-        val displayTemp   = if (useFahrenheit) (tempCanbus * 9 / 5) + 32 else tempCanbus
-        val displayUnit   = if (useFahrenheit) "°F" else "°C"
+        // FIX 3: usar el helper centralizado en lugar de duplicar la lógica
+        val (displayTemp, displayUnit) = convertirTemp(tempCanbus)
 
         // Reutilizamos emoji y weathercode de la API para mostrar condición atmosférica
         // aunque la cifra sea la del sensor del coche
@@ -120,8 +138,19 @@ class WeatherManager(
         val ahora     = System.currentTimeMillis()
         if (!ignorarThrottle && (ahora - ultimaAct < THROTTLE_MS)) return
 
+        // FIX 2: CAS atómico — solo una consulta puede estar en curso a la vez.
+        // Si pedir() se llama dos veces antes de que la primera termine, la
+        // segunda sale aquí sin lanzar una segunda petición HTTP.
+        if (!consultaEnCurso.compareAndSet(false, true)) {
+            Log.d("WeatherManager", "pedir() ignorada: consulta ya en curso")
+            return
+        }
+
         scope.launch {
-            if (!isActive) return@launch
+            if (!isActive) {
+                consultaEnCurso.set(false)
+                return@launch
+            }
             try {
                 val url  = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current_weather=true")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -130,64 +159,73 @@ class WeatherManager(
                     readTimeout    = 8000
                 }
 
-                if (conn.responseCode == 200) {
-                    val response = conn.inputStream.bufferedReader().use { it.readText() }
-                    val current  = JSONObject(response).getJSONObject("current_weather")
+                // FIX 1: envolver en try/finally para garantizar conn.disconnect()
+                // incluso si responseCode lanza o el parseo falla.
+                // Antes, un código 4xx/5xx o una excepción de red dejaba el socket
+                // del modem de la radio abierto indefinidamente.
+                try {
+                    if (conn.responseCode == 200) {
+                        val response = conn.inputStream.bufferedReader().use { it.readText() }
+                        val current  = JSONObject(response).getJSONObject("current_weather")
 
-                    val temp = current.getDouble("temperature").toInt()
-                    val code = current.getInt("weathercode")
+                        val temp = current.getDouble("temperature").toInt()
+                        val code = current.getInt("weathercode")
 
-                    val useFahrenheit = prefs?.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
-                    val displayTemp   = if (useFahrenheit) (temp * 9 / 5) + 32 else temp
-                    val displayUnit   = if (useFahrenheit) "°F" else "°C"
+                        // FIX 3: usar el helper centralizado
+                        val (displayTemp, displayUnit) = convertirTemp(temp)
 
-                    val newState = WeatherState(
-                        temperatura  = displayTemp,
-                        emoji        = emojiDeWeathercode(code),
-                        textoCorto   = "$displayTemp$displayUnit",
-                        weathercode  = code,
-                        unidad       = displayUnit,
-                        fuenteCanbus = false
-                    )
+                        val newState = WeatherState(
+                            temperatura  = displayTemp,
+                            emoji        = emojiDeWeathercode(code),
+                            textoCorto   = "$displayTemp$displayUnit",
+                            weathercode  = code,
+                            unidad       = displayUnit,
+                            fuenteCanbus = false
+                        )
 
-                    if (isActive) {
-                        withContext(Dispatchers.Main) {
-                            // Guardamos siempre el estado API para poder restaurarlo
-                            ultimoEstadoApi = newState
+                        if (isActive) {
+                            withContext(Dispatchers.Main) {
+                                // Guardamos siempre el estado API para poder restaurarlo
+                                ultimoEstadoApi = newState
 
-                            // Solo actualizamos el estado visible si NO hay CANbus activo
-                            // (si hay CANbus, seguirá mostrando la temp del coche, pero
-                            //  refrescamos el emoji/weathercode de fondo)
-                            if (!_state.value.fuenteCanbus) {
-                                _state.value = newState
-                                listener?.onWeatherChanged(newState)
-                            } else {
-                                // CANbus activo: actualizar emoji/condición sin tocar la cifra
-                                val actual = _state.value
-                                val actualizado = actual.copy(
-                                    emoji       = newState.emoji,
-                                    weathercode = newState.weathercode
-                                )
-                                if (actualizado != actual) {
-                                    _state.value = actualizado
-                                    listener?.onWeatherChanged(actualizado)
+                                // Solo actualizamos el estado visible si NO hay CANbus activo
+                                if (!_state.value.fuenteCanbus) {
+                                    _state.value = newState
+                                    listener?.onWeatherChanged(newState)
+                                } else {
+                                    // CANbus activo: actualizar emoji/condición sin tocar la cifra
+                                    val actual = _state.value
+                                    val actualizado = actual.copy(
+                                        emoji       = newState.emoji,
+                                        weathercode = newState.weathercode
+                                    )
+                                    if (actualizado != actual) {
+                                        _state.value = actualizado
+                                        listener?.onWeatherChanged(actualizado)
+                                    }
                                 }
-                            }
 
-                            prefs?.edit()?.apply {
-                                putLong(KEY_LAST_FETCH, System.currentTimeMillis())
-                                putInt(KEY_CACHE_TEMP,   newState.temperatura)
-                                putString(KEY_CACHE_EMOJI, newState.emoji)
-                                putString(KEY_CACHE_TEXTO, newState.textoCorto)
-                                putInt(KEY_CACHE_CODE,   newState.weathercode)
-                                apply()
+                                prefs?.edit()?.apply {
+                                    putLong(KEY_LAST_FETCH, System.currentTimeMillis())
+                                    putInt(KEY_CACHE_TEMP,   newState.temperatura)
+                                    putString(KEY_CACHE_EMOJI, newState.emoji)
+                                    putString(KEY_CACHE_TEXTO, newState.textoCorto)
+                                    putInt(KEY_CACHE_CODE,   newState.weathercode)
+                                    apply()
+                                }
                             }
                         }
                     }
+                } finally {
+                    // FIX 1: siempre cerrar la conexión, independientemente del
+                    // código de respuesta o de cualquier excepción de parseo.
+                    conn.disconnect()
                 }
-                conn.disconnect()
             } catch (e: Exception) {
                 Log.e("WeatherManager", "Error al obtener clima: $e")
+            } finally {
+                // FIX 2: liberar el guard siempre, incluso si hay excepción
+                consultaEnCurso.set(false)
             }
         }
     }

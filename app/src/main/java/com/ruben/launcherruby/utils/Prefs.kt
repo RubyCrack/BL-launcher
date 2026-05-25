@@ -78,6 +78,11 @@ object Prefs {
         const val AUTO_RESUME          = "auto_resume"
         const val SHOW_MUSIC_WIDGET    = "show_music_widget"
         const val WAVE_MODE = "wave_mode"
+
+        // ── Slots modulares del panel de música (Card dashboard) ─────────
+        // Valores posibles: "siguiente_cancion" | "shuffle_repeat" | "clima" | "rpm" | "vacio"
+        const val SLOT_CARD_A    = "slot_card_a"    // zona superior del hueco libre
+        const val SLOT_CARD_B    = "slot_card_b"    // zona inferior del hueco libre
     }
 
     object Default {
@@ -121,5 +126,9 @@ object Prefs {
         // LEDs físicos
         const val LED_MODE         = "dynamic"
         const val LED_STATIC_COLOR = 0xFFFF0000.toInt()
+
+        // Slots modulares
+        const val SLOT_CARD_A = "siguiente_cancion"
+        const val SLOT_CARD_B = "shuffle_repeat"
     }
 }

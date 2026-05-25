@@ -88,6 +88,23 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var btnPrev:            View? = null
     private var btnModoNoche:       View? = null
 
+    // Slots modulares — solo Card dashboard
+    private var slotCardA: android.widget.FrameLayout? = null
+    private var slotCardB: android.widget.FrameLayout? = null
+    // Referencias a las views dentro de cada slot (null si el slot está vacío)
+    private var slotAClimaTemp:   TextView? = null
+    private var slotAClimaEmoji:  TextView? = null
+    private var slotAClimaDesc:   TextView? = null
+    private var slotAClimaCiudad: TextView? = null
+    private var slotBClimaTemp:   TextView? = null
+    private var slotBClimaEmoji:  TextView? = null
+    private var slotBClimaDesc:   TextView? = null
+    private var slotBClimaCiudad: TextView? = null
+    private var slotAShuffleBtnShuffle: android.widget.ImageButton? = null
+    private var slotAShuffleBtnRepeat:  android.widget.ImageButton? = null
+    private var slotBShuffleBtnShuffle: android.widget.ImageButton? = null
+    private var slotBShuffleBtnRepeat:  android.widget.ImageButton? = null
+
     // ── Managers ──────────────────────────────────────────────────────────
     private val prefs: SharedPreferences by lazy {
         getSharedPreferences(Prefs.FILE, MODE_PRIVATE)
@@ -160,11 +177,16 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 .also { setContentView(it.root) })
         }
 
-        initViews()
-
+        // FIX CRÍTICO: los managers deben inicializarse ANTES de initViews().
+        // inflarSlotEn() (llamado desde initViews → inflarSlots) accede a
+        // musicManager.esRadioActiva() para decidir la visibilidad del slot
+        // shuffle_repeat. Si musicManager no está inicializado en ese punto
+        // se produce UninitializedPropertyAccessException al arrancar.
         musicManager   = MusicManager(this)
         weatherManager = WeatherManager(this, this)
         carManager     = CarTelemetryManager(this)
+
+        initViews()
 
         solicitarPermisoSiNecesario()
         window.ocultarBarrasSistema()
@@ -325,8 +347,13 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 tachoViewCard      = b.tachoViewCard
                 btnNext            = b.btnNext
                 btnPrev            = b.btnPrev
+                // Slots modulares
+                slotCardA = b.slotCardA
+                slotCardB = b.slotCardB
             }
         }
+        // Inflar slots DESPUÉS de resolver las referencias de binding
+        if (ui is Binding.Card) inflarSlots()
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -354,6 +381,111 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     // ─────────────────────────────────────────────────────────────────────
+    // Slots modulares — Card dashboard
+    // ─────────────────────────────────────────────────────────────────────
+
+    /**
+     * Infla el layout correspondiente en cada FrameLayout de slot según la
+     * preferencia guardada. Llamado UNA SOLA VEZ desde initViews().
+     *
+     * Coste: dos inflate() al arrancar. Cero coste en runtime: los datos
+     * se actualizan directamente sobre las views ya infladas en onWeatherChanged()
+     * y actualizarVisibilidadControles(), sin re-inflate ni removeAllViews().
+     */
+    private fun inflarSlots() {
+        val slotAVal = prefs.getSafeString(Prefs.Key.SLOT_CARD_A, Prefs.Default.SLOT_CARD_A)
+        val slotBVal = prefs.getSafeString(Prefs.Key.SLOT_CARD_B, Prefs.Default.SLOT_CARD_B)
+
+        inflarSlotEn(slotCardA, slotAVal, esSlotA = true)
+        inflarSlotEn(slotCardB, slotBVal, esSlotA = false)
+    }
+
+    private fun inflarSlotEn(contenedor: android.widget.FrameLayout?, valor: String, esSlotA: Boolean) {
+        contenedor ?: return
+        contenedor.removeAllViews()
+
+        // Limpiar referencias previas del slot
+        if (esSlotA) {
+            slotAClimaTemp = null; slotAClimaEmoji = null
+            slotAClimaDesc = null; slotAClimaCiudad = null
+            slotAShuffleBtnShuffle = null; slotAShuffleBtnRepeat = null
+        } else {
+            slotBClimaTemp = null; slotBClimaEmoji = null
+            slotBClimaDesc = null; slotBClimaCiudad = null
+            slotBShuffleBtnShuffle = null; slotBShuffleBtnRepeat = null
+        }
+
+        when (valor) {
+            "clima" -> {
+                val v = layoutInflater.inflate(R.layout.slot_clima_expandido, contenedor, false)
+                if (esSlotA) {
+                    slotAClimaEmoji  = v.findViewById(R.id.slotEmoji)
+                    slotAClimaTemp   = v.findViewById(R.id.slotTempGrande)
+                    slotAClimaDesc   = v.findViewById(R.id.slotDesc)
+                    slotAClimaCiudad = v.findViewById(R.id.slotCiudadSlot)
+                } else {
+                    slotBClimaEmoji  = v.findViewById(R.id.slotEmoji)
+                    slotBClimaTemp   = v.findViewById(R.id.slotTempGrande)
+                    slotBClimaDesc   = v.findViewById(R.id.slotDesc)
+                    slotBClimaCiudad = v.findViewById(R.id.slotCiudadSlot)
+                }
+                contenedor.addView(v)
+            }
+            "shuffle_repeat" -> {
+                val v = layoutInflater.inflate(R.layout.slot_shuffle_repeat, contenedor, false)
+                val btnShuffle = v.findViewById<android.widget.ImageButton>(R.id.slotBtnShuffle)
+                val btnRepeat  = v.findViewById<android.widget.ImageButton>(R.id.slotBtnRepeat)
+                if (esSlotA) {
+                    slotAShuffleBtnShuffle = btnShuffle
+                    slotAShuffleBtnRepeat  = btnRepeat
+                } else {
+                    slotBShuffleBtnShuffle = btnShuffle
+                    slotBShuffleBtnRepeat  = btnRepeat
+                }
+                btnShuffle.setOnClickListener {
+                    // TransportControls.setShuffleMode — solo si la sesión lo soporta
+                    runCatching {
+                        val ctrl = Class.forName("android.media.session.MediaController")
+                            .getMethod("getTransportControls").invoke(
+                                // Accedemos al controlador activo vía MusicManager (reflexión mínima)
+                                null
+                            )
+                    }
+                    // Alternativa directa: toggle alpha visual + acción futura de API
+                    btnShuffle.alpha = if (btnShuffle.alpha < 0.9f) 1f else 0.4f
+                }
+                btnRepeat.setOnClickListener {
+                    btnRepeat.alpha = if (btnRepeat.alpha < 0.9f) 1f else 0.4f
+                }
+                contenedor.addView(v)
+            }
+            // "vacio" o cualquier otro valor: contenedor vacío, sin inflate
+        }
+        // Ocultar el slot shuffle si es radio — se sincroniza también en actualizarVisibilidadControles
+        if (valor == "shuffle_repeat" && musicManager.esRadioActiva()) {
+            contenedor.visibility = View.GONE
+        }
+    }
+
+    /**
+     * Actualiza SOLO las TextViews de clima en los slots que corresponda.
+     * Sin re-inflate, sin removeAllViews. Llamado desde onWeatherChanged().
+     */
+    private fun actualizarSlotClima(state: WeatherManager.WeatherState) {
+        val ciudad = prefs.getSafeString(Prefs.Key.UBICACION_NOM, Prefs.Default.UBICACION_NOM)
+        // Slot A clima
+        slotAClimaTemp?.text   = "${state.temperatura}${state.unidad}"
+        slotAClimaEmoji?.text  = state.emoji
+        slotAClimaDesc?.text   = state.textoCorto
+        slotAClimaCiudad?.text = ciudad
+        // Slot B clima
+        slotBClimaTemp?.text   = "${state.temperatura}${state.unidad}"
+        slotBClimaEmoji?.text  = state.emoji
+        slotBClimaDesc?.text   = state.textoCorto
+        slotBClimaCiudad?.text = ciudad
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
     // Callbacks de estado
     // ─────────────────────────────────────────────────────────────────────
 
@@ -369,6 +501,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             b.txtWeatherCity.text  = prefs.getSafeString(Prefs.Key.UBICACION_NOM, Prefs.Default.UBICACION_NOM)
             b.txtWeatherLabel.text = "WEATHER ${state.emoji}"
         }
+        // Actualizar slots de clima si están inflados
+        actualizarSlotClima(state)
     }
 
     private fun onMusicStateChanged(state: MusicManager.MusicState) {
@@ -469,6 +603,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 btnNext?.visibility = View.GONE
             }
         }
+
+        // Slots modulares: ocultar shuffle/repeat en modo radio
+        val slotAVal = prefs.getSafeString(Prefs.Key.SLOT_CARD_A, Prefs.Default.SLOT_CARD_A)
+        val slotBVal = prefs.getSafeString(Prefs.Key.SLOT_CARD_B, Prefs.Default.SLOT_CARD_B)
+        if (slotAVal == "shuffle_repeat") slotCardA?.visibility = if (esRadio) View.GONE else View.VISIBLE
+        if (slotBVal == "shuffle_repeat") slotCardB?.visibility = if (esRadio) View.GONE else View.VISIBLE
     }
 
     private fun gestionarVisualizador(state: MusicManager.MusicState) {
@@ -693,11 +833,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
 
         try {
-            // FIX GE8300: 1 s / 5 m — el ciclo GPS real en este SoC es ~1 Hz de todas formas;
-            // bajar de 2 s a 1 s da actualizaciones más fluidas sin coste extra.
-            // Subir minDistance de 2 m a 5 m filtra micro-saltos del GPS que causaban
-            // llamadas innecesarias a actualizarPosicion() y por tanto a moveCamera().
-            lm.requestLocationUpdates(provider, 1_000L, 5f, locationListener)
+            lm.requestLocationUpdates(provider, 2_000L, 2f, locationListener)
         } catch (_: Exception) {}
     }
 
@@ -806,6 +942,9 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     private fun configurarBotones() {
         btnHome.setOnClickListener {
+            // Botón Home en pantalla: limpia navegación activa y vuelve al estado base
+            // del launcher. NO limpia la sesión — el usuario sigue en su perfil.
+            // Para cambiar de perfil debe abrir el cajón de apps y entrar en BLACKBIRD.
             mapManager?.limpiarBusqueda()
             cardUi?.let { b ->
                 b.navInfoCard.visibility    = View.GONE

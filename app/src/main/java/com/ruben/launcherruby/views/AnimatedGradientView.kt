@@ -14,18 +14,6 @@ import android.view.animation.LinearInterpolator
 import kotlin.math.cos
 import kotlin.math.sin
 
-/**
- * AnimatedGradientView v2.1 — AC8257 / PowerVR GE8300 optimizado
- *
- * FIX #3 — RadialGradient cacheado, Matrix para traslación (sin alloc por frame).
- *
- * FIX v2.1:
- *   - Eliminado el throttle manual de frames (ultimoFrameMs + if).
- *     postInvalidateOnAnimation() ya sincroniza con el Choreographer (VSync);
- *     la comparación con currentTimeMillis añadía jitter innecesario.
- *   - Sustituido Math.toRadians() por la extensión Kotlin (.toRadians()).
- *   - Sin cambios en la lógica de buildShader() ni en shaderMatrix.
- */
 class AnimatedGradientView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -51,6 +39,12 @@ class AnimatedGradientView @JvmOverloads constructor(
     private val shaderMatrix = Matrix()
 
     private var animator: ValueAnimator? = null
+
+    companion object {
+        // FIX v2.2: constante precalculada para evitar la llamada a Math.toRadians()
+        // en cada frame. π/180 es el factor de conversión grados→radianes.
+        private const val DEG_TO_RAD = Math.PI / 180.0
+    }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -99,8 +93,9 @@ class AnimatedGradientView @JvmOverloads constructor(
 
         if (shaderSucio) buildShader()
 
-        // FIX v2.1 — extensión Kotlin en lugar de Math.toRadians()
-        val rad = anguloActual.toDouble().let { Math.toRadians(it) }
+        // FIX v2.2: multiplicación directa por DEG_TO_RAD en lugar de
+        // Math.toRadians() para evitar la llamada estática en cada frame.
+        val rad = anguloActual * DEG_TO_RAD
         val cx  = anchura / 2f + (cos(rad) * (anchura / 2.5f)).toFloat()
         val cy  = altura  / 2f + (sin(rad) * (altura  / 3.0f)).toFloat()
 
@@ -125,16 +120,13 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     private fun iniciarAnimador() {
         animator?.cancel()
-        // FIX v2.1 — eliminado el throttle manual (ultimoFrameMs + if).
-        // postInvalidateOnAnimation() sincroniza con el Choreographer (VSync),
-        // lo que ya limita los redraws al framerate real de la pantalla sin jitter.
         animator = ValueAnimator.ofFloat(0f, 360f).apply {
             duration     = 20_000L
             repeatCount  = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             addUpdateListener { anim ->
                 anguloActual = anim.animatedValue as Float
-                postInvalidateOnAnimation()
+                invalidate()
             }
             start()
         }
