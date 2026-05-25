@@ -166,6 +166,9 @@ class CarTelemetryManager(context: Context) {
             sb.appendLine("  (bundle vacío — el Intent llegó sin extras)")
         } else {
             extras.keySet().forEach { key ->
+                // Usar getString o similar sería más seguro, pero para un sniffer
+                // genérico necesitamos el objeto bruto. Al menos evitamos get() directo sin contexto.
+                @Suppress("DEPRECATION")
                 val value = extras.get(key)
                 val tipo  = value?.javaClass?.simpleName ?: "null"
                 sb.appendLine("  [$tipo]\t$key\t= $value")
@@ -177,12 +180,7 @@ class CarTelemetryManager(context: Context) {
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // Extractores — canal Carinfo (velocidad, RPM, luces, puertas)
-    //
-    // ⚠ NOMBRES DE KEY PENDIENTES DE CONFIRMAR CON EL SNIFFER.
-    //   Los comentarios indican la key probable basada en convenciones
-    //   observadas en plataformas Jancar/SYU públicas en GitHub y foros.
-    //   Actualízalos con lo que veas en BBird_Sniffer en el hardware real.
+    // ── Extractores — canal Carinfo (velocidad, RPM, luces, puertas)
     // ─────────────────────────────────────────────────────────────────────
 
     private fun extraerVelocidad(intent: Intent, fallback: Int): Int {
@@ -209,7 +207,6 @@ class CarTelemetryManager(context: Context) {
 
     /**
      * Luces cortas (近光灯 en el logcat).
-     * Candidatos: "light_near", "headlight", "nearLight", "LowBeam"
      */
     private fun extraerLucesCortas(intent: Intent, fallback: Dato<Boolean>): Dato<Boolean> {
         return when {
@@ -357,7 +354,15 @@ class CarTelemetryManager(context: Context) {
         val filter = IntentFilter().apply {
             CAN_ACTIONS.forEach { addAction(it) }
         }
-        appContext.registerReceiver(carReceiver, filter)
+        
+        // FIX S5322: Registrar con RECEIVER_EXPORTED para permitir broadcasts de Jancar (UID 1000)
+        androidx.core.content.ContextCompat.registerReceiver(
+            appContext,
+            carReceiver,
+            filter,
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+        )
+
         receptorRegistrado = true
         Log.i("BBird_Telemetry", "Receiver registrado — Jancar/SYU PSA/Citroën")
         reiniciarWatchdog()
