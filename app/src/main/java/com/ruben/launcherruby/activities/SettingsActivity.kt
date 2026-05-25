@@ -290,6 +290,66 @@ class SettingsActivity : AppCompatActivity() {
                     actualizar("card")
                     AlertUtils.show(this, "Card Dashboard seleccionado")
                 }
+
+                // ── Configuración de slots modulares ──────────────────────
+                // Opciones: "shuffle_repeat" | "clima" | "vacio"
+                val slotOpciones = mapOf(
+                    R.id.optSlotA_siguiente to "shuffle_repeat",
+                    R.id.optSlotA_clima     to "clima",
+                    R.id.optSlotA_vacio     to "vacio",
+                    R.id.optSlotB_siguiente to "shuffle_repeat",
+                    R.id.optSlotB_clima     to "clima",
+                    R.id.optSlotB_vacio     to "vacio"
+                )
+
+                fun actualizarVisualSlot(prefKey: String, container: LinearLayout, opcIdMap: Map<Int, String>) {
+                    val actual = prefs.getString(prefKey, "") ?: ""
+                    opcIdMap.forEach { (id, valor) ->
+                        val tv = container.findViewById<TextView>(id) ?: return@forEach
+                        val seleccionado = valor == actual
+                        tv.setTextColor(if (seleccionado) Color.WHITE else Color.parseColor("#BBFFFFFF"))
+                        (tv.background as? GradientDrawable)?.apply {
+                            if (seleccionado) { setColor(Color.BLACK); setStroke(3, Color.WHITE) }
+                            else { setColor(Color.parseColor("#2A2A3A")); setStroke(0, Color.TRANSPARENT) }
+                        } ?: run {
+                            tv.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                                if (seleccionado) Color.parseColor("#333344") else Color.parseColor("#2A2A3A")
+                            )
+                        }
+                    }
+                }
+
+                val slotAContainer = v.findViewById<LinearLayout>(R.id.slotAContainer)
+                val slotBContainer = v.findViewById<LinearLayout>(R.id.slotBContainer)
+
+                val slotAOpcMap = mapOf(
+                    R.id.optSlotA_siguiente to "shuffle_repeat",
+                    R.id.optSlotA_clima to "clima",
+                    R.id.optSlotA_vacio to "vacio"
+                )
+                val slotBOpcMap = mapOf(
+                    R.id.optSlotB_siguiente to "shuffle_repeat",
+                    R.id.optSlotB_clima to "clima",
+                    R.id.optSlotB_vacio to "vacio"
+                )
+
+                actualizarVisualSlot(Prefs.Key.SLOT_CARD_A, slotAContainer, slotAOpcMap)
+                actualizarVisualSlot(Prefs.Key.SLOT_CARD_B, slotBContainer, slotBOpcMap)
+
+                slotAOpcMap.forEach { (id, valor) ->
+                    v.findViewById<View>(id)?.setOnClickListener {
+                        prefs.edit().putString(Prefs.Key.SLOT_CARD_A, valor).apply()
+                        actualizarVisualSlot(Prefs.Key.SLOT_CARD_A, slotAContainer, slotAOpcMap)
+                        AlertUtils.show(this, "Slot A: $valor")
+                    }
+                }
+                slotBOpcMap.forEach { (id, valor) ->
+                    v.findViewById<View>(id)?.setOnClickListener {
+                        prefs.edit().putString(Prefs.Key.SLOT_CARD_B, valor).apply()
+                        actualizarVisualSlot(Prefs.Key.SLOT_CARD_B, slotBContainer, slotBOpcMap)
+                        AlertUtils.show(this, "Slot B: $valor")
+                    }
+                }
             }
         }
 
@@ -1131,6 +1191,10 @@ class SettingsActivity : AppCompatActivity() {
                 val btnPhoneApp = v.findViewById<TextView>(R.id.btnSeleccionarPhoneApp)
                 val imgPhoneApp = v.findViewById<ImageView>(R.id.imgPhoneApp)
 
+                val txtSearchApp = v.findViewById<TextView>(R.id.txtSearchAppSeleccionada)
+                val btnSearchApp = v.findViewById<TextView>(R.id.btnSeleccionarSearchApp)
+                val imgSearchApp = v.findViewById<ImageView>(R.id.imgSearchApp)
+
                 // FIX #3: Carga asíncrona para no bloquear la pantalla al entrar en General
                 lifecycleScope.launch(Dispatchers.IO) {
                     // Apps Navegación
@@ -1157,6 +1221,23 @@ class SettingsActivity : AppCompatActivity() {
                     val indicePhone = appsPhone.indexOfFirst { it.second == phonePref }.coerceAtLeast(0)
                     val phoneIcon = if (appsPhone.isNotEmpty()) {
                         try { packageManager.getApplicationIcon(appsPhone[indicePhone].second) } catch (_: Exception) { null }
+                    } else null
+
+                    // Apps Búsqueda (navegadores + apps con ACTION_WEB_SEARCH)
+                    val searchIntentBrowser = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"))
+                    val searchIntentWeb     = Intent(Intent.ACTION_WEB_SEARCH).apply { putExtra(android.app.SearchManager.QUERY, "test") }
+                    val appsSearchRaw = (
+                            packageManager.queryIntentActivities(searchIntentBrowser, 0) +
+                                    packageManager.queryIntentActivities(searchIntentWeb, 0)
+                            )
+                    val appsSearch = appsSearchRaw.map {
+                        it.loadLabel(packageManager).toString() to it.activityInfo.packageName
+                    }.distinctBy { it.second }.sortedBy { it.first }
+
+                    val searchPref   = prefs.getString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH)
+                    val indiceSearch = appsSearch.indexOfFirst { it.second == searchPref }.coerceAtLeast(0)
+                    val searchIcon   = if (appsSearch.isNotEmpty()) {
+                        try { packageManager.getApplicationIcon(appsSearch[indiceSearch].second) } catch (_: Exception) { null }
                     } else null
 
                     withContext(Dispatchers.Main) {
@@ -1187,6 +1268,19 @@ class SettingsActivity : AppCompatActivity() {
                                 }
                             }
                         }
+
+                        txtSearchApp?.text = if (appsSearch.isNotEmpty()) appsSearch[indiceSearch].first else "No encontrada"
+                        searchIcon?.let { imgSearchApp?.setImageDrawable(it) }
+
+                        btnSearchApp?.setOnClickListener {
+                            if (appsSearch.isNotEmpty()) {
+                                mostrarMenuSeleccionApp("Selecciona App de Búsqueda", appsSearch) { nombre, pkg ->
+                                    txtSearchApp?.text = nombre
+                                    try { imgSearchApp?.setImageDrawable(packageManager.getApplicationIcon(pkg)) } catch (_: Exception) {}
+                                    prefs.edit().putString(Prefs.Key.PKG_SEARCH, pkg).apply()
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1195,58 +1289,172 @@ class SettingsActivity : AppCompatActivity() {
         val showMus = {
             marcarTab(tabMus)
             mostrarTab(contenido, "feat_mus", R.layout.tab_features_music) { v ->
+
+                // ── Auto resume ───────────────────────────────────────────────
                 val btnResOff = v.findViewById<TextView>(R.id.btnResumeOff)
                 val btnResOn  = v.findViewById<TextView>(R.id.btnResumeOn)
                 configurarToggle(btnResOff, btnResOn, Prefs.Key.AUTO_RESUME, false)
 
+                // ── Music widget ──────────────────────────────────────────────
                 val btnWidOff = v.findViewById<TextView>(R.id.btnMusicWidgetOff)
                 val btnWidOn  = v.findViewById<TextView>(R.id.btnMusicWidgetOn)
                 configurarToggle(btnWidOff, btnWidOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)
 
-                val btnVisOff = v.findViewById<TextView>(R.id.btnVisualizerOff)
-                val btnVisOn  = v.findViewById<TextView>(R.id.btnVisualizerOn)
+                // ── Wave visualizer — selector de tres modos ──────────────────
+                val btnWaveOff  = v.findViewById<TextView>(R.id.btnWaveOff)
+                val btnWaveSim  = v.findViewById<TextView>(R.id.btnWaveSimulated)
+                val btnWaveReac = v.findViewById<TextView>(R.id.btnWaveReactive)
+                val txtDesc     = v.findViewById<TextView>(R.id.txtWaveModeDesc)
+                val btnInfo     = v.findViewById<TextView>(R.id.btnWaveInfo)
 
-                configurarToggle(btnVisOff, btnVisOn, Prefs.Key.RADIO_VISUALIZER, false)
+                val bgSeleccionado by lazy {
+                    ContextCompat.getDrawable(this, R.drawable.bg_toggle_selected)
+                }
 
-                btnVisOn.setOnClickListener {
-                    val yaActivo = prefs.getBoolean(Prefs.Key.RADIO_VISUALIZER, false)
-                    if (!yaActivo) {
-                        prefs.edit().putBoolean(Prefs.Key.RADIO_VISUALIZER, true).apply()
-                        btnVisOff.background = null
-                        btnVisOff.setTextColor(Color.WHITE)
-                        btnVisOn.background = ContextCompat.getDrawable(this, R.drawable.bg_toggle_selected)
-                        btnVisOn.setTextColor(Color.BLACK)
+                // ── Nombre real del procesador del dispositivo ────────────────
+                // Build.HARDWARE devuelve el identificador del SoC (ej: "mt8257", "ac8257_demo").
+                // Build.SUPPORTED_ABIS[0] añade la arquitectura (ej: "arm64-v8a", "armeabi-v7a").
+                // Combinados dan una descripción útil sin hardcodear nada.
+                val cpuInfo = run {
+                    val hardware = Build.HARDWARE
+                        .replace("_demo", "")
+                        .replace("_", " ")
+                        .uppercase()
+                    val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "ARM"
+                    val arch = when {
+                        abi.contains("arm64")   -> "ARM64 (64 bits)"
+                        abi.contains("armeabi") -> "ARM (32 bits)"
+                        abi.contains("x86_64")  -> "x86-64"
+                        abi.contains("x86")     -> "x86"
+                        else                    -> abi
+                    }
+                    "$hardware · $arch"
+                }
 
-                        if (ContextCompat.checkSelfPermission(this@SettingsActivity, Manifest.permission.RECORD_AUDIO)
-                            != PackageManager.PERMISSION_GRANTED) {
+                fun actualizarBotonesWave(modo: String) {
+                    listOf(btnWaveOff, btnWaveSim, btnWaveReac).forEach {
+                        it.background = null
+                        it.setTextColor(Color.WHITE)
+                    }
+                    val activo = when (modo) {
+                        "reactive"  -> btnWaveReac
+                        "simulated" -> btnWaveSim
+                        else        -> btnWaveOff
+                    }
+                    activo.background = bgSeleccionado
+                    activo.setTextColor(Color.BLACK)
 
-                            AlertDialog.Builder(this@SettingsActivity)
-                                .setTitle("Permiso de audio")
-                                .setMessage("El visualizador necesita acceso al audio del sistema para mostrar las ondas en tiempo real.\n\nEste permiso NO graba tu voz ni el micrófono — solo lee la música que se está reproduciendo.")
-                                .setPositiveButton("Entendido") { _, _ ->
-                                    if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
-                                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
-                                    } else {
-                                        AlertUtils.show(this@SettingsActivity,
-                                            "Activa el permiso de Micrófono en Ajustes > Apps > LauncherRuby > Permisos")
-                                        try {
-                                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                                data = Uri.fromParts("package", packageName, null)
-                                            })
-                                        } catch (_: Exception) {}
+                    txtDesc.text = when (modo) {
+                        "simulated" -> "Ondas animadas con un patrón suave. No se necesitan permisos extra."
+                        "reactive"  -> "⚡ Las ondas reaccionan al audio que se está reproduciendo. Requiere permiso de micrófono."
+                        else        -> "Visualizador de ondas desactivado."
+                    }
+
+                    // El botón ⓘ solo aparece cuando el modo es Reactive:
+                    // en ese estado es la única forma que tiene el usuario de
+                    // volver a leer la información sobre el permiso.
+                    btnInfo.visibility = if (modo == "reactive") View.VISIBLE else View.GONE
+                }
+
+                // onConfirmar es null cuando el popup es solo informativo
+                // (usuario ya está en modo reactive y pulsa ⓘ).
+                fun mostrarPopupReactive(onConfirmar: (() -> Unit)?) {
+                    val builder = AlertDialog.Builder(this@SettingsActivity)
+                        .setTitle("⚡ Modo Reactivo")
+                        .setMessage(
+                            "En Modo Reactivo, el visualizador lee la salida de audio del " +
+                                    "dispositivo en tiempo real para que las barras reaccionen a la música.\n\n" +
+                                    "Para ello, Android requiere el permiso RECORD_AUDIO. " +
+                                    "Este permiso NO graba tu voz ni el micrófono — " +
+                                    "solo lee el audio que ya se está reproduciendo por los altavoces.\n\n" +
+                                    "⚠️  Nota de rendimiento:\n" +
+                                    "Este dispositivo usa un procesador $cpuInfo. El Modo Reactivo añade " +
+                                    "una pequeña tarea de captura de audio en segundo plano. En la mayoría " +
+                                    "de apps de música funciona sin problemas, pero si notas alguna " +
+                                    "ralentización puedes volver a Simulado o Desactivado en cualquier " +
+                                    "momento sin necesidad de reiniciar."
+                        )
+
+                    if (onConfirmar != null) {
+                        builder
+                            .setPositiveButton("Entendido, activar") { _, _ -> onConfirmar() }
+                            .setNegativeButton("Cancelar", null)
+                    } else {
+                        builder.setPositiveButton("Cerrar", null)
+                    }
+
+                    builder.create()
+                        .also { dialog ->
+                            dialog.window?.setBackgroundDrawable(
+                                android.graphics.drawable.ColorDrawable(Color.parseColor("#CC1A1A2E"))
+                            )
+                        }
+                        .show()
+                }
+
+                fun activarReactive() {
+                    val tienePermiso = ContextCompat.checkSelfPermission(
+                        this@SettingsActivity, Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+
+                    if (tienePermiso) {
+                        prefs.edit().putString(Prefs.Key.WAVE_MODE, "reactive").apply()
+                        actualizarBotonesWave("reactive")
+                        viewCache.remove("feat_mus")
+                    } else {
+                        if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+                            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
+                        } else {
+                            AlertUtils.show(
+                                this@SettingsActivity,
+                                "Activa el permiso de Micrófono en Ajustes > Apps > LauncherRuby > Permisos"
+                            )
+                            try {
+                                startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = Uri.fromParts("package", packageName, null)
                                     }
-                                }
-                                .setNegativeButton("Cancelar") { _, _ ->
-                                    prefs.edit().putBoolean(Prefs.Key.RADIO_VISUALIZER, false).apply()
-                                    btnVisOff.background = ContextCompat.getDrawable(this, R.drawable.bg_toggle_selected)
-                                    btnVisOff.setTextColor(Color.BLACK)
-                                    btnVisOn.background = null
-                                    btnVisOn.setTextColor(Color.WHITE)
-                                }
-                                .show()
+                                )
+                            } catch (_: Exception) {}
                         }
                     }
                 }
+
+                btnWaveOff.setOnClickListener {
+                    prefs.edit().putString(Prefs.Key.WAVE_MODE, "off").apply()
+                    actualizarBotonesWave("off")
+                }
+
+                btnWaveSim.setOnClickListener {
+                    prefs.edit().putString(Prefs.Key.WAVE_MODE, "simulated").apply()
+                    actualizarBotonesWave("simulated")
+                }
+
+                btnWaveReac.setOnClickListener {
+                    val modoActual = prefs.getSafeString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE)
+                    if (modoActual == "reactive") return@setOnClickListener
+                    mostrarPopupReactive { activarReactive() }
+                }
+
+                // ⓘ solo visible en modo reactive (ver actualizarBotonesWave).
+                // Abre el popup en modo informativo: sin botón "Activar",
+                // solo "Cerrar", porque el modo ya está activo.
+                btnInfo.setOnClickListener {
+                    mostrarPopupReactive(onConfirmar = null)
+                }
+
+                // ── Estado inicial con migración silenciosa desde RADIO_VISUALIZER ──
+                val modoGuardado = run {
+                    val guardado = prefs.getString(Prefs.Key.WAVE_MODE, null)
+                    if (guardado != null) guardado
+                    else {
+                        val legacy = prefs.getBoolean(Prefs.Key.RADIO_VISUALIZER, false)
+                        val inicial = if (legacy) "simulated" else "off"
+                        prefs.edit().putString(Prefs.Key.WAVE_MODE, inicial).apply()
+                        inicial
+                    }
+                }
+                actualizarBotonesWave(modoGuardado)
             }
         }
 
@@ -1426,14 +1634,22 @@ class SettingsActivity : AppCompatActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+
         if (requestCode == 1001) {
-            if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
-                prefs.edit().putBoolean(Prefs.Key.RADIO_VISUALIZER, false).apply()
-                viewCache.remove("feat_mus")
-                mostrarSeccionFeatures("music")
-                AlertUtils.show(this, "Permiso de audio denegado. El visualizador ha sido desactivado.")
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                // Permiso concedido → guardar modo Reactive y refrescar el tab
+                prefs.edit().putString(Prefs.Key.WAVE_MODE, "reactive").apply()
+                AlertUtils.show(this, "Modo Reactivo activado ✓")
+            } else {
+                // Denegado → volver a Simulated para no dejar el usuario sin ondas
+                prefs.edit().putString(Prefs.Key.WAVE_MODE, "simulated").apply()
+                AlertUtils.show(this, "Permiso denegado. Se usará el modo Simulado.")
             }
+            // Refrescar la vista para que los botones reflejen el estado real
+            viewCache.remove("feat_mus")
+            mostrarSeccionFeatures("music")
         }
+
         if (requestCode in listOf(2001, 2002, 2003, 2004)) {
             viewCache.remove("gen_permisos")
             mostrarSeccionGeneral("permisos")

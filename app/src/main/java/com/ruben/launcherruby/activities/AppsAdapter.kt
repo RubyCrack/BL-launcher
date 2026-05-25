@@ -13,8 +13,6 @@ class AppsAdapter(
     private val apps: List<AppInfo>,
     private val onAppClick: (AppInfo) -> Unit
 ) : RecyclerView.Adapter<AppsAdapter.ViewHolder>() {
-
-    // FIX CRÍTICO: Eliminamos 'inner' para evitar Memory Leaks de la Activity
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val icon: ImageView = view.findViewById(R.id.imgAppIcon)
         val name: TextView  = view.findViewById(R.id.txtAppName)
@@ -31,13 +29,25 @@ class AppsAdapter(
         holder.icon.setImageDrawable(app.icon)
         holder.name.text = app.label
 
-        // Animación suave de "pulsación" (escala) para que parezca de fábrica
         holder.itemView.setOnClickListener { view ->
-            view.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).withEndAction {
-                view.animate().scaleX(1f).scaleY(1f).setDuration(80).withEndAction {
-                    onAppClick(app)
+            view.isClickable = false
+
+            view.animate()
+                .scaleX(0.9f).scaleY(0.9f)
+                .setDuration(80)
+                .withEndAction {
+                    view.animate()
+                        .scaleX(1f).scaleY(1f)
+                        .setDuration(80)
+                        .withEndAction {
+                            // FIX: restaurar clicabilidad antes del callback
+                            // por si el usuario quiere pulsar otra app justo después.
+                            view.isClickable = true
+                            onAppClick(app)
+                        }
+                        .start()
                 }
-            }
+                .start()
         }
     }
 

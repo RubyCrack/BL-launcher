@@ -41,6 +41,7 @@
         app:strokeColor="#26FFFFFF"
         app:cardBackgroundColor="#0D000000"
         app:cardElevation="0dp"
+        app:cardPreventCornerOverlap="false"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toTopOf="@id/bottomDock"
         app:layout_constraintStart_toStartOf="parent"
@@ -61,7 +62,9 @@
                 android:layout_height="match_parent"
                 android:background="#99000000"
                 android:visibility="gone"
-                android:clickable="false"/>
+                android:clickable="false"
+                android:importantForAccessibility="no"
+                android:layerType="none"/>
 
             <!-- ── Velocímetro (Arriba Derecha) ── -->
             <LinearLayout

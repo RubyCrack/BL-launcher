@@ -10,17 +10,16 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="UI Theme Color"
-        android:textColor="#88FFFFFF"
-        android:textSize="11sp"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
         android:textStyle="bold"
-        android:textAllCaps="true"
-        android:layout_marginBottom="12dp" />
+        android:layout_marginBottom="16dp" />
 
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:scrollbars="none"
-        android:layout_marginBottom="24dp">
+        android:layout_marginBottom="32dp">
 
         <LinearLayout
             android:id="@+id/themeContainer"
@@ -33,11 +32,10 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Dashboard Style"
-        android:textColor="#88FFFFFF"
-        android:textSize="11sp"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
         android:textStyle="bold"
-        android:textAllCaps="true"
-        android:layout_marginBottom="12dp" />
+        android:layout_marginBottom="16dp" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -45,18 +43,17 @@
         android:orientation="horizontal"
         android:gravity="top">
 
-        <!-- Tarjeta Classic Dashboard -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center_horizontal"
-            android:layout_marginEnd="24dp">
+            android:layout_marginEnd="32dp">
 
             <androidx.cardview.widget.CardView
                 android:id="@+id/cardClassicDashboard"
-                android:layout_width="160dp"
-                android:layout_height="100dp"
+                android:layout_width="180dp"
+                android:layout_height="110dp"
                 app:cardCornerRadius="12dp"
                 app:cardBackgroundColor="#2A2A3A"
                 app:cardElevation="4dp"
@@ -73,9 +70,9 @@
 
             <View
                 android:id="@+id/dotClassic"
-                android:layout_width="8dp"
-                android:layout_height="8dp"
-                android:layout_marginTop="8dp"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:layout_marginTop="12dp"
                 android:background="#FFFFFF"
                 android:visibility="visible" />
 
@@ -83,14 +80,12 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Classic Dashboard"
-                android:textColor="#CCFFFFFF"
-                android:textSize="12sp"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
-                android:layout_marginTop="6dp" />
-
+                android:layout_marginTop="8dp" />
         </LinearLayout>
 
-        <!-- Tarjeta Card Dashboard -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -99,8 +94,8 @@
 
             <androidx.cardview.widget.CardView
                 android:id="@+id/cardCardDashboard"
-                android:layout_width="160dp"
-                android:layout_height="100dp"
+                android:layout_width="180dp"
+                android:layout_height="110dp"
                 app:cardCornerRadius="12dp"
                 app:cardBackgroundColor="#2A2A3A"
                 app:cardElevation="4dp"
@@ -113,14 +108,13 @@
                     android:layout_height="match_parent"
                     android:scaleType="centerCrop"
                     android:src="#1A2A3A" />
-
             </androidx.cardview.widget.CardView>
 
             <View
                 android:id="@+id/dotCard"
-                android:layout_width="8dp"
-                android:layout_height="8dp"
-                android:layout_marginTop="8dp"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:layout_marginTop="12dp"
                 android:background="#FFFFFF"
                 android:visibility="gone" />
 
@@ -128,12 +122,158 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Card Dashboard"
-                android:textColor="#CCFFFFFF"
-                android:textSize="12sp"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
-                android:layout_marginTop="6dp" />
-
+                android:layout_marginTop="8dp" />
         </LinearLayout>
-
     </LinearLayout>
-</LinearLayout>
+
+    <!-- ── Slots modulares del panel de música (Card Dashboard) ── -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#22FFFFFF"
+        android:layout_marginTop="32dp"
+        android:layout_marginBottom="24dp"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Music Panel Slots"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="6dp"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Configure what appears in the music card (Card Dashboard only)"
+        android:textColor="#88FFFFFF"
+        android:textSize="12sp"
+        android:layout_marginBottom="20dp"/>
+
+    <!-- Slot A -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Slot A  ·  above progress bar"
+        android:textColor="#CCFFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="12dp"/>
+
+    <LinearLayout
+        android:id="@+id/slotAContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginBottom="24dp">
+
+        <TextView
+            android:id="@+id/optSlotA_siguiente"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:text="Shuffle\n+ Repeat"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:gravity="center"
+            android:background="@drawable/bg_zoom_btn"
+            android:backgroundTint="#2A2A3A"
+            android:layout_marginEnd="8dp"
+            android:clickable="true"
+            android:focusable="true"/>
+
+        <TextView
+            android:id="@+id/optSlotA_clima"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:text="Weather\nExpanded"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:gravity="center"
+            android:background="@drawable/bg_zoom_btn"
+            android:backgroundTint="#2A2A3A"
+            android:layout_marginEnd="8dp"
+            android:clickable="true"
+            android:focusable="true"/>
+
+        <TextView
+            android:id="@+id/optSlotA_vacio"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:text="Empty"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:gravity="center"
+            android:background="@drawable/bg_zoom_btn"
+            android:backgroundTint="#2A2A3A"
+            android:clickable="true"
+            android:focusable="true"/>
+    </LinearLayout>
+
+    <!-- Slot B -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Slot B  ·  below progress bar"
+        android:textColor="#CCFFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="12dp"/>
+
+    <LinearLayout
+        android:id="@+id/slotBContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginBottom="8dp">
+
+        <TextView
+            android:id="@+id/optSlotB_siguiente"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:text="Shuffle\n+ Repeat"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:gravity="center"
+            android:background="@drawable/bg_zoom_btn"
+            android:backgroundTint="#2A2A3A"
+            android:layout_marginEnd="8dp"
+            android:clickable="true"
+            android:focusable="true"/>
+
+        <TextView
+            android:id="@+id/optSlotB_clima"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:text="Weather\nExpanded"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:gravity="center"
+            android:background="@drawable/bg_zoom_btn"
+            android:backgroundTint="#2A2A3A"
+            android:layout_marginEnd="8dp"
+            android:clickable="true"
+            android:focusable="true"/>
+
+        <TextView
+            android:id="@+id/optSlotB_vacio"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:text="Empty"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:gravity="center"
+            android:background="@drawable/bg_zoom_btn"
+            android:backgroundTint="#2A2A3A"
+            android:clickable="true"
+            android:focusable="true"/>
+    </LinearLayout></LinearLayout>

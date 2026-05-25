@@ -5,33 +5,31 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
-    <!-- Título -->
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Night Mode"
         android:textColor="#FFFFFF"
-        android:textSize="14sp"
+        android:textSize="18sp"
         android:fontFamily="@font/montserrat"
         android:textStyle="bold"
         android:layout_marginBottom="12dp" />
 
-    <!-- Segmented: Auto · On · Off -->
     <LinearLayout
         android:layout_width="wrap_content"
-        android:layout_height="44dp"
+        android:layout_height="50dp"
         android:orientation="horizontal"
         android:background="@drawable/bg_segmented_control"
         android:layout_marginBottom="24dp">
 
         <TextView
             android:id="@+id/btnNocheAuto"
-            android:layout_width="90dp"
+            android:layout_width="110dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="Auto"
             android:textColor="#FFFFFF"
-            android:textSize="14sp"
+            android:textSize="16sp"
             android:fontFamily="@font/montserrat"
             android:background="@drawable/bg_segment_item"
             android:clickable="true"
@@ -39,12 +37,12 @@
 
         <TextView
             android:id="@+id/btnNocheOn"
-            android:layout_width="90dp"
+            android:layout_width="110dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="On"
             android:textColor="#FFFFFF"
-            android:textSize="14sp"
+            android:textSize="16sp"
             android:fontFamily="@font/montserrat"
             android:background="@drawable/bg_segment_item"
             android:alpha="0.5"
@@ -53,12 +51,12 @@
 
         <TextView
             android:id="@+id/btnNocheOff"
-            android:layout_width="90dp"
+            android:layout_width="110dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="Off"
             android:textColor="#FFFFFF"
-            android:textSize="14sp"
+            android:textSize="16sp"
             android:fontFamily="@font/montserrat"
             android:background="@drawable/bg_segment_item"
             android:alpha="0.5"
@@ -67,7 +65,6 @@
 
     </LinearLayout>
 
-    <!-- Panel de horario (solo visible en modo Auto) -->
     <LinearLayout
         android:id="@+id/layoutHorasNoche"
         android:layout_width="match_parent"
@@ -75,13 +72,12 @@
         android:orientation="vertical"
         android:visibility="visible">
 
-        <!-- Hora de inicio -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Start time"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textSize="16sp"
             android:fontFamily="@font/montserrat"
             android:textStyle="bold"
             android:layout_marginBottom="6dp" />
@@ -91,7 +87,7 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="6dp">
+            android:layout_marginBottom="12dp">
 
             <SeekBar
                 android:id="@+id/seekNocheInicio"
@@ -106,24 +102,22 @@
 
             <TextView
                 android:id="@+id/txtNocheInicioValor"
-                android:layout_width="48dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:text="21:00"
                 android:textColor="#FFFFFF"
-                android:textSize="13sp"
+                android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
                 android:textStyle="bold"
                 android:gravity="end" />
-
         </LinearLayout>
 
-        <!-- Hora de fin -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="End time"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textSize="16sp"
             android:fontFamily="@font/montserrat"
             android:textStyle="bold"
             android:layout_marginTop="8dp"
@@ -148,17 +142,14 @@
 
             <TextView
                 android:id="@+id/txtNocheFinValor"
-                android:layout_width="48dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:text="07:00"
                 android:textColor="#FFFFFF"
-                android:textSize="13sp"
+                android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
                 android:textStyle="bold"
                 android:gravity="end" />
-
         </LinearLayout>
-
     </LinearLayout>
-
 </LinearLayout>

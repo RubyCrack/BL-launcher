@@ -14,27 +14,6 @@ import android.view.animation.LinearInterpolator
 import kotlin.math.cos
 import kotlin.math.sin
 
-/**
- * AnimatedGradientView v2.0 — AC8257 / PowerVR GE8300 optimizado
- *
- * FIX #3 — RadialGradient ya NO se instancia dentro de onDraw.
- *
- * Problema original:
- *   onDraw creaba un new RadialGradient() cada vez que el centro
- *   se movía más de 8 px (~30 veces/segundo a 30 fps). Cada instancia
- *   aloca un objeto Kotlin + un objeto nativo de Skia, generando
- *   presión de GC con micro-pausas de 2–5 ms en Android 9.
- *
- * Solución:
- *   - El RadialGradient se construye UNA sola vez en buildShader()
- *     con centro en el origen (0, 0).
- *   - En onDraw solo se actualiza una Matrix de traslación y se
- *     aplica al shader con setLocalMatrix(). Operación O(1), cero alloc.
- *   - buildShader() se invoca solo cuando cambian los colores
- *     (shaderSucio = true) o el tamaño de la vista (onSizeChanged).
- *   - Se eliminó centroMovido(): con la Matrix no hay umbral que gestionar.
- *   - Se eliminó ultimoCentroX / ultimoCentroY: ya no son necesarios.
- */
 class AnimatedGradientView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -55,12 +34,17 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     private var anguloActual = 0f
 
-    // FIX #3 — Shader cacheado + Matrix reutilizable (cero alloc por frame)
+    // Shader cacheado + Matrix reutilizable (cero alloc por frame)
     private var gradientCache: RadialGradient? = null
     private val shaderMatrix = Matrix()
 
     private var animator: ValueAnimator? = null
-    private val MS_POR_FRAME = 33L  // ~30 fps
+
+    companion object {
+        // FIX v2.2: constante precalculada para evitar la llamada a Math.toRadians()
+        // en cada frame. π/180 es el factor de conversión grados→radianes.
+        private const val DEG_TO_RAD = Math.PI / 180.0
+    }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -72,7 +56,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         if (colorVibrante == colorPrincipal && colorOscuro == colorFondo) return
         colorPrincipal = colorVibrante
         colorFondo     = colorOscuro
-        shaderSucio    = true   // next onDraw rebuilds the shader
+        shaderSucio    = true
         invalidate()
     }
 
@@ -99,7 +83,6 @@ class AnimatedGradientView @JvmOverloads constructor(
         anchura = w.toFloat()
         altura  = h.toFloat()
         radio   = maxOf(anchura, altura) * 1.2f
-        // El radio cambió → el gradient existente ya no es válido
         shaderSucio = true
     }
 
@@ -108,15 +91,14 @@ class AnimatedGradientView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         if (anchura == 0f) return
 
-        // FIX #3 — Solo reconstruir el gradient si los colores o tamaño cambiaron
         if (shaderSucio) buildShader()
 
-        // Calcular la posición del centro para este frame
-        val rad = Math.toRadians(anguloActual.toDouble())
+        // FIX v2.2: multiplicación directa por DEG_TO_RAD en lugar de
+        // Math.toRadians() para evitar la llamada estática en cada frame.
+        val rad = anguloActual * DEG_TO_RAD
         val cx  = anchura / 2f + (cos(rad) * (anchura / 2.5f)).toFloat()
         val cy  = altura  / 2f + (sin(rad) * (altura  / 3.0f)).toFloat()
 
-        // FIX #3 — Mover el gradient con Matrix: O(1), cero alloc, cero new RadialGradient
         shaderMatrix.setTranslate(cx, cy)
         gradientCache?.setLocalMatrix(shaderMatrix)
 
@@ -125,12 +107,6 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     // ── Privado ───────────────────────────────────────────────────────────
 
-    /**
-     * Construye el RadialGradient con centro en (0, 0).
-     * La traslación al centro real se aplica en onDraw vía shaderMatrix.
-     *
-     * Solo se llama cuando shaderSucio == true (cambio de color o tamaño).
-     */
     private fun buildShader() {
         gradientCache = RadialGradient(
             0f, 0f, radio,
@@ -144,18 +120,13 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     private fun iniciarAnimador() {
         animator?.cancel()
-        var ultimoFrameMs = 0L
         animator = ValueAnimator.ofFloat(0f, 360f).apply {
             duration     = 20_000L
             repeatCount  = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             addUpdateListener { anim ->
-                val ahora = System.currentTimeMillis()
-                if (ahora - ultimoFrameMs >= MS_POR_FRAME) {
-                    ultimoFrameMs = ahora
-                    anguloActual  = anim.animatedValue as Float
-                    postInvalidateOnAnimation()
-                }
+                anguloActual = anim.animatedValue as Float
+                invalidate()
             }
             start()
         }

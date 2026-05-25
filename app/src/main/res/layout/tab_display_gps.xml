@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- CORREGIDO: background eliminado del ScrollView — hereda del contenedor -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
@@ -16,16 +15,16 @@
             android:background="@drawable/bg_settings_card"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:padding="16dp"
-            android:layout_marginBottom="16dp">
+            android:padding="20dp"
+            android:layout_marginBottom="20dp">
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Location Services" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="15sp"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Enable GPS to track speed and weather" android:textColor="#80FFFFFF" android:textSize="13sp" android:layout_marginTop="2dp"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Location Services" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="18sp"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Enable GPS to track speed and weather" android:textColor="#AAFFFFFF" android:textSize="14sp" android:layout_marginTop="4dp"/>
             </LinearLayout>
 
             <Switch
@@ -43,16 +42,16 @@
             android:background="@drawable/bg_settings_card"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:padding="16dp"
-            android:layout_marginBottom="16dp">
+            android:padding="20dp"
+            android:layout_marginBottom="20dp">
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Speedometer" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="15sp"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Show speed in dock" android:textColor="#80FFFFFF" android:textSize="13sp" android:layout_marginTop="2dp"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Speedometer" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="18sp"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Show speed in dock" android:textColor="#AAFFFFFF" android:textSize="14sp" android:layout_marginTop="4dp"/>
             </LinearLayout>
 
             <Switch
@@ -69,28 +68,29 @@
             android:layout_height="wrap_content"
             android:background="@drawable/bg_settings_card"
             android:orientation="vertical"
-            android:padding="16dp"
-            android:layout_marginBottom="16dp">
+            android:padding="20dp"
+            android:layout_marginBottom="20dp">
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="GPS Update Interval" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="15sp" android:layout_marginBottom="16dp"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="GPS Update Interval" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="18sp" android:layout_marginBottom="20dp"/>
 
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Interval" android:textColor="#80FFFFFF" android:textSize="13sp"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Interval" android:textColor="#AAFFFFFF" android:textSize="16sp"/>
                 <SeekBar
                     android:id="@+id/seekGpsIntervalo"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:layout_marginHorizontal="10dp"
+                    android:layout_marginHorizontal="16dp"
                     android:progressTint="#FFFFFF"
                     android:thumbTint="#FFFFFF"/>
                 <TextView
                     android:id="@+id/txtGpsIntervaloValor"
-                    android:layout_width="40dp"
+                    android:layout_width="48dp"
                     android:layout_height="wrap_content"
                     android:text="2s"
                     android:gravity="end"
                     android:textColor="#FFFFFF"
+                    android:textSize="16sp"
                     android:textStyle="bold"/>
             </LinearLayout>
         </LinearLayout>
@@ -100,37 +100,37 @@
             android:layout_height="wrap_content"
             android:background="@drawable/bg_settings_card"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="20dp">
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Default Coordinates" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="15sp"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Used for weather when GPS is disabled" android:textColor="#80FFFFFF" android:textSize="12sp" android:layout_marginTop="2dp" android:layout_marginBottom="20dp"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Default Coordinates" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="18sp"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Used for weather when GPS is disabled" android:textColor="#AAFFFFFF" android:textSize="14sp" android:layout_marginTop="4dp" android:layout_marginBottom="24dp"/>
 
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="12dp">
-                <TextView android:layout_width="80dp" android:layout_height="wrap_content" android:text="Latitude" android:textColor="#80FFFFFF" android:textSize="13sp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="16dp">
+                <TextView android:layout_width="100dp" android:layout_height="wrap_content" android:text="Latitude" android:textColor="#AAFFFFFF" android:textSize="16sp"/>
                 <EditText
                     android:id="@+id/etLatDefault"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="#FFFFFF"
-                    android:textSize="14sp"
+                    android:textSize="16sp"
                     android:backgroundTint="#33FFFFFF"
                     android:inputType="numberDecimal|numberSigned"
                     android:imeOptions="actionDone"
-                    android:maxLines="1"/> <!-- CHANGED: actionDone y maxLines para pantallas táctiles -->
+                    android:maxLines="1"/>
             </LinearLayout>
 
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="24dp">
-                <TextView android:layout_width="80dp" android:layout_height="wrap_content" android:text="Longitude" android:textColor="#80FFFFFF" android:textSize="13sp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="28dp">
+                <TextView android:layout_width="100dp" android:layout_height="wrap_content" android:text="Longitude" android:textColor="#AAFFFFFF" android:textSize="16sp"/>
                 <EditText
                     android:id="@+id/etLonDefault"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="#FFFFFF"
-                    android:textSize="14sp"
+                    android:textSize="16sp"
                     android:backgroundTint="#33FFFFFF"
                     android:inputType="numberDecimal|numberSigned"
                     android:imeOptions="actionDone"
-                    android:maxLines="1"/> <!-- CHANGED: actionDone y maxLines para pantallas táctiles -->
+                    android:maxLines="1"/>
             </LinearLayout>
 
             <LinearLayout
@@ -141,29 +141,31 @@
                 <TextView
                     android:id="@+id/btnObtenerActuales"
                     android:layout_width="0dp"
-                    android:layout_height="45dp"
+                    android:layout_height="50dp"
                     android:layout_weight="1"
                     android:text="GET CURRENT"
                     android:textColor="#FFFFFF"
+                    android:textSize="16sp"
                     android:textStyle="bold"
                     android:gravity="center"
                     android:background="@drawable/perfil_borde"
-                    android:layout_marginEnd="8dp"
+                    android:layout_marginEnd="10dp"
                     android:clickable="true"
                     android:focusable="true"/>
 
                 <TextView
                     android:id="@+id/btnGuardarCoordenadas"
                     android:layout_width="0dp"
-                    android:layout_height="45dp"
+                    android:layout_height="50dp"
                     android:layout_weight="1"
                     android:text="SAVE"
                     android:textColor="#000000"
+                    android:textSize="16sp"
                     android:textStyle="bold"
                     android:gravity="center"
                     android:background="@drawable/bg_segment_item"
                     android:backgroundTint="#FFFFFF"
-                    android:layout_marginStart="8dp"
+                    android:layout_marginStart="10dp"
                     android:clickable="true"
                     android:focusable="true"/>
             </LinearLayout>

@@ -20,10 +20,10 @@
             android:layout_height="wrap_content"
             android:text="About"
             android:textColor="#FFFFFF"
-            android:textSize="15sp"
+            android:textSize="18sp"
             android:fontFamily="@font/montserrat"
-            android:paddingHorizontal="16dp"
-            android:paddingBottom="10dp"
+            android:paddingEnd="32dp"
+            android:paddingBottom="14dp"
             android:clickable="true"
             android:focusable="true" />
 
@@ -33,10 +33,10 @@
             android:layout_height="wrap_content"
             android:text="Update"
             android:textColor="#FFFFFF"
-            android:textSize="15sp"
+            android:textSize="18sp"
             android:fontFamily="@font/montserrat"
-            android:paddingHorizontal="16dp"
-            android:paddingBottom="10dp"
+            android:paddingEnd="32dp"
+            android:paddingBottom="14dp"
             android:alpha="0.5"
             android:clickable="true"
             android:focusable="true" />
@@ -47,10 +47,10 @@
             android:layout_height="wrap_content"
             android:text="Exit"
             android:textColor="#FFFFFF"
-            android:textSize="15sp"
+            android:textSize="18sp"
             android:fontFamily="@font/montserrat"
-            android:paddingHorizontal="16dp"
-            android:paddingBottom="10dp"
+            android:paddingEnd="32dp"
+            android:paddingBottom="14dp"
             android:alpha="0.5"
             android:clickable="true"
             android:focusable="true" />
@@ -61,11 +61,10 @@
             android:layout_height="wrap_content"
             android:text="Permisos"
             android:textColor="#FFFFFF"
-            android:textSize="15sp"
+            android:textSize="18sp"
             android:fontFamily="@font/montserrat"
             android:alpha="0.5"
-            android:paddingHorizontal="16dp"
-            android:paddingBottom="10dp"
+            android:paddingBottom="14dp"
             android:clickable="true"
             android:focusable="true" />
 
@@ -75,7 +74,7 @@
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="#33FFFFFF"
-        android:layout_marginBottom="20dp" />
+        android:layout_marginBottom="24dp" />
 
     <FrameLayout
         android:id="@+id/generalContenido"
