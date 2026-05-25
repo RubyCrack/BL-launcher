@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.animation.LinearInterpolator
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -35,6 +36,14 @@ import kotlin.math.abs
  * INTERPOLACIÓN: el marcador del coche se mueve frame a frame entre la posición
  * GPS anterior y la nueva usando un ValueAnimator. Esto elimina los "saltos"
  * de 1s que se percibían aunque el GPS actualizase correctamente.
+ *
+ * OPTIMIZACIONES GE8300:
+ *  - El bitmap del coche NO se recicla hasta liberar() — fromBitmap() en Maps GL
+ *    puede diferir la copia a textura y leer memoria liberada si se recicla antes.
+ *  - El ValueAnimator corre a ~30 fps (32 ms/frame) en lugar de vsync completo
+ *    para reducir llamadas JNI a marker.position / marker.rotation a la mitad.
+ *  - moverCamara se retrasa 50 ms para evitar coincidir con el primer frame del
+ *    animador y provocar un doble redraw en el mismo vsync.
  */
 class MapManager(
     private val context: Context,
@@ -55,19 +64,27 @@ class MapManager(
     private var marcadorPosicion: Marker? = null
     private var iconoCoche: BitmapDescriptor? = null
 
+    // FIX GE8300: mantener el Bitmap vivo hasta liberar().
+    // BitmapDescriptorFactory.fromBitmap() en Maps GL puede diferir la copia a
+    // textura nativa (lazy upload). Si se recicla el Bitmap antes del primer
+    // frame renderizado el driver GE8300 intenta leer memoria ya liberada,
+    // produciendo el marcador negro o corrupción de textura intermitente.
+    private var bitmapCoche: Bitmap? = null
+
     // @Volatile: compartido entre hilo GPS y UI thread
     @Volatile private var ultimoBearing: Float = 0f
 
     // ── Interpolación del marcador ──────────────────────────────────────────
-    // posDesde: última posición confirmada por GPS (punto de partida de la animación)
-    // posHasta: nueva posición GPS recibida (destino de la animación)
-    // El ValueAnimator interpola entre ambas en el intervalo GPS (~1s),
-    // produciendo movimiento suave a la frecuencia de vsync del dispositivo.
     private var posDesde: LatLng? = null
     private var animadorMarcador: ValueAnimator? = null
-
-    // Interpolación del bearing (rotación del coche): evita saltos bruscos al girar
     private var bearingDesde: Float = 0f
+
+    // FIX GE8300: throttle del animador a ~30 fps para reducir llamadas JNI.
+    // marker.position y marker.rotation son calls JNI síncronos en el UI thread;
+    // en el Cortex-A53 (pipeline in-order) cada JNI tiene coste fijo ~0.5 ms.
+    // A 60 fps eso son 60 ms/s de overhead solo en JNI. A 30 fps se reduce a la
+    // mitad sin pérdida visual perceptible a la velocidad de un coche.
+    private var ultimoFrameMarcador = 0L
 
     // Colaboradores
     private val radarRepo    = RadarRepository()
@@ -90,12 +107,20 @@ class MapManager(
         private const val UMBRAL_BEARING_GRADOS = 15f
 
         // Duración de la animación del marcador.
-        // Debe ser ≤ el intervalo GPS para que la animación termine justo antes
-        // de que llegue el siguiente punto. 900 ms deja 100 ms de margen.
+        // 900 ms deja 100 ms de margen antes del siguiente punto GPS (~1 s).
         private const val DURACION_INTERP_MS    = 900L
+
+        // FIX GE8300: throttle del ValueAnimator a ~30 fps.
+        // Reduce llamadas JNI (marker.position + marker.rotation) a la mitad
+        // sin pérdida visual perceptible en el hardware objetivo.
+        private const val FRAME_MARCADOR_MS     = 32L
 
         private const val COCHE_ANCHO_PX = 48
         private const val COCHE_ALTO_PX  = 80
+
+        // FIX GE8300: delay entre el inicio del ValueAnimator y el movimiento de
+        // cámara para evitar un doble redraw en el mismo frame de vsync.
+        private const val DELAY_CAMARA_MS       = 50L
 
         private const val TAG = "MapManager"
     }
@@ -121,6 +146,12 @@ class MapManager(
         radarOverlay.liberar()
         uiHandler.removeCallbacksAndMessages(null)
         mapView.onDestroy()
+
+        // FIX GE8300: reciclar el bitmap del coche aquí, cuando el mapa ya está
+        // destruido y Maps GL no puede hacer más accesos a la textura.
+        bitmapCoche?.recycle()
+        bitmapCoche = null
+        iconoCoche  = null
     }
 
     // ── Mapa listo (siempre en UI thread) ──
@@ -162,9 +193,11 @@ class MapManager(
             val original = BitmapFactory.decodeResource(context.resources, R.drawable.ic_c4)
             val scaled   = Bitmap.createScaledBitmap(original, COCHE_ANCHO_PX, COCHE_ALTO_PX, true)
             if (original != scaled) original.recycle()
-            val descriptor = BitmapDescriptorFactory.fromBitmap(scaled)
-            scaled.recycle()
-            descriptor
+
+            // FIX GE8300: guardar referencia al bitmap escalado para mantenerlo vivo.
+            // NO llamar a scaled.recycle() aquí — ver comentario en bitmapCoche.
+            bitmapCoche = scaled
+            BitmapDescriptorFactory.fromBitmap(scaled)
         } catch (e: Exception) {
             Log.e(TAG, "No se pudo cargar ic_c4.png: $e")
             null
@@ -204,18 +237,6 @@ class MapManager(
     }
 
     // ── Interpolación suave del marcador — solo llamar desde UI thread ──────
-    //
-    // Cada vez que llega un punto GPS nuevo:
-    //   1. Cancelamos la animación anterior (si aún no terminó, partimos desde
-    //      donde se quedó para no "teleportar" el marcador).
-    //   2. Lanzamos un ValueAnimator de 0f → 1f con duración DURACION_INTERP_MS.
-    //   3. En cada frame, interpolamos lat/lng y bearing linealmente y los
-    //      aplicamos directamente al Marker — sin crear objetos nuevos por frame.
-    //
-    // Por qué ValueAnimator en lugar de una coroutine con delay():
-    //   - ValueAnimator usa el Choreographer de Android, que sincroniza con vsync.
-    //   - Una coroutine con delay(16) no garantiza sincronización con el frame,
-    //     puede acumularse y produce micro-stutters en el Cortex-A53.
     private fun iniciarInterpolacionMarcador(destino: LatLng) {
         val map   = googleMap ?: return
         val icono = iconoCoche ?: return
@@ -235,28 +256,30 @@ class MapManager(
             return
         }
 
-        // Punto de partida: donde el animador anterior se detuvo (o el último GPS)
-        val desde       = posDesde ?: destino
-        val bearingFin  = ultimoBearing
+        val desde      = posDesde ?: destino
+        val bearingFin = ultimoBearing
 
-        // Cancelar sin resetear — el update listener ya no disparará más callbacks
         animadorMarcador?.cancel()
 
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration    = DURACION_INTERP_MS
-            interpolator = LinearInterpolator()   // velocidad constante, sin ease-in/out
+            duration     = DURACION_INTERP_MS
+            interpolator = LinearInterpolator()
 
             addUpdateListener { va ->
+                // FIX GE8300: throttle a ~30 fps para reducir JNI calls.
+                val ahora = SystemClock.uptimeMillis()
+                if (ahora - ultimoFrameMarcador < FRAME_MARCADOR_MS) return@addUpdateListener
+                ultimoFrameMarcador = ahora
+
                 val t      = va.animatedValue as Float
                 val marker = marcadorPosicion ?: return@addUpdateListener
 
-                // Interpolación lineal de latitud y longitud
+                // Interpolación lineal de lat/lng
                 val lat = desde.latitude  + (destino.latitude  - desde.latitude)  * t
                 val lng = desde.longitude + (destino.longitude - desde.longitude) * t
                 marker.position = LatLng(lat, lng)
 
-                // Interpolación del bearing: elegir el camino corto en el círculo
-                // para evitar que el coche gire 350° en lugar de 10° al cruzar 0°/360°
+                // Interpolación del bearing: camino corto en el círculo
                 var delta = bearingFin - bearingDesde
                 if (delta > 180f)  delta -= 360f
                 if (delta < -180f) delta += 360f
@@ -264,14 +287,12 @@ class MapManager(
             }
         }
 
-        // Guardar posición final para que la siguiente animación parta desde aquí
         animator.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
                 posDesde     = destino
                 bearingDesde = bearingFin
             }
             override fun onAnimationCancel(animation: android.animation.Animator) {
-                // Guardar la posición actual interpolada como nuevo punto de partida
                 val marker = marcadorPosicion
                 if (marker != null) posDesde = marker.position
                 bearingDesde = marcadorPosicion?.rotation ?: bearingDesde
@@ -285,13 +306,15 @@ class MapManager(
     // ── Throttle de cámara — solo llamar desde UI thread ──
     private fun moverCamaraThrottled(posicion: LatLng) {
         val ahora = System.currentTimeMillis()
-        // FIX GE8300: solo el tiempo limita la frecuencia — eliminado el bypass por bearing
         if (ahora - ultimoMovimientoCamara < INTERVALO_CAMARA_MS) return
 
         ultimoMovimientoCamara = ahora
         ultimoBearingCamara    = ultimoBearing
 
-        moverCamara(posicion)
+        // FIX GE8300: postDelayed de 50 ms para que el primer frame del ValueAnimator
+        // ya haya sido procesado antes de que Maps redibuje toda la escena por el
+        // cambio de cámara. Evita el doble redraw en el mismo vsync que produce jank.
+        uiHandler.postDelayed({ moverCamara(posicion) }, DELAY_CAMARA_MS)
     }
 
     private fun moverCamara(posicion: LatLng) {

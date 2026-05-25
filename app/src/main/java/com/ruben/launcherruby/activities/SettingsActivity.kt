@@ -290,6 +290,66 @@ class SettingsActivity : AppCompatActivity() {
                     actualizar("card")
                     AlertUtils.show(this, "Card Dashboard seleccionado")
                 }
+
+                // ── Configuración de slots modulares ──────────────────────
+                // Opciones: "shuffle_repeat" | "clima" | "vacio"
+                val slotOpciones = mapOf(
+                    R.id.optSlotA_siguiente to "shuffle_repeat",
+                    R.id.optSlotA_clima     to "clima",
+                    R.id.optSlotA_vacio     to "vacio",
+                    R.id.optSlotB_siguiente to "shuffle_repeat",
+                    R.id.optSlotB_clima     to "clima",
+                    R.id.optSlotB_vacio     to "vacio"
+                )
+
+                fun actualizarVisualSlot(prefKey: String, container: LinearLayout, opcIdMap: Map<Int, String>) {
+                    val actual = prefs.getString(prefKey, "") ?: ""
+                    opcIdMap.forEach { (id, valor) ->
+                        val tv = container.findViewById<TextView>(id) ?: return@forEach
+                        val seleccionado = valor == actual
+                        tv.setTextColor(if (seleccionado) Color.WHITE else Color.parseColor("#BBFFFFFF"))
+                        (tv.background as? GradientDrawable)?.apply {
+                            if (seleccionado) { setColor(Color.BLACK); setStroke(3, Color.WHITE) }
+                            else { setColor(Color.parseColor("#2A2A3A")); setStroke(0, Color.TRANSPARENT) }
+                        } ?: run {
+                            tv.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                                if (seleccionado) Color.parseColor("#333344") else Color.parseColor("#2A2A3A")
+                            )
+                        }
+                    }
+                }
+
+                val slotAContainer = v.findViewById<LinearLayout>(R.id.slotAContainer)
+                val slotBContainer = v.findViewById<LinearLayout>(R.id.slotBContainer)
+
+                val slotAOpcMap = mapOf(
+                    R.id.optSlotA_siguiente to "shuffle_repeat",
+                    R.id.optSlotA_clima to "clima",
+                    R.id.optSlotA_vacio to "vacio"
+                )
+                val slotBOpcMap = mapOf(
+                    R.id.optSlotB_siguiente to "shuffle_repeat",
+                    R.id.optSlotB_clima to "clima",
+                    R.id.optSlotB_vacio to "vacio"
+                )
+
+                actualizarVisualSlot(Prefs.Key.SLOT_CARD_A, slotAContainer, slotAOpcMap)
+                actualizarVisualSlot(Prefs.Key.SLOT_CARD_B, slotBContainer, slotBOpcMap)
+
+                slotAOpcMap.forEach { (id, valor) ->
+                    v.findViewById<View>(id)?.setOnClickListener {
+                        prefs.edit().putString(Prefs.Key.SLOT_CARD_A, valor).apply()
+                        actualizarVisualSlot(Prefs.Key.SLOT_CARD_A, slotAContainer, slotAOpcMap)
+                        AlertUtils.show(this, "Slot A: $valor")
+                    }
+                }
+                slotBOpcMap.forEach { (id, valor) ->
+                    v.findViewById<View>(id)?.setOnClickListener {
+                        prefs.edit().putString(Prefs.Key.SLOT_CARD_B, valor).apply()
+                        actualizarVisualSlot(Prefs.Key.SLOT_CARD_B, slotBContainer, slotBOpcMap)
+                        AlertUtils.show(this, "Slot B: $valor")
+                    }
+                }
             }
         }
 

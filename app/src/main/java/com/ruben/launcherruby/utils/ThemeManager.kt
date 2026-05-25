@@ -6,19 +6,20 @@ import android.graphics.PorterDuff
 import android.util.Log
 import android.view.View
 import android.widget.ImageView
+import android.widget.ProgressBar
 import com.ruben.launcherruby.views.AnimatedGradientView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 object ThemeManager {
 
     data class ThemeColors(val primary: Int, val secondary: Int, val accent: Int)
 
-    // FIX v2.1 — Scope de nivel de objeto para no crear un CoroutineScope
-    // desechable en cada llamada a updatePhysicalButtonsColor().
-    // Si en algún punto la app tiene un teardown global, llamar a ioScope.cancel().
+    // Scope de nivel de objeto para no crear un CoroutineScope desechable
+    // en cada llamada a updatePhysicalButtonsColor().
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val themes = mapOf(
@@ -61,11 +62,17 @@ object ThemeManager {
         }
 
         accentViews?.forEach { view ->
-            view.backgroundTintList = ColorStateList.valueOf(colors.accent)
+            // FIX 5: ProgressBar usa progressTintList para el color visible,
+            // no backgroundTintList. Antes navProgressBar recibía el tint en
+            // backgroundTintList y el color accent no le llegaba en el card dashboard.
+            when (view) {
+                is ProgressBar -> view.progressTintList = ColorStateList.valueOf(colors.accent)
+                else           -> view.backgroundTintList = ColorStateList.valueOf(colors.accent)
+            }
+
             if (view is android.widget.TextView) {
-                // FIX v2.1 — accentTextColor() era código muerto (ambas ramas devolvían accent).
-                // Implementación real: en tema Light, si el accent es muy claro usamos oscuro
-                // para garantizar contraste mínimo sobre fondos claros.
+                // En tema Light, si el accent es muy claro usamos negro para
+                // garantizar contraste mínimo sobre fondos claros.
                 val textColor = if (themeName == "Light" && luminance(colors.accent) > 0.6) {
                     Color.BLACK
                 } else {
@@ -76,26 +83,43 @@ object ThemeManager {
         }
     }
 
-    // FIX #15 + FIX v2.1: IO en scope de objeto (no nuevo scope desechable por llamada)
     fun updatePhysicalButtonsColor(context: android.content.Context, color: Int) {
         val hex = "%02x%02x%02x".format(Color.red(color), Color.green(color), Color.blue(color))
 
         ioScope.launch {
+            // FIX 4: timeout de 500 ms por intent de broadcast.
+            // En algunos HALs de MediaTek el sendBroadcast puede bloquearse si el
+            // receptor del sistema está ocupado. Sin timeout los jobs se acumulan
+            // en el ioScope sin poder cancelarse, consumiendo memoria y threads.
             var successMethod = -1
 
             runCatching {
-                context.sendBroadcast(android.content.Intent("com.xyauto.canbus.ACTION_LAMP_COLOR").putExtra("color", hex))
-                successMethod = 1
+                withTimeout(500L) {
+                    context.sendBroadcast(
+                        android.content.Intent("com.xyauto.canbus.ACTION_LAMP_COLOR")
+                            .putExtra("color", hex)
+                    )
+                    successMethod = 1
+                }
             }
 
             if (successMethod < 0) runCatching {
-                context.sendBroadcast(android.content.Intent("com.jancar.ivi.ACTION_LED_COLOR").putExtra("color", hex))
-                successMethod = 2
+                withTimeout(500L) {
+                    context.sendBroadcast(
+                        android.content.Intent("com.jancar.ivi.ACTION_LED_COLOR")
+                            .putExtra("color", hex)
+                    )
+                    successMethod = 2
+                }
             }
 
             if (successMethod < 0) runCatching {
-                android.provider.Settings.System.putString(context.contentResolver, "lamp_color", hex)
-                successMethod = 3
+                withTimeout(500L) {
+                    android.provider.Settings.System.putString(
+                        context.contentResolver, "lamp_color", hex
+                    )
+                    successMethod = 3
+                }
             }
 
             if (successMethod > 0) Log.d("ThemeManager", "LED #$hex → método $successMethod")

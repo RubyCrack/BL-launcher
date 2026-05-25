@@ -19,30 +19,36 @@ import com.google.android.gms.maps.model.MarkerOptions
  * No sabe nada de HTTP ni de ciclo de vida del mapa.
  *
  * IMPORTANTE: llamar a inicializar() desde el UI thread (en onMapReady).
+ *
+ * OPTIMIZACIONES GE8300:
+ *  - El bitmap del icono radar NO se recicla hasta liberar() — mismo motivo
+ *    que el bitmap del coche en MapManager: fromBitmap() puede diferir la copia
+ *    a textura y acceder al Bitmap tras el recycle(), corrompiendo la textura.
+ *  - Icono reducido a 32×32 px (antes 48×48) para reducir presión de VRAM
+ *    en la GE8300, cuyo bus de memoria es compartido con la CPU.
  */
 class RadarOverlayManager {
 
     private val handler = Handler(Looper.getMainLooper())
 
-    // FIX 1 & 4: Plain list — all access is confined to the UI thread (handler.post /
-    // postDelayed / liberar runs removeCallbacks then posts a clear, so there is
-    // never cross-thread mutation). No need for synchronizedList; using an ArrayDeque
-    // gives O(1) removal from the front and we clear en-bloc in liberar().
+    // Acceso confinado al UI thread (handler.post / postDelayed). Sin necesidad
+    // de synchronizedList porque nunca hay mutación cruzada entre hilos.
     private val pendientes = mutableListOf<Runnable>()
-
-    // FIX 2: marcadores is only ever touched inside handler.post/postDelayed, so
-    // single-threaded access is guaranteed — no extra synchronisation needed.
     private val marcadores = mutableMapOf<Long, Marker>()
 
     // Icono creado en inicializar() — siempre en el UI thread
     private var icono: BitmapDescriptor? = null
 
+    // FIX GE8300: mantener el Bitmap vivo hasta liberar().
+    // BitmapDescriptorFactory.fromBitmap() puede diferir la copia a textura GL;
+    // reciclar el Bitmap antes del primer render produce el icono negro o
+    // corrupción de textura intermitente en la GE8300.
+    private var bitmapIcono: Bitmap? = null
+
     companion object {
-        // FIX GE8300: 150 ms en lugar de 50 ms entre marcadores.
-        // addMarker() en Maps GL es O(log n) y ejecuta en el UI thread; con 50 ms y
-        // 10+ radares se encolan ~10 posts en 500 ms solapándose con el throttle de
-        // cámara y el reloj de progreso, produciendo jank perceptible. A 150 ms los
-        // marcadores aparecen escalonados de forma suave sin saturar el render thread.
+        // 150 ms entre marcadores: addMarker() ejecuta en el UI thread y es O(log n)
+        // en Maps GL. Con 50 ms y 10+ radares los posts se solapan con el throttle
+        // de cámara produciendo jank. A 150 ms la aparición es suave.
         private const val MS_ENTRE_MARCADORES = 150L
         private const val TAG                 = "RadarOverlayManager"
     }
@@ -54,8 +60,6 @@ class RadarOverlayManager {
 
     /** Aplica el resultado de una consulta al mapa. Puede llamarse desde cualquier hilo. */
     fun actualizar(map: GoogleMap, nuevos: List<RadarRepository.RadarInfo>) {
-        // Build the lookup map on the calling thread — this is a pure transformation
-        // of the immutable [nuevos] list, so it is safe outside the handler.
         val nuevosMap = nuevos.associateBy { it.id }
 
         handler.post {
@@ -77,8 +81,8 @@ class RadarOverlayManager {
             // 3. Añadir escalonado para no saturar el UI thread
             aAñadir.forEachIndexed { index, info ->
                 val r = Runnable {
-                    // Guard: liberar() may have cleared the map between the time
-                    // postDelayed was scheduled and when it fires.
+                    // Guard: liberar() puede haber limpiado el mapa antes de que
+                    // este postDelayed dispare.
                     if (icono == null) return@Runnable
 
                     map.addMarker(
@@ -89,13 +93,6 @@ class RadarOverlayManager {
                             .anchor(0.5f, 0.5f)
                             .zIndex(10f)
                     )?.let { marcadores[info.id] = it }
-
-                    // FIX 4: O(1) removal — we track the runnable by index in
-                    // [pendientes], but since we clear the whole list in liberar()
-                    // and postDelayed guarantees serial UI-thread execution, the
-                    // simplest correct approach is to not maintain [pendientes] as
-                    // a lookup structure at all: we only need it to cancel pending
-                    // work in liberar(). Removal after execution is unnecessary.
                 }
                 pendientes.add(r)
                 handler.postDelayed(r, index * MS_ENTRE_MARCADORES)
@@ -111,9 +108,8 @@ class RadarOverlayManager {
 
     /** Llamar desde liberar() del MapManager. */
     fun liberar() {
-        // FIX 1 & 2: post the cleanup onto the handler so it runs on the UI thread,
-        // after any already-queued work. This prevents liberar() from racing with a
-        // pending handler.post from actualizar() that is still in flight.
+        // Post en el handler para ejecutar en el UI thread, después de cualquier
+        // trabajo pendiente de actualizar(). Evita condición de carrera.
         handler.post {
             pendientes.forEach { handler.removeCallbacks(it) }
             pendientes.clear()
@@ -121,18 +117,23 @@ class RadarOverlayManager {
             marcadores.values.forEach { it.remove() }
             marcadores.clear()
 
-            // FIX 3: Signal that the overlay has been torn down. crearIcono() sets
-            // icono to a non-null value; setting it null here acts as the "destroyed"
-            // flag checked inside the staggered Runnables above, AND allows the
-            // underlying Bitmap to be garbage-collected (BitmapDescriptorFactory
-            // keeps its own copy internally, so there is no double-free risk).
+            // Señal de "destruido" para los Runnables escalonados pendientes
             icono = null
+
+            // FIX GE8300: reciclar el bitmap ahora que Maps GL ya no puede
+            // acceder a la textura (el mapa está destruido).
+            bitmapIcono?.recycle()
+            bitmapIcono = null
         }
     }
 
-    // ── Icono 48×48 px (reducido de 64 para ahorrar VRAM en GE8300) ──
+    // ── Icono 32×32 px ────────────────────────────────────────────────────
+    // FIX GE8300: reducido de 48×48 a 32×32 para aliviar la presión de VRAM.
+    // La GE8300 tiene bus de memoria compartido CPU/GPU; cada textura extra
+    // compite con los tiles del mapa. A escala de zoom 18 la diferencia visual
+    // entre 48 y 32 px es imperceptible.
     private fun crearIcono(): BitmapDescriptor {
-        val size   = 48
+        val size   = 32
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val cx     = size / 2f
@@ -146,22 +147,20 @@ class RadarOverlayManager {
         Paint(Paint.ANTI_ALIAS_FLAG).also {
             it.color       = Color.WHITE
             it.style       = Paint.Style.STROKE
-            it.strokeWidth = 3f
-            canvas.drawCircle(cx, cy, cx - 3f, it)
+            it.strokeWidth = 2f
+            canvas.drawCircle(cx, cy, cx - 2f, it)
         }
         Paint(Paint.ANTI_ALIAS_FLAG).also {
             it.color          = Color.WHITE
-            it.textSize       = 22f
+            it.textSize       = 14f
             it.textAlign      = Paint.Align.CENTER
             it.isFakeBoldText = true
-            canvas.drawText("R", cx, cy + 8f, it)
+            canvas.drawText("R", cx, cy + 5f, it)
         }
 
-        // FIX 3: fromBitmap() copies the pixel data into a native GL texture.
-        // The Java-side Bitmap is no longer needed after this call, so recycle
-        // it immediately to release its backing heap allocation.
-        val descriptor = BitmapDescriptorFactory.fromBitmap(bitmap)
-        bitmap.recycle()
-        return descriptor
+        // FIX GE8300: guardar referencia — NO reciclar aquí.
+        // Ver comentario en bitmapIcono arriba.
+        bitmapIcono = bitmap
+        return BitmapDescriptorFactory.fromBitmap(bitmap)
     }
 }
