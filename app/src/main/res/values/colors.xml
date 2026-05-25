@@ -9,4 +9,7 @@
 
     <color name="black">#000000</color>
     <color name="white">#FFFFFF</color>
+    <color name="overlay_noche">#66000000</color>
+    <color name="vibrant_default">#1A1A2E</color>
+    <color name="vibrant_dimmed">#0A0A12</color>
 </resources>

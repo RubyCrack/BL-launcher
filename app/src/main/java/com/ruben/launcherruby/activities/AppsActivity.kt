@@ -79,9 +79,8 @@ class AppsActivity : AppCompatActivity() {
 
             val label = resolveInfo.loadLabel(packageManager).toString()
 
-            val icon = resolveInfo.loadIcon(packageManager)
-
-            AppInfo(label, pkg, icon)
+            // FIX: Ya no cargamos el icono aquí. Solo guardamos label y paquete.
+            AppInfo(label, pkg)
         }.sortedBy { it.label.lowercase() }
     }
 }

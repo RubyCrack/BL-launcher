@@ -29,13 +29,8 @@ import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
 import com.ruben.launcherruby.utils.*
 import com.ruben.launcherruby.views.AngularTachoView
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -126,10 +121,10 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var locationManager:   LocationManager? = null
     private var menuMusicaPopup:   PopupWindow? = null
 
-    // FIX: Job explícito para la coroutine de progreso — evita acumulación
-    // de coroutines superpuestas cuando el estado cambia varias veces seguidas
-    // (seek, skip, etc.) en el Cortex-A53.
-    private var progresoJob: Job? = null
+    // FIX: Scope dedicado en Main.immediate para emisiones de UI.
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private var progressJob: Job? = null
 
     // ── Formatters (lazy para no crearlos si no se usan) ──────────────────
     private val fmtHora12  by lazy { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
@@ -149,9 +144,16 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             mapManager?.actualizarPosicion(location)
         }
         @Deprecated("Deprecated in API 29")
-        override fun onStatusChanged(p0: String?, p1: Int, p2: Bundle?) = Unit
-        override fun onProviderEnabled(provider: String) = Unit
-        override fun onProviderDisabled(provider: String) { txtVelocidad.text = "--" }
+        override fun onStatusChanged(p0: String?, p1: Int, p2: Bundle?) {
+            // Deprecated in API 29, but still required for implementation in API 28
+        }
+        override fun onProviderEnabled(provider: String) {
+            // No action needed when provider is enabled
+        }
+        override fun onProviderDisabled(provider: String) {
+            // No action needed when provider is disabled
+            txtVelocidad.text = "--"
+        }
     }
 
     // ── Modo noche ────────────────────────────────────────────────────────
@@ -177,11 +179,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 .also { setContentView(it.root) })
         }
 
-        // FIX CRÍTICO: los managers deben inicializarse ANTES de initViews().
-        // inflarSlotEn() (llamado desde initViews → inflarSlots) accede a
-        // musicManager.esRadioActiva() para decidir la visibilidad del slot
-        // shuffle_repeat. Si musicManager no está inicializado en ese punto
-        // se produce UninitializedPropertyAccessException al arrancar.
         musicManager   = MusicManager(this)
         weatherManager = WeatherManager(this, this)
         carManager     = CarTelemetryManager(this)
@@ -195,7 +192,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         aplicarModoNoche()
         weatherManager.pedirConPrefs()
 
-        // FIX: eliminado el parámetro `prefs` sobrante — MapManager no lo declara.
         val mv = classicUi?.mapView ?: cardUi!!.mapView
         mapManager = MapManager(this, mv) { dist, calle ->
             activarNavegacionUI(dist, calle)
@@ -225,7 +221,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             b.navProgressBar.visibility = View.GONE
         }
 
-        // Sincronizar LEDs al volver de Settings o arrancar
         sincronizarLedsFisicos(null)
     }
 
@@ -240,21 +235,19 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     override fun onDestroy() {
         super.onDestroy()
 
-        // FIX: cancelar la coroutine de progreso antes de liberar el resto
-        progresoJob?.cancel()
-        progresoJob = null
+        uiScope.cancel()
+        progressJob?.cancel()
+        progressJob = null
 
         musicManager.liberar()
         weatherManager.liberar()
 
-        // Asegurar que el GPS y el coche dejan de usar la CPU
         detenerGPS()
         carManager.desregistrar()
 
         radioWaveView?.detener()
         mapManager?.liberar()
 
-        // FIX: cerrar el popup de música para evitar excepción WindowLeaked
         menuMusicaPopup?.dismiss()
         menuMusicaPopup = null
     }
@@ -339,7 +332,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 btnWeb             = b.btnWeb
                 btnSettings        = b.btnSettings
                 animatedBackground = b.animatedBackground
-                backgroundGradient = b.backgroundGradient as? ImageView
+                backgroundGradient = b.backgroundGradient
                 radioWaveView      = b.radioWaveView
                 controlsLayout     = b.controlsLayout
                 txtTimeCurrent     = b.txtTimeCurrent
@@ -347,12 +340,10 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 tachoViewCard      = b.tachoViewCard
                 btnNext            = b.btnNext
                 btnPrev            = b.btnPrev
-                // Slots modulares
-                slotCardA = b.slotCardA
-                slotCardB = b.slotCardB
+                slotCardA          = b.slotCardA
+                slotCardB          = b.slotCardB
             }
         }
-        // Inflar slots DESPUÉS de resolver las referencias de binding
         if (ui is Binding.Card) inflarSlots()
     }
 
@@ -384,14 +375,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     // Slots modulares — Card dashboard
     // ─────────────────────────────────────────────────────────────────────
 
-    /**
-     * Infla el layout correspondiente en cada FrameLayout de slot según la
-     * preferencia guardada. Llamado UNA SOLA VEZ desde initViews().
-     *
-     * Coste: dos inflate() al arrancar. Cero coste en runtime: los datos
-     * se actualizan directamente sobre las views ya infladas en onWeatherChanged()
-     * y actualizarVisibilidadControles(), sin re-inflate ni removeAllViews().
-     */
     private fun inflarSlots() {
         val slotAVal = prefs.getSafeString(Prefs.Key.SLOT_CARD_A, Prefs.Default.SLOT_CARD_A)
         val slotBVal = prefs.getSafeString(Prefs.Key.SLOT_CARD_B, Prefs.Default.SLOT_CARD_B)
@@ -404,7 +387,17 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         contenedor ?: return
         contenedor.removeAllViews()
 
-        // Limpiar referencias previas del slot
+        limpiarReferenciasSlot(esSlotA)
+
+        when (valor) {
+            "clima" -> inflarSlotClima(contenedor, esSlotA)
+            "shuffle_repeat" -> inflarSlotShuffle(contenedor, esSlotA)
+        }
+        
+        sincronizarVisibilidadSlotRadio(contenedor, valor)
+    }
+
+    private fun limpiarReferenciasSlot(esSlotA: Boolean) {
         if (esSlotA) {
             slotAClimaTemp = null; slotAClimaEmoji = null
             slotAClimaDesc = null; slotAClimaCiudad = null
@@ -414,71 +407,66 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             slotBClimaDesc = null; slotBClimaCiudad = null
             slotBShuffleBtnShuffle = null; slotBShuffleBtnRepeat = null
         }
+    }
 
-        when (valor) {
-            "clima" -> {
-                val v = layoutInflater.inflate(R.layout.slot_clima_expandido, contenedor, false)
-                if (esSlotA) {
-                    slotAClimaEmoji  = v.findViewById(R.id.slotEmoji)
-                    slotAClimaTemp   = v.findViewById(R.id.slotTempGrande)
-                    slotAClimaDesc   = v.findViewById(R.id.slotDesc)
-                    slotAClimaCiudad = v.findViewById(R.id.slotCiudadSlot)
-                } else {
-                    slotBClimaEmoji  = v.findViewById(R.id.slotEmoji)
-                    slotBClimaTemp   = v.findViewById(R.id.slotTempGrande)
-                    slotBClimaDesc   = v.findViewById(R.id.slotDesc)
-                    slotBClimaCiudad = v.findViewById(R.id.slotCiudadSlot)
-                }
-                contenedor.addView(v)
-            }
-            "shuffle_repeat" -> {
-                val v = layoutInflater.inflate(R.layout.slot_shuffle_repeat, contenedor, false)
-                val btnShuffle = v.findViewById<android.widget.ImageButton>(R.id.slotBtnShuffle)
-                val btnRepeat  = v.findViewById<android.widget.ImageButton>(R.id.slotBtnRepeat)
-                if (esSlotA) {
-                    slotAShuffleBtnShuffle = btnShuffle
-                    slotAShuffleBtnRepeat  = btnRepeat
-                } else {
-                    slotBShuffleBtnShuffle = btnShuffle
-                    slotBShuffleBtnRepeat  = btnRepeat
-                }
-                btnShuffle.setOnClickListener {
-                    // TransportControls.setShuffleMode — solo si la sesión lo soporta
-                    runCatching {
-                        val ctrl = Class.forName("android.media.session.MediaController")
-                            .getMethod("getTransportControls").invoke(
-                                // Accedemos al controlador activo vía MusicManager (reflexión mínima)
-                                null
-                            )
-                    }
-                    // Alternativa directa: toggle alpha visual + acción futura de API
-                    btnShuffle.alpha = if (btnShuffle.alpha < 0.9f) 1f else 0.4f
-                }
-                btnRepeat.setOnClickListener {
-                    btnRepeat.alpha = if (btnRepeat.alpha < 0.9f) 1f else 0.4f
-                }
-                contenedor.addView(v)
-            }
-            // "vacio" o cualquier otro valor: contenedor vacío, sin inflate
+    private fun inflarSlotClima(contenedor: android.widget.FrameLayout, esSlotA: Boolean) {
+        val v = layoutInflater.inflate(R.layout.slot_clima_expandido, contenedor, false)
+        if (esSlotA) {
+            slotAClimaEmoji  = v.findViewById(R.id.slotEmoji)
+            slotAClimaTemp   = v.findViewById(R.id.slotTempGrande)
+            slotAClimaDesc   = v.findViewById(R.id.slotDesc)
+            slotAClimaCiudad = v.findViewById(R.id.slotCiudadSlot)
+        } else {
+            slotBClimaEmoji  = v.findViewById(R.id.slotEmoji)
+            slotBClimaTemp   = v.findViewById(R.id.slotTempGrande)
+            slotBClimaDesc   = v.findViewById(R.id.slotDesc)
+            slotBClimaCiudad = v.findViewById(R.id.slotCiudadSlot)
         }
-        // Ocultar el slot shuffle si es radio — se sincroniza también en actualizarVisibilidadControles
+        contenedor.addView(v)
+    }
+
+    private fun inflarSlotShuffle(contenedor: android.widget.FrameLayout, esSlotA: Boolean) {
+        val v = layoutInflater.inflate(R.layout.slot_shuffle_repeat, contenedor, false)
+        val btnShuffle = v.findViewById<android.widget.ImageButton>(R.id.slotBtnShuffle)
+        val btnRepeat  = v.findViewById<android.widget.ImageButton>(R.id.slotBtnRepeat)
+        
+        if (esSlotA) {
+            slotAShuffleBtnShuffle = btnShuffle
+            slotAShuffleBtnRepeat  = btnRepeat
+        } else {
+            slotBShuffleBtnShuffle = btnShuffle
+            slotBShuffleBtnRepeat  = btnRepeat
+        }
+        
+        configurarBotonesShuffle(btnShuffle, btnRepeat)
+        contenedor.addView(v)
+    }
+
+    private fun configurarBotonesShuffle(btnShuffle: android.widget.ImageButton, btnRepeat: android.widget.ImageButton) {
+        btnShuffle.setOnClickListener {
+            runCatching {
+                Class.forName("android.media.session.MediaController")
+                    .getMethod("getTransportControls").invoke(null)
+            }
+            btnShuffle.alpha = if (btnShuffle.alpha < 0.9f) 1f else 0.4f
+        }
+        btnRepeat.setOnClickListener {
+            btnRepeat.alpha = if (btnRepeat.alpha < 0.9f) 1f else 0.4f
+        }
+    }
+
+    private fun sincronizarVisibilidadSlotRadio(contenedor: android.widget.FrameLayout, valor: String) {
         if (valor == "shuffle_repeat" && musicManager.esRadioActiva()) {
             contenedor.visibility = View.GONE
         }
     }
 
-    /**
-     * Actualiza SOLO las TextViews de clima en los slots que corresponda.
-     * Sin re-inflate, sin removeAllViews. Llamado desde onWeatherChanged().
-     */
     private fun actualizarSlotClima(state: WeatherManager.WeatherState) {
         val ciudad = prefs.getSafeString(Prefs.Key.UBICACION_NOM, Prefs.Default.UBICACION_NOM)
-        // Slot A clima
         slotAClimaTemp?.text   = "${state.temperatura}${state.unidad}"
         slotAClimaEmoji?.text  = state.emoji
         slotAClimaDesc?.text   = state.textoCorto
         slotAClimaCiudad?.text = ciudad
-        // Slot B clima
         slotBClimaTemp?.text   = "${state.temperatura}${state.unidad}"
         slotBClimaEmoji?.text  = state.emoji
         slotBClimaDesc?.text   = state.textoCorto
@@ -490,26 +478,33 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     // ─────────────────────────────────────────────────────────────────────
 
     override fun onWeatherChanged(state: WeatherManager.WeatherState) {
-        cardUi?.txtTempSourceLabel?.text = if (state.fuenteCanbus) "CANbus" else "API"
-        txtTiempoDock.text = state.textoCorto
+        actualizarWidgetsClimaClassic(state)
+        actualizarWidgetsClimaCard(state)
+        actualizarSlotClima(state)
+    }
+
+    private fun actualizarWidgetsClimaClassic(state: WeatherManager.WeatherState) {
         classicUi?.let { b ->
             b.txtMapTempValor.text = "${state.temperatura}°"
             b.txtMapEmoji.text     = state.emoji
         }
+    }
+
+    private fun actualizarWidgetsClimaCard(state: WeatherManager.WeatherState) {
         cardUi?.let { b ->
+            b.txtTempSourceLabel.text = if (state.fuenteCanbus) "CANbus" else "API"
+            txtTiempoDock.text = state.textoCorto
             b.txtWeatherDesc.text  = state.textoCorto
             b.txtWeatherCity.text  = prefs.getSafeString(Prefs.Key.UBICACION_NOM, Prefs.Default.UBICACION_NOM)
             b.txtWeatherLabel.text = "WEATHER ${state.emoji}"
         }
-        // Actualizar slots de clima si están inflados
-        actualizarSlotClima(state)
     }
 
     private fun onMusicStateChanged(state: MusicManager.MusicState) {
         ultimoEstado    = state
         ultimoTimestamp = System.currentTimeMillis()
 
-        actualizarVisibilidadControles(state)
+        actualizarVisibilidadControles()
         gestionarVisualizador(state)
         actualizarTextoMusica(state)
         actualizarIconoApp(state)
@@ -524,6 +519,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             return
         }
 
+        actualizarTemperaturaVisual(state)
+        actualizarRpmVisual(state)
+        actualizarLucesModoNoche(state)
+    }
+
+    private fun actualizarTemperaturaVisual(state: CarTelemetryManager.CarState) {
         val tempTexto = when (val t = state.temperaturaExterior) {
             is CarTelemetryManager.Dato.Valor -> {
                 weatherManager.actualizarTemperaturaCanbus(t.v)
@@ -535,12 +536,16 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             classicUi?.txtMapTempCanbus?.text = txt
             cardUi?.txtTiempoDockCanbus?.text = txt
         }
+    }
 
+    private fun actualizarRpmVisual(state: CarTelemetryManager.CarState) {
         val rpmTexto = if (state.rpm > 0) state.rpm.toString() else "--"
         classicUi?.txtRpm?.text  = rpmTexto
         cardUi?.txtRpmCard?.text = rpmTexto
         tachoViewCard?.setRpm(state.rpm)
+    }
 
+    private fun actualizarLucesModoNoche(state: CarTelemetryManager.CarState) {
         val lucesActuales: Boolean? = when (val l = state.lucesEncendidas) {
             is CarTelemetryManager.Dato.Valor -> l.v
             else -> null
@@ -551,30 +556,26 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // Música — métodos separados
-    // ─────────────────────────────────────────────────────────────────────
-
-    private fun actualizarVisibilidadControles(state: MusicManager.MusicState) {
+    private fun actualizarVisibilidadControles() {
         val esRadio = musicManager.esRadioActiva()
         val usaSkip = musicManager.radioUsaSkip()
 
-        // Progreso y tiempos: solo en música
         musicProgress.visibility  = if (esRadio) View.GONE else View.VISIBLE
         txtTimeCurrent?.visibility = if (esRadio) View.GONE else View.VISIBLE
         txtTimeTotal?.visibility   = if (esRadio) View.GONE else View.VISIBLE
-
-        // Play/Pause: oculto siempre en radio
         btnPlayPause.visibility = if (esRadio) View.GONE else View.VISIBLE
 
-        // controlsLayout: visible en música y en radio-skip
-        controlsLayout?.visibility = when {
-            !esRadio -> View.VISIBLE
-            usaSkip  -> View.VISIBLE
-            else     -> View.GONE
-        }
+        controlsLayout?.visibility = if (!esRadio || usaSkip) View.VISIBLE else View.GONE
 
-        // btnPrev / btnNext
+        configurarBotonesSiguienteAnterior(esRadio, usaSkip)
+
+        val slotAVal = prefs.getSafeString(Prefs.Key.SLOT_CARD_A, Prefs.Default.SLOT_CARD_A)
+        val slotBVal = prefs.getSafeString(Prefs.Key.SLOT_CARD_B, Prefs.Default.SLOT_CARD_B)
+        if (slotAVal == "shuffle_repeat") slotCardA?.visibility = if (esRadio) View.GONE else View.VISIBLE
+        if (slotBVal == "shuffle_repeat") slotCardB?.visibility = if (esRadio) View.GONE else View.VISIBLE
+    }
+
+    private fun configurarBotonesSiguienteAnterior(esRadio: Boolean, usaSkip: Boolean) {
         when {
             !esRadio -> {
                 btnPrev?.let {
@@ -603,12 +604,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 btnNext?.visibility = View.GONE
             }
         }
-
-        // Slots modulares: ocultar shuffle/repeat en modo radio
-        val slotAVal = prefs.getSafeString(Prefs.Key.SLOT_CARD_A, Prefs.Default.SLOT_CARD_A)
-        val slotBVal = prefs.getSafeString(Prefs.Key.SLOT_CARD_B, Prefs.Default.SLOT_CARD_B)
-        if (slotAVal == "shuffle_repeat") slotCardA?.visibility = if (esRadio) View.GONE else View.VISIBLE
-        if (slotBVal == "shuffle_repeat") slotCardB?.visibility = if (esRadio) View.GONE else View.VISIBLE
     }
 
     private fun gestionarVisualizador(state: MusicManager.MusicState) {
@@ -624,24 +619,20 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
         wv.visibility = View.VISIBLE
 
-        when (modo) {
-            "reactive" -> {
-                val tienePermiso = ContextCompat.checkSelfPermission(
-                    this, Manifest.permission.RECORD_AUDIO
-                ) == PackageManager.PERMISSION_GRANTED
-
-                if (tienePermiso) {
-                    val sessionId = musicManager.getAudioSessionId()
-                    wv.iniciarConVisualizer(if (sessionId > 0) sessionId else 0)
-                } else {
-                    wv.iniciar()
-                    if (!prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)) {
-                        prefs.edit().putBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, true).apply()
-                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
-                    }
+        if (modo == "reactive") {
+            val tienePermiso = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (tienePermiso) {
+                val sessionId = musicManager.getAudioSessionId()
+                wv.iniciarConVisualizer(if (sessionId > 0) sessionId else 0)
+            } else {
+                wv.iniciar()
+                if (!prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)) {
+                    prefs.edit().putBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, true).apply()
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
                 }
             }
-            else -> wv.iniciar()
+        } else {
+            wv.iniciar()
         }
     }
 
@@ -669,11 +660,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
 
-    /**
-     * FIX bug carátula pegada en radio:
-     * Si caratula == null y es radio activa, NO limpiamos imgAlbum — mantenemos
-     * la última carátula visible hasta que llegue una nueva válida.
-     */
     private fun actualizarCaratula(state: MusicManager.MusicState) {
         if (state.caratula != null) {
             imgAlbum.setImageBitmap(state.caratula)
@@ -685,8 +671,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
 
         if (ui is Binding.Card) {
-            (btnPlayPause as? ImageView)?.imageTintList =
-                android.content.res.ColorStateList.valueOf(Color.BLACK)
+            (btnPlayPause as? ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
         }
     }
 
@@ -696,30 +681,23 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
 
-    // FIX: cancelar el Job anterior antes de lanzar uno nuevo para no
-    // acumular coroutines en el Cortex-A53 con cada cambio de estado.
     private fun iniciarProgresoCoroutine(initialState: MusicManager.MusicState) {
-        progresoJob?.cancel()
-        progresoJob = lifecycleScope.launch {
+        progressJob?.cancel()
+        progressJob = uiScope.launch {
             var estado = initialState
             while (isActive && musicManager.estaReproduciendo()) {
                 if (estado.duracion > 0) {
                     musicProgress.max = estado.duracion.toInt()
-                    val actual = (estado.posicion + (System.currentTimeMillis() - ultimoTimestamp))
-                        .coerceAtMost(estado.duracion)
+                    val actual = (estado.posicion + (System.currentTimeMillis() - ultimoTimestamp)).coerceAtMost(estado.duracion)
                     musicProgress.progress = actual.toInt()
                     txtTimeCurrent?.text = formatearTiempo(actual)
                     txtTimeTotal?.text   = formatearTiempo(estado.duracion)
                 }
-                delay(1_000L)
+                delay(1000L)
                 estado = ultimoEstado ?: break
             }
         }
     }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // Tema y fondo
-    // ─────────────────────────────────────────────────────────────────────
 
     private fun aplicarFondoDinamico(bitmap: Bitmap) {
         val temaActual = prefs.getSafeString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
@@ -728,20 +706,14 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             return
         }
 
-        // FIX AC8257: escalar el bitmap a 64×64 antes de pasarlo a Palette.
-        // Palette.generate() analiza todos los píxeles en el hilo de cálculo;
-        // en el Cortex-A53 (4 núcleos a 2 GHz) una carátula de 512×512 tarda
-        // ~80-120ms extra vs ~5ms con 64×64. El resultado visual es idéntico.
         val muestra = Bitmap.createScaledBitmap(bitmap, 64, 64, false)
 
         androidx.palette.graphics.Palette.from(muestra).generate { palette ->
-            // Liberar la copia 64×64 — ya no se necesita después de este callback.
-            // El bitmap original (bitmap) NO se recicla aquí porque lo usa imgAlbum.
             muestra.recycle()
             paletteActiva.set(false)
+            if (isFinishing || isDestroyed) return@generate
 
-            val vibrant = palette?.getVibrantColor(Color.parseColor("#1A1A2E"))
-                ?: Color.parseColor("#1A1A2E")
+            val vibrant = palette?.getVibrantColor(Color.parseColor("#1A1A2E")) ?: Color.parseColor("#1A1A2E")
             val dimmed  = ThemeManager.dimColor(vibrant, 0.4f)
 
             animatedBackground?.setColores(vibrant, dimmed)
@@ -752,12 +724,10 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             } else null
             sincronizarLedsFisicos(ledColor)
 
-            val lum = (0.299 * Color.red(vibrant) + 0.587 * Color.green(vibrant) +
-                    0.114 * Color.blue(vibrant)) / 255
+            val lum = (0.299 * Color.red(vibrant) + 0.587 * Color.green(vibrant) + 0.114 * Color.blue(vibrant)) / 255
             radioWaveView?.setColor(if (lum > 0.5) WAVE_COLOR_DARK else WAVE_COLOR_LIGHT)
 
-            cardUi?.musicProgress?.progressTintList =
-                android.content.res.ColorStateList.valueOf(vibrant)
+            cardUi?.musicProgress?.progressTintList = android.content.res.ColorStateList.valueOf(vibrant)
         }
     }
 
@@ -783,14 +753,9 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun aplicarModoNocheAutomatico(lucesEncendidas: Boolean?) {
-        val tema = if (lucesEncendidas == true) "Dark"
-        else prefs.getSafeString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val tema = if (lucesEncendidas == true) "Dark" else prefs.getSafeString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         aplicarTemaSeleccionadoManual(tema)
     }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // Modo noche
-    // ─────────────────────────────────────────────────────────────────────
 
     private fun aplicarModoNoche() {
         val esNoche = when (modoNocheForzado) {
@@ -817,62 +782,40 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         if (modoNocheForzado == "auto") aplicarModoNoche()
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // GPS
-    // ─────────────────────────────────────────────────────────────────────
-
     @SuppressLint("MissingPermission")
     private fun iniciarGPS() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED) return
-
-        val lm = locationManager
-            ?: (getSystemService(LOCATION_SERVICE) as LocationManager).also { locationManager = it }
-
-        val provider = if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER))
-            LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
-
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        val lm = locationManager ?: (getSystemService(LOCATION_SERVICE) as LocationManager).also { locationManager = it }
+        val provider = if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
         try {
             lm.requestLocationUpdates(provider, 2_000L, 2f, locationListener)
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            android.util.Log.e("HomeActivity", "Error GPS: ${e.message}")
+        }
     }
 
     private fun detenerGPS() {
-        try { locationManager?.removeUpdates(locationListener) } catch (_: Exception) {}
+        try { 
+            locationManager?.removeUpdates(locationListener) 
+        } catch (e: Exception) {
+            android.util.Log.e("HomeActivity", "Error detener GPS: ${e.message}")
+        }
     }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // UI helpers
-    // ─────────────────────────────────────────────────────────────────────
 
     @SuppressLint("MissingPermission")
     private fun actualizarIconosEstado() {
-        val tieneGps  = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        val gpsActivo = tieneGps &&
-                (getSystemService(LOCATION_SERVICE) as LocationManager)
-                    .isProviderEnabled(LocationManager.GPS_PROVIDER)
-
-        iconGps.imageTintList = android.content.res.ColorStateList.valueOf(
-            Color.parseColor(if (gpsActivo) "#4CAF50" else "#555555")
-        )
-
-        val bt         = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
-        val btConectado = bt?.isEnabled == true &&
-                bt.bondedDevices?.any { it.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED } == true
-
-        iconBluetooth.imageTintList = android.content.res.ColorStateList.valueOf(
-            Color.parseColor(if (btConectado) "#2196F3" else "#555555")
-        )
+        val tieneGps  = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val gpsActivo = tieneGps && (getSystemService(LOCATION_SERVICE) as LocationManager).isProviderEnabled(LocationManager.GPS_PROVIDER)
+        iconGps.imageTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(if (gpsActivo) "#4CAF50" else "#555555"))
+        val bt = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        val btConectado = bt?.isEnabled == true && bt.bondedDevices?.any { it.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED } == true
+        iconBluetooth.imageTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(if (btConectado) "#2196F3" else "#555555"))
     }
 
     private fun actualizarRelojYCalendario() {
         val ahora   = Date()
-        val formato = if (prefs.getSafeString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA) == "12")
-            fmtHora12 else fmtHora24
+        val formato = if (prefs.getSafeString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA) == "12") fmtHora12 else fmtHora24
         txtClock.text = formato.format(ahora)
-
         classicUi?.let { b ->
             b.txtMapDiaSemana.text = fmtDiaSem.format(ahora).uppercase()
             b.txtMapDia.text       = fmtDiaNum.format(ahora)
@@ -892,27 +835,19 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private fun capturarThumbnailDashboard() {
         val rootView = window.decorView.rootView
         if (rootView.width == 0 || rootView.height == 0) return
-
-        lifecycleScope.launch(Dispatchers.Main) {
+        lifecycleScope.launch {
             delay(500)
             if (isDestroyed || isFinishing) return@launch
             val escala = 0.25f
-            val bmp    = Bitmap.createBitmap(
-                (rootView.width  * escala).toInt(),
-                (rootView.height * escala).toInt(),
-                Bitmap.Config.RGB_565
-            )
+            val bmp = android.graphics.Bitmap.createBitmap((rootView.width * escala).toInt(), (rootView.height * escala).toInt(), android.graphics.Bitmap.Config.RGB_565)
             val canvas = android.graphics.Canvas(bmp)
             canvas.scale(escala, escala)
             rootView.draw(canvas)
-
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val tipo     = prefs.getSafeString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
+                    val tipo = prefs.getSafeString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
                     val fileName = if (tipo == "card") "dashboard_card.jpg" else "dashboard_classic.jpg"
-                    FileOutputStream(File(filesDir, fileName)).use { out ->
-                        bmp.compress(Bitmap.CompressFormat.JPEG, 60, out)
-                    }
+                    FileOutputStream(java.io.File(filesDir, fileName)).use { out -> bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, out) }
                 }
                 bmp.recycle()
             }
@@ -936,15 +871,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // Botones
-    // ─────────────────────────────────────────────────────────────────────
-
     private fun configurarBotones() {
         btnHome.setOnClickListener {
-            // Botón Home en pantalla: limpia navegación activa y vuelve al estado base
-            // del launcher. NO limpia la sesión — el usuario sigue en su perfil.
-            // Para cambiar de perfil debe abrir el cajón de apps y entrar en BLACKBIRD.
             mapManager?.limpiarBusqueda()
             cardUi?.let { b ->
                 b.navInfoCard.visibility    = View.GONE
@@ -953,126 +881,70 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
         btnPhone.setOnClickListener {
             val pkg = prefs.getSafeString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE)
-            packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
-                ?: AlertUtils.show(this, "App de teléfono no instalada")
+            packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) } ?: AlertUtils.show(this, "App de teléfono no instalada")
         }
-        btnApps.setOnClickListener     { startActivity(Intent(this, AppsActivity::class.java)) }
-        btnMusic.setOnClickListener    {
-            musicManager.getPaqueteActivo()?.let { pkg ->
-                packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
-            }
-        }
+        btnApps.setOnClickListener { startActivity(Intent(this, AppsActivity::class.java)) }
+        btnMusic.setOnClickListener { musicManager.getPaqueteActivo()?.let { pkg -> packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) } } }
         btnNav.setOnClickListener {
             val pkg = prefs.getSafeString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
-            packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
-                ?: AlertUtils.show(this, "App de navegación no instalada")
+            packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) } ?: AlertUtils.show(this, "App de navegación no instalada")
         }
         btnWeb.setOnClickListener {
             val pkg = prefs.getSafeString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH)
-            val launched = runCatching {
-                packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
-            }.isSuccess
-            if (!launched) {
-                // Fallback: abrir Google en el navegador por defecto
-                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com")))
-            }
+            val launched = runCatching { packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) } }.isSuccess
+            if (!launched) startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com")))
         }
         btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         btnSelectorMusica.setOnClickListener { mostrarSelectorMusica(it) }
         btnPlayPause.setOnClickListener { musicManager.togglePlayPause() }
-        btnNext?.setOnClickListener    { musicManager.siguiente() }
-        btnPrev?.setOnClickListener    { musicManager.anterior() }
+        btnNext?.setOnClickListener { musicManager.siguiente() }
+        btnPrev?.setOnClickListener { musicManager.anterior() }
         musicWidget.setOnClickListener { if (musicManager.esRadioActiva()) musicManager.togglePlayPause() }
-
         classicUi?.let { b ->
-            b.btnModoNoche?.setOnClickListener {
-                modoNocheForzado = when (modoNocheForzado) {
-                    "auto" -> "on"; "on" -> "off"; else -> "auto"
-                }
+            b.btnModoNoche.setOnClickListener {
+                modoNocheForzado = when (modoNocheForzado) { "auto" -> "on"; "on" -> "off"; else -> "auto" }
                 aplicarModoNoche()
             }
             b.btnMiUbicacion.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
-
-            // FIX AC8257/GE8300: moveCamera en lugar de animateCamera para zoom.
-            // animateCamera lanza una animación en el render thread de Maps; combinada
-            // con el overlay de radares y el estilo dark provoca jank visible en la GE8300.
-            b.btnZoomIn.setOnClickListener  {
-                mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn())
-            }
-            b.btnZoomOut.setOnClickListener {
-                mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut())
-            }
+            b.btnZoomIn.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) }
+            b.btnZoomOut.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) }
             b.btnBuscar.setOnClickListener {
                 val q = b.editBusqueda.text.toString()
                 if (q.isNotBlank()) mapManager?.buscar(q)
             }
         }
         cardUi?.let { b ->
-            // FIX AC8257/GE8300: moveCamera en lugar de animateCamera (misma razón que arriba).
-            b.btnZoomInCard.setOnClickListener  {
-                mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn())
-            }
-            b.btnZoomOutCard.setOnClickListener {
-                mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut())
-            }
-            b.btnVolume.setOnClickListener {
-                (getSystemService(AUDIO_SERVICE) as android.media.AudioManager)
-                    .adjustStreamVolume(
-                        android.media.AudioManager.STREAM_MUSIC,
-                        android.media.AudioManager.ADJUST_SAME,
-                        android.media.AudioManager.FLAG_SHOW_UI
-                    )
-            }
+            b.btnZoomInCard.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) }
+            b.btnZoomOutCard.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) }
+            b.btnVolume.setOnClickListener { (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_SAME, android.media.AudioManager.FLAG_SHOW_UI) }
             b.btnCompass.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
-            b.weatherWidget.setOnClickListener {
-                weatherManager.pedirConPrefs(ignorarThrottle = true)
-            }
+            b.weatherWidget.setOnClickListener { weatherManager.pedirConPrefs(ignorarThrottle = true) }
         }
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // Selector de música
-    // ─────────────────────────────────────────────────────────────────────
-
     private fun mostrarSelectorMusica(anchorView: View) {
         menuMusicaPopup?.dismiss()
-
-        val popupView  = layoutInflater.inflate(R.layout.popup_musica, null)
+        val popupView = layoutInflater.inflate(R.layout.popup_musica, null)
         val contenedor = popupView.findViewById<LinearLayout>(R.id.menuContenedor)
-
-        // Mostramos el popup inmediatamente aunque esté vacío (truco de fluidez)
-        menuMusicaPopup = PopupWindow(
-            popupView,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            true
-        ).apply {
+        menuMusicaPopup = PopupWindow(popupView, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             elevation = 20f
             showAsDropDown(anchorView, -200, 15)
         }
-
-        // Carga asíncrona de apps en IO
-        lifecycleScope.launch(Dispatchers.IO) {
-            val appsMusica = obtenerAppsDeMusica()
-
-            withContext(Dispatchers.Main) {
-                if (isFinishing || isDestroyed || menuMusicaPopup?.isShowing != true) return@withContext
-
-                appsMusica.forEach { pkg ->
-                    runCatching {
-                        val appInfo = packageManager.getApplicationInfo(pkg, 0)
-                        val fila    = layoutInflater.inflate(R.layout.item_menu_musica, contenedor, false)
-                        fila.findViewById<ImageView>(R.id.imgMenuApp)
-                            .setImageDrawable(packageManager.getApplicationIcon(appInfo))
-                        fila.findViewById<TextView>(R.id.txtMenuApp).text =
-                            packageManager.getApplicationLabel(appInfo).toString()
-                        fila.setOnClickListener {
-                            musicManager.seleccionarApp(pkg)
-                            menuMusicaPopup?.dismiss()
-                        }
-                        contenedor.addView(fila)
+        lifecycleScope.launch {
+            val appsMusica = withContext(Dispatchers.IO) { obtenerAppsDeMusica() }
+            if (isFinishing || isDestroyed || menuMusicaPopup?.isShowing != true) return@launch
+            appsMusica.forEach { pkg ->
+                runCatching {
+                    val appInfo = packageManager.getApplicationInfo(pkg, 0)
+                    val fila = layoutInflater.inflate(R.layout.item_menu_musica, contenedor, false)
+                    fila.findViewById<ImageView>(R.id.imgMenuApp).setImageDrawable(packageManager.getApplicationIcon(appInfo))
+                    fila.findViewById<TextView>(R.id.txtMenuApp).text = packageManager.getApplicationLabel(appInfo).toString()
+                    fila.setOnClickListener {
+                        musicManager.seleccionarApp(pkg)
+                        menuMusicaPopup?.dismiss()
                     }
+                    contenedor.addView(fila)
                 }
             }
         }
@@ -1080,65 +952,21 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     private fun obtenerAppsDeMusica(): List<String> {
         val paquetes = mutableSetOf<String>()
-
-        packageManager.queryIntentActivities(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC), 0
-        ).forEach { paquetes.add(it.activityInfo.packageName) }
-
-        packageManager.queryBroadcastReceivers(
-            Intent(Intent.ACTION_MEDIA_BUTTON), 0
-        ).forEach { paquetes.add(it.activityInfo.packageName) }
-
+        packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC), 0).forEach { paquetes.add(it.activityInfo.packageName) }
+        packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON), 0).forEach { paquetes.add(it.activityInfo.packageName) }
         musicManager.getPaqueteActivo()?.let { paquetes.add(it) }
-
-        listOf(
-            "com.spotify.music",
-            "deezer.android.app",
-            "fm.rockfm.radio",
-            "com.google.android.music",
-            "com.amazon.mp3",
-            "com.apple.android.music",
-            "com.tidal.wave",
-            "com.soundcloud.android",
-            "com.android.car.radio",
-            "com.ivoox.app.android",
-            "es.cope.android",
-            "com.onda.android",
-            "es.cadenaser.android",
-            "com.mytuner.radio",
-            "com.radio.fmradio",
-            "com.jancar.radio",
-            "com.xyauto.radio",
-            "com.android.fmradio",
-        ).forEach { pkg ->
+        listOf("com.spotify.music", "deezer.android.app", "fm.rockfm.radio", "com.google.android.music", "com.amazon.mp3", "com.apple.android.music", "com.tidal.wave", "com.soundcloud.android", "com.android.car.radio", "com.ivoox.app.android", "es.cope.android", "com.onda.android", "es.cadenaser.android", "com.mytuner.radio", "com.radio.fmradio", "com.jancar.radio", "com.xyauto.radio", "com.android.fmradio").forEach { pkg ->
             runCatching { packageManager.getPackageInfo(pkg, 0); paquetes.add(pkg) }
         }
-
-        return paquetes
-            .filter { it != packageName }
-            .sortedBy {
-                runCatching {
-                    packageManager.getApplicationLabel(
-                        packageManager.getApplicationInfo(it, 0)
-                    ).toString()
-                }.getOrDefault(it)
-            }
+        return paquetes.filter { it != packageName }.sortedBy { runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(it, 0)).toString() }.getOrDefault(it) }
     }
-
-    // ── Helper LEDs físicos ───────────────────────────────────────────────
 
     private fun sincronizarLedsFisicos(colorDinamico: Int? = null) {
         val ledMode = prefs.getSafeString(Prefs.Key.LED_MODE, Prefs.Default.LED_MODE)
-        if (ledMode == "static") {
-            val staticColor = prefs.getInt(Prefs.Key.LED_STATIC_COLOR, Prefs.Default.LED_STATIC_COLOR)
-            ThemeManager.updatePhysicalButtonsColor(applicationContext, staticColor)
-        } else {
-            val colorFinal = colorDinamico ?: android.graphics.Color.parseColor("#FFFF0000")
-            ThemeManager.updatePhysicalButtonsColor(applicationContext, colorFinal)
-        }
+        val colorFinal = if (ledMode == "static") prefs.getInt(Prefs.Key.LED_STATIC_COLOR, Prefs.Default.LED_STATIC_COLOR) else (colorDinamico ?: android.graphics.Color.parseColor("#FFFF0000"))
+        ThemeManager.updatePhysicalButtonsColor(applicationContext, colorFinal)
     }
 
-    // ─────────────────────────────────────────────────────────────────────
     companion object {
         private const val REQ_RECORD_AUDIO = 1001
         private val WAVE_COLOR_DARK  = Color.parseColor("#CC000000")

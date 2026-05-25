@@ -28,4 +28,11 @@
     <string name="app_no_instalada">La app «%1$s» no está instalada.</string>
     <string name="permiso_gps_denegado">Permiso de GPS denegado</string>
     <string name="esperando_musica">Esperando música...</string>
+    <string name="fuente_canbus">CANbus</string>
+    <string name="fuente_api">API</string>
+    <string name="calculando">Calculando...</string>
+    <string name="app_no_encontrada">Aplicación no encontrada</string>
+    <string name="radio_fm">Radio FM</string>
+    <string name="wifi_sin_redes">No se han encontrado redes Wi-Fi cercanas</string>
+    <string name="wifi_falta_permiso">Falta permiso de ubicación para ver redes</string>
 </resources>

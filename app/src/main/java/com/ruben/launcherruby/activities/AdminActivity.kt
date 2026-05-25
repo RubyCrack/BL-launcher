@@ -85,14 +85,6 @@ class AdminActivity : AppCompatActivity() {
     private fun aplicarTema() {
         val tema = prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) ?: "Dark"
 
-        // Lista de elementos visuales a actualizar
-        val viewsAActualizar = listOf(
-            binding.btnGuardar,
-            binding.txtAdminTitle,
-            binding.editNombrePapa,
-            binding.editNombreRuben
-        )
-
         // Lógica de color para textos y botones
         val esTemaClaro = (tema == "Light")
         val colorTexto = if (esTemaClaro) android.graphics.Color.BLACK else android.graphics.Color.WHITE
@@ -137,12 +129,16 @@ class AdminActivity : AppCompatActivity() {
         binding.btnVolver.setOnClickListener { finish() }
 
         binding.editUbicacion.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                // No action needed before text changes
+            }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val query = s.toString().trim()
                 if (query.length > 2) ejecutarBusquedaRemota(query)
             }
-            override fun afterTextChanged(s: Editable?) {}
+            override fun afterTextChanged(s: Editable?) {
+                // No action needed after text changes
+            }
         })
     }
 
@@ -154,7 +150,7 @@ class AdminActivity : AppCompatActivity() {
         opcionesLauncher.clear()
 
         val intentHome = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
-        val launchers = packageManager.queryIntentActivities(intentHome, PackageManager.MATCH_DEFAULT_ONLY)
+        val launchers = packageManager.queryIntentActivities(intentHome, PackageManager.MATCH_DEFAULT_ONLY).toList()
 
         launchers.forEach { info ->
             val pkg = info.activityInfo.packageName
@@ -175,15 +171,8 @@ class AdminActivity : AppCompatActivity() {
         binding.editNombrePapa.setText(prefs.getString(Prefs.Key.NOMBRE_PAPA, getString(R.string.nombre_papa_default)))
         binding.editNombreRuben.setText(prefs.getString(Prefs.Key.NOMBRE_RUBEN, getString(R.string.nombre_ruben_default)))
 
-        val pathPapa = prefs.getString(Prefs.Key.FOTO_PAPA, null)
-        if (pathPapa != null && File(pathPapa).exists()) {
-            binding.imgPapaAdminPhoto.setImageURI(Uri.fromFile(File(pathPapa)))
-        }
-
-        val pathRuben = prefs.getString(Prefs.Key.FOTO_RUBEN, null)
-        if (pathRuben != null && File(pathRuben).exists()) {
-            binding.imgRubenAdminPhoto.setImageURI(Uri.fromFile(File(pathRuben)))
-        }
+        cargarFotoOptimizado(prefs.getString(Prefs.Key.FOTO_PAPA, null),  binding.imgPapaAdminPhoto)
+        cargarFotoOptimizado(prefs.getString(Prefs.Key.FOTO_RUBEN, null), binding.imgRubenAdminPhoto)
 
         if (opcionesLauncher.isNotEmpty()) {
             val pkgP = prefs.getString(Prefs.Key.PKG_PAPA, packageName)
@@ -206,6 +195,14 @@ class AdminActivity : AppCompatActivity() {
             return
         }
 
+        actualizarPreferencias(nP, nR, ubi)
+        resolverCoordenadasAsync(ubi)
+
+        AlertUtils.show(this, getString(R.string.toast_guardados))
+        finish()
+    }
+
+    private fun actualizarPreferencias(nP: String, nR: String, ubi: String) {
         prefs.edit().apply {
             putString(Prefs.Key.NOMBRE_PAPA, nP)
             putString(Prefs.Key.NOMBRE_RUBEN, nR)
@@ -215,28 +212,35 @@ class AdminActivity : AppCompatActivity() {
                 putString(Prefs.Key.PKG_RUBEN, opcionesLauncher[indiceRuben].second)
             }
         }.apply()
+    }
 
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    GeocoderApi33.obtenerUbicacion(this@AdminActivity, ubi) { address ->
-                        if (!isDestroyed && address != null) {
-                            runOnUiThread { guardarLatLon(address) }
+    private fun resolverCoordenadasAsync(ubi: String) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        GeocoderApi33.obtenerUbicacion(this@AdminActivity, ubi) { address ->
+                            if (!isDestroyed && address != null) {
+                                runOnUiThread { guardarLatLon(address) }
+                            }
                         }
+                    } else {
+                        obtenerUbicacionLegacy(ubi)
                     }
-                } else {
-                    @Suppress("DEPRECATION")
-                    val geocoder = Geocoder(this@AdminActivity)
-                    val address = geocoder.getFromLocationName(ubi, 1)?.firstOrNull()
-                    if (!isDestroyed && address != null) {
-                        runOnUiThread { guardarLatLon(address) }
-                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("AdminActivity", "Error Geocoder: ${e.message}")
                 }
-            } catch (e: Exception) { e.printStackTrace() }
+            }
         }
+    }
 
-        AlertUtils.show(this, getString(R.string.toast_guardados))
-        finish()
+    @Suppress("DEPRECATION")
+    private fun obtenerUbicacionLegacy(ubi: String) {
+        val geocoder = Geocoder(this@AdminActivity)
+        val address = geocoder.getFromLocationName(ubi, 1)?.firstOrNull()
+        if (!isDestroyed && address != null) {
+            runOnUiThread { guardarLatLon(address) }
+        }
     }
 
     private object GeocoderApi33 {
@@ -261,29 +265,65 @@ class AdminActivity : AppCompatActivity() {
 
     private fun ejecutarBusquedaRemota(query: String) {
         searchJob?.cancel()
-        searchJob = lifecycleScope.launch(Dispatchers.IO) {
+        searchJob = lifecycleScope.launch {
             delay(500)
-            try {
-                val url = URL("https://nominatim.openstreetmap.org/search?q=${query.replace(" ", "+")}&countrycodes=es&format=json&limit=5")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    setRequestProperty("User-Agent", "BlackBirdLauncher")
-                }
-                if (conn.responseCode == 200) {
-                    val text = conn.inputStream.bufferedReader().use { it.readText() }
-                    val array = JSONArray(text)
-                    val results = (0 until array.length()).map {
-                        val parts = array.getJSONObject(it).getString("display_name").split(",")
-                        (if (parts.size > 1) "${parts[0]}, ${parts[1]}" else parts[0]).trim()
+            val results = buscarSugerenciasUbicacion(query)
+            if (!isFinishing && results.isNotEmpty()) {
+                val adapter = ArrayAdapter(this@AdminActivity, android.R.layout.simple_dropdown_item_1line, results)
+                binding.editUbicacion.setAdapter(adapter)
+                if (binding.editUbicacion.hasFocus()) binding.editUbicacion.showDropDown()
+            }
+        }
+    }
+
+    private suspend fun buscarSugerenciasUbicacion(query: String): List<String> = withContext(Dispatchers.IO) {
+        try {
+            val encodedQuery = query.replace(" ", "+")
+            val url = URL("https://nominatim.openstreetmap.org/search?q=$encodedQuery&countrycodes=es&format=json&limit=5")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", "BlackBirdLauncher")
+            }
+            if (conn.responseCode == 200) {
+                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                return@withContext parsearResultadosUbicacion(text)
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("AdminActivity", "Error busqueda: ${e.message}")
+        }
+        emptyList()
+    }
+
+    private fun parsearResultadosUbicacion(json: String): List<String> {
+        val array = JSONArray(json)
+        return (0 until array.length()).map {
+            val parts = array.getJSONObject(it).getString("display_name").split(",")
+            (if (parts.size > 1) "${parts[0]}, ${parts[1]}" else parts[0]).trim()
+        }
+    }
+
+    private fun cargarFotoOptimizado(path: String?, imageView: android.widget.ImageView) {
+        if (path != null && File(path).exists()) {
+            lifecycleScope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    val options = android.graphics.BitmapFactory.Options().apply {
+                        inJustDecodeBounds = true
+                        android.graphics.BitmapFactory.decodeFile(path, this)
+                        inSampleSize = if (outWidth > 400) outWidth / 256 else 1
+                        inJustDecodeBounds = false
+                        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
                     }
-                    withContext(Dispatchers.Main) {
-                        if (!isFinishing) {
-                            val adapter = ArrayAdapter(this@AdminActivity, android.R.layout.simple_dropdown_item_1line, results)
-                            binding.editUbicacion.setAdapter(adapter)
-                            if (binding.editUbicacion.hasFocus()) binding.editUbicacion.showDropDown()
-                        }
-                    }
+                    android.graphics.BitmapFactory.decodeFile(path, options)
                 }
-            } catch (e: Exception) { e.printStackTrace() }
+                actualizarImagenSiCorresponde(bmp, imageView)
+            }
+        }
+    }
+
+    private fun actualizarImagenSiCorresponde(bmp: android.graphics.Bitmap?, imageView: android.widget.ImageView) {
+        if (!isDestroyed) {
+            imageView.setImageBitmap(bmp)
+        } else {
+            bmp?.recycle()
         }
     }
 
