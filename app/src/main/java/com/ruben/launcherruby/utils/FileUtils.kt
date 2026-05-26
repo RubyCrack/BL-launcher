@@ -15,14 +15,14 @@ object FileUtils {
 
     // Scope de nivel de objeto para guardarImagenLocalAsync().
     // El lifecycle está ligado al objeto (singleton de app), correcto para IO de utilidad.
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ioScope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
 
     /** Suspend: debe llamarse desde una coroutine (launch(IO) o viewModelScope). */
     suspend fun guardarImagenLocal(
         context: Context,
         uri: Uri,
         fileName: String
-    ): String? = withContext(Dispatchers.IO) {
+    ): String? = withContext(DispatcherProvider.io) {
         try {
             val inputStream = context.contentResolver.openInputStream(uri)
                 ?: run {
@@ -52,7 +52,7 @@ object FileUtils {
     ) {
         ioScope.launch {
             val path = guardarImagenLocal(context, uri, fileName)
-            withContext(Dispatchers.Main) { onDone(path) }
+            withContext(DispatcherProvider.main) { onDone(path) }
         }
     }
 }

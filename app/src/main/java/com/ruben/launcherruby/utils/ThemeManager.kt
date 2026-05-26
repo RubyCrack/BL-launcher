@@ -20,7 +20,7 @@ object ThemeManager {
 
     // Scope de nivel de objeto para no crear un CoroutineScope desechable
     // en cada llamada a updatePhysicalButtonsColor().
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ioScope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
 
     private val themes = mapOf(
         "Light"          to ThemeColors(0xFFD4CFC9.toInt(), 0xFFEAE6E1.toInt(), 0xFF2C7BE5.toInt()),

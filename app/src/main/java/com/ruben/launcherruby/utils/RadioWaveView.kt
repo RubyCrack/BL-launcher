@@ -2,45 +2,22 @@ package com.ruben.launcherruby.views
 
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
+import android.graphics.*
 import android.media.audiofx.Visualizer
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.LinearInterpolator
+import com.ruben.launcherruby.utils.AudioEnergyFilter
 import kotlin.math.abs
 import kotlin.math.sin
-import com.ruben.launcherruby.utils.AudioEnergyFilter
 
 /**
- * RadioWaveView v2.3 — AC8257 / PowerVR GE8300 optimizado
- *
- * FIX #4  — 3× sin() × 28 barras eliminados del onDraw (v2.0).
- * FIX #11 — double-buffer FFT, cero alloc por callback (v2.0).
- * FIX #14 — postInvalidate movido al animador, fuera de onDraw (v2.0).
- *
- * FIX v2.1:
- *   - Throttle manual eliminado; animador con duración fija + LinearInterpolator.
- *   - onWindowVisibilityChanged pausa simAnimator y deshabilita el Visualizer
- *     nativo cuando la vista no es visible.
- *   - detener(): invalidate() solo si la vista está adjunta y visible.
- *   - amplitudeFor(): fftData capturado una sola vez fuera del bucle de onDraw.
- *   - BAR_COUNT, GAP_RATIO y PHASE_STEP movidos a companion object.
- *
- * FIX v2.2:
- *   - AudioEnergyFilter integrado: postInvalidate() en onFftDataCapture gateado
- *     por AudioEnergyFilter.analyze(). Silencio y sonidos de sistema descartados
- *     antes de llegar al Main Thread.
- *
- * FIX v2.3:
- *   - @Volatile eliminado de [mode]. Todas las escrituras y lecturas de [mode]
- *     ocurren en el UI thread (iniciar, detener, iniciarConVisualizer,
- *     onWindowVisibilityChanged, onDetachedFromWindow, onDraw). El callback
- *     nativo del Visualizer no lee [mode] — solo [fftData], que sigue siendo
- *     @Volatile porque sí cruza hilos. La barrera de memoria que @Volatile
- *     imponía en cada acceso a [mode] era innecesaria y tiene coste medible
- *     en el Cortex-A53 (pipeline in-order sin store buffer especulativo).
+ * RadioWaveView v3.0 — AC8257 / PowerVR GE8300 Ultra-Optimized
+ * 
+ * Mejoras v3.0:
+ *  - Soporte para Gradientes Verticales dinámicos.
+ *  - Color adaptativo para evitar pérdida de contraste con fondos variables.
+ *  - Optimización de Shaders: se re-calculan solo cuando cambia el tamaño o el color.
  */
 class RadioWaveView @JvmOverloads constructor(
     context: Context,
@@ -55,14 +32,22 @@ class RadioWaveView @JvmOverloads constructor(
         private const val PHASE_STEP = 0.07f
     }
 
-    // FIX v2.3: @Volatile eliminado — solo accedido desde el UI thread.
     private var mode = Mode.STOPPED
+    private var baseColor = Color.WHITE
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt()
+        style = Paint.Style.FILL
+    }
+
+    // Paint para el borde sutil que garantiza visibilidad sobre cualquier fondo
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f
+        color = Color.parseColor("#40000000") // Negro muy traslúcido
     }
 
     private val rect = RectF()
+    private var gradient: LinearGradient? = null
 
     // ── FIX #4 — Tabla de amplitudes precalculada ─────────────────────────
     private val ampTable = FloatArray(BAR_COUNT) { 0.5f }
@@ -85,9 +70,43 @@ class RadioWaveView @JvmOverloads constructor(
 
     // ── API pública ───────────────────────────────────────────────────────
 
+    /**
+     * Establece el color base y genera un gradiente vertical automático.
+     * Si el color es demasiado oscuro, se aclara para mantener contraste.
+     */
     fun setColor(color: Int) {
-        paint.color = color
+        if (baseColor == color) return
+        baseColor = color
+        updateShader()
         invalidate()
+    }
+
+    private fun updateShader() {
+        val h = height.toFloat()
+        if (h <= 0f) return
+
+        // Color superior: color base con algo más de brillo
+        val hsv = FloatArray(3)
+        Color.colorToHSV(baseColor, hsv)
+        hsv[2] = (hsv[2] * 1.2f).coerceAtMost(1f) // +20% brillo
+        val colorTop = Color.HSVToColor(hsv)
+
+        // Color inferior: color base con algo más de saturación y menos brillo
+        hsv[1] = (hsv[1] * 1.1f).coerceAtMost(1f)
+        hsv[2] = (hsv[2] * 0.7f).coerceAtLeast(0.2f)
+        val colorBottom = Color.HSVToColor(hsv)
+
+        gradient = LinearGradient(
+            0f, 0f, 0f, h,
+            colorTop, colorBottom,
+            Shader.TileMode.CLAMP
+        )
+        paint.shader = gradient
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        updateShader()
     }
 
     fun iniciarConVisualizer(audioSessionId: Int) {
@@ -198,8 +217,13 @@ class RadioWaveView @JvmOverloads constructor(
             val x    = i * (barW + gap)
             val y    = (h - barH) / 2f
             rect.set(x, y, x + barW, y + barH)
-            paint.alpha = (100 + (amp * 155f).toInt()).coerceIn(80, 255)
+            
+            // Variación de opacidad para dar profundidad, pero manteniendo el shader
+            paint.alpha = (180 + (amp * 75f).toInt()).coerceIn(150, 255)
+            
             canvas.drawRoundRect(rect, 4f, 4f, paint)
+            // Opcional: Borde para legibilidad extrema si el fondo es similar al color de la barra
+            canvas.drawRoundRect(rect, 4f, 4f, strokePaint)
         }
     }
 

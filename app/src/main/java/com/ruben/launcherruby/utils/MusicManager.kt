@@ -127,10 +127,10 @@ class MusicManager(private val context: Context) {
     val state: StateFlow<MusicState> = _state.asStateFlow()
 
     // FIX: Scope único con SupervisorJob para evitar fugas y simplificar gestión
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
 
-    // FIX: Dispatchers.Main.immediate para evitar saltos de hilo innecesarios en la UI
-    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // FIX: DispatcherProvider.mainImmediate para evitar saltos de hilo innecesarios en la UI
+    private val uiScope = CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate)
 
     private val updateSignal = Channel<Unit>(Channel.CONFLATED)
     private var debounceJob: Job? = null

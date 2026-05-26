@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
 import android.util.Log
+import com.ruben.launcherruby.utils.DispatcherProvider
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,7 +76,7 @@ class CarTelemetryManager(context: Context) {
     // Coroutine scope — SupervisorJob para que un fallo no cancele el resto
     // ─────────────────────────────────────────────────────────────────────
 
-    private var scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private var scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
     private var timeoutJob: Job? = null
     private var receptorRegistrado = false
 
@@ -349,7 +350,7 @@ class CarTelemetryManager(context: Context) {
     fun registrar() {
         if (receptorRegistrado) return
         // Recrea el scope si fue cancelado en un ciclo anterior de onStop/onStart
-        if (!scope.isActive) scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        if (!scope.isActive) scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
 
         val filter = IntentFilter().apply {
             CAN_ACTIONS.forEach { addAction(it) }

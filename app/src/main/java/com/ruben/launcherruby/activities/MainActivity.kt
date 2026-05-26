@@ -25,7 +25,6 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityMainBinding
 import com.ruben.launcherruby.utils.*
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -425,7 +424,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun iniciarTTS() {
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
+            withContext(DispatcherProvider.io) {
                 tts = TextToSpeech(this@MainActivity) { status ->
                     if (status == TextToSpeech.SUCCESS) tts?.language = Locale("es", "ES")
                 }
@@ -447,7 +446,7 @@ class MainActivity : AppCompatActivity() {
     private fun cargarFotoLocal(path: String?, imageView: ImageView) {
         if (path != null && File(path).exists()) {
             lifecycleScope.launch {
-                val bmp = withContext(Dispatchers.IO) {
+                val bmp = withContext(DispatcherProvider.io) {
                     // OPT: Usar inSampleSize para decodificar una versión pequeña si el original es muy grande
                     val options = android.graphics.BitmapFactory.Options().apply {
                         inJustDecodeBounds = true
