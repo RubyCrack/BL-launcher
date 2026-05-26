@@ -1,6 +1,5 @@
 package com.ruben.launcherruby.activities
 
-import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.util.LruCache
 import android.view.LayoutInflater
@@ -11,6 +10,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.models.AppInfo
+import com.ruben.launcherruby.utils.DispatcherProvider
 import kotlinx.coroutines.*
 
 /**
@@ -38,7 +38,7 @@ class AppsAdapter(
         }
     }
 
-    private val adapterScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val adapterScope = CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate)
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val icon: ImageView = view.findViewById(R.id.imgAppIcon)
@@ -60,7 +60,7 @@ class AppsAdapter(
         holder.loadJob?.cancel()
         
         // 1. Intentar sacar del cache
-        val cachedIcon = iconCache.get(app.packageName)
+        val cachedIcon = iconCache[app.packageName]
         if (cachedIcon != null) {
             holder.icon.setImageDrawable(cachedIcon)
         } else {
@@ -69,7 +69,7 @@ class AppsAdapter(
             
             // 3. Cargar asíncronamente
             holder.loadJob = adapterScope.launch {
-                val icon = withContext(Dispatchers.IO) {
+                val icon = withContext(DispatcherProvider.io) {
                     try {
                         val pm = holder.itemView.context.packageManager
                         pm.getApplicationIcon(app.packageName).also {

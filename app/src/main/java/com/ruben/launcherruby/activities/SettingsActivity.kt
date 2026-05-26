@@ -34,7 +34,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
 import com.ruben.launcherruby.utils.*
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -56,6 +56,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private val prefs by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
+    private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.io
 
     private val viewCache = mutableMapOf<String, WeakReference<View>>()
 
@@ -74,11 +75,6 @@ class SettingsActivity : AppCompatActivity() {
     private val colorSidebarInactivo = Color.parseColor(COLOR_INACTIVO)
     private val colorSidebarActivo   = Color.WHITE
 
-    private val fondoSidebarActivo = GradientDrawable().apply {
-        setColor(Color.parseColor("#33FFFFFF"))
-        cornerRadius = 16f
-    }
-
     // ── Activity Results ──────────────────────────────────────────────────
 
     private val pickWallpaper = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -91,7 +87,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun procesarImagenSeleccionada(uri: Uri, nombre: String, prefKey: String, esWallpaper: Boolean) {
         lifecycleScope.launch {
-            val path = withContext(Dispatchers.IO) { FileUtils.guardarImagenLocal(this@SettingsActivity, uri, nombre) }
+            val path = FileUtils.guardarImagenLocal(this@SettingsActivity, uri, nombre)
             if (path != null) {
                 prefs.edit().putString(prefKey, path).apply()
                 if (esWallpaper) aplicarWallpaper(path)
@@ -193,9 +189,22 @@ class SettingsActivity : AppCompatActivity() {
             binding.btnMenuFeatures, binding.btnMenuTheme, binding.btnMenuDisplay,
             binding.btnMenuGeneral, binding.btnMenuUser, binding.btnMenuConnections
         )
+        
+        // Animación de la píldora de selección
+        binding.sidebarSelectionPill.animate().cancel()
+        if (binding.sidebarSelectionPill.alpha == 0f) {
+            binding.sidebarSelectionPill.alpha = 1f
+            binding.sidebarSelectionPill.translationY = botonActivo.y + binding.sidebar.paddingTop
+        } else {
+            binding.sidebarSelectionPill.animate()
+                .translationY(botonActivo.y + binding.sidebar.paddingTop)
+                .setDuration(250)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
+        }
+
         botones.forEach { boton ->
             val esActivo = (boton == botonActivo)
-            boton.background = if (esActivo) fondoSidebarActivo.mutate().constantState?.newDrawable() else null
             boton.setTextColor(if (esActivo) colorSidebarActivo else colorSidebarInactivo)
             boton.alpha = if (esActivo) 1.0f else 0.6f
         }
@@ -416,23 +425,45 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowDarkMode(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_dark", R.layout.tab_display_darkmode) { v ->
-            val btns = mapOf("light" to v.findViewById<TextView>(R.id.btnLight), "dark" to v.findViewById<TextView>(R.id.btnDark), "auto" to v.findViewById<TextView>(R.id.btnAuto))
-            fun sel(m: String) {
-                prefs.edit().putString(Prefs.Key.MODO_OSCURO, m).apply()
-                btns.forEach { (k, b) -> val s = k == m; b?.isSelected = s; b?.alpha = if (s) 1f else 0.5f; b?.setTextColor(if (s) Color.BLACK else Color.WHITE) }
-            }
-            sel(prefs.getString(Prefs.Key.MODO_OSCURO, "dark") ?: "dark")
-            btns.forEach { (k, b) -> b?.setOnClickListener { sel(k) } }
-
-            val btnOff = v.findViewById<TextView>(R.id.btnScreenOff); val btnOn  = v.findViewById<TextView>(R.id.btnScreenOn)
-            fun selP(on: Boolean) {
-                prefs.edit().putBoolean(Prefs.Key.PANTALLA_ON, on).apply()
-                btnOff.isSelected = !on; btnOff.alpha = if (!on) 1f else 0.5f; btnOn.isSelected = on; btnOn.alpha = if (on) 1f else 0.5f
-                if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-            selP(prefs.getBoolean(Prefs.Key.PANTALLA_ON, true))
-            btnOff.setOnClickListener { selP(false) }; btnOn.setOnClickListener { selP(true) }
+            setupDarkModeButtons(v)
+            setupScreenOnButtons(v)
         }
+    }
+
+    private fun setupDarkModeButtons(v: View) {
+        val btns = mapOf(
+            "light" to v.findViewById<TextView>(R.id.btnLight),
+            "dark" to v.findViewById<TextView>(R.id.btnDark),
+            "auto" to v.findViewById<TextView>(R.id.btnAuto)
+        )
+        fun sel(m: String) {
+            prefs.edit().putString(Prefs.Key.MODO_OSCURO, m).apply()
+            btns.forEach { (k, b) ->
+                val s = k == m
+                b?.isSelected = s
+                b?.alpha = if (s) 1f else 0.5f
+                b?.setTextColor(if (s) Color.BLACK else Color.WHITE)
+            }
+        }
+        sel(prefs.getString(Prefs.Key.MODO_OSCURO, "dark") ?: "dark")
+        btns.forEach { (k, b) -> b?.setOnClickListener { sel(k) } }
+    }
+
+    private fun setupScreenOnButtons(v: View) {
+        val btnOff = v.findViewById<TextView>(R.id.btnScreenOff)
+        val btnOn = v.findViewById<TextView>(R.id.btnScreenOn)
+        fun selP(on: Boolean) {
+            prefs.edit().putBoolean(Prefs.Key.PANTALLA_ON, on).apply()
+            btnOff.isSelected = !on
+            btnOff.alpha = if (!on) 1f else 0.5f
+            btnOn.isSelected = on
+            btnOn.alpha = if (on) 1f else 0.5f
+            if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        selP(prefs.getBoolean(Prefs.Key.PANTALLA_ON, true))
+        btnOff.setOnClickListener { selP(false) }
+        btnOn.setOnClickListener { selP(true) }
     }
 
     private fun configurarShowBrightness(contenido: FrameLayout) {
@@ -475,20 +506,41 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowGps(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_gps", R.layout.tab_display_gps) { v ->
-            val m = v.findViewById<Switch>(R.id.switchGpsMaster); val vel = v.findViewById<Switch>(R.id.switchVelocimetro); val seek = v.findViewById<SeekBar>(R.id.seekGpsIntervalo); val txt = v.findViewById<TextView>(R.id.txtGpsIntervaloValor)
-            val etLat = v.findViewById<EditText>(R.id.etLatDefault); val etLon = v.findViewById<EditText>(R.id.etLonDefault)
-            m.isChecked = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true); m.setOnCheckedChangeListener { _, b -> prefs.edit().putBoolean(Prefs.Key.GPS_ACTIVADO, b).apply() }
-            vel.isChecked = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true); vel.setOnCheckedChangeListener { _, b -> prefs.edit().putBoolean(Prefs.Key.VELOCIMETRO_ON, b).apply() }
-            val ms = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, 2000L); seek.progress = ((ms / 1000) - 1).toInt().coerceAtLeast(0); txt.text = "${ms / 1000}s"
-            seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, p: Int, f: Boolean) { txt.text = "${p + 1}s" }
-                override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
-                override fun onStopTrackingTouch(sb: SeekBar?) { prefs.edit().putLong(Prefs.Key.GPS_INTERVALO_MS, ((sb?.progress ?: 1) + 1) * 1000L).apply() }
-            })
-            etLat.setText(prefs.getSafeFloat(Prefs.Key.LAT_DEFAULT, 40f).toString()); etLon.setText(prefs.getSafeFloat(Prefs.Key.LON_DEFAULT, -3f).toString())
-            v.findViewById<View>(R.id.btnObtenerActuales).setOnClickListener { obtenerUbiActual(etLat, etLon) }
-            v.findViewById<View>(R.id.btnGuardarCoordenadas).setOnClickListener { guardarCoords(etLat, etLon) }
+            setupGpsSwitches(v)
+            setupGpsIntervalSeek(v)
+            setupGpsCoordinatesEditor(v)
         }
+    }
+
+    private fun setupGpsSwitches(v: View) {
+        val m = v.findViewById<Switch>(R.id.switchGpsMaster)
+        val vel = v.findViewById<Switch>(R.id.switchVelocimetro)
+        m.isChecked = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
+        m.setOnCheckedChangeListener { _, b -> prefs.edit().putBoolean(Prefs.Key.GPS_ACTIVADO, b).apply() }
+        vel.isChecked = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
+        vel.setOnCheckedChangeListener { _, b -> prefs.edit().putBoolean(Prefs.Key.VELOCIMETRO_ON, b).apply() }
+    }
+
+    private fun setupGpsIntervalSeek(v: View) {
+        val seek = v.findViewById<SeekBar>(R.id.seekGpsIntervalo)
+        val txt = v.findViewById<TextView>(R.id.txtGpsIntervaloValor)
+        val ms = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, 2000L)
+        seek.progress = ((ms / 1000) - 1).toInt().coerceAtLeast(0)
+        txt.text = "${ms / 1000}s"
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, f: Boolean) { txt.text = "${p + 1}s" }
+            override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
+            override fun onStopTrackingTouch(sb: SeekBar?) { prefs.edit().putLong(Prefs.Key.GPS_INTERVALO_MS, ((sb?.progress ?: 1) + 1) * 1000L).apply() }
+        })
+    }
+
+    private fun setupGpsCoordinatesEditor(v: View) {
+        val etLat = v.findViewById<EditText>(R.id.etLatDefault)
+        val etLon = v.findViewById<EditText>(R.id.etLonDefault)
+        etLat.setText(prefs.getSafeFloat(Prefs.Key.LAT_DEFAULT, 40f).toString())
+        etLon.setText(prefs.getSafeFloat(Prefs.Key.LON_DEFAULT, -3f).toString())
+        v.findViewById<View>(R.id.btnObtenerActuales).setOnClickListener { obtenerUbiActual(etLat, etLon) }
+        v.findViewById<View>(R.id.btnGuardarCoordenadas).setOnClickListener { guardarCoords(etLat, etLon) }
     }
 
     private fun obtenerUbiActual(etLat: EditText, etLon: EditText) {
@@ -530,30 +582,56 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowLed(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_led", R.layout.tab_display_led) { v ->
-            val sR = v.findViewById<SeekBar>(R.id.seekLedR); val sG = v.findViewById<SeekBar>(R.id.seekLedG); val sB = v.findViewById<SeekBar>(R.id.seekLedB)
-            val tH = v.findViewById<TextView>(R.id.txtLedColorHex); val vP = v.findViewById<View>(R.id.viewLedColorPreview)
-            val bD = v.findViewById<TextView>(R.id.btnLedDynamic); val bS = v.findViewById<TextView>(R.id.btnLedStatic); val lS = v.findViewById<View>(R.id.layoutLedStaticControls)
-            fun sync(save: Boolean) {
-                val c = Color.rgb(sR.progress, sG.progress, sB.progress)
-                (vP.background as? GradientDrawable)?.setColor(c); tH.text = "#%02X%02X%02X".format(Color.red(c), Color.green(c), Color.blue(c))
-                ThemeManager.updatePhysicalButtonsColor(this, c)
-                if (save) prefs.edit().putInt(Prefs.Key.LED_STATIC_COLOR, c).apply()
-            }
-            val listen = object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, p: Int, f: Boolean) { if (f) sync(false) }
-                override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
-                override fun onStopTrackingTouch(sb: SeekBar?) { sync(true) }
-            }
-            listOf(sR, sG, sB).forEach { it.setOnSeekBarChangeListener(listen) }
-            val cP = prefs.getInt(Prefs.Key.LED_STATIC_COLOR, Color.RED); sR.progress = Color.red(cP); sG.progress = Color.green(cP); sB.progress = Color.blue(cP); sync(false)
-            fun sel(m: String) {
-                prefs.edit().putString(Prefs.Key.LED_MODE, m).apply()
-                val d = m == "dynamic"; bD.isSelected = d; bS.isSelected = !d; lS.visibility = if (d) View.GONE else View.VISIBLE
-            }
-            sel(prefs.getString(Prefs.Key.LED_MODE, "dynamic") ?: "dynamic")
-            bD.setOnClickListener { sel("dynamic") }; bS.setOnClickListener { sel("static") }
-            configurarPresetsLed(v.findViewById(R.id.layoutLedPresets), sR, sG, sB) { sync(true) }
+            setupLedMode(v)
+            setupLedColorControls(v)
         }
+    }
+
+    private fun setupLedMode(v: View) {
+        val bD = v.findViewById<TextView>(R.id.btnLedDynamic)
+        val bS = v.findViewById<TextView>(R.id.btnLedStatic)
+        val lS = v.findViewById<View>(R.id.layoutLedStaticControls)
+        fun sel(m: String) {
+            prefs.edit().putString(Prefs.Key.LED_MODE, m).apply()
+            val d = m == "dynamic"
+            bD.isSelected = d
+            bS.isSelected = !d
+            lS.visibility = if (d) View.GONE else View.VISIBLE
+        }
+        sel(prefs.getString(Prefs.Key.LED_MODE, "dynamic") ?: "dynamic")
+        bD.setOnClickListener { sel("dynamic") }
+        bS.setOnClickListener { sel("static") }
+    }
+
+    private fun setupLedColorControls(v: View) {
+        val sR = v.findViewById<SeekBar>(R.id.seekLedR)
+        val sG = v.findViewById<SeekBar>(R.id.seekLedG)
+        val sB = v.findViewById<SeekBar>(R.id.seekLedB)
+        val tH = v.findViewById<TextView>(R.id.txtLedColorHex)
+        val vP = v.findViewById<View>(R.id.viewLedColorPreview)
+
+        fun sync(save: Boolean) {
+            val c = Color.rgb(sR.progress, sG.progress, sB.progress)
+            (vP.background as? GradientDrawable)?.setColor(c)
+            tH.text = "#%02X%02X%02X".format(Color.red(c), Color.green(c), Color.blue(c))
+            ThemeManager.updatePhysicalButtonsColor(this, c)
+            if (save) prefs.edit().putInt(Prefs.Key.LED_STATIC_COLOR, c).apply()
+        }
+
+        val listen = object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, f: Boolean) { if (f) sync(false) }
+            override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
+            override fun onStopTrackingTouch(sb: SeekBar?) { sync(true) }
+        }
+        listOf(sR, sG, sB).forEach { it.setOnSeekBarChangeListener(listen) }
+
+        val cP = prefs.getInt(Prefs.Key.LED_STATIC_COLOR, Color.RED)
+        sR.progress = Color.red(cP)
+        sG.progress = Color.green(cP)
+        sB.progress = Color.blue(cP)
+        sync(false)
+
+        configurarPresetsLed(v.findViewById(R.id.layoutLedPresets), sR, sG, sB) { sync(true) }
     }
 
     private fun configurarPresetsLed(l: LinearLayout, sR: SeekBar, sG: SeekBar, sB: SeekBar, onSync: () -> Unit) {
@@ -624,13 +702,33 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowWifi(c: FrameLayout) {
         mostrarTab(c, "conn_wifi", R.layout.tab_connections_wifi) { v ->
-            if (hiloWifi == null) { hiloWifi = HandlerThread("wifi-th").apply { start() }; handlerWifi = Handler(hiloWifi!!.looper) }
-            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager; val rv = v.findViewById<RecyclerView>(R.id.listaRedes); val sin = v.findViewById<View>(R.id.txtSinRedes)
-            rv.layoutManager = LinearLayoutManager(this); val bOn = v.findViewById<View>(R.id.btnWifiOn); val bOff = v.findViewById<View>(R.id.btnWifiOff)
+            if (hiloWifi == null) {
+                hiloWifi = HandlerThread("wifi-th").apply { start() }
+                handlerWifi = Handler(hiloWifi!!.looper)
+            }
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val rv = v.findViewById<RecyclerView>(R.id.listaRedes)
+            val sin = v.findViewById<View>(R.id.txtSinRedes)
+            rv.layoutManager = LinearLayoutManager(this)
+            val bOn = v.findViewById<View>(R.id.btnWifiOn)
+            val bOff = v.findViewById<View>(R.id.btnWifiOff)
             fun upd(on: Boolean) { bOn.isSelected = on; bOff.isSelected = !on }
-            upd(wm.isWifiEnabled); bOn.setOnClickListener { wm.isWifiEnabled = true; upd(true); wm.startScan() }; bOff.setOnClickListener { wm.isWifiEnabled = false; upd(false) }
-            desregistrarWifiReceiver(); wifiScanReceiver = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) { if (i?.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false) == true) actualizarRedes(wm, rv, sin) } }
-            registerReceiver(wifiScanReceiver, IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION))
+            upd(wm.isWifiEnabled)
+            bOn.setOnClickListener { wm.isWifiEnabled = true; upd(true); wm.startScan() }
+            bOff.setOnClickListener { wm.isWifiEnabled = false; upd(false) }
+            desregistrarWifiReceiver()
+            wifiScanReceiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context?, i: Intent?) {
+                    if (i?.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false) == true) {
+                        actualizarRedes(wm, rv, sin)
+                    }
+                }
+            }
+            ContextCompat.registerReceiver(
+                this, wifiScanReceiver,
+                IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
             if (wm.isWifiEnabled) { actualizarRedes(wm, rv, sin); wm.startScan() }
         }
     }
@@ -674,7 +772,11 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun lanzarCargaApps(v: View) {
         lifecycleScope.launch {
-            val nav = withContext(Dispatchers.IO) { packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0")), 0).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }.toList() }
+            val nav = withContext(ioDispatcher) {
+                packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0")), 0)
+                    .map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+                    .toList()
+            }
             if (!isDestroyed) configurarSelectorApp(v, R.id.txtNavAppSeleccionada, R.id.btnSeleccionarNavApp, R.id.imgNavApp, Prefs.Key.PKG_NAV, nav)
         }
     }
@@ -757,7 +859,12 @@ class SettingsActivity : AppCompatActivity() {
         override fun onBindViewHolder(h: VH, p: Int) { val s = r[p]; h.n.text = s.SSID; h.e.visibility = if (s.SSID == c) View.VISIBLE else View.GONE; h.itemView.setOnClickListener { onClick() } }
     }
 
-    private fun cargarImagenAsync(p: String, i: ImageView?) { lifecycleScope.launch { val b = withContext(Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(p) }; if (!isDestroyed) i?.setImageBitmap(b) } }
+    private fun cargarImagenAsync(p: String, i: ImageView?) {
+        lifecycleScope.launch {
+            val b = withContext(ioDispatcher) { android.graphics.BitmapFactory.decodeFile(p) }
+            if (!isDestroyed) i?.setImageBitmap(b)
+        }
+    }
 
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, gr: IntArray) {
         super.onRequestPermissionsResult(rc, p, gr)

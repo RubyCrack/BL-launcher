@@ -6,27 +6,17 @@ import android.graphics.*
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * AngularTachoView v11.0 — AC8257 / PowerVR GE8300 optimizado
- *
- * Fixes aplicados respecto a v10:
- *
- *  #1 — density ya NO se lee en onDraw. Se cachea en [density] durante
- *       buildGeometry() y todas las posiciones de ticks/texto se
- *       precalculan en campos Float. onDraw solo lee datos ya listos:
- *       cero aritmética extra, cero getPosTan en el hot path de dibujo.
- *
- *  #2 — LAYER_TYPE_SOFTWARE ya NO se fuerza incondicionalmente.
- *       Se activa solo cuando rpmDisplay > 0 (glow real en pantalla) y
- *       se desactiva a LAYER_TYPE_HARDWARE cuando RPM vuelve a 0.
- *       Resultado: en idle (pantalla de inicio sin señal CAN) la GE8300
- *       dibuja la View por hardware. El software layer solo paga su coste
- *       cuando el BlurMaskFilter del glow está realmente en uso.
- *
- *  #13 — removeCallbacks(null) reemplazado por removeCallbacks(demoStartRunnable)
- *        para no cancelar callbacks del sistema ni de otros componentes.
+ * AngularTachoView v12.0 — HMI Performance Edition
+ * 
+ * Mejoras v12.0:
+ *  - Escala Dinámica: los números se iluminan según la proximidad de la aguja.
+ *  - Needle Glow (Hardware): resplandor en la punta sin usar software layers.
+ *  - Peak Hold: marca residual de RPM máxima.
+ *  - Cero allocations en onDraw (cumplimiento estricto de RULES).
  */
 class AngularTachoView @JvmOverloads constructor(
     context: Context,
@@ -55,13 +45,14 @@ class AngularTachoView @JvmOverloads constructor(
     // ── Estado ───────────────────────────────────────────────────────────
     private var rpmTarget  = 0f
     private var rpmDisplay = 0f
+    private var rpmPeak    = 0f
 
     // ── Paths ─────────────────────────────────────────────────────────────
     private val pathTrack   = Path()
     private val pathFill    = Path()
     private val pathRedZone = Path()
+    private val pathPeak    = Path() // Línea fina para el peak hold
     private val measureMain = PathMeasure()
-    // measureRed reservado para uso futuro (info de longitud de zona roja)
     private val measureRed  = PathMeasure()
 
     // ── FIX #1 — Datos precalculados en buildGeometry, leídos en onDraw ──
@@ -84,6 +75,12 @@ class AngularTachoView @JvmOverloads constructor(
     private var subTextX = 0f
     private var subTextY = 0f
 
+    // Shaders para el Needle Glow (Hardware accelerated)
+    private var glowShaderWhite: RadialGradient? = null
+    private var glowShaderYellow: RadialGradient? = null
+    private var glowShaderRed: RadialGradient? = null
+    private val posTip = FloatArray(2)
+
     // Colores por zona precalculados para los 5 MAJOR_MARKS (evita barColor en draw)
     private val majorColors = IntArray(5)
 
@@ -103,12 +100,15 @@ class AngularTachoView @JvmOverloads constructor(
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
     }
     private val paintGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+        style = Paint.Style.FILL // El glow ahora usa RadialGradient con FILL
     }
     private val paintRedZone = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_RED_ZONE
     }
-    // Dos paints de tick separados para evitar cambiar strokeWidth dentro del loop
+    private val paintPeak = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_WHITE; strokeWidth = 2f
+    }
+    // Dos paints de tick separados
     private val paintTickMinor = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_TRACK
     }
@@ -140,6 +140,9 @@ class AngularTachoView @JvmOverloads constructor(
         val target = rpm.toFloat().coerceIn(0f, MAX_RPM)
         if (target == rpmTarget) return
         rpmTarget = target
+        if (target > rpmPeak) rpmPeak = target
+        else if (target < rpmPeak * 0.7f) rpmPeak = target // Reset si baja mucho
+        
         if (target > 0f) stopDemoMode()
         animateToRpm(target)
     }
@@ -181,12 +184,11 @@ class AngularTachoView @JvmOverloads constructor(
 
         // ── Grosores y filtros (solo en resize, no en draw) ───────────────
         val sharpW = 3.5f * d
-        val glowW  = 5.0f * d
         paintTrack.strokeWidth    = sharpW
         paintSharp.strokeWidth    = sharpW
         paintRedZone.strokeWidth  = sharpW
-        paintGlow.strokeWidth     = glowW
-        paintGlow.maskFilter      = BlurMaskFilter(3f * d, BlurMaskFilter.Blur.NORMAL)
+        // FIX: el glow ya no usa BlurMaskFilter, usa RadialGradient en HW
+        paintGlow.maskFilter      = null 
         paintTickMinor.strokeWidth = 1.5f * d
         paintTickMajor.strokeWidth = 2.5f * d
 
@@ -195,6 +197,15 @@ class AngularTachoView @JvmOverloads constructor(
         paintNumber.textSize = 14f * d
         paintSub.typeface    = tfBold
         paintSub.textSize    = 13f * d
+
+        // Pre-generar shaders de glow
+        val glowRadius = 15f * d
+        glowShaderWhite = RadialGradient(0f, 0f, glowRadius, 
+            intArrayOf(Color.argb(180, 255, 255, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+        glowShaderYellow = RadialGradient(0f, 0f, glowRadius, 
+            intArrayOf(Color.argb(180, 255, 193, 7), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+        glowShaderRed = RadialGradient(0f, 0f, glowRadius, 
+            intArrayOf(Color.argb(200, 229, 57, 53), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
 
         // ── Puntos estructurales (geometría Audi RS angular) ──────────────
         val padX = 20f * d
@@ -277,44 +288,91 @@ class AngularTachoView @JvmOverloads constructor(
         canvas.drawPath(pathTrack,   paintTrack)
         canvas.drawPath(pathRedZone, paintRedZone)
 
-        // 2 — Barra de progreso animada
+        // 2 — Peak Hold (Marca residual)
+        if (rpmPeak > 100f) {
+            val peakFrac = (rpmPeak / MAX_RPM).coerceIn(0f, 1f)
+            pathPeak.reset()
+            measureMain.getSegment(totalLen * peakFrac - 2f, totalLen * peakFrac + 2f, pathPeak, true)
+            paintPeak.alpha = (100 * (rpmPeak / MAX_RPM)).toInt().coerceIn(40, 150)
+            canvas.drawPath(pathPeak, paintPeak)
+        }
+
+        // 3 — Barra de progreso animada
         if (fillLen > 1f) {
             pathFill.reset()
             measureMain.getSegment(0f, fillLen, pathFill, true)
-
-            paintGlow.color = color
-            paintGlow.alpha = when {
-                rpmDisplay >= REDLINE_RPM -> 150
-                rpmDisplay >= YELLOW_RPM  -> 120
-                else                      -> 90
-            }
-            canvas.drawPath(pathFill, paintGlow)
-
+            
             paintSharp.color = color
             canvas.drawPath(pathFill, paintSharp)
+
+            // Needle Tip Glow (Hardware Accelerated)
+            measureMain.getPosTan(fillLen, posTip, null)
+            val glowShader = when {
+                rpmDisplay >= REDLINE_RPM -> glowShaderRed
+                rpmDisplay >= YELLOW_RPM  -> glowShaderYellow
+                else                      -> glowShaderWhite
+            }
+            
+            canvas.save()
+            canvas.translate(posTip[0], posTip[1])
+            paintGlow.shader = glowShader
+            canvas.drawCircle(0f, 0f, 15f * density, paintGlow)
+            canvas.restore()
         }
 
-        // 3 — Ticks menores (posiciones ya calculadas, paint listo)
+        // 4 — Ticks menores
         for (i in 0..4) {
             val x = tickPos[i][0]
             val y = tickPos[i][1]
             canvas.drawLine(x, y, x, y - tickMinorLen, paintTickMinor)
         }
 
-        // 4 — Ticks mayores + números (posiciones y colores ya calculados)
+        // 5 — Ticks mayores + ILUMINACIÓN DINÁMICA
         for (i in 0..4) {
             val x  = tickPos[5 + i][0]
             val y  = tickPos[5 + i][1]
-            val rpm = MAJOR_MARKS[i]
-            paintTickMajor.color = if (rpm >= REDLINE_RPM) COLOR_RED_SOLID else COLOR_LABEL
+            val rpmMark = MAJOR_MARKS[i].toFloat()
+            
+            paintTickMajor.color = if (rpmMark >= REDLINE_RPM) COLOR_RED_SOLID else COLOR_LABEL
             canvas.drawLine(x, y, x, y - tickMajorLen, paintTickMajor)
-            paintNumber.color = majorColors[i]
-            // FIX: Usar etiquetas pre-calculadas en lugar de (rpm / 1000).toString()
+            
+            // Lógica de iluminación: cuanto más cerca esté la aguja de la marca, más brilla
+            val dist = abs(rpmMark - rpmDisplay)
+            val highlightFrac = (1f - (dist / 1000f)).coerceIn(0f, 1f)
+            
+            if (highlightFrac > 0.1f) {
+                // Interpola entre gris (COLOR_LABEL) y el color de zona (majorColors)
+                paintNumber.color = interpolateColor(COLOR_LABEL, majorColors[i], highlightFrac)
+                paintNumber.textSize = (14f + (2f * highlightFrac)) * density // Sutil aumento de tamaño
+            } else {
+                paintNumber.color = COLOR_LABEL
+                paintNumber.textSize = 14f * density
+            }
+
             canvas.drawText(majorLabels[i], x, y - tickNumberY, paintNumber)
         }
 
-        // 5 — Subtítulo técnico
+        // 6 — Subtítulo técnico
         canvas.drawText("1/min x 1000", subTextX, subTextY, paintSub)
+    }
+
+    private fun interpolateColor(colorStart: Int, colorEnd: Int, fraction: Float): Int {
+        val startA = Color.alpha(colorStart)
+        val startR = Color.red(colorStart)
+        val startG = Color.green(colorStart)
+        val startB = Color.blue(colorStart)
+
+        val endA = Color.alpha(colorEnd)
+        val endR = Color.red(colorEnd)
+        val endG = Color.green(colorEnd)
+        val endB = Color.blue(colorEnd)
+
+        return Color.argb(
+            (startA + (endA - startA) * fraction).toInt(),
+            (startR + (endR - startR) * fraction).toInt(),
+            (startG + (endG - startG) * fraction).toInt(),
+            (startB + (endB - startB) * fraction).toInt()
+        )
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -339,11 +397,9 @@ class AngularTachoView @JvmOverloads constructor(
      *  - animateToRpm()       — en la transición 0 ↔ activo.
      */
     private fun actualizarLayerType() {
-        val needsSoftware = rpmDisplay > 0f
-        setLayerType(
-            if (needsSoftware) LAYER_TYPE_SOFTWARE else LAYER_TYPE_HARDWARE,
-            null
-        )
+        // En v12.0 ya NO necesitamos LAYER_TYPE_SOFTWARE para el glow, 
+        // porque usamos RadialGradient en HW. Forzamos HARDWARE siempre.
+        setLayerType(LAYER_TYPE_HARDWARE, null)
     }
 
     private fun animateToRpm(target: Float) {

@@ -82,6 +82,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var btnNext:            View? = null
     private var btnPrev:            View? = null
     private var btnModoNoche:       View? = null
+    
+    // Cards para efecto breathing
+    private var cardRpm:   com.google.android.material.card.MaterialCardView? = null
+    private var cardWeather: com.google.android.material.card.MaterialCardView? = null
+    private var cardMusic: com.google.android.material.card.MaterialCardView? = null
+    private var breathingAnimator: android.animation.ValueAnimator? = null
 
     // Slots modulares — solo Card dashboard
     private var slotCardA: android.widget.FrameLayout? = null
@@ -122,7 +128,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var menuMusicaPopup:   PopupWindow? = null
 
     // FIX: Scope dedicado en Main.immediate para emisiones de UI.
-    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val uiScope = CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate)
 
     private var progressJob: Job? = null
 
@@ -189,6 +195,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         window.ocultarBarrasSistema()
         configurarBotones()
         iniciarRelojCoroutine()
+        iniciarBreathingAnimation()
         aplicarModoNoche()
         weatherManager.pedirConPrefs()
 
@@ -310,6 +317,10 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             }
             is Binding.Card -> {
                 val b = u.b
+                cardRpm     = b.rpmWidget
+                cardWeather = b.weatherWidget
+                cardMusic   = b.musicWidget
+                
                 txtClock           = b.txtClock
                 txtVelocidad       = b.txtVelocidad
                 txtTiempoDock      = b.txtTiempoDock
@@ -455,6 +466,33 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
 
+    private fun aplicarFondoAtmosferico(state: WeatherManager.WeatherState) {
+        val colorBase = when {
+            state.temperatura < 15 -> Color.parseColor("#E00A1A30") // Frío: azul profundo
+            state.temperatura > 25 -> Color.parseColor("#E02B1208") // Cálido: ámbar/tierra
+            else                   -> Color.parseColor("#CC121212") // Templado: gris oscuro glass
+        }
+        cardWeather?.setCardBackgroundColor(colorBase)
+    }
+
+    private fun iniciarBreathingAnimation() {
+        if (breathingAnimator != null) return
+        breathingAnimator = android.animation.ValueAnimator.ofFloat(0.1f, 0.4f).apply {
+            duration = 3000L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            addUpdateListener { anim ->
+                val alpha = (anim.animatedValue as Float)
+                val color = Color.argb((alpha * 255).toInt(), 255, 255, 255)
+                cardRpm?.strokeColor = color
+                cardWeather?.strokeColor = color
+                cardMusic?.strokeColor = color
+            }
+            start()
+        }
+    }
+
     private fun sincronizarVisibilidadSlotRadio(contenedor: android.widget.FrameLayout, valor: String) {
         if (valor == "shuffle_repeat" && musicManager.esRadioActiva()) {
             contenedor.visibility = View.GONE
@@ -481,6 +519,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         actualizarWidgetsClimaClassic(state)
         actualizarWidgetsClimaCard(state)
         actualizarSlotClima(state)
+        aplicarFondoAtmosferico(state)
     }
 
     private fun actualizarWidgetsClimaClassic(state: WeatherManager.WeatherState) {
@@ -724,8 +763,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             } else null
             sincronizarLedsFisicos(ledColor)
 
-            val lum = (0.299 * Color.red(vibrant) + 0.587 * Color.green(vibrant) + 0.114 * Color.blue(vibrant)) / 255
-            radioWaveView?.setColor(if (lum > 0.5) WAVE_COLOR_DARK else WAVE_COLOR_LIGHT)
+            // OPT: Usar el color vibrante para el visualizador
+            radioWaveView?.setColor(vibrant)
 
             cardUi?.musicProgress?.progressTintList = android.content.res.ColorStateList.valueOf(vibrant)
         }
@@ -843,7 +882,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             val canvas = android.graphics.Canvas(bmp)
             canvas.scale(escala, escala)
             rootView.draw(canvas)
-            withContext(Dispatchers.IO) {
+            withContext(DispatcherProvider.io) {
                 runCatching {
                     val tipo = prefs.getSafeString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
                     val fileName = if (tipo == "card") "dashboard_card.jpg" else "dashboard_classic.jpg"
@@ -932,7 +971,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             showAsDropDown(anchorView, -200, 15)
         }
         lifecycleScope.launch {
-            val appsMusica = withContext(Dispatchers.IO) { obtenerAppsDeMusica() }
+            val appsMusica = withContext(DispatcherProvider.io) { obtenerAppsDeMusica() }
             if (isFinishing || isDestroyed || menuMusicaPopup?.isShowing != true) return@launch
             appsMusica.forEach { pkg ->
                 runCatching {
@@ -969,7 +1008,5 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     companion object {
         private const val REQ_RECORD_AUDIO = 1001
-        private val WAVE_COLOR_DARK  = Color.parseColor("#CC000000")
-        private val WAVE_COLOR_LIGHT = Color.parseColor("#CCFFFFFF")
     }
 }

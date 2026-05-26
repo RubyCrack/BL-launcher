@@ -216,7 +216,7 @@ class AdminActivity : AppCompatActivity() {
 
     private fun resolverCoordenadasAsync(ubicacion: String) {
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
+            withContext(DispatcherProvider.io) {
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         GeocoderApi33.obtenerUbicacion(this@AdminActivity, ubicacion) { address ->
@@ -276,7 +276,7 @@ class AdminActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun buscarSugerenciasUbicacion(query: String): List<String> = withContext(Dispatchers.IO) {
+    private suspend fun buscarSugerenciasUbicacion(query: String): List<String> = withContext(DispatcherProvider.io) {
         try {
             val encodedQuery = query.replace(" ", "+")
             val url = URL("https://nominatim.openstreetmap.org/search?q=$encodedQuery&countrycodes=es&format=json&limit=5")
@@ -304,7 +304,7 @@ class AdminActivity : AppCompatActivity() {
     private fun cargarFotoOptimizado(path: String?, imageView: android.widget.ImageView) {
         if (path != null && File(path).exists()) {
             lifecycleScope.launch {
-                val bmp = withContext(Dispatchers.IO) {
+                val bmp = withContext(DispatcherProvider.io) {
                     val options = android.graphics.BitmapFactory.Options().apply {
                         inJustDecodeBounds = true
                         android.graphics.BitmapFactory.decodeFile(path, this)

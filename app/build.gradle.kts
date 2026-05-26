@@ -22,8 +22,8 @@ android {
         applicationId = "com.ruben.launcherruby"
         minSdk = 28
         targetSdk = 35
-        versionCode = 22
-        versionName = "3.2"
+        versionCode = 23
+        versionName = "3.3"
 
         manifestPlaceholders["MAPS_API_KEY"] =
             localProperties.getProperty("MAPS_API_KEY") ?: ""
@@ -57,11 +57,11 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.google.android.gms:play-services-maps:19.1.0")
-    implementation("com.google.android.gms:play-services-location:21.3.0")
-    implementation("androidx.media:media:1.7.0")
-    implementation("androidx.palette:palette-ktx:1.0.0")
+    implementation(libs.okhttp)
+    implementation(libs.play.services.maps)
+    implementation(libs.play.services.location)
+    implementation(libs.androidx.media)
+    implementation(libs.androidx.palette.ktx)
 
     // Herramienta de detección de fugas de memoria para desarrollo
     debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")

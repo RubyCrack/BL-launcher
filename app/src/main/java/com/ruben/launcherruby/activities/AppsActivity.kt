@@ -7,11 +7,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
 import com.ruben.launcherruby.databinding.ActivityAppsBinding
 import com.ruben.launcherruby.models.AppInfo
+import com.ruben.launcherruby.utils.DispatcherProvider
 import com.ruben.launcherruby.utils.Prefs
 import com.ruben.launcherruby.utils.ThemeManager
 import com.ruben.launcherruby.utils.ocultarBarrasSistema
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -53,10 +53,10 @@ class AppsActivity : AppCompatActivity() {
         binding.progressBarApps.visibility = View.VISIBLE
         binding.rvApps.visibility = View.GONE
 
-        lifecycleScope.launch(Dispatchers.IO) {
+        lifecycleScope.launch(DispatcherProvider.io) {
             val apps = obtenerAppsInstaladas()
 
-            withContext(Dispatchers.Main) {
+            withContext(DispatcherProvider.main) {
                 if (isFinishing || isDestroyed) return@withContext
                 binding.progressBarApps.visibility = View.GONE
                 binding.rvApps.visibility = View.VISIBLE
@@ -70,7 +70,7 @@ class AppsActivity : AppCompatActivity() {
 
     private fun obtenerAppsInstaladas(): List<AppInfo> {
         val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps   = packageManager.queryIntentActivities(intent, 0)
+        val apps = packageManager.queryIntentActivities(intent, 0).toList()
 
         return apps.mapNotNull { resolveInfo ->
             val pkg = resolveInfo.activityInfo.packageName
@@ -82,5 +82,6 @@ class AppsActivity : AppCompatActivity() {
             // FIX: Ya no cargamos el icono aquí. Solo guardamos label y paquete.
             AppInfo(label, pkg)
         }.sortedBy { it.label.lowercase() }
+            .toList()
     }
 }
