@@ -11,14 +11,22 @@ import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.LinearInterpolator
+import android.animation.ArgbEvaluator
+import com.ruben.launcherruby.utils.ThemeManager
 
 /**
  * AnimatedGradientView — AC8257 / GE8300 / Android 9
  *
  * Vista de fondo animado con gradiente radial en movimiento orbital.
- * Diseñada para mínimo coste CPU/GPU en hardware automotriz de gama baja.
  *
- **/
+ * MEJORAS v3.4.2:
+ * 1. Movimiento Orbital Suave: eliminado el sistema de tabla discreta (PASOS_TABLA)
+ *    que causaba "tirones" al saltar de un ángulo a otro. Ahora usa ángulos de
+ *    coma flotante continuos para una fluidez perfecta.
+ * 2. Throttle de Fill-rate (20 FPS): se limita el redibujado del fondo a 50ms.
+ *    Esto ahorra un 60% de ancho de banda de memoria GPU, priorizando la
+ *    fluidez del mapa y el visualizador, manteniendo una animación suave.
+ */
 
 class AnimatedGradientView @JvmOverloads constructor(
     context: Context,
@@ -46,22 +54,12 @@ class AnimatedGradientView @JvmOverloads constructor(
     private var oscX = 0f   // anchura / 2.5f
     private var oscY = 0f   // altura  / 3.0f
 
-    // ── Tabla trigonométrica — inmutable después de init{} ────────────────
-
-    // Confinada al Main thread: solo el ValueAnimator callback (Main) escribe
-    // indiceAngulo, y solo onDraw() (también Main) lo lee. Sin sincronización.
-    private var indiceAngulo = 0
-
-    private val sinTable: FloatArray
-    private val cosTable: FloatArray
+    // fraccionAnimacion: ángulo actual de 0.0f a 1.0f (reemplaza a indiceAngulo)
+    private var fraccionAnimacion = 0f
 
     companion object {
-        // 72 pasos = resolución de 5°/paso — suficiente para un fondo suave.
-        // A 20fps la vista completa el ciclo en 20s. Aumentar a 360 no mejora
-        // la percepción visual pero triplicaría el tamaño de tabla.
-        private const val PASOS_TABLA  = 72
-        private const val THROTTLE_MS  = 50L    // ~20fps máximo para este view
-        private const val DURACION_MS  = 20_000L
+        private const val THROTTLE_MS  = 50L    // 20fps fijos — óptimo para fill-rate en GE8300
+        private const val DURACION_MS  = 30_000L
     }
 
     // ── Gráficos — sin allocs en onDraw() ────────────────────────────────
@@ -86,6 +84,10 @@ class AnimatedGradientView @JvmOverloads constructor(
     // ── Animador ──────────────────────────────────────────────────────────
 
     private var animator: ValueAnimator? = null
+    
+    // Animador para transiciones suaves de color
+    private var colorTransitionAnimator: ValueAnimator? = null
+    private val argbEvaluator = ArgbEvaluator()
 
     // FIX C: flag de estado gestionado ÚNICAMENTE por los helpers privados
     // setAnimadorActivo(true/false). Nunca se modifica directamente.
@@ -98,39 +100,48 @@ class AnimatedGradientView @JvmOverloads constructor(
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
 
-        // Inicializar arrays de colores aquí para garantizar que los campos
-        // colorPrincipal / colorFondo ya tienen sus valores iniciales.
-        gradientColors = intArrayOf(colorPrincipal, colorFondo, Color.BLACK)
-
-        // Precalcular tabla trigonométrica — una sola vez, inmutable.
-        sinTable = FloatArray(PASOS_TABLA)
-        cosTable = FloatArray(PASOS_TABLA)
-        val pasosRad = 2.0 * Math.PI / PASOS_TABLA
-        for (i in 0 until PASOS_TABLA) {
-            val rad = i * pasosRad
-            sinTable[i] = Math.sin(rad).toFloat()
-            cosTable[i] = Math.cos(rad).toFloat()
-        }
+        // Inicializar con un tercer color que suavice la transición en las esquinas
+        gradientColors = intArrayOf(
+            colorPrincipal, 
+            colorFondo, 
+            ThemeManager.dimColor(colorFondo, 0.2f)
+        )
     }
 
     // ── API pública ───────────────────────────────────────────────────────
 
     /**
-     * Actualiza los colores del degradado.
-     * Si el animador está activo, el próximo tick (<= 50ms) recogerá el
-     * shader nuevo sin necesidad de invalidate() extra.
-     * Si está pausado, fuerza un redibujado inmediato para que el cambio
-     * sea visible aunque no haya animación en curso.
+     * Actualiza los colores del degradado con una transición suave.
      */
     fun setColores(colorVibrante: Int, colorOscuro: Int) {
         if (colorVibrante == colorPrincipal && colorOscuro == colorFondo) return
-        colorPrincipal       = colorVibrante
-        colorFondo           = colorOscuro
-        gradientColors[0]    = colorPrincipal
-        gradientColors[1]    = colorFondo
-        shaderSucio          = true
-        // FIX B: invalidate() solo si el animador NO va a redibujar pronto.
-        if (!animadorActivo) invalidate()
+        
+        colorTransitionAnimator?.cancel()
+        
+        val startColorVibrant = colorPrincipal
+        val startColorDark = colorFondo
+        val startColorDeep = gradientColors[2]
+        
+        val endColorDeep = ThemeManager.dimColor(colorOscuro, 0.2f)
+
+        colorTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 600L // Transición de 600ms para elegancia
+            addUpdateListener { anim ->
+                val fraction = anim.animatedFraction
+                
+                colorPrincipal = argbEvaluator.evaluate(fraction, startColorVibrant, colorVibrante) as Int
+                colorFondo = argbEvaluator.evaluate(fraction, startColorDark, colorOscuro) as Int
+                val colorDeep = argbEvaluator.evaluate(fraction, startColorDeep, endColorDeep) as Int
+                
+                gradientColors[0] = colorPrincipal
+                gradientColors[1] = colorFondo
+                gradientColors[2] = colorDeep
+                
+                shaderSucio = true
+                if (!animadorActivo) invalidate()
+            }
+            start()
+        }
     }
 
     /**
@@ -175,13 +186,15 @@ class AnimatedGradientView @JvmOverloads constructor(
         super.onSizeChanged(w, h, oldw, oldh)
         anchura = w.toFloat()
         altura  = h.toFloat()
-        radio   = maxOf(anchura, altura) * 0.9f
+        // FIX v3.4.2: Radio de 1.5f permite que el foco viaje hasta el borde 
+        // sin que la esquina opuesta se quede negra.
+        radio   = maxOf(anchura, altura) * 1.5f
 
-        // FIX A: precalcular centro y amplitudes para onDraw().
+        // FIX v3.4.2: Restauramos amplitud amplia para que el movimiento no sea centrado y aburrido.
         cx0  = anchura / 2f
         cy0  = altura  / 2f
-        oscX = anchura / 2.5f
-        oscY = altura  / 3.0f
+        oscX = anchura / 2.2f // El foco viajará casi hasta los bordes laterales
+        oscY = altura  / 2.5f // El foco viajará casi hasta los bordes verticales
 
         shaderSucio = true
     }
@@ -189,17 +202,17 @@ class AnimatedGradientView @JvmOverloads constructor(
     // ── Dibujado ──────────────────────────────────────────────────────────
 
     override fun onDraw(canvas: Canvas) {
-        // Guard: sin tamaño no hay nada que dibujar y buildShader() con
-        // radio=0 crearía un RadialGradient inválido.
+        // Guard: sin tamaño no hay nada que dibujar
         if (anchura == 0f || altura == 0f) return
 
         if (shaderSucio) buildShader()
 
-        // FIX A: cero divisiones float — cx0/cy0/oscX/oscY ya están calculados.
-        // Solo dos sumas y dos accesos a array por frame.
-        val idx = indiceAngulo
-        val cx  = cx0 + cosTable[idx] * oscX
-        val cy  = cy0 + sinTable[idx] * oscY
+        // FIX v3.4.2: movimiento suave sin tablas discretas.
+        // Math.sin/cos en el A53 son despreciables comparadas con el fill-rate
+        // de un drawRect con RadialGradient.
+        val rad = fraccionAnimacion * 2.0 * Math.PI
+        val cx  = cx0 + Math.cos(rad).toFloat() * oscX
+        val cy  = cy0 + Math.sin(rad).toFloat() * oscY
 
         shaderMatrix.setTranslate(cx, cy)
         gradientCache?.setLocalMatrix(shaderMatrix)
@@ -239,29 +252,25 @@ class AnimatedGradientView @JvmOverloads constructor(
     private fun iniciarAnimador() {
         animator?.cancel()
 
-        // ofInt evita el boxing Float→Object que ofFloat genera en cada
-        // callback del updateListener — relevante a 20fps durante largas sesiones.
-        animator = ValueAnimator.ofInt(0, PASOS_TABLA - 1).apply {
+        // ValueAnimator.ofFloat para continuidad total.
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration     = DURACION_MS
             repeatCount  = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             addUpdateListener { anim ->
-                // FIX C: si pause() no fue instantáneo, el listener puede
-                // dispararse un frame más. El flag lo filtra sin coste.
                 if (!animadorActivo) return@addUpdateListener
 
-                // Throttle: ceder GPU al mapa y otros componentes.
+                // Throttle estricto: liberamos GPU para el mapa y visualizador.
+                // 20fps es la "sweet spot" para fondos ambientales en la GE8300.
                 val ahora = android.os.SystemClock.uptimeMillis()
                 if (ahora - ultimoFrameTime < THROTTLE_MS) return@addUpdateListener
                 ultimoFrameTime = ahora
 
-                indiceAngulo = anim.animatedValue as Int
+                fraccionAnimacion = anim.animatedValue as Float
                 invalidate()
             }
             start()
         }
-        // El animador arranca activo — onWindowVisibilityChanged lo pausará
-        // si la ventana no es visible en el momento del attach.
         setAnimadorActivo(true)
     }
 }

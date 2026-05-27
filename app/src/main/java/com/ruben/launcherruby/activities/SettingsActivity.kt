@@ -2,10 +2,7 @@ package com.ruben.launcherruby.activities
 
 import android.Manifest
 import android.app.WallpaperManager
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
+import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -83,6 +80,19 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private val prefs by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
     private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.io
+
+    /**
+     * Obtiene un String de SharedPreferences de forma segura, manejando posibles 
+     * conflictos de tipos (ej: Boolean guardado donde se espera String).
+     */
+    private fun SharedPreferences.getSafeString(key: String, default: String): String {
+        return try {
+            this.getString(key, default) ?: default
+        } catch (e: Exception) {
+            // Migración defensiva: si era Boolean, devolvemos default para evitar crash
+            default
+        }
+    }
 
     private val viewCache = mutableMapOf<String, WeakReference<View>>()
 
@@ -1140,14 +1150,8 @@ class SettingsActivity : AppCompatActivity() {
             btn30s.setOnClickListener   { prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s").apply();   updReturn("30s") }
             btn1m.setOnClickListener    { prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, "1m").apply();    updReturn("1m") }
 
-            // FIX ClassCastException: si antes era Boolean, forzar a String
-            val valorActual = try {
-                prefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s") ?: "30s"
-            } catch (e: Exception) {
-                val fallback = if (prefs.getBoolean(Prefs.Key.AUTO_LAUNCH_RETURN, true)) "30s" else "never"
-                prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, fallback).apply()
-                fallback
-            }
+            // FIX: lectura segura para evitar ClassCastException al migrar de Boolean a String
+            val valorActual = prefs.getSafeString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
 
             updReturn(valorActual)
             lanzarCargaApps(v)
@@ -1190,7 +1194,7 @@ class SettingsActivity : AppCompatActivity() {
 
         actualizarVista(pkg ?: "")
         v.findViewById<View>(bId)?.setOnClickListener {
-            mostrarMenuSeleccionApp("App", apps) { n, p ->
+            mostrarMenuSeleccionApp("App", apps) { _, p ->
                 prefs.edit().putString(key, p).apply()
                 actualizarVista(p)
             }
@@ -1344,6 +1348,7 @@ class SettingsActivity : AppCompatActivity() {
         class VH(vi: View) : RecyclerView.ViewHolder(vi) {
             val n = vi.findViewById<TextView>(R.id.txtWifiNombre)
             val e = vi.findViewById<TextView>(R.id.txtWifiEstado)
+            val i = vi.findViewById<ImageView>(R.id.imgWifiSenal)
         }
 
         override fun onCreateViewHolder(p: ViewGroup, t: Int) =
@@ -1355,6 +1360,18 @@ class SettingsActivity : AppCompatActivity() {
             val s = redes[p]
             h.n.text = s.SSID
             h.e.visibility = if (s.SSID == ssidConectado) View.VISIBLE else View.GONE
+            
+            // Asignar icono según nivel de señal (0-4)
+            val nivel = WifiManager.calculateSignalLevel(s.level, 5)
+            val icono = when (nivel) {
+                1    -> R.drawable.ic_wifi_1_bar
+                2    -> R.drawable.ic_wifi_2_bar
+                3    -> R.drawable.ic_wifi_3_bar
+                4    -> R.drawable.ic_wifi_4_bar
+                else -> R.drawable.ic_wifi
+            }
+            h.i.setImageResource(icono)
+
             h.itemView.setOnClickListener { onClick() }
         }
 

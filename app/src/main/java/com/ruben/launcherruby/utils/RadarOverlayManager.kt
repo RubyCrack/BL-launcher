@@ -12,24 +12,20 @@ import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
+import kotlinx.coroutines.*
 
 /**
  * Responsabilidad única: mantener sincronizados los marcadores de radar
  * en el mapa usando diff incremental y añadido escalonado.
- * No sabe nada de HTTP ni de ciclo de vida del mapa.
- *
- * IMPORTANTE: llamar a inicializar() desde el UI thread (en onMapReady).
- *
- * OPTIMIZACIONES GE8300:
- *  - El bitmap del icono radar NO se recicla hasta liberar() — mismo motivo
- *    que el bitmap del coche en MapManager: fromBitmap() puede diferir la copia
- *    a textura y acceder al Bitmap tras el recycle(), corrompiendo la textura.
- *  - Icono reducido a 32×32 px (antes 48×48) para reducir presión de VRAM
- *    en la GE8300, cuyo bus de memoria es compartido con la CPU.
+ * 
+ * MEJORAS v3.4.2:
+ * 1. Background Diffing: el cálculo de radares nuevos/antiguos se realiza
+ *    en un hilo de fondo (DispatcherProvider.default).
  */
 class RadarOverlayManager {
 
     private val handler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
 
     // Acceso confinado al UI thread (handler.post / postDelayed). Sin necesidad
     // de synchronizedList porque nunca hay mutación cruzada entre hilos.
@@ -58,58 +54,55 @@ class RadarOverlayManager {
         icono = crearIcono()
     }
 
-    /** Aplica el resultado de una consulta al mapa. Puede llamarse desde cualquier hilo. */
+    /** Aplica el resultado de una consulta al mapa. Seguro llamar desde cualquier hilo. */
     fun actualizar(map: GoogleMap, nuevos: List<RadarRepository.RadarInfo>) {
-        val nuevosMap = nuevos.associateBy { it.id }
+        scope.launch {
+            val nuevosMap = nuevos.associateBy { it.id }
 
-        handler.post {
-            // 1. Eliminar los que ya no están en radio
-            val idsToRemove = marcadores.keys.filter { it !in nuevosMap }
-            idsToRemove.forEach { id ->
-                marcadores[id]?.remove()
-                marcadores.remove(id)
+            // 1. Calcular diferencias en el hilo de fondo
+            val idsToRemove = synchronized(marcadores) { marcadores.keys.filter { it !in nuevosMap } }
+            val toAdd = synchronized(marcadores) {
+                nuevosMap.filter { (id, _) -> id !in marcadores }.values.toList()
             }
 
-            // 2. Identificar los realmente nuevos
-            val toAdd = nuevosMap
-                .filter { (id, _) -> id !in marcadores }
-                .values
-                .toList()
+            if (idsToRemove.isEmpty() && toAdd.isEmpty()) return@launch
 
-            val iconoLocal = icono ?: return@post
-
-            // 3. Añadir escalonado para no saturar el UI thread
-            toAdd.forEachIndexed { index, info ->
-                val addMarkerTask = Runnable {
-                    // Guard: liberar() puede haber limpiado el mapa antes de que
-                    // este postDelayed dispare.
-                    if (icono == null) return@Runnable
-
-                    map.addMarker(
-                        MarkerOptions()
-                            .position(info.posicion)
-                            .icon(iconoLocal)
-                            .title(info.titulo)
-                            .anchor(0.5f, 0.5f)
-                            .zIndex(10f)
-                    )?.let { marcadores[info.id] = it }
+            withContext(DispatcherProvider.main) {
+                // 2. Eliminar los que ya no están (UI thread)
+                idsToRemove.forEach { id ->
+                    val m = synchronized(marcadores) { marcadores.remove(id) }
+                    m?.remove()
                 }
-                pendientes.add(addMarkerTask)
-                handler.postDelayed(addMarkerTask, index * MS_ENTRE_MARCADORES)
-            }
 
-            Log.d(TAG,
-                "Radares: ${nuevos.size} en radio | " +
-                        "+${toAdd.size} añadidos | " +
-                        "-${idsToRemove.size} eliminados"
-            )
+                val iconoLocal = icono ?: return@withContext
+
+                // 3. Añadir escalonado para no saturar el UI thread
+                toAdd.forEachIndexed { index, info ->
+                    val addMarkerTask = Runnable {
+                        if (icono == null) return@Runnable
+
+                        map.addMarker(
+                            MarkerOptions()
+                                .position(info.posicion)
+                                .icon(iconoLocal)
+                                .title(info.titulo)
+                                .anchor(0.5f, 0.5f)
+                                .zIndex(10f)
+                                .flat(false) // FIX HW: No planos para optimizar depth-test
+                        )?.let { synchronized(marcadores) { marcadores[info.id] = it } }
+                    }
+                    pendientes.add(addMarkerTask)
+                    handler.postDelayed(addMarkerTask, index * MS_ENTRE_MARCADORES)
+                }
+
+                Log.d(TAG, "Radares: ${nuevos.size} total | +${toAdd.size} nuevos | -${idsToRemove.size} borrados")
+            }
         }
     }
 
     /** Llamar desde liberar() del MapManager. */
     fun liberar() {
-        // Post en el handler para ejecutar en el UI thread, después de cualquier
-        // trabajo pendiente de actualizar(). Evita condición de carrera.
+        scope.cancel()
         handler.post {
             pendientes.forEach { handler.removeCallbacks(it) }
             pendientes.clear()

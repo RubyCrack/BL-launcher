@@ -49,6 +49,7 @@ class WeatherManager(
     }
 
     companion object {
+        private const val URL_TEMPLATE   = "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current_weather=true"
         private const val THROTTLE_MS    = 600_000L   // 10 minutos
         private const val KEY_LAST_FETCH = "last_weather_fetch"
         private const val KEY_CACHE_TEMP  = "weather_cache_temp"
@@ -131,7 +132,8 @@ class WeatherManager(
     }
 
     private suspend fun realizarConsultaApi(lat: Double, lon: Double) {
-        val url = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current_weather=true")
+        // FIX v3.4.2: pre-construir URL con template para ahorrar presión en el string pool.
+        val url = URL(String.format(java.util.Locale.US, URL_TEMPLATE, lat, lon))
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 8000

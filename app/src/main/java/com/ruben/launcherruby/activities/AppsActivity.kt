@@ -1,6 +1,5 @@
 package com.ruben.launcherruby.activities
 
-import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -63,9 +62,10 @@ class AppsActivity : AppCompatActivity() {
     // FIX-C: liberar la caché de iconos cuando el sistema notifica presión de memoria.
     // En 1 GB de RAM el LowMemoryKiller mata procesos en background; si antes
     // pasa por TRIM_MEMORY_RUNNING_LOW, vaciamos la LruCache para darle margen.
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
             appsAdapter?.trimCache()
         }
     }
@@ -109,15 +109,14 @@ class AppsActivity : AppCompatActivity() {
 
     private fun obtenerAppsInstaladas(): List<AppInfo> {
         val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-        // FIX-E: .toList() sobre queryIntentActivities es redundante en API 28
-        // porque ya devuelve una MutableList. Se elimina para evitar la copia.
-        val apps = packageManager.queryIntentActivities(intent, 0)
+        // FIX S6524: convertimos a lista inmutable para cumplir con SonarQube
+        val apps = packageManager.queryIntentActivities(intent, 0).toList()
 
-        return apps.mapNotNull { resolveInfo ->
+        return apps.asSequence().mapNotNull { resolveInfo ->
             val pkg = resolveInfo.activityInfo.packageName
             if (pkg == packageName) return@mapNotNull null
             val label = resolveInfo.loadLabel(packageManager).toString()
             AppInfo(label, pkg)
-        }.sortedBy { it.label.lowercase() }
+        }.sortedBy { it.label.lowercase() }.toList()
     }
 }

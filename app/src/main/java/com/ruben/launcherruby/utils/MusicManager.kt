@@ -136,6 +136,7 @@ class MusicManager(private val context: Context) {
     private var escuchaActiva = false
 
     private var ultimoEstadoRadioValido: MusicState? = null
+    private var ultimaCaratulaRadioValida: Bitmap? = null
 
     var paquetePreferido: String?
         get() = prefs.getString(Prefs.Key.MUSICA_PKG_PREF, null)
@@ -179,6 +180,7 @@ class MusicManager(private val context: Context) {
         _state.value = MusicState()
         _caratula.value = null
         ultimoEstadoRadioValido = null
+        ultimaCaratulaRadioValida = null
         perfilCache = null
     }
 
@@ -271,7 +273,8 @@ class MusicManager(private val context: Context) {
     @OptIn(FlowPreview::class)
     private fun iniciarDebounce() {
         debounceJob = scope.launch {
-            updateSignal.consumeAsFlow().debounce(150L).collect { publicarEstado() }
+            // FIX v3.4.2: Reducimos debounce a 100ms para mayor reactividad en el cambio de pista
+            updateSignal.consumeAsFlow().debounce(100L).collect { publicarEstado() }
         }
     }
 
@@ -317,6 +320,7 @@ class MusicManager(private val context: Context) {
         controladorActivo = nuevo
         perfilCache             = null
         ultimoEstadoRadioValido = null
+        ultimaCaratulaRadioValida = null
         controladorActivo?.registerCallback(mediaCallback)
         requestUpdate()
     }
@@ -339,13 +343,31 @@ class MusicManager(private val context: Context) {
         val artista = obtenerNombreArtista(ctrl, meta, perfil)
         val caratulaRaw = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        val caratula   = scaleBitmapIfNeeded(caratulaRaw)
+        val caratulaProcesada = scaleBitmapIfNeeded(caratulaRaw)
+        
+        val esRadio = perfil?.esRadio == true
+        val tieneCancionReal = esRadio && artista.contains(" - ")
+        
+        // FIX ROCKFM-FLICKER: Si es radio y tiene una canción real ("Artista - Título"),
+        // guardamos esta carátula como la "fijada". Si luego llega un update genérico
+        // (ej: la cara del presentador) pero seguimos mostrando el texto de la canción anterior,
+        // mantenemos también la carátula anterior para evitar el parpadeo.
+        if (tieneCancionReal) {
+            ultimaCaratulaRadioValida = caratulaProcesada
+        }
+
+        val caratulaFinal = if (esRadio && !tieneCancionReal && ultimoEstadoRadioValido != null) {
+            ultimaCaratulaRadioValida ?: caratulaProcesada
+        } else {
+            caratulaProcesada
+        }
+
         val esGenerica = esCaratulaGenerica(meta, perfil)
 
         // FIX-A: asignación directa sin uiScope.launch
-        _caratula.value = caratula
+        _caratula.value = caratulaFinal
 
-        if (perfil?.esRadio == true) {
+        if (esRadio) {
             publicarEstadoRadio(artista, reproduciendo, ctrl.packageName, perfil, esGenerica)
         } else {
             val params = MusicaParams(meta, artista, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica)

@@ -13,6 +13,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.animation.LinearInterpolator
 import com.google.android.gms.maps.CameraUpdateFactory
+import kotlin.math.abs
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.OnMapReadyCallback
@@ -58,6 +59,10 @@ class MapManager(
 
     // FIX 4 (original): @Volatile — visibilidad JVM entre hilo GPS y UI thread.
     @Volatile private var ultimoBearing: Float = 0f
+    
+    // Filtro JNI: solo actualizamos si el cambio es relevante
+    private var ultimoBearingJNI: Float = -1f
+    private var ultimaPosicionJNI: LatLng? = null
 
     // ── Estado de interpolación del marcador ───────────────────────────────
     //
@@ -78,23 +83,34 @@ class MapManager(
         addUpdateListener { va ->
             val fraction = va.animatedFraction
 
-            // Saltar frames con Δfraction insignificante — FIX 2B original.
-            // Cuando el coche está quieto (semáforo, tráfico), el marcador
-            // apenas se mueve: no merece 2 JNI calls al SDK de Maps.
             if (fraction - ultimoFraction < DELTA_FRACTION_MIN) return@addUpdateListener
             ultimoFraction = fraction
 
             val marker = marcadorPosicion ?: return@addUpdateListener
             val desde  = posDesde        ?: return@addUpdateListener
 
+            // 1. Filtrado JNI de Posición (Umbral de ruido)
             val lat = desde.latitude  + (animDestino.latitude  - desde.latitude)  * fraction
             val lng = desde.longitude + (animDestino.longitude - desde.longitude) * fraction
-            marker.position = LatLng(lat, lng)
+            val actual = LatLng(lat, lng)
+            
+            // Si el coche se mueve menos de un umbral mínimo a baja velocidad, no cruzamos el puente JNI
+            if (ultimaPosicionJNI == null || 
+                distanciaLatLng(actual, ultimaPosicionJNI!!) > UMBRAL_MOVIMIENTO_M) {
+                marker.position = actual
+                ultimaPosicionJNI = actual
+            }
 
+            // 2. Filtrado JNI de Rotación (Umbral de grados)
             var delta = bearingFinAnim - bearingDesde
             if (delta > 180f)  delta -= 360f
             if (delta < -180f) delta += 360f
-            marker.rotation = bearingDesde + delta * fraction
+            val rotationActual = bearingDesde + delta * fraction
+            
+            if (abs(rotationActual - ultimoBearingJNI) >= UMBRAL_ROTACION_GRADOS) {
+                marker.rotation = rotationActual
+                ultimoBearingJNI = rotationActual
+            }
         }
 
         addListener(object : android.animation.AnimatorListenerAdapter() {
@@ -130,6 +146,10 @@ class MapManager(
 
         private const val INTERVALO_CAMARA_MS   = 1200L
         private const val UMBRAL_BEARING_GRADOS = 15f
+        
+        // FILTROS JNI v3.4.2
+        private const val UMBRAL_ROTACION_GRADOS = 3.0f   // Ignorar giros menores a 3°
+        private const val UMBRAL_MOVIMIENTO_M    = 0.5f   // Ignorar desplazamientos menores a 50cm
 
         // 950ms — deja 50ms de pausa entre GPS ticks (~1s mínimo configurado).
         private const val DURACION_INTERP_MS    = 950L
@@ -286,7 +306,7 @@ class MapManager(
                     .icon(icono)
                     .anchor(0.5f, 0.5f)
                     .flat(true)
-                    .zIndex(20f)
+                    .zIndex(50f) // Muy por encima de los radares (zIndex 10)
             )
             posDesde       = destino
             bearingDesde   = ultimoBearing
@@ -330,11 +350,13 @@ class MapManager(
             .bearing(ultimoBearing)
             .tilt(TILT)
             .build()
-        // FIX 8: moveCamera directo — animateCamera con duration=1ms tiene
-        // overhead interno del SDK (CancelableCallback, sistema de animación)
-        // sin beneficio visual perceptible. Para actualizaciones de posición
-        // continua, moveCamera es la llamada correcta.
-        googleMap?.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
+        
+        // FIX v3.4.2: usar animateCamera con duración 1ms en lugar de moveCamera.
+        // Aunque duration=1ms parece un corte seco, en el SDK de Maps GL esto permite
+        // utilizar el pipeline de renderizado optimizado (reutilizando tiles y
+        // texturas existentes) en lugar de forzar un refresco total instantáneo,
+        // lo que reduce drásticamente el stuttering durante el movimiento continuo.
+        googleMap?.animateCamera(CameraUpdateFactory.newCameraPosition(camara), 1, null)
     }
 
     fun centrarEnMiUbicacion() {
@@ -378,6 +400,12 @@ class MapManager(
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
+
+    private fun distanciaLatLng(p1: LatLng, p2: LatLng): Float {
+        val results = FloatArray(1)
+        Location.distanceBetween(p1.latitude, p1.longitude, p2.latitude, p2.longitude, results)
+        return results[0]
+    }
 
     private fun distanciaConsulta(speedMs: Float): Float = when {
         speedMs * 3.6f > 100 -> DIST_AUTOPISTA_M

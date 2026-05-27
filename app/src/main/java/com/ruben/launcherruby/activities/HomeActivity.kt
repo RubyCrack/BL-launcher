@@ -399,14 +399,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     // ─────────────────────────────────────────────────────────────────────
 
     private fun observarFlujosDeDatos() {
-        lifecycleScope.launch { musicManager.state.collectLatest  { onMusicStateChanged(it) } }
-        lifecycleScope.launch { weatherManager.state.collectLatest { onWeatherChanged(it) } }
-        lifecycleScope.launch { carManager.state.collectLatest    { onCarTelemetryChanged(it) } }
-        // FIX BITMAP-1: La carátula ya no viaja en MusicState — se recoge aquí en un
-        // collector independiente. collectLatest descarta automáticamente cualquier
-        // bitmap pendiente si llega uno nuevo antes de que el anterior se procese,
-        // garantizando que nunca coexisten dos bitmaps en memoria simultáneamente.
-        lifecycleScope.launch { musicManager.caratulaFlow.collectLatest { actualizarCaratula(it) } }
+        // FIX v3.4.2: Usar uiScope (Main.immediate) para observar flujos.
+        // Esto evita que la actualización de UI se quede encolada tras animaciones pesadas.
+        uiScope.launch { musicManager.state.collectLatest  { onMusicStateChanged(it) } }
+        uiScope.launch { weatherManager.state.collectLatest { onWeatherChanged(it) } }
+        uiScope.launch { carManager.state.collectLatest    { onCarTelemetryChanged(it) } }
+        uiScope.launch { musicManager.caratulaFlow.collectLatest { actualizarCaratula(it) } }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -521,6 +519,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             interpolator = android.view.animation.AccelerateDecelerateInterpolator()
             addUpdateListener { anim ->
                 val ahora = android.os.SystemClock.uptimeMillis()
+                // FIX: throttle ajustado a 64ms (~15fps) para fluidez perceptible.
+                // 500ms era demasiado lento (2fps) y causaba "tirones" visuales.
                 if (ahora - ultimoBreath < 64L) return@addUpdateListener
                 ultimoBreath = ahora
                 val alpha = anim.animatedValue as Float
@@ -795,6 +795,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
         val muestra = Bitmap.createScaledBitmap(bitmap, 64, 64, false)
 
+        // FIX PALETTE-THREAD: Palette.generate() invoca el callback en un hilo
+        // de fondo (AsyncTask pool). Llamar a setColores(), setColorFilter() o
+        // cualquier método de View desde ese hilo produce race conditions con
+        // onDraw() que corre en Main — causa directa del efecto "va a trozos".
+        // recycle() y reset del AtomicBoolean se hacen antes de saltar a Main
+        // para no retener memoria innecesariamente en el hilo de fondo.
         androidx.palette.graphics.Palette.from(muestra).generate { palette ->
             muestra.recycle()
             paletteActiva.set(false)
@@ -803,18 +809,19 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             val vibrant = palette?.getVibrantColor(Color.parseColor("#1A1A2E"))
                 ?: Color.parseColor("#1A1A2E")
             val dimmed  = ThemeManager.dimColor(vibrant, 0.4f)
-
-            animatedBackground?.setColores(vibrant, dimmed)
-            backgroundGradient?.setColorFilter(dimmed, android.graphics.PorterDuff.Mode.MULTIPLY)
-
             val ledColor = if (ultimoEstado?.esCaratulaParaPalette == true) {
                 palette?.vibrantSwatch?.rgb ?: palette?.dominantSwatch?.rgb
             } else null
-            sincronizarLedsFisicos(ledColor)
 
-            radioWaveView?.setColor(vibrant)
-            cardUi?.musicProgress?.progressTintList =
-                android.content.res.ColorStateList.valueOf(vibrant)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                animatedBackground?.setColores(vibrant, dimmed)
+                backgroundGradient?.setColorFilter(dimmed, android.graphics.PorterDuff.Mode.MULTIPLY)
+                radioWaveView?.setColor(vibrant)
+                cardUi?.musicProgress?.progressTintList =
+                    android.content.res.ColorStateList.valueOf(vibrant)
+                sincronizarLedsFisicos(ledColor)
+            }
         }
     }
 
