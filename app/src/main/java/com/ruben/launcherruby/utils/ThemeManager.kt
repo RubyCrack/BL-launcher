@@ -3,13 +3,14 @@ package com.ruben.launcherruby.utils
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.PorterDuff
+import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.widget.ImageView
 import android.widget.ProgressBar
+import androidx.annotation.MainThread
 import com.ruben.launcherruby.views.AnimatedGradientView
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -18,8 +19,9 @@ object ThemeManager {
 
     data class ThemeColors(val primary: Int, val secondary: Int, val accent: Int)
 
-    // Scope de nivel de objeto para no crear un CoroutineScope desechable
-    // en cada llamada a updatePhysicalButtonsColor().
+    // Scope de nivel de objeto — vive mientras vive el proceso del launcher.
+    // SupervisorJob: un fallo en un broadcast de LED no cancela el scope entero.
+    // Se usa DispatcherProvider.io para permitir sustitución en tests.
     private val ioScope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
 
     private val themes = mapOf(
@@ -35,12 +37,26 @@ object ThemeManager {
     fun getThemeColors(themeName: String?): ThemeColors =
         themes[themeName] ?: themes["Dark"]!!
 
+    /**
+     * Aplica el tema visual a las vistas proporcionadas.
+     *
+     * DEBE llamarse desde el Main thread. Modifica vistas directamente.
+     * En debug lanza IllegalStateException si se llama desde otro hilo,
+     * evitando bugs silenciosos difíciles de reproducir en el AC8257.
+     */
+    @MainThread
     fun applyTheme(
         themeName: String?,
         animatedBg: AnimatedGradientView?,
         filterImg: ImageView? = null,
         accentViews: List<View>? = null
     ) {
+        // Guardia de hilo: coste cero en producción si el check se elimina
+        // por ProGuard/R8. En desarrollo evita bugs silenciosos de threading.
+        check(Looper.myLooper() == Looper.getMainLooper()) {
+            "applyTheme() debe llamarse desde el Main thread"
+        }
+
         val colors = getThemeColors(themeName)
 
         val primarySoft = if (themeName != "Light" && themeName != "Dark") {
@@ -61,18 +77,16 @@ object ThemeManager {
             }
         }
 
+        // FIX: el cast check inline es la solución correcta para una lista
+        // pequeña de vistas (2-5 elementos típicos). filterIsInstance crearía
+        // una lista temporal en el heap — más coste, no menos.
         accentViews?.forEach { view ->
-            // FIX 5: ProgressBar usa progressTintList para el color visible,
-            // no backgroundTintList. Antes navProgressBar recibía el tint en
-            // backgroundTintList y el color accent no le llegaba en el card dashboard.
             when (view) {
                 is ProgressBar -> view.progressTintList = ColorStateList.valueOf(colors.accent)
                 else           -> view.backgroundTintList = ColorStateList.valueOf(colors.accent)
             }
 
             if (view is android.widget.TextView) {
-                // En tema Light, si el accent es muy claro usamos negro para
-                // garantizar contraste mínimo sobre fondos claros.
                 val textColor = if (themeName == "Light" && luminance(colors.accent) > 0.6) {
                     Color.BLACK
                 } else {
@@ -90,19 +104,30 @@ object ThemeManager {
     private const val PERM_XY_CANBUS   = "com.xyauto.canbus.PERMISSION_LAMP_COLOR"
     private const val PERM_JAN_CANBUS  = "com.jancar.canbus.PERMISSION_LED_COLOR"
 
+    /**
+     * Actualiza el color de los LEDs físicos del head unit.
+     *
+     * Requiere applicationContext. Si se pasa una Activity, el Intent
+     * captura su ContentResolver y el scope puede retenerla hasta que
+     * la coroutine termine (hasta 1.5s por los tres timeouts encadenados).
+     * Llamar siempre con requireContext().applicationContext o similar.
+     *
+     * Es seguro llamar desde cualquier hilo — la coroutine corre en ioScope.
+     */
     fun updatePhysicalButtonsColor(context: android.content.Context, color: Int) {
-        // Optimización: evitar String.format que es pesado en Android 9
+        // FIX 9 (paralelo al de MapManager): capturar applicationContext aquí
+        // en lugar de depender del caller. Defensivo ante uso incorrecto.
+        val appContext = context.applicationContext
+
         val hex = toHex(Color.red(color)) + toHex(Color.green(color)) + toHex(Color.blue(color))
 
         ioScope.launch {
-            // FIX 4: timeout de 500 ms por intent de broadcast.
             var successMethod = -1
 
             runCatching {
                 withTimeout(500L) {
                     val intent = android.content.Intent(ACTION_XY_LAMP).putExtra("color", hex)
-                    // FIX S5320: Enviar broadcast con permiso para mayor seguridad
-                    context.sendBroadcast(intent, PERM_XY_CANBUS)
+                    appContext.sendBroadcast(intent, PERM_XY_CANBUS)
                     successMethod = 1
                 }
             }
@@ -110,8 +135,7 @@ object ThemeManager {
             if (successMethod < 0) runCatching {
                 withTimeout(500L) {
                     val intent = android.content.Intent(ACTION_JAN_LED).putExtra("color", hex)
-                    // FIX S5320: Enviar broadcast con permiso para mayor seguridad
-                    context.sendBroadcast(intent, PERM_JAN_CANBUS)
+                    appContext.sendBroadcast(intent, PERM_JAN_CANBUS)
                     successMethod = 2
                 }
             }
@@ -119,7 +143,7 @@ object ThemeManager {
             if (successMethod < 0) runCatching {
                 withTimeout(500L) {
                     android.provider.Settings.System.putString(
-                        context.contentResolver, "lamp_color", hex
+                        appContext.contentResolver, "lamp_color", hex
                     )
                     successMethod = 3
                 }
@@ -130,6 +154,10 @@ object ThemeManager {
         }
     }
 
+    /**
+     * Reduce la luminosidad de un color multiplicando RGB por [factor].
+     * El canal alpha se preserva intacto.
+     */
     fun dimColor(color: Int, factor: Float): Int {
         val a = Color.alpha(color)
         val r = (Color.red(color)   * factor).toInt().coerceIn(0, 255)
@@ -138,6 +166,10 @@ object ThemeManager {
         return Color.argb(a, r, g, b)
     }
 
+    /**
+     * Luminancia percibida (0.0 oscuro – 1.0 claro) según coeficientes ITU-R BT.601.
+     * Usado para garantizar contraste mínimo en tema Light.
+     */
     fun luminance(color: Int): Double =
         (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0
 }

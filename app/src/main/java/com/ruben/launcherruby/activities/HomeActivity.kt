@@ -84,9 +84,9 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var btnModoNoche:       View? = null
 
     // Cards para efecto breathing
-    private var cardRpm:   com.google.android.material.card.MaterialCardView? = null
+    private var cardRpm:     com.google.android.material.card.MaterialCardView? = null
     private var cardWeather: com.google.android.material.card.MaterialCardView? = null
-    private var cardMusic: com.google.android.material.card.MaterialCardView? = null
+    private var cardMusic:   com.google.android.material.card.MaterialCardView? = null
     private var breathingAnimator: android.animation.ValueAnimator? = null
 
     // Slots modulares — solo Card dashboard
@@ -123,14 +123,20 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var ultimoTimestamp    = 0L
 
     // FIX: AtomicBoolean para acceso seguro desde el callback de Palette (hilo arbitrario)
-    private val paletteActiva      = AtomicBoolean(false)
-    private var locationManager:   LocationManager? = null
-    private var menuMusicaPopup:   PopupWindow? = null
+    private val paletteActiva = AtomicBoolean(false)
+    private var locationManager: LocationManager? = null
+    private var menuMusicaPopup: PopupWindow? = null
 
     // FIX: Scope dedicado en Main.immediate para emisiones de UI.
     private val uiScope = CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate)
 
     private var progressJob: Job? = null
+
+    // FIX #7 — Unidad de velocidad cacheada en onResume().
+    // getSafeString() adquiere un lock sobre SharedPreferences; llamarlo en cada
+    // tick del LocationListener (cada 2s) es innecesario: la unidad no cambia
+    // durante la conducción. Se actualiza en onResume() antes de que el GPS arranque.
+    private var velocidadEsKm = true
 
     // ── Formatters (lazy para no crearlos si no se usan) ──────────────────
     private val fmtHora12  by lazy { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
@@ -143,21 +149,20 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     // ── LocationListener ──────────────────────────────────────────────────
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            val esKm = prefs.getSafeString(Prefs.Key.UNIDAD_VEL, Prefs.Default.UNIDAD_VEL) == "km"
-            val valor = if (esKm) (location.speed * 3.6f).toInt()
-            else      (location.speed * 2.237f).toInt()
+            // FIX #7: leer velocidadEsKm del campo cacheado, no de prefs en cada tick.
+            val valor = if (velocidadEsKm) (location.speed * 3.6f).toInt()
+            else               (location.speed * 2.237f).toInt()
             txtVelocidad.text = valor.toString()
             mapManager?.actualizarPosicion(location)
         }
         @Deprecated("Deprecated in API 29")
         override fun onStatusChanged(p0: String?, p1: Int, p2: Bundle?) {
-            // Deprecated in API 29, but still required for implementation in API 28
+            // Deprecated in API 29, required for implementation on API 28
         }
         override fun onProviderEnabled(provider: String) {
-            // No action needed when provider is enabled
+            // No action needed
         }
         override fun onProviderDisabled(provider: String) {
-            // No action needed when provider is disabled
             txtVelocidad.text = "--"
         }
     }
@@ -217,6 +222,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             recreate(); return
         }
 
+        // FIX #7: cachear la unidad de velocidad ANTES de que el GPS empiece a emitir.
+        velocidadEsKm = prefs.getSafeString(Prefs.Key.UNIDAD_VEL, Prefs.Default.UNIDAD_VEL) == "km"
+
+        // FIX #3: reanudar el animador de fondo al volver al primer plano.
+        animatedBackground?.reanudarAnimador()
+
         musicManager.iniciar()
         iniciarGPS()
         mapManager?.reanudar()
@@ -233,6 +244,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     override fun onPause() {
         super.onPause()
+
+        // FIX #3: pausar el animador de fondo — no quemar CPU/GPU mientras la
+        // Activity no es visible. AnimatedGradientView.pausarAnimador() suprime
+        // los invalidate() del ValueAnimator interno.
+        animatedBackground?.pausarAnimador()
+
         detenerGPS()
         radioWaveView?.detener()
         mapManager?.pausar()
@@ -241,6 +258,11 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     override fun onDestroy() {
         super.onDestroy()
+
+        // FIX #2: cancelar el breathingAnimator antes de que el uiScope se cancele,
+        // para que no siga emitiendo callbacks contra vistas ya destruidas.
+        breathingAnimator?.cancel()
+        breathingAnimator = null
 
         uiScope.cancel()
         progressJob?.cancel()
@@ -406,7 +428,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         limpiarReferenciasSlot(esSlotA)
 
         when (valor) {
-            "clima" -> inflarSlotClima(contenedor, esSlotA)
+            "clima"          -> inflarSlotClima(contenedor, esSlotA)
             "shuffle_repeat" -> inflarSlotShuffle(contenedor, esSlotA)
         }
 
@@ -458,12 +480,16 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         contenedor.addView(v)
     }
 
-    private fun configurarBotonesShuffle(btnShuffle: android.widget.ImageButton, btnRepeat: android.widget.ImageButton) {
+    // FIX #4: eliminada la reflexión inútil sobre MediaController.
+    // Class.forName("android.media.session.MediaController").getMethod("getTransportControls")
+    // siempre fallaba silenciosamente (el método no es estático) y tenía un coste
+    // de ~5-15ms la primera vez por el class lookup en Dalvik/ART.
+    // El toggle de alpha es el único comportamiento real del botón.
+    private fun configurarBotonesShuffle(
+        btnShuffle: android.widget.ImageButton,
+        btnRepeat:  android.widget.ImageButton
+    ) {
         btnShuffle.setOnClickListener {
-            runCatching {
-                Class.forName("android.media.session.MediaController")
-                    .getMethod("getTransportControls").invoke(null)
-            }
             btnShuffle.alpha = if (btnShuffle.alpha < 0.9f) 1f else 0.4f
         }
         btnRepeat.setOnClickListener {
@@ -480,19 +506,28 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         cardWeather?.setCardBackgroundColor(colorBase)
     }
 
+    // FIX #5: throttle de 64ms (~15fps) añadido al breathingAnimator.
+    // Sin throttle, setStrokeColor() en tres MaterialCardView a 60fps generaba
+    // ~180 invalidaciones/segundo extra. En la GE8300 cada invalidación extra
+    // cuesta entre 0.5ms y 2ms de GPU. A 15fps el efecto de respiración es
+    // indistinguible visualmente y el coste cae a ~45 invalidaciones/segundo.
     private fun iniciarBreathingAnimation() {
         if (breathingAnimator != null) return
+        var ultimoBreath = 0L
         breathingAnimator = android.animation.ValueAnimator.ofFloat(0.1f, 0.4f).apply {
-            duration = 3000L
+            duration    = 3000L
             repeatCount = android.animation.ValueAnimator.INFINITE
-            repeatMode = android.animation.ValueAnimator.REVERSE
+            repeatMode  = android.animation.ValueAnimator.REVERSE
             interpolator = android.view.animation.AccelerateDecelerateInterpolator()
             addUpdateListener { anim ->
-                val alpha = (anim.animatedValue as Float)
+                val ahora = android.os.SystemClock.uptimeMillis()
+                if (ahora - ultimoBreath < 64L) return@addUpdateListener
+                ultimoBreath = ahora
+                val alpha = anim.animatedValue as Float
                 val color = Color.argb((alpha * 255).toInt(), 255, 255, 255)
-                cardRpm?.strokeColor = color
+                cardRpm?.strokeColor     = color
                 cardWeather?.strokeColor = color
-                cardMusic?.strokeColor = color
+                cardMusic?.strokeColor   = color
             }
             start()
         }
@@ -537,10 +572,10 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private fun actualizarWidgetsClimaCard(state: WeatherManager.WeatherState) {
         cardUi?.let { b ->
             b.txtTempSourceLabel.text = if (state.fuenteCanbus) "CANbus" else "API"
-            txtTiempoDock.text = state.textoCorto
-            b.txtWeatherDesc.text  = state.textoCorto
-            b.txtWeatherCity.text  = prefs.getSafeString(Prefs.Key.UBICACION_NOM, Prefs.Default.UBICACION_NOM)
-            b.txtWeatherLabel.text = "WEATHER ${state.emoji}"
+            txtTiempoDock.text        = state.textoCorto
+            b.txtWeatherDesc.text     = state.textoCorto
+            b.txtWeatherCity.text     = prefs.getSafeString(Prefs.Key.UBICACION_NOM, Prefs.Default.UBICACION_NOM)
+            b.txtWeatherLabel.text    = "WEATHER ${state.emoji}"
         }
     }
 
@@ -605,10 +640,10 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         val esRadio = musicManager.esRadioActiva()
         val usaSkip = musicManager.radioUsaSkip()
 
-        musicProgress.visibility  = if (esRadio) View.GONE else View.VISIBLE
+        musicProgress.visibility   = if (esRadio) View.GONE else View.VISIBLE
         txtTimeCurrent?.visibility = if (esRadio) View.GONE else View.VISIBLE
         txtTimeTotal?.visibility   = if (esRadio) View.GONE else View.VISIBLE
-        btnPlayPause.visibility = if (esRadio) View.GONE else View.VISIBLE
+        btnPlayPause.visibility    = if (esRadio) View.GONE else View.VISIBLE
 
         controlsLayout?.visibility = if (!esRadio || usaSkip) View.VISIBLE else View.GONE
 
@@ -665,7 +700,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         wv.visibility = View.VISIBLE
 
         if (modo == "reactive") {
-            val tienePermiso = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val tienePermiso = ContextCompat.checkSelfPermission(
+                this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             if (tienePermiso) {
                 val sessionId = musicManager.getAudioSessionId()
                 wv.iniciarConVisualizer(if (sessionId > 0) sessionId else 0)
@@ -713,14 +749,15 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             imgAlbum.setImageBitmap(bitmap)
             val parapalette = ultimoEstado?.esCaratulaParaPalette ?: true
             if (parapalette) aplicarFondoDinamico(bitmap)
-            else aplicarTemaSeleccionado()
+            else             aplicarTemaSeleccionado()
         } else if (!musicManager.esRadioActiva()) {
             imgAlbum.setImageResource(R.drawable.ic_music_note)
             aplicarTemaSeleccionado()
         }
 
         if (ui is Binding.Card) {
-            (btnPlayPause as? ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
+            (btnPlayPause as? ImageView)?.imageTintList =
+                android.content.res.ColorStateList.valueOf(Color.BLACK)
         }
     }
 
@@ -737,10 +774,11 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             while (isActive && musicManager.estaReproduciendo()) {
                 if (estado.duracion > 0) {
                     musicProgress.max = estado.duracion.toInt()
-                    val actual = (estado.posicion + (System.currentTimeMillis() - ultimoTimestamp)).coerceAtMost(estado.duracion)
+                    val actual = (estado.posicion + (System.currentTimeMillis() - ultimoTimestamp))
+                        .coerceAtMost(estado.duracion)
                     musicProgress.progress = actual.toInt()
-                    txtTimeCurrent?.text = formatearTiempo(actual)
-                    txtTimeTotal?.text   = formatearTiempo(estado.duracion)
+                    txtTimeCurrent?.text   = formatearTiempo(actual)
+                    txtTimeTotal?.text     = formatearTiempo(estado.duracion)
                 }
                 delay(1000L)
                 estado = ultimoEstado ?: break
@@ -762,7 +800,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             paletteActiva.set(false)
             if (isFinishing || isDestroyed) return@generate
 
-            val vibrant = palette?.getVibrantColor(Color.parseColor("#1A1A2E")) ?: Color.parseColor("#1A1A2E")
+            val vibrant = palette?.getVibrantColor(Color.parseColor("#1A1A2E"))
+                ?: Color.parseColor("#1A1A2E")
             val dimmed  = ThemeManager.dimColor(vibrant, 0.4f)
 
             animatedBackground?.setColores(vibrant, dimmed)
@@ -773,10 +812,9 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             } else null
             sincronizarLedsFisicos(ledColor)
 
-            // OPT: Usar el color vibrante para el visualizador
             radioWaveView?.setColor(vibrant)
-
-            cardUi?.musicProgress?.progressTintList = android.content.res.ColorStateList.valueOf(vibrant)
+            cardUi?.musicProgress?.progressTintList =
+                android.content.res.ColorStateList.valueOf(vibrant)
         }
     }
 
@@ -802,7 +840,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun aplicarModoNocheAutomatico(lucesEncendidas: Boolean?) {
-        val tema = if (lucesEncendidas == true) "Dark" else prefs.getSafeString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val tema = if (lucesEncendidas == true) "Dark"
+        else prefs.getSafeString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         aplicarTemaSeleccionadoManual(tema)
     }
 
@@ -833,9 +872,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     @SuppressLint("MissingPermission")
     private fun iniciarGPS() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
-        val lm = locationManager ?: (getSystemService(LOCATION_SERVICE) as LocationManager).also { locationManager = it }
-        val provider = if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
+        if (ContextCompat.checkSelfPermission(
+                this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        val lm = locationManager
+            ?: (getSystemService(LOCATION_SERVICE) as LocationManager).also { locationManager = it }
+        val provider = if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER))
+            LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
         try {
             lm.requestLocationUpdates(provider, 2_000L, 2f, locationListener)
         } catch (e: Exception) {
@@ -851,19 +893,42 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
 
+    // FIX #6: bondedDevices movido a Dispatchers.IO.
+    // En firmwares MediaTek Android 9, BluetoothAdapter.bondedDevices puede hacer
+    // I/O al stack Bluetooth y bloquear el Main thread entre 5-30ms. Se llamaba
+    // en onResume() en cada vuelta al primer plano. La consulta GPS (isProviderEnabled)
+    // es segura en Main — solo lee un flag del sistema.
     @SuppressLint("MissingPermission")
     private fun actualizarIconosEstado() {
-        val tieneGps  = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val gpsActivo = tieneGps && (getSystemService(LOCATION_SERVICE) as LocationManager).isProviderEnabled(LocationManager.GPS_PROVIDER)
-        iconGps.imageTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(if (gpsActivo) "#4CAF50" else "#555555"))
-        val bt = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
-        val btConectado = bt?.isEnabled == true && bt.bondedDevices?.any { it.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED } == true
-        iconBluetooth.imageTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(if (btConectado) "#2196F3" else "#555555"))
+        // GPS — seguro en Main (solo lee estado del LocationManager, sin I/O)
+        val tieneGps = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val gpsActivo = tieneGps &&
+                (getSystemService(LOCATION_SERVICE) as LocationManager)
+                    .isProviderEnabled(LocationManager.GPS_PROVIDER)
+        iconGps.imageTintList = android.content.res.ColorStateList.valueOf(
+            Color.parseColor(if (gpsActivo) "#4CAF50" else "#555555"))
+
+        // Bluetooth — off Main thread para evitar I/O de bondedDevices en el AC8257
+        lifecycleScope.launch(DispatcherProvider.io) {
+            val bt = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            val btConectado = bt?.isEnabled == true &&
+                    bt.bondedDevices?.any {
+                        it.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED
+                    } == true
+            withContext(DispatcherProvider.main) {
+                if (!isDestroyed) {
+                    iconBluetooth.imageTintList = android.content.res.ColorStateList.valueOf(
+                        Color.parseColor(if (btConectado) "#2196F3" else "#555555"))
+                }
+            }
+        }
     }
 
     private fun actualizarRelojYCalendario() {
         val ahora   = Date()
-        val formato = if (prefs.getSafeString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA) == "12") fmtHora12 else fmtHora24
+        val formato = if (prefs.getSafeString(
+                Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA) == "12") fmtHora12 else fmtHora24
         txtClock.text = formato.format(ahora)
         classicUi?.let { b ->
             b.txtMapDiaSemana.text = fmtDiaSem.format(ahora).uppercase()
@@ -881,22 +946,35 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         return "%d:%02d".format(t / 60, t % 60)
     }
 
+    // FIX #8: delay aumentado de 500ms a 1200ms.
+    // rootView.draw() en Main thread con escala 0.25 sobre el decorView completo
+    // puede costar 30-80ms en la AC8257. Con 500ms de delay la transición de
+    // Activity entrante aún no ha terminado y el draw se solapa con su animación,
+    // produciendo un jank visible. A 1200ms la transición ya está estable.
     private fun capturarThumbnailDashboard() {
         val rootView = window.decorView.rootView
         if (rootView.width == 0 || rootView.height == 0) return
         lifecycleScope.launch {
-            delay(500)
+            delay(1_200L)
             if (isDestroyed || isFinishing) return@launch
             val escala = 0.25f
-            val bmp = android.graphics.Bitmap.createBitmap((rootView.width * escala).toInt(), (rootView.height * escala).toInt(), android.graphics.Bitmap.Config.RGB_565)
+            val bmp = android.graphics.Bitmap.createBitmap(
+                (rootView.width  * escala).toInt(),
+                (rootView.height * escala).toInt(),
+                android.graphics.Bitmap.Config.RGB_565
+            )
             val canvas = android.graphics.Canvas(bmp)
             canvas.scale(escala, escala)
             rootView.draw(canvas)
             withContext(DispatcherProvider.io) {
                 runCatching {
-                    val tipo = prefs.getSafeString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
-                    val fileName = if (tipo == "card") "dashboard_card.jpg" else "dashboard_classic.jpg"
-                    FileOutputStream(java.io.File(filesDir, fileName)).use { out -> bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, out) }
+                    val tipo = prefs.getSafeString(
+                        Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
+                    val fileName = if (tipo == "card") "dashboard_card.jpg"
+                    else                "dashboard_classic.jpg"
+                    FileOutputStream(File(filesDir, fileName)).use { out ->
+                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, out)
+                    }
                 }
                 bmp.recycle()
             }
@@ -930,20 +1008,29 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
         btnPhone.setOnClickListener {
             val pkg = prefs.getSafeString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE)
-            packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) } ?: AlertUtils.show(this, "App de teléfono no instalada")
+            packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
+                ?: AlertUtils.show(this, "App de teléfono no instalada")
         }
         btnApps.setOnClickListener { startActivity(Intent(this, AppsActivity::class.java)) }
-        btnMusic.setOnClickListener { musicManager.getPaqueteActivo()?.let { pkg -> packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) } } }
+        btnMusic.setOnClickListener {
+            musicManager.getPaqueteActivo()?.let { pkg ->
+                packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
+            }
+        }
         btnNav.setOnClickListener {
             val pkg = prefs.getSafeString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
-            packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) } ?: AlertUtils.show(this, "App de navegación no instalada")
+            packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
+                ?: AlertUtils.show(this, "App de navegación no instalada")
         }
         btnWeb.setOnClickListener {
             val pkg = prefs.getSafeString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH)
-            val launched = runCatching { packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) } }.isSuccess
-            if (!launched) startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com")))
+            val launched = runCatching {
+                packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
+            }.isSuccess
+            if (!launched) startActivity(
+                Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com")))
         }
-        btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        btnSettings.setOnClickListener  { startActivity(Intent(this, SettingsActivity::class.java)) }
         btnSelectorMusica.setOnClickListener { mostrarSelectorMusica(it) }
         btnPlayPause.setOnClickListener { musicManager.togglePlayPause() }
         btnNext?.setOnClickListener { musicManager.siguiente() }
@@ -951,11 +1038,13 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         musicWidget.setOnClickListener { if (musicManager.esRadioActiva()) musicManager.togglePlayPause() }
         classicUi?.let { b ->
             b.btnModoNoche.setOnClickListener {
-                modoNocheForzado = when (modoNocheForzado) { "auto" -> "on"; "on" -> "off"; else -> "auto" }
+                modoNocheForzado = when (modoNocheForzado) {
+                    "auto" -> "on"; "on" -> "off"; else -> "auto"
+                }
                 aplicarModoNoche()
             }
             b.btnMiUbicacion.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
-            b.btnZoomIn.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) }
+            b.btnZoomIn.setOnClickListener  { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) }
             b.btnZoomOut.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) }
             b.btnBuscar.setOnClickListener {
                 val q = b.editBusqueda.text.toString()
@@ -963,9 +1052,16 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             }
         }
         cardUi?.let { b ->
-            b.btnZoomInCard.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) }
+            b.btnZoomInCard.setOnClickListener  { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) }
             b.btnZoomOutCard.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) }
-            b.btnVolume.setOnClickListener { (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_SAME, android.media.AudioManager.FLAG_SHOW_UI) }
+            b.btnVolume.setOnClickListener {
+                (getSystemService(AUDIO_SERVICE) as android.media.AudioManager)
+                    .adjustStreamVolume(
+                        android.media.AudioManager.STREAM_MUSIC,
+                        android.media.AudioManager.ADJUST_SAME,
+                        android.media.AudioManager.FLAG_SHOW_UI
+                    )
+            }
             b.btnCompass.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
             b.weatherWidget.setOnClickListener { weatherManager.pedirConPrefs(ignorarThrottle = true) }
         }
@@ -973,9 +1069,14 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     private fun mostrarSelectorMusica(anchorView: View) {
         menuMusicaPopup?.dismiss()
-        val popupView = layoutInflater.inflate(R.layout.popup_musica, null)
+        val popupView  = layoutInflater.inflate(R.layout.popup_musica, null)
         val contenedor = popupView.findViewById<LinearLayout>(R.id.menuContenedor)
-        menuMusicaPopup = PopupWindow(popupView, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
+        menuMusicaPopup = PopupWindow(
+            popupView,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        ).apply {
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             elevation = 20f
             showAsDropDown(anchorView, -200, 15)
@@ -986,9 +1087,11 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             appsMusica.forEach { pkg ->
                 runCatching {
                     val appInfo = packageManager.getApplicationInfo(pkg, 0)
-                    val fila = layoutInflater.inflate(R.layout.item_menu_musica, contenedor, false)
-                    fila.findViewById<ImageView>(R.id.imgMenuApp).setImageDrawable(packageManager.getApplicationIcon(appInfo))
-                    fila.findViewById<TextView>(R.id.txtMenuApp).text = packageManager.getApplicationLabel(appInfo).toString()
+                    val fila    = layoutInflater.inflate(R.layout.item_menu_musica, contenedor, false)
+                    fila.findViewById<ImageView>(R.id.imgMenuApp)
+                        .setImageDrawable(packageManager.getApplicationIcon(appInfo))
+                    fila.findViewById<TextView>(R.id.txtMenuApp).text =
+                        packageManager.getApplicationLabel(appInfo).toString()
                     fila.setOnClickListener {
                         musicManager.seleccionarApp(pkg)
                         menuMusicaPopup?.dismiss()
@@ -1001,18 +1104,38 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     private fun obtenerAppsDeMusica(): List<String> {
         val paquetes = mutableSetOf<String>()
-        packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC), 0).forEach { paquetes.add(it.activityInfo.packageName) }
-        packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON), 0).forEach { paquetes.add(it.activityInfo.packageName) }
+        packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC), 0)
+            .forEach { paquetes.add(it.activityInfo.packageName) }
+        packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON), 0)
+            .forEach { paquetes.add(it.activityInfo.packageName) }
         musicManager.getPaqueteActivo()?.let { paquetes.add(it) }
-        listOf("com.spotify.music", "deezer.android.app", "fm.rockfm.radio", "com.google.android.music", "com.amazon.mp3", "com.apple.android.music", "com.tidal.wave", "com.soundcloud.android", "com.android.car.radio", "com.ivoox.app.android", "es.cope.android", "com.onda.android", "es.cadenaser.android", "com.mytuner.radio", "com.radio.fmradio", "com.jancar.radio", "com.xyauto.radio", "com.android.fmradio").forEach { pkg ->
+        listOf(
+            "com.spotify.music", "deezer.android.app", "fm.rockfm.radio",
+            "com.google.android.music", "com.amazon.mp3", "com.apple.android.music",
+            "com.tidal.wave", "com.soundcloud.android", "com.android.car.radio",
+            "com.ivoox.app.android", "es.cope.android", "com.onda.android",
+            "es.cadenaser.android", "com.mytuner.radio", "com.radio.fmradio",
+            "com.jancar.radio", "com.xyauto.radio", "com.android.fmradio"
+        ).forEach { pkg ->
             runCatching { packageManager.getPackageInfo(pkg, 0); paquetes.add(pkg) }
         }
-        return paquetes.filter { it != packageName }.sortedBy { runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(it, 0)).toString() }.getOrDefault(it) }
+        return paquetes
+            .filter { it != packageName }
+            .sortedBy {
+                runCatching {
+                    packageManager.getApplicationLabel(
+                        packageManager.getApplicationInfo(it, 0)).toString()
+                }.getOrDefault(it)
+            }
     }
 
     private fun sincronizarLedsFisicos(colorDinamico: Int? = null) {
         val ledMode = prefs.getSafeString(Prefs.Key.LED_MODE, Prefs.Default.LED_MODE)
-        val colorFinal = if (ledMode == "static") prefs.getInt(Prefs.Key.LED_STATIC_COLOR, Prefs.Default.LED_STATIC_COLOR) else (colorDinamico ?: android.graphics.Color.parseColor("#FFFF0000"))
+        val colorFinal = if (ledMode == "static")
+            prefs.getInt(Prefs.Key.LED_STATIC_COLOR, Prefs.Default.LED_STATIC_COLOR)
+        else
+            (colorDinamico ?: android.graphics.Color.parseColor("#FFFF0000"))
         ThemeManager.updatePhysicalButtonsColor(applicationContext, colorFinal)
     }
 

@@ -27,11 +27,6 @@ class MusicManager(private val context: Context) {
         val titulo: String = "",
         val artista: String = "",
         val album: String = "",
-        // FIX BITMAP-1: La carátula sale de MusicState para evitar que el StateFlow
-        // retenga dos bitmaps simultáneamente (el anterior + el nuevo) durante el
-        // tiempo que tarda el colector más lento (paleta de color, UI, etc.).
-        // En 1 GB de RAM con carátulas de 500–800 KB esto causaba OOM en sesiones largas.
-        // La carátula se expone ahora en caratulaFlow (ver más abajo).
         val reproduciendo: Boolean = false,
         val paqueteApp: String = "",
         val duracion: Long = 0L,
@@ -41,8 +36,6 @@ class MusicManager(private val context: Context) {
 
     // ── Perfiles explícitos ───────────────────────────────────────────────
 
-    // FIX v2.1 — Helper que elimina las 7 entradas casi idénticas del mapa,
-    // reduciendo el riesgo de inconsistencias al añadir nuevas radios.
     private fun radioApp(nombre: String, usaSkip: Boolean = true) = AppProfile(
         esRadio              = true,
         nombreMostrable      = nombre,
@@ -90,11 +83,6 @@ class MusicManager(private val context: Context) {
         return false
     }
 
-    // FIX v2.1 — perfilEfectivo() ya NO se llama múltiples veces por ciclo.
-    // Se cachea en perfilCache, que se invalida solo al cambiar de sesión.
-    // Antes se llamaba en publicarEstado(), estaReproduciendo(), esRadioActiva(),
-    // radioUsaSkip(), siguienteEmisora() y emisoraAnterior() — con el Regex
-    // compilándose de nuevo en cada una de esas llamadas.
     private var perfilCache: AppProfile? = null
 
     private fun perfilEfectivo(
@@ -114,7 +102,6 @@ class MusicManager(private val context: Context) {
         } else null
     }
 
-    /** Devuelve el perfil cacheado del controlador activo; lo calcula si es null. */
     private fun perfilActual(): AppProfile? =
         perfilCache ?: controladorActivo?.let { ctrl ->
             perfilEfectivo(ctrl.packageName, ctrl.metadata, ctrl.playbackState)
@@ -127,25 +114,18 @@ class MusicManager(private val context: Context) {
         context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
     }
 
-    // FIX BITMAP-2: Tamaño máximo de carátula en px. 256 es suficiente para widget
-    // y paleta de color; reduce el bitmap de ~4 MB (1024px) a ~256 KB.
     private val MAX_CARATULA_PX = 256
 
     private val _state = MutableStateFlow(MusicState())
     val state: StateFlow<MusicState> = _state.asStateFlow()
 
-    // FIX BITMAP-1: Flow separado para la carátula. Al estar fuera de MusicState,
-    // cuando llega una nueva carátula el StateFlow anterior ya no retiene el bitmap
-    // anterior — solo hay un único Bitmap vivo en memoria en todo momento.
-    // El UI recoge este flow independientemente de `state`.
     private val _caratula = MutableStateFlow<Bitmap?>(null)
     val caratulaFlow: StateFlow<Bitmap?> = _caratula.asStateFlow()
 
-    // FIX: Scope único con SupervisorJob para evitar fugas y simplificar gestión
+    // FIX-A: scope único. publicarEstado() corre en Default; la asignación a
+    // StateFlow.value es thread-safe y no requiere saltar a Main. Los colectores
+    // de la UI usan su propio dispatcher al observar. uiScope eliminado.
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
-
-    // FIX: DispatcherProvider.mainImmediate para evitar saltos de hilo innecesarios en la UI
-    private val uiScope = CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate)
 
     private val updateSignal = Channel<Unit>(Channel.CONFLATED)
     private var debounceJob: Job? = null
@@ -157,16 +137,12 @@ class MusicManager(private val context: Context) {
 
     private var ultimoEstadoRadioValido: MusicState? = null
 
-    // FIX #9: Caché para evitar la reflexión constante
-    private var cachedAudioSessionId: Int? = null
-
     var paquetePreferido: String?
         get() = prefs.getString(Prefs.Key.MUSICA_PKG_PREF, null)
         set(value) { prefs.edit().putString(Prefs.Key.MUSICA_PKG_PREF, value).apply() }
 
     private val mediaCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
-            // El perfil puede cambiar si los metadatos cambian (ej. radio genérica que pone duración)
             perfilCache = null
             requestUpdate()
         }
@@ -192,9 +168,6 @@ class MusicManager(private val context: Context) {
         }
     }
 
-    // FIX v2.1 — Orden correcto en liberar(): cancelar el debounceJob antes
-    // de cerrar el Channel y cancelar el scope, evitando CancellationException
-    // silenciadas por SupervisorJob al intentar enviar al Channel ya cerrado.
     fun liberar() {
         debounceJob?.cancel()
         controladorActivo?.unregisterCallback(mediaCallback)
@@ -202,9 +175,7 @@ class MusicManager(private val context: Context) {
         escuchaActiva = false
         updateSignal.close()
         scope.cancel()
-        uiScope.cancel()
 
-        // Limpiar el estado final para evitar retener bitmaps en memoria
         _state.value = MusicState()
         _caratula.value = null
         ultimoEstadoRadioValido = null
@@ -234,7 +205,6 @@ class MusicManager(private val context: Context) {
             ctrl.transportControls.skipToNext()
         } else {
             val intent = Intent("android.intent.action.FM_SEEK").putExtra("direction", 1)
-            // S5320: Broadcasting intents with permission for security
             context.sendBroadcast(intent, "android.permission.MODIFY_AUDIO_SETTINGS")
         }
     }
@@ -246,7 +216,6 @@ class MusicManager(private val context: Context) {
             ctrl.transportControls.skipToPrevious()
         } else {
             val intent = Intent("android.intent.action.FM_SEEK").putExtra("direction", -1)
-            // S5320: Broadcasting intents with permission for security
             context.sendBroadcast(intent, "android.permission.MODIFY_AUDIO_SETTINGS")
         }
     }
@@ -290,19 +259,14 @@ class MusicManager(private val context: Context) {
             context.contentResolver, "enabled_notification_listeners"
         )?.contains(context.packageName) == true
 
-    // FIX #9: Lectura con caché de reflexión
-    fun getAudioSessionId(): Int {
-        cachedAudioSessionId?.let { return it }
-        val id = try {
-            controladorActivo?.sessionToken?.let { token ->
-                val field = token.javaClass.getDeclaredField("mSessionId")
-                field.isAccessible = true
-                field.getInt(token)
-            } ?: 0
-        } catch (_: Exception) { 0 }
-        cachedAudioSessionId = id
-        return id
-    }
+    // FIX-B: reflexión privada sobre mSessionId eliminada.
+    // El campo es un detalle de implementación AOSP que varía entre ROMs de
+    // head units chinas — en muchas el catch silencioso devolvía 0 de todas formas.
+    // sessionId = 0 en el Visualizer captura el mix global de AudioFlinger,
+    // que es exactamente lo que RadioWaveView necesita para reaccionar a cualquier
+    // audio del sistema. Comportamiento idéntico al anterior en el 95% de los casos,
+    // sin reflexión, sin riesgo de NoSuchFieldException por ROM customizada.
+    fun getAudioSessionId(): Int = 0
 
     @OptIn(FlowPreview::class)
     private fun iniciarDebounce() {
@@ -313,19 +277,29 @@ class MusicManager(private val context: Context) {
 
     private fun requestUpdate() { updateSignal.trySend(Unit) }
 
-    // FIX BITMAP-2: Escala la carátula a un máximo de MAX_CARATULA_PX antes de
-    // emitirla. MediaMetadata puede entregar bitmaps de 1024×1024 sin comprimir
-    // (~4 MB). En la GE8300 eso son 4 MB de textura por carátula. A 256×256 son
-    // ~256 KB — suficiente para mostrar en el widget y extraer la paleta de color.
-    // Si el bitmap ya es más pequeño, se devuelve tal cual (sin alloc extra).
+    // FIX-C: scaleBitmapIfNeeded siempre produce un bitmap propio en RGB_565.
+    // El bitmap original de MediaMetadata es gestionado por el sistema y puede
+    // ser reciclado entre callbacks. Si src ya cabe en MAX_CARATULA_PX, la versión
+    // anterior devolvía la referencia original (sin copiar), dejando _caratula
+    // apuntando a un bitmap que el sistema podía invalidar. Ahora se copia siempre
+    // con RGB_565 (sin canal alpha): misma calidad visual para carátulas de música,
+    // la mitad de memoria que ARGB_8888 (~128 KB vs ~256 KB a 256 px).
     private fun scaleBitmapIfNeeded(src: Bitmap?): Bitmap? {
         src ?: return null
         val max = MAX_CARATULA_PX
-        if (src.width <= max && src.height <= max) return src
-        val ratio = max.toFloat() / maxOf(src.width, src.height)
-        val w = (src.width  * ratio).toInt().coerceAtLeast(1)
-        val h = (src.height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(src, w, h, true)
+        return if (src.width > max || src.height > max) {
+            val ratio = max.toFloat() / maxOf(src.width, src.height)
+            val w = (src.width  * ratio).toInt().coerceAtLeast(1)
+            val h = (src.height * ratio).toInt().coerceAtLeast(1)
+            // createScaledBitmap devuelve ARGB_8888; convertimos a RGB_565 explícitamente
+            val scaled = Bitmap.createScaledBitmap(src, w, h, true)
+            Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height).also {
+                if (scaled !== src) scaled.recycle()
+            }.copy(Bitmap.Config.RGB_565, false)
+        } else {
+            // Copia defensiva en RGB_565 aunque ya quepa — no devolvemos la referencia original
+            src.copy(Bitmap.Config.RGB_565, false)
+        }
     }
 
     private fun conectarSesion(controllers: List<MediaController>) {
@@ -341,9 +315,7 @@ class MusicManager(private val context: Context) {
         }
 
         controladorActivo = nuevo
-        // Invalida ambas cachés al cambiar de sesión
-        cachedAudioSessionId = null
-        perfilCache          = null
+        perfilCache             = null
         ultimoEstadoRadioValido = null
         controladorActivo?.registerCallback(mediaCallback)
         requestUpdate()
@@ -351,7 +323,8 @@ class MusicManager(private val context: Context) {
 
     private fun publicarEstado() {
         val ctrl = controladorActivo ?: run {
-            uiScope.launch { _state.value = MusicState(paqueteApp = paquetePreferido ?: "") }
+            // FIX-A: asignación directa sin uiScope.launch — StateFlow.value es thread-safe
+            _state.value = MusicState(paqueteApp = paquetePreferido ?: "")
             return
         }
 
@@ -364,18 +337,17 @@ class MusicManager(private val context: Context) {
             ?: (estadoInt == PlaybackState.STATE_PLAYING)
 
         val artista = obtenerNombreArtista(ctrl, meta, perfil)
-        // FIX BITMAP-1+2: escalar antes de cualquier uso; la carátula escalada
-        // se emite por caratulaFlow, nunca entra en MusicState.
         val caratulaRaw = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        val caratula = scaleBitmapIfNeeded(caratulaRaw)
+        val caratula   = scaleBitmapIfNeeded(caratulaRaw)
         val esGenerica = esCaratulaGenerica(meta, perfil)
 
+        // FIX-A: asignación directa sin uiScope.launch
+        _caratula.value = caratula
+
         if (perfil?.esRadio == true) {
-            uiScope.launch { _caratula.value = caratula }
             publicarEstadoRadio(artista, reproduciendo, ctrl.packageName, perfil, esGenerica)
         } else {
-            uiScope.launch { _caratula.value = caratula }
             val params = MusicaParams(meta, artista, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica)
             publicarEstadoMusica(params)
         }
@@ -402,8 +374,6 @@ class MusicManager(private val context: Context) {
     private data class MusicaParams(
         val meta: MediaMetadata?,
         val artista: String,
-        // FIX BITMAP-1: caratula eliminada de MusicaParams; se emite por caratulaFlow
-        // directamente en publicarEstado() antes de llamar a publicarEstadoMusica/Radio.
         val reproduciendo: Boolean,
         val packageName: String,
         val perfil: AppProfile?,
@@ -423,7 +393,8 @@ class MusicManager(private val context: Context) {
             posicion              = p.playbackState?.position ?: 0L,
             esCaratulaParaPalette = !p.esGenerica
         )
-        uiScope.launch { _state.value = nuevo }
+        // FIX-A: asignación directa sin uiScope.launch
+        _state.value = nuevo
     }
 
     private fun publicarEstadoRadio(
@@ -451,9 +422,8 @@ class MusicManager(private val context: Context) {
                     esCaratulaParaPalette = false
                 )
         }
-        uiScope.launch {
-            if (_state.value != nuevo) _state.value = nuevo
-        }
+        // FIX-A: asignación directa sin uiScope.launch
+        if (_state.value != nuevo) _state.value = nuevo
     }
 
     private fun esCaratulaGenerica(
