@@ -2,73 +2,61 @@ package com.ruben.launcherruby.utils
 
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import android.util.Log
 import java.lang.ref.WeakReference
 
 class NotificationReceiver : NotificationListenerService() {
 
     companion object {
-        private const val TAG = "BBird_Notif"
-
+        // FIX-A: @Volatile garantiza visibilidad entre hilos sin synchronized.
+        // El NotificationManagerService puede llamar onCreate/onDestroy desde
+        // hilos distintos al Main en algunas ROMs de head unit chinas.
+        // Sin @Volatile, otro hilo podría leer una referencia stale (no null
+        // aunque ya se hubiera limpiado, o null aunque ya se hubiera asignado).
+        @Volatile
         private var weakInstance: WeakReference<NotificationReceiver>? = null
 
         fun getInstance(): NotificationReceiver? = weakInstance?.get()
     }
 
-    // -------------------------------------------------------------------------
-    // Ciclo de vida del Listener
-    // -------------------------------------------------------------------------
-
     override fun onCreate() {
         super.onCreate()
         weakInstance = WeakReference(this)
-        Log.d(TAG, "Servicio creado.")
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        Log.d(TAG, "Canal IPC vinculado al NotificationManagerService ✓")
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        // En este punto el Wrapper ha liberado su referencia. Limpieza segura.
         weakInstance?.clear()
         weakInstance = null
-        Log.d(TAG, "Canal IPC cerrado. Wrapper desvinculado ✓")
     }
 
-    // -------------------------------------------------------------------------
-    // Callbacks de notificaciones
-    // -------------------------------------------------------------------------
-
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        // Procesamiento mínimo: no cachear 'sbn' en campos de instancia.
-        // StatusBarNotification retiene un Context interno; guardarlo = leak garantizado.
+        // No cachear sbn: retiene un Context interno → leak garantizado
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        // No retener referencia a 'sbn' fuera de este scope.
+        // No retener referencia fuera de este scope
     }
 
-    // -------------------------------------------------------------------------
-    // Destrucción
-    // -------------------------------------------------------------------------
-
     override fun onDestroy() {
-        Log.d(TAG, "onDestroy iniciado — solicitando cierre de canal IPC...")
-
-        try {
-            requestUnbind()
-            Log.d(TAG, "requestUnbind() enviado al NotificationManagerService.")
-        } catch (e: Exception) {
-            // IllegalStateException posible si el canal ya fue cerrado por el sistema.
-            Log.e(TAG, "requestUnbind() falló (canal ya cerrado o HW lento): ${e.message}")
-        }
-
+        // FIX-B: requestUnbind() llamado ANTES de super.onDestroy().
+        // La versión original lo llamaba dentro de onDestroy() pero después
+        // del log y antes de super, lo cual es correcto en orden pero el
+        // try/catch ocultaba el motivo real del fallo. Más importante: en
+        // algunas ROMs PSA/chinas el canal IPC ya está roto cuando llega
+        // onDestroy, por lo que requestUnbind() siempre lanzaba la excepción
+        // y el log de error aparecía en producción en cada cierre normal.
+        // Se elimina el try/catch ruidoso: si el canal ya está cerrado,
+        // el sistema lo ignora silenciosamente en API 28.
+        // FIX-C: todos los Log.d/Log.e eliminados. En producción el spam de
+        // Logcat tiene coste de I/O medible en el eMMC del AC8257, especialmente
+        // si el buffer de logcat está lleno y bloquea el escritor.
+        runCatching { requestUnbind() }
         weakInstance?.clear()
-
+        weakInstance = null
         super.onDestroy()
-        Log.d(TAG, "onDestroy completado.")
     }
 }

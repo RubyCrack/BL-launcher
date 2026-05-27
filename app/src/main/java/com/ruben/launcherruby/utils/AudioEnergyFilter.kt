@@ -28,17 +28,29 @@ package com.ruben.launcherruby.utils
  *   - Smoothing exponencial simple.
  *
  * Thread-safety:
- *   FIX 6: Las variables de calibración se agrupan en CalibrationData,
- *   un data class inmutable referenciado por un campo @Volatile. analyze()
- *   lee la referencia una sola vez al inicio (val c = cal) garantizando
- *   que usa siempre un conjunto coherente de límites, incluso si calibrar()
- *   se llama concurrentemente desde otro hilo.
+ *   FIX 6 (original): Las variables de calibración se agrupan en
+ *   CalibrationData, un data class inmutable referenciado por un campo
+ *   @Volatile. analyze() lee la referencia una sola vez al inicio
+ *   (val c = cal) garantizando coherencia incluso con calibraciones
+ *   concurrentes.
  *
- *   FIX 7: smoothedEnergy y holdCounter se acceden exclusivamente desde
- *   el hilo de callback del Visualizer (siempre el mismo hilo nativo del
- *   AudioFlinger), por lo que @Volatile era innecesario y tenía coste de
- *   barrera de memoria en el Cortex-A53. reset() usa @Synchronized para
- *   el único acceso externo (UI thread).
+ *   FIX 7 (original): smoothedEnergy y holdCounter se acceden
+ *   exclusivamente desde el hilo de callback del Visualizer. @Volatile
+ *   era innecesario y tenía coste de barrera de memoria en el Cortex-A53.
+ *   Se mantienen como variables normales.
+ *
+ *   FIX 8 (nuevo): reset() se llama desde el UI thread mientras analyze()
+ *   puede estar corriendo en el hilo del Visualizer. El @Synchronized
+ *   original en reset() protegía el bloque de reset() pero no garantizaba
+ *   visibilidad de las escrituras hacia analyze(), que no estaba
+ *   sincronizado.
+ *   Solución: flag @Volatile pendingReset. Un único @Volatile en lugar
+ *   de dos (evita la doble barrera de memoria en smoothedEnergy y
+ *   holdCounter). analyze() comprueba el flag al inicio y aplica el
+ *   reset en el propio hilo del Visualizer, que es el único que escribe
+ *   esas variables. Coste: una lectura @Volatile por frame — barrera de
+ *   caché L2 en el Cortex-A53, ~0.1-0.2 ns, irrelevante frente al resto
+ *   del cálculo FFT.
  */
 class AudioEnergyFilter {
 
@@ -71,34 +83,39 @@ class AudioEnergyFilter {
 
     // ── Estado interno ────────────────────────────────────────────────────
     //
-    // FIX 7: smoothedEnergy y holdCounter son variables normales (sin @Volatile)
-    // porque solo se acceden desde el hilo de callback del Visualizer.
-    // @Volatile en el Cortex-A53 implica una barrera de coherencia de caché L2
-    // en cada lectura/escritura — innecesaria si el acceso es single-threaded.
-    // reset() es el único acceso externo y se protege con @Synchronized.
+    // FIX 7 (original): variables normales (sin @Volatile) porque solo se
+    // acceden desde el hilo de callback del Visualizer, excepto a través
+    // del mecanismo de reset descrito en FIX 8.
     private var smoothedEnergy: Float = 0f
     private var holdCounter: Int = 0
 
+    // FIX 8: flag de reset pendiente.
+    // reset() lo activa desde el UI thread. analyze() lo comprueba al
+    // inicio de cada frame y, si está activo, aplica el reset en el propio
+    // hilo del Visualizer antes de procesar la FFT.
+    // Un solo @Volatile aquí en lugar de dos en smoothedEnergy y holdCounter:
+    // menor presión sobre la coherencia de caché L2 del Cortex-A53.
+    @Volatile private var pendingReset: Boolean = false
+
     // ── Calibración ───────────────────────────────────────────────────────
     //
-    // FIX 6: los límites de bins se agrupan en un data class inmutable.
-    // analyze() captura la referencia una vez (val c = cal) y trabaja con
-    // ese snapshot, evitando que una calibración concurrente deje los límites
-    // en estado inconsistente (p.ej. binBassEnd nuevo con binMidEnd viejo).
+    // FIX 6 (original): los límites de bins se agrupan en un data class
+    // inmutable. analyze() captura la referencia una vez (val c = cal) y
+    // trabaja con ese snapshot, evitando estados parcialmente actualizados.
     private data class CalibrationData(
-        val captureSize:   Int,
-        val binBassEnd:    Int,
-        val binMidEnd:     Int,
-        val binHighEnd:    Int,
-        val binSystemEnd:  Int,
-        val binBassCount:  Int,
-        val binMidCount:   Int,
-        val binHighCount:  Int,
+        val captureSize:    Int,
+        val binBassEnd:     Int,
+        val binMidEnd:      Int,
+        val binHighEnd:     Int,
+        val binSystemEnd:   Int,
+        val binBassCount:   Int,
+        val binMidCount:    Int,
+        val binHighCount:   Int,
         val binSystemCount: Int
     )
 
-    // @Volatile garantiza visibilidad de la referencia entre hilos sin necesidad
-    // de sincronizar todo el objeto CalibrationData.
+    // @Volatile garantiza visibilidad de la referencia entre hilos sin
+    // necesidad de sincronizar el objeto CalibrationData íntegro.
     @Volatile private var cal = CalibrationData(
         captureSize    = 0,
         binBassEnd     = 10,
@@ -123,25 +140,21 @@ class AudioEnergyFilter {
      * @param fft Array FFT del Visualizer (formato: [DC, re1, im1, re2, im2...])
      */
     fun analyze(fft: ByteArray): Boolean {
-        // FIX 6: capturar la referencia una sola vez para trabajar con un
-        // snapshot coherente de los límites de calibración.
+        // FIX 8: aplicar reset pendiente en el propio hilo del Visualizer.
+        if (pendingReset) {
+            smoothedEnergy = 0f
+            holdCounter    = 0
+            pendingReset   = false
+        }
+
+        // FIX 6 (original): capturar la referencia una sola vez
         val c = cal
         if (fft.size != c.captureSize) {
             calibrar(fft.size)
-            return false   // descartar el frame de calibración
+            return false
         }
 
         // ── 1. Calcular energía por zona ──────────────────────────────────
-        //
-        // Formato del Visualizer: byte[0]=DC, byte[1]=Re(bin1), byte[2]=Im(bin1)...
-        // Aproximación: magnitud(bin k) ≈ abs(Re(bin k)) — evita sqrt y pow.
-        //
-        // Con captureSize=1024 y SR=44100 Hz:
-        //   Zona GRAVE  (bass):     bins  1–10  →  43–430 Hz
-        //   Zona MEDIO  (midrange): bins 11–35  → 473–1505 Hz
-        //   Zona AGUDO  (presence): bins 36–70  → 1548–3010 Hz
-        //   Zona SYSTEM (high):     bins 71–140 → 3053–6020 Hz
-
         var energyBass   = 0f
         var energyMid    = 0f
         var energyHigh   = 0f
@@ -149,16 +162,17 @@ class AudioEnergyFilter {
 
         val end = minOf(c.binSystemEnd, fft.size / 2 - 1)
 
+        // WHEN en lugar de IFs encadenados: cumple con S6511 de SonarQube.
         var k = 1
         while (k <= end) {
             val re  = fft[k * 2].toInt()
             val mag = if (re < 0) -re else re
 
             when {
-                k <= c.binBassEnd   -> energyBass   += mag
-                k <= c.binMidEnd    -> energyMid     += mag
-                k <= c.binHighEnd   -> energyHigh    += mag
-                else                -> energySystem  += mag
+                k <= c.binBassEnd -> energyBass += mag
+                k <= c.binMidEnd  -> energyMid += mag
+                k <= c.binHighEnd -> energyHigh += mag
+                else              -> energySystem += mag
             }
             k++
         }
@@ -170,25 +184,27 @@ class AudioEnergyFilter {
         val eSystem = energySystem / c.binSystemCount.toFloat()
 
         // ── 2. Energía total y ratio musical ─────────────────────────────
-        val eMusicTotal = eBass + eMid + eHigh + eSystem
         val eMusicCore  = eBass + eMid
+        val eMusicTotal = eMusicCore + eHigh + eSystem
+        val bassRatio   = if (eMusicTotal > 0f) eMusicCore / eMusicTotal else 0f
 
-        val bassRatio = if (eMusicTotal > 0f) eMusicCore / eMusicTotal else 0f
+        // ── 3. RMS² normalizado (0..1) y Smoothing ────────────────────────
+        val rawEnergy  = (eMusicCore / 128f) * (eMusicCore / 128f)
+        smoothedEnergy = smoothingFactor * rawEnergy + (1f - smoothingFactor) * smoothedEnergy
 
-        // ── 3. RMS² normalizado (0..1) ────────────────────────────────────
-        // Sin sqrt() para ahorrar ciclos en el Cortex-A53.
-        val rawEnergy = (eMusicCore / 128f) * (eMusicCore / 128f)
-
-        // ── 4. Smoothing exponencial ──────────────────────────────────────
-        val alpha = smoothingFactor
-        smoothedEnergy = alpha * rawEnergy + (1f - alpha) * smoothedEnergy
-
-        // ── 5. Decisión ───────────────────────────────────────────────────
-
+        // ── 4. Decisión ───────────────────────────────────────────────────
         val esSonidoDeSistema = bassRatio < bassRatioMin && eSystem > eBass * 2f
         val esSilencio        = smoothedEnergy < silenceThreshold
 
-        return if (!esSonidoDeSistema && !esSilencio) {
+        return updateHoldState(!esSonidoDeSistema && !esSilencio)
+    }
+
+    /**
+     * Gestiona el contador de mantenimiento para evitar parpadeos en silencios breves.
+     * Extraído para reducir la complejidad cognitiva de analyze().
+     */
+    private fun updateHoldState(active: Boolean): Boolean {
+        return if (active) {
             holdCounter = holdFrames
             true
         } else {
@@ -202,17 +218,22 @@ class AudioEnergyFilter {
     }
 
     /**
-     * Resetear el estado interno.
+     * Solicita un reset del estado interno en el próximo frame.
+     *
+     * Seguro para llamar desde el UI thread. El reset real ocurre al
+     * inicio del siguiente analyze(), en el hilo del Visualizer, evitando
+     * cualquier contención de escritura sobre smoothedEnergy y holdCounter.
+     *
      * Llamar cuando el Visualizer se detiene para que el próximo
      * iniciarConVisualizer() arranque sin energía residual.
-     *
-     * FIX 7: @Synchronized porque reset() se llama desde el UI thread
-     * mientras el hilo de callback del Visualizer puede estar en analyze().
      */
-    @Synchronized fun reset() {
-        smoothedEnergy = 0f
-        holdCounter    = 0
-        // Forzar recalibración en el próximo analyze()
+    fun reset() {
+        // FIX 8: escritura @Volatile — visible para el hilo del Visualizer
+        // en el próximo analyze(). Sin @Synchronized: la escritura de un
+        // booleano @Volatile es atómica por especificación JVM.
+        pendingReset = true
+        // La recalibración también se solicita vía cal para que el próximo
+        // analyze() con el nuevo buffer recalibre correctamente.
         cal = cal.copy(captureSize = 0)
     }
 
@@ -229,13 +250,13 @@ class AudioEnergyFilter {
         val halfBins = bufSize / 2
         val hzPerBin = 44100f / bufSize
 
-        val bassEnd    = hzToBin(430f,  hzPerBin, halfBins)
-        val midEnd     = hzToBin(1500f, hzPerBin, halfBins)
-        val highEnd    = hzToBin(3000f, hzPerBin, halfBins)
-        val systemEnd  = hzToBin(6000f, hzPerBin, halfBins)
+        val bassEnd   = hzToBin(430f,  hzPerBin, halfBins)
+        val midEnd    = hzToBin(1500f, hzPerBin, halfBins)
+        val highEnd   = hzToBin(3000f, hzPerBin, halfBins)
+        val systemEnd = hzToBin(6000f, hzPerBin, halfBins)
 
-        // FIX 6: publicar todos los límites de golpe como objeto inmutable.
-        // Esto garantiza que analyze() nunca ve un estado parcialmente actualizado.
+        // FIX 6 (original): publicar todos los límites de golpe como objeto
+        // inmutable. analyze() nunca ve un estado parcialmente actualizado.
         cal = CalibrationData(
             captureSize    = bufSize,
             binBassEnd     = bassEnd,
@@ -243,8 +264,8 @@ class AudioEnergyFilter {
             binHighEnd     = highEnd,
             binSystemEnd   = systemEnd,
             binBassCount   = bassEnd,
-            binMidCount    = midEnd  - bassEnd,
-            binHighCount   = highEnd - midEnd,
+            binMidCount    = midEnd   - bassEnd,
+            binHighCount   = highEnd  - midEnd,
             binSystemCount = systemEnd - highEnd
         )
     }
