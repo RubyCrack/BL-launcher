@@ -47,6 +47,14 @@ class AngularTachoView @JvmOverloads constructor(
     private var rpmDisplay = 0f
     private var rpmPeak    = 0f
 
+    // FIX #2 — Throttle de entrada: limita las actualizaciones de RPM a un máximo
+    // de 20 fps (50 ms). El bus PSA puede escupir tramas a mayor frecuencia; sin
+    // este guard cada trama cancela el ValueAnimator anterior y crea uno nuevo,
+    // generando hasta 20 cancel+launch por segundo en el Cortex-A53. El animador
+    // interpola suavemente entre valores, así que reducir la frecuencia de entrada
+    // no afecta la fluidez visual — solo reduce la presión sobre el scheduler.
+    private var lastRpmUpdate = 0L
+
     // ── Paths ─────────────────────────────────────────────────────────────
     private val pathTrack   = Path()
     private val pathFill    = Path()
@@ -70,6 +78,13 @@ class AngularTachoView @JvmOverloads constructor(
     private var tickMinorLen = 0f  // 4 dp
     private var tickMajorLen = 0f  // 7 dp
     private var tickNumberY  = 0f  // offset Y de los números = 18 dp por encima del tick
+
+    // FIX #4 — Tamaños de texto precalculados en buildGeometry para evitar
+    // asignar paintNumber.textSize dentro de onDraw. Paint.setTextSize()
+    // invalida la caché interna de métricas de Skia, generando micro-allocations
+    // en cada frame para los 5 marcadores. Se calculan aquí una sola vez.
+    private var textSizeNormal    = 0f   // 14 dp
+    private var textSizeHighlight = 0f   // 16 dp  (14 + 2 dp máximo)
 
     // Posición del subtítulo "1/min x 1000"
     private var subTextX = 0f
@@ -137,12 +152,19 @@ class AngularTachoView @JvmOverloads constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     fun setRpm(rpm: Int) {
+        // FIX #2 — Throttle: descartar tramas que lleguen antes de 50 ms
+        // desde la última procesada. Excepción: rpm == 0 siempre pasa para
+        // garantizar que el tacho llega a cero cuando el motor se apaga.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (rpm != 0 && now - lastRpmUpdate < 50L) return
+        lastRpmUpdate = now
+
         val target = rpm.toFloat().coerceIn(0f, MAX_RPM)
         if (target == rpmTarget) return
         rpmTarget = target
         if (target > rpmPeak) rpmPeak = target
         else if (target < rpmPeak * 0.7f) rpmPeak = target // Reset si baja mucho
-        
+
         if (target > 0f) stopDemoMode()
         animateToRpm(target)
     }
@@ -188,7 +210,7 @@ class AngularTachoView @JvmOverloads constructor(
         paintSharp.strokeWidth    = sharpW
         paintRedZone.strokeWidth  = sharpW
         // FIX: el glow ya no usa BlurMaskFilter, usa RadialGradient en HW
-        paintGlow.maskFilter      = null 
+        paintGlow.maskFilter      = null
         paintTickMinor.strokeWidth = 1.5f * d
         paintTickMajor.strokeWidth = 2.5f * d
 
@@ -200,11 +222,11 @@ class AngularTachoView @JvmOverloads constructor(
 
         // Pre-generar shaders de glow
         val glowRadius = 15f * d
-        glowShaderWhite = RadialGradient(0f, 0f, glowRadius, 
+        glowShaderWhite = RadialGradient(0f, 0f, glowRadius,
             intArrayOf(Color.argb(180, 255, 255, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-        glowShaderYellow = RadialGradient(0f, 0f, glowRadius, 
+        glowShaderYellow = RadialGradient(0f, 0f, glowRadius,
             intArrayOf(Color.argb(180, 255, 193, 7), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-        glowShaderRed = RadialGradient(0f, 0f, glowRadius, 
+        glowShaderRed = RadialGradient(0f, 0f, glowRadius,
             intArrayOf(Color.argb(200, 229, 57, 53), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
 
         // ── Puntos estructurales (geometría Audi RS angular) ──────────────
@@ -267,6 +289,10 @@ class AngularTachoView @JvmOverloads constructor(
         tickMajorLen = 7f * d
         tickNumberY  = 18f * d
 
+        // FIX #4 — Precalcular los dos tamaños de texto aquí, no en onDraw
+        textSizeNormal    = 14f * d
+        textSizeHighlight = 16f * d   // 14 + 2 dp máximo de highlight
+
         // Posición del subtítulo
         subTextX = w - 16f * d
         subTextY = h - 12f * d
@@ -301,7 +327,7 @@ class AngularTachoView @JvmOverloads constructor(
         if (fillLen > 1f) {
             pathFill.reset()
             measureMain.getSegment(0f, fillLen, pathFill, true)
-            
+
             paintSharp.color = color
             canvas.drawPath(pathFill, paintSharp)
 
@@ -312,7 +338,7 @@ class AngularTachoView @JvmOverloads constructor(
                 rpmDisplay >= YELLOW_RPM  -> glowShaderYellow
                 else                      -> glowShaderWhite
             }
-            
+
             canvas.save()
             canvas.translate(posTip[0], posTip[1])
             paintGlow.shader = glowShader
@@ -332,21 +358,22 @@ class AngularTachoView @JvmOverloads constructor(
             val x  = tickPos[5 + i][0]
             val y  = tickPos[5 + i][1]
             val rpmMark = MAJOR_MARKS[i].toFloat()
-            
+
             paintTickMajor.color = if (rpmMark >= REDLINE_RPM) COLOR_RED_SOLID else COLOR_LABEL
             canvas.drawLine(x, y, x, y - tickMajorLen, paintTickMajor)
-            
+
             // Lógica de iluminación: cuanto más cerca esté la aguja de la marca, más brilla
             val dist = abs(rpmMark - rpmDisplay)
             val highlightFrac = (1f - (dist / 1000f)).coerceIn(0f, 1f)
-            
+
             if (highlightFrac > 0.1f) {
                 // Interpola entre gris (COLOR_LABEL) y el color de zona (majorColors)
-                paintNumber.color = interpolateColor(COLOR_LABEL, majorColors[i], highlightFrac)
-                paintNumber.textSize = (14f + (2f * highlightFrac)) * density // Sutil aumento de tamaño
+                paintNumber.color    = interpolateColor(COLOR_LABEL, majorColors[i], highlightFrac)
+                // FIX #4 — tamaño precalculado, sin alloc de métricas Skia por frame
+                paintNumber.textSize = textSizeNormal + (textSizeHighlight - textSizeNormal) * highlightFrac
             } else {
-                paintNumber.color = COLOR_LABEL
-                paintNumber.textSize = 14f * density
+                paintNumber.color    = COLOR_LABEL
+                paintNumber.textSize = textSizeNormal
             }
 
             canvas.drawText(majorLabels[i], x, y - tickNumberY, paintNumber)

@@ -60,7 +60,9 @@ class AppsActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@withContext
                 binding.progressBarApps.visibility = View.GONE
                 binding.rvApps.visibility = View.VISIBLE
-                binding.rvApps.adapter = AppsAdapter(apps) { app ->
+
+                // FIX: Inyectar el lifecycleScope al adaptador
+                binding.rvApps.adapter = AppsAdapter(apps, lifecycleScope) { app ->
                     packageManager.getLaunchIntentForPackage(app.packageName)
                         ?.let { startActivity(it) }
                 }
@@ -81,7 +83,7 @@ class AppsActivity : AppCompatActivity() {
 
             // FIX: Ya no cargamos el icono aquí. Solo guardamos label y paquete.
             AppInfo(label, pkg)
+            // FIX: Removido el .toList() final para evitar doble allocation en RAM
         }.sortedBy { it.label.lowercase() }
-            .toList()
     }
 }

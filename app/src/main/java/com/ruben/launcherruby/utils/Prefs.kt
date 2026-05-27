@@ -5,7 +5,9 @@ package com.ruben.launcherruby.utils
  *
  * Reglas:
  *  - Toda clave que se lea en la app DEBE tener su Default aquí.
- *  - Las coordenadas se guardan como Float (no String) para evitar parsing manual.
+ *  - Las coordenadas de fallback se guardan como String para preservar
+ *    precisión Double completa. Las claves Float legadas (LAT_DEFAULT / LON_DEFAULT)
+ *    se mantienen para migración automática en PrefsExt.getSafeFloat().
  *  - Nadie usa literales de clave fuera de este fichero.
  */
 object Prefs {
@@ -23,15 +25,24 @@ object Prefs {
         const val PKG_PAPA           = "pkg_papa"
         const val PKG_RUBEN          = "pkg_ruben"
 
-        // ── LEDs físicos ──────────────────────────────────────────────────────
-        const val LED_MODE          = "led_mode"          // "dynamic" | "static"
-        const val LED_STATIC_COLOR  = "led_static_color"  // Int ARGB empaquetado
-        // ──────────────────────────────────────────────────────────────────────
+        // ── LEDs físicos ──────────────────────────────────────────────────
+        const val LED_MODE           = "led_mode"          // "dynamic" | "static"
+        const val LED_STATIC_COLOR   = "led_static_color"  // Int ARGB empaquetado
 
         // ── Ubicación ─────────────────────────────────────────────────────
         const val UBICACION_NOM      = "ubicacion_nombre"
-        const val LAT_DEFAULT        = "lat_default_f"    // Float — sufijo _f para no colisionar con clave String legada
+
+        // Claves Float legadas — se siguen leyendo para migración automática
+        // en PrefsExt.getSafeFloat(). No escribir nuevos valores aquí.
+        const val LAT_DEFAULT        = "lat_default_f"
         const val LON_DEFAULT        = "lon_default_f"
+
+        // Claves String nuevas — precisión Double completa.
+        // setupGpsCoordinatesEditor() escribe y lee desde aquí.
+        // FIX: estaban mal colocadas en Default — las claves van en Key.
+        const val LAT_DEFAULT_STR    = "lat_default_str"
+        const val LON_DEFAULT_STR    = "lon_default_str"
+
         const val GPS_ACTIVADO       = "gps_activado"
 
         // ── Display ───────────────────────────────────────────────────────
@@ -72,17 +83,17 @@ object Prefs {
         const val WIDGET_TEMP_SOURCE = "widget_temp_source"
 
         // ── Música ────────────────────────────────────────────────────────
-        const val MUSICA_PKG_PREF      = "musica_paquete_preferido"
-        const val RADIO_VISUALIZER     = "radio_visualizer"
+        const val MUSICA_PKG_PREF       = "musica_paquete_preferido"
+        const val RADIO_VISUALIZER      = "radio_visualizer"
         const val MUSICA_PERMISO_PEDIDO = "permiso_musica_pedido"
-        const val AUTO_RESUME          = "auto_resume"
-        const val SHOW_MUSIC_WIDGET    = "show_music_widget"
-        const val WAVE_MODE = "wave_mode"
+        const val AUTO_RESUME           = "auto_resume"
+        const val SHOW_MUSIC_WIDGET     = "show_music_widget"
+        const val WAVE_MODE             = "wave_mode"
 
-        // ── Slots modulares del panel de música (Card dashboard) ─────────
+        // ── Slots modulares del panel de música (Card dashboard) ──────────
         // Valores posibles: "siguiente_cancion" | "shuffle_repeat" | "clima" | "rpm" | "vacio"
-        const val SLOT_CARD_A    = "slot_card_a"    // zona superior del hueco libre
-        const val SLOT_CARD_B    = "slot_card_b"    // zona inferior del hueco libre
+        const val SLOT_CARD_A = "slot_card_a"
+        const val SLOT_CARD_B = "slot_card_b"
     }
 
     object Default {
@@ -95,9 +106,14 @@ object Prefs {
         const val UNIDAD_VEL      = "km"
         const val UNIDAD_TEMP     = "C"
 
-        // Ubicación — Float, no String
+        // Ubicación — valores por defecto (Madrid)
+        // LAT_DEFAULT / LON_DEFAULT se mantienen para PrefsExt.getSafeFloat() legado
         const val LAT_DEFAULT     = 40.4168f
         const val LON_DEFAULT     = -3.7038f
+        // Strings para setupGpsCoordinatesEditor() — misma precisión, formato Double
+        // FIX: estos son VALORES por defecto, no claves. Correcto en Default.
+        const val LAT_DEFAULT_STR_VALUE = "40.4168"
+        const val LON_DEFAULT_STR_VALUE = "-3.7038"
         const val UBICACION_NOM   = "Madrid, ES"
 
         // GPS
@@ -113,16 +129,17 @@ object Prefs {
         const val DASHBOARD_TIPO  = "classic"
         const val PKG_NAV         = "com.google.android.apps.maps"
         const val PKG_PHONE       = "com.android.dialer"
-        const val PKG_SEARCH = "com.android.chrome"
+        const val PKG_SEARCH      = "com.android.chrome"
 
-        // Widget temperatura — fuente única de verdad
+        // Widget temperatura
         const val WIDGET_TEMP_SOURCE = "weather"
 
         // Música
-        const val RADIO_VISUALIZER    = false
-        const val AUTO_RESUME         = false
-        const val SHOW_MUSIC_WIDGET   = true
-        const val WAVE_MODE = "simulated"
+        const val RADIO_VISUALIZER  = false
+        const val AUTO_RESUME       = false
+        const val SHOW_MUSIC_WIDGET = true
+        const val WAVE_MODE         = "simulated"
+
         // LEDs físicos
         const val LED_MODE         = "dynamic"
         const val LED_STATIC_COLOR = 0xFFFF0000.toInt()

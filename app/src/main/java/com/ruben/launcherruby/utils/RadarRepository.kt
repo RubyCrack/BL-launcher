@@ -4,6 +4,7 @@ import android.util.Log
 import com.google.android.gms.maps.model.LatLng
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -30,6 +31,12 @@ class RadarRepository {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
+        // FIX #5 — Pool explícito de 1 conexión con keepAlive de 2 min.
+        // El pool por defecto mantiene 5 conexiones durante 5 minutos, innecesario
+        // para este caso: máximo 1 consulta activa a Overpass cada 150–400 m.
+        // Reducir el pool libera sockets y memoria de la pila TCP en el kernel,
+        // relevante en dispositivos con 1 GB de RAM compartida con el modem.
+        .connectionPool(ConnectionPool(1, 2, TimeUnit.MINUTES))
         .build()
 
     // FIX 1: Replace the two independent @Volatile variables with a single
