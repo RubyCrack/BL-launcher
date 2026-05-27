@@ -22,8 +22,8 @@ android {
         applicationId = "com.ruben.launcherruby"
         minSdk = 28
         targetSdk = 35
-        versionCode = 24
-        versionName = "3.4"
+        versionCode = 25
+        versionName = "3.4.1"
 
         manifestPlaceholders["MAPS_API_KEY"] =
             localProperties.getProperty("MAPS_API_KEY") ?: ""

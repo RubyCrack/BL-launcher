@@ -82,7 +82,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var btnNext:            View? = null
     private var btnPrev:            View? = null
     private var btnModoNoche:       View? = null
-    
+
     // Cards para efecto breathing
     private var cardRpm:   com.google.android.material.card.MaterialCardView? = null
     private var cardWeather: com.google.android.material.card.MaterialCardView? = null
@@ -320,7 +320,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 cardRpm     = b.rpmWidget
                 cardWeather = b.weatherWidget
                 cardMusic   = b.musicWidget
-                
+
                 txtClock           = b.txtClock
                 txtVelocidad       = b.txtVelocidad
                 txtTiempoDock      = b.txtTiempoDock
@@ -380,6 +380,11 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         lifecycleScope.launch { musicManager.state.collectLatest  { onMusicStateChanged(it) } }
         lifecycleScope.launch { weatherManager.state.collectLatest { onWeatherChanged(it) } }
         lifecycleScope.launch { carManager.state.collectLatest    { onCarTelemetryChanged(it) } }
+        // FIX BITMAP-1: La carátula ya no viaja en MusicState — se recoge aquí en un
+        // collector independiente. collectLatest descarta automáticamente cualquier
+        // bitmap pendiente si llega uno nuevo antes de que el anterior se procese,
+        // garantizando que nunca coexisten dos bitmaps en memoria simultáneamente.
+        lifecycleScope.launch { musicManager.caratulaFlow.collectLatest { actualizarCaratula(it) } }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -404,7 +409,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             "clima" -> inflarSlotClima(contenedor, esSlotA)
             "shuffle_repeat" -> inflarSlotShuffle(contenedor, esSlotA)
         }
-        
+
         sincronizarVisibilidadSlotRadio(contenedor, valor)
     }
 
@@ -440,7 +445,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         val v = layoutInflater.inflate(R.layout.slot_shuffle_repeat, contenedor, false)
         val btnShuffle = v.findViewById<android.widget.ImageButton>(R.id.slotBtnShuffle)
         val btnRepeat  = v.findViewById<android.widget.ImageButton>(R.id.slotBtnRepeat)
-        
+
         if (esSlotA) {
             slotAShuffleBtnShuffle = btnShuffle
             slotAShuffleBtnRepeat  = btnRepeat
@@ -448,7 +453,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             slotBShuffleBtnShuffle = btnShuffle
             slotBShuffleBtnRepeat  = btnRepeat
         }
-        
+
         configurarBotonesShuffle(btnShuffle, btnRepeat)
         contenedor.addView(v)
     }
@@ -547,7 +552,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         gestionarVisualizador(state)
         actualizarTextoMusica(state)
         actualizarIconoApp(state)
-        actualizarCaratula(state)
+        // FIX BITMAP-1: actualizarCaratula() ya NO se llama aquí.
+        // La carátula llega por musicManager.caratulaFlow (ver observarFlujosDeDatos).
         actualizarProgreso(state)
     }
 
@@ -699,10 +705,14 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
 
-    private fun actualizarCaratula(state: MusicManager.MusicState) {
-        if (state.caratula != null) {
-            imgAlbum.setImageBitmap(state.caratula)
-            if (state.esCaratulaParaPalette) aplicarFondoDinamico(state.caratula)
+    // FIX BITMAP-1: firma cambiada de (MusicState) a (Bitmap?) — la carátula
+    // ya no viaja en MusicState. esCaratulaParaPalette se lee de ultimoEstado
+    // que siempre está actualizado cuando llega este callback.
+    private fun actualizarCaratula(bitmap: Bitmap?) {
+        if (bitmap != null) {
+            imgAlbum.setImageBitmap(bitmap)
+            val parapalette = ultimoEstado?.esCaratulaParaPalette ?: true
+            if (parapalette) aplicarFondoDinamico(bitmap)
             else aplicarTemaSeleccionado()
         } else if (!musicManager.esRadioActiva()) {
             imgAlbum.setImageResource(R.drawable.ic_music_note)
@@ -834,8 +844,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun detenerGPS() {
-        try { 
-            locationManager?.removeUpdates(locationListener) 
+        try {
+            locationManager?.removeUpdates(locationListener)
         } catch (e: Exception) {
             android.util.Log.e("HomeActivity", "Error detener GPS: ${e.message}")
         }

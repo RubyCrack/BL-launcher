@@ -80,6 +80,14 @@ class CarTelemetryManager(context: Context) {
     private var timeoutJob: Job? = null
     private var receptorRegistrado = false
 
+    // FIX #3 — Timestamp del último frame CAN procesado.
+    // reiniciarWatchdog() se llama en cada procesarCarinfo/Hvac; sin este guard
+    // lanzaba un cancel+launch de coroutine por cada trama recibida (hasta 10/s
+    // en ciudad). Con el debounce de 2 s solo se recrea el Job cuando hay un
+    // silencio real, eliminando la presión sobre el scheduler del Cortex-A53.
+    // El watchdog sigue siendo de 10 s — el debounce no cambia esa ventana.
+    private var lastCanFrameMs = 0L
+
     // ─────────────────────────────────────────────────────────────────────
     // 🔧 MODO SNIFFER — CRÍTICO PARA DEPURACIÓN EN HARDWARE REAL
     //
@@ -355,7 +363,7 @@ class CarTelemetryManager(context: Context) {
         val filter = IntentFilter().apply {
             CAN_ACTIONS.forEach { addAction(it) }
         }
-        
+
         // FIX S5322: Registrar con RECEIVER_EXPORTED para permitir broadcasts de Jancar (UID 1000)
         androidx.core.content.ContextCompat.registerReceiver(
             appContext,
@@ -393,9 +401,20 @@ class CarTelemetryManager(context: Context) {
     // ─────────────────────────────────────────────────────────────────────
 
     /**
-     * Watchdog — detecta pérdida de señal CAN tras 10 s de silencio
+     * Watchdog — detecta pérdida de señal CAN tras 10 s de silencio.
+     *
+     * FIX #3 — Debounce: si el último frame CAN llegó hace menos de 2 s,
+     * el Job existente sigue vigente y no hace falta recrearlo. Solo se
+     * lanza un nuevo Job cuando hay un silencio real (>2 s sin tramas),
+     * lo que ocurre raramente en condiciones normales de conducción.
      */
     private fun reiniciarWatchdog() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (timeoutJob?.isActive == true && now - lastCanFrameMs < 2_000L) {
+            lastCanFrameMs = now
+            return
+        }
+        lastCanFrameMs = now
         timeoutJob?.cancel()
         timeoutJob = scope.launch {
             try {
@@ -411,6 +430,7 @@ class CarTelemetryManager(context: Context) {
     private fun cancelarWatchdog() {
         timeoutJob?.cancel()
         timeoutJob = null
+        lastCanFrameMs = 0L
     }
 
     // ─────────────────────────────────────────────────────────────────────

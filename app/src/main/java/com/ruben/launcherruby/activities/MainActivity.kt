@@ -42,6 +42,11 @@ class MainActivity : AppCompatActivity() {
     private var respirandoActivo = false
     private var animadorRespiracion: android.animation.ObjectAnimator? = null
 
+    // FIX: SimpleDateFormat se creaba en cada llamada a actualizarSaludo() (cada onResume).
+    // Son objetos pesados con tablas de localización internas — se instancian una sola vez.
+    private val fmtDiaSemana by lazy { SimpleDateFormat("EEEE", Locale.getDefault()) }
+    private val fmtMes       by lazy { SimpleDateFormat("MMMM", Locale.getDefault()) }
+
     private var locationManager: LocationManager? = null
     private lateinit var musicManager: MusicManager
     private lateinit var weatherManager: WeatherManager
@@ -135,8 +140,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        try { 
-            locationManager?.removeUpdates(locationListener) 
+        try {
+            locationManager?.removeUpdates(locationListener)
         } catch (e: Exception) {
             android.util.Log.e("MainActivity", "Error removiendo updates GPS: ${e.message}")
         }
@@ -158,12 +163,12 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (::musicManager.isInitialized)   musicManager.liberar()
         if (::weatherManager.isInitialized) weatherManager.liberar()
-        try { 
-            locationManager?.removeUpdates(locationListener) 
+        try {
+            locationManager?.removeUpdates(locationListener)
         } catch (e: Exception) {
             android.util.Log.e("MainActivity", "Error destruyendo GPS: ${e.message}")
         }
-        
+
         // FIX LEAK: stop() y shutdown() son obligatorios para liberar el ServiceConnection del TTS
         tts?.let {
             try {
@@ -223,7 +228,7 @@ class MainActivity : AppCompatActivity() {
 
         // OPT: Diferir TTS para no retrasar el inflado de la UI inicial
         binding.root.post { iniciarTTS() }
-        
+
         solicitarOIniciarGPS()
         weatherManager.pedirConPrefs()
         configurarUI()
@@ -239,12 +244,10 @@ class MainActivity : AppCompatActivity() {
         }
         binding.txtSaludo.text = "$saludo,"
 
-        // Actualizar Fecha
         val cal = Calendar.getInstance()
-        val locale = Locale.getDefault()
-        val diaSemana = SimpleDateFormat("EEEE", locale).format(cal.time)
+        val diaSemana = fmtDiaSemana.format(cal.time)
         val diaMes = cal.get(Calendar.DAY_OF_MONTH)
-        val mes = SimpleDateFormat("MMMM", locale).format(cal.time)
+        val mes = fmtMes.format(cal.time)
         binding.fecha.text = "$diaSemana, $diaMes $mes"
     }
 
@@ -435,15 +438,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun iniciarTTS() {
-        lifecycleScope.launch {
-            withContext(DispatcherProvider.io) {
-                // FIX LEAK: Usar applicationContext en lugar de Activity Context. 
-                // El motor TTS tiene un ciclo de vida que puede exceder al de la Activity.
-                tts = TextToSpeech(applicationContext) { status ->
-                    if (status == TextToSpeech.SUCCESS) {
-                        tts?.language = Locale("es", "ES")
-                    }
-                }
+        // FIX: TextToSpeech registra un ServiceConnection internamente y llama al
+        // listener desde el Main thread. Meterlo en Dispatchers.IO no aporta nada
+        // y puede dejar el ServiceConnection colgado si la coroutine se cancela
+        // antes de que el sistema invoque el callback. Se inicializa directamente
+        // en Main; el propio sistema gestiona la conexión asíncrona al motor TTS.
+        tts = TextToSpeech(applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.language = Locale("es", "ES")
             }
         }
     }
@@ -475,7 +477,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     android.graphics.BitmapFactory.decodeFile(path, options)
                 }
-                
+
                 if (!isDestroyed) {
                     imageView.setImageBitmap(bmp)
                 } else {

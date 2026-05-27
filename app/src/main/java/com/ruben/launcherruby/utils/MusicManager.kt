@@ -27,7 +27,11 @@ class MusicManager(private val context: Context) {
         val titulo: String = "",
         val artista: String = "",
         val album: String = "",
-        val caratula: Bitmap? = null,
+        // FIX BITMAP-1: La carátula sale de MusicState para evitar que el StateFlow
+        // retenga dos bitmaps simultáneamente (el anterior + el nuevo) durante el
+        // tiempo que tarda el colector más lento (paleta de color, UI, etc.).
+        // En 1 GB de RAM con carátulas de 500–800 KB esto causaba OOM en sesiones largas.
+        // La carátula se expone ahora en caratulaFlow (ver más abajo).
         val reproduciendo: Boolean = false,
         val paqueteApp: String = "",
         val duracion: Long = 0L,
@@ -123,8 +127,19 @@ class MusicManager(private val context: Context) {
         context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
     }
 
+    // FIX BITMAP-2: Tamaño máximo de carátula en px. 256 es suficiente para widget
+    // y paleta de color; reduce el bitmap de ~4 MB (1024px) a ~256 KB.
+    private val MAX_CARATULA_PX = 256
+
     private val _state = MutableStateFlow(MusicState())
     val state: StateFlow<MusicState> = _state.asStateFlow()
+
+    // FIX BITMAP-1: Flow separado para la carátula. Al estar fuera de MusicState,
+    // cuando llega una nueva carátula el StateFlow anterior ya no retiene el bitmap
+    // anterior — solo hay un único Bitmap vivo en memoria en todo momento.
+    // El UI recoge este flow independientemente de `state`.
+    private val _caratula = MutableStateFlow<Bitmap?>(null)
+    val caratulaFlow: StateFlow<Bitmap?> = _caratula.asStateFlow()
 
     // FIX: Scope único con SupervisorJob para evitar fugas y simplificar gestión
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
@@ -188,9 +203,10 @@ class MusicManager(private val context: Context) {
         updateSignal.close()
         scope.cancel()
         uiScope.cancel()
-        
+
         // Limpiar el estado final para evitar retener bitmaps en memoria
         _state.value = MusicState()
+        _caratula.value = null
         ultimoEstadoRadioValido = null
         perfilCache = null
     }
@@ -297,6 +313,21 @@ class MusicManager(private val context: Context) {
 
     private fun requestUpdate() { updateSignal.trySend(Unit) }
 
+    // FIX BITMAP-2: Escala la carátula a un máximo de MAX_CARATULA_PX antes de
+    // emitirla. MediaMetadata puede entregar bitmaps de 1024×1024 sin comprimir
+    // (~4 MB). En la GE8300 eso son 4 MB de textura por carátula. A 256×256 son
+    // ~256 KB — suficiente para mostrar en el widget y extraer la paleta de color.
+    // Si el bitmap ya es más pequeño, se devuelve tal cual (sin alloc extra).
+    private fun scaleBitmapIfNeeded(src: Bitmap?): Bitmap? {
+        src ?: return null
+        val max = MAX_CARATULA_PX
+        if (src.width <= max && src.height <= max) return src
+        val ratio = max.toFloat() / maxOf(src.width, src.height)
+        val w = (src.width  * ratio).toInt().coerceAtLeast(1)
+        val h = (src.height * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(src, w, h, true)
+    }
+
     private fun conectarSesion(controllers: List<MediaController>) {
         val nuevo = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
             ?: controllers.firstOrNull { it.packageName == paquetePreferido }
@@ -333,14 +364,19 @@ class MusicManager(private val context: Context) {
             ?: (estadoInt == PlaybackState.STATE_PLAYING)
 
         val artista = obtenerNombreArtista(ctrl, meta, perfil)
-        val caratula = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        // FIX BITMAP-1+2: escalar antes de cualquier uso; la carátula escalada
+        // se emite por caratulaFlow, nunca entra en MusicState.
+        val caratulaRaw = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val caratula = scaleBitmapIfNeeded(caratulaRaw)
         val esGenerica = esCaratulaGenerica(meta, perfil)
 
         if (perfil?.esRadio == true) {
-            publicarEstadoRadio(artista, caratula, reproduciendo, ctrl.packageName, perfil, esGenerica)
+            uiScope.launch { _caratula.value = caratula }
+            publicarEstadoRadio(artista, reproduciendo, ctrl.packageName, perfil, esGenerica)
         } else {
-            val params = MusicaParams(meta, artista, caratula, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica)
+            uiScope.launch { _caratula.value = caratula }
+            val params = MusicaParams(meta, artista, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica)
             publicarEstadoMusica(params)
         }
     }
@@ -366,7 +402,8 @@ class MusicManager(private val context: Context) {
     private data class MusicaParams(
         val meta: MediaMetadata?,
         val artista: String,
-        val caratula: Bitmap?,
+        // FIX BITMAP-1: caratula eliminada de MusicaParams; se emite por caratulaFlow
+        // directamente en publicarEstado() antes de llamar a publicarEstadoMusica/Radio.
         val reproduciendo: Boolean,
         val packageName: String,
         val perfil: AppProfile?,
@@ -379,7 +416,6 @@ class MusicManager(private val context: Context) {
             titulo                = p.meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "",
             artista               = p.artista,
             album                 = p.meta?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "",
-            caratula              = p.caratula,
             reproduciendo         = p.reproduciendo,
             paqueteApp            = p.packageName,
             duracion              = if (p.perfil?.ignorarDuracion == true) 0L
@@ -392,7 +428,6 @@ class MusicManager(private val context: Context) {
 
     private fun publicarEstadoRadio(
         artista: String,
-        caratula: Bitmap?,
         reproduciendo: Boolean,
         packageName: String,
         perfil: AppProfile,
@@ -403,7 +438,6 @@ class MusicManager(private val context: Context) {
             MusicState(
                 titulo                = artista.substringAfter(" - ").trim(),
                 artista               = artista.substringBefore(" - ").trim(),
-                caratula              = caratula,
                 reproduciendo         = reproduciendo,
                 paqueteApp            = packageName,
                 esCaratulaParaPalette = !esGenerica
@@ -412,7 +446,6 @@ class MusicManager(private val context: Context) {
             ultimoEstadoRadioValido?.copy(reproduciendo = reproduciendo)
                 ?: MusicState(
                     titulo                = perfil.nombreMostrable ?: "",
-                    caratula              = caratula,
                     reproduciendo         = reproduciendo,
                     paqueteApp            = packageName,
                     esCaratulaParaPalette = false

@@ -70,6 +70,9 @@ class SettingsActivity : AppCompatActivity() {
         private const val COLOR_INACTIVO = "#BBFFFFFF"
         private const val TIME_FORMAT    = "%02d:00"
         private const val STR_NOT_FOUND  = "No encontrada"
+        private const val GPS_INTERVALO_MIN_S   = 2          // mínimo 2s — ver punto 1
+       private const val GPS_INTERVALO_MAX_S   = 10         // máximo 10s
+       private const val GPS_UBICACION_MAX_AGE = 5 * 60 * 1000L  // 5 min en ms
     }
 
     private val colorSidebarInactivo = Color.parseColor(COLOR_INACTIVO)
@@ -526,47 +529,148 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun setupGpsSwitches(v: View) {
-        val m = v.findViewById<Switch>(R.id.switchGpsMaster)
-        val vel = v.findViewById<Switch>(R.id.switchVelocimetro)
-        m.isChecked = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
-        m.setOnCheckedChangeListener { _, b -> prefs.edit().putBoolean(Prefs.Key.GPS_ACTIVADO, b).apply() }
-        vel.isChecked = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
-        vel.setOnCheckedChangeListener { _, b -> prefs.edit().putBoolean(Prefs.Key.VELOCIMETRO_ON, b).apply() }
+        val switchMaster = v.findViewById<Switch>(R.id.switchGpsMaster)
+        val switchVel    = v.findViewById<Switch>(R.id.switchVelocimetro)
+
+        val idsTarjetasDependientes = intArrayOf(
+            R.id.tarjetaVelocimetro,
+            R.id.tarjetaIntervalo,
+            R.id.tarjetaCoordenadas
+        )
+
+        fun aplicarEstadoMaster(activo: Boolean) {
+            val alpha = if (activo) 1f else 0.4f
+            idsTarjetasDependientes.forEach { id ->
+                v.findViewById<View>(id)?.let { tarjeta ->
+                    tarjeta.isEnabled = activo
+                    tarjeta.alpha     = alpha
+                    (tarjeta as? ViewGroup)?.let { vg ->
+                        for (i in 0 until vg.childCount) vg.getChildAt(i).isEnabled = activo
+                    }
+                }
+            }
+        }
+
+        switchMaster.isChecked = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
+        aplicarEstadoMaster(switchMaster.isChecked)
+
+        switchMaster.setOnCheckedChangeListener { _, activo ->
+            prefs.edit().putBoolean(Prefs.Key.GPS_ACTIVADO, activo).apply()
+            aplicarEstadoMaster(activo)
+        }
+
+        switchVel.isChecked = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
+        switchVel.setOnCheckedChangeListener { _, activo ->
+            prefs.edit().putBoolean(Prefs.Key.VELOCIMETRO_ON, activo).apply()
+        }
     }
 
     private fun setupGpsIntervalSeek(v: View) {
         val seek = v.findViewById<SeekBar>(R.id.seekGpsIntervalo)
-        val txt = v.findViewById<TextView>(R.id.txtGpsIntervaloValor)
-        val ms = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, 2000L)
-        seek.progress = ((ms / 1000) - 1).toInt().coerceAtLeast(0)
-        txt.text = "${ms / 1000}s"
+        val txt  = v.findViewById<TextView>(R.id.txtGpsIntervaloValor)
+
+        val GPS_INTERVALO_MIN_S = 2
+        val GPS_INTERVALO_MAX_S = 10
+
+        val msGuardado  = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, Prefs.Default.GPS_INTERVALO)
+        val segundos    = (msGuardado / 1000L).toInt()
+            .coerceIn(GPS_INTERVALO_MIN_S, GPS_INTERVALO_MAX_S)
+        val pasoInicial = segundos - GPS_INTERVALO_MIN_S
+
+        seek.max      = GPS_INTERVALO_MAX_S - GPS_INTERVALO_MIN_S
+        seek.progress = pasoInicial
+        txt.text      = "${segundos}s"
+
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, f: Boolean) { txt.text = "${p + 1}s" }
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                txt.text = "${p + GPS_INTERVALO_MIN_S}s"
+            }
             override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
-            override fun onStopTrackingTouch(sb: SeekBar?) { prefs.edit().putLong(Prefs.Key.GPS_INTERVALO_MS, ((sb?.progress ?: 1) + 1) * 1000L).apply() }
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                val seg = ((sb?.progress ?: pasoInicial) + GPS_INTERVALO_MIN_S)
+                    .coerceIn(GPS_INTERVALO_MIN_S, GPS_INTERVALO_MAX_S)
+                prefs.edit().putLong(Prefs.Key.GPS_INTERVALO_MS, seg * 1000L).apply()
+            }
         })
     }
 
     private fun setupGpsCoordinatesEditor(v: View) {
         val etLat = v.findViewById<EditText>(R.id.etLatDefault)
         val etLon = v.findViewById<EditText>(R.id.etLonDefault)
-        etLat.setText(prefs.getSafeFloat(Prefs.Key.LAT_DEFAULT, 40f).toString())
-        etLon.setText(prefs.getSafeFloat(Prefs.Key.LON_DEFAULT, -3f).toString())
-        v.findViewById<View>(R.id.btnObtenerActuales).setOnClickListener { obtenerUbiActual(etLat, etLon) }
-        v.findViewById<View>(R.id.btnGuardarCoordenadas).setOnClickListener { guardarCoords(etLat, etLon) }
+
+        val latStr = prefs.getString(Prefs.Key.LAT_DEFAULT_STR, null)
+            ?: prefs.getSafeFloat(Prefs.Key.LAT_DEFAULT, Prefs.Default.LAT_DEFAULT)
+                .toDouble().toString()
+
+        val lonStr = prefs.getString(Prefs.Key.LON_DEFAULT_STR, null)
+            ?: prefs.getSafeFloat(Prefs.Key.LON_DEFAULT, Prefs.Default.LON_DEFAULT)
+                .toDouble().toString()
+
+        etLat.setText(latStr)
+        etLon.setText(lonStr)
+
+        v.findViewById<View>(R.id.btnObtenerActuales).setOnClickListener {
+            obtenerUbiActual(etLat, etLon)
+        }
+        v.findViewById<View>(R.id.btnGuardarCoordenadas).setOnClickListener {
+            guardarCoords(etLat, etLon)
+        }
     }
 
     private fun obtenerUbiActual(etLat: EditText, etLon: EditText) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED) {
+            AlertUtils.show(this, "Permiso de ubicación no concedido")
+            return
+        }
+
         val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+
         try {
-            val loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER) ?: lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
-            if (loc != null) { etLat.setText(loc.latitude.toString()); etLon.setText(loc.longitude.toString()); AlertUtils.show(this, "Actualizado ✓") }
-        } catch (e: SecurityException) { android.util.Log.e("Settings", "GPS fail: ${e.message}") }
+            val loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+                ?: lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
+
+            if (loc == null) {
+                AlertUtils.show(this, "Sin ubicación disponible. Activa el GPS y conduce un momento.")
+                return
+            }
+
+            val edadMs = System.currentTimeMillis() - loc.time
+            if (edadMs > 5 * 60 * 1000L) {
+                val minutosAtras = (edadMs / 60_000L).toInt()
+                AlertUtils.show(this, "Ubicación de hace ${minutosAtras}min — puede ser inexacta")
+            } else {
+                AlertUtils.show(this, "Actualizado ✓")
+            }
+
+            etLat.setText(loc.latitude.toString())
+            etLon.setText(loc.longitude.toString())
+
+        } catch (e: SecurityException) {
+            android.util.Log.e("Settings", "GPS permiso denegado en tiempo de ejecución: ${e.message}")
+            AlertUtils.show(this, "Sin acceso al GPS")
+        }
     }
 
     private fun guardarCoords(etLat: EditText, etLon: EditText) {
-        val lat = etLat.text.toString().toFloatOrNull(); val lon = etLon.text.toString().toFloatOrNull()
-        if (lat != null && lon != null) { prefs.edit().putFloat(Prefs.Key.LAT_DEFAULT, lat).putFloat(Prefs.Key.LON_DEFAULT, lon).apply(); AlertUtils.show(this, "Guardado ✓") }
+        val lat = etLat.text.toString().toDoubleOrNull()
+        val lon = etLon.text.toString().toDoubleOrNull()
+
+        when {
+            lat == null || lon == null ->
+                AlertUtils.show(this, "Formato incorrecto. Usa números decimales (ej: 40.416)")
+            lat !in -90.0..90.0 ->
+                AlertUtils.show(this, "Latitud inválida. Debe estar entre -90 y 90")
+            lon !in -180.0..180.0 ->
+                AlertUtils.show(this, "Longitud inválida. Debe estar entre -180 y 180")
+            else -> {
+                prefs.edit()
+                    .putString(Prefs.Key.LAT_DEFAULT_STR, lat.toString())
+                    .putString(Prefs.Key.LON_DEFAULT_STR, lon.toString())
+                    .apply()
+                AlertUtils.show(this, "Guardado ✓")
+            }
+        }
     }
 
     private fun configurarShowNoche(contenido: FrameLayout) {

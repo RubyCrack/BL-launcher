@@ -9,6 +9,11 @@
         android:orientation="vertical"
         android:padding="20dp">
 
+        <!--
+            Tarjeta GPS Master — FUERA del grupo dependiente.
+            El switch maestro controla la visibilidad/alpha de las tres
+            tarjetas de abajo (tarjetaVelocimetro, tarjetaIntervalo, tarjetaCoordenadas).
+        -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -23,8 +28,20 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Location Services" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="18sp"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Enable GPS to track speed and weather" android:textColor="#AAFFFFFF" android:textSize="14sp" android:layout_marginTop="4dp"/>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Location Services"
+                    android:textColor="#FFFFFF"
+                    android:textStyle="bold"
+                    android:textSize="18sp"/>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Enable GPS to track speed and weather"
+                    android:textColor="#AAFFFFFF"
+                    android:textSize="14sp"
+                    android:layout_marginTop="4dp"/>
             </LinearLayout>
 
             <Switch
@@ -34,6 +51,12 @@
                 android:thumbTint="#FFFFFF"
                 android:trackTint="#40FFFFFF"/>
         </LinearLayout>
+
+        <!--
+            TARJETAS DEPENDIENTES — se deshabilitan en bloque cuando GPS Master = OFF.
+            setupGpsSwitches() itera sobre estas tres tarjetas por ID.
+            No se necesita wrapper adicional porque cada tarjeta ya tiene su propio ID.
+        -->
 
         <LinearLayout
             android:id="@+id/tarjetaVelocimetro"
@@ -50,8 +73,20 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Speedometer" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="18sp"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Show speed in dock" android:textColor="#AAFFFFFF" android:textSize="14sp" android:layout_marginTop="4dp"/>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Speedometer"
+                    android:textColor="#FFFFFF"
+                    android:textStyle="bold"
+                    android:textSize="18sp"/>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Show speed in dock"
+                    android:textColor="#AAFFFFFF"
+                    android:textSize="14sp"
+                    android:layout_marginTop="4dp"/>
             </LinearLayout>
 
             <Switch
@@ -71,10 +106,26 @@
             android:padding="20dp"
             android:layout_marginBottom="20dp">
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="GPS Update Interval" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="18sp" android:layout_marginBottom="20dp"/>
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="GPS Update Interval"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:textSize="18sp"
+                android:layout_marginBottom="20dp"/>
 
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Interval" android:textColor="#AAFFFFFF" android:textSize="16sp"/>
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Interval"
+                    android:textColor="#AAFFFFFF"
+                    android:textSize="16sp"/>
                 <SeekBar
                     android:id="@+id/seekGpsIntervalo"
                     android:layout_width="0dp"
@@ -95,18 +146,47 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!--
+            AÑADIDO: id="tarjetaCoordenadas" — antes era anónimo.
+            Necesario para que setupGpsSwitches() pueda deshabilitarla
+            junto con las otras dos tarjetas dependientes.
+        -->
         <LinearLayout
+            android:id="@+id/tarjetaCoordenadas"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_settings_card"
             android:orientation="vertical"
             android:padding="20dp">
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Default Coordinates" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="18sp"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Used for weather when GPS is disabled" android:textColor="#AAFFFFFF" android:textSize="14sp" android:layout_marginTop="4dp" android:layout_marginBottom="24dp"/>
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Default Coordinates"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:textSize="18sp"/>
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Used for weather when GPS is disabled"
+                android:textColor="#AAFFFFFF"
+                android:textSize="14sp"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="24dp"/>
 
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="16dp">
-                <TextView android:layout_width="100dp" android:layout_height="wrap_content" android:text="Latitude" android:textColor="#AAFFFFFF" android:textSize="16sp"/>
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="16dp">
+                <TextView
+                    android:layout_width="100dp"
+                    android:layout_height="wrap_content"
+                    android:text="Latitude"
+                    android:textColor="#AAFFFFFF"
+                    android:textSize="16sp"/>
                 <EditText
                     android:id="@+id/etLatDefault"
                     android:layout_width="match_parent"
@@ -119,8 +199,18 @@
                     android:maxLines="1"/>
             </LinearLayout>
 
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="28dp">
-                <TextView android:layout_width="100dp" android:layout_height="wrap_content" android:text="Longitude" android:textColor="#AAFFFFFF" android:textSize="16sp"/>
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="28dp">
+                <TextView
+                    android:layout_width="100dp"
+                    android:layout_height="wrap_content"
+                    android:text="Longitude"
+                    android:textColor="#AAFFFFFF"
+                    android:textSize="16sp"/>
                 <EditText
                     android:id="@+id/etLonDefault"
                     android:layout_width="match_parent"

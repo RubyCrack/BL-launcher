@@ -2,12 +2,14 @@ package com.ruben.launcherruby.utils
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.JsonReader
 import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONObject
+import java.io.InputStream
+import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,7 +31,6 @@ class WeatherManager(
         val textoCorto: String = "--",
         val weathercode: Int = 0,
         val unidad: String = "°C",
-        // true = temperatura viene del CANbus del coche; false = viene de la API
         val fuenteCanbus: Boolean = false
     )
 
@@ -40,14 +41,7 @@ class WeatherManager(
     private val _state = MutableStateFlow(WeatherState())
     val state: StateFlow<WeatherState> = _state.asStateFlow()
 
-    // Último estado procedente de la API (se guarda para restaurarlo si el coche
-    // se apaga y deja de enviar CANbus)
     private var ultimoEstadoApi: WeatherState? = null
-
-    // FIX 2: AtomicBoolean para evitar dos peticiones HTTP simultáneas.
-    // Si pedir() se llama dos veces muy seguidas antes de que la primera escriba
-    // el timestamp en prefs, ambas pasarían el throttle. El CAS garantiza que
-    // solo una entra, igual que en RadarRepository.
     private val consultaEnCurso = AtomicBoolean(false)
 
     init {
@@ -75,31 +69,13 @@ class WeatherManager(
         }
     }
 
-    // ── Helper de conversión de temperatura ──────────────────────────────
-    /**
-     * FIX 3: Centraliza la conversión Celsius→Fahrenheit que antes estaba
-     * duplicada en actualizarTemperaturaCanbus() y pedir().
-     * Retorna el par (valor display, unidad display).
-     */
     private fun convertirTemp(celsius: Int): Pair<Int, String> {
         val useFahrenheit = prefs?.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
-        return if (useFahrenheit) Pair((celsius * 9 / 5) + 32, "°F")
-        else Pair(celsius, "°C")
+        return if (useFahrenheit) Pair((celsius * 9 / 5) + 32, "°F") else Pair(celsius, "°C")
     }
 
-    // ── Fuente CANbus ─────────────────────────────────────────────────────
-    /**
-     * Llamado desde HomeActivity cada vez que llega una temperatura válida
-     * del CANbus. Actualiza el estado con prioridad sobre la API:
-     * el emoji y el weathercode se toman del último estado de la API (si existe)
-     * para no perder la info meteorológica, pero la cifra mostrada es la del coche.
-     *
-     * Si [tempCanbus] es null significa que el CANbus ha dejado de enviar datos
-     * (timeout) y se restaura el último estado de la API.
-     */
     fun actualizarTemperaturaCanbus(tempCanbus: Int?) {
         if (tempCanbus == null) {
-            // CANbus perdido → volver a la API si tenemos datos en caché
             val fallback = ultimoEstadoApi ?: return
             scope.launch(mainDispatcher) {
                 _state.value = fallback
@@ -108,11 +84,7 @@ class WeatherManager(
             return
         }
 
-        // FIX 3: usar el helper centralizado en lugar de duplicar la lógica
         val (displayTemp, displayUnit) = convertirTemp(tempCanbus)
-
-        // Reutilizamos emoji y weathercode de la API para mostrar condición atmosférica
-        // aunque la cifra sea la del sensor del coche
         val base = ultimoEstadoApi ?: _state.value
 
         val nuevo = WeatherState(
@@ -124,7 +96,6 @@ class WeatherManager(
             fuenteCanbus  = true
         )
 
-        // Evitar emisiones redundantes (el CANbus llega a ~1 Hz)
         if (_state.value == nuevo) return
 
         scope.launch(mainDispatcher) {
@@ -132,8 +103,6 @@ class WeatherManager(
             listener?.onWeatherChanged(nuevo)
         }
     }
-
-    // ── Fuente API ────────────────────────────────────────────────────────
 
     fun pedir(lat: Double, lon: Double, ignorarThrottle: Boolean = false) {
         if (!validarPeticion(ignorarThrottle)) return
@@ -158,11 +127,7 @@ class WeatherManager(
         val ahora = System.currentTimeMillis()
         if (!ignorarThrottle && (ahora - ultimaAct < THROTTLE_MS)) return false
 
-        if (!consultaEnCurso.compareAndSet(false, true)) {
-            Log.d("WeatherManager", "pedir() ignorada: consulta ya en curso")
-            return false
-        }
-        return true
+        return consultaEnCurso.compareAndSet(false, true)
     }
 
     private suspend fun realizarConsultaApi(lat: Double, lon: Double) {
@@ -175,37 +140,68 @@ class WeatherManager(
 
         try {
             if (conn.responseCode == 200) {
-                val response = conn.inputStream.bufferedReader().use { it.readText() }
-                procesarRespuestaApi(response)
+                procesarRespuestaApi(conn.inputStream)
             }
         } finally {
             conn.disconnect()
         }
     }
 
-    private suspend fun procesarRespuestaApi(response: String) {
-        val current = JSONObject(response).getJSONObject("current_weather")
-        val temp = current.getDouble("temperature").toInt()
-        val code = current.getInt("weathercode")
+    // ── Refactorización para SonarQube (Baja Complejidad Cognitiva) ──
 
-        val (displayTemp, displayUnit) = convertirTemp(temp)
+    private suspend fun procesarRespuestaApi(inputStream: InputStream) {
+        val rawData = withContext(ioDispatcher) {
+            analizarStreamJson(inputStream)
+        }
 
-        val newState = WeatherState(
-            temperatura = displayTemp,
-            emoji = emojiDeWeathercode(code),
-            textoCorto = "$displayTemp$displayUnit",
-            weathercode = code,
-            unidad = displayUnit,
-            fuenteCanbus = false
-        )
+        if (rawData != null && scope.isActive) {
+            val (displayTemp, displayUnit) = convertirTemp(rawData.first)
+            val newState = WeatherState(
+                temperatura = displayTemp,
+                emoji = emojiDeWeathercode(rawData.second),
+                textoCorto = "$displayTemp$displayUnit",
+                weathercode = rawData.second,
+                unidad = displayUnit,
+                fuenteCanbus = false
+            )
 
-        if (scope.isActive) {
             withContext(mainDispatcher) {
                 aplicarNuevoEstadoApi(newState)
                 guardarEnCache(newState)
             }
         }
     }
+
+    private fun analizarStreamJson(inputStream: InputStream): Pair<Int, Int>? {
+        JsonReader(InputStreamReader(inputStream, "UTF-8")).use { reader ->
+            reader.beginObject()
+            while (reader.hasNext()) {
+                if (reader.nextName() == "current_weather") {
+                    return extraerValoresClima(reader)
+                } else {
+                    reader.skipValue()
+                }
+            }
+        }
+        return null
+    }
+
+    private fun extraerValoresClima(reader: JsonReader): Pair<Int, Int> {
+        var temp = 0
+        var code = 0
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "temperature" -> temp = reader.nextDouble().toInt()
+                "weathercode" -> code = reader.nextInt()
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        return Pair(temp, code)
+    }
+
+    // ───────────────────────────────────────────────────────────────
 
     private fun aplicarNuevoEstadoApi(newState: WeatherState) {
         ultimoEstadoApi = newState
@@ -252,7 +248,7 @@ class WeatherManager(
             emoji        = p.getString(KEY_CACHE_EMOJI, "☁️") ?: "☁️",
             textoCorto   = p.getString(KEY_CACHE_TEXTO, "--") ?: "--",
             weathercode  = p.getInt(KEY_CACHE_CODE, 0),
-            fuenteCanbus = false   // al arrancar siempre empezamos con la caché de API
+            fuenteCanbus = false
         )
     }
 }

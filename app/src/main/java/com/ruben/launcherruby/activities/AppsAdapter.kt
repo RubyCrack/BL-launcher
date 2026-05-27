@@ -15,14 +15,15 @@ import kotlinx.coroutines.*
 
 /**
  * AppsAdapter — Optimizado para AC8257 (Hardware limitado)
- * 
- * Mejoras aplicadas:
- *  1. Carga asíncrona de iconos: ya no se bloquea el main thread al hacer scroll.
- *  2. LruCache de iconos: evita re-procesar iconos ya vistos, reduciendo uso de CPU.
- *  3. Sin retención de Drawable en AppInfo: reduce el consumo de RAM base drásticamente.
+ * * Mejoras aplicadas:
+ * 1. Carga asíncrona de iconos: ya no se bloquea el main thread al hacer scroll.
+ * 2. LruCache de iconos: evita re-procesar iconos ya vistos, reduciendo uso de CPU.
+ * 3. Sin retención de Drawable en AppInfo: reduce el consumo de RAM base drásticamente.
  */
 class AppsAdapter(
     private val apps: List<AppInfo>,
+    // FIX: Scope inyectado para atarlo al ciclo de vida de la actividad
+    private val scope: CoroutineScope,
     private val onAppClick: (AppInfo) -> Unit
 ) : RecyclerView.Adapter<AppsAdapter.ViewHolder>() {
 
@@ -37,8 +38,6 @@ class AppsAdapter(
             }
         }
     }
-
-    private val adapterScope = CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate)
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val icon: ImageView = view.findViewById(R.id.imgAppIcon)
@@ -55,10 +54,10 @@ class AppsAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val app = apps[position]
         holder.name.text = app.label
-        
+
         // Cancelar cualquier carga previa para este ViewHolder reciclado
         holder.loadJob?.cancel()
-        
+
         // 1. Intentar sacar del cache
         val cachedIcon = iconCache[app.packageName]
         if (cachedIcon != null) {
@@ -66,9 +65,9 @@ class AppsAdapter(
         } else {
             // 2. Placeholder mientras carga
             holder.icon.setImageResource(android.R.drawable.sym_def_app_icon)
-            
-            // 3. Cargar asíncronamente
-            holder.loadJob = adapterScope.launch {
+
+            // 3. Cargar asíncronamente usando el scope inyectado
+            holder.loadJob = scope.launch(DispatcherProvider.mainImmediate) {
                 val icon = withContext(DispatcherProvider.io) {
                     try {
                         val pm = holder.itemView.context.packageManager
@@ -81,7 +80,7 @@ class AppsAdapter(
                 }
                 if (isActive) {
                     val finalIcon = icon ?: androidx.appcompat.content.res.AppCompatResources.getDrawable(
-                        holder.itemView.context, 
+                        holder.itemView.context,
                         android.R.drawable.sym_def_app_icon
                     )
                     holder.icon.setImageDrawable(finalIcon)
@@ -109,9 +108,4 @@ class AppsAdapter(
     }
 
     override fun getItemCount() = apps.size
-
-    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
-        super.onDetachedFromRecyclerView(recyclerView)
-        adapterScope.cancel()
-    }
 }
