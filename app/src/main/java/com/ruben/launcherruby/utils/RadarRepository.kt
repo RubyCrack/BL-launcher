@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.utils
 
+import android.util.JsonReader
 import android.util.Log
 import com.google.android.gms.maps.model.LatLng
 import okhttp3.Call
@@ -10,14 +11,18 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import org.json.JSONObject
 import java.io.IOException
+import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Responsabilidad única: consultar la API Overpass y parsear la respuesta.
  * No sabe nada de mapas, marcadores ni UI.
+ * 
+ * MEJORAS v3.4.2:
+ * 1. Streaming JSON: ya no usamos JSONObject(body.string()), eliminando 
+ *    picos de RAM de 1-2MB. Procesamos vía JsonReader directamente del stream.
  */
 class RadarRepository {
 
@@ -98,33 +103,31 @@ class RadarRepository {
                 }
 
                 override fun onResponse(call: Call, response: Response) {
-                    // FIX 2: Wrap the entire body consumption inside try/use so
-                    // the Response is always closed — even if body.string() or
-                    // JSON parsing throws. response.use {} calls response.close()
-                    // in its finally block regardless of success or exception.
                     try {
                         response.use { resp ->
-                            val cuerpo = resp.body?.string() ?: return
-                            val elementos = JSONObject(cuerpo).getJSONArray("elements")
-                            val radares = (0 until elementos.length()).map { i ->
-                                val nodo   = elementos.getJSONObject(i)
-                                val tags   = nodo.optJSONObject("tags")
-                                // FIX 3: Normalise the maxspeed tag to always display
-                                // a "km/h" label. Overpass returns values like "50",
-                                // "50 mph", "50 mph", "FR:urban", or empty string.
-                                // We parse a numeric prefix and convert mph→km/h so
-                                // the marker title is always consistent.
-                                val titulo = buildTitulo(tags?.optString("maxspeed", ""))
-                                RadarInfo(
-                                    id       = nodo.getLong("id"),
-                                    posicion = LatLng(nodo.getDouble("lat"), nodo.getDouble("lon")),
-                                    titulo   = titulo
-                                )
+                            val body = resp.body ?: return
+                            val radares = mutableListOf<RadarInfo>()
+                            
+                            // Streaming parseo con JsonReader
+                            JsonReader(InputStreamReader(body.byteStream(), "UTF-8")).use { reader ->
+                                reader.beginObject()
+                                while (reader.hasNext()) {
+                                    if (reader.nextName() == "elements") {
+                                        reader.beginArray()
+                                        while (reader.hasNext()) {
+                                            parsearRadar(reader)?.let { radares.add(it) }
+                                        }
+                                        reader.endArray()
+                                    } else {
+                                        reader.skipValue()
+                                    }
+                                }
+                                reader.endObject()
                             }
                             onResultado(radares)
                         }
                     } catch (e: Exception) {
-                        Log.e(TAG, "Error procesando respuesta: $e")
+                        Log.e(TAG, "Error procesando respuesta (streaming): $e")
                     } finally {
                         consultaEnCurso.set(false)
                         llamadaActiva = null
@@ -132,6 +135,39 @@ class RadarRepository {
                 }
             })
         }
+    }
+
+    private fun parsearRadar(reader: JsonReader): RadarInfo? {
+        var id = 0L
+        var lat = 0.0
+        var lon = 0.0
+        var maxspeed = ""
+
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "id" -> id = reader.nextLong()
+                "lat" -> lat = reader.nextDouble()
+                "lon" -> lon = reader.nextDouble()
+                "tags" -> {
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        if (reader.nextName() == "maxspeed") {
+                            maxspeed = reader.nextString()
+                        } else {
+                            reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                }
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+
+        return if (id != 0L) {
+            RadarInfo(id, LatLng(lat, lon), buildTitulo(maxspeed))
+        } else null
     }
 
     fun cancelar() {
