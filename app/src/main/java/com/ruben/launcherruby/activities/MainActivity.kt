@@ -163,7 +163,19 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             android.util.Log.e("MainActivity", "Error destruyendo GPS: ${e.message}")
         }
-        tts?.shutdown()
+        
+        // FIX LEAK: stop() y shutdown() son obligatorios para liberar el ServiceConnection del TTS
+        tts?.let {
+            try {
+                it.stop()
+                it.shutdown()
+            } catch (e: Exception) {
+                android.util.Log.e("MainActivity", "Error liberando TTS: ${e.message}")
+            } finally {
+                tts = null
+            }
+        }
+
         super.onDestroy()
     }
 
@@ -425,8 +437,12 @@ class MainActivity : AppCompatActivity() {
     private fun iniciarTTS() {
         lifecycleScope.launch {
             withContext(DispatcherProvider.io) {
-                tts = TextToSpeech(this@MainActivity) { status ->
-                    if (status == TextToSpeech.SUCCESS) tts?.language = Locale("es", "ES")
+                // FIX LEAK: Usar applicationContext en lugar de Activity Context. 
+                // El motor TTS tiene un ciclo de vida que puede exceder al de la Activity.
+                tts = TextToSpeech(applicationContext) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        tts?.language = Locale("es", "ES")
+                    }
                 }
             }
         }

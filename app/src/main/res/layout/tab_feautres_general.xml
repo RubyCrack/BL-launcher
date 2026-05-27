@@ -24,8 +24,7 @@
             android:layout_width="wrap_content"
             android:layout_height="50dp"
             android:orientation="horizontal"
-            android:background="@drawable/bg_toggle_container"
-            android:padding="4dp"
+            android:background="@drawable/bg_segmented_control"
             android:layout_marginBottom="24dp">
 
             <TextView
@@ -37,6 +36,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
+                android:background="@drawable/bg_segment_item"
                 android:clickable="true"
                 android:focusable="true" />
 
@@ -49,6 +49,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
+                android:background="@drawable/bg_segment_item"
                 android:clickable="true"
                 android:focusable="true" />
         </LinearLayout>
@@ -66,8 +67,7 @@
             android:layout_width="wrap_content"
             android:layout_height="50dp"
             android:orientation="horizontal"
-            android:background="@drawable/bg_toggle_container"
-            android:padding="4dp"
+            android:background="@drawable/bg_segmented_control"
             android:layout_marginBottom="32dp">
 
             <TextView
@@ -79,6 +79,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
+                android:background="@drawable/bg_segment_item"
                 android:clickable="true"
                 android:focusable="true" />
 
@@ -91,6 +92,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
+                android:background="@drawable/bg_segment_item"
                 android:clickable="true"
                 android:focusable="true" />
 
@@ -103,6 +105,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
+                android:background="@drawable/bg_segment_item"
                 android:clickable="true"
                 android:focusable="true" />
         </LinearLayout>
@@ -120,7 +123,7 @@
             android:layout_width="match_parent"
             android:layout_height="60dp"
             android:orientation="horizontal"
-            android:background="@drawable/bg_toggle_container"
+            android:background="@drawable/bg_segmented_control"
             android:paddingHorizontal="16dp"
             android:gravity="center_vertical"
             android:layout_marginBottom="24dp">
@@ -171,7 +174,7 @@
             android:layout_width="match_parent"
             android:layout_height="60dp"
             android:orientation="horizontal"
-            android:background="@drawable/bg_toggle_container"
+            android:background="@drawable/bg_segmented_control"
             android:paddingHorizontal="16dp"
             android:gravity="center_vertical"
             android:layout_marginBottom="24dp">
@@ -222,7 +225,7 @@
             android:layout_width="match_parent"
             android:layout_height="60dp"
             android:orientation="horizontal"
-            android:background="@drawable/bg_toggle_container"
+            android:background="@drawable/bg_segmented_control"
             android:paddingHorizontal="16dp"
             android:gravity="center_vertical"
             android:layout_marginBottom="16dp">
