@@ -75,6 +75,18 @@ class SettingsActivity : AppCompatActivity() {
     private val colorSidebarInactivo = Color.parseColor(COLOR_INACTIVO)
     private val colorSidebarActivo   = Color.WHITE
 
+    /**
+     * Helper unificado para actualizar botones de selección (Segmented Controls).
+     * Garantiza el contraste (Texto Negro sobre Fondo Blanco) y la opacidad.
+     */
+    private fun actualizarEstadoBoton(btn: TextView?, seleccionado: Boolean) {
+        btn?.let {
+            it.isSelected = seleccionado
+            it.setTextColor(if (seleccionado) Color.BLACK else Color.WHITE)
+            it.alpha = if (seleccionado) 1.0f else 0.5f
+        }
+    }
+
     // ── Activity Results ──────────────────────────────────────────────────
 
     private val pickWallpaper = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -190,17 +202,21 @@ class SettingsActivity : AppCompatActivity() {
             binding.btnMenuGeneral, binding.btnMenuUser, binding.btnMenuConnections
         )
         
-        // Animación de la píldora de selección
-        binding.sidebarSelectionPill.animate().cancel()
-        if (binding.sidebarSelectionPill.alpha == 0f) {
-            binding.sidebarSelectionPill.alpha = 1f
-            binding.sidebarSelectionPill.translationY = botonActivo.y + binding.sidebar.paddingTop
-        } else {
-            binding.sidebarSelectionPill.animate()
-                .translationY(botonActivo.y + binding.sidebar.paddingTop)
-                .setDuration(250)
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
-                .start()
+        // Animación refinada de la píldora
+        binding.sidebar.post {
+            val targetY = botonActivo.y
+            binding.sidebarSelectionPill.animate().cancel()
+            
+            if (binding.sidebarSelectionPill.alpha == 0f) {
+                binding.sidebarSelectionPill.translationY = targetY
+                binding.sidebarSelectionPill.animate().alpha(1f).setDuration(200).start()
+            } else {
+                binding.sidebarSelectionPill.animate()
+                    .translationY(targetY)
+                    .setDuration(300)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(0.7f))
+                    .start()
+            }
         }
 
         botones.forEach { boton ->
@@ -438,12 +454,7 @@ class SettingsActivity : AppCompatActivity() {
         )
         fun sel(m: String) {
             prefs.edit().putString(Prefs.Key.MODO_OSCURO, m).apply()
-            btns.forEach { (k, b) ->
-                val s = k == m
-                b?.isSelected = s
-                b?.alpha = if (s) 1f else 0.5f
-                b?.setTextColor(if (s) Color.BLACK else Color.WHITE)
-            }
+            btns.forEach { (k, b) -> actualizarEstadoBoton(b, k == m) }
         }
         sel(prefs.getString(Prefs.Key.MODO_OSCURO, "dark") ?: "dark")
         btns.forEach { (k, b) -> b?.setOnClickListener { sel(k) } }
@@ -454,10 +465,9 @@ class SettingsActivity : AppCompatActivity() {
         val btnOn = v.findViewById<TextView>(R.id.btnScreenOn)
         fun selP(on: Boolean) {
             prefs.edit().putBoolean(Prefs.Key.PANTALLA_ON, on).apply()
-            btnOff.isSelected = !on
-            btnOff.alpha = if (!on) 1f else 0.5f
-            btnOn.isSelected = on
-            btnOn.alpha = if (on) 1f else 0.5f
+            actualizarEstadoBoton(btnOff, !on)
+            actualizarEstadoBoton(btnOn, on)
+            
             if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
@@ -472,7 +482,9 @@ class SettingsActivity : AppCompatActivity() {
             val seek = v.findViewById<SeekBar>(R.id.seekBrillo); val txt  = v.findViewById<TextView>(R.id.txtBrilloValor)
             fun selB(manual: Boolean) {
                 prefs.edit().putString(Prefs.Key.BRILLO_MODO, if (manual) "manual" else "auto").apply()
-                btnM.isSelected = manual; btnM.alpha = if (manual) 1f else 0.5f; btnA.isSelected = !manual; btnA.alpha = if (!manual) 1f else 0.5f; lSeek.visibility = if (manual) View.VISIBLE else View.GONE
+                actualizarEstadoBoton(btnM, manual)
+                actualizarEstadoBoton(btnA, !manual)
+                lSeek.visibility = if (manual) View.VISIBLE else View.GONE
                 if (!manual) window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
             }
             val bA = prefs.getInt(Prefs.Key.BRILLO_VALOR, 70); seek.progress = (bA - 10).coerceAtLeast(0); txt.text = "$bA%"
@@ -498,7 +510,8 @@ class SettingsActivity : AppCompatActivity() {
         val b1 = v.findViewById<TextView>(id1); val b2 = v.findViewById<TextView>(id2)
         fun sel(s: String) {
             prefs.edit().putString(key, s).apply()
-            b1.isSelected = s == v1; b1.alpha = if (s == v1) 1f else 0.5f; b2.isSelected = s == v2; b2.alpha = if (s == v2) 1f else 0.5f
+            actualizarEstadoBoton(b1, s == v1)
+            actualizarEstadoBoton(b2, s == v2)
         }
         sel(prefs.getString(key, v1) ?: v1)
         b1.setOnClickListener { sel(v1) }; b2.setOnClickListener { sel(v2) }
@@ -562,7 +575,7 @@ class SettingsActivity : AppCompatActivity() {
             val btns = mapOf("auto" to v.findViewById<TextView>(R.id.btnNocheAuto), "on" to v.findViewById<TextView>(R.id.btnNocheOn), "off" to v.findViewById<TextView>(R.id.btnNocheOff))
             fun sel(m: String) {
                 prefs.edit().putString(Prefs.Key.MODO_NOCHE, m).apply()
-                btns.forEach { (k, b) -> val s = k == m; b?.isSelected = s; b?.alpha = if (s) 1f else 0.5f }
+                btns.forEach { (k, b) -> actualizarEstadoBoton(b, k == m) }
                 lH.visibility = if (m == "auto") View.VISIBLE else View.GONE
             }
             val hI = prefs.getInt(Prefs.Key.NOCHE_HORA_INI, 21); val hF = prefs.getInt(Prefs.Key.NOCHE_HORA_FIN, 7)
@@ -594,8 +607,8 @@ class SettingsActivity : AppCompatActivity() {
         fun sel(m: String) {
             prefs.edit().putString(Prefs.Key.LED_MODE, m).apply()
             val d = m == "dynamic"
-            bD.isSelected = d
-            bS.isSelected = !d
+            actualizarEstadoBoton(bD, d)
+            actualizarEstadoBoton(bS, !d)
             lS.visibility = if (d) View.GONE else View.VISIBLE
         }
         sel(prefs.getString(Prefs.Key.LED_MODE, "dynamic") ?: "dynamic")
@@ -710,9 +723,14 @@ class SettingsActivity : AppCompatActivity() {
             val rv = v.findViewById<RecyclerView>(R.id.listaRedes)
             val sin = v.findViewById<View>(R.id.txtSinRedes)
             rv.layoutManager = LinearLayoutManager(this)
-            val bOn = v.findViewById<View>(R.id.btnWifiOn)
-            val bOff = v.findViewById<View>(R.id.btnWifiOff)
-            fun upd(on: Boolean) { bOn.isSelected = on; bOff.isSelected = !on }
+            val bOn = v.findViewById<TextView>(R.id.btnWifiOn)
+            val bOff = v.findViewById<TextView>(R.id.btnWifiOff)
+            
+            fun upd(on: Boolean) { 
+                actualizarEstadoBoton(bOn, on)
+                actualizarEstadoBoton(bOff, !on)
+            }
+            
             upd(wm.isWifiEnabled)
             bOn.setOnClickListener { wm.isWifiEnabled = true; upd(true); wm.startScan() }
             bOff.setOnClickListener { wm.isWifiEnabled = false; upd(false) }
@@ -767,33 +785,102 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun configurarShowFeaturesGen(c: FrameLayout) {
-        mostrarTab(c, "feat_gen", R.layout.tab_feautres_general) { v -> configurarToggle(v.findViewById(R.id.btnWidgetOff), v.findViewById(R.id.btnWidgetOn), Prefs.Key.SHOW_ANDROID_WIDGET, true); lanzarCargaApps(v) }
+        mostrarTab(c, "feat_gen", R.layout.tab_feautres_general) { v -> 
+            configurarToggle(v.findViewById(R.id.btnWidgetOff), v.findViewById(R.id.btnWidgetOn), Prefs.Key.SHOW_ANDROID_WIDGET, true)
+            
+            // Configuración del botón de retorno a home (3 estados)
+            val btnNever = v.findViewById<TextView>(R.id.btnReturnNever)
+            val btn30s = v.findViewById<TextView>(R.id.btnReturn30s)
+            val btn1m = v.findViewById<TextView>(R.id.btnReturn1m)
+            
+            fun updReturn(m: String) {
+                actualizarEstadoBoton(btnNever, m == "never")
+                actualizarEstadoBoton(btn30s, m == "30s")
+                actualizarEstadoBoton(btn1m, m == "1m")
+            }
+            
+            btnNever.setOnClickListener { prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, "never").apply(); updReturn("never") }
+            btn30s.setOnClickListener { prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s").apply(); updReturn("30s") }
+            btn1m.setOnClickListener { prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, "1m").apply(); updReturn("1m") }
+            
+            // FIX ClassCastException: Si antes era Boolean, forzamos a String
+            val valorActual = try { 
+                prefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s") ?: "30s"
+            } catch (e: Exception) {
+                // Si falla es porque había un Boolean antiguo
+                val fallback = if (prefs.getBoolean(Prefs.Key.AUTO_LAUNCH_RETURN, true)) "30s" else "never"
+                prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, fallback).apply()
+                fallback
+            }
+            
+            updReturn(valorActual)
+            
+            lanzarCargaApps(v) 
+        }
     }
 
     private fun lanzarCargaApps(v: View) {
         lifecycleScope.launch {
-            val nav = withContext(ioDispatcher) {
-                packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0")), 0)
+            val apps = withContext(ioDispatcher) {
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                packageManager.queryIntentActivities(intent, 0)
                     .map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+                    .sortedBy { it.first.lowercase() }
                     .toList()
             }
-            if (!isDestroyed) configurarSelectorApp(v, R.id.txtNavAppSeleccionada, R.id.btnSeleccionarNavApp, R.id.imgNavApp, Prefs.Key.PKG_NAV, nav)
+            
+            if (!isDestroyed) {
+                configurarSelectorApp(v, R.id.txtNavAppSeleccionada, R.id.btnSeleccionarNavApp, R.id.imgNavApp, Prefs.Key.PKG_NAV, apps)
+                configurarSelectorApp(v, R.id.txtPhoneAppSeleccionada, R.id.btnSeleccionarPhoneApp, R.id.imgPhoneApp, Prefs.Key.PKG_PHONE, apps)
+                configurarSelectorApp(v, R.id.txtSearchAppSeleccionada, R.id.btnSeleccionarSearchApp, R.id.imgSearchApp, Prefs.Key.PKG_SEARCH, apps)
+            }
         }
     }
 
     private fun configurarSelectorApp(v: View, tId: Int, bId: Int, iId: Int, key: String, apps: List<Pair<String, String>>) {
-        val txt = v.findViewById<TextView>(tId); val img = v.findViewById<ImageView>(iId); val pkg = prefs.getString(key, ""); val app = apps.find { it.second == pkg } ?: apps.firstOrNull()
-        txt.text = app?.first ?: STR_NOT_FOUND; app?.let { try { img.setImageDrawable(packageManager.getApplicationIcon(it.second)) } catch (e: Exception) { android.util.Log.e("Settings", "Icon fail: ${e.message}") } }
-        v.findViewById<View>(bId).setOnClickListener { mostrarMenuSeleccionApp("App", apps) { n, p -> txt.text = n; prefs.edit().putString(key, p).apply() } }
+        val txt = v.findViewById<TextView>(tId)
+        val img = v.findViewById<ImageView>(iId)
+        val pkg = prefs.getString(key, "")
+        
+        fun actualizarVista(p: String) {
+            val app = apps.find { it.second == p } ?: apps.firstOrNull()
+            txt?.text = app?.first ?: STR_NOT_FOUND
+            app?.let {
+                try {
+                    img?.setImageDrawable(packageManager.getApplicationIcon(it.second))
+                } catch (e: Exception) {
+                    android.util.Log.e("Settings", "Icon fail: ${e.message}")
+                }
+            }
+        }
+
+        actualizarVista(pkg ?: "")
+        
+        v.findViewById<View>(bId)?.setOnClickListener {
+            mostrarMenuSeleccionApp("App", apps) { n, p ->
+                prefs.edit().putString(key, p).apply()
+                actualizarVista(p)
+            }
+        }
     }
 
     private fun configurarShowMusic(c: FrameLayout) {
-        mostrarTab(c, "feat_mus", R.layout.tab_features_music) { v -> configurarToggle(v.findViewById(R.id.btnResumeOff), v.findViewById(R.id.btnResumeOn), Prefs.Key.AUTO_RESUME, false); configurarWave(v) }
+        mostrarTab(c, "feat_mus", R.layout.tab_features_music) { v -> 
+            configurarToggle(v.findViewById(R.id.btnResumeOff), v.findViewById(R.id.btnResumeOn), Prefs.Key.AUTO_RESUME, false)
+            configurarToggle(v.findViewById(R.id.btnMusicWidgetOff), v.findViewById(R.id.btnMusicWidgetOn), Prefs.Key.SHOW_MUSIC_WIDGET, true)
+            configurarWave(v) 
+        }
     }
 
     private fun configurarWave(v: View) {
-        val bOff = v.findViewById<View>(R.id.btnWaveOff); val bSim = v.findViewById<View>(R.id.btnWaveSimulated); val bReac = v.findViewById<View>(R.id.btnWaveReactive)
-        fun upd(m: String) { listOf(bOff, bSim, bReac).forEach { it.isSelected = false }; when (m) { "reactive" -> bReac.isSelected = true; "simulated" -> bSim.isSelected = true; else -> bOff.isSelected = true } }
+        val bOff = v.findViewById<TextView>(R.id.btnWaveOff)
+        val bSim = v.findViewById<TextView>(R.id.btnWaveSimulated)
+        val bReac = v.findViewById<TextView>(R.id.btnWaveReactive)
+        fun upd(m: String) {
+            actualizarEstadoBoton(bOff, m == "off")
+            actualizarEstadoBoton(bSim, m == "simulated")
+            actualizarEstadoBoton(bReac, m == "reactive")
+        }
         bOff.setOnClickListener { prefs.edit().putString(Prefs.Key.WAVE_MODE, "off").apply(); upd("off") }
         bSim.setOnClickListener { prefs.edit().putString(Prefs.Key.WAVE_MODE, "simulated").apply(); upd("simulated") }
         bReac.setOnClickListener { if (prefs.getString(Prefs.Key.WAVE_MODE, "off") != "reactive") mostrarPopupReactive { activarReactive() } }
@@ -810,7 +897,20 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun configurarShowAutomation(c: FrameLayout) {
-        mostrarTab(c, "feat_aut", R.layout.tab_features_automation) { v -> v.findViewById<Switch>(R.id.switchReturnHome).apply { isChecked = prefs.getBoolean(Prefs.Key.AUTO_LAUNCH_RETURN, true); setOnCheckedChangeListener { _, b -> prefs.edit().putBoolean(Prefs.Key.AUTO_LAUNCH_RETURN, b).apply() } } }
+        mostrarTab(c, "feat_aut", R.layout.tab_features_automation) { v -> 
+            val sw = v.findViewById<Switch>(R.id.switchReturnHome)
+            if (sw != null) {
+                // En Automation usamos la misma lógica de 3 estados mapeada a Switch por compatibilidad
+                val modo = try { 
+                    prefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s") ?: "30s"
+                } catch (e: Exception) { "30s" }
+                
+                sw.isChecked = modo != "never"
+                sw.setOnCheckedChangeListener { _, b -> 
+                    prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, if (b) "30s" else "never").apply()
+                }
+            }
+        }
     }
 
     private fun configurarShowDriver(c: FrameLayout) {
@@ -836,7 +936,11 @@ class SettingsActivity : AppCompatActivity() {
     private fun aplicarBrilloGuardado() { if (prefs.getString(Prefs.Key.BRILLO_MODO, "manual") == "manual") aplicarBrillo(prefs.getInt(Prefs.Key.BRILLO_VALOR, 70) / 100f) }
 
     private fun configurarToggle(bO: TextView, bI: TextView, k: String, d: Boolean) {
-        fun u(on: Boolean) { prefs.edit().putBoolean(k, on).apply(); bO.isSelected = !on; bI.isSelected = on }
+        fun u(on: Boolean) {
+            prefs.edit().putBoolean(k, on).apply()
+            actualizarEstadoBoton(bO, !on)
+            actualizarEstadoBoton(bI, on)
+        }
         u(prefs.getBoolean(k, d)); bO.setOnClickListener { u(false) }; bI.setOnClickListener { u(true) }
     }
 

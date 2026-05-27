@@ -45,7 +45,6 @@
             android:textSize="16sp"
             android:fontFamily="@font/montserrat"
             android:background="@drawable/bg_segment_item"
-            android:alpha="0.5"
             android:clickable="true"
             android:focusable="true" />
 
