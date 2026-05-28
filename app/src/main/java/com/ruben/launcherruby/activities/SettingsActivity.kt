@@ -622,9 +622,36 @@ class SettingsActivity : AppCompatActivity() {
     private fun configurarShowGps(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_gps", R.layout.tab_display_gps) { v ->
             setupGpsSwitches(v)
+            setupMapStyleSelector(v) // AÑADIDO v3.4.5
             setupGpsIntervalSeek(v)
             setupGpsCoordinatesEditor(v)
         }
+    }
+
+    private fun setupMapStyleSelector(v: View) {
+        val btnAuto = v.findViewById<TextView>(R.id.btnMapStyleAuto)
+        val btnLight = v.findViewById<TextView>(R.id.btnMapStyleLight)
+        val btnDark = v.findViewById<TextView>(R.id.btnMapStyleDark)
+        
+        val btns = mapOf(
+            "auto" to btnAuto,
+            "light" to btnLight,
+            "dark" to btnDark
+        )
+        
+        fun upd(m: String) {
+            prefs.edit().putString(Prefs.Key.MAP_STYLE_MODE, m).apply()
+            btns.forEach { (key, btn) -> actualizarEstadoBoton(btn, key == m) }
+            
+            // FIX v3.4.6: Notificar al MapManager activo para el cambio en tiempo real
+            MapManager.getInstancia()?.setPreferenciaEstilo(m)
+        }
+        
+        upd(prefs.getSafeString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE))
+        
+        btnAuto?.setOnClickListener { upd("auto") }
+        btnLight?.setOnClickListener { upd("light") }
+        btnDark?.setOnClickListener { upd("dark") }
     }
 
     private fun setupGpsSwitches(v: View) {
@@ -646,6 +673,14 @@ class SettingsActivity : AppCompatActivity() {
                     (tarjeta as? ViewGroup)?.let { vg ->
                         for (i in 0 until vg.childCount) vg.getChildAt(i).isEnabled = activo
                     }
+                }
+            }
+            // También deshabilitar el selector de estilo de mapa si el GPS está OFF
+            v.findViewById<View>(R.id.tarjetaModoMapa)?.let { t ->
+                t.isEnabled = activo
+                t.alpha = alpha
+                (t as? ViewGroup)?.let { vg ->
+                    for (i in 0 until vg.childCount) vg.getChildAt(i).isEnabled = activo
                 }
             }
         }

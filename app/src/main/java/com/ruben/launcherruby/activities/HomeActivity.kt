@@ -207,7 +207,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         val mv = classicUi?.mapView ?: cardUi!!.mapView
         mapManager = MapManager(this, mv) { dist, calle ->
             activarNavegacionUI(dist, calle)
-        }.also { it.inicializar(savedInstanceState) }
+        }.also { 
+            it.inicializar(savedInstanceState)
+            // Sincronizar preferencia de usuario al arrancar
+            val modoMapa = prefs.getSafeString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
+            it.setPreferenciaEstilo(modoMapa)
+        }
 
         observarFlujosDeDatos()
     }
@@ -861,6 +866,10 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         if (esNoche == ultimoEstadoNoche) return
         ultimoEstadoNoche = esNoche
         mapOverlayNoche.visibility = if (esNoche) View.VISIBLE else View.GONE
+        
+        // FIX v3.4.4: Sincronizar estilo real de Google Maps (JSON)
+        mapManager?.setModoNoche(esNoche)
+
         btnModoNoche?.alpha = when (modoNocheForzado) {
             "on"  -> 1.0f
             "off" -> 0.4f

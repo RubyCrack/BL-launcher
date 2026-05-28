@@ -64,6 +64,7 @@ object Prefs {
         const val LON_CASA           = "lon_casa"
         const val LAT_TRABAJO        = "lat_trabajo"
         const val LON_TRABAJO        = "lon_trabajo"
+        const val MAP_STYLE_MODE     = "map_style_mode"   // "auto" | "light" | "dark"
 
         // ── Modo nocturno ─────────────────────────────────────────────────
         const val MODO_NOCHE         = "modo_noche"
@@ -119,6 +120,7 @@ object Prefs {
         // GPS
         const val GPS_INTERVALO   = 2_000L
         const val GPS_DISTANCIA   = 10f
+        const val MAP_STYLE_MODE  = "auto"
 
         // Modo nocturno
         const val MODO_NOCHE      = "auto"
