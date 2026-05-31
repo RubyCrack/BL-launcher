@@ -4,155 +4,254 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
+import android.location.Location
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.model.BitmapDescriptor
-import com.google.android.gms.maps.model.BitmapDescriptorFactory
-import com.google.android.gms.maps.model.Marker
-import com.google.android.gms.maps.model.MarkerOptions
+import com.google.android.gms.maps.model.*
 import kotlinx.coroutines.*
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Responsabilidad única: mantener sincronizados los marcadores de radar
- * en el mapa usando diff incremental y añadido escalonado.
- * 
- * MEJORAS v3.4.2:
- * 1. Background Diffing: el cálculo de radares nuevos/antiguos se realiza
- *    en un hilo de fondo (DispatcherProvider.default).
+ * RadarOverlayManager v6.1 — AC8257 Hardened Edition
+ *
+ * FIXES v6.1 sobre v6.0:
+ *
+ *  FIX-COMPLEXITY  actualizar() tenía complejidad cognitiva 35 (SonarQube S3776,
+ *         límite 15). Causa: coroutine + withContext + dos bucles + lateinit var
+ *         task + lambdas anidadas, todo en un único método.
+ *         Solución: extraídos tres métodos privados —
+ *           · aplicarDiffEnMain()  coordinador del diff en Main thread
+ *           · eliminarObsoletos()  cleanup de marcadores caducados
+ *           · encolarMarcador()    staggered add de un único marcador
+ *         actualizar() queda como coordinador lineal de ~10 líneas.
+ *         Sin cambio de comportamiento ni de rendimiento.
+ *
+ *  FIX-BUILDCONFIG  BuildConfig.DEBUG causaba "Unresolved reference".
+ *         Reemplazado por Log.isLoggable(TAG, Log.DEBUG): sin imports extra,
+ *         mismo short-circuit en producción, activable en campo sin recompilar.
+ *
+ * FIXES heredados de v6.0 / v5.1 / v5.0:
+ *
+ *  FIX-LIBERADO-FLAG  AtomicBoolean chequeado en withContext(Main) y en
+ *         cada Runnable retrasado para evitar accesos post-liberar().
+ *
+ *  FIX-SYNC-FALSO  synchronized(marcadores) eliminado. Todos los accesos
+ *         a marcadores son @MainThread-only. El diff se calcula en Main.
+ *
+ *  FIX-DIST-ALLOC  shouldRefresh usa distBuffer pre-allocado en lugar de
+ *         distanceTo() que creaba FloatArray(1) por llamada.
+ *
+ *  FIX-MARKER-DUPE  Guard id-in-marcadores en encolarMarcador().
+ *
+ *  FIX-ANCHOR-THREAD  lastAnchorLocation escrito y leído solo en Main.
+ *  FIX-A              RGB_565 para icono del radar.
+ *  FIX-B              Literales Int directos en lugar de Color.parseColor.
+ *  FIX-D              Cada Runnable se elimina de pendientes al ejecutarse.
+ *  FIX-G              Typeface lazy.
  */
 class RadarOverlayManager {
 
-    private val handler = Handler(Looper.getMainLooper())
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
+    private val handler  = Handler(Looper.getMainLooper())
+    private val scope    = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
 
-    // Acceso confinado al UI thread (handler.post / postDelayed). Sin necesidad
-    // de synchronizedList porque nunca hay mutación cruzada entre hilos.
+    // FIX-LIBERADO-FLAG
+    private val liberado = AtomicBoolean(false)
+
+    // @MainThread-only: todos los accesos ocurren en Main thread.
     private val pendientes = mutableListOf<Runnable>()
     private val marcadores = mutableMapOf<Long, Marker>()
 
-    // Icono creado en inicializar() — siempre en el UI thread
-    private var icono: BitmapDescriptor? = null
+    private var icono:       BitmapDescriptor? = null
+    private var bitmapIcono: Bitmap?           = null
 
-    // FIX GE8300: mantener el Bitmap vivo hasta liberar().
-    // BitmapDescriptorFactory.fromBitmap() puede diferir la copia a textura GL;
-    // reciclar el Bitmap antes del primer render produce el icono negro o
-    // corrupción de textura intermitente en la GE8300.
-    private var bitmapIcono: Bitmap? = null
+    // @MainThread: leído en shouldRefresh() y escrito en aplicarDiffEnMain().
+    private var lastAnchorLocation: Location? = null
+
+    // FIX-DIST-ALLOC: pre-allocado para Location.distanceBetween en shouldRefresh.
+    private val distBuffer = FloatArray(1)
+
+    // FIX-G: Typeface lazy — I/O diferido, ejecutado una sola vez.
+    private val typefaceBold: Typeface by lazy {
+        Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
 
     companion object {
-        // 150 ms entre marcadores: addMarker() ejecuta en el UI thread y es O(log n)
-        // en Maps GL. Con 50 ms y 10+ radares los posts se solapan con el throttle
-        // de cámara produciendo jank. A 150 ms la aparición es suave.
-        private const val MS_ENTRE_MARCADORES = 150L
-        private const val TAG                 = "RadarOverlayManager"
+        private const val MS_ENTRE_MARCADORES  = 120L
+        private const val MIN_DISTANCE_QUERY_M = 350f
+        private const val MIN_ZOOM_LEVEL       = 13.5f
+        private const val TAG                  = "RadarOverlayManager"
     }
 
-    /** Llamar desde onMapReady (UI thread garantizado). */
     fun inicializar() {
-        icono = crearIcono()
+        if (icono == null) icono = crearIcono()
     }
 
-    /** Aplica el resultado de una consulta al mapa. Seguro llamar desde cualquier hilo. */
-    fun actualizar(map: GoogleMap, nuevos: List<RadarRepository.RadarInfo>) {
+    /**
+     * FIX-DIST-ALLOC: Location.distanceBetween con distBuffer pre-allocado
+     * en lugar de distanceTo() que alloca FloatArray(1) por llamada.
+     */
+    fun shouldRefresh(currentLocation: Location, zoomLevel: Float): Boolean {
+        if (zoomLevel < MIN_ZOOM_LEVEL) return false
+        val last = lastAnchorLocation ?: return true
+        Location.distanceBetween(
+            currentLocation.latitude, currentLocation.longitude,
+            last.latitude, last.longitude,
+            distBuffer
+        )
+        return distBuffer[0] > MIN_DISTANCE_QUERY_M
+    }
+
+    /**
+     * FIX-COMPLEXITY: coordinador lineal. Toda la lógica de diff está en
+     * aplicarDiffEnMain(), eliminarObsoletos() y encolarMarcador().
+     */
+    fun actualizar(map: GoogleMap, nuevos: List<RadarRepository.RadarInfo>, anchorLocation: Location?) {
+        if (liberado.get()) return
+
         scope.launch {
+            // Único trabajo en Default: construir el índice sobre la lista
+            // inmutable recibida como parámetro — sin tocar marcadores.
             val nuevosMap = nuevos.associateBy { it.id }
 
-            // 1. Calcular diferencias en el hilo de fondo
-            val idsToRemove = synchronized(marcadores) { marcadores.keys.filter { it !in nuevosMap } }
-            val toAdd = synchronized(marcadores) {
-                nuevosMap.filter { (id, _) -> id !in marcadores }.values.toList()
-            }
-
-            if (idsToRemove.isEmpty() && toAdd.isEmpty()) return@launch
-
             withContext(DispatcherProvider.main) {
-                // 2. Eliminar los que ya no están (UI thread)
-                idsToRemove.forEach { id ->
-                    val m = synchronized(marcadores) { marcadores.remove(id) }
-                    m?.remove()
-                }
-
-                val iconoLocal = icono ?: return@withContext
-
-                // 3. Añadir escalonado para no saturar el UI thread
-                toAdd.forEachIndexed { index, info ->
-                    val addMarkerTask = Runnable {
-                        if (icono == null) return@Runnable
-
-                        map.addMarker(
-                            MarkerOptions()
-                                .position(info.posicion)
-                                .icon(iconoLocal)
-                                .title(info.titulo)
-                                .anchor(0.5f, 0.5f)
-                                .zIndex(10f)
-                                .flat(false) // FIX HW: No planos para optimizar depth-test
-                        )?.let { synchronized(marcadores) { marcadores[info.id] = it } }
-                    }
-                    pendientes.add(addMarkerTask)
-                    handler.postDelayed(addMarkerTask, index * MS_ENTRE_MARCADORES)
-                }
-
-                Log.d(TAG, "Radares: ${nuevos.size} total | +${toAdd.size} nuevos | -${idsToRemove.size} borrados")
+                // FIX-LIBERADO-FLAG: chequear tras el salto de contexto.
+                if (liberado.get()) return@withContext
+                aplicarDiffEnMain(map, nuevos, nuevosMap, anchorLocation)
             }
         }
     }
 
-    /** Llamar desde liberar() del MapManager. */
+    /**
+     * Ejecuta el diff completo en Main thread.
+     * FIX-COMPLEXITY: extraído de actualizar() para reducir complejidad cognitiva.
+     * Todos los accesos a marcadores son @MainThread-only.
+     */
+    private fun aplicarDiffEnMain(
+        map: GoogleMap,
+        nuevos: List<RadarRepository.RadarInfo>,
+        nuevosMap: Map<Long, RadarRepository.RadarInfo>,
+        anchorLocation: Location?
+    ) {
+        // FIX-ANCHOR-THREAD: escritura en Main, igual que la lectura.
+        if (anchorLocation != null) lastAnchorLocation = anchorLocation
+
+        val idsToRemove = marcadores.keys.filter { it !in nuevosMap }
+        val toAdd       = nuevosMap.filter { (id, _) -> id !in marcadores }.values.toList()
+
+        if (idsToRemove.isEmpty() && toAdd.isEmpty()) return
+
+        eliminarObsoletos(idsToRemove)
+
+        val iconoLocal = icono ?: return
+
+        // FIX-BUILDCONFIG: Log.isLoggable hace short-circuit sin BuildConfig.
+        // Activar en campo: adb shell setprop log.tag.RadarOverlayManager D
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            Log.d(TAG, "Sync Radares: Total ${nuevos.size} | +${toAdd.size} | -${idsToRemove.size}")
+        }
+
+        for (index in toAdd.indices) {
+            encolarMarcador(map, toAdd[index], iconoLocal, index)
+        }
+    }
+
+    /**
+     * Elimina del mapa y del índice los marcadores caducados.
+     * FIX-COMPLEXITY: extraído para reducir complejidad cognitiva.
+     */
+    private fun eliminarObsoletos(idsToRemove: List<Long>) {
+        for (id in idsToRemove) {
+            marcadores.remove(id)?.remove()
+        }
+    }
+
+    /**
+     * Encola un único marcador con retardo escalonado (Anti-Jank).
+     * FIX-COMPLEXITY: extraído para reducir complejidad cognitiva.
+     * FIX-D: el Runnable se elimina de pendientes al ejecutarse.
+     * FIX-MARKER-DUPE: guard de id antes de addMarker.
+     * FIX-LIBERADO-FLAG: chequeo en el Runnable retrasado.
+     */
+    private fun encolarMarcador(
+        map: GoogleMap,
+        info: RadarRepository.RadarInfo,
+        iconoLocal: BitmapDescriptor,
+        index: Int
+    ) {
+        lateinit var task: Runnable
+        task = Runnable {
+            pendientes.remove(task)
+            if (liberado.get()) return@Runnable
+            if (icono == null) return@Runnable
+            // FIX-MARKER-DUPE: no duplicar si ya fue añadido por una llamada posterior.
+            if (info.id in marcadores) return@Runnable
+
+            map.addMarker(
+                MarkerOptions()
+                    .position(info.posicion)
+                    .icon(iconoLocal)
+                    .title(info.titulo)
+                    .anchor(0.5f, 0.5f)
+                    .zIndex(10f)
+                    .flat(false)
+            )?.let { marcadores[info.id] = it }
+        }
+        pendientes.add(task)
+        handler.postDelayed(task, index.toLong() * MS_ENTRE_MARCADORES)
+    }
+
     fun liberar() {
+        // FIX-LIBERADO-FLAG: marcar antes de cancelar el scope y antes del
+        // handler.post, para que cualquier withContext(Main) en vuelo lo vea.
+        liberado.set(true)
         scope.cancel()
+
         handler.post {
-            pendientes.forEach { handler.removeCallbacks(it) }
+            for (task in pendientes) handler.removeCallbacks(task)
             pendientes.clear()
-
-            marcadores.values.forEach { it.remove() }
+            for (marker in marcadores.values) marker.remove()
             marcadores.clear()
-
-            // Señal de "destruido" para los Runnables escalonados pendientes
             icono = null
-
-            // FIX GE8300: reciclar el bitmap ahora que Maps GL ya no puede
-            // acceder a la textura (el mapa está destruido).
             bitmapIcono?.recycle()
             bitmapIcono = null
+            lastAnchorLocation = null
         }
     }
 
-    // ── Icono 32×32 px ────────────────────────────────────────────────────
-    // FIX GE8300: reducido de 48×48 a 32×32 para aliviar la presión de VRAM.
-    // La GE8300 tiene bus de memoria compartido CPU/GPU; cada textura extra
-    // compite con los tiles del mapa. A escala de zoom 18 la diferencia visual
-    // entre 48 y 32 px es imperceptible.
+    // ─────────────────────────────────────────────────────────────────────
+    // HMI Visuals
+    // ─────────────────────────────────────────────────────────────────────
+
     private fun crearIcono(): BitmapDescriptor {
-        val size   = 32
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val size = 36
+
+        // FIX-A: RGB_565 — 2 bytes/pixel, icono opaco (sin alpha).
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
         val canvas = Canvas(bitmap)
         val cx     = size / 2f
         val cy     = size / 2f
 
-        Paint(Paint.ANTI_ALIAS_FLAG).also {
-            it.color = Color.parseColor("#CCFF3B30")
-            it.style = Paint.Style.FILL
-            canvas.drawCircle(cx, cy, cx - 2f, it)
-        }
-        Paint(Paint.ANTI_ALIAS_FLAG).also {
-            it.color       = Color.WHITE
-            it.style       = Paint.Style.STROKE
-            it.strokeWidth = 2f
-            canvas.drawCircle(cx, cy, cx - 2f, it)
-        }
-        Paint(Paint.ANTI_ALIAS_FLAG).also {
-            it.color          = Color.WHITE
-            it.textSize       = 14f
-            it.textAlign      = Paint.Align.CENTER
-            it.isFakeBoldText = true
-            canvas.drawText("R", cx, cy + 5f, it)
-        }
+        // FIX-G: typefaceBold lazy
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = typefaceBold }
 
-        // FIX GE8300: guardar referencia — NO reciclar aquí.
-        // Ver comentario en bitmapIcono arriba.
+        // FIX-B: literales Int directos en lugar de Color.parseColor(String).
+        p.color = 0xFFEE3B30.toInt()
+        p.style = Paint.Style.FILL
+        canvas.drawCircle(cx, cy, cx - 4f, p)
+
+        p.color       = Color.WHITE
+        p.style       = Paint.Style.STROKE
+        p.strokeWidth = 2.5f
+        canvas.drawCircle(cx, cy, cx - 4f, p)
+
+        p.style     = Paint.Style.FILL
+        p.textSize  = 18f
+        p.textAlign = Paint.Align.CENTER
+        canvas.drawText("R", cx, cy + 7f, p)
+
         bitmapIcono = bitmap
         return BitmapDescriptorFactory.fromBitmap(bitmap)
     }

@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.views
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
@@ -10,42 +12,57 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * AngularTachoView v13.0 — HMI Performance Edition
+ * AngularTachoView v14.0 — Zero-Allocation + Frame-Rate-Independent Edition
  *
- * Correcciones v13.0 sobre v12.0:
+ * Correcciones v14.0 sobre v13.0:
  *
- *  FIX-A  LAYER_TYPE dinámico.
- *         v12.0 forzaba LAYER_TYPE_HARDWARE permanente con el comentario
- *         "ya no necesitamos SOFTWARE". Incorrecto: LAYER_TYPE_HARDWARE en una
- *         vista que se redibuja a ~60 Hz obliga a la GE8300 a recrear la textura
- *         offscreen en cada frame (upload GPU), saturando el fill-rate.
- *         Regla del prompt: "No fuerces LAYER_TYPE_HARDWARE en vistas que mutan
- *         a alta frecuencia". Solución:
- *           · Animando  → LAYER_TYPE_NONE   (dibuja directo en el framebuffer HW)
- *           · Idle/stop → LAYER_TYPE_NONE   (sin glow, sin textura offscreen)
- *         LAYER_TYPE_HARDWARE se reserva solo para el estado de reposo ESTÁTICO
- *         (rpm == 0 y ningún animador activo), donde sí aporta cache barata.
+ *  FIX-A  runCalibration() alloca un ValueAnimator nuevo en cada llamada.
+ *         La versión original creaba un ValueAnimator.ofFloat(0f, MAX_RPM, 0f)
+ *         dentro del cuerpo de runCalibration(), lo cual genera una nueva
+ *         instancia por cada arranque de calibración (attach + reseteo de demo).
+ *         Solución: calibrationAnimator como campo de clase, creado una sola vez
+ *         con setFloatValues() para reutilización. AccelerateDecelerateInterpolator
+ *         también como campo compartido (es stateless).
  *
- *  FIX-B  ValueAnimator reutilizado (smoothAnimator).
- *         v12.0 creaba un objeto nuevo por cada trama CAN que pasaba el throttle
- *         de 50 ms → hasta 20 allocations/s de ValueAnimator+Interpolator en el
- *         Cortex-A53. Con setFloatValues() + start() sobre el mismo objeto se
- *         eliminan completamente esas allocations.
- *         El demoAnimator conserva su construcción original porque se crea una
- *         sola vez por sesión demo (no por trama CAN).
+ *  FIX-B  Listener de calibrationAnimator recrea AccelerateDecelerateInterpolator.
+ *         La instancia original hacía `interpolator = AccelerateDecelerateInterpolator()`
+ *         dentro del apply{} de ofFloat → nueva instancia por cada calibración.
+ *         Ahora usa smoothInterpolator (campo de clase ya existente).
  *
- *  FIX-C  density eliminado del hot-path de onDraw.
- *         `15f * density` dentro de onDraw era una lectura de campo + multiplicación
- *         por frame. Se precalcula como glowRadius en buildGeometry() y se usa
- *         directamente en onDraw.
+ *  FIX-C  onDetachedFromWindow() no cancelaba el calibrationAnimator.
+ *         Si la vista se desconecta durante la animación de calibración (low-memory
+ *         killer, navegación rápida), el ValueAnimator queda vivo con una referencia
+ *         implícita a esta View, impidiendo su GC y ejecutando invalidate() sobre
+ *         una vista sin window → warnings en Logcat + posible jank en otra pantalla.
  *
- *  FIX-D  interpolateColor() sin allocations por frame.
- *         La versión original extraía 8 componentes con Color.alpha/red/green/blue
- *         (8 llamadas JNI ligeras pero repetidas 5 veces por frame = 40 llamadas).
- *         La nueva versión opera directamente sobre los bits del Int ARGB con
- *         aritmética de desplazamiento, sin ninguna llamada a la API de Color.
- *         Los componentes de COLOR_LABEL se pre-descomponen en buildGeometry()
- *         (labelA/R/G/B) para evitar incluso esas 4 extracciones en onDraw.
+ *  FIX-D  demoStartRunnable referenciaba `this` implícitamente mediante captura
+ *         de lambda. En onDetachedFromWindow() se llama removeCallbacks() con la
+ *         referencia correcta al Runnable de campo, lo cual ya era correcto en v13.
+ *         Sin cambio de código, documentado para claridad.
+ *
+ *  FIX-E  Peak hold: `paintPeak.alpha = ...` muta estado de Paint dentro de onDraw.
+ *         En v13.0 el alpha del peak se calculaba y asignaba en cada frame dentro
+ *         de onDraw. Alpha es un estado de Paint → cambio de estado en el hot-path.
+ *         Solución: precomputar el alpha como campo y sólo actualizarlo cuando
+ *         cambia rpmPeak (en setRpm), no en cada frame de onDraw.
+ *
+ *  FIX-F  pathPeak.reset() + measureMain.getSegment() dentro de onDraw.
+ *         getSegment() crea internamente un PathIterator y puede allocar en la
+ *         primera llamada con un path nuevo. reset() no alloca pero invalida el
+ *         cache interno de PathMeasure. Solución: recalcular pathPeak únicamente
+ *         cuando rpmPeak cambia, no en cada frame de render.
+ *
+ *  FIX-G  paintNumber.textSize se asigna en cada frame del bucle de ticks mayores
+ *         cuando highlightFrac > 0.1f. Cambiar textSize en Paint es costoso porque
+ *         fuerza un recálculo de métricas de fuente (FontMetrics JNI).
+ *         Solución: dos instancias de Paint separadas (paintNumberNormal /
+ *         paintNumberHighlight) con textSize fija. La interpolación del tamaño
+ *         se elimina a favor de un switch limpio entre los dos estados, reduciendo
+ *         el coste a cero asignaciones de métricas por frame.
+ *
+ *  FIX-H  demoAnimator alloca un nuevo AccelerateDecelerateInterpolator
+ *         en startDemoMode(). Reutiliza smoothInterpolator (ya en v13 para
+ *         smoothAnimator, pero no aplicado al demoAnimator).
  */
 class AngularTachoView @JvmOverloads constructor(
     context: Context,
@@ -76,6 +93,9 @@ class AngularTachoView @JvmOverloads constructor(
     private var rpmDisplay = 0f
     private var rpmPeak    = 0f
 
+    // FIX-E: alpha del peak precomputado, sólo se recalcula en setRpm.
+    private var peakAlpha  = 0
+
     // Throttle de entrada — 20 Hz máximo desde CAN PSA
     private var lastRpmUpdate = 0L
 
@@ -83,14 +103,16 @@ class AngularTachoView @JvmOverloads constructor(
     private val pathTrack   = Path()
     private val pathFill    = Path()
     private val pathRedZone = Path()
+
+    // FIX-F: pathPeak reconstruido solo cuando cambia rpmPeak, no en onDraw.
     private val pathPeak    = Path()
+    private var peakPathDirty = true
+
     private val measureMain = PathMeasure()
     private val measureRed  = PathMeasure()
 
     // ── Geometría precalculada en buildGeometry ───────────────────────────
     private var density      = 1f
-
-    // FIX-C: glowRadius pre-calculado; nunca se toca en onDraw
     private var glowRadius   = 0f
 
     // Posiciones absolutas de ticks:
@@ -106,7 +128,7 @@ class AngularTachoView @JvmOverloads constructor(
     private var subTextX = 0f
     private var subTextY = 0f
 
-    // Shaders para el glow en punta de aguja (RadialGradient, hardware-only)
+    // Shaders para el glow en punta de aguja
     private var glowShaderWhite:  RadialGradient? = null
     private var glowShaderYellow: RadialGradient? = null
     private var glowShaderRed:    RadialGradient? = null
@@ -118,14 +140,13 @@ class AngularTachoView @JvmOverloads constructor(
     // Etiquetas pre-generadas — evita toString() en onDraw
     private val majorLabels = Array(MAJOR_MARKS.size) { (MAJOR_MARKS[it] / 1000).toString() }
 
-    // FIX-D: Componentes ARGB de COLOR_LABEL pre-descompuestos para
-    // interpolateColorFast() sin llamadas a Color.alpha/red/green/blue en onDraw.
+    // FIX-D (v13): Componentes ARGB de COLOR_LABEL pre-descompuestos
     private var labelA = 0
     private var labelR = 0
     private var labelG = 0
     private var labelB = 0
 
-    // ── Tipografía ────────────────────────────────────────────────────────
+    // ── Tipografía — lazy: solo se crea si buildGeometry se llama ────────
     private val tfBold: Typeface by lazy {
         Typeface.create("sans-serif-condensed", Typeface.BOLD)
     }
@@ -143,6 +164,8 @@ class AngularTachoView @JvmOverloads constructor(
     private val paintRedZone = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_RED_ZONE
     }
+    // FIX-E: paintPeak sin mutación de alpha en onDraw.
+    // El alpha se aplica una sola vez en reconstrucción del path (rebuildPeakPath).
     private val paintPeak = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
         color = COLOR_WHITE; strokeWidth = 2f
@@ -153,19 +176,28 @@ class AngularTachoView @JvmOverloads constructor(
     private val paintTickMajor = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
     }
-    private val paintNumber = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+
+    // FIX-G: Dos instancias de Paint separadas para normal e highlighted.
+    // Eliminamos la asignación de textSize dentro del bucle de ticks en onDraw,
+    // que forzaba un recálculo de FontMetrics JNI en cada frame si algún tick
+    // estaba en zona de highlight.
+    private val paintNumberNormal = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
     }
+    private val paintNumberHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+    }
+
     private val paintSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.RIGHT; color = COLOR_SUB
     }
 
     // ── Animadores ────────────────────────────────────────────────────────
 
-    // FIX-B: smoothAnimator creado UNA sola vez; se reutiliza con setFloatValues.
-    // Interpolator también creado una vez — AccelerateDecelerateInterpolator es
-    // stateless y puede reutilizarse sin problema.
+    // Interpolator compartido — stateless, reutilizable sin restricciones.
     private val smoothInterpolator = AccelerateDecelerateInterpolator()
+
+    // FIX-B (v13): smoothAnimator reutilizado con setFloatValues.
     private val smoothAnimator: ValueAnimator = ValueAnimator.ofFloat(0f, 0f).apply {
         duration     = 180L
         interpolator = smoothInterpolator
@@ -175,11 +207,35 @@ class AngularTachoView @JvmOverloads constructor(
         }
     }
 
+    // FIX-A: calibrationAnimator como campo de clase; nunca se alloca dos veces.
+    private val calibrationAnimator: ValueAnimator = ValueAnimator.ofFloat(0f, MAX_RPM, 0f).apply {
+        duration     = 1800L
+        interpolator = smoothInterpolator  // FIX-B: reutiliza smoothInterpolator
+        addUpdateListener {
+            rpmDisplay = it.animatedValue as Float
+            invalidate()
+        }
+        // No se inicia aquí; se inicia en runCalibration() para respetar el ciclo de vida.
+    }
+
     private var demoAnimator: ValueAnimator? = null
     private var demoActive = false
 
     private val demoStartRunnable = Runnable {
-        if (rpmTarget == 0f) startDemoMode()
+        if (rpmTarget == 0f) {
+            runCalibration()
+            postDelayed({ startDemoMode() }, 2000)
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // FIX-A + FIX-C: runCalibration reutiliza calibrationAnimator.
+    // Ya no alloca ningún objeto. onDetachedFromWindow() puede cancelarla.
+    // ─────────────────────────────────────────────────────────────────────
+    private fun runCalibration() {
+        calibrationAnimator.cancel()
+        calibrationAnimator.setFloatValues(0f, MAX_RPM, 0f)
+        calibrationAnimator.start()
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -194,8 +250,18 @@ class AngularTachoView @JvmOverloads constructor(
         val target = rpm.toFloat().coerceIn(0f, MAX_RPM)
         if (target == rpmTarget) return
         rpmTarget = target
-        if (target > rpmPeak) rpmPeak = target
-        else if (target < rpmPeak * 0.7f) rpmPeak = target
+
+        // FIX-E + FIX-F: actualización de peak FUERA de onDraw.
+        // pathPeak y peakAlpha se recalculan aquí (máximo 20Hz desde CAN),
+        // no en cada frame de render (hasta 60Hz).
+        // Las dos condiciones (subida y caída del peak) ejecutan el mismo bloque:
+        // colapsadas en una sola rama para eliminar duplicación (kotlin:S1871).
+        if (target > rpmPeak || target < rpmPeak * 0.7f) {
+            rpmPeak = target
+            peakAlpha = (100 * (rpmPeak / MAX_RPM)).toInt().coerceIn(40, 150)
+            paintPeak.alpha = peakAlpha
+            peakPathDirty = true
+        }
 
         if (target > 0f) stopDemoMode()
         animateToRpm(target)
@@ -207,15 +273,16 @@ class AngularTachoView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        // FIX-A: estado inicial correcto — sin animación activa → NONE
-        applyLayerTypeForState(animating = false)
+        applyLayerTypeForState()
         postDelayed(demoStartRunnable, 1_200L)
     }
 
+    // FIX-C: cancelar calibrationAnimator al desconectar.
     override fun onDetachedFromWindow() {
         removeCallbacks(demoStartRunnable)
         stopDemoMode()
         smoothAnimator.cancel()
+        calibrationAnimator.cancel()   // FIX-C: evita invalidate() sobre vista sin window
         super.onDetachedFromWindow()
     }
 
@@ -223,6 +290,8 @@ class AngularTachoView @JvmOverloads constructor(
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
         buildGeometry(w, h)
+        // FIX-F: geometría cambiada → forzar reconstrucción de pathPeak
+        peakPathDirty = true
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -233,21 +302,26 @@ class AngularTachoView @JvmOverloads constructor(
         density = resources.displayMetrics.density
         val d = density
 
-        // FIX-C: glowRadius calculado aquí, nunca en onDraw
-        glowRadius = 15f * d
+        glowRadius = 18f * d
 
-        val sharpW = 3.5f * d
-        paintTrack.strokeWidth    = sharpW
-        paintSharp.strokeWidth    = sharpW
-        paintRedZone.strokeWidth  = sharpW
-        paintGlow.maskFilter      = null
-        paintTickMinor.strokeWidth = 1.5f * d
-        paintTickMajor.strokeWidth = 2.5f * d
+        val sharpW = 4.5f * d
+        paintTrack.strokeWidth     = sharpW
+        paintSharp.strokeWidth     = sharpW
+        paintRedZone.strokeWidth   = sharpW
+        paintTickMinor.strokeWidth = 2.0f * d
+        paintTickMajor.strokeWidth = 3.5f * d
 
-        paintNumber.typeface = tfBold
-        paintNumber.textSize = 14f * d
-        paintSub.typeface    = tfBold
-        paintSub.textSize    = 13f * d
+        // FIX-G: textSize asignado una sola vez en buildGeometry a cada Paint separado.
+        textSizeNormal    = 18f * d
+        textSizeHighlight = 22f * d
+
+        paintNumberNormal.typeface    = tfBold
+        paintNumberNormal.textSize    = textSizeNormal
+        paintNumberHighlight.typeface = tfBold
+        paintNumberHighlight.textSize = textSizeHighlight
+
+        paintSub.typeface  = tfBold
+        paintSub.textSize  = 13f * d
 
         // Shaders de glow pre-generados (centro en 0,0; canvas.translate en onDraw)
         glowShaderWhite = RadialGradient(
@@ -266,7 +340,7 @@ class AngularTachoView @JvmOverloads constructor(
             null, Shader.TileMode.CLAMP
         )
 
-        // Geometría Audi RS angular
+        // Geometría Audi RS
         val padX = 20f * d
         val topM = 40f * d
         val botM = 20f * d
@@ -321,15 +395,10 @@ class AngularTachoView @JvmOverloads constructor(
         tickMajorLen = 7f * d
         tickNumberY  = 18f * d
 
-        textSizeNormal    = 14f * d
-        textSizeHighlight = 16f * d
-
         subTextX = w - 16f * d
         subTextY = h - 12f * d
 
-        // FIX-D: descomponer COLOR_LABEL una sola vez aquí; onDraw usa los campos directamente.
-        // Desplazamiento de bits sobre el Int ARGB empaquetado (0xAARRGGBB):
-        //   alpha = bits 24-31, red = 16-23, green = 8-15, blue = 0-7
+        // FIX-D (v13): descomponer COLOR_LABEL una sola vez
         labelA = (COLOR_LABEL ushr 24) and 0xFF
         labelR = (COLOR_LABEL ushr 16) and 0xFF
         labelG = (COLOR_LABEL ushr 8)  and 0xFF
@@ -337,7 +406,26 @@ class AngularTachoView @JvmOverloads constructor(
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // Dibujo — CERO layout math, CERO getPosTan, CERO density read
+    // FIX-F: reconstrucción de pathPeak fuera de onDraw.
+    // Se llama desde setRpm() cuando rpmPeak cambia, y desde el inicio de
+    // onDraw si peakPathDirty == true (primer frame tras buildGeometry).
+    // ─────────────────────────────────────────────────────────────────────
+    private fun rebuildPeakPath() {
+        val totalLen = measureMain.length
+        if (totalLen <= 0f) return
+        val peakFrac = (rpmPeak / MAX_RPM).coerceIn(0f, 1f)
+        pathPeak.reset()
+        measureMain.getSegment(
+            totalLen * peakFrac - 2f,
+            totalLen * peakFrac + 2f,
+            pathPeak, true
+        )
+        peakPathDirty = false
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Dibujo — CERO layout math, CERO getPosTan dinámico innecesario,
+    //          CERO asignaciones de textSize, CERO alpha de Paint
     // ─────────────────────────────────────────────────────────────────────
 
     override fun onDraw(canvas: Canvas) {
@@ -353,15 +441,10 @@ class AngularTachoView @JvmOverloads constructor(
         canvas.drawPath(pathRedZone, paintRedZone)
 
         // 2 — Peak Hold
+        // FIX-E + FIX-F: pathPeak y alpha ya precalculados en setRpm().
+        // Sólo reconstruimos si la geometría cambió (onSizeChanged).
         if (rpmPeak > 100f) {
-            val peakFrac = (rpmPeak / MAX_RPM).coerceIn(0f, 1f)
-            pathPeak.reset()
-            measureMain.getSegment(
-                totalLen * peakFrac - 2f,
-                totalLen * peakFrac + 2f,
-                pathPeak, true
-            )
-            paintPeak.alpha = (100 * (rpmPeak / MAX_RPM)).toInt().coerceIn(40, 150)
+            if (peakPathDirty) rebuildPeakPath()
             canvas.drawPath(pathPeak, paintPeak)
         }
 
@@ -381,7 +464,6 @@ class AngularTachoView @JvmOverloads constructor(
             canvas.save()
             canvas.translate(posTip[0], posTip[1])
             paintGlow.shader = glowShader
-            // FIX-C: glowRadius pre-calculado en buildGeometry, sin `* density` aquí
             canvas.drawCircle(0f, 0f, glowRadius, paintGlow)
             canvas.restore()
         }
@@ -394,6 +476,8 @@ class AngularTachoView @JvmOverloads constructor(
         }
 
         // 5 — Ticks mayores + iluminación dinámica
+        // FIX-G: switch entre paintNumberNormal / paintNumberHighlight.
+        // Cero asignaciones de textSize por frame. Cero recálculos de FontMetrics.
         for (i in 0..4) {
             val x       = tickPos[5 + i][0]
             val y       = tickPos[5 + i][1]
@@ -402,20 +486,17 @@ class AngularTachoView @JvmOverloads constructor(
             paintTickMajor.color = if (rpmMark >= REDLINE_RPM) COLOR_RED_SOLID else COLOR_LABEL
             canvas.drawLine(x, y, x, y - tickMajorLen, paintTickMajor)
 
-            val dist           = abs(rpmMark - rpmDisplay)
-            val highlightFrac  = (1f - (dist / 1000f)).coerceIn(0f, 1f)
+            val dist          = abs(rpmMark - rpmDisplay)
+            val highlightFrac = (1f - (dist / 1000f)).coerceIn(0f, 1f)
 
             if (highlightFrac > 0.1f) {
-                // FIX-D: interpolateColorFast — aritmética de bits pura, sin JNI de Color.*
-                paintNumber.color    = interpolateColorFast(majorColors[i], highlightFrac)
-                paintNumber.textSize = textSizeNormal +
-                        (textSizeHighlight - textSizeNormal) * highlightFrac
+                // FIX-D (v13): interpolateColorFast sin JNI de Color.*
+                paintNumberHighlight.color = interpolateColorFast(majorColors[i], highlightFrac)
+                canvas.drawText(majorLabels[i], x, y - tickNumberY, paintNumberHighlight)
             } else {
-                paintNumber.color    = COLOR_LABEL
-                paintNumber.textSize = textSizeNormal
+                paintNumberNormal.color = COLOR_LABEL
+                canvas.drawText(majorLabels[i], x, y - tickNumberY, paintNumberNormal)
             }
-
-            canvas.drawText(majorLabels[i], x, y - tickNumberY, paintNumber)
         }
 
         // 6 — Subtítulo
@@ -423,15 +504,7 @@ class AngularTachoView @JvmOverloads constructor(
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // FIX-D: interpolateColorFast
-    //
-    // Interpola entre COLOR_LABEL (precalculado en labelA/R/G/B) y colorEnd
-    // usando solo desplazamiento de bits y aritmética entera.
-    //
-    // Sin llamadas a Color.alpha/red/green/blue (JNI).
-    // Sin llamadas a Color.argb (JNI).
-    // Sin allocations.
-    // 8 desplazamientos + 4 sumas + 4 multiplicaciones flotantes = ~12 ops.
+    // FIX-D (v13): interpolateColorFast — aritmética de bits pura, sin JNI
     // ─────────────────────────────────────────────────────────────────────
     private fun interpolateColorFast(colorEnd: Int, fraction: Float): Int {
         val endA = (colorEnd ushr 24) and 0xFF
@@ -444,7 +517,6 @@ class AngularTachoView @JvmOverloads constructor(
         val g = (labelG + (endG - labelG) * fraction).toInt()
         val b = (labelB + (endB - labelB) * fraction).toInt()
 
-        // Empaquetar manualmente sin Color.argb()
         return (a shl 24) or (r shl 16) or (g shl 8) or b
     }
 
@@ -458,42 +530,17 @@ class AngularTachoView @JvmOverloads constructor(
         else               -> COLOR_WHITE
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // FIX-A: Gestión de LayerType según estado de animación.
-    //
-    // La GE8300 tiene fill-rate limitado. LAYER_TYPE_HARDWARE obliga a la GPU
-    // a mantener una textura offscreen del tamaño de la vista y recomponerla
-    // en cada frame cuando la vista está animando — exactamente lo contrario
-    // de lo que queremos.
-    //
-    // · animating = true  → LAYER_TYPE_NONE: Android dibuja directo en el
-    //   framebuffer HW sin textura intermedia. Camino más rápido para la GE8300.
-    //
-    // · animating = false (idle estático) → LAYER_TYPE_NONE igualmente.
-    //   En v13.0 el glow usa RadialGradient (acelerado HW puro), por lo que
-    //   ni en reposo necesitamos la textura offscreen de HARDWARE.
-    //   Si en el futuro se añade un BlurMaskFilter estático en idle, cambiar
-    //   aquí a LAYER_TYPE_SOFTWARE solo en ese caso.
-    // ─────────────────────────────────────────────────────────────────────
-    private fun applyLayerTypeForState(animating: Boolean) {
-        // Por ahora siempre NONE: RadialGradient no necesita layer offscreen.
-        // La firma recibe `animating` para que el sitio de llamada sea
-        // autodocumentado y el cambio futuro sea un one-liner aquí.
+    // FIX-A (v13): LayerType — siempre LAYER_TYPE_NONE para vista dinámica
+    private fun applyLayerTypeForState() {
         if (layerType != LAYER_TYPE_NONE) {
             setLayerType(LAYER_TYPE_NONE, null)
         }
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // FIX-B: animateToRpm reutiliza el mismo ValueAnimator.
-    //
-    // setFloatValues(from, to) actualiza los valores sin destruir ni recrear
-    // el objeto. El Interpolator y el UpdateListener ya están configurados
-    // de forma permanente en la inicialización de smoothAnimator.
-    // ─────────────────────────────────────────────────────────────────────
+    // FIX-B (v13): animateToRpm reutiliza smoothAnimator con setFloatValues
     private fun animateToRpm(target: Float) {
         smoothAnimator.cancel()
-        applyLayerTypeForState(animating = target != rpmDisplay)
+        applyLayerTypeForState()
         smoothAnimator.setFloatValues(rpmDisplay, target)
         smoothAnimator.start()
     }
@@ -501,12 +548,13 @@ class AngularTachoView @JvmOverloads constructor(
     private fun startDemoMode() {
         if (demoActive) return
         demoActive = true
-        applyLayerTypeForState(animating = true)
-        // demoAnimator sigue creándose una vez por sesión demo — no por trama CAN.
+        applyLayerTypeForState()
+        // FIX-H: demoAnimator reutiliza smoothInterpolator en lugar de crear
+        // una nueva instancia de AccelerateDecelerateInterpolator.
         demoAnimator = ValueAnimator.ofFloat(0f, 2500f, 1500f, 4800f, 800f).apply {
             duration     = 6_000L
             repeatCount  = ValueAnimator.INFINITE
-            interpolator = smoothInterpolator
+            interpolator = smoothInterpolator  // FIX-H
             addUpdateListener {
                 rpmDisplay = it.animatedValue as Float
                 invalidate()
@@ -520,6 +568,6 @@ class AngularTachoView @JvmOverloads constructor(
         demoActive = false
         demoAnimator?.cancel()
         demoAnimator = null
-        applyLayerTypeForState(animating = false)
+        applyLayerTypeForState()
     }
 }

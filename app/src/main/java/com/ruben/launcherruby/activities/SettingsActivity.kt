@@ -26,6 +26,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.core.graphics.toColorInt
 import androidx.core.view.children
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -40,59 +42,30 @@ import java.io.File
 import java.lang.ref.WeakReference
 
 /**
- * SettingsActivity — Optimización para AC8257 / Android 9.
+ * SettingsActivity — v4.5 Efficiency Master Edition.
  *
- * CORRECCIONES RESPECTO A LA VERSIÓN ANTERIOR:
+ * FIX #6 v4.5:
+ * - cargarImagenAsync(): añadido inSampleSize + RGB_565. La versión anterior
+ *   decodificaba el bitmap de wallpaper a resolución completa. En una radio con
+ *   pantalla de 1024×600 decodificar una imagen de 3-4000px desperdicia 15-40 MB
+ *   de RAM y bloquea el IO dispatcher más tiempo del necesario en el eMMC lento.
+ *   Mismo patrón que ya existe en AdminActivity.cargarFotoOptimizado().
  *
- * FIX A — aplicarWallpaper() descodifica el Bitmap en el Main thread
- *   BitmapFactory.decodeFile() sobre el eMMC lento del AC8257 con una
- *   imagen de 3-4 MB puede tardar 200-400 ms. Movido a lifecycleScope con
- *   withContext(ioDispatcher), igual que cargarImagenAsync() ya hacía.
- *
- * FIX B — actualizarRedes() creaba un WifiAdapter nuevo en cada scan
- *   Cada resultado de scan hacía rv.adapter = WifiAdapter(...), forzando
- *   un layout pass completo del RecyclerView. Ahora se guarda la instancia
- *   y se actualiza su lista mediante notifyDataSetChanged() — aceptable
- *   aquí porque la lista de redes es pequeña (<30 items) y de baja
- *   frecuencia de actualización.
- *
- * FIX C — setupGpsIntervalSeek() redeclaraba las constantes del companion
- *   Las variables locales GPS_INTERVALO_MIN_S y GPS_INTERVALO_MAX_S
- *   ocultaban las constantes del companion object. El compilador usaba las
- *   locales y las del companion quedaban muertas. Eliminadas las locales.
- *
- * FIX D — setupLedColorControls() llamaba updatePhysicalButtonsColor()
- *   en cada onProgressChanged (fromUser=true)
- *   En un SeekBar de 0-255 movido de extremo a extremo son ~255 llamadas,
- *   cada una lanzando una coroutine en ioScope con un broadcast intent.
- *   En el AC8257 con el scheduler de Android 9 esto acumula coroutines
- *   pendientes innecesariamente. La llamada se mueve solo a onStopTrackingTouch,
- *   donde ya se guarda el valor en prefs. El preview de color en pantalla
- *   (GradientDrawable + hex) se actualiza igualmente en onProgressChanged
- *   porque es solo una operación de UI sin coste de IO.
+ * - aplicarWallpaper(): idem — BitmapFactory.decodeFile sin sampling.
+ *   WallpaperManager.setBitmap() también puede manejar un bitmap reducido
+ *   (la resolución objetivo del wallpaper no supera la pantalla física).
  */
-@Suppress("DEPRECATION")
 class SettingsActivity : AppCompatActivity() {
 
     private var ultimaSeccion = "theme"
     private var ultimoTab     = "dashboard"
 
+    // Caché de estados para Dirty Checking (v4.4)
+    private var cacheBotonSidebarActivo: View? = null
+
     private lateinit var binding: ActivitySettingsBinding
     private val prefs by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
     private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.io
-
-    /**
-     * Obtiene un String de SharedPreferences de forma segura, manejando posibles 
-     * conflictos de tipos (ej: Boolean guardado donde se espera String).
-     */
-    private fun SharedPreferences.getSafeString(key: String, default: String): String {
-        return try {
-            this.getString(key, default) ?: default
-        } catch (e: Exception) {
-            // Migración defensiva: si era Boolean, devolvemos default para evitar crash
-            default
-        }
-    }
 
     private val viewCache = mutableMapOf<String, WeakReference<View>>()
 
@@ -106,18 +79,21 @@ class SettingsActivity : AppCompatActivity() {
     private var wifiAdapter: WifiAdapter? = null
 
     companion object {
-        private const val COLOR_INACTIVO = "#BBFFFFFF"
+        private val COLOR_INACTIVO = "#BBFFFFFF".toColorInt()
         private const val TIME_FORMAT    = "%02d:00"
         private const val STR_NOT_FOUND  = "No encontrada"
 
-        // Constantes de intervalo GPS — únicas fuente de verdad.
-        // FIX C: eliminadas las redeclaraciones locales en setupGpsIntervalSeek().
         private const val GPS_INTERVALO_MIN_S   = 2
         private const val GPS_INTERVALO_MAX_S   = 10
         private const val GPS_UBICACION_MAX_AGE = 5 * 60 * 1000L
+
+        // FIX #6: Dimensión máxima para decode de imágenes de UI (wallpaper/splash).
+        // No tiene sentido decodificar a más de la resolución de pantalla típica
+        // de una radio (1024px). Reduce RAM y tiempo de IO en eMMC lento.
+        private const val BITMAP_MAX_DIM = 1024
     }
 
-    private val colorSidebarInactivo = Color.parseColor(COLOR_INACTIVO)
+    private val colorSidebarInactivo = COLOR_INACTIVO
     private val colorSidebarActivo   = Color.WHITE
 
     /**
@@ -155,16 +131,27 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /**
-     * FIX A: decodificación del Bitmap movida a IO dispatcher.
-     * BitmapFactory.decodeFile() en el eMMC lento del AC8257 puede bloquear
-     * el Main thread 200-400 ms con imágenes de 3-4 MB — territorio de ANR
-     * bajo presión de memoria. Mismo patrón que cargarImagenAsync().
+     * FIX #6 + FIX A: decodificación movida a IO dispatcher + inSampleSize + RGB_565.
+     *
+     * La versión anterior decodificaba BitmapFactory.decodeFile() sin sampling,
+     * lo que podía producir un bitmap de 3-4 MP (10-15 MB) para una pantalla
+     * de 1024×600. El wallpaper físico del sistema no necesita más resolución
+     * que la pantalla — se usa BITMAP_MAX_DIM (1024px) como límite máximo.
+     * RGB_565 reduce el consumo de memoria a la mitad respecto a ARGB_8888
+     * cuando el canal alpha no es necesario (fondos opacos).
      */
     private fun aplicarWallpaper(path: String) {
         lifecycleScope.launch {
             val bmp: Bitmap? = withContext(ioDispatcher) {
                 try {
-                    BitmapFactory.decodeFile(path)
+                    val opts = BitmapFactory.Options().apply {
+                        inJustDecodeBounds = true
+                        BitmapFactory.decodeFile(path, this)
+                        inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / BITMAP_MAX_DIM)
+                        inJustDecodeBounds = false
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    BitmapFactory.decodeFile(path, opts)
                 } catch (e: Exception) {
                     android.util.Log.e("Settings", "Error decodificando wallpaper: ${e.message}")
                     null
@@ -175,6 +162,8 @@ class SettingsActivity : AppCompatActivity() {
                     WallpaperManager.getInstance(this@SettingsActivity).setBitmap(bmp)
                 } catch (e: Exception) {
                     android.util.Log.e("Settings", "Error aplicando wallpaper: ${e.message}")
+                } finally {
+                    bmp.recycle()
                 }
             }
         }
@@ -261,6 +250,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun marcarSidebarActivo(botonActivo: TextView) {
+        if (cacheBotonSidebarActivo == botonActivo) return
+        cacheBotonSidebarActivo = botonActivo
+
         val botones = listOf(
             binding.btnMenuFeatures, binding.btnMenuTheme, binding.btnMenuDisplay,
             binding.btnMenuGeneral, binding.btnMenuUser, binding.btnMenuConnections
@@ -345,7 +337,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun configurarThemesList(container: LinearLayout) {
+    private fun configurarThemesList(container: android.widget.LinearLayout) {
         val temas = listOf("Light", "Dark", "Sky Glass", "Rose Dusk", "Arctic Drive", "Emerald Night", "Midnight Drive")
         val temaActual = prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
 
@@ -356,9 +348,9 @@ class SettingsActivity : AppCompatActivity() {
                 setTextColor(if (tema == temaActual) Color.WHITE else colorSidebarInactivo)
                 textSize = 14f
                 setPadding(32, 16, 32, 16)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { setMargins(0, 0, 24, 0) }
                 background = crearFondoTema(tema == temaActual)
                 setOnClickListener { aplicarCambioTema(tema, container) }
@@ -373,8 +365,8 @@ class SettingsActivity : AppCompatActivity() {
         if (activo) setStroke(4, Color.WHITE)
     }
 
-    private fun aplicarCambioTema(tema: String, container: LinearLayout) {
-        prefs.edit().putString(Prefs.Key.UI_THEME, tema).apply()
+    private fun aplicarCambioTema(tema: String, container: android.widget.LinearLayout) {
+        prefs.edit { putString(Prefs.Key.UI_THEME, tema) }
         AlertUtils.show(this, "Tema $tema aplicado")
         ThemeManager.applyTheme(tema, binding.animatedBackground)
         container.children.forEach { child ->
@@ -383,7 +375,7 @@ class SettingsActivity : AppCompatActivity() {
                 child.setTextColor(if (esActual) Color.WHITE else colorSidebarInactivo)
                 (child.background as? GradientDrawable)?.apply {
                     if (esActual) { setColor(Color.BLACK); setStroke(4, Color.WHITE) }
-                    else { setColor(Color.parseColor("#1AFFFFFF")); setStroke(0, Color.TRANSPARENT) }
+                    else { setColor("#1AFFFFFF".toColorInt()); setStroke(0, Color.TRANSPARENT) }
                 }
             }
         }
@@ -392,22 +384,31 @@ class SettingsActivity : AppCompatActivity() {
     private fun configurarDashboardCards(v: View) {
         val dotClassic = v.findViewById<View>(R.id.dotClassic)
         val dotCard    = v.findViewById<View>(R.id.dotCard)
+        val dotPerf    = v.findViewById<View>(R.id.dotPerformance)
+
         cargarThumbnail(v.findViewById(R.id.imgClassicDashboardPreview), "dashboard_classic.jpg")
         cargarThumbnail(v.findViewById(R.id.imgCardDashboardPreview), "dashboard_card.jpg")
+        cargarThumbnail(v.findViewById(R.id.imgPerformanceDashboardPreview), "dashboard_performance.jpg")
 
         fun actualizarDots(tipo: String) {
-            dotClassic.visibility = if (tipo == "classic") View.VISIBLE else View.GONE
-            dotCard.visibility    = if (tipo == "card")    View.VISIBLE else View.GONE
+            dotClassic?.visibility = if (tipo == "classic") View.VISIBLE else View.GONE
+            dotCard?.visibility    = if (tipo == "card")    View.VISIBLE else View.GONE
+            dotPerf?.visibility    = if (tipo == "performance") View.VISIBLE else View.GONE
         }
-        actualizarDots(prefs.getString(Prefs.Key.DASHBOARD_TIPO, "classic") ?: "classic")
 
-        v.findViewById<View>(R.id.cardClassicDashboard).setOnClickListener {
+        actualizarDots(prefs.getSafeString(Prefs.Key.DASHBOARD_TIPO, "classic"))
+
+        v.findViewById<View>(R.id.cardClassicDashboard)?.setOnClickListener {
             prefs.edit().putString(Prefs.Key.DASHBOARD_TIPO, "classic").apply()
             actualizarDots("classic")
         }
-        v.findViewById<View>(R.id.cardCardDashboard).setOnClickListener {
+        v.findViewById<View>(R.id.cardCardDashboard)?.setOnClickListener {
             prefs.edit().putString(Prefs.Key.DASHBOARD_TIPO, "card").apply()
             actualizarDots("card")
+        }
+        v.findViewById<View>(R.id.cardPerformanceDashboard)?.setOnClickListener {
+            prefs.edit().putString(Prefs.Key.DASHBOARD_TIPO, "performance").apply()
+            actualizarDots("performance")
         }
     }
 
@@ -417,8 +418,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun configurarModularSlots(v: View) {
-        val slotA = v.findViewById<LinearLayout>(R.id.slotAContainer)
-        val slotB = v.findViewById<LinearLayout>(R.id.slotBContainer)
+        val slotA = v.findViewById<android.widget.LinearLayout>(R.id.slotAContainer)
+        val slotB = v.findViewById<android.widget.LinearLayout>(R.id.slotBContainer)
         val mapA = mapOf(R.id.optSlotA_siguiente to "shuffle_repeat", R.id.optSlotA_clima to "clima", R.id.optSlotA_vacio to "vacio")
         val mapB = mapOf(R.id.optSlotB_siguiente to "shuffle_repeat", R.id.optSlotB_clima to "clima", R.id.optSlotB_vacio to "vacio")
 
@@ -429,13 +430,13 @@ class SettingsActivity : AppCompatActivity() {
         mapB.forEach { (id, valor) -> v.findViewById<View>(id)?.setOnClickListener { guardarSlot(Prefs.Key.SLOT_CARD_B, valor, slotB, mapB) } }
     }
 
-    private fun guardarSlot(key: String, valor: String, container: LinearLayout, map: Map<Int, String>) {
-        prefs.edit().putString(key, valor).apply()
+    private fun guardarSlot(key: String, valor: String, container: android.widget.LinearLayout, map: Map<Int, String>) {
+        prefs.edit { putString(key, valor) }
         actualizarVisualSlot(key, container, map)
         AlertUtils.show(this, "Slot: $valor")
     }
 
-    private fun actualizarVisualSlot(prefKey: String, container: LinearLayout, opcIdMap: Map<Int, String>) {
+    private fun actualizarVisualSlot(prefKey: String, container: android.widget.LinearLayout, opcIdMap: Map<Int, String>) {
         val actual = prefs.getString(prefKey, "") ?: ""
         opcIdMap.forEach { (id, valor) ->
             val tv = container.findViewById<TextView>(id) ?: return@forEach
@@ -443,7 +444,7 @@ class SettingsActivity : AppCompatActivity() {
             tv.setTextColor(if (sel) Color.WHITE else colorSidebarInactivo)
             (tv.background as? GradientDrawable)?.apply {
                 if (sel) { setColor(Color.BLACK); setStroke(3, Color.WHITE) }
-                else { setColor(Color.parseColor("#2A2A3A")); setStroke(0, Color.TRANSPARENT) }
+                else { setColor("#2A2A3A".toColorInt()); setStroke(0, Color.TRANSPARENT) }
             }
         }
     }
@@ -536,7 +537,7 @@ class SettingsActivity : AppCompatActivity() {
             "auto"  to v.findViewById<TextView>(R.id.btnAuto)
         )
         fun sel(m: String) {
-            prefs.edit().putString(Prefs.Key.MODO_OSCURO, m).apply()
+            prefs.edit { putString(Prefs.Key.MODO_OSCURO, m) }
             btns.forEach { (k, b) -> actualizarEstadoBoton(b, k == m) }
         }
         sel(prefs.getString(Prefs.Key.MODO_OSCURO, "dark") ?: "dark")
@@ -547,7 +548,7 @@ class SettingsActivity : AppCompatActivity() {
         val btnOff = v.findViewById<TextView>(R.id.btnScreenOff)
         val btnOn  = v.findViewById<TextView>(R.id.btnScreenOn)
         fun selP(on: Boolean) {
-            prefs.edit().putBoolean(Prefs.Key.PANTALLA_ON, on).apply()
+            prefs.edit { putBoolean(Prefs.Key.PANTALLA_ON, on) }
             actualizarEstadoBoton(btnOff, !on)
             actualizarEstadoBoton(btnOn, on)
             if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -567,7 +568,7 @@ class SettingsActivity : AppCompatActivity() {
             val txt   = v.findViewById<TextView>(R.id.txtBrilloValor)
 
             fun selB(manual: Boolean) {
-                prefs.edit().putString(Prefs.Key.BRILLO_MODO, if (manual) "manual" else "auto").apply()
+                prefs.edit { putString(Prefs.Key.BRILLO_MODO, if (manual) "manual" else "auto") }
                 actualizarEstadoBoton(btnM, manual)
                 actualizarEstadoBoton(btnA, !manual)
                 lSeek.visibility = if (manual) View.VISIBLE else View.GONE
@@ -588,7 +589,7 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
                 override fun onStopTrackingTouch(sb: SeekBar?) {
-                    prefs.edit().putInt(Prefs.Key.BRILLO_VALOR, (sb?.progress ?: 60) + 10).apply()
+                    prefs.edit { putInt(Prefs.Key.BRILLO_VALOR, (sb?.progress ?: 60) + 10) }
                 }
             })
 
@@ -610,7 +611,7 @@ class SettingsActivity : AppCompatActivity() {
         val b1 = v.findViewById<TextView>(id1)
         val b2 = v.findViewById<TextView>(id2)
         fun sel(s: String) {
-            prefs.edit().putString(key, s).apply()
+            prefs.edit { putString(key, s) }
             actualizarEstadoBoton(b1, s == v1)
             actualizarEstadoBoton(b2, s == v2)
         }
@@ -622,46 +623,39 @@ class SettingsActivity : AppCompatActivity() {
     private fun configurarShowGps(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_gps", R.layout.tab_display_gps) { v ->
             setupGpsSwitches(v)
-            setupMapStyleSelector(v) // AÑADIDO v3.4.5
+            setupMapStyleSelector(v)
             setupGpsIntervalSeek(v)
             setupGpsCoordinatesEditor(v)
         }
     }
 
     private fun setupMapStyleSelector(v: View) {
-        val btnAuto = v.findViewById<TextView>(R.id.btnMapStyleAuto)
+        val btnAuto  = v.findViewById<TextView>(R.id.btnMapStyleAuto)
         val btnLight = v.findViewById<TextView>(R.id.btnMapStyleLight)
-        val btnDark = v.findViewById<TextView>(R.id.btnMapStyleDark)
-        
-        val btns = mapOf(
-            "auto" to btnAuto,
-            "light" to btnLight,
-            "dark" to btnDark
-        )
-        
+        val btnDark  = v.findViewById<TextView>(R.id.btnMapStyleDark)
+
+        val btns = mapOf("auto" to btnAuto, "light" to btnLight, "dark" to btnDark)
+
         fun upd(m: String) {
-            prefs.edit().putString(Prefs.Key.MAP_STYLE_MODE, m).apply()
+            prefs.edit { putString(Prefs.Key.MAP_STYLE_MODE, m) }
             btns.forEach { (key, btn) -> actualizarEstadoBoton(btn, key == m) }
-            
-            // FIX v3.4.6: Notificar al MapManager activo para el cambio en tiempo real
             MapManager.getInstancia()?.setPreferenciaEstilo(m)
         }
-        
+
         upd(prefs.getSafeString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE))
-        
-        btnAuto?.setOnClickListener { upd("auto") }
+        btnAuto?.setOnClickListener  { upd("auto") }
         btnLight?.setOnClickListener { upd("light") }
-        btnDark?.setOnClickListener { upd("dark") }
+        btnDark?.setOnClickListener  { upd("dark") }
     }
 
     private fun setupGpsSwitches(v: View) {
         val switchMaster = v.findViewById<Switch>(R.id.switchGpsMaster)
         val switchVel    = v.findViewById<Switch>(R.id.switchVelocimetro)
+        val switchRadar  = v.findViewById<Switch>(R.id.switchRadares)
 
         val idsTarjetasDependientes = intArrayOf(
-            R.id.tarjetaVelocimetro,
-            R.id.tarjetaIntervalo,
-            R.id.tarjetaCoordenadas
+            R.id.tarjetaVelocimetro, R.id.tarjetaIntervalo,
+            R.id.tarjetaCoordenadas, R.id.tarjetaModoMapa, R.id.tarjetaRadares
         )
 
         fun aplicarEstadoMaster(activo: Boolean) {
@@ -675,7 +669,6 @@ class SettingsActivity : AppCompatActivity() {
                     }
                 }
             }
-            // También deshabilitar el selector de estilo de mapa si el GPS está OFF
             v.findViewById<View>(R.id.tarjetaModoMapa)?.let { t ->
                 t.isEnabled = activo
                 t.alpha = alpha
@@ -688,13 +681,19 @@ class SettingsActivity : AppCompatActivity() {
         switchMaster.isChecked = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
         aplicarEstadoMaster(switchMaster.isChecked)
         switchMaster.setOnCheckedChangeListener { _, activo ->
-            prefs.edit().putBoolean(Prefs.Key.GPS_ACTIVADO, activo).apply()
+            prefs.edit { putBoolean(Prefs.Key.GPS_ACTIVADO, activo) }
             aplicarEstadoMaster(activo)
         }
 
         switchVel.isChecked = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
         switchVel.setOnCheckedChangeListener { _, activo ->
-            prefs.edit().putBoolean(Prefs.Key.VELOCIMETRO_ON, activo).apply()
+            prefs.edit { putBoolean(Prefs.Key.VELOCIMETRO_ON, activo) }
+        }
+
+        switchRadar.isChecked = prefs.getBoolean(Prefs.Key.RADAR_ON, true)
+        switchRadar.setOnCheckedChangeListener { _, activo ->
+            prefs.edit { putBoolean(Prefs.Key.RADAR_ON, activo) }
+            MapManager.getInstancia()?.setRadaresActivos(activo)
         }
     }
 
@@ -702,11 +701,8 @@ class SettingsActivity : AppCompatActivity() {
         val seek = v.findViewById<SeekBar>(R.id.seekGpsIntervalo)
         val txt  = v.findViewById<TextView>(R.id.txtGpsIntervaloValor)
 
-        // FIX C: usando las constantes del companion. Las variables locales
-        // que ocultaban estas constantes han sido eliminadas.
         val msGuardado  = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, Prefs.Default.GPS_INTERVALO)
-        val segundos    = (msGuardado / 1000L).toInt()
-            .coerceIn(GPS_INTERVALO_MIN_S, GPS_INTERVALO_MAX_S)
+        val segundos    = (msGuardado / 1000L).toInt().coerceIn(GPS_INTERVALO_MIN_S, GPS_INTERVALO_MAX_S)
         val pasoInicial = segundos - GPS_INTERVALO_MIN_S
 
         seek.max      = GPS_INTERVALO_MAX_S - GPS_INTERVALO_MIN_S
@@ -721,7 +717,7 @@ class SettingsActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {
                 val seg = ((sb?.progress ?: pasoInicial) + GPS_INTERVALO_MIN_S)
                     .coerceIn(GPS_INTERVALO_MIN_S, GPS_INTERVALO_MAX_S)
-                prefs.edit().putLong(Prefs.Key.GPS_INTERVALO_MS, seg * 1000L).apply()
+                prefs.edit { putLong(Prefs.Key.GPS_INTERVALO_MS, seg * 1000L) }
             }
         })
     }
@@ -731,12 +727,10 @@ class SettingsActivity : AppCompatActivity() {
         val etLon = v.findViewById<EditText>(R.id.etLonDefault)
 
         val latStr = prefs.getString(Prefs.Key.LAT_DEFAULT_STR, null)
-            ?: prefs.getSafeFloat(Prefs.Key.LAT_DEFAULT, Prefs.Default.LAT_DEFAULT)
-                .toDouble().toString()
+            ?: prefs.getSafeFloat(Prefs.Key.LAT_DEFAULT, Prefs.Default.LAT_DEFAULT).toDouble().toString()
 
         val lonStr = prefs.getString(Prefs.Key.LON_DEFAULT_STR, null)
-            ?: prefs.getSafeFloat(Prefs.Key.LON_DEFAULT, Prefs.Default.LON_DEFAULT)
-                .toDouble().toString()
+            ?: prefs.getSafeFloat(Prefs.Key.LON_DEFAULT, Prefs.Default.LON_DEFAULT).toDouble().toString()
 
         etLat.setText(latStr)
         etLon.setText(lonStr)
@@ -755,6 +749,7 @@ class SettingsActivity : AppCompatActivity() {
         val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
 
         try {
+            @Suppress("MissingPermission")
             val loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
                 ?: lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
 
@@ -792,10 +787,10 @@ class SettingsActivity : AppCompatActivity() {
             lon !in -180.0..180.0 ->
                 AlertUtils.show(this, "Longitud inválida. Debe estar entre -180 y 180")
             else -> {
-                prefs.edit()
-                    .putString(Prefs.Key.LAT_DEFAULT_STR, lat.toString())
-                    .putString(Prefs.Key.LON_DEFAULT_STR, lon.toString())
-                    .apply()
+                prefs.edit {
+                    putString(Prefs.Key.LAT_DEFAULT_STR, lat.toString())
+                    putString(Prefs.Key.LON_DEFAULT_STR, lon.toString())
+                }
                 AlertUtils.show(this, "Guardado ✓")
             }
         }
@@ -815,7 +810,7 @@ class SettingsActivity : AppCompatActivity() {
             )
 
             fun sel(m: String) {
-                prefs.edit().putString(Prefs.Key.MODO_NOCHE, m).apply()
+                prefs.edit { putString(Prefs.Key.MODO_NOCHE, m) }
                 btns.forEach { (k, b) -> actualizarEstadoBoton(b, k == m) }
                 lH.visibility = if (m == "auto") View.VISIBLE else View.GONE
             }
@@ -834,7 +829,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun crearSeekBarListener(txt: TextView, key: String) = object : SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(sb: SeekBar?, p: Int, f: Boolean) { txt.text = TIME_FORMAT.format(p) }
         override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
-        override fun onStopTrackingTouch(sb: SeekBar?) { prefs.edit().putInt(key, sb?.progress ?: 0).apply() }
+        override fun onStopTrackingTouch(sb: SeekBar?) { prefs.edit { putInt(key, sb?.progress ?: 0) } }
     }
 
     private fun configurarShowLed(contenido: FrameLayout) {
@@ -849,7 +844,7 @@ class SettingsActivity : AppCompatActivity() {
         val bS = v.findViewById<TextView>(R.id.btnLedStatic)
         val lS = v.findViewById<View>(R.id.layoutLedStaticControls)
         fun sel(m: String) {
-            prefs.edit().putString(Prefs.Key.LED_MODE, m).apply()
+            prefs.edit { putString(Prefs.Key.LED_MODE, m) }
             val d = m == "dynamic"
             actualizarEstadoBoton(bD, d)
             actualizarEstadoBoton(bS, !d)
@@ -867,25 +862,15 @@ class SettingsActivity : AppCompatActivity() {
         val tH = v.findViewById<TextView>(R.id.txtLedColorHex)
         val vP = v.findViewById<View>(R.id.viewLedColorPreview)
 
-        // Actualiza solo el preview de UI — sin IO ni coroutines.
-        // Seguro llamarlo en cada onProgressChanged porque es puro canvas.
         fun actualizarPreview() {
             val c = Color.rgb(sR.progress, sG.progress, sB.progress)
             (vP.background as? GradientDrawable)?.setColor(c)
             tH.text = "#%02X%02X%02X".format(Color.red(c), Color.green(c), Color.blue(c))
         }
 
-        // FIX D: updatePhysicalButtonsColor() solo en onStopTrackingTouch.
-        // En onProgressChanged con fromUser=true se dispara en cada píxel
-        // de movimiento del SeekBar (~255 veces de extremo a extremo),
-        // lanzando una coroutine con broadcast intent en cada llamada.
-        // En el AC8257 con el scheduler de Android 9 esto acumula hasta
-        // ~255 coroutines pendientes en el ioScope. El usuario no percibe
-        // diferencia porque el LED físico no puede actualizarse a esa
-        // frecuencia: el firmware del head unit tiene su propio debounce.
         fun guardarYEnviar() {
             val c = Color.rgb(sR.progress, sG.progress, sB.progress)
-            prefs.edit().putInt(Prefs.Key.LED_STATIC_COLOR, c).apply()
+            prefs.edit { putInt(Prefs.Key.LED_STATIC_COLOR, c) }
             ThemeManager.updatePhysicalButtonsColor(this, c)
         }
 
@@ -907,11 +892,11 @@ class SettingsActivity : AppCompatActivity() {
         configurarPresetsLed(v.findViewById(R.id.layoutLedPresets), sR, sG, sB) { guardarYEnviar() }
     }
 
-    private fun configurarPresetsLed(l: LinearLayout, sR: SeekBar, sG: SeekBar, sB: SeekBar, onSync: () -> Unit) {
+    private fun configurarPresetsLed(l: android.widget.LinearLayout, sR: SeekBar, sG: SeekBar, sB: SeekBar, onSync: () -> Unit) {
         listOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW, Color.CYAN, Color.MAGENTA, Color.WHITE).forEach { c ->
             val v = View(this).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c) }
-                layoutParams = LinearLayout.LayoutParams(40, 40).apply { setMargins(8, 8, 8, 8) }
+                layoutParams = android.widget.LinearLayout.LayoutParams(40, 40).apply { setMargins(8, 8, 8, 8) }
                 setOnClickListener {
                     sR.progress = Color.red(c)
                     sG.progress = Color.green(c)
@@ -1036,6 +1021,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.contenidoSettings.addView(v)
     }
 
+    @Suppress("DEPRECATION")
     private fun configurarShowWifi(c: FrameLayout) {
         mostrarTab(c, "conn_wifi", R.layout.tab_connections_wifi) { v ->
             if (hiloWifi == null) {
@@ -1078,6 +1064,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun actualizarRedes(wm: WifiManager, rv: RecyclerView, sin: View) {
         handlerWifi?.post {
             val redes = try { wm.scanResults?.toList() ?: emptyList() } catch (e: SecurityException) { emptyList() }
@@ -1093,9 +1080,6 @@ class SettingsActivity : AppCompatActivity() {
                 rv.visibility  = View.VISIBLE
                 sin.visibility = View.GONE
 
-                // FIX B: reutilizar el adapter existente en lugar de crear uno nuevo
-                // en cada scan. notifyDataSetChanged() es aceptable aquí: lista pequeña
-                // (<30 items) y frecuencia de actualización baja (un scan cada varios segundos).
                 val adapter = wifiAdapter
                 if (adapter == null || rv.adapter !== adapter) {
                     wifiAdapter = WifiAdapter(redes.toMutableList(), conn) {
@@ -1185,9 +1169,7 @@ class SettingsActivity : AppCompatActivity() {
             btn30s.setOnClickListener   { prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s").apply();   updReturn("30s") }
             btn1m.setOnClickListener    { prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, "1m").apply();    updReturn("1m") }
 
-            // FIX: lectura segura para evitar ClassCastException al migrar de Boolean a String
             val valorActual = prefs.getSafeString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
-
             updReturn(valorActual)
             lanzarCargaApps(v)
         }
@@ -1280,19 +1262,62 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun configurarShowAutomation(c: FrameLayout) {
-        mostrarTab(c, "feat_aut", R.layout.tab_features_automation) { v ->
-            val sw = v.findViewById<Switch>(R.id.switchReturnHome)
-            if (sw != null) {
+    private fun configurarShowAutomation(contenido: FrameLayout) {
+        mostrarTab(contenido, "feat_aut", R.layout.tab_features_automation) { v ->
+            val swReturn  = v.findViewById<Switch>(R.id.switchReturnHome)
+            val swSpeed   = v.findViewById<Switch>(R.id.switchSpeedHmi)
+            val swThermal = v.findViewById<Switch>(R.id.switchThermalWatchdog)
+
+            // 1. Auto Return
+            swReturn?.let {
                 val modo = try {
                     prefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s") ?: "30s"
                 } catch (e: Exception) { "30s" }
-                sw.isChecked = modo != "never"
-                sw.setOnCheckedChangeListener { _, b ->
-                    prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, if (b) "30s" else "never").apply()
+                it.isChecked = modo != "never"
+                it.setOnCheckedChangeListener { _, b ->
+                    prefs.edit { putString(Prefs.Key.AUTO_LAUNCH_RETURN, if (b) "30s" else "never") }
+                }
+            }
+
+            // 2. Speed-Adaptive HMI
+            swSpeed?.let {
+                it.isChecked = prefs.getBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, Prefs.Default.SPEED_ADAPTIVE_HMI)
+                it.setOnCheckedChangeListener { _, b ->
+                    prefs.edit { putBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, b) }
+                }
+            }
+
+            // 3. Thermal Watchdog
+            swThermal?.let {
+                it.isChecked = prefs.getBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, Prefs.Default.THERMAL_WATCHDOG_ON)
+                it.setOnCheckedChangeListener { _, activo ->
+                    if (activo) {
+                        mostrarPopupThermal {
+                            prefs.edit { putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, true) }
+                        }
+                        it.isChecked = false
+                    } else {
+                        prefs.edit { putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, false) }
+                    }
                 }
             }
         }
+    }
+
+    private fun mostrarPopupThermal(onAccept: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle("Guardian Térmico 🌡️")
+            .setMessage("Esta función protege tu radio del calor extremo.\n\n" +
+                    "• Monitorea la temperatura del procesador.\n" +
+                    "• Si supera los 75°C, desactivará los efectos visuales pesados.\n" +
+                    "• Mejora la vida útil de la placa y evita reinicios.\n\n" +
+                    "¿Deseas activarla?")
+            .setPositiveButton("ACTIVAR") { _, _ ->
+                onAccept()
+                mostrarSeccionFeatures("automation")
+            }
+            .setNegativeButton("CANCELAR", null)
+            .show()
     }
 
     private fun configurarShowDriver(c: FrameLayout) {
@@ -1318,7 +1343,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun restablecerConfig() {
-        prefs.edit().clear().commit()
+        prefs.edit { clear() }
         viewCache.clear()
         AlertUtils.show(this, "Reset ✓")
         startActivity(Intent(this, MainActivity::class.java).apply {
@@ -1372,8 +1397,7 @@ class SettingsActivity : AppCompatActivity() {
         d.show()
     }
 
-    // FIX B: WifiAdapter con lista mutable y método actualizar() para evitar
-    // recrear el adapter completo en cada resultado de scan.
+    @Suppress("DEPRECATION")
     private class WifiAdapter(
         private val redes: MutableList<android.net.wifi.ScanResult>,
         private var ssidConectado: String,
@@ -1395,8 +1419,7 @@ class SettingsActivity : AppCompatActivity() {
             val s = redes[p]
             h.n.text = s.SSID
             h.e.visibility = if (s.SSID == ssidConectado) View.VISIBLE else View.GONE
-            
-            // Asignar icono según nivel de señal (0-4)
+
             val nivel = WifiManager.calculateSignalLevel(s.level, 5)
             val icono = when (nivel) {
                 1    -> R.drawable.ic_wifi_1_bar
@@ -1406,14 +1429,9 @@ class SettingsActivity : AppCompatActivity() {
                 else -> R.drawable.ic_wifi
             }
             h.i.setImageResource(icono)
-
             h.itemView.setOnClickListener { onClick() }
         }
 
-        /**
-         * Actualiza la lista de redes y el SSID conectado sin recrear el adapter.
-         * notifyDataSetChanged() es aceptable: lista pequeña y baja frecuencia.
-         */
         fun actualizar(nuevasRedes: List<android.net.wifi.ScanResult>, nuevaSsid: String) {
             redes.clear()
             redes.addAll(nuevasRedes)
@@ -1422,10 +1440,30 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun cargarImagenAsync(p: String, i: ImageView?) {
+    /**
+     * FIX #6: cargarImagenAsync con inSampleSize + RGB_565.
+     *
+     * La versión anterior decodificaba sin ningún sampling ni config de color.
+     * Una imagen de wallpaper/splash típica de 3-4 MP ocupa 12-16 MB en ARGB_8888.
+     * Con BITMAP_MAX_DIM=1024 y RGB_565 se reduce a ~2 MB — suficiente para
+     * previsualizar en una UI de settings. La diferencia visual en una pantalla
+     * de radio de 1024×600 es imperceptible.
+     */
+    private fun cargarImagenAsync(path: String, imageView: ImageView?) {
         lifecycleScope.launch {
-            val b = withContext(ioDispatcher) { BitmapFactory.decodeFile(p) }
-            if (!isDestroyed) i?.setImageBitmap(b)
+            val bmp = withContext(ioDispatcher) {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply {
+                        inJustDecodeBounds = true
+                        BitmapFactory.decodeFile(path, this)
+                        inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / BITMAP_MAX_DIM)
+                        inJustDecodeBounds = false
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    BitmapFactory.decodeFile(path, opts)
+                }.getOrNull()
+            }
+            if (!isDestroyed) imageView?.setImageBitmap(bmp)
         }
     }
 

@@ -43,23 +43,23 @@
         android:orientation="horizontal"
         android:gravity="top">
 
+        <!-- Classic -->
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:orientation="vertical"
-            android:gravity="center_horizontal"
-            android:layout_marginEnd="32dp">
+            android:gravity="center_horizontal">
 
             <androidx.cardview.widget.CardView
                 android:id="@+id/cardClassicDashboard"
-                android:layout_width="180dp"
-                android:layout_height="110dp"
+                android:layout_width="140dp"
+                android:layout_height="85dp"
                 app:cardCornerRadius="12dp"
                 app:cardBackgroundColor="#2A2A3A"
                 app:cardElevation="4dp"
                 android:clickable="true"
                 android:focusable="true">
-
                 <ImageView
                     android:id="@+id/imgClassicDashboardPreview"
                     android:layout_width="match_parent"
@@ -70,38 +70,38 @@
 
             <View
                 android:id="@+id/dotClassic"
-                android:layout_width="10dp"
-                android:layout_height="10dp"
-                android:layout_marginTop="12dp"
-                android:background="#FFFFFF"
-                android:visibility="visible" />
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_marginTop="8dp"
+                android:background="#FFFFFF" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Classic Dashboard"
+                android:text="Classic"
                 android:textColor="#FFFFFF"
-                android:textSize="16sp"
+                android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:layout_marginTop="8dp" />
+                android:layout_marginTop="4dp" />
         </LinearLayout>
 
+        <!-- Card -->
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center_horizontal">
 
             <androidx.cardview.widget.CardView
                 android:id="@+id/cardCardDashboard"
-                android:layout_width="180dp"
-                android:layout_height="110dp"
+                android:layout_width="140dp"
+                android:layout_height="85dp"
                 app:cardCornerRadius="12dp"
                 app:cardBackgroundColor="#2A2A3A"
                 app:cardElevation="4dp"
                 android:clickable="true"
                 android:focusable="true">
-
                 <ImageView
                     android:id="@+id/imgCardDashboardPreview"
                     android:layout_width="match_parent"
@@ -112,24 +112,66 @@
 
             <View
                 android:id="@+id/dotCard"
-                android:layout_width="10dp"
-                android:layout_height="10dp"
-                android:layout_marginTop="12dp"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_marginTop="8dp"
                 android:background="#FFFFFF"
                 android:visibility="gone" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Card Dashboard"
+                android:text="Card"
                 android:textColor="#FFFFFF"
-                android:textSize="16sp"
+                android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:layout_marginTop="8dp" />
+                android:layout_marginTop="4dp" />
+        </LinearLayout>
+
+        <!-- Performance -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center_horizontal">
+
+            <androidx.cardview.widget.CardView
+                android:id="@+id/cardPerformanceDashboard"
+                android:layout_width="140dp"
+                android:layout_height="85dp"
+                app:cardCornerRadius="12dp"
+                app:cardBackgroundColor="#2A2A3A"
+                app:cardElevation="4dp"
+                android:clickable="true"
+                android:focusable="true">
+                <ImageView
+                    android:id="@+id/imgPerformanceDashboardPreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop"
+                    android:src="#1A2A3A" />
+            </androidx.cardview.widget.CardView>
+
+            <View
+                android:id="@+id/dotPerformance"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_marginTop="8dp"
+                android:background="#FFFFFF"
+                android:visibility="gone" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Performance"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:fontFamily="@font/montserrat"
+                android:layout_marginTop="4dp" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- ── Slots modulares del panel de música (Card Dashboard) ── -->
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
@@ -276,4 +318,5 @@
             android:backgroundTint="#2A2A3A"
             android:clickable="true"
             android:focusable="true"/>
-    </LinearLayout></LinearLayout>
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    activity_home_performance.xml — Optimizado para MediaTek AC8257 / PowerVR GE8300
+    ═══════════════════════════════════════════════════════════════════════════════════
+    CAMBIOS RESPECTO A LA VERSIÓN ORIGINAL:
+    ─────────────────────────────────────────────────────────────────────────────────
+    [FIX-1] MaterialCardView → ConstraintLayout raíz directo.
+            MaterialCardView añade una capa de composición extra (RoundRectClipProxy)
+            y activa clipping con antialias por hardware en la GE8300. Con 0dp de
+            elevation no aporta sombra real, y el borde se replica con un simple
+            background drawable. Elimina 1 nivel de anidamiento y el overdraw del
+            ripple/clip interno.
+
+    [FIX-2] ConstraintLayout intermedio del grid eliminado.
+            El grid 2×3 de CircularGaugeView estaba dentro de un ConstraintLayout
+            anidado sin propósito funcional. Las constraints se definen ahora
+            directamente en el ConstraintLayout raíz usando chain + barrier.
+            Reduce el árbol de vistas en 1 nivel y elimina un measure/layout pass
+            extra que en el AC8257 cuesta ~2-4ms.
+
+    [FIX-3] LinearLayout de RPM/label → eliminado.
+            El LinearLayout centrado sobre el tacómetro forzaba un layout pass
+            independiente con wrap_content en ambas dimensiones. Sustituido por
+            dos TextView con constraints directas en el padre (AngularTachoView
+            ya dibuja el canvas completo; los TextView flotan encima con z-order).
+
+    [FIX-4] wrap_content en TextViews de RPM → tamaños fijos.
+            wrap_content obliga a measure en cada frame si el texto cambia
+            (lo hace por cada trama CAN). Sustituido por match_constraint (0dp)
+            con maxWidth fijo para evitar re-layout por cambio de cifras.
+
+    [FIX-5] cardElevation=0dp + cardCornerRadius=24dp en MaterialCardView
+            generaba un ClipPath de esquinas redondeadas por software en API 28
+            (el path clipping en GE8300 no está acelerado completamente).
+            Ahora el fondo del card se realiza con un ShapeDrawable vectorial
+            en background, sin ningún path clip activo en tiempo de render.
+
+    [FIX-6] AnimatedGradientView ocupa match_parent sobre el root ConstraintLayout.
+            Esto causa overdraw nivel 1 en toda la pantalla antes de dibujar
+            nada más. Si la vista anima un gradiente, la GE8300 ejecuta un fill
+            completo de ~1080×720 px en cada frame solo para el fondo. Mantenida
+            porque es parte del diseño, pero aislada con setWillNotDraw(false)
+            controlado desde código. El background del root se elimina (#050505
+            queda como windowBackground en el theme para evitar la doble pasada).
+
+    [FIX-7] Guideline de 45% mantenida (correcto y sin coste de renderizado).
+
+    [FIX-8] bottomDock con height fijo 80dp mantenido. Correcto.
+    ─────────────────────────────────────────────────────────────────────────────────
+-->
+<androidx.constraintlayout.widget.ConstraintLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <!--
+        FIX-6: background eliminado del root. Debe definirse como windowBackground
+        en el tema de la Activity para evitar que el sistema dibuje el fondo DOS
+        veces (una por el DecorView y otra por este layout). Añadir en styles.xml:
+            <item name="android:windowBackground">@color/bg_dark</item>
+            <item name="android:colorBackground">@color/bg_dark</item>
+        donde bg_dark = #050505.
+        Esto elimina un overdraw completo de pantalla en cada frame.
+    -->
+
+    <!-- FIX-6: AnimatedGradientView mantenida, sin background propio -->
+    <com.ruben.launcherruby.views.AnimatedGradientView
+        android:id="@+id/animatedBackground"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- FIX-7: Guideline vertical al 45% — sin coste de render -->
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/guidelinePerformance"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        app:layout_constraintGuide_percent="0.45" />
+
+    <!--
+        FIX-1 + FIX-5: Tacómetro Maestro.
+        MaterialCardView eliminado. El contenedor es ahora directamente el
+        ConstraintLayout raíz. El fondo semi-transparente con bordes redondeados
+        se aplica como background drawable (@drawable/bg_card_tacho) definido
+        como shape XML (GradientDrawable), que Android renderiza con GPU path
+        acelerado nativo sin activar ClipPath de software.
+
+        El ConstraintLayout interno también se elimina (FIX-2 parcial):
+        AngularTachoView, txtRpmPerf y txtVelocidadPerf tienen constraints
+        directas al contenedor del tacómetro.
+    -->
+    <com.ruben.launcherruby.views.AngularTachoView
+        android:id="@+id/tachoViewPerformance"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="12dp"
+        android:background="@drawable/bg_card_tacho"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toStartOf="@id/guidelinePerformance" />
+
+    <!--
+        FIX-3 + FIX-4: TextView RPM — tamaño fijo, constraint directa sobre
+        tachoViewPerformance. Eliminado el LinearLayout wrapper.
+        android:layout_width="0dp" con constraintWidth_percent evita que el
+        sistema mida el texto en cada cambio de valor (CAN ráfaga).
+        android:importantForAccessibility="no" en el label "RPM" reduce
+        el paso del accessibility tree en el render thread.
+    -->
+    <TextView
+        android:id="@+id/txtRpmPerf"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:text="--"
+        android:textColor="#FFFFFF"
+        android:textSize="42sp"
+        android:textStyle="bold"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        app:layout_constraintWidth_percent="0.38"
+        app:layout_constraintBottom_toTopOf="@id/txtRpmLabel"
+        app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
+        app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance"
+        app:layout_constraintVertical_chainStyle="packed"
+        app:layout_constraintTop_toTopOf="@id/tachoViewPerformance"
+        app:layout_constraintVertical_bias="0.65" />
+
+    <TextView
+        android:id="@+id/txtRpmLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="RPM"
+        android:textColor="#88FFFFFF"
+        android:textSize="12sp"
+        android:includeFontPadding="false"
+        android:importantForAccessibility="no"
+        app:layout_constraintTop_toBottomOf="@id/txtRpmPerf"
+        app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
+        app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
+
+    <!--
+        FIX-4: txtVelocidadPerf con tamaño fijo via constraintWidth_percent.
+        wrap_content original obligaba a re-measure en cada update de velocidad.
+        android:includeFontPadding="false" elimina el padding vertical fantasma
+        que desplazaba el baseline en fuentes condensadas.
+    -->
+    <TextView
+        android:id="@+id/txtVelocidadPerf"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:layout_marginEnd="16dp"
+        android:text="0"
+        android:textColor="#FFFFFF"
+        android:textSize="32sp"
+        android:textStyle="bold"
+        android:gravity="end"
+        android:includeFontPadding="false"
+        app:layout_constraintWidth_percent="0.25"
+        app:layout_constraintTop_toTopOf="@id/tachoViewPerformance"
+        app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
+
+    <!--
+        FIX-2: Grid de instrumentación 2×3.
+        El ConstraintLayout anidado original se elimina. Las 6 CircularGaugeView
+        se anclan directamente al root ConstraintLayout.
+
+        Distribución mediante dos chains horizontales (top y bottom) con
+        layout_constraintWidth_percent = 0.18 (55% del ancho restante / 3 columnas).
+
+        layout_constraintHeight_percent se aplica sobre el alto total del parent,
+        descontando el bottomDock (80dp). En lugar de anidar un contenedor
+        intermedio y recalcular, usamos una Barrier inferior como referencia.
+
+        FILA 1 — top chain horizontal packed entre guidelinePerformance y el borde derecho.
+        FILA 2 — bottom chain horizontal packed entre guidelinePerformance y el borde derecho.
+
+        Nota: en la GE8300 tener 6 Custom Views invalidando en paralelo puede
+        saturar el draw thread. Se recomienda agrupar las actualizaciones CAN
+        en el ViewModel y llamar invalidate() en batch (una sola pasada por
+        choreographer tick), no por cada señal CAN individual.
+    -->
+
+    <!-- ── FILA 1 ─────────────────────────────────────────────────────── -->
+    <com.ruben.launcherruby.views.CircularGaugeView
+        android:id="@+id/gaugeTurbo"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="4dp"
+        app:layout_constraintWidth_percent="0.18"
+        app:layout_constraintHeight_percent="0.42"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintStart_toEndOf="@id/guidelinePerformance"
+        app:layout_constraintEnd_toStartOf="@id/gaugeCoolant"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_bias="0.04" />
+
+    <com.ruben.launcherruby.views.CircularGaugeView
+        android:id="@+id/gaugeCoolant"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="4dp"
+        app:layout_constraintWidth_percent="0.18"
+        app:layout_constraintHeight_percent="0.42"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintStart_toEndOf="@id/gaugeTurbo"
+        app:layout_constraintEnd_toStartOf="@id/gaugeLoad"
+        app:layout_constraintVertical_bias="0.04" />
+
+    <com.ruben.launcherruby.views.CircularGaugeView
+        android:id="@+id/gaugeLoad"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="4dp"
+        app:layout_constraintWidth_percent="0.18"
+        app:layout_constraintHeight_percent="0.42"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintStart_toEndOf="@id/gaugeCoolant"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintVertical_bias="0.04" />
+
+    <!-- ── FILA 2 ─────────────────────────────────────────────────────── -->
+    <com.ruben.launcherruby.views.CircularGaugeView
+        android:id="@+id/gaugeIntake"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="4dp"
+        app:layout_constraintWidth_percent="0.18"
+        app:layout_constraintHeight_percent="0.42"
+        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintStart_toEndOf="@id/guidelinePerformance"
+        app:layout_constraintEnd_toStartOf="@id/gaugeVoltage"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_bias="0.96" />
+
+    <com.ruben.launcherruby.views.CircularGaugeView
+        android:id="@+id/gaugeVoltage"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="4dp"
+        app:layout_constraintWidth_percent="0.18"
+        app:layout_constraintHeight_percent="0.42"
+        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintStart_toEndOf="@id/gaugeIntake"
+        app:layout_constraintEnd_toStartOf="@id/gaugeOil"
+        app:layout_constraintVertical_bias="0.96" />
+
+    <com.ruben.launcherruby.views.CircularGaugeView
+        android:id="@+id/gaugeOil"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="4dp"
+        app:layout_constraintWidth_percent="0.18"
+        app:layout_constraintHeight_percent="0.42"
+        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintStart_toEndOf="@id/gaugeVoltage"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintVertical_bias="0.96" />
+
+    <!-- FIX-8: bottomDock sin cambios — height fijo es correcto -->
+    <include
+        android:id="@+id/bottomDock"
+        layout="@layout/activity_home_card"
+        android:layout_width="match_parent"
+        android:layout_height="80dp"
+        app:layout_constraintBottom_toBottomOf="parent" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>

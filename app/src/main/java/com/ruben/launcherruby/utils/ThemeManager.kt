@@ -13,7 +13,6 @@ import com.ruben.launcherruby.views.AnimatedGradientView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 
 object ThemeManager {
 
@@ -97,7 +96,19 @@ object ThemeManager {
         }
     }
 
-    private fun toHex(n: Int): String = n.toString(16).padStart(2, '0')
+    // Tabla de dígitos hex: evita toString(16) + padStart → cero Strings intermedios.
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
+
+    private fun colorToHexString(color: Int): String {
+        val r = Color.red(color)
+        val g = Color.green(color)
+        val b = Color.blue(color)
+        return buildString(6) {
+            append(HEX_CHARS[r ushr 4]); append(HEX_CHARS[r and 0xF])
+            append(HEX_CHARS[g ushr 4]); append(HEX_CHARS[g and 0xF])
+            append(HEX_CHARS[b ushr 4]); append(HEX_CHARS[b and 0xF])
+        }
+    }
 
     private const val ACTION_XY_LAMP   = "com.xyauto.canbus.ACTION_LAMP_COLOR"
     private const val ACTION_JAN_LED   = "com.jancar.ivi.ACTION_LED_COLOR"
@@ -115,42 +126,36 @@ object ThemeManager {
      * Es seguro llamar desde cualquier hilo — la coroutine corre en ioScope.
      */
     fun updatePhysicalButtonsColor(context: android.content.Context, color: Int) {
-        // FIX 9 (paralelo al de MapManager): capturar applicationContext aquí
-        // en lugar de depender del caller. Defensivo ante uso incorrecto.
         val appContext = context.applicationContext
+        val hex = colorToHexString(color)
 
-        val hex = toHex(Color.red(color)) + toHex(Color.green(color)) + toHex(Color.blue(color))
-
+        // sendBroadcast() es fire-and-forget síncrono: retorna inmediatamente
+        // sin importar si existe receptor. withTimeout() no servía de nada aquí
+        // y bloqueaba la lógica de fallback: successMethod siempre se ponía a 1
+        // aunque el hardware no respondiera, dejando los métodos 2 y 3 inaccesibles.
+        //
+        // Solución: enviar los tres métodos incondicionalmente.
+        // El sistema descarta silenciosamente los broadcasts sin receptor.
+        // El hardware que entienda cada acción responderá; los demás la ignorarán.
         ioScope.launch {
-            var successMethod = -1
-
             runCatching {
-                withTimeout(500L) {
-                    val intent = android.content.Intent(ACTION_XY_LAMP).putExtra("color", hex)
-                    appContext.sendBroadcast(intent, PERM_XY_CANBUS)
-                    successMethod = 1
-                }
+                appContext.sendBroadcast(
+                    android.content.Intent(ACTION_XY_LAMP).putExtra("color", hex),
+                    PERM_XY_CANBUS
+                )
             }
-
-            if (successMethod < 0) runCatching {
-                withTimeout(500L) {
-                    val intent = android.content.Intent(ACTION_JAN_LED).putExtra("color", hex)
-                    appContext.sendBroadcast(intent, PERM_JAN_CANBUS)
-                    successMethod = 2
-                }
+            runCatching {
+                appContext.sendBroadcast(
+                    android.content.Intent(ACTION_JAN_LED).putExtra("color", hex),
+                    PERM_JAN_CANBUS
+                )
             }
-
-            if (successMethod < 0) runCatching {
-                withTimeout(500L) {
-                    android.provider.Settings.System.putString(
-                        appContext.contentResolver, "lamp_color", hex
-                    )
-                    successMethod = 3
-                }
+            runCatching {
+                android.provider.Settings.System.putString(
+                    appContext.contentResolver, "lamp_color", hex
+                )
             }
-
-            if (successMethod > 0) Log.d("ThemeManager", "LED #$hex → método $successMethod")
-            else Log.w("ThemeManager", "LED update fallido para #$hex")
+            Log.d("ThemeManager", "LED color enviado: #$hex")
         }
     }
 

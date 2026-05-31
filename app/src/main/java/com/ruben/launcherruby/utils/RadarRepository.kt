@@ -3,26 +3,41 @@ package com.ruben.launcherruby.utils
 import android.util.JsonReader
 import android.util.Log
 import com.google.android.gms.maps.model.LatLng
-import okhttp3.Call
-import okhttp3.Callback
-import okhttp3.ConnectionPool
+import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 import java.io.IOException
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Responsabilidad única: consultar la API Overpass y parsear la respuesta.
- * No sabe nada de mapas, marcadores ni UI.
- * 
- * MEJORAS v3.4.2:
- * 1. Streaming JSON: ya no usamos JSONObject(body.string()), eliminando 
- *    picos de RAM de 1-2MB. Procesamos vía JsonReader directamente del stream.
+ * RadarRepository v6.0 — AC8257 Hardened Edition
+ *
+ * FIXES v6.0 sobre v5.0:
+ *
+ *  FIX-SUBSTR  buildTitulo() encadenaba dos substringBefore() que creaban dos
+ *         String intermedias para extraer la parte numérica de maxspeed.
+ *         Reemplazado por una sola pasada con indexOfFirst que detecta el primer
+ *         delimitador (espacio o tab) y hace un único substring(0, idx).
+ *         Si no hay delimitador, se usa la String original directamente sin
+ *         ninguna copia: cero allocations en el caso más común ("50", "30"…).
+ *
+ * FIXES heredados de v5.0:
+ *
+ *  FIX-A  onResultado() se invoca en el hilo IO de OkHttp, nunca en Main.
+ *         El caller debe hacer withContext(Main) antes de tocar vistas.
+ *
+ *  FIX-B  contains() con ignoreCase en lugar de lowercase() — sin String intermedia.
+ *
+ *  FIX-C  Concatenación directa en lugar de template — un solo StringBuilder.
+ *
+ *  FIX-D  Flag parseOk para no entregar lista parcial si el stream falla a mitad.
+ *
+ *  FIX-E  OkHttpClient singleton de proceso en companion object.
+ *
+ *  FIX-F  Call asignado a llamadaActiva ANTES de enqueue para que cancelar()
+ *         siempre tenga referencia válida.
  */
 class RadarRepository {
 
@@ -32,32 +47,23 @@ class RadarRepository {
         val titulo: String
     )
 
-    private val clienteHttp = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false)
-        // FIX #5 — Pool explícito de 1 conexión con keepAlive de 2 min.
-        // El pool por defecto mantiene 5 conexiones durante 5 minutos, innecesario
-        // para este caso: máximo 1 consulta activa a Overpass cada 150–400 m.
-        // Reducir el pool libera sockets y memoria de la pila TCP en el kernel,
-        // relevante en dispositivos con 1 GB de RAM compartida con el modem.
-        .connectionPool(ConnectionPool(1, 2, TimeUnit.MINUTES))
-        .build()
-
-    // FIX 1: Replace the two independent @Volatile variables with a single
-    // AtomicBoolean guard + a @Volatile call reference that is only written
-    // under the protection of the compareAndSet below. This closes the TOCTOU
-    // window between puedeConsultar() and consultar(): a second caller that
-    // wins the race will find consultaEnCurso already true and bail out.
-    private val consultaEnCurso = AtomicBoolean(false)
-    @Volatile private var llamadaActiva: Call? = null
-    @Volatile private var timestampUltimaConsulta = 0L
-
     companion object {
         private const val RADIO_METROS        = 1000
         private const val TIMEOUT_CONSULTA_MS = 15_000L
         private const val TAG                 = "RadarRepository"
+
+        // FIX-E: singleton de proceso — un solo pool de conexiones y thread pool OkHttp.
+        private val clienteHttp: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .connectionPool(ConnectionPool(1, 2, TimeUnit.MINUTES))
+            .build()
     }
+
+    private val consultaEnCurso = AtomicBoolean(false)
+    @Volatile private var llamadaActiva:           Call? = null
+    @Volatile private var timestampUltimaConsulta: Long  = 0L
 
     fun puedeConsultar(): Boolean {
         if (!consultaEnCurso.get()) return true
@@ -70,9 +76,13 @@ class RadarRepository {
         return false
     }
 
+    /**
+     * Ejecuta la consulta Overpass de forma asíncrona.
+     *
+     * FIX-A: onResultado se invoca en el hilo IO de OkHttp, nunca en Main.
+     * El caller debe hacer withContext(Dispatchers.Main) antes de tocar vistas.
+     */
     fun consultar(lat: Double, lng: Double, onResultado: (List<RadarInfo>) -> Unit) {
-        // FIX 1: Atomic compare-and-set: only one caller can flip false→true.
-        // If another thread already set it to true this call returns immediately.
         if (!consultaEnCurso.compareAndSet(false, true)) {
             Log.d(TAG, "consultar() ignorada: ya hay una consulta en curso")
             return
@@ -91,83 +101,91 @@ class RadarRepository {
 
         val request = Request.Builder()
             .url("https://overpass-api.de/api/interpreter")
+            .header("User-Agent", "LauncherRuby/6.0 (Automotive; MediaTek AC8257)")
             .post(query.toRequestBody("text/plain".toMediaType()))
             .build()
 
-        llamadaActiva = clienteHttp.newCall(request).also { call ->
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (!call.isCanceled()) Log.e(TAG, "Error de red: $e")
+        // FIX-F: asignar ANTES de enqueue para que cancelar() tenga referencia válida.
+        val call = clienteHttp.newCall(request)
+        llamadaActiva = call
+
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (!call.isCanceled()) Log.e(TAG, "Error de red: $e")
+                consultaEnCurso.set(false)
+                llamadaActiva = null
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                // FIX-D: solo llamar onResultado si el parseo completó sin excepción.
+                var parseOk = false
+                try {
+                    response.use { resp ->
+                        val body = resp.body ?: return
+                        val radares = mutableListOf<RadarInfo>()
+                        JsonReader(InputStreamReader(body.byteStream(), "UTF-8")).use { reader ->
+                            procesarStreamRadares(reader, radares)
+                        }
+                        parseOk = true
+                        // FIX-A: en hilo OkHttp IO — el caller hace withContext(Main).
+                        onResultado(radares)
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error procesando respuesta (parseOk=$parseOk): $e")
+                } finally {
                     consultaEnCurso.set(false)
                     llamadaActiva = null
                 }
+            }
+        })
+    }
 
-                override fun onResponse(call: Call, response: Response) {
-                    try {
-                        response.use { resp ->
-                            val body = resp.body ?: return
-                            val radares = mutableListOf<RadarInfo>()
-                            
-                            // Streaming parseo con JsonReader
-                            JsonReader(InputStreamReader(body.byteStream(), "UTF-8")).use { reader ->
-                                reader.beginObject()
-                                while (reader.hasNext()) {
-                                    if (reader.nextName() == "elements") {
-                                        reader.beginArray()
-                                        while (reader.hasNext()) {
-                                            parsearRadar(reader)?.let { radares.add(it) }
-                                        }
-                                        reader.endArray()
-                                    } else {
-                                        reader.skipValue()
-                                    }
-                                }
-                                reader.endObject()
-                            }
-                            onResultado(radares)
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error procesando respuesta (streaming): $e")
-                    } finally {
-                        consultaEnCurso.set(false)
-                        llamadaActiva = null
-                    }
+    private fun procesarStreamRadares(reader: JsonReader, lista: MutableList<RadarInfo>) {
+        reader.beginObject()
+        while (reader.hasNext()) {
+            if (reader.nextName() == "elements") {
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    parsearRadar(reader)?.let { lista.add(it) }
                 }
-            })
+                reader.endArray()
+            } else {
+                reader.skipValue()
+            }
         }
+        reader.endObject()
     }
 
     private fun parsearRadar(reader: JsonReader): RadarInfo? {
-        var id = 0L
-        var lat = 0.0
-        var lon = 0.0
+        var id       = 0L
+        var lat      = 0.0
+        var lon      = 0.0
         var maxspeed = ""
 
         reader.beginObject()
         while (reader.hasNext()) {
             when (reader.nextName()) {
-                "id" -> id = reader.nextLong()
-                "lat" -> lat = reader.nextDouble()
-                "lon" -> lon = reader.nextDouble()
-                "tags" -> {
-                    reader.beginObject()
-                    while (reader.hasNext()) {
-                        if (reader.nextName() == "maxspeed") {
-                            maxspeed = reader.nextString()
-                        } else {
-                            reader.skipValue()
-                        }
-                    }
-                    reader.endObject()
-                }
-                else -> reader.skipValue()
+                "id"   -> id       = reader.nextLong()
+                "lat"  -> lat      = reader.nextDouble()
+                "lon"  -> lon      = reader.nextDouble()
+                "tags" -> maxspeed = parsearTags(reader)
+                else   -> reader.skipValue()
             }
         }
         reader.endObject()
 
-        return if (id != 0L) {
-            RadarInfo(id, LatLng(lat, lon), buildTitulo(maxspeed))
-        } else null
+        return if (id != 0L) RadarInfo(id, LatLng(lat, lon), buildTitulo(maxspeed)) else null
+    }
+
+    private fun parsearTags(reader: JsonReader): String {
+        var maxspeed = ""
+        reader.beginObject()
+        while (reader.hasNext()) {
+            if (reader.nextName() == "maxspeed") maxspeed = reader.nextString()
+            else reader.skipValue()
+        }
+        reader.endObject()
+        return maxspeed
     }
 
     fun cancelar() {
@@ -176,33 +194,28 @@ class RadarRepository {
         consultaEnCurso.set(false)
     }
 
-    // ── Helpers ──────────────────────────────────────────────────────────────
-
     /**
-     * Convierte el tag [maxspeed] de Overpass a un título para mostrar en España.
+     * FIX-SUBSTR: una sola pasada con indexOfFirst para localizar el primer
+     * delimitador. Si no hay ninguno, `numStr` es la String original sin copia.
+     * Caso típico ("50", "30"): cero allocations de String intermedia.
      *
-     * Casos posibles:
-     *  - Vacío / null / no numérico (p.ej. "ES:urban") → "Radar"
-     *  - Solo número (p.ej. "50")                      → "Radar · 50 km/h"
-     *  - Con unidades métricas (p.ej. "120 km/h")      → "Radar · 120 km/h"
-     *
-     * Aunque en España la unidad legal es siempre km/h, Overpass puede
-     * devolver tags introducidos por usuarios de otros países (mph, knots).
-     * Los convertimos igualmente para no mostrar nada raro.
+     * FIX-B: contains() con ignoreCase — sin lowercase() ni String intermedia.
+     * FIX-C: concatenación directa con + en lugar de template.
      */
     private fun buildTitulo(maxspeed: String?): String {
         if (maxspeed.isNullOrBlank()) return "Radar"
 
-        val lower  = maxspeed.trim().lowercase()
-        val numStr = lower.substringBefore(" ").substringBefore("\t")
-        val speed  = numStr.toDoubleOrNull() ?: return "Radar"
+        val delimIdx = maxspeed.indexOfFirst { it == ' ' || it == '\t' }
+        val numStr   = if (delimIdx < 0) maxspeed else maxspeed.substring(0, delimIdx)
+        val speed    = numStr.toDoubleOrNull() ?: return "Radar"
 
         val kmh = when {
-            lower.contains("mph")   -> (speed * 1.60934).toInt()
-            lower.contains("knots") -> (speed * 1.852).toInt()
-            else                    -> speed.toInt()
+            maxspeed.contains("mph",   ignoreCase = true) -> (speed * 1.60934).toInt()
+            maxspeed.contains("knots", ignoreCase = true) -> (speed * 1.852).toInt()
+            else                                          -> speed.toInt()
         }
 
-        return "Radar · $kmh km/h"
+        // FIX-C: concatenación directa — el compilador lo optimiza a un StringBuilder.
+        return "Radar · " + kmh + " km/h"
     }
 }

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    stub_map_content.xml
+    Layout inflado por el ViewStub (@+id/stubMapView) en activity_home_card.
+
+    REGLA CRÍTICA — sin IDs duplicados:
+    Este stub solo contiene el MapView y el overlay de noche.
+    El resto de vistas flotantes sobre el mapa (txtVelocidad, txtKmh,
+    btnZoomInCard, btnZoomOutCard, btnCompass, btnVolume, navInfoCard,
+    navProgressBar) ya existen hardcoded en activity_home_card.xml dentro
+    del mapContainer y se resuelven con root.findViewById() en
+    inflarComponentesPesados(). Incluirlos aquí generaría IDs duplicados
+    en el mismo árbol → comportamiento indefinido en findViewById.
+
+    RAÍZ FrameLayout:
+    ViewStub reemplaza su propio nodo por la raíz del layout inflado.
+    FrameLayout es necesario porque el stub infla exactamente una vista
+    raíz, y necesitamos dos hijos (MapView + overlay). Sin wrapper se
+    necesitaría un merge, pero merge no funciona con ViewStub.
+    El FrameLayout hereda match_parent del ViewStub padre, sin coste
+    adicional de measure porque sus dos hijos también son match_parent.
+
+    RENDIMIENTO (AC8257):
+    inflate() se llama 400ms después del primer frame desde
+    inflarComponentesPesados(). El MapView (inicialización GL, carga de
+    tiles) no bloquea el layout pass inicial ni el primer draw del dock
+    y del panel de música.
+-->
+<FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.google.android.gms.maps.MapView
+        android:id="@+id/mapView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"/>
+
+    <View
+        android:id="@+id/mapOverlayNoche"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#99000000"
+        android:clickable="false"
+        android:importantForAccessibility="no"
+        android:layerType="none"
+        android:visibility="gone"/>
+
+</FrameLayout>

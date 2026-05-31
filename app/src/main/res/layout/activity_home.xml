@@ -51,10 +51,23 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
-            <com.google.android.gms.maps.MapView
-                android:id="@+id/mapView"
+            <!--
+                ViewStub — Lazy Map (v5.0)
+                El MapView NO se infla en el primer frame. HomeActivity lo
+                infla 400ms después vía inflarComponentesPesados(), liberando
+                el measure/layout pass inicial y reduciendo jank en el AC8257.
+
+                IMPORTANTE:
+                - android:id        → ID del ViewStub   → b.stubMapView en el binding
+                - android:inflatedId → ID del MapView   → findViewById(R.id.mapView) tras inflate()
+                - android:layout     → layout a inflar  → stub_map_content.xml
+            -->
+            <ViewStub
+                android:id="@+id/stubMapView"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"/>
+                android:layout_height="match_parent"
+                android:layout="@layout/stub_map_content"
+                android:inflatedId="@+id/mapView"/>
 
             <View
                 android:id="@+id/mapOverlayNoche"
@@ -369,6 +382,7 @@
                     <!-- Widgets ocultos para compatibilidad (Calendario eliminado) -->
                     <TextView android:id="@+id/txtMapDiaSemana" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
                     <TextView android:id="@+id/txtMapDia" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
+                    <TextView android:id="@+id/txtWeatherLabel" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
 
                     <View android:layout_width="1dp" android:layout_height="24dp" android:background="#20FFFFFF" android:layout_marginHorizontal="8dp"/>
 
@@ -520,7 +534,7 @@
                 </com.google.android.material.card.MaterialCardView>
 
                 <!-- Título -->
-                <TextView
+                <com.ruben.launcherruby.views.AutoResizeTextView
                     android:id="@+id/txtSongName"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -528,20 +542,14 @@
                     android:layout_marginHorizontal="16dp"
                     android:text="Sin reproducción"
                     android:textColor="#FFFFFF"
-                    android:textSize="20sp"
                     android:textStyle="bold"
                     android:gravity="center"
-                    android:maxLines="1"
-                    android:ellipsize="marquee"
-                    android:marqueeRepeatLimit="marquee_forever"
-                    android:focusable="true"
-                    android:focusableInTouchMode="true"
                     app:layout_constraintTop_toBottomOf="@id/cardAlbum"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"/>
 
                 <!-- Artista -->
-                <TextView
+                <com.ruben.launcherruby.views.AutoResizeTextView
                     android:id="@+id/txtArtistAndAlbum"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -549,13 +557,7 @@
                     android:layout_marginHorizontal="16dp"
                     android:text=""
                     android:textColor="#BBFFFFFF"
-                    android:textSize="13sp"
                     android:gravity="center"
-                    android:maxLines="1"
-                    android:ellipsize="marquee"
-                    android:marqueeRepeatLimit="marquee_forever"
-                    android:focusable="true"
-                    android:focusableInTouchMode="true"
                     app:layout_constraintTop_toBottomOf="@id/txtSongName"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"/>
