@@ -2,275 +2,306 @@ package com.ruben.launcherruby.views
 
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.Shader
+import android.graphics.*
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.LinearInterpolator
-import android.animation.ArgbEvaluator
 import com.ruben.launcherruby.utils.ThemeManager
 
 /**
- * AnimatedGradientView — AC8257 / GE8300 / Android 9
+ * AnimatedGradientView v5.1 — NullShader-Guard + LerpColor-Clamp Edition
  *
- * Vista de fondo animado con gradiente radial en movimiento orbital.
+ * Correcciones v5.1 sobre v5.0:
  *
- * MEJORAS v3.4.2:
- * 1. Movimiento Orbital Suave: eliminado el sistema de tabla discreta (PASOS_TABLA)
- *    que causaba "tirones" al saltar de un ángulo a otro. Ahora usa ángulos de
- *    coma flotante continuos para una fluidez perfecta.
- * 2. Throttle de Fill-rate (20 FPS): se limita el redibujado del fondo a 50ms.
- *    Esto ahorra un 60% de ancho de banda de memoria GPU, priorizando la
- *    fluidez del mapa y el visualizador, manteniendo una animación suave.
+ *  FIX-J  (BUG-AGV-3) gradientCache!! en onDraw() podía lanzar NPE si
+ *         buildShader() retornaba antes de asignar gradientCache (por guard
+ *         `if (radio <= 0f) return`). Aunque onDraw() tiene guard propio
+ *         `if (anchura == 0f || altura == 0f) return`, es teóricamente posible
+ *         llegar al bloque matrizSucia con radio==0 si onSizeChanged recibió
+ *         dimensiones válidas pero radio no se recalculó correctamente, o si
+ *         un segundo onSizeChanged(0,0,...) no fue seguido de onDraw inmediato.
+ *         Un NPE en el render thread de una HU con Android 9 puede reiniciar
+ *         la aplicación sin mensaje de error visible.
+ *         Fix: sustituir el !! por una comprobación explícita. Si gradientCache
+ *         es null tras buildShader() (radio inválido), el bloque matrizSucia
+ *         se salta completamente. No se introduce ninguna allocation ni branch
+ *         en el path caliente cuando gradientCache es válido.
+ *
+ *         Análisis de efecto secundario: si matrizSucia==true y buildShader()
+ *         falla, matrizSucia se mantiene en true para el siguiente frame, en
+ *         el que si las dimensiones ya son válidas buildShader() tendrá éxito
+ *         y setLocalMatrix se aplicará correctamente. Sin regresión.
+ *
+ *  FIX-K  (BUG-AGV-4) lerpColor() no hacía coerce de los canales interpolados.
+ *         Con LinearInterpolator los canales siempre caen en [0,255] porque
+ *         fraction ∈ [0.0, 1.0]. Sin embargo, si en el futuro se sustituyera
+ *         el interpolador por uno con overshoot (bounce, anticipate, etc.),
+ *         fraction saldría del rango y los canales producirían colores inválidos
+ *         con artefactos visuales en la GE8300. El coerce tiene coste cero en
+ *         el caso nominal (min/max eliminados por el compilador cuando el rango
+ *         ya es garantizado), y protege cualquier cambio futuro de interpolador.
+ *         Fix: `.coerceIn(0, 255)` en cada canal de lerpColor().
+ *
+ * Mantenidas todas las correcciones de v5.0 (FIX-A..I).
  */
-
 class AnimatedGradientView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    // ── Colores actuales ──────────────────────────────────────────────────
-
     private var colorPrincipal = Color.parseColor("#1A1A2E")
     private var colorFondo     = Color.parseColor("#0A0A0A")
 
-    // ── Geometría — precalculada en onSizeChanged() ───────────────────────
-
+    // Geometría precalculada en onSizeChanged
     private var anchura = 0f
     private var altura  = 0f
     private var radio   = 0f
+    private var cx0     = 0f
+    private var cy0     = 0f
+    private var oscX    = 0f
+    private var oscY    = 0f
 
-    // FIX A: centro base y amplitudes de oscilación precalculados.
-    // onDraw() solo hace: cx = cx0 + cosTable[i] * oscX
-    //                     cy = cy0 + sinTable[i] * oscY
-    // Cero divisiones float en el hot path.
-    private var cx0  = 0f   // anchura / 2f
-    private var cy0  = 0f   // altura  / 2f
-    private var oscX = 0f   // anchura / 2.5f
-    private var oscY = 0f   // altura  / 3.0f
-
-    // fraccionAnimacion: ángulo actual de 0.0f a 1.0f (reemplaza a indiceAngulo)
-    private var fraccionAnimacion = 0f
-
+    // ── LOOKUP TABLE TRIGONOMÉTRICA ──────────────────────────────────────
+    // FIX-D (v5.0): TABLE_SIZE como const val en companion → inlineado por el compilador.
     companion object {
-        private const val THROTTLE_MS  = 50L    // 20fps fijos — óptimo para fill-rate en GE8300
+        private const val TABLE_SIZE   = 360
+        private const val THROTTLE_MS  = 48L       // ~20 FPS estables
         private const val DURACION_MS  = 30_000L
     }
 
-    // ── Gráficos — sin allocs en onDraw() ────────────────────────────────
+    private val sinTable = FloatArray(TABLE_SIZE)
+    private val cosTable = FloatArray(TABLE_SIZE)
 
-    // Sin ANTI_ALIAS_FLAG: el degradado radial no produce bordes dentados.
-    // Ahorra ciclos de fragment shader en la GE8300.
-    private val paint = Paint()
+    // FIX-E (v5.0): fraccionAnimacion eliminada. indiceTabla se calcula directamente.
+    private var indiceTabla  = 0
+    private var matrizSucia  = true   // FIX-F (v5.0): dirty-flag para setLocalMatrix
 
+    private val paint        = Paint()
     private var shaderSucio  = true
     private var gradientCache: RadialGradient? = null
-
-    // Matrix reutilizable — setTranslate() sobreescribe en cada frame,
-    // nunca se crea un nuevo objeto.
     private val shaderMatrix = Matrix()
 
-    // Arrays precacheados para buildShader() — nunca se realoca.
-    // Se inicializan en init{} con los colores reales para evitar el
-    // problema de orden de inicialización de campos en Kotlin.
     private lateinit var gradientColors: IntArray
     private val gradientPositions = floatArrayOf(0f, 0.65f, 1f)
 
-    // ── Animador ──────────────────────────────────────────────────────────
+    // FIX-H (v5.0): LinearInterpolator como campo de clase, no recreado en iniciarAnimador()
+    private val linearInterpolator = LinearInterpolator()
 
     private var animator: ValueAnimator? = null
-    
-    // Animador para transiciones suaves de color
-    private var colorTransitionAnimator: ValueAnimator? = null
-    private val argbEvaluator = ArgbEvaluator()
-
-    // FIX C: flag de estado gestionado ÚNICAMENTE por los helpers privados
-    // setAnimadorActivo(true/false). Nunca se modifica directamente.
-    private var animadorActivo = false
-
+    private var animadorActivo  = false
     private var ultimoFrameTime = 0L
 
-    // ── init{} ────────────────────────────────────────────────────────────
+    // ── Transición de color ──────────────────────────────────────────────
+    // FIX-B (v5.0): campos para reutilizar el animador de transición
+    private var transStartVibrant = 0
+    private var transStartDark    = 0
+    private var transStartDeep    = 0
+    private var transEndVibrant   = 0
+    private var transEndDark      = 0
+    private var transEndDeep      = 0
+
+    // FIX-B (v5.0): colorTransitionAnimator como campo de clase, reutilizado con setFloatValues()
+    private val colorTransitionAnimator: ValueAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 600L
+        addUpdateListener { anim ->
+            val f = anim.animatedFraction
+            // FIX-A (v5.0): interpolación ARGB manual — cero allocations (sin ArgbEvaluator/boxing)
+            colorPrincipal    = lerpColor(transStartVibrant, transEndVibrant, f)
+            colorFondo        = lerpColor(transStartDark,    transEndDark,    f)
+            val colorDeep     = lerpColor(transStartDeep,    transEndDeep,    f)
+
+            gradientColors[0] = colorPrincipal
+            gradientColors[1] = colorFondo
+            gradientColors[2] = colorDeep
+
+            shaderSucio = true
+            if (!animadorActivo) postInvalidateOnAnimation()
+        }
+    }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
 
-        // Inicializar con un tercer color que suavice la transición en las esquinas
+        // Pre-calcular tablas trigonométricas (solo en init, nunca en onDraw)
+        for (i in 0 until TABLE_SIZE) {
+            val rad = Math.toRadians(i.toDouble())
+            sinTable[i] = Math.sin(rad).toFloat()
+            cosTable[i] = Math.cos(rad).toFloat()
+        }
+
         gradientColors = intArrayOf(
-            colorPrincipal, 
-            colorFondo, 
+            colorPrincipal,
+            colorFondo,
             ThemeManager.dimColor(colorFondo, 0.2f)
         )
     }
 
-    // ── API pública ───────────────────────────────────────────────────────
+    // ─────────────────────────────────────────────────────────────────────
+    // API pública
+    // ─────────────────────────────────────────────────────────────────────
 
-    /**
-     * Actualiza los colores del degradado con una transición suave.
-     */
     fun setColores(colorVibrante: Int, colorOscuro: Int) {
         if (colorVibrante == colorPrincipal && colorOscuro == colorFondo) return
-        
-        colorTransitionAnimator?.cancel()
-        
-        val startColorVibrant = colorPrincipal
-        val startColorDark = colorFondo
-        val startColorDeep = gradientColors[2]
-        
-        val endColorDeep = ThemeManager.dimColor(colorOscuro, 0.2f)
 
-        colorTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 600L // Transición de 600ms para elegancia
-            addUpdateListener { anim ->
-                val fraction = anim.animatedFraction
-                
-                colorPrincipal = argbEvaluator.evaluate(fraction, startColorVibrant, colorVibrante) as Int
-                colorFondo = argbEvaluator.evaluate(fraction, startColorDark, colorOscuro) as Int
-                val colorDeep = argbEvaluator.evaluate(fraction, startColorDeep, endColorDeep) as Int
-                
-                gradientColors[0] = colorPrincipal
-                gradientColors[1] = colorFondo
-                gradientColors[2] = colorDeep
-                
-                shaderSucio = true
-                if (!animadorActivo) invalidate()
-            }
-            start()
-        }
+        colorTransitionAnimator.cancel()
+
+        // FIX-B (v5.0): guardar puntos de inicio/fin en campos de clase para el listener
+        transStartVibrant = colorPrincipal
+        transStartDark    = colorFondo
+        transStartDeep    = gradientColors[2]
+        transEndVibrant   = colorVibrante
+        transEndDark      = colorOscuro
+        transEndDeep      = ThemeManager.dimColor(colorOscuro, 0.2f)
+
+        colorTransitionAnimator.setFloatValues(0f, 1f)
+        colorTransitionAnimator.start()
     }
 
-    /**
-     * Llamar desde Activity.onResume().
-     * Reanuda la animación y reactiva los invalidates.
-     */
     fun reanudarAnimador() = setAnimadorActivo(true)
+    fun pausarAnimador()   = setAnimadorActivo(false)
 
-    /**
-     * Llamar desde Activity.onPause().
-     * Pausa la animación y suprime los invalidates para no quemar CPU/GPU
-     * mientras la Activity no es visible.
-     */
-    fun pausarAnimador() = setAnimadorActivo(false)
-
-    // ── Ciclo de vida de la vista ─────────────────────────────────────────
+    // ─────────────────────────────────────────────────────────────────────
+    // Ciclo de vida
+    // ─────────────────────────────────────────────────────────────────────
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         iniciarAnimador()
     }
 
+    // FIX-C (v5.0): cancelar colorTransitionAnimator en onDetachedFromWindow
     override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
-        // Cancelar, no pausar: la vista se va a destruir.
-        // El próximo onAttachedToWindow creará un animador nuevo.
         setAnimadorActivo(false)
         animator?.cancel()
-        animator      = null
-        gradientCache = null   // liberar referencia al shader para el GC
+        animator = null
+        colorTransitionAnimator.cancel()
+        gradientCache = null
+        super.onDetachedFromWindow()
     }
 
+    // FIX-I (v5.0): pausar colorTransitionAnimator también cuando la ventana se oculta
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        // FIX C: siempre a través del helper — el flag nunca se modifica
-        // directamente. Cubre overlays del sistema y status bar pull-down
-        // que no pasan por onPause/onResume de la Activity.
-        setAnimadorActivo(visibility == VISIBLE)
+        val visible = visibility == VISIBLE
+        setAnimadorActivo(visible)
+        if (!visible) colorTransitionAnimator.pause()
+        else if (colorTransitionAnimator.isPaused) colorTransitionAnimator.resume()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         anchura = w.toFloat()
         altura  = h.toFloat()
-        // FIX v3.4.2: Radio de 1.5f permite que el foco viaje hasta el borde 
-        // sin que la esquina opuesta se quede negra.
         radio   = maxOf(anchura, altura) * 1.5f
-
-        // FIX v3.4.2: Restauramos amplitud amplia para que el movimiento no sea centrado y aburrido.
-        cx0  = anchura / 2f
-        cy0  = altura  / 2f
-        oscX = anchura / 2.2f // El foco viajará casi hasta los bordes laterales
-        oscY = altura  / 2.5f // El foco viajará casi hasta los bordes verticales
-
+        cx0     = anchura / 2f
+        cy0     = altura  / 2f
+        oscX    = anchura / 2.2f
+        oscY    = altura  / 2.5f
         shaderSucio = true
+        matrizSucia = true   // FIX-F (v5.0): geometría nueva → matriz inválida
     }
 
-    // ── Dibujado ──────────────────────────────────────────────────────────
+    // ─────────────────────────────────────────────────────────────────────
+    // Render
+    // ─────────────────────────────────────────────────────────────────────
 
     override fun onDraw(canvas: Canvas) {
-        // Guard: sin tamaño no hay nada que dibujar
         if (anchura == 0f || altura == 0f) return
-
         if (shaderSucio) buildShader()
 
-        // FIX v3.4.2: movimiento suave sin tablas discretas.
-        // Math.sin/cos en el A53 son despreciables comparadas con el fill-rate
-        // de un drawRect con RadialGradient.
-        val rad = fraccionAnimacion * 2.0 * Math.PI
-        val cx  = cx0 + Math.cos(rad).toFloat() * oscX
-        val cy  = cy0 + Math.sin(rad).toFloat() * oscY
-
-        shaderMatrix.setTranslate(cx, cy)
-        gradientCache?.setLocalMatrix(shaderMatrix)
+        // FIX-J (v5.1): sustituir gradientCache!! por comprobación segura.
+        // buildShader() puede retornar sin asignar gradientCache si radio <= 0f.
+        // En ese caso se omite setLocalMatrix para este frame; matrizSucia se
+        // mantiene en true y se reintentará cuando buildShader() tenga éxito.
+        // El operador !! original podía lanzar NPE en el render thread si
+        // onSizeChanged producía radio=0 sin pasar por onDraw intermedio.
+        if (matrizSucia) {
+            val shader = gradientCache
+            if (shader != null) {
+                val cx = cx0 + cosTable[indiceTabla] * oscX
+                val cy = cy0 + sinTable[indiceTabla] * oscY
+                shaderMatrix.setTranslate(cx, cy)
+                shader.setLocalMatrix(shaderMatrix)   // referencia directa, sin null-check inline
+                matrizSucia = false
+            }
+            // Si shader==null: matrizSucia permanece true → reintento en el próximo frame.
+        }
 
         canvas.drawRect(0f, 0f, anchura, altura, paint)
     }
 
-    // ── Helpers privados ──────────────────────────────────────────────────
+    // ─────────────────────────────────────────────────────────────────────
+    // Helpers privados
+    // ─────────────────────────────────────────────────────────────────────
 
-    /**
-     * FIX C: único punto de modificación del flag animadorActivo.
-     * Sincroniza el estado del ValueAnimator con el flag en un solo lugar.
-     */
     private fun setAnimadorActivo(activo: Boolean) {
         animadorActivo = activo
         if (activo) animator?.resume() else animator?.pause()
     }
 
-    /**
-     * Reconstruye el RadialGradient cacheado.
-     * Solo se llama cuando shaderSucio == true: en onSizeChanged() y en
-     * setColores() cuando el animador está pausado.
-     * Nunca se llama con radio <= 0.
-     */
     private fun buildShader() {
         if (radio <= 0f) return
         gradientCache = RadialGradient(
             0f, 0f, radio,
-            gradientColors,
-            gradientPositions,
+            gradientColors, gradientPositions,
             Shader.TileMode.CLAMP
         )
         paint.shader = gradientCache
         shaderSucio  = false
+        matrizSucia  = true   // shader nuevo → matriz debe reaplicarse
     }
 
     private fun iniciarAnimador() {
         animator?.cancel()
-
-        // ValueAnimator.ofFloat para continuidad total.
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration     = DURACION_MS
             repeatCount  = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
+            interpolator = linearInterpolator   // FIX-H (v5.0): campo de clase, no new instance
             addUpdateListener { anim ->
                 if (!animadorActivo) return@addUpdateListener
 
-                // Throttle estricto: liberamos GPU para el mapa y visualizador.
-                // 20fps es la "sweet spot" para fondos ambientales en la GE8300.
                 val ahora = android.os.SystemClock.uptimeMillis()
                 if (ahora - ultimoFrameTime < THROTTLE_MS) return@addUpdateListener
                 ultimoFrameTime = ahora
 
-                fraccionAnimacion = anim.animatedValue as Float
-                invalidate()
+                // FIX-E (v5.0): sin variable fraccionAnimacion; índice calculado directamente
+                val nuevaIndice = ((anim.animatedValue as Float) * (TABLE_SIZE - 1)).toInt()
+                if (nuevaIndice != indiceTabla) {
+                    indiceTabla = nuevaIndice
+                    matrizSucia = true   // FIX-F (v5.0): solo marcar sucio si el índice cambió
+                }
+
+                postInvalidateOnAnimation()
             }
             start()
         }
         setAnimadorActivo(true)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // FIX-A (v5.0): interpolación ARGB manual sin ArgbEvaluator ni boxing.
+    // FIX-K (v5.1): coerceIn(0, 255) en cada canal para proteger frente a
+    //   interpoladores con overshoot que producirían fraction fuera de [0,1].
+    //   Con LinearInterpolator el coerce es gratuito (nunca se activa).
+    //   Coste extra: 4 comparaciones de Int por llamada, negligible en GE8300.
+    // ─────────────────────────────────────────────────────────────────────
+    private fun lerpColor(start: Int, end: Int, fraction: Float): Int {
+        val sA = (start ushr 24) and 0xFF
+        val sR = (start ushr 16) and 0xFF
+        val sG = (start ushr  8) and 0xFF
+        val sB =  start          and 0xFF
+
+        val eA = (end ushr 24) and 0xFF
+        val eR = (end ushr 16) and 0xFF
+        val eG = (end ushr  8) and 0xFF
+        val eB =  end          and 0xFF
+
+        val a = (sA + (eA - sA) * fraction).toInt().coerceIn(0, 255)
+        val r = (sR + (eR - sR) * fraction).toInt().coerceIn(0, 255)
+        val g = (sG + (eG - sG) * fraction).toInt().coerceIn(0, 255)
+        val b = (sB + (eB - sB) * fraction).toInt().coerceIn(0, 255)
+
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
     }
 }

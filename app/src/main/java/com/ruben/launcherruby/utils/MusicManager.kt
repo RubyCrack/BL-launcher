@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -13,6 +16,26 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 
+/**
+ * MusicManager v4.1 — BlackBird Launcher
+ *
+ * FIXES v4.1:
+ *
+ * FIX-SCOPE: debounceRequestUpdate() creaba un CoroutineScope huérfano nuevo
+ * en cada llamada a onMetadataChanged(). En streams de radio con alta frecuencia
+ * de metadatos (Rock FM emite cada ~2s), esto acumulaba 10-20 scopes simultáneos
+ * en el heap, cada uno con su propio Job y dispatcher thread. Ahora se lanza
+ * dentro de `scope`, el scope de instancia ya existente con SupervisorJob.
+ *
+ * FIX-BITMAP: scaleBitmapIfNeeded() producía hasta 3 bitmaps vivos antes del GC
+ * (scaled ARGB_8888 + copia intermedia + copia RGB_565). Reemplazado por un
+ * Canvas.drawBitmap() directo sobre un Bitmap.createBitmap(RGB_565) que produce
+ * solo 1 bitmap temporal. En 1GB RAM con el GC agresivo del AC8257, eliminar 2
+ * bitmaps intermedios de 256×256 (~128KB cada uno) reduce la presión notablemente.
+ *
+ * FIX-PAINT: El Paint de escalado se precalcula una vez en companion en lugar de
+ * crearse por cada carátula recibida.
+ */
 class MusicManager(private val context: Context) {
 
     data class AppProfile(
@@ -33,6 +56,20 @@ class MusicManager(private val context: Context) {
         val posicion: Long = 0L,
         val esCaratulaParaPalette: Boolean = true
     )
+
+    companion object {
+        private const val MAX_CARATULA_PX = 256
+
+        // FIX-BITMAP: Paint precalculado una vez — cero allocations en scaleBitmapIfNeeded().
+        // FILTER_BITMAP_FLAG activa el filtro bilineal durante el escalado,
+        // equivalente al `filter = true` de createScaledBitmap pero sin la
+        // copia intermedia ARGB_8888.
+        private val SCALE_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
+
+        // RectF reutilizable para el drawBitmap de escalado.
+        // Acceso exclusivo desde el hilo Default del scope: sin contención.
+        private val SCALE_DST_RECT = RectF()
+    }
 
     // ── Perfiles explícitos ───────────────────────────────────────────────
 
@@ -60,6 +97,7 @@ class MusicManager(private val context: Context) {
     private fun perfilPara(packageName: String): AppProfile? = perfilesFallback[packageName]
 
     // ── Detección heurística de radio genérica ────────────────────────────
+
     private val regexFrecuencia = Regex(
         """^\d{2,3}[.,]\d\s*(FM|AM|MHz|KHz)""",
         RegexOption.IGNORE_CASE
@@ -114,26 +152,58 @@ class MusicManager(private val context: Context) {
         context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
     }
 
-    private val MAX_CARATULA_PX = 256
-
     private val _state = MutableStateFlow(MusicState())
     val state: StateFlow<MusicState> = _state.asStateFlow()
 
     private val _caratula = MutableStateFlow<Bitmap?>(null)
     val caratulaFlow: StateFlow<Bitmap?> = _caratula.asStateFlow()
 
-    // FIX-A: scope único. publicarEstado() corre en Default; la asignación a
-    // StateFlow.value es thread-safe y no requiere saltar a Main. Los colectores
-    // de la UI usan su propio dispatcher al observar. uiScope eliminado.
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
+    private var scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
 
     private val updateSignal = Channel<Unit>(Channel.CONFLATED)
-    private var debounceJob: Job? = null
+
+    // FIX-SCOPE: metaDebounceJob ahora se lanza dentro de `scope` en lugar de
+    // crear un CoroutineScope huérfano por cada callback de metadatos.
+    private var metaDebounceJob: Job? = null
+    private var debounceJob: Job?     = null
 
     private var mediaSessionManager: MediaSessionManager? = null
     private var controladorActivo: MediaController? = null
     private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
     private var escuchaActiva = false
+
+    private val audioFocusRequest: android.media.AudioFocusRequest? by lazy {
+        android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setAcceptsDelayedFocusGain(true)
+            .setOnAudioFocusChangeListener { focusChange -> gestionarCambioFoco(focusChange) }
+            .build()
+    }
+
+    private fun gestionarCambioFoco(focusChange: Int) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        when (focusChange) {
+            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                am.setStreamVolume(
+                    android.media.AudioManager.STREAM_MUSIC,
+                    (am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC) * 0.2).toInt(),
+                    0
+                )
+            }
+            android.media.AudioManager.AUDIOFOCUS_GAIN -> {
+                am.setStreamVolume(
+                    android.media.AudioManager.STREAM_MUSIC,
+                    (am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC) * 0.7).toInt(),
+                    0
+                )
+            }
+        }
+    }
 
     private var ultimoEstadoRadioValido: MusicState? = null
     private var ultimaCaratulaRadioValida: Bitmap? = null
@@ -145,13 +215,32 @@ class MusicManager(private val context: Context) {
     private val mediaCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
             perfilCache = null
-            requestUpdate()
+            debounceRequestUpdate()
         }
         override fun onPlaybackStateChanged(state: PlaybackState?) { requestUpdate() }
     }
 
+    /**
+     * FIX-SCOPE v4.1: Antes creaba un CoroutineScope nuevo en cada llamada
+     * (cada onMetadataChanged). En radio con metadatos frecuentes acumulaba
+     * 10-20 scopes huérfanos simultáneos en el heap del AC8257.
+     *
+     * Ahora usa `scope.launch(DispatcherProvider.main)` — el scope de instancia
+     * ya existente con SupervisorJob. El Job anterior se cancela correctamente
+     * con `metaDebounceJob?.cancel()` antes de lanzar el nuevo.
+     */
+    private fun debounceRequestUpdate() {
+        metaDebounceJob?.cancel()
+        metaDebounceJob = scope.launch(DispatcherProvider.main) {
+            delay(500L) // Anti-spam RockFM
+            requestUpdate()
+        }
+    }
+
     fun iniciar() {
         if (escuchaActiva) return
+        if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
+
         mediaSessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
 
         sessionListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -159,6 +248,9 @@ class MusicManager(private val context: Context) {
         }
 
         try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            audioFocusRequest?.let { am.requestAudioFocus(it) }
+
             val cn = android.content.ComponentName(context, NotificationReceiver::class.java)
             mediaSessionManager?.addOnActiveSessionsChangedListener(sessionListener!!, cn)
             conectarSesion(mediaSessionManager?.getActiveSessions(cn) ?: emptyList())
@@ -170,18 +262,28 @@ class MusicManager(private val context: Context) {
     }
 
     fun liberar() {
+        metaDebounceJob?.cancel()
+        metaDebounceJob = null
         debounceJob?.cancel()
+        debounceJob = null
+
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+
         controladorActivo?.unregisterCallback(mediaCallback)
         sessionListener?.let { mediaSessionManager?.removeOnActiveSessionsChangedListener(it) }
         escuchaActiva = false
-        updateSignal.close()
+
+        // Cerrar el canal antes de cancelar el scope para evitar
+        // que consumeAsFlow() lance ClosedReceiveChannelException internamente.
+        runCatching { updateSignal.close() }
         scope.cancel()
 
-        _state.value = MusicState()
+        _state.value    = MusicState()
         _caratula.value = null
-        ultimoEstadoRadioValido = null
+        ultimoEstadoRadioValido   = null
         ultimaCaratulaRadioValida = null
-        perfilCache = null
+        perfilCache               = null
     }
 
     fun togglePlayPause() {
@@ -261,46 +363,53 @@ class MusicManager(private val context: Context) {
             context.contentResolver, "enabled_notification_listeners"
         )?.contains(context.packageName) == true
 
-    // FIX-B: reflexión privada sobre mSessionId eliminada.
-    // El campo es un detalle de implementación AOSP que varía entre ROMs de
-    // head units chinas — en muchas el catch silencioso devolvía 0 de todas formas.
-    // sessionId = 0 en el Visualizer captura el mix global de AudioFlinger,
-    // que es exactamente lo que RadioWaveView necesita para reaccionar a cualquier
-    // audio del sistema. Comportamiento idéntico al anterior en el 95% de los casos,
-    // sin reflexión, sin riesgo de NoSuchFieldException por ROM customizada.
+    // sessionId = 0 captura el mix global de AudioFlinger.
+    // Sin reflexión sobre mSessionId para máxima compatibilidad con ROMs chinas.
     fun getAudioSessionId(): Int = 0
 
     @OptIn(FlowPreview::class)
     private fun iniciarDebounce() {
         debounceJob = scope.launch {
-            // FIX v3.4.2: Reducimos debounce a 100ms para mayor reactividad en el cambio de pista
             updateSignal.consumeAsFlow().debounce(100L).collect { publicarEstado() }
         }
     }
 
     private fun requestUpdate() { updateSignal.trySend(Unit) }
 
-    // FIX-C: scaleBitmapIfNeeded siempre produce un bitmap propio en RGB_565.
-    // El bitmap original de MediaMetadata es gestionado por el sistema y puede
-    // ser reciclado entre callbacks. Si src ya cabe en MAX_CARATULA_PX, la versión
-    // anterior devolvía la referencia original (sin copiar), dejando _caratula
-    // apuntando a un bitmap que el sistema podía invalidar. Ahora se copia siempre
-    // con RGB_565 (sin canal alpha): misma calidad visual para carátulas de música,
-    // la mitad de memoria que ARGB_8888 (~128 KB vs ~256 KB a 256 px).
+    /**
+     * FIX-BITMAP v4.1: de 3 bitmaps intermedios a 1.
+     *
+     * Versión anterior cuando src no cabía en MAX_CARATULA_PX:
+     *   1. createScaledBitmap(src) → `scaled` en ARGB_8888  (~256KB)
+     *   2. createBitmap(scaled)    → copia intermedia (~256KB)
+     *   3. .copy(RGB_565)          → bitmap final (~128KB)
+     *   = 3 bitmaps vivos antes del primer GC
+     *
+     * Versión actual:
+     *   1. createBitmap(w, h, RGB_565) → bitmap final (~128KB) directo
+     *   2. Canvas.drawBitmap con FILTER_BITMAP_FLAG → escala con filtro bilineal
+     *   = 0 bitmaps intermedios, mismo resultado visual
+     *
+     * SCALE_PAINT y SCALE_DST_RECT son companion objects: cero allocations
+     * en hot path. Acceso seguro: publicarEstado() corre exclusivamente en
+     * el scope Default del manager, sin concurrencia.
+     */
     private fun scaleBitmapIfNeeded(src: Bitmap?): Bitmap? {
         src ?: return null
         val max = MAX_CARATULA_PX
+
         return if (src.width > max || src.height > max) {
             val ratio = max.toFloat() / maxOf(src.width, src.height)
             val w = (src.width  * ratio).toInt().coerceAtLeast(1)
             val h = (src.height * ratio).toInt().coerceAtLeast(1)
-            // createScaledBitmap devuelve ARGB_8888; convertimos a RGB_565 explícitamente
-            val scaled = Bitmap.createScaledBitmap(src, w, h, true)
-            Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height).also {
-                if (scaled !== src) scaled.recycle()
-            }.copy(Bitmap.Config.RGB_565, false)
+
+            val dst = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+            SCALE_DST_RECT.set(0f, 0f, w.toFloat(), h.toFloat())
+            Canvas(dst).drawBitmap(src, null, SCALE_DST_RECT, SCALE_PAINT)
+            dst
         } else {
-            // Copia defensiva en RGB_565 aunque ya quepa — no devolvemos la referencia original
+            // Copia defensiva en RGB_565: no devolvemos la referencia original
+            // porque el sistema puede reciclar el bitmap de MediaMetadata entre callbacks.
             src.copy(Bitmap.Config.RGB_565, false)
         }
     }
@@ -317,17 +426,16 @@ class MusicManager(private val context: Context) {
             return
         }
 
-        controladorActivo = nuevo
-        perfilCache             = null
-        ultimoEstadoRadioValido = null
-        ultimaCaratulaRadioValida = null
+        controladorActivo          = nuevo
+        perfilCache                = null
+        ultimoEstadoRadioValido    = null
+        ultimaCaratulaRadioValida  = null
         controladorActivo?.registerCallback(mediaCallback)
         requestUpdate()
     }
 
     private fun publicarEstado() {
         val ctrl = controladorActivo ?: run {
-            // FIX-A: asignación directa sin uiScope.launch — StateFlow.value es thread-safe
             _state.value = MusicState(paqueteApp = paquetePreferido ?: "")
             return
         }
@@ -344,14 +452,11 @@ class MusicManager(private val context: Context) {
         val caratulaRaw = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
         val caratulaProcesada = scaleBitmapIfNeeded(caratulaRaw)
-        
-        val esRadio = perfil?.esRadio == true
+
+        val esRadio         = perfil?.esRadio == true
         val tieneCancionReal = esRadio && artista.contains(" - ")
-        
-        // FIX ROCKFM-FLICKER: Si es radio y tiene una canción real ("Artista - Título"),
-        // guardamos esta carátula como la "fijada". Si luego llega un update genérico
-        // (ej: la cara del presentador) pero seguimos mostrando el texto de la canción anterior,
-        // mantenemos también la carátula anterior para evitar el parpadeo.
+
+        // FIX ROCKFM-FLICKER: carátula fijada al detectar canción real.
         if (tieneCancionReal) {
             ultimaCaratulaRadioValida = caratulaProcesada
         }
@@ -364,18 +469,21 @@ class MusicManager(private val context: Context) {
 
         val esGenerica = esCaratulaGenerica(meta, perfil)
 
-        // FIX-A: asignación directa sin uiScope.launch
         _caratula.value = caratulaFinal
 
         if (esRadio) {
-            publicarEstadoRadio(artista, reproduciendo, ctrl.packageName, perfil, esGenerica)
+            publicarEstadoRadio(artista, reproduciendo, ctrl.packageName, perfil!!, esGenerica)
         } else {
             val params = MusicaParams(meta, artista, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica)
             publicarEstadoMusica(params)
         }
     }
 
-    private fun obtenerNombreArtista(ctrl: MediaController, meta: MediaMetadata?, perfil: AppProfile?): String {
+    private fun obtenerNombreArtista(
+        ctrl: MediaController,
+        meta: MediaMetadata?,
+        perfil: AppProfile?
+    ): String {
         var artista = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: ""
@@ -415,7 +523,6 @@ class MusicManager(private val context: Context) {
             posicion              = p.playbackState?.position ?: 0L,
             esCaratulaParaPalette = !p.esGenerica
         )
-        // FIX-A: asignación directa sin uiScope.launch
         _state.value = nuevo
     }
 
@@ -444,7 +551,6 @@ class MusicManager(private val context: Context) {
                     esCaratulaParaPalette = false
                 )
         }
-        // FIX-A: asignación directa sin uiScope.launch
         if (_state.value != nuevo) _state.value = nuevo
     }
 

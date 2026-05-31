@@ -2,13 +2,6 @@ package com.ruben.launcherruby.utils
 
 /**
  * Prefs — fuente única de verdad para todas las claves de SharedPreferences.
- *
- * Reglas:
- *  - Toda clave que se lea en la app DEBE tener su Default aquí.
- *  - Las coordenadas de fallback se guardan como String para preservar
- *    precisión Double completa. Las claves Float legadas (LAT_DEFAULT / LON_DEFAULT)
- *    se mantienen para migración automática en PrefsExt.getSafeFloat().
- *  - Nadie usa literales de clave fuera de este fichero.
  */
 object Prefs {
 
@@ -26,23 +19,15 @@ object Prefs {
         const val PKG_RUBEN          = "pkg_ruben"
 
         // ── LEDs físicos ──────────────────────────────────────────────────
-        const val LED_MODE           = "led_mode"          // "dynamic" | "static"
-        const val LED_STATIC_COLOR   = "led_static_color"  // Int ARGB empaquetado
+        const val LED_MODE           = "led_mode"
+        const val LED_STATIC_COLOR   = "led_static_color"
 
         // ── Ubicación ─────────────────────────────────────────────────────
         const val UBICACION_NOM      = "ubicacion_nombre"
-
-        // Claves Float legadas — se siguen leyendo para migración automática
-        // en PrefsExt.getSafeFloat(). No escribir nuevos valores aquí.
         const val LAT_DEFAULT        = "lat_default_f"
         const val LON_DEFAULT        = "lon_default_f"
-
-        // Claves String nuevas — precisión Double completa.
-        // setupGpsCoordinatesEditor() escribe y lee desde aquí.
-        // FIX: estaban mal colocadas en Default — las claves van en Key.
         const val LAT_DEFAULT_STR    = "lat_default_str"
         const val LON_DEFAULT_STR    = "lon_default_str"
-
         const val GPS_ACTIVADO       = "gps_activado"
 
         // ── Display ───────────────────────────────────────────────────────
@@ -64,7 +49,8 @@ object Prefs {
         const val LON_CASA           = "lon_casa"
         const val LAT_TRABAJO        = "lat_trabajo"
         const val LON_TRABAJO        = "lon_trabajo"
-        const val MAP_STYLE_MODE     = "map_style_mode"   // "auto" | "light" | "dark"
+        const val MAP_STYLE_MODE     = "map_style_mode"
+        const val RADAR_ON           = "radar_enabled"
 
         // ── Modo nocturno ─────────────────────────────────────────────────
         const val MODO_NOCHE         = "modo_noche"
@@ -91,14 +77,19 @@ object Prefs {
         const val SHOW_MUSIC_WIDGET     = "show_music_widget"
         const val WAVE_MODE             = "wave_mode"
 
-        // ── Slots modulares del panel de música (Card dashboard) ──────────
-        // Valores posibles: "siguiente_cancion" | "shuffle_repeat" | "clima" | "rpm" | "vacio"
+        // ── Slots modulares ───────────────────────────────────────────────
         const val SLOT_CARD_A = "slot_card_a"
         const val SLOT_CARD_B = "slot_card_b"
+
+        // ── Optimización (v3.5.0) ─────────────────────────────────────────
+        const val THERMAL_WATCHDOG_ON = "thermal_watchdog_enabled"
+        const val SPEED_ADAPTIVE_HMI  = "speed_adaptive_hmi"
+        
+        // ── Telemetría Avanzada v4.0 (OBD-II / Torque) ────────────────────
+        const val TELEMETRY_SOURCE    = "telemetry_source"  // "canbus" | "torque" | "hybrid"
     }
 
     object Default {
-        // Display
         const val UI_THEME        = "Dark"
         const val MODO_OSCURO     = "dark"
         const val BRILLO_MODO     = "manual"
@@ -107,47 +98,41 @@ object Prefs {
         const val UNIDAD_VEL      = "km"
         const val UNIDAD_TEMP     = "C"
 
-        // Ubicación — valores por defecto (Salamanca)
-        // LAT_DEFAULT / LON_DEFAULT se mantienen para PrefsExt.getSafeFloat() legado
         const val LAT_DEFAULT     = 40.965f
         const val LON_DEFAULT     = -5.664f
-        // Strings para setupGpsCoordinatesEditor() — misma precisión, formato Double
-        // FIX: estos son VALORES por defecto, no claves. Correcto en Default.
         const val LAT_DEFAULT_STR_VALUE = "40.965"
         const val LON_DEFAULT_STR_VALUE = "-5.664"
         const val UBICACION_NOM   = "Salamanca, ES"
 
-        // GPS
         const val GPS_INTERVALO   = 2_000L
         const val GPS_DISTANCIA   = 10f
         const val MAP_STYLE_MODE  = "auto"
+        const val RADAR_ON        = true
 
-        // Modo nocturno
         const val MODO_NOCHE      = "auto"
         const val NOCHE_HORA_INI  = 21
         const val NOCHE_HORA_FIN  = 7
 
-        // Features
         const val DASHBOARD_TIPO  = "classic"
         const val PKG_NAV         = "com.google.android.apps.maps"
         const val PKG_PHONE       = "com.android.dialer"
         const val PKG_SEARCH      = "com.android.chrome"
 
-        // Widget temperatura
         const val WIDGET_TEMP_SOURCE = "weather"
 
-        // Música
         const val RADIO_VISUALIZER  = false
         const val AUTO_RESUME       = false
         const val SHOW_MUSIC_WIDGET = true
         const val WAVE_MODE         = "simulated"
 
-        // LEDs físicos
         const val LED_MODE         = "dynamic"
         const val LED_STATIC_COLOR = 0xFFFF0000.toInt()
 
-        // Slots modulares
         const val SLOT_CARD_A = "siguiente_cancion"
         const val SLOT_CARD_B = "shuffle_repeat"
+
+        const val THERMAL_WATCHDOG_ON = false
+        const val SPEED_ADAPTIVE_HMI  = true
+        const val TELEMETRY_SOURCE    = "canbus"
     }
 }

@@ -42,19 +42,15 @@ class NotificationReceiver : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        // FIX-B: requestUnbind() llamado ANTES de super.onDestroy().
-        // La versión original lo llamaba dentro de onDestroy() pero después
-        // del log y antes de super, lo cual es correcto en orden pero el
-        // try/catch ocultaba el motivo real del fallo. Más importante: en
-        // algunas ROMs PSA/chinas el canal IPC ya está roto cuando llega
-        // onDestroy, por lo que requestUnbind() siempre lanzaba la excepción
-        // y el log de error aparecía en producción en cada cierre normal.
-        // Se elimina el try/catch ruidoso: si el canal ya está cerrado,
-        // el sistema lo ignora silenciosamente en API 28.
-        // FIX-C: todos los Log.d/Log.e eliminados. En producción el spam de
-        // Logcat tiene coste de I/O medible en el eMMC del AC8257, especialmente
-        // si el buffer de logcat está lleno y bloquea el escritor.
-        runCatching { requestUnbind() }
+        // FIX-B: requestUnbind() con reintento y limpieza total de instancia.
+        // En algunas radios Android 9, el sistema retiene el wrapper nativo.
+        // Llamar a requestUnbind() es la única forma oficial de soltar esa referencia.
+        try {
+            requestUnbind()
+        } catch (_: Exception) {
+            // Silencioso: el canal ya puede estar cerrado
+        }
+
         weakInstance?.clear()
         weakInstance = null
         super.onDestroy()

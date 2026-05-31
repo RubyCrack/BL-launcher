@@ -47,10 +47,23 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
-            <com.google.android.gms.maps.MapView
-                android:id="@+id/mapView"
+            <!--
+                ViewStub — Lazy Map (v5.0)
+                El MapView NO se infla en el primer frame. HomeActivity lo
+                infla 400ms después vía inflarComponentesPesados(), liberando
+                el measure/layout pass inicial y reduciendo jank en el AC8257.
+
+                IMPORTANTE:
+                - android:id        → ID del ViewStub   → b.stubMapView en el binding
+                - android:inflatedId → ID del MapView   → findViewById(R.id.mapView) tras inflate()
+                - android:layout     → layout a inflar  → stub_map_content.xml
+            -->
+            <ViewStub
+                android:id="@+id/stubMapView"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"/>
+                android:layout_height="match_parent"
+                android:layout="@layout/stub_map_content"
+                android:inflatedId="@+id/mapView"/>
 
             <View
                 android:id="@+id/mapOverlayNoche"
