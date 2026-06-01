@@ -1,12 +1,17 @@
 package com.ruben.launcherruby.views
 
-import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.*
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.media.audiofx.Visualizer
 import android.util.AttributeSet
+import android.util.Log
 import android.view.View
-import android.view.animation.LinearInterpolator
+import androidx.core.view.isVisible
 import com.ruben.launcherruby.utils.AudioEnergyFilter
 import kotlin.math.abs
 
@@ -101,6 +106,10 @@ class RadioWaveView @JvmOverloads constructor(
         private const val AMP1 = 0.45f
         private const val AMP2 = 0.30f
         private const val AMP3 = 0.25f
+
+        private const val THERMAL_TOP_COLOR = 0xFFFF4500.toInt()
+        private const val THERMAL_MID_COLOR = 0xFFFFA500.toInt()
+        private const val TAG = "RadioWaveView"
     }
 
     private var mode      = Mode.STOPPED
@@ -130,11 +139,16 @@ class RadioWaveView @JvmOverloads constructor(
     // FIX-CAP-GUARD (v5.2): @Volatile → visible en hilo del Visualizer (safePostInvalidate).
     @Volatile private var pendingCapInvalidate = false
 
-    // FIX-LINEAR-INTERPOLATOR-REUSE (v5.4): campo de clase, stateless, sin new en cada
-    // llamada a iniciar(). Equivalente al FIX-H de AnimatedGradientView.
-    private val linearInterpolator = LinearInterpolator()
+    private var isThermalGlowEnabled = true
 
-    private var simAnimator: ValueAnimator? = null
+    private val simRunnable: Runnable = Runnable {
+        if (mode != Mode.SIMULATED || !isShown) return@Runnable
+        phase += PHASE_STEP
+        if (phase >= TWO_PI) phase -= TWO_PI
+        recalcAmpTable()
+        invalidate()
+        postOnAnimation(simRunnable)
+    }
 
     // Double-buffer FFT
     private var fftBufA: ByteArray? = null
@@ -163,6 +177,13 @@ class RadioWaveView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setThermalGlow(enabled: Boolean) {
+        if (isThermalGlowEnabled == enabled) return
+        isThermalGlowEnabled = enabled
+        updateShader()
+        invalidate()
+    }
+
     /**
      * FIX-SHADER-GUARD (v5.1): guard altura 0 antes de crear LinearGradient.
      * Llamado solo desde onSizeChanged() y setColor(). Nunca desde onDraw().
@@ -174,21 +195,35 @@ class RadioWaveView @JvmOverloads constructor(
         val hsv = FloatArray(3)
         Color.colorToHSV(baseColor, hsv)
 
-        hsv[2] = (hsv[2] * 1.2f).coerceAtMost(1f)
-        val colorTop = Color.HSVToColor(255, hsv)
+        if (isThermalGlowEnabled) {
+            // Thermal Glow: Red/Orange at the top, Base at the bottom
+            val colorTop = THERMAL_TOP_COLOR
+            val colorMid = THERMAL_MID_COLOR
+            val colorBottom = baseColor
+            
+            paint.shader = LinearGradient(
+                0f, 0f, 0f, h,
+                intArrayOf(colorTop, colorMid, colorBottom),
+                floatArrayOf(0f, 0.4f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            hsv[2] = (hsv[2] * 1.2f).coerceAtMost(1f)
+            val colorTop = Color.HSVToColor(255, hsv)
 
-        hsv[1] = (hsv[1] * 1.1f).coerceAtMost(1f)
-        hsv[2] = (hsv[2] * 0.7f).coerceAtLeast(0.2f)
-        val colorBottom = Color.HSVToColor(210, hsv)
+            hsv[1] = (hsv[1] * 1.1f).coerceAtMost(1f)
+            hsv[2] = (hsv[2] * 0.7f).coerceAtLeast(0.2f)
+            val colorBottom = Color.HSVToColor(210, hsv)
 
-        val colorEdge = Color.argb(100, 0, 0, 0)
+            val colorEdge = Color.argb(100, 0, 0, 0)
 
-        paint.shader = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(colorTop, colorBottom, colorEdge),
-            floatArrayOf(0f, 0.85f, 1f),
-            Shader.TileMode.CLAMP
-        )
+            paint.shader = LinearGradient(
+                0f, 0f, 0f, h,
+                intArrayOf(colorTop, colorBottom, colorEdge),
+                floatArrayOf(0f, 0.85f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -258,9 +293,10 @@ class RadioWaveView @JvmOverloads constructor(
             visualizer = v
             localVisualizer = null
             mode       = Mode.VISUALIZER
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) {
             // AUTO-RESCUE: si el HAL falla tras crear el Visualizer, liberarlo explícitamente
             // antes de entrar en modo simulado para no dejar recursos nativos colgados.
+            Log.w(TAG, "Visualizer init failed, using simulated mode", e)
             localVisualizer?.let { v ->
                 runCatching { v.setDataCaptureListener(null, 0, false, false) }
                 runCatching { v.enabled = false }
@@ -272,9 +308,12 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     fun iniciar() {
-        if (mode == Mode.SIMULATED && simAnimator != null) {
+        if (mode == Mode.SIMULATED) {
             visibility = VISIBLE
-            if (isShown) simAnimator?.resume()
+            if (isShown) {
+                removeCallbacks(simRunnable)
+                postOnAnimation(simRunnable)
+            }
             return
         }
 
@@ -284,27 +323,7 @@ class RadioWaveView @JvmOverloads constructor(
         lastSmoothTimeMs = 0L
         visibility       = VISIBLE
 
-        simAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration     = 20_000L
-            repeatCount  = ValueAnimator.INFINITE
-            // FIX-LINEAR-INTERPOLATOR-REUSE (v5.4): reutilizar campo de clase.
-            // En v5.3 se creaba `LinearInterpolator()` aquí con cada llamada
-            // a iniciar(), incluyendo el AUTO-RESCUE del catch de iniciarConVisualizer().
-            interpolator = linearInterpolator
-            addUpdateListener {
-                if (!isShown) return@addUpdateListener
-                // FIX-PHASE-WRAP (v5.3): evita pérdida de precisión Float en sesiones largas.
-                // phase avanza PHASE_STEP por frame indefinidamente. Al superar 2π el valor
-                // es equivalente a phase % 2π. El Float pierde precisión (~7 dígitos
-                // significativos) cuando phase crece mucho, haciendo que PHASE_STEP efectivo
-                // varíe. El wrap mantiene phase siempre en [0, 2π) sin división (resta simple).
-                phase += PHASE_STEP
-                if (phase >= TWO_PI) phase -= TWO_PI
-                recalcAmpTable()
-                invalidate()
-            }
-            start()
-        }
+        postOnAnimation(simRunnable)
     }
 
     fun detener() {
@@ -315,7 +334,7 @@ class RadioWaveView @JvmOverloads constructor(
         fftData              = null
         releaseVisualizer()
         energyFilter.reset()
-        if (isAttachedToWindow && visibility == VISIBLE) invalidate()
+        if (isAttachedToWindow && isVisible) invalidate()
     }
 
     // ── Ciclo de vida ─────────────────────────────────────────────────────
@@ -324,7 +343,10 @@ class RadioWaveView @JvmOverloads constructor(
         super.onWindowVisibilityChanged(visibility)
         val visible = visibility == VISIBLE
         when (mode) {
-            Mode.SIMULATED  -> if (visible) simAnimator?.resume() else simAnimator?.pause()
+            Mode.SIMULATED  -> {
+                removeCallbacks(simRunnable)
+                if (visible) postOnAnimation(simRunnable)
+            }
             Mode.VISUALIZER -> runCatching { visualizer?.enabled = visible }
             Mode.STOPPED    -> Unit
         }
@@ -453,8 +475,7 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     private fun detenerAnimadorSimulado() {
-        simAnimator?.cancel()
-        simAnimator = null
+        removeCallbacks(simRunnable)
     }
 
     private fun releaseVisualizer() {

@@ -59,6 +59,8 @@ class MusicManager(private val context: Context) {
 
     companion object {
         private const val MAX_CARATULA_PX = 256
+        // Deuda técnica V4: sesión 0 captura audio global en Android 9/10,
+        // pero Android 11+ lo restringe. Mantener fallback futuro por sesión real.
 
         // FIX-BITMAP: Paint precalculado una vez — cero allocations en scaleBitmapIfNeeded().
         // FILTER_BITMAP_FLAG activa el filtro bilineal durante el escalado,
@@ -172,39 +174,6 @@ class MusicManager(private val context: Context) {
     private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
     private var escuchaActiva = false
 
-    private val audioFocusRequest: android.media.AudioFocusRequest? by lazy {
-        android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(
-                android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            .setAcceptsDelayedFocusGain(true)
-            .setOnAudioFocusChangeListener { focusChange -> gestionarCambioFoco(focusChange) }
-            .build()
-    }
-
-    private fun gestionarCambioFoco(focusChange: Int) {
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-        when (focusChange) {
-            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                am.setStreamVolume(
-                    android.media.AudioManager.STREAM_MUSIC,
-                    (am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC) * 0.2).toInt(),
-                    0
-                )
-            }
-            android.media.AudioManager.AUDIOFOCUS_GAIN -> {
-                am.setStreamVolume(
-                    android.media.AudioManager.STREAM_MUSIC,
-                    (am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC) * 0.7).toInt(),
-                    0
-                )
-            }
-        }
-    }
-
     private var ultimoEstadoRadioValido: MusicState? = null
     private var ultimaCaratulaRadioValida: Bitmap? = null
     private var ultimaCaratulaRaw: Bitmap? = null
@@ -253,9 +222,6 @@ class MusicManager(private val context: Context) {
         }
 
         try {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-            audioFocusRequest?.let { am.requestAudioFocus(it) }
-
             val cn = android.content.ComponentName(context, NotificationReceiver::class.java)
             mediaSessionManager?.addOnActiveSessionsChangedListener(sessionListener!!, cn)
             conectarSesion(mediaSessionManager?.getActiveSessions(cn) ?: emptyList())
@@ -271,9 +237,6 @@ class MusicManager(private val context: Context) {
         metaDebounceJob = null
         debounceJob?.cancel()
         debounceJob = null
-
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-        audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
 
         controladorActivo?.unregisterCallback(mediaCallback)
         sessionListener?.let { mediaSessionManager?.removeOnActiveSessionsChangedListener(it) }
@@ -494,7 +457,8 @@ class MusicManager(private val context: Context) {
         _caratula.value = caratulaFinal
 
         if (esRadio) {
-            publicarEstadoRadio(artista, reproduciendo, ctrl.packageName, perfil!!, esGenerica)
+            val perfilRadio = perfil ?: return
+            publicarEstadoRadio(artista, reproduciendo, ctrl.packageName, perfilRadio, esGenerica)
         } else {
             val params = MusicaParams(meta, artista, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica)
             publicarEstadoMusica(params)

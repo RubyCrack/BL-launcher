@@ -9,12 +9,18 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * WeatherManager v4.2 — Attempt-Throttle + Network-Failure Backoff Edition
@@ -188,18 +194,7 @@ class WeatherManager(
     private suspend fun realizarConsultaOkHttp(client: OkHttpClient, lat: Double, lon: Double) {
         val url     = String.format(java.util.Locale.US, URL_TEMPLATE, lat, lon)
         val request = Request.Builder().url(url).build()
-
-        client.newCall(request).execute().use { response ->
-            if (response.isSuccessful) {
-                response.body?.byteStream()?.let { procesarRespuestaApi(it) }
-            }
-        }
-    }
-
-    private suspend fun procesarRespuestaApi(inputStream: InputStream) {
-        val rawData = withContext(ioDispatcher) {
-            analizarStreamJson(inputStream)
-        }
+        val rawData = ejecutarConsultaAsync(client, request)
 
         if (rawData != null && scope.isActive) {
             val (displayTemp, displayUnit) = convertirTemp(rawData.first)
@@ -217,6 +212,34 @@ class WeatherManager(
                 guardarEnCache(newState)
             }
         }
+    }
+
+    private suspend fun ejecutarConsultaAsync(client: OkHttpClient, request: Request): Pair<Int, Int>? =
+        suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    reanudarConRespuesta(continuation, response)
+                }
+            })
+        }
+
+    private fun reanudarConRespuesta(continuation: CancellableContinuation<Pair<Int, Int>?>, response: Response) {
+        response.use {
+            val parsed = if (it.isSuccessful) parsearRespuestaClima(it) else null
+            if (continuation.isActive) continuation.resume(parsed)
+        }
+    }
+
+    private fun parsearRespuestaClima(response: Response): Pair<Int, Int>? {
+        return runCatching {
+            response.body?.byteStream()?.let { stream -> analizarStreamJson(stream) }
+        }.getOrNull()
     }
 
     private fun analizarStreamJson(inputStream: InputStream): Pair<Int, Int>? {

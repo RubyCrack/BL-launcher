@@ -96,6 +96,13 @@ class AngularTachoView @JvmOverloads constructor(
     // FIX-E: alpha del peak precomputado, sólo se recalcula en setRpm.
     private var peakAlpha  = 0
 
+    var isNeonGlowEnabled = true
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     // Throttle de entrada — 20 Hz máximo desde CAN PSA
     private var lastRpmUpdate = 0L
 
@@ -294,6 +301,20 @@ class AngularTachoView @JvmOverloads constructor(
         postDelayed(demoStartRunnable, 1_200L)
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        val isVisible = visibility == VISIBLE
+        if (isVisible) {
+            smoothAnimator.resume()
+            calibrationAnimator.resume()
+            demoAnimator?.resume()
+        } else {
+            smoothAnimator.pause()
+            calibrationAnimator.pause()
+            demoAnimator?.pause()
+        }
+    }
+
     // FIX-C: cancelar calibrationAnimator al desconectar.
     override fun onDetachedFromWindow() {
         removeCallbacks(demoStartRunnable)
@@ -459,43 +480,80 @@ class AngularTachoView @JvmOverloads constructor(
         canvas.drawPath(pathRedZone, paintRedZone)
 
         // 2 — Peak Hold
-        // FIX-E + FIX-F: pathPeak y alpha ya precalculados en setRpm().
-        // Sólo reconstruimos si la geometría cambió (onSizeChanged).
-        if (rpmPeak > 100f) {
-            if (peakPathDirty) rebuildPeakPath()
-            canvas.drawPath(pathPeak, paintPeak)
-        }
+        drawPeak(canvas)
 
         // 3 — Barra de progreso + glow en punta
-        if (fillLen > 1f) {
-            pathFill.reset()
-            measureMain.getSegment(0f, fillLen, pathFill, true)
-            paintSharp.color = color
-            canvas.drawPath(pathFill, paintSharp)
-
-            measureMain.getPosTan(fillLen, posTip, null)
-            val glowShader = when {
-                rpmDisplay >= REDLINE_RPM -> glowShaderRed
-                rpmDisplay >= YELLOW_RPM  -> glowShaderYellow
-                else                      -> glowShaderWhite
-            }
-            canvas.save()
-            canvas.translate(posTip[0], posTip[1])
-            paintGlow.shader = glowShader
-            canvas.drawCircle(0f, 0f, glowRadius, paintGlow)
-            canvas.restore()
-        }
+        drawFillAndGlow(canvas, fillLen, color)
 
         // 4 — Ticks menores
+        drawMinorTicks(canvas)
+
+        // 5 — Ticks mayores + iluminación dinámica
+        // FIX-G: switch entre paintNumberNormal / paintNumberHighlight.
+        // Cero asignaciones de textSize por frame. Cero recálculos de FontMetrics.
+        drawMajorTicks(canvas)
+
+        // 6 — Subtítulo
+        canvas.drawText("1/min x 1000", subTextX, subTextY, paintSub)
+    }
+
+    private fun drawPeak(canvas: Canvas) {
+        if (rpmPeak <= 100f) return
+        if (peakPathDirty) rebuildPeakPath()
+
+        if (isNeonGlowEnabled) {
+            drawNeonPeak(canvas)
+        } else {
+            canvas.drawPath(pathPeak, paintPeak)
+        }
+    }
+
+    private fun drawNeonPeak(canvas: Canvas) {
+        val originalStroke = paintPeak.strokeWidth
+        val originalAlpha = paintPeak.alpha
+
+        paintPeak.strokeWidth = originalStroke * 3f
+        paintPeak.alpha = originalAlpha / 3
+        canvas.drawPath(pathPeak, paintPeak)
+
+        paintPeak.strokeWidth = originalStroke * 1.5f
+        paintPeak.alpha = originalAlpha / 2
+        canvas.drawPath(pathPeak, paintPeak)
+
+        paintPeak.strokeWidth = originalStroke
+        paintPeak.alpha = originalAlpha
+        canvas.drawPath(pathPeak, paintPeak)
+    }
+
+    private fun drawFillAndGlow(canvas: Canvas, fillLen: Float, color: Int) {
+        if (fillLen <= 1f) return
+
+        pathFill.reset()
+        measureMain.getSegment(0f, fillLen, pathFill, true)
+        paintSharp.color = color
+        canvas.drawPath(pathFill, paintSharp)
+
+        measureMain.getPosTan(fillLen, posTip, null)
+        paintGlow.shader = when {
+            rpmDisplay >= REDLINE_RPM -> glowShaderRed
+            rpmDisplay >= YELLOW_RPM  -> glowShaderYellow
+            else                      -> glowShaderWhite
+        }
+        canvas.save()
+        canvas.translate(posTip[0], posTip[1])
+        canvas.drawCircle(0f, 0f, glowRadius, paintGlow)
+        canvas.restore()
+    }
+
+    private fun drawMinorTicks(canvas: Canvas) {
         for (i in 0..4) {
             val x = tickPos[i][0]
             val y = tickPos[i][1]
             canvas.drawLine(x, y, x, y - tickMinorLen, paintTickMinor)
         }
+    }
 
-        // 5 — Ticks mayores + iluminación dinámica
-        // FIX-G: switch entre paintNumberNormal / paintNumberHighlight.
-        // Cero asignaciones de textSize por frame. Cero recálculos de FontMetrics.
+    private fun drawMajorTicks(canvas: Canvas) {
         for (i in 0..4) {
             val x       = tickPos[5 + i][0]
             val y       = tickPos[5 + i][1]
@@ -516,9 +574,6 @@ class AngularTachoView @JvmOverloads constructor(
                 canvas.drawText(majorLabels[i], x, y - tickNumberY, paintNumberNormal)
             }
         }
-
-        // 6 — Subtítulo
-        canvas.drawText("1/min x 1000", subTextX, subTextY, paintSub)
     }
 
     // ─────────────────────────────────────────────────────────────────────

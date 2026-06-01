@@ -90,8 +90,8 @@
         acelerado nativo sin activar ClipPath de software.
 
         El ConstraintLayout interno también se elimina (FIX-2 parcial):
-        AngularTachoView, txtRpmPerf y txtVelocidadPerf tienen constraints
-        directas al contenedor del tacómetro.
+        AngularTachoView, txtRpmPerf, txtBoostPerf y txtVelocidadPerf tienen
+        constraints directas al contenedor del tacómetro.
     -->
     <com.ruben.launcherruby.views.AngularTachoView
         android:id="@+id/tachoViewPerformance"
@@ -123,12 +123,11 @@
         android:gravity="center"
         android:includeFontPadding="false"
         app:layout_constraintWidth_percent="0.38"
-        app:layout_constraintBottom_toTopOf="@id/txtRpmLabel"
         app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance"
-        app:layout_constraintVertical_chainStyle="packed"
         app:layout_constraintTop_toTopOf="@id/tachoViewPerformance"
-        app:layout_constraintVertical_bias="0.65" />
+        app:layout_constraintBottom_toBottomOf="@id/tachoViewPerformance"
+        app:layout_constraintVertical_bias="0.39" />
 
     <TextView
         android:id="@+id/txtRpmLabel"
@@ -143,6 +142,36 @@
         app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
 
+    <TextView
+        android:id="@+id/txtBoostPerf"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:text="-- bar"
+        android:textColor="#FFFFFF"
+        android:textSize="30sp"
+        android:textStyle="bold"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        app:layout_constraintWidth_percent="0.34"
+        app:layout_constraintTop_toTopOf="@id/tachoViewPerformance"
+        app:layout_constraintBottom_toBottomOf="@id/tachoViewPerformance"
+        app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
+        app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance"
+        app:layout_constraintVertical_bias="0.60" />
+
+    <TextView
+        android:id="@+id/txtBoostLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="BOOST"
+        android:textColor="#88FFFFFF"
+        android:textSize="11sp"
+        android:includeFontPadding="false"
+        android:importantForAccessibility="no"
+        app:layout_constraintTop_toBottomOf="@id/txtBoostPerf"
+        app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
+        app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
+
     <!--
         FIX-4: txtVelocidadPerf con tamaño fijo via constraintWidth_percent.
         wrap_content original obligaba a re-measure en cada update de velocidad.
@@ -153,7 +182,6 @@
         android:id="@+id/txtVelocidadPerf"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
         android:layout_marginEnd="16dp"
         android:text="0"
         android:textColor="#FFFFFF"
@@ -163,6 +191,8 @@
         android:includeFontPadding="false"
         app:layout_constraintWidth_percent="0.25"
         app:layout_constraintTop_toTopOf="@id/tachoViewPerformance"
+        app:layout_constraintBottom_toBottomOf="@id/tachoViewPerformance"
+        app:layout_constraintVertical_bias="0.36"
         app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
 
     <!--
