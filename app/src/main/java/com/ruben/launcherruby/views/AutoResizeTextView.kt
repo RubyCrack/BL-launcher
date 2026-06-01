@@ -147,4 +147,19 @@ class AutoResizeTextView @JvmOverloads constructor(
             setTextSize(TypedValue.COMPLEX_UNIT_PX, targetSizePx)
         }
     }
+
+    override fun setTypeface(tf: android.graphics.Typeface?) {
+        super.setTypeface(tf)
+        measuredTextVersion = -1
+    }
+
+    override fun setLetterSpacing(letterSpacing: Float) {
+        super.setLetterSpacing(letterSpacing)
+        measuredTextVersion = -1
+    }
+
+    override fun setPadding(left: Int, top: Int, right: Int, bottom: Int) {
+        super.setPadding(left, top, right, bottom)
+        measuredTextVersion = -1
+    }
 }

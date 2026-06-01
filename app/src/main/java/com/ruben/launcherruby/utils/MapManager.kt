@@ -230,6 +230,29 @@ class MapManager(
     private var estiloCacheResId: Int = 0
     private var estiloCacheOptions: MapStyleOptions? = null
 
+    @Volatile private var bufferLocation: Location? = null
+    @Volatile private var bufferLat: Double = 0.0
+    @Volatile private var bufferLng: Double = 0.0
+    @Volatile private var bufferTieneBearing: Boolean = false
+    @Volatile private var bufferBearingGps: Float = 0f
+    @Volatile private var bufferAhoraMs: Long = 0L
+    private val gpsUpdatePending = AtomicBoolean(false)
+
+    private val procesadorGpsRunnable = Runnable {
+        gpsUpdatePending.set(false)
+        if (liberado.get()) return@Runnable
+
+        val loc = bufferLocation ?: return@Runnable
+        procesarTickGpsEnMain(
+            loc,
+            bufferLat,
+            bufferLng,
+            bufferTieneBearing,
+            bufferBearingGps,
+            bufferAhoraMs
+        )
+    }
+
     fun inicializar(savedInstanceState: Bundle?) {
         instanciaActiva = WeakReference(this)
         mapView.onCreate(savedInstanceState)
@@ -294,6 +317,8 @@ class MapManager(
         iconoCoche = null
         bitmapCoche?.recycle()
         bitmapCoche = null
+        bufferLocation = null
+        gpsUpdatePending.set(false)
 
         ultimaCamaraPosicion = null
         ultimoCamaraBearing  = -1f
@@ -355,16 +380,10 @@ class MapManager(
      */
     private fun aplicarEstiloMapa() {
         val map   = googleMap ?: return
-        val resId = when (modoEstiloUsuario) {
-            "light" -> R.raw.map_style_light
-            "dark"  -> R.raw.map_style_dark
-            else    -> if (esModoNocheActivo) R.raw.map_style_dark else R.raw.map_style_light
-        }
+        val resId = resolverEstiloMapaResId()
         if (estiloCacheResId == resId) {
             estiloCacheOptions?.let { options ->
-                try { map.setMapStyle(options) } catch (e: Exception) {
-                    Log.e(TAG, "No se pudo aplicar el estilo JSON: $e")
-                }
+                aplicarOpcionesEstilo(map, options)
                 return
             }
         }
@@ -376,14 +395,28 @@ class MapManager(
                     if (!liberado.get()) {
                         estiloCacheResId = resId
                         estiloCacheOptions = options
-                        try { map.setMapStyle(options) } catch (e: Exception) {
-                            Log.e(TAG, "No se pudo aplicar el estilo JSON: $e")
-                        }
+                        aplicarOpcionesEstilo(map, options)
                     }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "No se pudo cargar el estilo JSON: $e")
             }
+        }
+    }
+
+    private fun resolverEstiloMapaResId(): Int {
+        return when (modoEstiloUsuario) {
+            "light" -> R.raw.map_style_light
+            "dark"  -> R.raw.map_style_dark
+            else    -> if (esModoNocheActivo) R.raw.map_style_dark else R.raw.map_style_light
+        }
+    }
+
+    private fun aplicarOpcionesEstilo(map: GoogleMap, options: MapStyleOptions) {
+        try {
+            map.setMapStyle(options)
+        } catch (e: Exception) {
+            Log.e(TAG, "No se pudo aplicar el estilo JSON: $e")
         }
     }
 
@@ -429,18 +462,15 @@ class MapManager(
     fun actualizarPosicion(location: Location) {
         if (liberado.get()) return
 
-        // FIX-BEARING-RACE: capturar los valores del objeto Location en el hilo
-        // del callback GPS; toda escritura a campos de instancia ocurre dentro
-        // del uiHandler.post, garantizando acceso exclusivo en Main thread.
-        val nuevoLat     = location.latitude
-        val nuevoLng     = location.longitude
-        val tieneBearing = location.hasBearing() && location.speed > 0.5f
-        val bearingGps   = location.bearing
-        val ahoraMs      = System.currentTimeMillis()
+        bufferLocation = location
+        bufferLat = location.latitude
+        bufferLng = location.longitude
+        bufferTieneBearing = location.hasBearing() && location.speed > 0.5f
+        bufferBearingGps = location.bearing
+        bufferAhoraMs = System.currentTimeMillis()
 
-        uiHandler.post {
-            if (liberado.get()) return@post
-            procesarTickGpsEnMain(location, nuevoLat, nuevoLng, tieneBearing, bearingGps, ahoraMs)
+        if (gpsUpdatePending.compareAndSet(false, true)) {
+            uiHandler.post(procesadorGpsRunnable)
         }
     }
 

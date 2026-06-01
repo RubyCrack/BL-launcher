@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.models.AppInfo
@@ -46,8 +47,17 @@ class AppsAdapter(
 
     /** Llamar desde Activity.onTrimMemory() para liberar bajo presión de RAM. */
     private val iconCacheLock = Any()
+    private val preloadLock = Any()
+    private var preloadJob: Job? = null
+    private var defaultIcon: Drawable? = null
 
-    fun trimCache() { synchronized(iconCacheLock) { iconCache.evictAll() } }
+    fun trimCache() {
+        synchronized(iconCacheLock) { iconCache.evictAll() }
+        synchronized(preloadLock) {
+            preloadJob?.cancel()
+            preloadJob = null
+        }
+    }
 
     // ── ViewHolder ────────────────────────────────────────────────────────
 
@@ -82,6 +92,7 @@ class AppsAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val view = LayoutInflater.from(parent.context)
             .inflate(R.layout.item_app, parent, false)
+        ensureDefaultIcon(parent.context.applicationContext)
         return ViewHolder(view)
     }
 
@@ -115,7 +126,7 @@ class AppsAdapter(
                 ) {
                     return@withContext
                 }
-                holder.icon.setImageDrawable(drawable ?: getDefaultIcon(holder.itemView.context))
+                holder.icon.setImageDrawable(drawable ?: ensureDefaultIcon(holder.itemView.context.applicationContext))
                 // Tras cargar el actual, intentamos precargar el siguiente
                 precargarSiguiente(position, holder.itemView.context.applicationContext)
             }
@@ -127,9 +138,11 @@ class AppsAdapter(
         if (nextPos < apps.size) {
             val nextApp = apps[nextPos]
             if (getCachedIcon(nextApp.packageName) == null) {
-                // Lanzamos precarga en segundo plano absoluto (IO)
-                scope.launch(DispatcherProvider.io) {
-                    fetchAndCacheIcon(nextApp, context)
+                synchronized(preloadLock) {
+                    preloadJob?.cancel()
+                    preloadJob = scope.launch(DispatcherProvider.io) {
+                        fetchAndCacheIcon(nextApp, context)
+                    }
                 }
             }
         }
@@ -154,10 +167,10 @@ class AppsAdapter(
         synchronized(iconCacheLock) { iconCache.put(packageName, drawable) }
     }
 
-    private fun getDefaultIcon(context: android.content.Context): Drawable? {
-        return androidx.appcompat.content.res.AppCompatResources.getDrawable(
-            context, android.R.drawable.sym_def_app_icon
-        )
+    private fun ensureDefaultIcon(context: android.content.Context): Drawable? {
+        defaultIcon?.let { return it }
+        return AppCompatResources.getDrawable(context, android.R.drawable.sym_def_app_icon)
+            .also { defaultIcon = it }
     }
 
     // FIX-D: cancelación garantizada en el momento de reciclado
@@ -168,6 +181,14 @@ class AppsAdapter(
         // Limpiar la referencia al drawable para que GC pueda actuar
         // si el LruCache ya lo eviccionó bajo presión de RAM
         holder.icon.setImageDrawable(null)
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        super.onDetachedFromRecyclerView(recyclerView)
+        synchronized(preloadLock) {
+            preloadJob?.cancel()
+            preloadJob = null
+        }
     }
 
     override fun getItemCount(): Int = apps.size

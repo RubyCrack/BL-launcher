@@ -161,6 +161,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (::binding.isInitialized) {
+            pararRespiracion()
+        } else {
+            animadorRespiracion?.cancel()
+            animadorRespiracion = null
+            respirandoActivo = false
+        }
         if (::musicManager.isInitialized)   musicManager.liberar()
         if (::weatherManager.isInitialized) weatherManager.liberar()
         detenerGPS()

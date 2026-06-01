@@ -59,7 +59,7 @@
 
                 IMPORTANTE:
                 - android:id        → ID del ViewStub   → b.stubMapView en el binding
-                - android:inflatedId → ID del MapView   → findViewById(R.id.mapView) tras inflate()
+                - android:inflatedId → ID de la raíz inflada; no debe colisionar con R.id.mapView
                 - android:layout     → layout a inflar  → stub_map_content.xml
             -->
             <ViewStub
@@ -67,7 +67,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:layout="@layout/stub_map_content"
-                android:inflatedId="@+id/mapView"/>
+                android:inflatedId="@+id/mapContainerRoot"/>
 
             <View
                 android:id="@+id/mapOverlayNoche"

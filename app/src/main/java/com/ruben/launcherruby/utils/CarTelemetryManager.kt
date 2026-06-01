@@ -51,6 +51,7 @@ class CarTelemetryManager(context: Context) {
 
     private var scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
     private var receptorRegistrado = false
+    private val receiverLock = Any()
     private val stateLock = Any()
     private var pendingState: CarState? = null
     private var emitJob: Job? = null
@@ -123,10 +124,28 @@ class CarTelemetryManager(context: Context) {
         val sb = StringBuilder().appendLine("════ ACTION: $action ════")
         if (extras == null || extras.isEmpty) sb.appendLine("  (vacío)")
         else extras.keySet().forEach { k ->
-            val v = extras.get(k)
+            val v = valorExtraParaDump(extras, k)
             sb.appendLine("  [${v?.javaClass?.simpleName}]\t$k\t= $v")
         }
         Log.d("BBird_Sniffer", sb.toString())
+    }
+
+    private fun valorExtraParaDump(extras: Bundle, key: String): Any? {
+        extras.getString(key)?.let { return it }
+        extras.getStringArray(key)?.let { return it.contentToString() }
+        extras.getIntArray(key)?.let { return it.contentToString() }
+        extras.getFloatArray(key)?.let { return it.contentToString() }
+        extras.getLongArray(key)?.let { return it.contentToString() }
+        extras.getBooleanArray(key)?.let { return it.contentToString() }
+        extras.getByteArray(key)?.let { return it.contentToString() }
+
+        val intValue = extras.getInt(key, Int.MIN_VALUE)
+        if (intValue != Int.MIN_VALUE) return intValue
+        val floatValue = extras.getFloat(key, Float.NaN)
+        if (!floatValue.isNaN()) return floatValue
+        val longValue = extras.getLong(key, Long.MIN_VALUE)
+        if (longValue != Long.MIN_VALUE) return longValue
+        return extras.getBoolean(key, false).takeIf { it }
     }
 
     private fun extraerVelocidad(intent: Intent, fallback: Int): Int {
@@ -251,27 +270,31 @@ class CarTelemetryManager(context: Context) {
     }
 
     fun registrar() {
-        if (receptorRegistrado) return
-        if (!scope.isActive) scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
-        val canFilter = IntentFilter().apply { CAN_ACTIONS.forEach { addAction(it) } }
-        val torqueFilter = IntentFilter(TORQUE_ACTION)
-        androidx.core.content.ContextCompat.registerReceiver(appContext, carReceiver, canFilter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
-        androidx.core.content.ContextCompat.registerReceiver(appContext, torqueReceiver, torqueFilter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
-        receptorRegistrado = true
-        lastEventMs = android.os.SystemClock.elapsedRealtime()
-        iniciarWatchdogLoop()
+        synchronized(receiverLock) {
+            if (receptorRegistrado) return
+            if (!scope.isActive) scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
+            val canFilter = IntentFilter().apply { CAN_ACTIONS.forEach { addAction(it) } }
+            val torqueFilter = IntentFilter(TORQUE_ACTION)
+            androidx.core.content.ContextCompat.registerReceiver(appContext, carReceiver, canFilter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+            androidx.core.content.ContextCompat.registerReceiver(appContext, torqueReceiver, torqueFilter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+            receptorRegistrado = true
+            lastEventMs = android.os.SystemClock.elapsedRealtime()
+            iniciarWatchdogLoop()
+        }
     }
 
     fun desregistrar() {
-        if (!receptorRegistrado) return
-        scope.cancel()
-        emitJob = null
-        synchronized(stateLock) { pendingState = null }
-        receptorRegistrado = false
-        try {
-            appContext.unregisterReceiver(carReceiver)
-            appContext.unregisterReceiver(torqueReceiver)
-        } catch (e: Exception) { /* canal ya cerrado */ }
+        synchronized(receiverLock) {
+            if (!receptorRegistrado) return
+            scope.cancel()
+            emitJob = null
+            synchronized(stateLock) { pendingState = null }
+            receptorRegistrado = false
+            try {
+                appContext.unregisterReceiver(carReceiver)
+                appContext.unregisterReceiver(torqueReceiver)
+            } catch (e: Exception) { /* canal ya cerrado */ }
+        }
     }
 
     private fun reiniciarWatchdog() {

@@ -28,7 +28,9 @@ import androidx.core.content.edit
 import androidx.core.graphics.scale
 import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
@@ -168,6 +170,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     // ── Estado interno y Caché de UI (v4.4 Efficiency) ─────────────────────
     private var cacheUltimaVelocidad: String? = null
     private var cacheUltimasRpm:      String? = null
+    private var cacheUltimoBoost:     String? = null
     private var cacheUltimoReloj:     String? = null
     private var cacheUltimoTitulo:    String? = null
     private var cacheUltimoPaquete:   String? = null
@@ -411,6 +414,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         mapManager?.reanudar()
         actualizarIconosEstado()
         aplicarTemaSeleccionado()
+        aplicarWowModeEfectos()
         programarThumbnailDashboard()
 
         navInfoCard?.visibility = View.GONE
@@ -513,15 +517,34 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             }
         }
         if (ui is Binding.Card) inflarSlots()
+        aplicarWowModeEfectos()
+    }
+
+    private fun aplicarWowModeEfectos() {
+        val neon = prefs.getBoolean("neon_glow_enabled", true)
+        val thermal = prefs.getBoolean("thermal_glow_enabled", true)
+        val metal = prefs.getBoolean("metal_glow_enabled", true)
+
+        tachoViewCard?.isNeonGlowEnabled = neon
+        radioWaveView?.setThermalGlow(thermal)
+
+        gaugeTurbo?.isMetalGlowEnabled = metal
+        gaugeCoolant?.isMetalGlowEnabled = metal
+        gaugeLoad?.isMetalGlowEnabled = metal
+        gaugeIntake?.isMetalGlowEnabled = metal
+        gaugeVoltage?.isMetalGlowEnabled = metal
+        gaugeOil?.isMetalGlowEnabled = metal
     }
 
     private fun iniciarRelojCoroutine() {
         lifecycleScope.launch {
-            while (isActive) {
-                actualizarRelojYCalendario()
-                comprobarModoNocheAutomatico()
-                if (prefs.getBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, Prefs.Default.THERMAL_WATCHDOG_ON)) comprobarSaludTermica()
-                delay(30_000L)
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    actualizarRelojYCalendario()
+                    comprobarModoNocheAutomatico()
+                    if (prefs.getBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, Prefs.Default.THERMAL_WATCHDOG_ON)) comprobarSaludTermica()
+                    delay(30_000L)
+                }
             }
         }
     }
@@ -531,10 +554,14 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun observarFlujosDeDatos() {
-        lifecycleScope.launch(DispatcherProvider.mainImmediate) { musicManager.state.collectLatest  { onMusicStateChanged(it) } }
-        lifecycleScope.launch(DispatcherProvider.mainImmediate) { weatherManager.state.collectLatest { onWeatherChanged(it) } }
-        lifecycleScope.launch(DispatcherProvider.mainImmediate) { carManager.state.collectLatest    { onCarTelemetryChanged(it) } }
-        lifecycleScope.launch(DispatcherProvider.mainImmediate) { musicManager.caratulaFlow.collectLatest { actualizarCaratula(it) } }
+        lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { musicManager.state.collectLatest { onMusicStateChanged(it) } }
+                launch { weatherManager.state.collectLatest { onWeatherChanged(it) } }
+                launch { carManager.state.collectLatest { onCarTelemetryChanged(it) } }
+                launch { musicManager.caratulaFlow.collectLatest { actualizarCaratula(it) } }
+            }
+        }
     }
 
     private fun onCarTelemetryChanged(state: CarTelemetryManager.CarState) {
@@ -569,6 +596,11 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
         b.txtRpmPerf.text = if (s.rpm > 0) s.rpm.toString() else "--"
         b.txtVelocidadPerf.text = s.velocidad.toString()
+        val boostTexto = formatearBoost(s.turboBoost)
+        if (boostTexto != cacheUltimoBoost) {
+            b.txtBoostPerf.text = boostTexto
+            cacheUltimoBoost = boostTexto
+        }
 
         fun getV(d: CarTelemetryManager.Dato<*>): Float = when(d) {
             is CarTelemetryManager.Dato.Valor -> when(val v = d.v) {
@@ -585,6 +617,11 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         gaugeIntake?.setData(0f, 0f, 60f, "INTAKE", "°C", "#9C27B0".toColorInt())
         gaugeVoltage?.setData(getV(s.batteryVoltage), 10f, 15f, "VOLTAGE", "V", "#FFEB3B".toColorInt())
         gaugeOil?.setData(0f, 40f, 150f, "OIL", "°C", "#F44336".toColorInt())
+    }
+
+    private fun formatearBoost(dato: CarTelemetryManager.Dato<Float>): String {
+        val boost = (dato as? CarTelemetryManager.Dato.Valor)?.v ?: return "-- bar"
+        return String.format(Locale.US, "%.1f bar", boost.coerceAtLeast(0f))
     }
 
     private fun gestionarHmiPorVelocidad(velocidad: Int) {

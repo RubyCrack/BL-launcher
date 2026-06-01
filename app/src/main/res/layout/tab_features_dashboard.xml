@@ -319,4 +319,48 @@
             android:clickable="true"
             android:focusable="true"/>
     </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#22FFFFFF"
+        android:layout_marginTop="32dp"
+        android:layout_marginBottom="24dp"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Visual Effects (WOW Mode)"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="16dp"/>
+
+    <Switch
+        android:id="@+id/switchNeonGlow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Neon Glow (Tachometer)"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp"
+        android:layout_marginBottom="12dp" />
+
+    <Switch
+        android:id="@+id/switchMetalGlow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Metal Reflections (Gauge)"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp"
+        android:layout_marginBottom="12dp" />
+
+    <Switch
+        android:id="@+id/switchThermalGlow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Thermal Waves (Equalizer)"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp"
+        android:layout_marginBottom="12dp" />
+
 </LinearLayout>

@@ -66,6 +66,14 @@ class CircularGaugeView @JvmOverloads constructor(
     private var accentColor      = Color.CYAN
     private var accentColorAlpha = 0
 
+    var isMetalGlowEnabled = true
+        set(value) {
+            if (field == value) return
+            field = value
+            rebuildSweepGradient()
+            invalidate()
+        }
+
     // FIX-M (v12.1): flag para distinguir "nunca configurado" de "configurado con el mismo color".
     // Garantiza que paintFillAlpha.color se inicialice siempre en el primer configure().
     private var accentColorInitialized = false
@@ -202,6 +210,15 @@ class CircularGaugeView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         postDelayed(calibrationStartRunnable, 600)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) {
+            calibrationAnimator.resume()
+        } else {
+            calibrationAnimator.pause()
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -349,6 +366,17 @@ class CircularGaugeView @JvmOverloads constructor(
             setLocalMatrix(shaderMatrix)
         }
         paintFillShader.shader = sweepGradient
+
+        if (isMetalGlowEnabled) {
+            paintNeedleStroke.shader = LinearGradient(
+                0f, -radius * 0.12f, radius * 1.15f, radius * 0.12f,
+                intArrayOf(Color.WHITE, Color.LTGRAY, Color.WHITE, Color.GRAY),
+                null, Shader.TileMode.CLAMP
+            )
+        } else {
+            paintNeedleStroke.shader = null
+            paintNeedleStroke.color = Color.WHITE
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────

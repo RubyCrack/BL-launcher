@@ -244,39 +244,39 @@ class AdminActivity : AppCompatActivity() {
      */
     private fun resolverCoordenadasAsync(ubicacion: String) {
         lifecycleScope.launch(DispatcherProvider.io) {
-            try {
-                var address: android.location.Address? = null
-                
-                // Intento 1: Geocoder nativo (rápido si funciona)
-                try {
-                    val geocoder = Geocoder(this@AdminActivity)
-                    // Requerido por API 28 aunque esté depreciado en versiones superiores.
-                    // Se mantiene para garantizar compatibilidad con radios Android 9.
-                    @Suppress("DEPRECATION")
-                    address = geocoder.getFromLocationName(ubicacion, 1)?.firstOrNull()
-                } catch (e: Exception) {
-                    android.util.Log.w("AdminActivity", "Geocoder nativo falló, probando fallback...")
+            runCatching {
+                resolverCoordenadas(ubicacion)?.let { coords ->
+                    guardarCoordenadasEnMain(coords)
                 }
-
-                // Intento 2: Fallback Nominatim (resiliente en radios chinas)
-                if (address == null) {
-                    val coords = fallbackCoordenadasNominatim(ubicacion)
-                    if (coords != null) {
-                        withContext(DispatcherProvider.main) {
-                            if (!isDestroyed) guardarLatLon(coords.first, coords.second)
-                        }
-                        return@launch
-                    }
-                }
-
-                if (!isDestroyed && address != null) {
-                    withContext(DispatcherProvider.main) {
-                        if (!isDestroyed) guardarLatLon(address.latitude, address.longitude)
-                    }
-                }
-            } catch (e: Exception) {
+            }.onFailure { e ->
                 android.util.Log.e("AdminActivity", "Error crítico Geocoding: ${e.message}")
             }
+        }
+    }
+
+    private suspend fun resolverCoordenadas(ubicacion: String): Pair<Double, Double>? {
+        obtenerDireccionGeocoder(ubicacion)?.let { address ->
+            return address.latitude to address.longitude
+        }
+        return fallbackCoordenadasNominatim(ubicacion)
+    }
+
+    private fun obtenerDireccionGeocoder(ubicacion: String): android.location.Address? {
+        return try {
+            val geocoder = Geocoder(this@AdminActivity)
+            // Requerido por API 28 aunque esté depreciado en versiones superiores.
+            // Se mantiene para garantizar compatibilidad con radios Android 9.
+            @Suppress("DEPRECATION")
+            geocoder.getFromLocationName(ubicacion, 1)?.firstOrNull()
+        } catch (e: Exception) {
+            android.util.Log.w("AdminActivity", "Geocoder nativo falló, probando fallback...")
+            null
+        }
+    }
+
+    private suspend fun guardarCoordenadasEnMain(coords: Pair<Double, Double>) {
+        withContext(DispatcherProvider.main) {
+            if (!isDestroyed) guardarLatLon(coords.first, coords.second)
         }
     }
 

@@ -34,7 +34,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.adapters.WifiAdapter
-import com.ruben.launcherruby.databinding.ActivitySettingsBinding
+import com.ruben.launcherruby.databinding.*
 import com.ruben.launcherruby.utils.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -301,12 +301,12 @@ class SettingsActivity : AppCompatActivity() {
         marcarSidebarActivo(binding.btnMenuTheme)
         binding.contenidoSettings.removeAllViews()
 
-        val vista     = layoutInflater.inflate(R.layout.section_tabs, binding.contenidoSettings, false)
-        val contenido = vista.findViewById<FrameLayout>(R.id.featuresContenido)
+        val sectionBinding = SectionTabsBinding.inflate(layoutInflater, binding.contenidoSettings, false)
+        val contenido = sectionBinding.featuresContenido
         val tabs = mapOf(
-            "dashboard" to vista.findViewById<TextView>(R.id.tabDashboard),
-            "wallpaper" to vista.findViewById<TextView>(R.id.tabWallpaper),
-            "splash"    to vista.findViewById<TextView>(R.id.tabSplash)
+            "dashboard" to sectionBinding.tabDashboard,
+            "wallpaper" to sectionBinding.tabWallpaper,
+            "splash"    to sectionBinding.tabSplash
         )
 
         fun marcarTab(key: String) = tabs.forEach { (k, v) ->
@@ -326,15 +326,31 @@ class SettingsActivity : AppCompatActivity() {
             "splash"    -> configurarShowSplash(contenido)
             else        -> configurarShowDashboard(contenido)
         }
-        binding.contenidoSettings.addView(vista)
+        binding.contenidoSettings.addView(sectionBinding.root)
     }
 
     private fun configurarShowDashboard(contenido: FrameLayout) {
         ultimoTab = "dashboard"
         mostrarTab(contenido, "theme_dash", R.layout.tab_features_dashboard) { v ->
-            configurarThemesList(v.findViewById(R.id.themeContainer))
-            configurarDashboardCards(v)
-            configurarModularSlots(v)
+            val tabBinding = TabFeaturesDashboardBinding.bind(v)
+            configurarThemesList(tabBinding.themeContainer)
+            configurarDashboardCards(tabBinding)
+            configurarModularSlots(tabBinding)
+
+            tabBinding.switchNeonGlow.isChecked = prefs.getBoolean("neon_glow_enabled", true)
+            tabBinding.switchNeonGlow.setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("neon_glow_enabled", isChecked).apply()
+            }
+
+            tabBinding.switchMetalGlow.isChecked = prefs.getBoolean("metal_glow_enabled", true)
+            tabBinding.switchMetalGlow.setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("metal_glow_enabled", isChecked).apply()
+            }
+
+            tabBinding.switchThermalGlow.isChecked = prefs.getBoolean("thermal_glow_enabled", true)
+            tabBinding.switchThermalGlow.setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("thermal_glow_enabled", isChecked).apply()
+            }
         }
     }
 
@@ -382,32 +398,28 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun configurarDashboardCards(v: View) {
-        val dotClassic = v.findViewById<View>(R.id.dotClassic)
-        val dotCard    = v.findViewById<View>(R.id.dotCard)
-        val dotPerf    = v.findViewById<View>(R.id.dotPerformance)
-
-        cargarThumbnail(v.findViewById(R.id.imgClassicDashboardPreview), "dashboard_classic.jpg")
-        cargarThumbnail(v.findViewById(R.id.imgCardDashboardPreview), "dashboard_card.jpg")
-        cargarThumbnail(v.findViewById(R.id.imgPerformanceDashboardPreview), "dashboard_performance.jpg")
+    private fun configurarDashboardCards(tabBinding: TabFeaturesDashboardBinding) {
+        cargarThumbnail(tabBinding.imgClassicDashboardPreview, "dashboard_classic.jpg")
+        cargarThumbnail(tabBinding.imgCardDashboardPreview, "dashboard_card.jpg")
+        cargarThumbnail(tabBinding.imgPerformanceDashboardPreview, "dashboard_performance.jpg")
 
         fun actualizarDots(tipo: String) {
-            dotClassic?.visibility = if (tipo == "classic") View.VISIBLE else View.GONE
-            dotCard?.visibility    = if (tipo == "card")    View.VISIBLE else View.GONE
-            dotPerf?.visibility    = if (tipo == "performance") View.VISIBLE else View.GONE
+            tabBinding.dotClassic.visibility = if (tipo == "classic") View.VISIBLE else View.GONE
+            tabBinding.dotCard.visibility    = if (tipo == "card")    View.VISIBLE else View.GONE
+            tabBinding.dotPerformance.visibility = if (tipo == "performance") View.VISIBLE else View.GONE
         }
 
         actualizarDots(prefs.getSafeString(Prefs.Key.DASHBOARD_TIPO, "classic"))
 
-        v.findViewById<View>(R.id.cardClassicDashboard)?.setOnClickListener {
+        tabBinding.cardClassicDashboard.setOnClickListener {
             prefs.edit().putString(Prefs.Key.DASHBOARD_TIPO, "classic").apply()
             actualizarDots("classic")
         }
-        v.findViewById<View>(R.id.cardCardDashboard)?.setOnClickListener {
+        tabBinding.cardCardDashboard.setOnClickListener {
             prefs.edit().putString(Prefs.Key.DASHBOARD_TIPO, "card").apply()
             actualizarDots("card")
         }
-        v.findViewById<View>(R.id.cardPerformanceDashboard)?.setOnClickListener {
+        tabBinding.cardPerformanceDashboard.setOnClickListener {
             prefs.edit().putString(Prefs.Key.DASHBOARD_TIPO, "performance").apply()
             actualizarDots("performance")
         }
@@ -418,29 +430,34 @@ class SettingsActivity : AppCompatActivity() {
         if (f.exists()) img?.setImageURI(Uri.fromFile(f))
     }
 
-    private fun configurarModularSlots(v: View) {
-        val slotA = v.findViewById<android.widget.LinearLayout>(R.id.slotAContainer)
-        val slotB = v.findViewById<android.widget.LinearLayout>(R.id.slotBContainer)
-        val mapA = mapOf(R.id.optSlotA_siguiente to "shuffle_repeat", R.id.optSlotA_clima to "clima", R.id.optSlotA_vacio to "vacio")
-        val mapB = mapOf(R.id.optSlotB_siguiente to "shuffle_repeat", R.id.optSlotB_clima to "clima", R.id.optSlotB_vacio to "vacio")
+    private fun configurarModularSlots(tabBinding: TabFeaturesDashboardBinding) {
+        val mapA = mapOf(
+            tabBinding.optSlotASiguiente to "shuffle_repeat",
+            tabBinding.optSlotAClima to "clima",
+            tabBinding.optSlotAVacio to "vacio"
+        )
+        val mapB = mapOf(
+            tabBinding.optSlotBSiguiente to "shuffle_repeat",
+            tabBinding.optSlotBClima to "clima",
+            tabBinding.optSlotBVacio to "vacio"
+        )
 
-        actualizarVisualSlot(Prefs.Key.SLOT_CARD_A, slotA, mapA)
-        actualizarVisualSlot(Prefs.Key.SLOT_CARD_B, slotB, mapB)
+        actualizarVisualSlot(Prefs.Key.SLOT_CARD_A, mapA)
+        actualizarVisualSlot(Prefs.Key.SLOT_CARD_B, mapB)
 
-        mapA.forEach { (id, valor) -> v.findViewById<View>(id)?.setOnClickListener { guardarSlot(Prefs.Key.SLOT_CARD_A, valor, slotA, mapA) } }
-        mapB.forEach { (id, valor) -> v.findViewById<View>(id)?.setOnClickListener { guardarSlot(Prefs.Key.SLOT_CARD_B, valor, slotB, mapB) } }
+        mapA.forEach { (view, valor) -> view.setOnClickListener { guardarSlot(Prefs.Key.SLOT_CARD_A, valor, mapA) } }
+        mapB.forEach { (view, valor) -> view.setOnClickListener { guardarSlot(Prefs.Key.SLOT_CARD_B, valor, mapB) } }
     }
 
-    private fun guardarSlot(key: String, valor: String, container: android.widget.LinearLayout, map: Map<Int, String>) {
+    private fun guardarSlot(key: String, valor: String, map: Map<TextView, String>) {
         prefs.edit { putString(key, valor) }
-        actualizarVisualSlot(key, container, map)
+        actualizarVisualSlot(key, map)
         AlertUtils.show(this, "Slot: $valor")
     }
 
-    private fun actualizarVisualSlot(prefKey: String, container: android.widget.LinearLayout, opcIdMap: Map<Int, String>) {
+    private fun actualizarVisualSlot(prefKey: String, opcIdMap: Map<TextView, String>) {
         val actual = prefs.getString(prefKey, "") ?: ""
-        opcIdMap.forEach { (id, valor) ->
-            val tv = container.findViewById<TextView>(id) ?: return@forEach
+        opcIdMap.forEach { (tv, valor) ->
             val sel = valor == actual
             tv.setTextColor(if (sel) Color.WHITE else colorSidebarInactivo)
             (tv.background as? GradientDrawable)?.apply {
@@ -453,30 +470,30 @@ class SettingsActivity : AppCompatActivity() {
     private fun configurarShowWallpaper(contenido: FrameLayout) {
         ultimoTab = "wallpaper"
         mostrarTab(contenido, "theme_wall", R.layout.tab_features_wallpaper) { v ->
-            val img = v.findViewById<ImageView>(R.id.imgWallpaperPreview)
-            prefs.getString(Prefs.Key.WALLPAPER_PATH, null)?.let { if (File(it).exists()) cargarImagenAsync(it, img) }
-            actualizarPuntosWallpaper(v)
-            v.findViewById<View>(R.id.cardWallpaperDefault)?.setOnClickListener {
+            val tabBinding = TabFeaturesWallpaperBinding.bind(v)
+            prefs.getString(Prefs.Key.WALLPAPER_PATH, null)?.let { if (File(it).exists()) cargarImagenAsync(it, tabBinding.imgWallpaperPreview) }
+            actualizarPuntosWallpaper(tabBinding)
+            tabBinding.cardWallpaperDefault.setOnClickListener {
                 prefs.edit().remove(Prefs.Key.WALLPAPER_PATH).apply()
-                img?.setImageDrawable(null)
-                actualizarPuntosWallpaper(v)
+                tabBinding.imgWallpaperPreview.setImageDrawable(null)
+                actualizarPuntosWallpaper(tabBinding)
             }
-            v.findViewById<View>(R.id.btnBrowseWallpaper)?.setOnClickListener { pickWallpaper.launch(arrayOf("image/*")) }
+            tabBinding.btnBrowseWallpaper.setOnClickListener { pickWallpaper.launch(arrayOf("image/*")) }
         }
     }
 
-    private fun actualizarPuntosWallpaper(v: View) {
+    private fun actualizarPuntosWallpaper(tabBinding: TabFeaturesWallpaperBinding) {
         val hasCustom = prefs.getString(Prefs.Key.WALLPAPER_PATH, null) != null
-        v.findViewById<View>(R.id.dotWallpaperDefault)?.visibility = if (hasCustom) View.GONE else View.VISIBLE
-        v.findViewById<View>(R.id.dotWallpaperCustom)?.visibility  = if (hasCustom) View.VISIBLE else View.GONE
+        tabBinding.dotWallpaperDefault.visibility = if (hasCustom) View.GONE else View.VISIBLE
+        tabBinding.dotWallpaperCustom.visibility  = if (hasCustom) View.VISIBLE else View.GONE
     }
 
     private fun configurarShowSplash(contenido: FrameLayout) {
         ultimoTab = "splash"
         mostrarTab(contenido, "theme_spl", R.layout.tab_features_splash) { v ->
-            val img = v.findViewById<ImageView>(R.id.imgSplashPreview)
-            prefs.getString(Prefs.Key.SPLASH_PATH, null)?.let { if (File(it).exists()) cargarImagenAsync(it, img) }
-            v.findViewById<View>(R.id.btnBrowseSplash).setOnClickListener { pickSplash.launch(arrayOf("image/*")) }
+            val tabBinding = TabFeaturesSplashBinding.bind(v)
+            prefs.getString(Prefs.Key.SPLASH_PATH, null)?.let { if (File(it).exists()) cargarImagenAsync(it, tabBinding.imgSplashPreview) }
+            tabBinding.btnBrowseSplash.setOnClickListener { pickSplash.launch(arrayOf("image/*")) }
         }
     }
 
@@ -487,29 +504,27 @@ class SettingsActivity : AppCompatActivity() {
         marcarSidebarActivo(binding.btnMenuDisplay)
         binding.contenidoSettings.removeAllViews()
 
-        val vista     = layoutInflater.inflate(R.layout.section_display, binding.contenidoSettings, false)
-        val contenido = vista.findViewById<FrameLayout>(R.id.displayContenido)
+        val sectionBinding = SectionDisplayBinding.inflate(layoutInflater, binding.contenidoSettings, false)
+        val contenido = sectionBinding.displayContenido
         val tabs = mapOf(
-            "darkmode"   to vista.findViewById<TextView>(R.id.tabDarkMode),
-            "brightness" to vista.findViewById<TextView>(R.id.tabBrightness),
-            "unit"       to vista.findViewById<TextView>(R.id.tabUnit),
-            "gps"        to vista.findViewById<TextView>(R.id.tabGps),
-            "noche"      to vista.findViewById<TextView>(R.id.tabNoche),
-            "led"        to vista.findViewById<TextView>(R.id.tabLed)
+            "darkmode"   to sectionBinding.tabDarkMode,
+            "brightness" to sectionBinding.tabBrightness,
+            "unit"       to sectionBinding.tabUnit,
+            "gps"        to sectionBinding.tabGps,
+            "noche"      to sectionBinding.tabNoche,
+            "led"        to sectionBinding.tabLed
         )
 
         fun marcarTab(key: String) = tabs.forEach { (k, v) ->
-            v?.let {
-                it.alpha = if (k == key) 1f else 0.5f
-                it.paint.isFakeBoldText = k == key
-                it.invalidate()
-            }
+            v.alpha = if (k == key) 1f else 0.5f
+            v.paint.isFakeBoldText = k == key
+            v.invalidate()
         }
-        tabs.forEach { (key, view) -> view?.setOnClickListener { marcarTab(key); configurarTabDisplay(key, contenido) } }
+        tabs.forEach { (key, view) -> view.setOnClickListener { marcarTab(key); configurarTabDisplay(key, contenido) } }
 
         marcarTab(tabInicial)
         configurarTabDisplay(tabInicial, contenido)
-        binding.contenidoSettings.addView(vista)
+        binding.contenidoSettings.addView(sectionBinding.root)
     }
 
     private fun configurarTabDisplay(key: String, contenido: FrameLayout) {
@@ -526,28 +541,29 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowDarkMode(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_dark", R.layout.tab_display_darkmode) { v ->
-            setupDarkModeButtons(v)
-            setupScreenOnButtons(v)
+            val tabBinding = TabDisplayDarkmodeBinding.bind(v)
+            setupDarkModeButtons(tabBinding)
+            setupScreenOnButtons(tabBinding)
         }
     }
 
-    private fun setupDarkModeButtons(v: View) {
+    private fun setupDarkModeButtons(tabBinding: TabDisplayDarkmodeBinding) {
         val btns = mapOf(
-            "light" to v.findViewById<TextView>(R.id.btnLight),
-            "dark"  to v.findViewById<TextView>(R.id.btnDark),
-            "auto"  to v.findViewById<TextView>(R.id.btnAuto)
+            "light" to tabBinding.btnLight,
+            "dark"  to tabBinding.btnDark,
+            "auto"  to tabBinding.btnAuto
         )
         fun sel(m: String, persist: Boolean) {
             if (persist) prefs.edit { putString(Prefs.Key.MODO_OSCURO, m) }
             btns.forEach { (k, b) -> actualizarEstadoBoton(b, k == m) }
         }
         sel(prefs.getString(Prefs.Key.MODO_OSCURO, "dark") ?: "dark", false)
-        btns.forEach { (k, b) -> b?.setOnClickListener { sel(k, true) } }
+        btns.forEach { (k, b) -> b.setOnClickListener { sel(k, true) } }
     }
 
-    private fun setupScreenOnButtons(v: View) {
-        val btnOff = v.findViewById<TextView>(R.id.btnScreenOff)
-        val btnOn  = v.findViewById<TextView>(R.id.btnScreenOn)
+    private fun setupScreenOnButtons(tabBinding: TabDisplayDarkmodeBinding) {
+        val btnOff = tabBinding.btnScreenOff
+        val btnOn  = tabBinding.btnScreenOn
         fun selP(on: Boolean, persist: Boolean) {
             if (persist) prefs.edit { putBoolean(Prefs.Key.PANTALLA_ON, on) }
             actualizarEstadoBoton(btnOff, !on)
@@ -562,30 +578,26 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowBrightness(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_bright", R.layout.tab_display_brightness) { v ->
-            val btnM  = v.findViewById<TextView>(R.id.btnBrilloManual)
-            val btnA  = v.findViewById<TextView>(R.id.btnBrilloAuto)
-            val lSeek = v.findViewById<View>(R.id.layoutSeekBrillo)
-            val seek  = v.findViewById<SeekBar>(R.id.seekBrillo)
-            val txt   = v.findViewById<TextView>(R.id.txtBrilloValor)
+            val tabBinding = TabDisplayBrightnessBinding.bind(v)
 
             fun selB(manual: Boolean, persist: Boolean) {
                 if (persist) prefs.edit { putString(Prefs.Key.BRILLO_MODO, if (manual) "manual" else "auto") }
-                actualizarEstadoBoton(btnM, manual)
-                actualizarEstadoBoton(btnA, !manual)
-                lSeek.visibility = if (manual) View.VISIBLE else View.GONE
+                actualizarEstadoBoton(tabBinding.btnBrilloManual, manual)
+                actualizarEstadoBoton(tabBinding.btnBrilloAuto, !manual)
+                tabBinding.layoutSeekBrillo.visibility = if (manual) View.VISIBLE else View.GONE
                 if (!manual) window.attributes = window.attributes.apply {
                     screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                 }
             }
 
             val bA = prefs.getInt(Prefs.Key.BRILLO_VALOR, 70)
-            seek.progress = (bA - 10).coerceAtLeast(0)
-            txt.text = "$bA%"
+            tabBinding.seekBrillo.progress = (bA - 10).coerceAtLeast(0)
+            tabBinding.txtBrilloValor.text = "$bA%"
 
-            seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            tabBinding.seekBrillo.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, f: Boolean) {
                     val v2 = (p + 10).coerceIn(10, 100)
-                    txt.text = "$v2%"
+                    tabBinding.txtBrilloValor.text = "$v2%"
                     aplicarBrillo(v2 / 100f)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
@@ -595,22 +607,21 @@ class SettingsActivity : AppCompatActivity() {
             })
 
             selB(prefs.getString(Prefs.Key.BRILLO_MODO, "manual") == "manual", false)
-            btnM.setOnClickListener { selB(true, true) }
-            btnA.setOnClickListener { selB(false, true) }
+            tabBinding.btnBrilloManual.setOnClickListener { selB(true, true) }
+            tabBinding.btnBrilloAuto.setOnClickListener { selB(false, true) }
         }
     }
 
     private fun configurarShowUnit(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_unit", R.layout.tab_display_unit) { v ->
-            configurarBotonPar(v, R.id.btn12h, R.id.btn24h, Prefs.Key.FORMATO_HORA, "12", "24")
-            configurarBotonPar(v, R.id.btnKm, R.id.btnMile, Prefs.Key.UNIDAD_VEL, "km", "mi")
-            configurarBotonPar(v, R.id.btnCelsius, R.id.btnFahrenheit, Prefs.Key.UNIDAD_TEMP, "C", "F")
+            val tabBinding = TabDisplayUnitBinding.bind(v)
+            configurarBotonPar(tabBinding.btn12h, tabBinding.btn24h, Prefs.Key.FORMATO_HORA, "12", "24")
+            configurarBotonPar(tabBinding.btnKm, tabBinding.btnMile, Prefs.Key.UNIDAD_VEL, "km", "mi")
+            configurarBotonPar(tabBinding.btnCelsius, tabBinding.btnFahrenheit, Prefs.Key.UNIDAD_TEMP, "C", "F")
         }
     }
 
-    private fun configurarBotonPar(v: View, id1: Int, id2: Int, key: String, v1: String, v2: String) {
-        val b1 = v.findViewById<TextView>(id1)
-        val b2 = v.findViewById<TextView>(id2)
+    private fun configurarBotonPar(b1: TextView, b2: TextView, key: String, v1: String, v2: String) {
         fun sel(s: String, persist: Boolean) {
             if (persist) prefs.edit { putString(key, s) }
             actualizarEstadoBoton(b1, s == v1)
@@ -623,19 +634,20 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowGps(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_gps", R.layout.tab_display_gps) { v ->
-            setupGpsSwitches(v)
-            setupMapStyleSelector(v)
-            setupGpsIntervalSeek(v)
-            setupGpsCoordinatesEditor(v)
+            val tabBinding = TabDisplayGpsBinding.bind(v)
+            setupGpsSwitches(tabBinding)
+            setupMapStyleSelector(tabBinding)
+            setupGpsIntervalSeek(tabBinding)
+            setupGpsCoordinatesEditor(tabBinding)
         }
     }
 
-    private fun setupMapStyleSelector(v: View) {
-        val btnAuto  = v.findViewById<TextView>(R.id.btnMapStyleAuto)
-        val btnLight = v.findViewById<TextView>(R.id.btnMapStyleLight)
-        val btnDark  = v.findViewById<TextView>(R.id.btnMapStyleDark)
-
-        val btns = mapOf("auto" to btnAuto, "light" to btnLight, "dark" to btnDark)
+    private fun setupMapStyleSelector(tabBinding: TabDisplayGpsBinding) {
+        val btns = mapOf(
+            "auto" to tabBinding.btnMapStyleAuto,
+            "light" to tabBinding.btnMapStyleLight,
+            "dark" to tabBinding.btnMapStyleDark
+        )
 
         fun upd(m: String, persist: Boolean) {
             if (persist) prefs.edit { putString(Prefs.Key.MAP_STYLE_MODE, m) }
@@ -644,75 +656,62 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         upd(prefs.getSafeString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE), false)
-        btnAuto?.setOnClickListener  { upd("auto", true) }
-        btnLight?.setOnClickListener { upd("light", true) }
-        btnDark?.setOnClickListener  { upd("dark", true) }
+        tabBinding.btnMapStyleAuto.setOnClickListener  { upd("auto", true) }
+        tabBinding.btnMapStyleLight.setOnClickListener { upd("light", true) }
+        tabBinding.btnMapStyleDark.setOnClickListener  { upd("dark", true) }
     }
 
-    private fun setupGpsSwitches(v: View) {
-        val switchMaster = v.findViewById<Switch>(R.id.switchGpsMaster)
-        val switchVel    = v.findViewById<Switch>(R.id.switchVelocimetro)
-        val switchRadar  = v.findViewById<Switch>(R.id.switchRadares)
-
-        val idsTarjetasDependientes = intArrayOf(
-            R.id.tarjetaVelocimetro, R.id.tarjetaIntervalo,
-            R.id.tarjetaCoordenadas, R.id.tarjetaModoMapa, R.id.tarjetaRadares
+    private fun setupGpsSwitches(tabBinding: TabDisplayGpsBinding) {
+        val tarjetasDependientes = listOf(
+            tabBinding.tarjetaVelocimetro,
+            tabBinding.tarjetaIntervalo,
+            tabBinding.tarjetaCoordenadas,
+            tabBinding.tarjetaModoMapa,
+            tabBinding.tarjetaRadares
         )
 
         fun aplicarEstadoMaster(activo: Boolean) {
             val alpha = if (activo) 1f else 0.4f
-            idsTarjetasDependientes.forEach { id ->
-                v.findViewById<View>(id)?.let { tarjeta ->
-                    tarjeta.isEnabled = activo
-                    tarjeta.alpha     = alpha
-                    (tarjeta as? ViewGroup)?.let { vg ->
-                        for (i in 0 until vg.childCount) vg.getChildAt(i).isEnabled = activo
-                    }
-                }
-            }
-            v.findViewById<View>(R.id.tarjetaModoMapa)?.let { t ->
-                t.isEnabled = activo
-                t.alpha = alpha
-                (t as? ViewGroup)?.let { vg ->
+            tarjetasDependientes.forEach { tarjeta ->
+                tarjeta.isEnabled = activo
+                tarjeta.alpha = alpha
+                (tarjeta as? ViewGroup)?.let { vg ->
                     for (i in 0 until vg.childCount) vg.getChildAt(i).isEnabled = activo
                 }
             }
         }
 
-        switchMaster.isChecked = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
-        aplicarEstadoMaster(switchMaster.isChecked)
-        switchMaster.setOnCheckedChangeListener { _, activo ->
+        tabBinding.switchGpsMaster.isChecked = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
+        aplicarEstadoMaster(tabBinding.switchGpsMaster.isChecked)
+        tabBinding.switchGpsMaster.setOnCheckedChangeListener { _, activo ->
             prefs.edit { putBoolean(Prefs.Key.GPS_ACTIVADO, activo) }
             aplicarEstadoMaster(activo)
         }
 
-        switchVel.isChecked = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
-        switchVel.setOnCheckedChangeListener { _, activo ->
+        tabBinding.switchVelocimetro.isChecked = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
+        tabBinding.switchVelocimetro.setOnCheckedChangeListener { _, activo ->
             prefs.edit { putBoolean(Prefs.Key.VELOCIMETRO_ON, activo) }
         }
 
-        switchRadar.isChecked = prefs.getBoolean(Prefs.Key.RADAR_ON, true)
-        switchRadar.setOnCheckedChangeListener { _, activo ->
+        tabBinding.switchRadares.isChecked = prefs.getBoolean(Prefs.Key.RADAR_ON, true)
+        tabBinding.switchRadares.setOnCheckedChangeListener { _, activo ->
             prefs.edit { putBoolean(Prefs.Key.RADAR_ON, activo) }
             MapManager.getInstancia()?.setRadaresActivos(activo)
         }
     }
 
-    private fun setupGpsIntervalSeek(v: View) {
-        val seek = v.findViewById<SeekBar>(R.id.seekGpsIntervalo)
-        val txt  = v.findViewById<TextView>(R.id.txtGpsIntervaloValor)
-
+    private fun setupGpsIntervalSeek(tabBinding: TabDisplayGpsBinding) {
         val msGuardado  = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, Prefs.Default.GPS_INTERVALO)
         val segundos    = (msGuardado / 1000L).toInt().coerceIn(GPS_INTERVALO_MIN_S, GPS_INTERVALO_MAX_S)
         val pasoInicial = segundos - GPS_INTERVALO_MIN_S
 
-        seek.max      = GPS_INTERVALO_MAX_S - GPS_INTERVALO_MIN_S
-        seek.progress = pasoInicial
-        txt.text      = "${segundos}s"
+        tabBinding.seekGpsIntervalo.max      = GPS_INTERVALO_MAX_S - GPS_INTERVALO_MIN_S
+        tabBinding.seekGpsIntervalo.progress = pasoInicial
+        tabBinding.txtGpsIntervaloValor.text = "${segundos}s"
 
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        tabBinding.seekGpsIntervalo.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                txt.text = "${p + GPS_INTERVALO_MIN_S}s"
+                tabBinding.txtGpsIntervaloValor.text = "${p + GPS_INTERVALO_MIN_S}s"
             }
             override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
             override fun onStopTrackingTouch(sb: SeekBar?) {
@@ -723,10 +722,7 @@ class SettingsActivity : AppCompatActivity() {
         })
     }
 
-    private fun setupGpsCoordinatesEditor(v: View) {
-        val etLat = v.findViewById<EditText>(R.id.etLatDefault)
-        val etLon = v.findViewById<EditText>(R.id.etLonDefault)
-
+    private fun setupGpsCoordinatesEditor(tabBinding: TabDisplayGpsBinding) {
         val latStr = prefs.getSafeCoordinate(
             Prefs.Key.LAT_DEFAULT,
             Prefs.Key.LAT_DEFAULT_STR,
@@ -739,11 +735,15 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.Default.LON_DEFAULT
         ).toString()
 
-        etLat.setText(latStr)
-        etLon.setText(lonStr)
+        tabBinding.etLatDefault.setText(latStr)
+        tabBinding.etLonDefault.setText(lonStr)
 
-        v.findViewById<View>(R.id.btnObtenerActuales).setOnClickListener { obtenerUbiActual(etLat, etLon) }
-        v.findViewById<View>(R.id.btnGuardarCoordenadas).setOnClickListener { guardarCoords(etLat, etLon) }
+        tabBinding.btnObtenerActuales.setOnClickListener {
+            obtenerUbiActual(tabBinding.etLatDefault, tabBinding.etLonDefault)
+        }
+        tabBinding.btnGuardarCoordenadas.setOnClickListener {
+            guardarCoords(tabBinding.etLatDefault, tabBinding.etLonDefault)
+        }
     }
 
     private fun obtenerUbiActual(etLat: EditText, etLon: EditText) {
@@ -805,31 +805,29 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowNoche(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_noche", R.layout.tab_display_noche) { v ->
-            val lH   = v.findViewById<View>(R.id.layoutHorasNoche)
-            val sI   = v.findViewById<SeekBar>(R.id.seekNocheInicio)
-            val sF   = v.findViewById<SeekBar>(R.id.seekNocheFin)
-            val tI   = v.findViewById<TextView>(R.id.txtNocheInicioValor)
-            val tF   = v.findViewById<TextView>(R.id.txtNocheFinValor)
+            val tabBinding = TabDisplayNocheBinding.bind(v)
             val btns = mapOf(
-                "auto" to v.findViewById<TextView>(R.id.btnNocheAuto),
-                "on"   to v.findViewById<TextView>(R.id.btnNocheOn),
-                "off"  to v.findViewById<TextView>(R.id.btnNocheOff)
+                "auto" to tabBinding.btnNocheAuto,
+                "on"   to tabBinding.btnNocheOn,
+                "off"  to tabBinding.btnNocheOff
             )
 
             fun sel(m: String, persist: Boolean) {
                 if (persist) prefs.edit { putString(Prefs.Key.MODO_NOCHE, m) }
                 btns.forEach { (k, b) -> actualizarEstadoBoton(b, k == m) }
-                lH.visibility = if (m == "auto") View.VISIBLE else View.GONE
+                tabBinding.layoutHorasNoche.visibility = if (m == "auto") View.VISIBLE else View.GONE
             }
 
             val hI = prefs.getInt(Prefs.Key.NOCHE_HORA_INI, 21)
             val hF = prefs.getInt(Prefs.Key.NOCHE_HORA_FIN, 7)
-            sI.progress = hI; tI.text = TIME_FORMAT.format(hI)
-            sF.progress = hF; tF.text = TIME_FORMAT.format(hF)
-            sI.setOnSeekBarChangeListener(crearSeekBarListener(tI, Prefs.Key.NOCHE_HORA_INI))
-            sF.setOnSeekBarChangeListener(crearSeekBarListener(tF, Prefs.Key.NOCHE_HORA_FIN))
+            tabBinding.seekNocheInicio.progress = hI
+            tabBinding.txtNocheInicioValor.text = TIME_FORMAT.format(hI)
+            tabBinding.seekNocheFin.progress = hF
+            tabBinding.txtNocheFinValor.text = TIME_FORMAT.format(hF)
+            tabBinding.seekNocheInicio.setOnSeekBarChangeListener(crearSeekBarListener(tabBinding.txtNocheInicioValor, Prefs.Key.NOCHE_HORA_INI))
+            tabBinding.seekNocheFin.setOnSeekBarChangeListener(crearSeekBarListener(tabBinding.txtNocheFinValor, Prefs.Key.NOCHE_HORA_FIN))
             sel(prefs.getString(Prefs.Key.MODO_NOCHE, "auto") ?: "auto", false)
-            btns.forEach { (k, b) -> b?.setOnClickListener { sel(k, true) } }
+            btns.forEach { (k, b) -> b.setOnClickListener { sel(k, true) } }
         }
     }
 
@@ -841,42 +839,34 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowLed(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_led", R.layout.tab_display_led) { v ->
-            setupLedMode(v)
-            setupLedColorControls(v)
+            val tabBinding = TabDisplayLedBinding.bind(v)
+            setupLedMode(tabBinding)
+            setupLedColorControls(tabBinding)
         }
     }
 
-    private fun setupLedMode(v: View) {
-        val bD = v.findViewById<TextView>(R.id.btnLedDynamic)
-        val bS = v.findViewById<TextView>(R.id.btnLedStatic)
-        val lS = v.findViewById<View>(R.id.layoutLedStaticControls)
+    private fun setupLedMode(tabBinding: TabDisplayLedBinding) {
         fun sel(m: String, persist: Boolean) {
             if (persist) prefs.edit { putString(Prefs.Key.LED_MODE, m) }
             val d = m == "dynamic"
-            actualizarEstadoBoton(bD, d)
-            actualizarEstadoBoton(bS, !d)
-            lS.visibility = if (d) View.GONE else View.VISIBLE
+            actualizarEstadoBoton(tabBinding.btnLedDynamic, d)
+            actualizarEstadoBoton(tabBinding.btnLedStatic, !d)
+            tabBinding.layoutLedStaticControls.visibility = if (d) View.GONE else View.VISIBLE
         }
         sel(prefs.getString(Prefs.Key.LED_MODE, "dynamic") ?: "dynamic", false)
-        bD.setOnClickListener { sel("dynamic", true) }
-        bS.setOnClickListener { sel("static", true) }
+        tabBinding.btnLedDynamic.setOnClickListener { sel("dynamic", true) }
+        tabBinding.btnLedStatic.setOnClickListener { sel("static", true) }
     }
 
-    private fun setupLedColorControls(v: View) {
-        val sR = v.findViewById<SeekBar>(R.id.seekLedR)
-        val sG = v.findViewById<SeekBar>(R.id.seekLedG)
-        val sB = v.findViewById<SeekBar>(R.id.seekLedB)
-        val tH = v.findViewById<TextView>(R.id.txtLedColorHex)
-        val vP = v.findViewById<View>(R.id.viewLedColorPreview)
-
+    private fun setupLedColorControls(tabBinding: TabDisplayLedBinding) {
         fun actualizarPreview() {
-            val c = Color.rgb(sR.progress, sG.progress, sB.progress)
-            (vP.background as? GradientDrawable)?.setColor(c)
-            tH.text = "#%02X%02X%02X".format(Color.red(c), Color.green(c), Color.blue(c))
+            val c = Color.rgb(tabBinding.seekLedR.progress, tabBinding.seekLedG.progress, tabBinding.seekLedB.progress)
+            (tabBinding.viewLedColorPreview.background as? GradientDrawable)?.setColor(c)
+            tabBinding.txtLedColorHex.text = "#%02X%02X%02X".format(Color.red(c), Color.green(c), Color.blue(c))
         }
 
         fun guardarYEnviar() {
-            val c = Color.rgb(sR.progress, sG.progress, sB.progress)
+            val c = Color.rgb(tabBinding.seekLedR.progress, tabBinding.seekLedG.progress, tabBinding.seekLedB.progress)
             prefs.edit { putInt(Prefs.Key.LED_STATIC_COLOR, c) }
             ThemeManager.updatePhysicalButtonsColor(this, c)
         }
@@ -888,15 +878,20 @@ class SettingsActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
             override fun onStopTrackingTouch(sb: SeekBar?) { guardarYEnviar() }
         }
-        listOf(sR, sG, sB).forEach { it.setOnSeekBarChangeListener(listen) }
+        listOf(tabBinding.seekLedR, tabBinding.seekLedG, tabBinding.seekLedB).forEach { it.setOnSeekBarChangeListener(listen) }
 
         val cP = prefs.getInt(Prefs.Key.LED_STATIC_COLOR, Color.RED)
-        sR.progress = Color.red(cP)
-        sG.progress = Color.green(cP)
-        sB.progress = Color.blue(cP)
+        tabBinding.seekLedR.progress = Color.red(cP)
+        tabBinding.seekLedG.progress = Color.green(cP)
+        tabBinding.seekLedB.progress = Color.blue(cP)
         actualizarPreview()
 
-        configurarPresetsLed(v.findViewById(R.id.layoutLedPresets), sR, sG, sB) { guardarYEnviar() }
+        configurarPresetsLed(
+            tabBinding.layoutLedPresets,
+            tabBinding.seekLedR,
+            tabBinding.seekLedG,
+            tabBinding.seekLedB
+        ) { guardarYEnviar() }
     }
 
     private fun configurarPresetsLed(l: android.widget.LinearLayout, sR: SeekBar, sG: SeekBar, sB: SeekBar, onSync: () -> Unit) {
@@ -922,27 +917,25 @@ class SettingsActivity : AppCompatActivity() {
         marcarSidebarActivo(binding.btnMenuGeneral)
         binding.contenidoSettings.removeAllViews()
 
-        val v = layoutInflater.inflate(R.layout.section_general, binding.contenidoSettings, false)
-        val c = v.findViewById<FrameLayout>(R.id.generalContenido)
+        val sectionBinding = SectionGeneralBinding.inflate(layoutInflater, binding.contenidoSettings, false)
+        val c = sectionBinding.generalContenido
         val tabs = mapOf(
-            "about"    to v.findViewById<TextView>(R.id.tabAbout),
-            "update"   to v.findViewById<TextView>(R.id.tabUpdate),
-            "exit"     to v.findViewById<TextView>(R.id.tabExit),
-            "permisos" to v.findViewById<TextView>(R.id.tabPermisos)
+            "about"    to sectionBinding.tabAbout,
+            "update"   to sectionBinding.tabUpdate,
+            "exit"     to sectionBinding.tabExit,
+            "permisos" to sectionBinding.tabPermisos
         )
 
         fun marcar(key: String) = tabs.forEach { (k, view) ->
-            view?.let {
-                it.alpha = if (k == key) 1f else 0.5f
-                it.paint.isFakeBoldText = k == key
-                it.invalidate()
-            }
+            view.alpha = if (k == key) 1f else 0.5f
+            view.paint.isFakeBoldText = k == key
+            view.invalidate()
         }
 
-        tabs.forEach { (k, view) -> view?.setOnClickListener { marcar(k); configurarTabGeneral(k, c) } }
+        tabs.forEach { (k, view) -> view.setOnClickListener { marcar(k); configurarTabGeneral(k, c) } }
         marcar(tabInicial)
         configurarTabGeneral(tabInicial, c)
-        binding.contenidoSettings.addView(v)
+        binding.contenidoSettings.addView(sectionBinding.root)
     }
 
     private fun configurarTabGeneral(key: String, c: FrameLayout) {
@@ -957,9 +950,10 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowAbout(c: FrameLayout) {
         mostrarTab(c, "gen_about", R.layout.tab_general_about) { v ->
-            v.findViewById<TextView>(R.id.rowDeviceNameValue).text = Build.MODEL
-            v.findViewById<TextView>(R.id.rowAndroidValue).text    = "Android ${Build.VERSION.RELEASE}"
-            v.findViewById<TextView>(R.id.rowSoftwareValue).text   = obtenerVersion()
+            val tabBinding = TabGeneralAboutBinding.bind(v)
+            tabBinding.rowDeviceNameValue.text = Build.MODEL
+            tabBinding.rowAndroidValue.text    = "Android ${Build.VERSION.RELEASE}"
+            tabBinding.rowSoftwareValue.text   = obtenerVersion()
         }
     }
 
@@ -969,8 +963,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowUpdate(c: FrameLayout) {
         mostrarTab(c, "gen_update", R.layout.tab_general_update) { v ->
-            v.findViewById<TextView>(R.id.txtVersionInstalada).text = "V: ${obtenerVersion()}"
-            v.findViewById<View>(R.id.btnCheckUpdate).setOnClickListener {
+            val tabBinding = TabGeneralUpdateBinding.bind(v)
+            tabBinding.txtVersionInstalada.text = "V: ${obtenerVersion()}"
+            tabBinding.btnCheckUpdate.setOnClickListener {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RubyCrack/BL-launcher/releases")))
                 } catch (e: Exception) {
@@ -982,22 +977,22 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowExit(c: FrameLayout) {
         mostrarTab(c, "gen_exit", R.layout.tab_general_exit) { v ->
-            v.findViewById<View>(R.id.btnExit).setOnClickListener   { finishAffinity() }
-            v.findViewById<View>(R.id.btnReboot).setOnClickListener  { ejecutarReboot() }
-            v.findViewById<View>(R.id.btnReset).setOnClickListener   { restablecerConfig() }
+            val tabBinding = TabGeneralExitBinding.bind(v)
+            tabBinding.btnExit.setOnClickListener   { finishAffinity() }
+            tabBinding.btnReboot.setOnClickListener { ejecutarReboot() }
+            tabBinding.btnReset.setOnClickListener  { restablecerConfig() }
         }
     }
 
     private fun configurarShowPermisos(c: FrameLayout) {
         mostrarTab(c, "gen_permisos", R.layout.tab_general_permisos) { v ->
-            configurarFilaPermiso(v, R.id.estadoUbicacion, R.id.btnUbicacion, Manifest.permission.ACCESS_FINE_LOCATION, 2001)
-            configurarFilaPermiso(v, R.id.estadoAudio,     R.id.btnAudio,     Manifest.permission.RECORD_AUDIO,         2002)
+            val tabBinding = TabGeneralPermisosBinding.bind(v)
+            configurarFilaPermiso(tabBinding.estadoUbicacion, tabBinding.btnUbicacion, Manifest.permission.ACCESS_FINE_LOCATION, 2001)
+            configurarFilaPermiso(tabBinding.estadoAudio, tabBinding.btnAudio, Manifest.permission.RECORD_AUDIO, 2002)
         }
     }
 
-    private fun configurarFilaPermiso(v: View, stId: Int, btnId: Int, p: String, rc: Int) {
-        val st  = v.findViewById<TextView>(stId)
-        val btn = v.findViewById<View>(btnId)
+    private fun configurarFilaPermiso(st: TextView, btn: View, p: String, rc: Int) {
         val ok  = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
         st.setTextColor(if (ok) Color.GREEN else Color.RED)
         btn.visibility = if (ok) View.GONE else View.VISIBLE
@@ -1011,10 +1006,10 @@ class SettingsActivity : AppCompatActivity() {
         marcarSidebarActivo(binding.btnMenuConnections)
         binding.contenidoSettings.removeAllViews()
 
-        val v    = layoutInflater.inflate(R.layout.section_connections, binding.contenidoSettings, false)
-        val c    = v.findViewById<FrameLayout>(R.id.connectionsContenido)
-        val tabW = v.findViewById<TextView>(R.id.tabWifi)
-        val tabC = v.findViewById<TextView>(R.id.tabCelular)
+        val sectionBinding = SectionConnectionsBinding.inflate(layoutInflater, binding.contenidoSettings, false)
+        val c    = sectionBinding.connectionsContenido
+        val tabW = sectionBinding.tabWifi
+        val tabC = sectionBinding.tabCelular
 
         fun marcar(k: String) {
             tabW.alpha = if (k == "wifi") 1f else 0.5f
@@ -1025,7 +1020,7 @@ class SettingsActivity : AppCompatActivity() {
         tabW.setOnClickListener { marcar("wifi") }
         tabC.setOnClickListener { marcar("cell") }
         marcar("wifi")
-        binding.contenidoSettings.addView(v)
+        binding.contenidoSettings.addView(sectionBinding.root)
     }
 
     @Suppress("DEPRECATION")
@@ -1037,12 +1032,13 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             val wm  = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            val rv  = v.findViewById<RecyclerView>(R.id.listaRedes)
-            val sin = v.findViewById<View>(R.id.txtSinRedes)
+            val tabBinding = TabConnectionsWifiBinding.bind(v)
+            val rv  = tabBinding.listaRedes
+            val sin = tabBinding.txtSinRedes
             rv.layoutManager = LinearLayoutManager(this)
 
-            val bOn  = v.findViewById<TextView>(R.id.btnWifiOn)
-            val bOff = v.findViewById<TextView>(R.id.btnWifiOff)
+            val bOn  = tabBinding.btnWifiOn
+            val bOff = tabBinding.btnWifiOff
 
             fun upd(on: Boolean) {
                 actualizarEstadoBoton(bOn, on)
@@ -1102,8 +1098,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowCelular(c: FrameLayout) {
         mostrarTab(c, "conn_cell", R.layout.section_reservada) { v ->
-            v.findViewById<TextView>(R.id.txtReservadaNombre).text = "Cellular"
-            v.findViewById<TextView>(R.id.txtReservadaInfo).text   = "No SIM support."
+            val tabBinding = SectionReservadaBinding.bind(v)
+            tabBinding.txtReservadaNombre.text = "Cellular"
+            tabBinding.txtReservadaInfo.text   = "No SIM support."
         }
     }
 
@@ -1123,29 +1120,27 @@ class SettingsActivity : AppCompatActivity() {
         marcarSidebarActivo(binding.btnMenuFeatures)
         binding.contenidoSettings.removeAllViews()
 
-        val v = layoutInflater.inflate(R.layout.section_features_real, binding.contenidoSettings, false)
-        val c = v.findViewById<FrameLayout>(R.id.featuresRealContenido)
+        val sectionBinding = SectionFeaturesRealBinding.inflate(layoutInflater, binding.contenidoSettings, false)
+        val c = sectionBinding.featuresRealContenido
         val tabs = mapOf(
-            "gen" to v.findViewById<TextView>(R.id.tabFeatGeneral),
-            "mus" to v.findViewById<TextView>(R.id.tabFeatMusic),
-            "aut" to v.findViewById<TextView>(R.id.tabFeatAutomation),
-            "drv" to v.findViewById<TextView>(R.id.tabFeatDriver)
+            "gen" to sectionBinding.tabFeatGeneral,
+            "mus" to sectionBinding.tabFeatMusic,
+            "aut" to sectionBinding.tabFeatAutomation,
+            "drv" to sectionBinding.tabFeatDriver
         )
 
         fun marcar(k: String) {
             tabs.forEach { (key, view) ->
-                view?.let {
-                    it.alpha = if (key == k) 1f else 0.5f
-                    it.paint.isFakeBoldText = key == k
-                    it.invalidate()
-                }
+                view.alpha = if (key == k) 1f else 0.5f
+                view.paint.isFakeBoldText = key == k
+                view.invalidate()
             }
             configurarTabFeatures(k, c)
         }
 
-        tabs.forEach { (k, view) -> view?.setOnClickListener { marcar(k) } }
+        tabs.forEach { (k, view) -> view.setOnClickListener { marcar(k) } }
         marcar(tabInicial.take(3))
-        binding.contenidoSettings.addView(v)
+        binding.contenidoSettings.addView(sectionBinding.root)
     }
 
     private fun configurarTabFeatures(k: String, c: FrameLayout) {
@@ -1160,11 +1155,12 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowFeaturesGen(c: FrameLayout) {
         mostrarTab(c, "feat_gen", R.layout.tab_feautres_general) { v ->
-            configurarToggle(v.findViewById(R.id.btnWidgetOff), v.findViewById(R.id.btnWidgetOn), Prefs.Key.SHOW_ANDROID_WIDGET, true)
+            val tabBinding = TabFeautresGeneralBinding.bind(v)
+            configurarToggle(tabBinding.btnWidgetOff, tabBinding.btnWidgetOn, Prefs.Key.SHOW_ANDROID_WIDGET, true)
 
-            val btnNever = v.findViewById<TextView>(R.id.btnReturnNever)
-            val btn30s   = v.findViewById<TextView>(R.id.btnReturn30s)
-            val btn1m    = v.findViewById<TextView>(R.id.btnReturn1m)
+            val btnNever = tabBinding.btnReturnNever
+            val btn30s   = tabBinding.btnReturn30s
+            val btn1m    = tabBinding.btnReturn1m
 
             fun updReturn(m: String) {
                 actualizarEstadoBoton(btnNever, m == "never")
@@ -1178,11 +1174,11 @@ class SettingsActivity : AppCompatActivity() {
 
             val valorActual = prefs.getSafeString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
             updReturn(valorActual)
-            lanzarCargaApps(v)
+            lanzarCargaApps(tabBinding)
         }
     }
 
-    private fun lanzarCargaApps(v: View) {
+    private fun lanzarCargaApps(tabBinding: TabFeautresGeneralBinding) {
         lifecycleScope.launch {
             val apps = withContext(ioDispatcher) {
                 val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -1192,24 +1188,22 @@ class SettingsActivity : AppCompatActivity() {
                     .toList()
             }
             if (!isDestroyed) {
-                configurarSelectorApp(v, R.id.txtNavAppSeleccionada,   R.id.btnSeleccionarNavApp,    R.id.imgNavApp,   Prefs.Key.PKG_NAV,   apps)
-                configurarSelectorApp(v, R.id.txtPhoneAppSeleccionada, R.id.btnSeleccionarPhoneApp,  R.id.imgPhoneApp, Prefs.Key.PKG_PHONE, apps)
-                configurarSelectorApp(v, R.id.txtSearchAppSeleccionada,R.id.btnSeleccionarSearchApp, R.id.imgSearchApp,Prefs.Key.PKG_SEARCH,apps)
+                configurarSelectorApp(tabBinding.txtNavAppSeleccionada, tabBinding.btnSeleccionarNavApp, tabBinding.imgNavApp, Prefs.Key.PKG_NAV, apps)
+                configurarSelectorApp(tabBinding.txtPhoneAppSeleccionada, tabBinding.btnSeleccionarPhoneApp, tabBinding.imgPhoneApp, Prefs.Key.PKG_PHONE, apps)
+                configurarSelectorApp(tabBinding.txtSearchAppSeleccionada, tabBinding.btnSeleccionarSearchApp, tabBinding.imgSearchApp, Prefs.Key.PKG_SEARCH, apps)
             }
         }
     }
 
-    private fun configurarSelectorApp(v: View, tId: Int, bId: Int, iId: Int, key: String, apps: List<Pair<String, String>>) {
-        val txt = v.findViewById<TextView>(tId)
-        val img = v.findViewById<ImageView>(iId)
+    private fun configurarSelectorApp(txt: TextView, btn: View, img: ImageView, key: String, apps: List<Pair<String, String>>) {
         val pkg = prefs.getString(key, "")
 
         fun actualizarVista(p: String) {
             val app = apps.find { it.second == p } ?: apps.firstOrNull()
-            txt?.text = app?.first ?: STR_NOT_FOUND
+            txt.text = app?.first ?: STR_NOT_FOUND
             app?.let {
                 try {
-                    img?.setImageDrawable(packageManager.getApplicationIcon(it.second))
+                    img.setImageDrawable(packageManager.getApplicationIcon(it.second))
                 } catch (e: Exception) {
                     android.util.Log.e("Settings", "Icon fail: ${e.message}")
                 }
@@ -1217,7 +1211,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         actualizarVista(pkg ?: "")
-        v.findViewById<View>(bId)?.setOnClickListener {
+        btn.setOnClickListener {
             mostrarMenuSeleccionApp("App", apps) { _, p ->
                 prefs.edit().putString(key, p).apply()
                 actualizarVista(p)
@@ -1227,16 +1221,17 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowMusic(c: FrameLayout) {
         mostrarTab(c, "feat_mus", R.layout.tab_features_music) { v ->
-            configurarToggle(v.findViewById(R.id.btnResumeOff),      v.findViewById(R.id.btnResumeOn),      Prefs.Key.AUTO_RESUME,       false)
-            configurarToggle(v.findViewById(R.id.btnMusicWidgetOff), v.findViewById(R.id.btnMusicWidgetOn), Prefs.Key.SHOW_MUSIC_WIDGET, true)
-            configurarWave(v)
+            val tabBinding = TabFeaturesMusicBinding.bind(v)
+            configurarToggle(tabBinding.btnResumeOff, tabBinding.btnResumeOn, Prefs.Key.AUTO_RESUME, false)
+            configurarToggle(tabBinding.btnMusicWidgetOff, tabBinding.btnMusicWidgetOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)
+            configurarWave(tabBinding)
         }
     }
 
-    private fun configurarWave(v: View) {
-        val bOff  = v.findViewById<TextView>(R.id.btnWaveOff)
-        val bSim  = v.findViewById<TextView>(R.id.btnWaveSimulated)
-        val bReac = v.findViewById<TextView>(R.id.btnWaveReactive)
+    private fun configurarWave(tabBinding: TabFeaturesMusicBinding) {
+        val bOff  = tabBinding.btnWaveOff
+        val bSim  = tabBinding.btnWaveSimulated
+        val bReac = tabBinding.btnWaveReactive
 
         fun upd(m: String) {
             actualizarEstadoBoton(bOff,  m == "off")
@@ -1271,47 +1266,57 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowAutomation(contenido: FrameLayout) {
         mostrarTab(contenido, "feat_aut", R.layout.tab_features_automation) { v ->
-            val swReturn  = v.findViewById<Switch>(R.id.switchReturnHome)
-            val swSpeed   = v.findViewById<Switch>(R.id.switchSpeedHmi)
-            val swThermal = v.findViewById<Switch>(R.id.switchThermalWatchdog)
+            val tabBinding = TabFeaturesAutomationBinding.bind(v)
+            val swReturn  = tabBinding.switchReturnHome
+            val swSpeed   = tabBinding.switchSpeedHmi
+            val swThermal = tabBinding.switchThermalWatchdog
 
             // 1. Auto Return
-            swReturn?.let {
-                val modo = try {
-                    prefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s") ?: "30s"
-                } catch (e: Exception) { "30s" }
-                it.isChecked = modo != "never"
-                it.setOnCheckedChangeListener { _, b ->
-                    prefs.edit { putString(Prefs.Key.AUTO_LAUNCH_RETURN, if (b) "30s" else "never") }
-                }
+            val modo = try {
+                prefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s") ?: "30s"
+            } catch (e: Exception) { "30s" }
+            swReturn.isChecked = modo != "never"
+            swReturn.setOnCheckedChangeListener { _, b ->
+                prefs.edit { putString(Prefs.Key.AUTO_LAUNCH_RETURN, if (b) "30s" else "never") }
             }
 
             // 2. Speed-Adaptive HMI
-            swSpeed?.let {
-                it.isChecked = prefs.getBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, Prefs.Default.SPEED_ADAPTIVE_HMI)
-                it.setOnCheckedChangeListener { _, b ->
-                    prefs.edit { putBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, b) }
-                }
+            swSpeed.isChecked = prefs.getBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, Prefs.Default.SPEED_ADAPTIVE_HMI)
+            swSpeed.setOnCheckedChangeListener { _, b ->
+                prefs.edit { putBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, b) }
             }
 
             // 3. Thermal Watchdog
-            swThermal?.let {
-                it.isChecked = prefs.getBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, Prefs.Default.THERMAL_WATCHDOG_ON)
-                it.setOnCheckedChangeListener { _, activo ->
-                    if (activo) {
-                        mostrarPopupThermal {
-                            prefs.edit { putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, true) }
-                        }
-                        it.isChecked = false
-                    } else {
-                        prefs.edit { putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, false) }
-                    }
-                }
-            }
+            swThermal.isChecked = prefs.getBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, Prefs.Default.THERMAL_WATCHDOG_ON)
+            swThermal.setOnCheckedChangeListener { _, activo -> handleThermalWatchdogChange(swThermal, activo) }
         }
     }
 
-    private fun mostrarPopupThermal(onAccept: () -> Unit) {
+    private fun handleThermalWatchdogChange(swThermal: Switch, activo: Boolean) {
+        if (!activo) {
+            prefs.edit { putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, false) }
+            return
+        }
+
+        mostrarPopupThermal(
+            onAccept = {
+                prefs.edit { putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, true) }
+                setSwitchCheckedSilently(swThermal, true)
+            },
+            onCancel = {
+                prefs.edit { putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, false) }
+                setSwitchCheckedSilently(swThermal, false)
+            }
+        )
+    }
+
+    private fun setSwitchCheckedSilently(switch: Switch, checked: Boolean) {
+        switch.setOnCheckedChangeListener(null)
+        switch.isChecked = checked
+        switch.setOnCheckedChangeListener { _, activo -> handleThermalWatchdogChange(switch, activo) }
+    }
+
+    private fun mostrarPopupThermal(onAccept: () -> Unit, onCancel: () -> Unit) {
         AlertDialog.Builder(this)
             .setTitle("Guardian Térmico 🌡️")
             .setMessage("Esta función protege tu radio del calor extremo.\n\n" +
@@ -1323,22 +1328,24 @@ class SettingsActivity : AppCompatActivity() {
                 onAccept()
                 mostrarSeccionFeatures("automation")
             }
-            .setNegativeButton("CANCELAR", null)
+            .setNegativeButton("CANCELAR") { _, _ -> onCancel() }
+            .setOnCancelListener { onCancel() }
             .show()
     }
 
     private fun configurarShowDriver(c: FrameLayout) {
         mostrarTab(c, "feat_drv", R.layout.tab_feautres_driver) { v ->
-            configurarToggle(v.findViewById(R.id.btnDriverOff), v.findViewById(R.id.btnDriverOn), Prefs.Key.DRIVER_ASSIST, false)
+            val tabBinding = TabFeautresDriverBinding.bind(v)
+            configurarToggle(tabBinding.btnDriverOff, tabBinding.btnDriverOn, Prefs.Key.DRIVER_ASSIST, false)
         }
     }
 
     private fun mostrarSeccionReservada(n: String, b: TextView) {
         marcarSidebarActivo(b)
         binding.contenidoSettings.removeAllViews()
-        val v = layoutInflater.inflate(R.layout.section_reservada, binding.contenidoSettings, false)
-        v.findViewById<TextView>(R.id.txtReservadaNombre).text = n
-        binding.contenidoSettings.addView(v)
+        val sectionBinding = SectionReservadaBinding.inflate(layoutInflater, binding.contenidoSettings, false)
+        sectionBinding.txtReservadaNombre.text = n
+        binding.contenidoSettings.addView(sectionBinding.root)
     }
 
     private fun ejecutarReboot() {
@@ -1380,12 +1387,11 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun mostrarMenuSeleccionApp(t: String, apps: List<Pair<String, String>>, onS: (String, String) -> Unit) {
-        val v = layoutInflater.inflate(R.layout.dialog_app_selection, null)
-        val d = AlertDialog.Builder(this).setView(v).create()
-        v.findViewById<TextView>(R.id.txtDialogTitle).text = t
-        val rv = v.findViewById<RecyclerView>(R.id.rvAppList)
-        rv.layoutManager = LinearLayoutManager(this)
-        rv.adapter = AppSelectionAdapter(apps, packageManager) { label, packageName ->
+        val dialogBinding = DialogAppSelectionBinding.inflate(layoutInflater)
+        val d = AlertDialog.Builder(this).setView(dialogBinding.root).create()
+        dialogBinding.txtDialogTitle.text = t
+        dialogBinding.rvAppList.layoutManager = LinearLayoutManager(this)
+        dialogBinding.rvAppList.adapter = AppSelectionAdapter(apps, packageManager) { label, packageName ->
             onS(label, packageName)
             d.dismiss()
         }

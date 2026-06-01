@@ -80,7 +80,8 @@ class RadarOverlayManager {
     }
 
     companion object {
-        private const val MS_ENTRE_MARCADORES  = 120L
+        private const val MS_ENTRE_MARCADORES  = 16L
+        private const val MARCADORES_POR_TICK  = 5
         private const val MIN_DISTANCE_QUERY_M = 350f
         private const val MIN_ZOOM_LEVEL       = 13.5f
         private const val TAG                  = "RadarOverlayManager"
@@ -162,8 +163,13 @@ class RadarOverlayManager {
             Log.d(TAG, "Sync Radares: Total ${nuevos.size} | +${toAdd.size} | -${idsToRemove.size}")
         }
 
-        for (index in toAdd.indices) {
-            encolarMarcador(map, toAdd[index], iconoLocal, index)
+        var batchIndex = 0
+        var startIndex = 0
+        while (startIndex < toAdd.size) {
+            val endIndex = (startIndex + MARCADORES_POR_TICK).coerceAtMost(toAdd.size)
+            encolarMarcadores(map, toAdd.subList(startIndex, endIndex), iconoLocal, batchIndex)
+            startIndex = endIndex
+            batchIndex++
         }
     }
 
@@ -183,15 +189,15 @@ class RadarOverlayManager {
     }
 
     /**
-     * Encola un único marcador con retardo escalonado (Anti-Jank).
+     * Encola un lote pequeño de marcadores con retardo de frame (Anti-Jank).
      * FIX-COMPLEXITY: extraído para reducir complejidad cognitiva.
      * FIX-D: el Runnable se elimina de pendientes al ejecutarse.
      * FIX-MARKER-DUPE: guard de id antes de addMarker.
      * FIX-LIBERADO-FLAG: chequeo en el Runnable retrasado.
      */
-    private fun encolarMarcador(
+    private fun encolarMarcadores(
         map: GoogleMap,
-        info: RadarRepository.RadarInfo,
+        infos: List<RadarRepository.RadarInfo>,
         iconoLocal: BitmapDescriptor,
         index: Int
     ) {
@@ -200,18 +206,19 @@ class RadarOverlayManager {
             pendientes.remove(task)
             if (liberado.get()) return@Runnable
             if (icono == null) return@Runnable
-            // FIX-MARKER-DUPE: no duplicar si ya fue añadido por una llamada posterior.
-            if (info.id in marcadores) return@Runnable
-
-            map.addMarker(
-                MarkerOptions()
-                    .position(info.posicion)
-                    .icon(iconoLocal)
-                    .title(info.titulo)
-                    .anchor(0.5f, 0.5f)
-                    .zIndex(10f)
-                    .flat(false)
-            )?.let { marcadores[info.id] = it }
+            for (info in infos) {
+                // FIX-MARKER-DUPE: no duplicar si ya fue añadido por una llamada posterior.
+                if (info.id in marcadores) continue
+                map.addMarker(
+                    MarkerOptions()
+                        .position(info.posicion)
+                        .icon(iconoLocal)
+                        .title(info.titulo)
+                        .anchor(0.5f, 0.5f)
+                        .zIndex(10f)
+                        .flat(false)
+                )?.let { marcadores[info.id] = it }
+            }
         }
         pendientes.add(task)
         handler.postDelayed(task, index.toLong() * MS_ENTRE_MARCADORES)
