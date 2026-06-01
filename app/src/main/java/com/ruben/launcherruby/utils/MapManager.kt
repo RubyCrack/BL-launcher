@@ -225,6 +225,10 @@ class MapManager(
     private val radarRepo    = RadarRepository()
     private val radarOverlay = RadarOverlayManager()
     private var radaresActivos = true
+    private var ioThread: HandlerThread? = null
+    private var ioHandler: Handler? = null
+    private var estiloCacheResId: Int = 0
+    private var estiloCacheOptions: MapStyleOptions? = null
 
     fun inicializar(savedInstanceState: Bundle?) {
         instanciaActiva = WeakReference(this)
@@ -275,12 +279,12 @@ class MapManager(
         radarOverlay.liberar()
         uiHandler.removeCallbacksAndMessages(null)
 
-        // PERF: detener el HandlerThread de IO. Sin quit() el Looper queda vivo
-        // consumiendo un thread del SO y ~80KB de RAM de stack.
-        if (ioThread.isAlive) {
-            ioHandler.removeCallbacksAndMessages(null)
-            ioThread.quitSafely()
-        }
+        // PERF: detener el HandlerThread de IO solo si llegó a crearse.
+        val thread = ioThread
+        ioHandler?.removeCallbacksAndMessages(null)
+        ioHandler = null
+        ioThread = null
+        if (thread?.isAlive == true) thread.quitSafely()
 
         mapView.onDestroy()
 
@@ -327,11 +331,23 @@ class MapManager(
 
     // PERF: HandlerThread reutilizable para IO de mapa (estilo JSON + bitmap coche).
     // Un solo hilo de fondo es suficiente — ambas operaciones son cortas y secuenciales.
-    private val ioThread: HandlerThread by lazy {
-        HandlerThread("MapManager-IO", android.os.Process.THREAD_PRIORITY_BACKGROUND)
+    @Synchronized
+    private fun ensureIoHandler(): Handler? {
+        if (liberado.get()) return null
+        ioHandler?.let { return it }
+
+        val thread = HandlerThread("MapManager-IO", android.os.Process.THREAD_PRIORITY_BACKGROUND)
             .also { it.start() }
+        ioThread = thread
+        return Handler(thread.looper).also { ioHandler = it }
     }
-    private val ioHandler: Handler by lazy { Handler(ioThread.looper) }
+
+    private fun postIo(task: () -> Unit) {
+        val handler = ensureIoHandler() ?: return
+        handler.post {
+            if (!liberado.get()) task()
+        }
+    }
 
     /**
      * FIX-STYLE-IO: loadRawResourceStyle() lee JSON desde res/raw en eMMC lento.
@@ -344,12 +360,22 @@ class MapManager(
             "dark"  -> R.raw.map_style_dark
             else    -> if (esModoNocheActivo) R.raw.map_style_dark else R.raw.map_style_light
         }
+        if (estiloCacheResId == resId) {
+            estiloCacheOptions?.let { options ->
+                try { map.setMapStyle(options) } catch (e: Exception) {
+                    Log.e(TAG, "No se pudo aplicar el estilo JSON: $e")
+                }
+                return
+            }
+        }
         val ctx = context
-        ioHandler.post {
+        postIo {
             try {
                 val options = MapStyleOptions.loadRawResourceStyle(ctx, resId)
                 uiHandler.post {
                     if (!liberado.get()) {
+                        estiloCacheResId = resId
+                        estiloCacheOptions = options
                         try { map.setMapStyle(options) } catch (e: Exception) {
                             Log.e(TAG, "No se pudo aplicar el estilo JSON: $e")
                         }
@@ -372,7 +398,7 @@ class MapManager(
      */
     private fun crearIconoCocheAsync() {
         val ctx = context
-        ioHandler.post {
+        postIo {
             val (scaled, desc) = try {
                 val opts     = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
                 val original = BitmapFactory.decodeResource(ctx.resources, R.drawable.ic_c4, opts)

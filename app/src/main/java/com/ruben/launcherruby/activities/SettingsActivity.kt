@@ -9,7 +9,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.view.LayoutInflater
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -33,6 +32,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.adapters.AppSelectionAdapter
+import com.ruben.launcherruby.adapters.WifiAdapter
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
 import com.ruben.launcherruby.utils.*
 import kotlinx.coroutines.CoroutineDispatcher
@@ -536,27 +537,27 @@ class SettingsActivity : AppCompatActivity() {
             "dark"  to v.findViewById<TextView>(R.id.btnDark),
             "auto"  to v.findViewById<TextView>(R.id.btnAuto)
         )
-        fun sel(m: String) {
-            prefs.edit { putString(Prefs.Key.MODO_OSCURO, m) }
+        fun sel(m: String, persist: Boolean) {
+            if (persist) prefs.edit { putString(Prefs.Key.MODO_OSCURO, m) }
             btns.forEach { (k, b) -> actualizarEstadoBoton(b, k == m) }
         }
-        sel(prefs.getString(Prefs.Key.MODO_OSCURO, "dark") ?: "dark")
-        btns.forEach { (k, b) -> b?.setOnClickListener { sel(k) } }
+        sel(prefs.getString(Prefs.Key.MODO_OSCURO, "dark") ?: "dark", false)
+        btns.forEach { (k, b) -> b?.setOnClickListener { sel(k, true) } }
     }
 
     private fun setupScreenOnButtons(v: View) {
         val btnOff = v.findViewById<TextView>(R.id.btnScreenOff)
         val btnOn  = v.findViewById<TextView>(R.id.btnScreenOn)
-        fun selP(on: Boolean) {
-            prefs.edit { putBoolean(Prefs.Key.PANTALLA_ON, on) }
+        fun selP(on: Boolean, persist: Boolean) {
+            if (persist) prefs.edit { putBoolean(Prefs.Key.PANTALLA_ON, on) }
             actualizarEstadoBoton(btnOff, !on)
             actualizarEstadoBoton(btnOn, on)
             if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        selP(prefs.getBoolean(Prefs.Key.PANTALLA_ON, true))
-        btnOff.setOnClickListener { selP(false) }
-        btnOn.setOnClickListener  { selP(true) }
+        selP(prefs.getBoolean(Prefs.Key.PANTALLA_ON, true), false)
+        btnOff.setOnClickListener { selP(false, true) }
+        btnOn.setOnClickListener  { selP(true, true) }
     }
 
     private fun configurarShowBrightness(contenido: FrameLayout) {
@@ -567,8 +568,8 @@ class SettingsActivity : AppCompatActivity() {
             val seek  = v.findViewById<SeekBar>(R.id.seekBrillo)
             val txt   = v.findViewById<TextView>(R.id.txtBrilloValor)
 
-            fun selB(manual: Boolean) {
-                prefs.edit { putString(Prefs.Key.BRILLO_MODO, if (manual) "manual" else "auto") }
+            fun selB(manual: Boolean, persist: Boolean) {
+                if (persist) prefs.edit { putString(Prefs.Key.BRILLO_MODO, if (manual) "manual" else "auto") }
                 actualizarEstadoBoton(btnM, manual)
                 actualizarEstadoBoton(btnA, !manual)
                 lSeek.visibility = if (manual) View.VISIBLE else View.GONE
@@ -593,9 +594,9 @@ class SettingsActivity : AppCompatActivity() {
                 }
             })
 
-            selB(prefs.getString(Prefs.Key.BRILLO_MODO, "manual") == "manual")
-            btnM.setOnClickListener { selB(true) }
-            btnA.setOnClickListener { selB(false) }
+            selB(prefs.getString(Prefs.Key.BRILLO_MODO, "manual") == "manual", false)
+            btnM.setOnClickListener { selB(true, true) }
+            btnA.setOnClickListener { selB(false, true) }
         }
     }
 
@@ -610,14 +611,14 @@ class SettingsActivity : AppCompatActivity() {
     private fun configurarBotonPar(v: View, id1: Int, id2: Int, key: String, v1: String, v2: String) {
         val b1 = v.findViewById<TextView>(id1)
         val b2 = v.findViewById<TextView>(id2)
-        fun sel(s: String) {
-            prefs.edit { putString(key, s) }
+        fun sel(s: String, persist: Boolean) {
+            if (persist) prefs.edit { putString(key, s) }
             actualizarEstadoBoton(b1, s == v1)
             actualizarEstadoBoton(b2, s == v2)
         }
-        sel(prefs.getString(key, v1) ?: v1)
-        b1.setOnClickListener { sel(v1) }
-        b2.setOnClickListener { sel(v2) }
+        sel(prefs.getString(key, v1) ?: v1, false)
+        b1.setOnClickListener { sel(v1, true) }
+        b2.setOnClickListener { sel(v2, true) }
     }
 
     private fun configurarShowGps(contenido: FrameLayout) {
@@ -636,16 +637,16 @@ class SettingsActivity : AppCompatActivity() {
 
         val btns = mapOf("auto" to btnAuto, "light" to btnLight, "dark" to btnDark)
 
-        fun upd(m: String) {
-            prefs.edit { putString(Prefs.Key.MAP_STYLE_MODE, m) }
+        fun upd(m: String, persist: Boolean) {
+            if (persist) prefs.edit { putString(Prefs.Key.MAP_STYLE_MODE, m) }
             btns.forEach { (key, btn) -> actualizarEstadoBoton(btn, key == m) }
-            MapManager.getInstancia()?.setPreferenciaEstilo(m)
+            if (persist) MapManager.getInstancia()?.setPreferenciaEstilo(m)
         }
 
-        upd(prefs.getSafeString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE))
-        btnAuto?.setOnClickListener  { upd("auto") }
-        btnLight?.setOnClickListener { upd("light") }
-        btnDark?.setOnClickListener  { upd("dark") }
+        upd(prefs.getSafeString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE), false)
+        btnAuto?.setOnClickListener  { upd("auto", true) }
+        btnLight?.setOnClickListener { upd("light", true) }
+        btnDark?.setOnClickListener  { upd("dark", true) }
     }
 
     private fun setupGpsSwitches(v: View) {
@@ -726,11 +727,17 @@ class SettingsActivity : AppCompatActivity() {
         val etLat = v.findViewById<EditText>(R.id.etLatDefault)
         val etLon = v.findViewById<EditText>(R.id.etLonDefault)
 
-        val latStr = prefs.getString(Prefs.Key.LAT_DEFAULT_STR, null)
-            ?: prefs.getSafeFloat(Prefs.Key.LAT_DEFAULT, Prefs.Default.LAT_DEFAULT).toDouble().toString()
+        val latStr = prefs.getSafeCoordinate(
+            Prefs.Key.LAT_DEFAULT,
+            Prefs.Key.LAT_DEFAULT_STR,
+            Prefs.Default.LAT_DEFAULT
+        ).toString()
 
-        val lonStr = prefs.getString(Prefs.Key.LON_DEFAULT_STR, null)
-            ?: prefs.getSafeFloat(Prefs.Key.LON_DEFAULT, Prefs.Default.LON_DEFAULT).toDouble().toString()
+        val lonStr = prefs.getSafeCoordinate(
+            Prefs.Key.LON_DEFAULT,
+            Prefs.Key.LON_DEFAULT_STR,
+            Prefs.Default.LON_DEFAULT
+        ).toString()
 
         etLat.setText(latStr)
         etLon.setText(lonStr)
@@ -788,8 +795,8 @@ class SettingsActivity : AppCompatActivity() {
                 AlertUtils.show(this, "Longitud inválida. Debe estar entre -180 y 180")
             else -> {
                 prefs.edit {
-                    putString(Prefs.Key.LAT_DEFAULT_STR, lat.toString())
-                    putString(Prefs.Key.LON_DEFAULT_STR, lon.toString())
+                    putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, lat)
+                    putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, lon)
                 }
                 AlertUtils.show(this, "Guardado ✓")
             }
@@ -809,8 +816,8 @@ class SettingsActivity : AppCompatActivity() {
                 "off"  to v.findViewById<TextView>(R.id.btnNocheOff)
             )
 
-            fun sel(m: String) {
-                prefs.edit { putString(Prefs.Key.MODO_NOCHE, m) }
+            fun sel(m: String, persist: Boolean) {
+                if (persist) prefs.edit { putString(Prefs.Key.MODO_NOCHE, m) }
                 btns.forEach { (k, b) -> actualizarEstadoBoton(b, k == m) }
                 lH.visibility = if (m == "auto") View.VISIBLE else View.GONE
             }
@@ -821,8 +828,8 @@ class SettingsActivity : AppCompatActivity() {
             sF.progress = hF; tF.text = TIME_FORMAT.format(hF)
             sI.setOnSeekBarChangeListener(crearSeekBarListener(tI, Prefs.Key.NOCHE_HORA_INI))
             sF.setOnSeekBarChangeListener(crearSeekBarListener(tF, Prefs.Key.NOCHE_HORA_FIN))
-            sel(prefs.getString(Prefs.Key.MODO_NOCHE, "auto") ?: "auto")
-            btns.forEach { (k, b) -> b?.setOnClickListener { sel(k) } }
+            sel(prefs.getString(Prefs.Key.MODO_NOCHE, "auto") ?: "auto", false)
+            btns.forEach { (k, b) -> b?.setOnClickListener { sel(k, true) } }
         }
     }
 
@@ -843,16 +850,16 @@ class SettingsActivity : AppCompatActivity() {
         val bD = v.findViewById<TextView>(R.id.btnLedDynamic)
         val bS = v.findViewById<TextView>(R.id.btnLedStatic)
         val lS = v.findViewById<View>(R.id.layoutLedStaticControls)
-        fun sel(m: String) {
-            prefs.edit { putString(Prefs.Key.LED_MODE, m) }
+        fun sel(m: String, persist: Boolean) {
+            if (persist) prefs.edit { putString(Prefs.Key.LED_MODE, m) }
             val d = m == "dynamic"
             actualizarEstadoBoton(bD, d)
             actualizarEstadoBoton(bS, !d)
             lS.visibility = if (d) View.GONE else View.VISIBLE
         }
-        sel(prefs.getString(Prefs.Key.LED_MODE, "dynamic") ?: "dynamic")
-        bD.setOnClickListener { sel("dynamic") }
-        bS.setOnClickListener { sel("static") }
+        sel(prefs.getString(Prefs.Key.LED_MODE, "dynamic") ?: "dynamic", false)
+        bD.setOnClickListener { sel("dynamic", true) }
+        bS.setOnClickListener { sel("static", true) }
     }
 
     private fun setupLedColorControls(v: View) {
@@ -1362,14 +1369,14 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun configurarToggle(bO: TextView, bI: TextView, k: String, d: Boolean) {
-        fun u(on: Boolean) {
-            prefs.edit().putBoolean(k, on).apply()
+        fun u(on: Boolean, persist: Boolean) {
+            if (persist) prefs.edit().putBoolean(k, on).apply()
             actualizarEstadoBoton(bO, !on)
             actualizarEstadoBoton(bI, on)
         }
-        u(prefs.getBoolean(k, d))
-        bO.setOnClickListener { u(false) }
-        bI.setOnClickListener { u(true) }
+        u(prefs.getBoolean(k, d), false)
+        bO.setOnClickListener { u(false, true) }
+        bI.setOnClickListener { u(true, true) }
     }
 
     private fun mostrarMenuSeleccionApp(t: String, apps: List<Pair<String, String>>, onS: (String, String) -> Unit) {
@@ -1378,66 +1385,11 @@ class SettingsActivity : AppCompatActivity() {
         v.findViewById<TextView>(R.id.txtDialogTitle).text = t
         val rv = v.findViewById<RecyclerView>(R.id.rvAppList)
         rv.layoutManager = LinearLayoutManager(this)
-        rv.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-            inner class VH(vi: View) : RecyclerView.ViewHolder(vi) {
-                val n = vi.findViewById<TextView>(R.id.txtAppName)
-                val i = vi.findViewById<ImageView>(R.id.imgAppIcon)
-            }
-            override fun onCreateViewHolder(p: ViewGroup, t: Int) =
-                VH(layoutInflater.inflate(R.layout.item_dialog_app, p, false))
-            override fun getItemCount() = apps.size
-            override fun onBindViewHolder(h: RecyclerView.ViewHolder, p: Int) {
-                val (n, pkg) = apps[p]
-                (h as VH).n.text = n
-                try { h.i.setImageDrawable(packageManager.getApplicationIcon(pkg)) }
-                catch (e: Exception) { android.util.Log.e("Settings", "Icon fail: ${e.message}") }
-                h.itemView.setOnClickListener { onS(n, pkg); d.dismiss() }
-            }
+        rv.adapter = AppSelectionAdapter(apps, packageManager) { label, packageName ->
+            onS(label, packageName)
+            d.dismiss()
         }
         d.show()
-    }
-
-    @Suppress("DEPRECATION")
-    private class WifiAdapter(
-        private val redes: MutableList<android.net.wifi.ScanResult>,
-        private var ssidConectado: String,
-        private val onClick: () -> Unit
-    ) : RecyclerView.Adapter<WifiAdapter.VH>() {
-
-        class VH(vi: View) : RecyclerView.ViewHolder(vi) {
-            val n = vi.findViewById<TextView>(R.id.txtWifiNombre)
-            val e = vi.findViewById<TextView>(R.id.txtWifiEstado)
-            val i = vi.findViewById<ImageView>(R.id.imgWifiSenal)
-        }
-
-        override fun onCreateViewHolder(p: ViewGroup, t: Int) =
-            VH(LayoutInflater.from(p.context).inflate(R.layout.item_wifi_red, p, false))
-
-        override fun getItemCount() = redes.size
-
-        override fun onBindViewHolder(h: VH, p: Int) {
-            val s = redes[p]
-            h.n.text = s.SSID
-            h.e.visibility = if (s.SSID == ssidConectado) View.VISIBLE else View.GONE
-
-            val nivel = WifiManager.calculateSignalLevel(s.level, 5)
-            val icono = when (nivel) {
-                1    -> R.drawable.ic_wifi_1_bar
-                2    -> R.drawable.ic_wifi_2_bar
-                3    -> R.drawable.ic_wifi_3_bar
-                4    -> R.drawable.ic_wifi_4_bar
-                else -> R.drawable.ic_wifi
-            }
-            h.i.setImageResource(icono)
-            h.itemView.setOnClickListener { onClick() }
-        }
-
-        fun actualizar(nuevasRedes: List<android.net.wifi.ScanResult>, nuevaSsid: String) {
-            redes.clear()
-            redes.addAll(nuevasRedes)
-            ssidConectado = nuevaSsid
-            notifyDataSetChanged()
-        }
     }
 
     /**

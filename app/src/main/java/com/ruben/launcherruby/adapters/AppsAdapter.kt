@@ -1,4 +1,4 @@
-package com.ruben.launcherruby.activities
+package com.ruben.launcherruby.adapters
 
 import android.graphics.drawable.Drawable
 import android.util.LruCache
@@ -45,7 +45,9 @@ class AppsAdapter(
     }
 
     /** Llamar desde Activity.onTrimMemory() para liberar bajo presión de RAM. */
-    fun trimCache() { iconCache.evictAll() }
+    private val iconCacheLock = Any()
+
+    fun trimCache() { synchronized(iconCacheLock) { iconCache.evictAll() } }
 
     // ── ViewHolder ────────────────────────────────────────────────────────
 
@@ -85,9 +87,11 @@ class AppsAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val app = apps[position]
+        holder.loadJob?.cancel()
+        holder.loadJob = null
         holder.name.text = app.label
 
-        val cached = iconCache[app.packageName]
+        val cached = getCachedIcon(app.packageName)
         if (cached != null) {
             holder.icon.setImageDrawable(cached)
             // PREDICTIVE LOADING: Si el actual está en caché, adelantamos el siguiente
@@ -105,6 +109,12 @@ class AppsAdapter(
             if (!isActive) return@launch
             withContext(DispatcherProvider.main) {
                 if (!isActive) return@withContext
+                val currentPos = holder.adapterPosition
+                if (currentPos == RecyclerView.NO_POSITION ||
+                    apps.getOrNull(currentPos)?.packageName != app.packageName
+                ) {
+                    return@withContext
+                }
                 holder.icon.setImageDrawable(drawable ?: getDefaultIcon(holder.itemView.context))
                 // Tras cargar el actual, intentamos precargar el siguiente
                 precargarSiguiente(position, holder.itemView.context.applicationContext)
@@ -116,7 +126,7 @@ class AppsAdapter(
         val nextPos = currentPos + 1
         if (nextPos < apps.size) {
             val nextApp = apps[nextPos]
-            if (iconCache[nextApp.packageName] == null) {
+            if (getCachedIcon(nextApp.packageName) == null) {
                 // Lanzamos precarga en segundo plano absoluto (IO)
                 scope.launch(DispatcherProvider.io) {
                     fetchAndCacheIcon(nextApp, context)
@@ -127,14 +137,21 @@ class AppsAdapter(
 
     private fun fetchAndCacheIcon(app: AppInfo, context: android.content.Context): Drawable? {
         return try {
-            val cached = iconCache[app.packageName]
+            val cached = getCachedIcon(app.packageName)
             if (cached != null) return cached
             
             val pm = context.packageManager
             pm.getApplicationIcon(app.packageName).also { d ->
-                iconCache.put(app.packageName, d)
+                putCachedIcon(app.packageName, d)
             }
         } catch (_: Exception) { null }
+    }
+
+    private fun getCachedIcon(packageName: String): Drawable? =
+        synchronized(iconCacheLock) { iconCache[packageName] }
+
+    private fun putCachedIcon(packageName: String, drawable: Drawable) {
+        synchronized(iconCacheLock) { iconCache.put(packageName, drawable) }
     }
 
     private fun getDefaultIcon(context: android.content.Context): Drawable? {

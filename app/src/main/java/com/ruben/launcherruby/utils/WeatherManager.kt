@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * WeatherManager v4.1 — Gold Master Automotive Edition
+ * WeatherManager v4.2 — Attempt-Throttle + Network-Failure Backoff Edition
  *
  * FIXES v4.1:
  *
@@ -87,8 +87,9 @@ class WeatherManager(
     companion object {
         private const val URL_TEMPLATE    = "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current_weather=true"
         private const val THROTTLE_MS     = 900_000L
-        private const val KEY_LAST_FETCH  = "last_weather_fetch"
-        private const val KEY_CACHE_TEMP  = "weather_cache_temp"
+        private const val KEY_LAST_FETCH   = "last_weather_fetch"
+        private const val KEY_LAST_ATTEMPT = "last_weather_attempt"
+        private const val KEY_CACHE_TEMP   = "weather_cache_temp"
         private const val KEY_CACHE_EMOJI = "weather_cache_emoji"
         private const val KEY_CACHE_TEXTO = "weather_cache_texto"
         private const val KEY_CACHE_CODE  = "weather_cache_code"
@@ -168,10 +169,20 @@ class WeatherManager(
     }
 
     private fun validarPeticion(ignorarThrottle: Boolean): Boolean {
-        val ultimaAct = prefs?.getLong(KEY_LAST_FETCH, 0L) ?: 0L
-        val ahora     = System.currentTimeMillis()
-        if (!ignorarThrottle && (ahora - ultimaAct < THROTTLE_MS)) return false
-        return consultaEnCurso.compareAndSet(false, true)
+        val p = prefs
+        val ahora = System.currentTimeMillis()
+        val ultimaOk = p?.getLong(KEY_LAST_FETCH, 0L) ?: 0L
+        val ultimoIntento = p?.getLong(KEY_LAST_ATTEMPT, 0L) ?: 0L
+        val ultimaActividad = maxOf(ultimaOk, ultimoIntento)
+
+        // FIX-ATTEMPT-THROTTLE (v4.2): si la red falla, también se limita el
+        // siguiente intento. Antes solo se guardaba KEY_LAST_FETCH al éxito,
+        // permitiendo ráfagas de reintentos con WiFi débil o API no disponible.
+        if (!ignorarThrottle && (ahora - ultimaActividad < THROTTLE_MS)) return false
+        if (!consultaEnCurso.compareAndSet(false, true)) return false
+
+        p?.edit { putLong(KEY_LAST_ATTEMPT, ahora) }
+        return true
     }
 
     private suspend fun realizarConsultaOkHttp(client: OkHttpClient, lat: Double, lon: Double) {
@@ -256,7 +267,9 @@ class WeatherManager(
 
     private fun guardarEnCache(newState: WeatherState) {
         prefs?.edit {
-            putLong(KEY_LAST_FETCH,    System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            putLong(KEY_LAST_FETCH,    now)
+            putLong(KEY_LAST_ATTEMPT,  now)
             putInt(KEY_CACHE_TEMP,     newState.temperatura)
             putString(KEY_CACHE_EMOJI, newState.emoji)
             putString(KEY_CACHE_TEXTO, newState.textoCorto)
@@ -265,10 +278,17 @@ class WeatherManager(
     }
 
     fun pedirConPrefs(ignorarThrottle: Boolean = false) {
-        val lat = (prefs?.getSafeFloat(Prefs.Key.LAT_DEFAULT, Prefs.Default.LAT_DEFAULT)
-            ?: Prefs.Default.LAT_DEFAULT).toDouble()
-        val lon = (prefs?.getSafeFloat(Prefs.Key.LON_DEFAULT, Prefs.Default.LON_DEFAULT)
-            ?: Prefs.Default.LON_DEFAULT).toDouble()
+        val p = prefs
+        val lat = p?.getSafeCoordinate(
+            Prefs.Key.LAT_DEFAULT,
+            Prefs.Key.LAT_DEFAULT_STR,
+            Prefs.Default.LAT_DEFAULT
+        ) ?: Prefs.Default.LAT_DEFAULT.toDouble()
+        val lon = p?.getSafeCoordinate(
+            Prefs.Key.LON_DEFAULT,
+            Prefs.Key.LON_DEFAULT_STR,
+            Prefs.Default.LON_DEFAULT
+        ) ?: Prefs.Default.LON_DEFAULT.toDouble()
         pedir(lat, lon, ignorarThrottle)
     }
 

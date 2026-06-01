@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
+import com.ruben.launcherruby.adapters.AppsAdapter
 import com.ruben.launcherruby.databinding.ActivityAppsBinding
 import com.ruben.launcherruby.models.AppInfo
 import com.ruben.launcherruby.utils.DispatcherProvider

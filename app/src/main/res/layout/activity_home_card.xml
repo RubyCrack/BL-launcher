@@ -552,7 +552,7 @@
                 android:layout_height="match_parent">
 
                 <com.ruben.launcherruby.views.AnimatedGradientView
-                    android:id="@+id/animatedBackground"
+                    android:id="@+id/musicAnimatedBackground"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"/>
 

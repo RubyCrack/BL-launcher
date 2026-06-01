@@ -1,7 +1,7 @@
 package com.ruben.launcherruby.utils
 
 /**
- * AudioEnergyFilter v1.1 — SampleRate-Aware + Analyze-Guard Edition
+ * AudioEnergyFilter v1.2 — Complex-FFT-Magnitude Edition
  *
  * FIXES v1.1 sobre v1.0:
  *
@@ -149,8 +149,14 @@ class AudioEnergyFilter {
 
         var k = 1
         while (k <= end) {
-            val re  = fft[k * 2].toInt()
-            val mag = if (re < 0) -re else re
+            val base = k * 2
+            val re   = fft[base].toInt()
+            val im   = fft[base + 1].toInt()
+            // FIX-MAG (v1.2): usar componente real + imaginaria.
+            // Evita sqrt() y sigue siendo mucho más representativo que usar solo re.
+            val absRe = if (re < 0) -re else re
+            val absIm = if (im < 0) -im else im
+            val mag   = absRe + absIm
 
             when {
                 k <= c.binBassEnd -> energyBass   += mag

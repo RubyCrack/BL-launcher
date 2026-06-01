@@ -9,7 +9,7 @@ import android.view.animation.LinearInterpolator
 import com.ruben.launcherruby.utils.ThemeManager
 
 /**
- * AnimatedGradientView v5.1 — NullShader-Guard + LerpColor-Clamp Edition
+ * AnimatedGradientView v5.2 — No-Shader-OnDraw + Low-GPU Edition
  *
  * Correcciones v5.1 sobre v5.0:
  *
@@ -66,7 +66,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     // FIX-D (v5.0): TABLE_SIZE como const val en companion → inlineado por el compilador.
     companion object {
         private const val TABLE_SIZE   = 360
-        private const val THROTTLE_MS  = 48L       // ~20 FPS estables
+        private const val THROTTLE_MS  = 100L      // ~10 FPS: fondo decorativo, menor carga GPU
         private const val DURACION_MS  = 30_000L
     }
 
@@ -116,6 +116,7 @@ class AnimatedGradientView @JvmOverloads constructor(
             gradientColors[2] = colorDeep
 
             shaderSucio = true
+            buildShader()
             if (!animadorActivo) postInvalidateOnAnimation()
         }
     }
@@ -144,18 +145,18 @@ class AnimatedGradientView @JvmOverloads constructor(
     fun setColores(colorVibrante: Int, colorOscuro: Int) {
         if (colorVibrante == colorPrincipal && colorOscuro == colorFondo) return
 
+        // FIX-L (v5.2): sin transición animada de shader.
+        // La versión anterior reconstruía un RadialGradient durante 600ms de transición.
+        // En una GE8300 es mejor aplicar el tema de golpe: cero churn de shaders.
         colorTransitionAnimator.cancel()
-
-        // FIX-B (v5.0): guardar puntos de inicio/fin en campos de clase para el listener
-        transStartVibrant = colorPrincipal
-        transStartDark    = colorFondo
-        transStartDeep    = gradientColors[2]
-        transEndVibrant   = colorVibrante
-        transEndDark      = colorOscuro
-        transEndDeep      = ThemeManager.dimColor(colorOscuro, 0.2f)
-
-        colorTransitionAnimator.setFloatValues(0f, 1f)
-        colorTransitionAnimator.start()
+        colorPrincipal = colorVibrante
+        colorFondo     = colorOscuro
+        gradientColors[0] = colorPrincipal
+        gradientColors[1] = colorFondo
+        gradientColors[2] = ThemeManager.dimColor(colorOscuro, 0.2f)
+        shaderSucio = true
+        buildShader()
+        postInvalidateOnAnimation()
     }
 
     fun reanudarAnimador() = setAnimadorActivo(true)
@@ -167,6 +168,8 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        shaderSucio = true
+        buildShader()
         iniciarAnimador()
     }
 
@@ -177,6 +180,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         animator = null
         colorTransitionAnimator.cancel()
         gradientCache = null
+        paint.shader = null
         super.onDetachedFromWindow()
     }
 
@@ -200,6 +204,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         oscY    = altura  / 2.5f
         shaderSucio = true
         matrizSucia = true   // FIX-F (v5.0): geometría nueva → matriz inválida
+        buildShader()
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -208,7 +213,10 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         if (anchura == 0f || altura == 0f) return
-        if (shaderSucio) buildShader()
+        if (gradientCache == null) {
+            canvas.drawColor(colorFondo)
+            return
+        }
 
         // FIX-J (v5.1): sustituir gradientCache!! por comprobación segura.
         // buildShader() puede retornar sin asignar gradientCache si radio <= 0f.

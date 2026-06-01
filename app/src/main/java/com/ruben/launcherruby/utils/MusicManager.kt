@@ -207,6 +207,11 @@ class MusicManager(private val context: Context) {
 
     private var ultimoEstadoRadioValido: MusicState? = null
     private var ultimaCaratulaRadioValida: Bitmap? = null
+    private var ultimaCaratulaRaw: Bitmap? = null
+    private var ultimaCaratulaProcesada: Bitmap? = null
+    private var ultimaCaratulaGeneration = -1
+    private var ultimaCaratulaWidth = -1
+    private var ultimaCaratulaHeight = -1
 
     var paquetePreferido: String?
         get() = prefs.getString(Prefs.Key.MUSICA_PKG_PREF, null)
@@ -283,6 +288,8 @@ class MusicManager(private val context: Context) {
         _caratula.value = null
         ultimoEstadoRadioValido   = null
         ultimaCaratulaRadioValida = null
+        ultimaCaratulaRaw         = null
+        ultimaCaratulaProcesada   = null
         perfilCache               = null
     }
 
@@ -397,8 +404,16 @@ class MusicManager(private val context: Context) {
     private fun scaleBitmapIfNeeded(src: Bitmap?): Bitmap? {
         src ?: return null
         val max = MAX_CARATULA_PX
+        val generation = src.generationId
+        if (src === ultimaCaratulaRaw &&
+            generation == ultimaCaratulaGeneration &&
+            src.width == ultimaCaratulaWidth &&
+            src.height == ultimaCaratulaHeight
+        ) {
+            return ultimaCaratulaProcesada
+        }
 
-        return if (src.width > max || src.height > max) {
+        val processed = if (src.width > max || src.height > max) {
             val ratio = max.toFloat() / maxOf(src.width, src.height)
             val w = (src.width  * ratio).toInt().coerceAtLeast(1)
             val h = (src.height * ratio).toInt().coerceAtLeast(1)
@@ -412,6 +427,13 @@ class MusicManager(private val context: Context) {
             // porque el sistema puede reciclar el bitmap de MediaMetadata entre callbacks.
             src.copy(Bitmap.Config.RGB_565, false)
         }
+
+        ultimaCaratulaRaw = src
+        ultimaCaratulaProcesada = processed
+        ultimaCaratulaGeneration = generation
+        ultimaCaratulaWidth = src.width
+        ultimaCaratulaHeight = src.height
+        return processed
     }
 
     private fun conectarSesion(controllers: List<MediaController>) {

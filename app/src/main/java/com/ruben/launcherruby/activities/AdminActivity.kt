@@ -4,12 +4,15 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.graphics.Outline
 import android.location.Geocoder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.ArrayAdapter
 import androidx.activity.result.contract.ActivityResultContracts
@@ -89,13 +92,34 @@ class AdminActivity : AppCompatActivity() {
             cargarDatos() // Cargar datos después de tener los launchers
         }
         
+        configurarClipPerfil()
         configurarListeners()
+    }
+
+    private fun configurarClipPerfil() {
+        val redondeo = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setOval(0, 0, view.width, view.height)
+            }
+        }
+        binding.imgPapaAdmin.outlineProvider = redondeo
+        binding.imgPapaAdmin.clipToOutline = true
+        binding.imgRubenAdmin.outlineProvider = redondeo
+        binding.imgRubenAdmin.clipToOutline = true
     }
 
     override fun onResume() {
         super.onResume()
         window.ocultarBarrasSistema()
         aplicarTema()
+    }
+
+    override fun onDestroy() {
+        searchJob?.cancel()
+        okHttpClient.dispatcher.cancelAll()
+        okHttpClient.dispatcher.executorService.shutdown()
+        okHttpClient.connectionPool.evictAll()
+        super.onDestroy()
     }
 
     private fun aplicarTema() {
@@ -238,13 +262,17 @@ class AdminActivity : AppCompatActivity() {
                 if (address == null) {
                     val coords = fallbackCoordenadasNominatim(ubicacion)
                     if (coords != null) {
-                        runOnUiThread { guardarLatLon(coords.first, coords.second) }
+                        withContext(DispatcherProvider.main) {
+                            if (!isDestroyed) guardarLatLon(coords.first, coords.second)
+                        }
                         return@launch
                     }
                 }
 
                 if (!isDestroyed && address != null) {
-                    runOnUiThread { guardarLatLon(address.latitude, address.longitude) }
+                    withContext(DispatcherProvider.main) {
+                        if (!isDestroyed) guardarLatLon(address.latitude, address.longitude)
+                    }
                 }
             } catch (e: Exception) {
                 android.util.Log.e("AdminActivity", "Error crítico Geocoding: ${e.message}")
@@ -254,7 +282,7 @@ class AdminActivity : AppCompatActivity() {
 
     private suspend fun fallbackCoordenadasNominatim(query: String): Pair<Double, Double>? = withContext(DispatcherProvider.io) {
         try {
-            val url = "https://nominatim.openstreetmap.org/search?q=${query.replace(" ", "+")}&format=json&limit=1"
+            val url = "https://nominatim.openstreetmap.org/search?q=${Uri.encode(query)}&format=json&limit=1"
             val request = Request.Builder().url(url).header("User-Agent", "BlackBirdLauncher").build()
             okHttpClient.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
@@ -274,8 +302,8 @@ class AdminActivity : AppCompatActivity() {
 
     private fun guardarLatLon(lat: Double, lon: Double) {
         prefs.edit {
-            putFloat(Prefs.Key.LAT_DEFAULT, lat.toFloat())
-            putFloat(Prefs.Key.LON_DEFAULT, lon.toFloat())
+            putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, lat)
+            putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, lon)
         }
     }
 
@@ -294,7 +322,7 @@ class AdminActivity : AppCompatActivity() {
 
     private suspend fun buscarSugerenciasUbicacion(query: String): List<String> = withContext(DispatcherProvider.io) {
         try {
-            val url = "https://nominatim.openstreetmap.org/search?q=${query.replace(" ", "+")}&countrycodes=es&format=json&limit=5"
+            val url = "https://nominatim.openstreetmap.org/search?q=${Uri.encode(query)}&countrycodes=es&format=json&limit=5"
             val request = Request.Builder().url(url).header("User-Agent", "BlackBirdLauncher").build()
             okHttpClient.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
@@ -324,7 +352,7 @@ class AdminActivity : AppCompatActivity() {
                         inJustDecodeBounds = true
                         BitmapFactory.decodeFile(path, this)
                         // Sampling agresivo: limitamos a ~200px (suficiente para perfil de admin)
-                        inSampleSize = if (outWidth > 200) outWidth / 200 else 1
+                        inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 200)
                         inJustDecodeBounds = false
                         inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
                     }
