@@ -82,17 +82,14 @@
                         android:paddingHorizontal="24dp">
 
                         <!--
-                            Foto circular usando FrameLayout + bg_perfil_papa.xml (oval shape)
-                            con clipToOutline=true. El drawable oval hace que el outline
-                            sea circular y clipToOutline recorta la imagen a esa forma.
+                            Foto circular usando FrameLayout + bg_perfil_papa.xml.
+                            El recorte se aplica desde AdminActivity para mantener API 28 limpio.
                         -->
                         <FrameLayout
                             android:id="@+id/imgPapaAdmin"
                             android:layout_width="160dp"
                             android:layout_height="160dp"
                             android:background="@drawable/bg_perfil_papa"
-                            android:clipToOutline="true"
-                            android:outlineProvider="background"
                             android:clickable="true"
                             android:focusable="true">
 
@@ -197,8 +194,6 @@
                             android:layout_width="160dp"
                             android:layout_height="160dp"
                             android:background="@drawable/bg_perfil_ruben"
-                            android:clipToOutline="true"
-                            android:outlineProvider="background"
                             android:clickable="true"
                             android:focusable="true">
 

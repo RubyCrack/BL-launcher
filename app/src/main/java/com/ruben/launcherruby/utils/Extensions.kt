@@ -55,6 +55,36 @@ fun SharedPreferences.getSafeInt(key: String, default: Int): Int =
     }
 
 /**
+ * Lee una coordenada manteniendo compatibilidad con versiones que guardaron
+ * String y versiones que guardaron Float.
+ */
+fun SharedPreferences.getSafeCoordinate(
+    floatKey: String,
+    stringKey: String,
+    default: Float
+): Double {
+    try {
+        getString(stringKey, null)?.toDoubleOrNull()?.let { return it }
+    } catch (_: Exception) {
+        // La clave pudo existir como otro tipo en versiones anteriores.
+    }
+    return getSafeFloat(floatKey, default).toDouble()
+}
+
+/**
+ * Escribe coordenadas en formato Float legacy y String preciso.
+ */
+fun SharedPreferences.Editor.putCoordinate(
+    floatKey: String,
+    stringKey: String,
+    value: Double
+): SharedPreferences.Editor {
+    putFloat(floatKey, value.toFloat())
+    putString(stringKey, value.toString())
+    return this
+}
+
+/**
  * Oculta las barras del sistema (status bar + navigation bar).
  * API 28 compatible.
  */

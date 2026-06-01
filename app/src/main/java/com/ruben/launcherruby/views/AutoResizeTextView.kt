@@ -2,13 +2,14 @@ package com.ruben.launcherruby.views
 
 import android.content.Context
 import android.text.TextPaint
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
 import kotlin.math.abs
 import androidx.appcompat.widget.AppCompatTextView
 
 /**
- * AutoResizeTextView v3.0 — Automotive Safety Edition
+ * AutoResizeTextView v3.1 — No-Marquee-By-Default + No-ToString-Measure Edition
  *
  * Cambios respecto a v2.0:
  *
@@ -56,7 +57,8 @@ class AutoResizeTextView @JvmOverloads constructor(
     private val maxTextSizePx: Float
 
     private val testPaint = TextPaint()
-    private var lastText: String? = null
+    private var lastTextVersion = 0
+    private var measuredTextVersion = -1
     private var lastWidth = 0
 
     init {
@@ -65,24 +67,29 @@ class AutoResizeTextView @JvmOverloads constructor(
         maxTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MAX_TEXT_SIZE_SP, dm)
 
         maxLines = 1
-        ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
-        marqueeRepeatLimit = -1
-        isSelected = true
+        ellipsize = TextUtils.TruncateAt.END
+        marqueeRepeatLimit = 0
+        isSelected = false
+    }
+
+    override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {
+        super.onTextChanged(text, start, before, count)
+        lastTextVersion++
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val currentText = text?.toString() ?: ""
+        val currentText = text ?: ""
 
         // Cache: evita recalcular si texto y ancho no han cambiado.
-        // Cubre el caso de re-mediciones por requestLayout() interno de setTextSize().
-        if (width == lastWidth && currentText == lastText) {
+        // Usa contador de versión para no hacer text.toString() durante measure.
+        if (width == lastWidth && measuredTextVersion == lastTextVersion) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             return
         }
 
         lastWidth = width
-        lastText = currentText
+        measuredTextVersion = lastTextVersion
 
         if (width > 0 && currentText.isNotEmpty()) {
             reflowText(currentText, width)
@@ -91,7 +98,7 @@ class AutoResizeTextView @JvmOverloads constructor(
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
-    private fun reflowText(text: String, availableWidth: Int) {
+    private fun reflowText(text: CharSequence, availableWidth: Int) {
         // compoundPaddingRight incluye drawables end, consistente con
         // compoundPaddingLeft usado en el lado izquierdo.
         val maxWidth = availableWidth - compoundPaddingLeft - compoundPaddingRight
@@ -102,7 +109,7 @@ class AutoResizeTextView @JvmOverloads constructor(
 
         // Caso rápido: el texto ya cabe al tamaño máximo → sin bucle.
         testPaint.textSize = maxTextSizePx
-        if (testPaint.measureText(text) <= maxWidth) {
+        if (testPaint.measureText(text, 0, text.length) <= maxWidth) {
             if (abs(paint.textSize - maxTextSizePx) > 0.5f) {
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, maxTextSizePx)
             }
@@ -111,7 +118,7 @@ class AutoResizeTextView @JvmOverloads constructor(
 
         // Caso rápido: ni al tamaño mínimo cabe → fijar mínimo y dejar al marquee.
         testPaint.textSize = minTextSizePx
-        if (testPaint.measureText(text) > maxWidth) {
+        if (testPaint.measureText(text, 0, text.length) > maxWidth) {
             if (abs(paint.textSize - minTextSizePx) > 0.5f) {
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, minTextSizePx)
             }
@@ -128,7 +135,7 @@ class AutoResizeTextView @JvmOverloads constructor(
         repeat(8) { // 8 iteraciones = precisión de 0.15px sobre 40px de rango: suficiente
             val mid = (lo + hi) * 0.5f
             testPaint.textSize = mid
-            if (testPaint.measureText(text) <= maxWidth) {
+            if (testPaint.measureText(text, 0, text.length) <= maxWidth) {
                 targetSizePx = mid
                 lo = mid
             } else {

@@ -11,7 +11,7 @@ import com.ruben.launcherruby.utils.AudioEnergyFilter
 import kotlin.math.abs
 
 /**
- * RadioWaveView v5.4 — SR-Fix + Crash-Guard + LinearInterpolator-Reuse Edition
+ * RadioWaveView v5.5 — Visualizer-Race-Safe Edition
  * Optimizado para MediaTek AC8257 / PowerVR GE8300
  *
  * FIXES v5.4 sobre v5.3:
@@ -35,7 +35,7 @@ import kotlin.math.abs
  *   cachedHalfSize=0 y currentFft!=null, la expresión:
  *     coerceIn(0, cachedHalfSize - 1) → coerceIn(0, -1)
  *   lanzaba IllegalArgumentException (min > max) crashando el render.
- *   Fix: guard `if (cachedHalfSize <= 0) return 0.08f` al inicio del branch
+ *   Fix: guard de half-size inválido al inicio del branch
  *   FFT en amplitudeFor(). Si el half-size es inválido, se devuelve el valor
  *   idle, evitando el crash sin pérdida de estado visible.
  *   Verificado: no afecta al path SIMULATED ni al path STOPPED porque ambos
@@ -205,18 +205,29 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     fun iniciarConVisualizer(audioSessionId: Int) {
+        if (mode == Mode.VISUALIZER && visualizer != null) {
+            visibility = VISIBLE
+            return
+        }
+
         detener()
         // FIX-SMOOTH-TIME-RESET-ON-VISUALIZER (v5.3): resetear timestamp de smooth
         // para evitar un dt gigante en el primer frame del nuevo modo.
         lastSmoothTimeMs = 0L
+
+        var localVisualizer: Visualizer? = null
         try {
-            val v       = Visualizer(audioSessionId)
+            val v = Visualizer(audioSessionId)
+            localVisualizer = v
+
             val range   = Visualizer.getCaptureSizeRange()
             val bufSize = range[1]
 
-            fftBufA = ByteArray(bufSize)
-            fftBufB = ByteArray(bufSize)
-            fftData = fftBufA
+            val bufferA = ByteArray(bufSize)
+            val bufferB = ByteArray(bufSize)
+            fftBufA = bufferA
+            fftBufB = bufferB
+            fftData = bufferA
             cachedHalfSize = bufSize / 2
 
             v.captureSize = bufSize
@@ -224,13 +235,18 @@ class RadioWaveView @JvmOverloads constructor(
                 object : Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(vis: Visualizer, w: ByteArray, s: Int) = Unit
                     override fun onFftDataCapture(vis: Visualizer, fft: ByteArray, s: Int) {
-                        val dest = if (fftData === fftBufA) fftBufB!! else fftBufA!!
+                        // FIX-RACE (v5.5): releaseVisualizer() puede nullificar los buffers
+                        // mientras llega un callback tardío desde el hilo del HAL de audio.
+                        val a = fftBufA ?: return
+                        val b = fftBufB ?: return
+                        if (fft.size != a.size) return
+
+                        val dest = if (fftData === a) b else a
                         fft.copyInto(dest)
                         fftData = dest
                         // FIX-SR-PASS (v5.4): pasar el SR real en Hz al filtro.
                         // `s` es el samplingRate en mHz según la API de Android Visualizer.
-                        // s / 1000 → Hz. Activa la calibración SR-aware de AudioEnergyFilter
-                        // v1.1 que hasta ahora quedaba desactivada por usar el default 44100.
+                        // s / 1000 → Hz. Activa la calibración SR-aware de AudioEnergyFilter.
                         if (energyFilter.analyze(dest, s / 1000)) safePostInvalidate()
                     }
                 },
@@ -240,15 +256,29 @@ class RadioWaveView @JvmOverloads constructor(
             )
             v.enabled  = true
             visualizer = v
+            localVisualizer = null
             mode       = Mode.VISUALIZER
         } catch (e: Exception) {
-            // AUTO-RESCUE: Si el Audio HAL falla (común en Android 9 HU), simular.
+            // AUTO-RESCUE: si el HAL falla tras crear el Visualizer, liberarlo explícitamente
+            // antes de entrar en modo simulado para no dejar recursos nativos colgados.
+            localVisualizer?.let { v ->
+                runCatching { v.setDataCaptureListener(null, 0, false, false) }
+                runCatching { v.enabled = false }
+                runCatching { v.release() }
+            }
             iniciar()
         }
         visibility = VISIBLE
     }
 
     fun iniciar() {
+        if (mode == Mode.SIMULATED && simAnimator != null) {
+            visibility = VISIBLE
+            if (isShown) simAnimator?.resume()
+            return
+        }
+
+        releaseVisualizer()
         detenerAnimadorSimulado()
         mode             = Mode.SIMULATED
         lastSmoothTimeMs = 0L
@@ -360,20 +390,23 @@ class RadioWaveView @JvmOverloads constructor(
         }
     }
 
-    private fun amplitudeFor(index: Int, currentFft: ByteArray?): Float = when {
-        currentFft != null -> {
+    private fun amplitudeFor(index: Int, currentFft: ByteArray?): Float {
+        val halfSize = cachedHalfSize
+        return when {
+            currentFft != null && halfSize > 0 -> {
             // FIX-AMP-CRASH-GUARD (v5.4): race condition entre releaseVisualizer()
             // (pone cachedHalfSize=0 en el UI thread) y el callback del Visualizer
             // (puede escribir fftData justo después de que detener() lo ponga a null).
             // Si cachedHalfSize=0, coerceIn(0, -1) lanzaría IllegalArgumentException.
             // Devolver el valor idle es correcto: si el half-size es inválido, el
             // Visualizer está siendo liberado y no hay datos válidos que mostrar.
-            if (cachedHalfSize <= 0) return 0.08f
-            val i = (index * cachedHalfSize / BAR_COUNT).coerceIn(0, cachedHalfSize - 1)
+            val i = (index * halfSize / BAR_COUNT).coerceIn(0, halfSize - 1)
             (abs(currentFft[i].toInt()) * 0.0078125f).coerceIn(0.05f, 1f)
         }
-        mode == Mode.SIMULATED -> ampTable[index]
-        else -> 0.08f + (index % 3) * 0.02f
+            currentFft != null -> 0.08f
+            mode == Mode.SIMULATED -> ampTable[index]
+            else -> 0.08f + (index % 3) * 0.02f
+        }
     }
 
     /**
@@ -425,9 +458,11 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     private fun releaseVisualizer() {
-        runCatching { visualizer?.enabled = false }
-        runCatching { visualizer?.release() }
+        val v = visualizer
         visualizer = null
+        runCatching { v?.setDataCaptureListener(null, 0, false, false) }
+        runCatching { v?.enabled = false }
+        runCatching { v?.release() }
         fftBufA    = null
         fftBufB    = null
         // FIX-CACHED-HALF-SIZE-RESET (v5.3): evitar que amplitudeFor() use un

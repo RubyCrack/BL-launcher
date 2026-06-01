@@ -63,6 +63,7 @@ class RadarOverlayManager {
     // @MainThread-only: todos los accesos ocurren en Main thread.
     private val pendientes = mutableListOf<Runnable>()
     private val marcadores = mutableMapOf<Long, Marker>()
+    private var updateJob: Job? = null
 
     private var icono:       BitmapDescriptor? = null
     private var bitmapIcono: Bitmap?           = null
@@ -111,7 +112,8 @@ class RadarOverlayManager {
     fun actualizar(map: GoogleMap, nuevos: List<RadarRepository.RadarInfo>, anchorLocation: Location?) {
         if (liberado.get()) return
 
-        scope.launch {
+        updateJob?.cancel()
+        updateJob = scope.launch {
             // Único trabajo en Default: construir el índice sobre la lista
             // inmutable recibida como parámetro — sin tocar marcadores.
             val nuevosMap = nuevos.associateBy { it.id }
@@ -138,12 +140,19 @@ class RadarOverlayManager {
         // FIX-ANCHOR-THREAD: escritura en Main, igual que la lectura.
         if (anchorLocation != null) lastAnchorLocation = anchorLocation
 
+        if (nuevos.isEmpty()) {
+            cancelarPendientes()
+            eliminarObsoletos(marcadores.keys.toList())
+            return
+        }
+
         val idsToRemove = marcadores.keys.filter { it !in nuevosMap }
         val toAdd       = nuevosMap.filter { (id, _) -> id !in marcadores }.values.toList()
 
         if (idsToRemove.isEmpty() && toAdd.isEmpty()) return
 
         eliminarObsoletos(idsToRemove)
+        cancelarPendientes()
 
         val iconoLocal = icono ?: return
 
@@ -166,6 +175,11 @@ class RadarOverlayManager {
         for (id in idsToRemove) {
             marcadores.remove(id)?.remove()
         }
+    }
+
+    private fun cancelarPendientes() {
+        for (task in pendientes) handler.removeCallbacks(task)
+        pendientes.clear()
     }
 
     /**
@@ -207,11 +221,11 @@ class RadarOverlayManager {
         // FIX-LIBERADO-FLAG: marcar antes de cancelar el scope y antes del
         // handler.post, para que cualquier withContext(Main) en vuelo lo vea.
         liberado.set(true)
+        updateJob?.cancel()
         scope.cancel()
 
         handler.post {
-            for (task in pendientes) handler.removeCallbacks(task)
-            pendientes.clear()
+            cancelarPendientes()
             for (marker in marcadores.values) marker.remove()
             marcadores.clear()
             icono = null

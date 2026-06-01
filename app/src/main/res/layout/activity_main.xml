@@ -161,10 +161,7 @@
                 <FrameLayout
                     android:layout_width="228dp"
                     android:layout_height="228dp"
-                    android:layout_gravity="center"
-                    android:clipToOutline="true"
-                    android:outlineProvider="background">
-
+                    android:layout_gravity="center">
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
@@ -225,10 +222,7 @@
                 <FrameLayout
                     android:layout_width="228dp"
                     android:layout_height="228dp"
-                    android:layout_gravity="center"
-                    android:clipToOutline="true"
-                    android:outlineProvider="background">
-
+                    android:layout_gravity="center">
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"

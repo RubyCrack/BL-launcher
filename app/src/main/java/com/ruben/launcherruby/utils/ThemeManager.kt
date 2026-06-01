@@ -18,6 +18,8 @@ object ThemeManager {
 
     data class ThemeColors(val primary: Int, val secondary: Int, val accent: Int)
 
+    private const val TAG = "ThemeManager"
+
     // Scope de nivel de objeto — vive mientras vive el proceso del launcher.
     // SupervisorJob: un fallo en un broadcast de LED no cancela el scope entero.
     // Se usa DispatcherProvider.io para permitir sustitución en tests.
@@ -79,19 +81,20 @@ object ThemeManager {
         // FIX: el cast check inline es la solución correcta para una lista
         // pequeña de vistas (2-5 elementos típicos). filterIsInstance crearía
         // una lista temporal en el heap — más coste, no menos.
+        val accentTint = ColorStateList.valueOf(colors.accent)
+        val accentTextColor = if (themeName == "Light" && luminance(colors.accent) > 0.6) {
+            Color.BLACK
+        } else {
+            colors.accent
+        }
         accentViews?.forEach { view ->
             when (view) {
-                is ProgressBar -> view.progressTintList = ColorStateList.valueOf(colors.accent)
-                else           -> view.backgroundTintList = ColorStateList.valueOf(colors.accent)
+                is ProgressBar -> view.progressTintList = accentTint
+                else           -> view.backgroundTintList = accentTint
             }
 
             if (view is android.widget.TextView) {
-                val textColor = if (themeName == "Light" && luminance(colors.accent) > 0.6) {
-                    Color.BLACK
-                } else {
-                    colors.accent
-                }
-                view.setTextColor(textColor)
+                view.setTextColor(accentTextColor)
             }
         }
     }
@@ -155,7 +158,9 @@ object ThemeManager {
                     appContext.contentResolver, "lamp_color", hex
                 )
             }
-            Log.d("ThemeManager", "LED color enviado: #$hex")
+            if (Log.isLoggable(TAG, Log.DEBUG)) {
+                Log.d(TAG, "LED color enviado: #$hex")
+            }
         }
     }
 

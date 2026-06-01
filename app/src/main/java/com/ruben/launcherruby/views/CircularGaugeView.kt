@@ -11,7 +11,7 @@ import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
 
 /**
- * CircularGaugeView v12.2 — OnAnimationEnd-Guard + SweepAngle-NaN-Guard Edition
+ * CircularGaugeView v12.3 — No-Shader-OnDraw + NeedlePath-Fix Edition
  *
  * Correcciones v12.2 sobre v12.1:
  *
@@ -271,7 +271,7 @@ class CircularGaugeView @JvmOverloads constructor(
         // FIX-I (v12.0): asignación a paintFillAlpha aquí, nunca en onDraw().
         paintFillAlpha.color  = this.accentColorAlpha
         paintLabel.color      = color
-        sweepGradient         = null
+        rebuildSweepGradient()
     }
 
     /**
@@ -318,26 +318,36 @@ class CircularGaugeView @JvmOverloads constructor(
         needlePath.close()
 
         innerNeedlePath.reset()
-        innerNeedlePath.moveTo(radius * 0.1f, -bW / 4)
-        innerNeedlePath.moveTo(radius * 0.1f,  bW / 4)
+        innerNeedlePath.moveTo(radius * 0.1f, -bW / 4f)
+        innerNeedlePath.lineTo(radius * 0.1f,  bW / 4f)
         innerNeedlePath.lineTo(radius * 1.0f, 0f)
         innerNeedlePath.close()
 
         needlePath.op(innerNeedlePath, Path.Op.DIFFERENCE)
         needlePath.addCircle(0f, 0f, bW * 0.4f, Path.Direction.CW)
 
-        sweepGradient = null
+        rebuildSweepGradient()
     }
 
-    private fun ensureShader() {
-        if (sweepGradient != null) return
+    /**
+     * FIX-R (v12.3): el SweepGradient se crea fuera de onDraw().
+     * Se reconstruye solo cuando cambia la geometría o el accentColor.
+     */
+    private fun rebuildSweepGradient() {
+        if (radius <= 0f) {
+            sweepGradient = null
+            paintFillShader.shader = null
+            return
+        }
+
         shaderColors[0] = Color.TRANSPARENT
         shaderColors[1] = accentColor
         shaderColors[2] = accentColor
         shaderColors[3] = Color.TRANSPARENT
         shaderMatrix.setRotate(135f, centerX, centerY)
-        sweepGradient = SweepGradient(centerX, centerY, shaderColors, shaderPositions)
-        sweepGradient!!.setLocalMatrix(shaderMatrix)
+        sweepGradient = SweepGradient(centerX, centerY, shaderColors, shaderPositions).apply {
+            setLocalMatrix(shaderMatrix)
+        }
         paintFillShader.shader = sweepGradient
     }
 
@@ -423,8 +433,7 @@ class CircularGaugeView @JvmOverloads constructor(
         // 3 — Arco alpha ancho (paintFillAlpha: color y strokeWidth inmutables)
         canvas.drawArc(rectF, 135f, sweepAngle, false, paintFillAlpha)
 
-        // 4 — Arco brillante estrecho con SweepGradient (lazy, solo cuando cambia color)
-        ensureShader()
+        // 4 — Arco brillante estrecho con SweepGradient precalculado fuera de onDraw()
         canvas.drawArc(rectF, 135f, sweepAngle, false, paintFillShader)
 
         // 5 — Aguja (solo stroke; FIX-L v12.0: sin fill shadow)

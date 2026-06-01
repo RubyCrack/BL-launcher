@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private var locationManager: LocationManager? = null
     private lateinit var musicManager: MusicManager
     private lateinit var weatherManager: WeatherManager
+    private var velocimetroVisible = true
 
     /**
      * FIX LEAK: Listener estático con WeakReference para evitar que LocationManager
@@ -71,7 +72,7 @@ class MainActivity : AppCompatActivity() {
             if (act.isDestroyed || act.isFinishing) return
             // Acceso directo: ya estamos en Main Thread (ver comentario de clase).
             val velocidad = (location.speed * 3.6f).toInt().toString()
-            act.binding.txtVelocidad.text = velocidad
+            if (act.velocimetroVisible) act.binding.txtVelocidad.text = velocidad
         }
         @Deprecated("Deprecated")
         override fun onStatusChanged(p0: String?, p1: Int, p2: Bundle?) {
@@ -131,6 +132,8 @@ class MainActivity : AppCompatActivity() {
         if (!::binding.isInitialized) return
         window.ocultarBarrasSistema()
         animando = false
+        velocimetroVisible = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
+        binding.txtVelocidad.visibility = if (velocimetroVisible) View.VISIBLE else View.GONE
         restaurarEstadoVisual()
         cargarDatos()
         actualizarSaludo()
@@ -339,6 +342,10 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun iniciarGPS() {
+        if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)) {
+            if (::binding.isInitialized) binding.txtVelocidad.text = "--"
+            return
+        }
         val lm = locationManager ?: (applicationContext.getSystemService(LOCATION_SERVICE) as LocationManager).also { locationManager = it }
         val prov = when {
             lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
@@ -348,7 +355,11 @@ class MainActivity : AppCompatActivity() {
         if (prov != null) {
             // Llamada desde Main Thread — onLocationChanged llegará en Main Thread.
             // SafeLocationListener no necesita runOnUiThread internamente.
-            locationListener?.let { lm.removeUpdates(it); lm.requestLocationUpdates(prov, 5000L, 5f, it) }
+            val intervalo = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, Prefs.Default.GPS_INTERVALO)
+                .coerceIn(2_000L, 10_000L)
+            val distancia = prefs.getSafeFloat(Prefs.Key.GPS_DISTANCIA_M, Prefs.Default.GPS_DISTANCIA)
+                .coerceIn(0f, 50f)
+            locationListener?.let { lm.removeUpdates(it); lm.requestLocationUpdates(prov, intervalo, distancia, it) }
         }
     }
 
@@ -372,7 +383,7 @@ class MainActivity : AppCompatActivity() {
                     val opts = android.graphics.BitmapFactory.Options().apply {
                         inJustDecodeBounds = true
                         android.graphics.BitmapFactory.decodeFile(path, this)
-                        inSampleSize = if (outWidth > 256) outWidth / 256 else 1
+                        inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 256)
                         inJustDecodeBounds = false
                         inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
                     }

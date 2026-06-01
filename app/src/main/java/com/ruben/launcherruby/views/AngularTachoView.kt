@@ -12,7 +12,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * AngularTachoView v14.0 — Zero-Allocation + Frame-Rate-Independent Edition
+ * AngularTachoView v14.1 — Lifecycle-Safe Demo Runnable Edition
  *
  * Correcciones v14.0 sobre v13.0:
  *
@@ -221,10 +221,20 @@ class AngularTachoView @JvmOverloads constructor(
     private var demoAnimator: ValueAnimator? = null
     private var demoActive = false
 
+    // FIX-I (v14.1): Runnable de arranque de demo separado y cancelable.
+    // Evita que un postDelayed anónimo arranque startDemoMode() después de
+    // recibir RPM real o después de onDetachedFromWindow().
+    private val demoModeRunnable = Runnable {
+        if (isAttachedToWindow && rpmTarget == 0f) {
+            startDemoMode()
+        }
+    }
+
     private val demoStartRunnable = Runnable {
-        if (rpmTarget == 0f) {
+        if (isAttachedToWindow && rpmTarget == 0f) {
             runCalibration()
-            postDelayed({ startDemoMode() }, 2000)
+            removeCallbacks(demoModeRunnable)
+            postDelayed(demoModeRunnable, 2_000L)
         }
     }
 
@@ -233,6 +243,7 @@ class AngularTachoView @JvmOverloads constructor(
     // Ya no alloca ningún objeto. onDetachedFromWindow() puede cancelarla.
     // ─────────────────────────────────────────────────────────────────────
     private fun runCalibration() {
+        if (!isAttachedToWindow) return
         calibrationAnimator.cancel()
         calibrationAnimator.setFloatValues(0f, MAX_RPM, 0f)
         calibrationAnimator.start()
@@ -263,7 +274,11 @@ class AngularTachoView @JvmOverloads constructor(
             peakPathDirty = true
         }
 
-        if (target > 0f) stopDemoMode()
+        if (target > 0f) {
+            removeCallbacks(demoStartRunnable)
+            removeCallbacks(demoModeRunnable)
+            stopDemoMode()
+        }
         animateToRpm(target)
     }
 
@@ -274,12 +289,15 @@ class AngularTachoView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         applyLayerTypeForState()
+        removeCallbacks(demoStartRunnable)
+        removeCallbacks(demoModeRunnable)
         postDelayed(demoStartRunnable, 1_200L)
     }
 
     // FIX-C: cancelar calibrationAnimator al desconectar.
     override fun onDetachedFromWindow() {
         removeCallbacks(demoStartRunnable)
+        removeCallbacks(demoModeRunnable)
         stopDemoMode()
         smoothAnimator.cancel()
         calibrationAnimator.cancel()   // FIX-C: evita invalidate() sobre vista sin window
@@ -542,11 +560,11 @@ class AngularTachoView @JvmOverloads constructor(
         smoothAnimator.cancel()
         applyLayerTypeForState()
         smoothAnimator.setFloatValues(rpmDisplay, target)
-        smoothAnimator.start()
+        if (isAttachedToWindow) smoothAnimator.start() else rpmDisplay = target
     }
 
     private fun startDemoMode() {
-        if (demoActive) return
+        if (!isAttachedToWindow || rpmTarget != 0f || demoActive) return
         demoActive = true
         applyLayerTypeForState()
         // FIX-H: demoAnimator reutiliza smoothInterpolator en lugar de crear

@@ -51,6 +51,9 @@ class CarTelemetryManager(context: Context) {
 
     private var scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
     private var receptorRegistrado = false
+    private val stateLock = Any()
+    private var pendingState: CarState? = null
+    private var emitJob: Job? = null
 
     // Watchdog basado en timestamp: cero allocations por evento CAN.
     // El loop duerme 2s entre comprobaciones → coste CPU irrelevante.
@@ -80,6 +83,24 @@ class CarTelemetryManager(context: Context) {
     private val TORQUE_PID_LOAD        = "ff1004"
     private val TORQUE_PID_BOOST       = "ff1102"
     private val TORQUE_PID_VOLTAGE     = "ff1042"
+    private val EMIT_FRAME_MS = 40L
+
+    private fun currentState(): CarState =
+        synchronized(stateLock) { pendingState ?: _state.value }
+
+    private fun emitCoalesced(newState: CarState) {
+        synchronized(stateLock) {
+            pendingState = newState
+            if (emitJob?.isActive == true) return
+            emitJob = scope.launch {
+                delay(EMIT_FRAME_MS)
+                val next = synchronized(stateLock) {
+                    pendingState.also { pendingState = null }
+                } ?: return@launch
+                if (_state.value != next) _state.value = next
+            }
+        }
+    }
 
     private val carReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -180,7 +201,7 @@ class CarTelemetryManager(context: Context) {
     }
 
     private fun procesarCarinfo(intent: Intent) {
-        val old = _state.value
+        val old = currentState()
         val new = old.copy(
             velocidad = extraerVelocidad(intent, old.velocidad),
             rpm = extraerRpm(intent, old.rpm),
@@ -191,27 +212,30 @@ class CarTelemetryManager(context: Context) {
             temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
             timeout = false
         )
-        if (new != old) _state.value = new
+        if (new != old) emitCoalesced(new)
         reiniciarWatchdog()
     }
 
     private fun procesarHvac(intent: Intent) {
-        val old = _state.value
+        val old = currentState()
         val new = old.copy(
             temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
             tempHvacConductor = extraerTempHvacConductor(intent, old.tempHvacConductor),
             timeout = false
         )
-        if (new != old) _state.value = new
+        if (new != old) emitCoalesced(new)
         reiniciarWatchdog()
     }
 
     private fun procesarTorque(intent: Intent) {
         val keys = intent.getStringArrayExtra("keys") ?: return
         val values = intent.getFloatArrayExtra("values") ?: return
-        val old = _state.value
+        val count = minOf(keys.size, values.size)
+        if (count == 0) return
+        val old = currentState()
         var new = old
-        keys.forEachIndexed { i, key ->
+        for (i in 0 until count) {
+            val key = keys[i]
             val v = values[i]
             new = when (key) {
                 TORQUE_PID_RPM -> new.copy(rpm = v.toInt())
@@ -223,7 +247,7 @@ class CarTelemetryManager(context: Context) {
                 else -> new
             }
         }
-        if (new != old) { _state.value = new.copy(timeout = false); reiniciarWatchdog() }
+        if (new != old) { emitCoalesced(new.copy(timeout = false)); reiniciarWatchdog() }
     }
 
     fun registrar() {
@@ -241,6 +265,8 @@ class CarTelemetryManager(context: Context) {
     fun desregistrar() {
         if (!receptorRegistrado) return
         scope.cancel()
+        emitJob = null
+        synchronized(stateLock) { pendingState = null }
         receptorRegistrado = false
         try {
             appContext.unregisterReceiver(carReceiver)
@@ -259,9 +285,9 @@ class CarTelemetryManager(context: Context) {
         scope.launch {
             while (isActive) {
                 delay(2_000L)
-                val s = _state.value
+                val s = currentState()
                 if (!s.timeout && android.os.SystemClock.elapsedRealtime() - lastEventMs >= 10_000L) {
-                    _state.value = s.copy(timeout = true)
+                    emitCoalesced(s.copy(timeout = true))
                 }
             }
         }
