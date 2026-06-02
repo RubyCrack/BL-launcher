@@ -493,9 +493,8 @@ class MusicManager(private val context: Context) {
 
         _caratula.value = caratulaFinal
 
-        if (esRadio) {
-            val perfilRadio = perfil ?: return
-            publicarEstadoRadio(artista, reproduciendo, ctrl.packageName, perfilRadio, esGenerica)
+        if (perfil != null && perfil.esRadio) {
+            publicarEstadoRadio(artista, reproduciendo, ctrl.packageName, perfil, esGenerica)
         } else {
             val params = MusicaParams(meta, artista, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica)
             publicarEstadoMusica(params)

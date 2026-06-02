@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.models.AppInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -75,7 +76,12 @@ object AppRegistryManager {
                 PACKAGE_ACTIONS.forEach { addAction(it) }
                 addDataScheme("package")
             }
-            context.registerReceiver(packageReceiver, filter)
+            ContextCompat.registerReceiver(
+                context,
+                packageReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
             receiverRegistered = true
         }
     }

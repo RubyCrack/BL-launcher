@@ -313,7 +313,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     /**
-     * FIX-SAVESTATE: MapView necesita onSaveInstanceState para preservar su
+     * MapView necesita onSaveInstanceState para preservar su
      * estado (tiles, posición, zoom) ante kills del LMK del AC8257.
      * Sin esto, al restaurar el proceso el mapa recarga todo desde cero y
      * puede arrancar en lat 0/0 o con tiles corruptos.
@@ -1055,7 +1055,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         if (key == ultimoThumbnailKey) return
 
         thumbnailJob?.cancel()
-        thumbnailJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+        thumbnailJob = lifecycleScope.launch {
             delay(1200L)
             if (isDestroyed || isFinishing || !isActive) return@launch
             capturarThumbnailDashboard(v, key, tipo)
