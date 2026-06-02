@@ -36,6 +36,14 @@ class CarTelemetryManager(context: Context) {
         val puertaAbierta:       Dato<Boolean> = Dato.Desconocido,
         val rpm:                 Int           = 0,
         val velocidad:           Int           = 0,
+        val canRpm:              Dato<Int>     = Dato.Desconocido,
+        val obdRpm:              Dato<Int>     = Dato.Desconocido,
+        val canSpeed:            Dato<Int>     = Dato.Desconocido,
+        val obdSpeed:            Dato<Int>     = Dato.Desconocido,
+        val canTimedOut:         Boolean       = true,
+        val obdTimedOut:         Boolean       = true,
+        val lastCanEventMs:      Long          = 0L,
+        val lastObdEventMs:      Long          = 0L,
         val tempHvacConductor:   Dato<Float>   = Dato.Desconocido,
         val timeout:             Boolean       = false,
 
@@ -56,11 +64,8 @@ class CarTelemetryManager(context: Context) {
     private var pendingState: CarState? = null
     private var emitJob: Job? = null
 
-    // Watchdog basado en timestamp: cero allocations por evento CAN.
-    // El loop duerme 2s entre comprobaciones → coste CPU irrelevante.
-    // @Volatile: lastEventMs se escribe desde el hilo del BroadcastReceiver
-    // y se lee desde el loop del watchdog (hilo de Default dispatcher).
-    @Volatile private var lastEventMs: Long = 0L
+    @Volatile private var lastCanEventMs: Long = 0L
+    @Volatile private var lastObdEventMs: Long = 0L
 
     private val MODO_BUSQUEDA = false
 
@@ -85,6 +90,7 @@ class CarTelemetryManager(context: Context) {
     private val TORQUE_PID_BOOST       = "ff1102"
     private val TORQUE_PID_VOLTAGE     = "ff1042"
     private val EMIT_FRAME_MS = 40L
+    private val SOURCE_TIMEOUT_MS = 10_000L
 
     private fun currentState(): CarState =
         synchronized(stateLock) { pendingState ?: _state.value }
@@ -148,53 +154,89 @@ class CarTelemetryManager(context: Context) {
         return extras.getBoolean(key, false).takeIf { it }
     }
 
-    private fun extraerVelocidad(intent: Intent, fallback: Int): Int {
+    @Suppress("DEPRECATION")
+    private fun Intent.safeFloatExtra(key: String): Float? {
+        if (!hasExtra(key)) return null
+        val raw = runCatching { extras?.get(key) }.getOrNull() ?: return null
+        val value = when (raw) {
+            is Float -> raw
+            is Double -> raw.toFloat()
+            is Int -> raw.toFloat()
+            is Long -> raw.toFloat()
+            is Short -> raw.toFloat()
+            is Byte -> raw.toFloat()
+            is String -> raw.trim().replace(',', '.').toFloatOrNull()
+            else -> null
+        } ?: return null
+        return value.takeIf { it.isFinite() }
+    }
+
+    private fun Intent.safeIntExtra(key: String): Int? =
+        safeFloatExtra(key)?.toInt()
+
+    @Suppress("DEPRECATION")
+    private fun Intent.safeBooleanExtra(key: String): Boolean? {
+        if (!hasExtra(key)) return null
+        val raw = runCatching { extras?.get(key) }.getOrNull() ?: return null
+        return when (raw) {
+            is Boolean -> raw
+            is Number -> raw.toInt() != 0
+            is String -> when (raw.trim().lowercase()) {
+                "1", "true", "on", "yes" -> true
+                "0", "false", "off", "no" -> false
+                else -> null
+            }
+            else -> null
+        }
+    }
+
+    private fun extraerVelocidad(intent: Intent, fallback: Dato<Int>): Dato<Int> {
         return when {
-            intent.hasExtra("speed") -> intent.getIntExtra("speed", 0)
-            intent.hasExtra("vehicle_speed") -> intent.getIntExtra("vehicle_speed", 0)
-            intent.hasExtra("car_speed") -> intent.getIntExtra("car_speed", 0)
-            intent.hasExtra("speedFloat") -> intent.getFloatExtra("speedFloat", 0f).toInt()
+            intent.hasExtra("speed") -> intent.safeIntExtra("speed")?.let { Dato.Valor(it) } ?: fallback
+            intent.hasExtra("vehicle_speed") -> intent.safeIntExtra("vehicle_speed")?.let { Dato.Valor(it) } ?: fallback
+            intent.hasExtra("car_speed") -> intent.safeIntExtra("car_speed")?.let { Dato.Valor(it) } ?: fallback
+            intent.hasExtra("speedFloat") -> intent.safeIntExtra("speedFloat")?.let { Dato.Valor(it) } ?: fallback
             else -> fallback
         }
     }
 
-    private fun extraerRpm(intent: Intent, fallback: Int): Int {
+    private fun extraerRpm(intent: Intent, fallback: Dato<Int>): Dato<Int> {
         return when {
-            intent.hasExtra("rpm") -> intent.getIntExtra("rpm", 0)
-            intent.hasExtra("engine_rpm") -> intent.getIntExtra("engine_rpm", 0)
-            intent.hasExtra("engineRpm") -> intent.getIntExtra("engineRpm", 0)
+            intent.hasExtra("rpm") -> intent.safeIntExtra("rpm")?.let { Dato.Valor(it) } ?: fallback
+            intent.hasExtra("engine_rpm") -> intent.safeIntExtra("engine_rpm")?.let { Dato.Valor(it) } ?: fallback
+            intent.hasExtra("engineRpm") -> intent.safeIntExtra("engineRpm")?.let { Dato.Valor(it) } ?: fallback
             else -> fallback
         }
     }
 
     private fun extraerLucesCortas(intent: Intent, fallback: Dato<Boolean>): Dato<Boolean> {
         return when {
-            intent.hasExtra("light_near") -> Dato.Valor(intent.getIntExtra("light_near", 0) == 1)
-            intent.hasExtra("headlight") -> Dato.Valor(intent.getIntExtra("headlight", 0) == 1)
+            intent.hasExtra("light_near") -> intent.safeBooleanExtra("light_near")?.let { Dato.Valor(it) } ?: fallback
+            intent.hasExtra("headlight") -> intent.safeBooleanExtra("headlight")?.let { Dato.Valor(it) } ?: fallback
             else -> fallback
         }
     }
 
     private fun extraerLucesLargas(intent: Intent, fallback: Dato<Boolean>): Dato<Boolean> {
         return when {
-            intent.hasExtra("light_far") -> Dato.Valor(intent.getIntExtra("light_far", 0) == 1)
-            intent.hasExtra("highBeam") -> Dato.Valor(intent.getIntExtra("highBeam", 0) == 1)
+            intent.hasExtra("light_far") -> intent.safeBooleanExtra("light_far")?.let { Dato.Valor(it) } ?: fallback
+            intent.hasExtra("highBeam") -> intent.safeBooleanExtra("highBeam")?.let { Dato.Valor(it) } ?: fallback
             else -> fallback
         }
     }
 
     private fun extraerFreno(intent: Intent, fallback: Dato<Boolean>): Dato<Boolean> {
         return when {
-            intent.hasExtra("brake") -> Dato.Valor(intent.getIntExtra("brake", 0) == 1)
-            intent.hasExtra("brakeLight") -> Dato.Valor(intent.getIntExtra("brakeLight", 0) == 1)
+            intent.hasExtra("brake") -> intent.safeBooleanExtra("brake")?.let { Dato.Valor(it) } ?: fallback
+            intent.hasExtra("brakeLight") -> intent.safeBooleanExtra("brakeLight")?.let { Dato.Valor(it) } ?: fallback
             else -> fallback
         }
     }
 
     private fun extraerPuertas(intent: Intent, fallback: Dato<Boolean>): Dato<Boolean> {
         return when {
-            intent.hasExtra("door") -> Dato.Valor(intent.getIntExtra("door", 0) > 0)
-            intent.hasExtra("door_all") -> Dato.Valor(intent.getIntExtra("door_all", 0) > 0)
+            intent.hasExtra("door") -> intent.safeBooleanExtra("door")?.let { Dato.Valor(it) } ?: fallback
+            intent.hasExtra("door_all") -> intent.safeBooleanExtra("door_all")?.let { Dato.Valor(it) } ?: fallback
             else -> fallback
         }
     }
@@ -203,8 +245,8 @@ class CarTelemetryManager(context: Context) {
 
     private fun extraerTemperaturaExterior(intent: Intent, fallback: Dato<Int>): Dato<Int> {
         val raw: Float? = when {
-            intent.hasExtra("out_temp") -> intent.getFloatExtra("out_temp", TEMP_CENTINELA)
-            intent.hasExtra("exterior_temp") -> intent.getFloatExtra("exterior_temp", TEMP_CENTINELA)
+            intent.hasExtra("out_temp") -> intent.safeFloatExtra("out_temp")
+            intent.hasExtra("exterior_temp") -> intent.safeFloatExtra("exterior_temp")
             else -> null
         }
         return if (raw == null || raw <= -500f) fallback else Dato.Valor(raw.toInt())
@@ -212,38 +254,61 @@ class CarTelemetryManager(context: Context) {
 
     private fun extraerTempHvacConductor(intent: Intent, fallback: Dato<Float>): Dato<Float> {
         val raw: Float? = when {
-            intent.hasExtra("driver_temp") -> intent.getFloatExtra("driver_temp", TEMP_CENTINELA)
-            intent.hasExtra("hvac_temp_l") -> intent.getFloatExtra("hvac_temp_l", TEMP_CENTINELA)
+            intent.hasExtra("driver_temp") -> intent.safeFloatExtra("driver_temp")
+            intent.hasExtra("hvac_temp_l") -> intent.safeFloatExtra("hvac_temp_l")
             else -> null
         }
         return if (raw == null || raw <= -500f) fallback else Dato.Valor(raw)
     }
 
+    private fun resolverPrioridades(state: CarState): CarState {
+        val resolvedRpm =
+            state.canRpm.takeUnless { state.canTimedOut }?.valorOrNull()
+                ?: state.obdRpm.takeUnless { state.obdTimedOut }?.valorOrNull()
+                ?: 0
+        val resolvedSpeed =
+            state.obdSpeed.takeUnless { state.obdTimedOut }?.valorOrNull()
+                ?: state.canSpeed.takeUnless { state.canTimedOut }?.valorOrNull()
+                ?: 0
+        return state.copy(
+            rpm = resolvedRpm,
+            velocidad = resolvedSpeed,
+            timeout = state.canTimedOut && state.obdTimedOut
+        )
+    }
+
+    private fun Dato<Int>.valorOrNull(): Int? =
+        (this as? Dato.Valor)?.v
+
     private fun procesarCarinfo(intent: Intent) {
         val old = currentState()
-        val new = old.copy(
-            velocidad = extraerVelocidad(intent, old.velocidad),
-            rpm = extraerRpm(intent, old.rpm),
+        val now = android.os.SystemClock.elapsedRealtime()
+        lastCanEventMs = now
+        val new = resolverPrioridades(old.copy(
+            canSpeed = extraerVelocidad(intent, old.canSpeed),
+            canRpm = extraerRpm(intent, old.canRpm),
             lucesEncendidas = extraerLucesCortas(intent, old.lucesEncendidas),
             lucesLargasActivas = extraerLucesLargas(intent, old.lucesLargasActivas),
             frenoActivo = extraerFreno(intent, old.frenoActivo),
             puertaAbierta = extraerPuertas(intent, old.puertaAbierta),
             temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
-            timeout = false
-        )
+            canTimedOut = false,
+            lastCanEventMs = now
+        ))
         if (new != old) emitCoalesced(new)
-        reiniciarWatchdog()
     }
 
     private fun procesarHvac(intent: Intent) {
         val old = currentState()
-        val new = old.copy(
+        val now = android.os.SystemClock.elapsedRealtime()
+        lastCanEventMs = now
+        val new = resolverPrioridades(old.copy(
             temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
             tempHvacConductor = extraerTempHvacConductor(intent, old.tempHvacConductor),
-            timeout = false
-        )
+            canTimedOut = false,
+            lastCanEventMs = now
+        ))
         if (new != old) emitCoalesced(new)
-        reiniciarWatchdog()
     }
 
     private fun procesarTorque(intent: Intent) {
@@ -252,13 +317,15 @@ class CarTelemetryManager(context: Context) {
         val count = minOf(keys.size, values.size)
         if (count == 0) return
         val old = currentState()
-        var new = old
+        val now = android.os.SystemClock.elapsedRealtime()
+        var new = old.copy(obdTimedOut = false, lastObdEventMs = now)
         for (i in 0 until count) {
             val key = keys[i]
             val v = values[i]
+            if (!v.isFinite()) continue
             new = when (key) {
-                TORQUE_PID_RPM -> new.copy(rpm = v.toInt())
-                TORQUE_PID_SPEED -> new.copy(velocidad = v.toInt())
+                TORQUE_PID_RPM -> new.copy(obdRpm = Dato.Valor(v.toInt()))
+                TORQUE_PID_SPEED -> new.copy(obdSpeed = Dato.Valor(v.toInt()))
                 TORQUE_PID_COOLANT -> new.copy(coolantTemp = Dato.Valor(v.toInt()))
                 TORQUE_PID_LOAD -> new.copy(engineLoad = Dato.Valor(v))
                 TORQUE_PID_BOOST -> new.copy(turboBoost = Dato.Valor(v))
@@ -266,7 +333,9 @@ class CarTelemetryManager(context: Context) {
                 else -> new
             }
         }
-        if (new != old) { emitCoalesced(new.copy(timeout = false)); reiniciarWatchdog() }
+        lastObdEventMs = now
+        val resolved = resolverPrioridades(new)
+        if (resolved != old) emitCoalesced(resolved)
     }
 
     fun registrar() {
@@ -278,7 +347,17 @@ class CarTelemetryManager(context: Context) {
             androidx.core.content.ContextCompat.registerReceiver(appContext, carReceiver, canFilter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
             androidx.core.content.ContextCompat.registerReceiver(appContext, torqueReceiver, torqueFilter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
             receptorRegistrado = true
-            lastEventMs = android.os.SystemClock.elapsedRealtime()
+            val now = android.os.SystemClock.elapsedRealtime()
+            lastCanEventMs = now
+            lastObdEventMs = now
+            val initial = resolverPrioridades(currentState().copy(
+                canTimedOut = false,
+                obdTimedOut = false,
+                lastCanEventMs = now,
+                lastObdEventMs = now,
+                timeout = false
+            ))
+            if (initial != currentState()) emitCoalesced(initial)
             iniciarWatchdogLoop()
         }
     }
@@ -297,20 +376,40 @@ class CarTelemetryManager(context: Context) {
         }
     }
 
-    private fun reiniciarWatchdog() {
-        lastEventMs = android.os.SystemClock.elapsedRealtime()
-    }
-
-    // Loop único: se lanza una sola vez en registrar() y vive hasta scope.cancel().
-    // Comprueba cada 2s si han pasado 10s sin evento → activa timeout.
-    // Sin cancel/launch por evento: cero allocations en el hot-path CAN.
     private fun iniciarWatchdogLoop() {
         scope.launch {
             while (isActive) {
                 delay(2_000L)
-                val s = currentState()
-                if (!s.timeout && android.os.SystemClock.elapsedRealtime() - lastEventMs >= 10_000L) {
-                    emitCoalesced(s.copy(timeout = true))
+                val now = android.os.SystemClock.elapsedRealtime()
+                val old = currentState()
+                var new = old
+                if (!old.canTimedOut && now - lastCanEventMs >= SOURCE_TIMEOUT_MS) {
+                    new = new.copy(
+                        lucesEncendidas = Dato.Desconocido,
+                        lucesLargasActivas = Dato.Desconocido,
+                        frenoActivo = Dato.Desconocido,
+                        temperaturaExterior = Dato.Desconocido,
+                        puertaAbierta = Dato.Desconocido,
+                        tempHvacConductor = Dato.Desconocido,
+                        canRpm = Dato.Desconocido,
+                        canSpeed = Dato.Desconocido,
+                        canTimedOut = true
+                    )
+                }
+                if (!old.obdTimedOut && now - lastObdEventMs >= SOURCE_TIMEOUT_MS) {
+                    new = new.copy(
+                        turboBoost = Dato.Desconocido,
+                        engineLoad = Dato.Desconocido,
+                        coolantTemp = Dato.Desconocido,
+                        batteryVoltage = Dato.Desconocido,
+                        obdRpm = Dato.Desconocido,
+                        obdSpeed = Dato.Desconocido,
+                        obdTimedOut = true
+                    )
+                }
+                new = resolverPrioridades(new)
+                if (new != old) {
+                    emitCoalesced(new)
                 }
             }
         }

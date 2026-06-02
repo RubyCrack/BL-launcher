@@ -187,6 +187,7 @@ class MusicManager(private val context: Context) {
     private var controladorActivo: MediaController? = null
     private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
     private var escuchaActiva = false
+    private val profilePrefs = ProfilePrefsManager(context)
 
     private var ultimoEstadoRadioValido: MusicState? = null
     private var ultimaCaratulaRadioValida: Bitmap? = null
@@ -198,8 +199,14 @@ class MusicManager(private val context: Context) {
     private val appLabelCache = HashMap<String, String>()
 
     var paquetePreferido: String?
-        get() = prefs.getString(Prefs.Key.MUSICA_PKG_PREF, null)
-        set(value) { prefs.edit().putString(Prefs.Key.MUSICA_PKG_PREF, value).apply() }
+        get() = profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
+        set(value) {
+            if (value.isNullOrBlank()) {
+                profilePrefs.remove(Prefs.Key.MUSICA_PKG_PREF)
+            } else {
+                profilePrefs.putString(Prefs.Key.MUSICA_PKG_PREF, value)
+            }
+        }
 
     private val mediaCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
@@ -232,13 +239,14 @@ class MusicManager(private val context: Context) {
 
         mediaSessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
 
-        sessionListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+        val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
             conectarSesion(controllers ?: emptyList())
         }
+        sessionListener = listener
 
         try {
             mediaSessionManager?.addOnActiveSessionsChangedListener(
-                sessionListener!!,
+                listener,
                 NOTIFICATION_LISTENER_COMPONENT
             )
             conectarSesion(

@@ -348,11 +348,11 @@ class AngularTachoView @JvmOverloads constructor(
         paintSharp.strokeWidth     = sharpW
         paintRedZone.strokeWidth   = sharpW
         paintTickMinor.strokeWidth = 2.0f * d
-        paintTickMajor.strokeWidth = 3.5f * d
+        paintTickMajor.strokeWidth = 3.8f * d
 
         // FIX-G: textSize asignado una sola vez en buildGeometry a cada Paint separado.
-        textSizeNormal    = 18f * d
-        textSizeHighlight = 22f * d
+        textSizeNormal    = 24f * d
+        textSizeHighlight = 28f * d
 
         paintNumberNormal.typeface    = tfBold
         paintNumberNormal.textSize    = textSizeNormal
@@ -430,9 +430,9 @@ class AngularTachoView @JvmOverloads constructor(
             majorColors[i] = barColor(rpm.toFloat())
         }
 
-        tickMinorLen = 4f * d
-        tickMajorLen = 7f * d
-        tickNumberY  = 18f * d
+        tickMinorLen = 6f * d
+        tickMajorLen = 12f * d
+        tickNumberY  = 26f * d
 
         subTextX = w - 16f * d
         subTextY = h - 12f * d

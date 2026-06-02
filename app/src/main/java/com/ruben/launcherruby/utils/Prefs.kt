@@ -62,6 +62,7 @@ object Prefs {
         const val DASHBOARD_TIPO     = "dashboard_tipo"
         const val WALLPAPER_PATH     = "wallpaper_path"
         const val SPLASH_PATH        = "splash_path"
+        const val AUTO_LAUNCH_APPS   = "auto_launch_apps"
         const val AUTO_LAUNCH_RETURN = "auto_launch_return"
         const val SHOW_ANDROID_WIDGET = "show_android_widget"
         const val AUTO_RETURN        = "auto_return"
@@ -121,6 +122,7 @@ object Prefs {
 
         const val WIDGET_TEMP_SOURCE = "weather"
 
+        const val AUTO_LAUNCH_APPS   = false
         const val RADIO_VISUALIZER  = false
         const val AUTO_RESUME       = false
         const val SHOW_MUSIC_WIDGET = true

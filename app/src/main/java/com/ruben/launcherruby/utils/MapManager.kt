@@ -102,6 +102,7 @@ class MapManager(
 
         private const val COCHE_ANCHO_PX             = 48
         private const val COCHE_ALTO_PX              = 80
+        private const val LOCATION_ACCURACY_MAX_M    = 80f
 
         private const val TAG                        = "MapManager"
 
@@ -461,6 +462,7 @@ class MapManager(
 
     fun actualizarPosicion(location: Location) {
         if (liberado.get()) return
+        if (!debeAceptarUbicacion(location)) return
 
         bufferLocation = location
         bufferLat = location.latitude
@@ -501,6 +503,11 @@ class MapManager(
         consultarRadaresSiProcede(location, nuevoLat, nuevoLng)
     }
 
+    private fun debeAceptarUbicacion(location: Location): Boolean {
+        if (miUbicacion == null) return true
+        return !location.hasAccuracy() || location.accuracy <= LOCATION_ACCURACY_MAX_M
+    }
+
     /**
      * Dispara la consulta de radares si el zoom y la distancia lo requieren.
      * FIX-COMPLEXITY (S3776): extraído para eliminar el lambda anidado dentro
@@ -535,6 +542,7 @@ class MapManager(
             ultimoFraction    = 0f
             ultimaPosAnimLat  = destino.latitude
             ultimaPosAnimLng  = destino.longitude
+            actualizarCamaraEnVivo(destino, ultimoBearing)
             return
         }
 

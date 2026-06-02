@@ -302,17 +302,16 @@ class WeatherManager(
     }
 
     fun pedirConPrefs(ignorarThrottle: Boolean = false) {
-        val p = prefs
-        val lat = p?.getSafeCoordinate(
+        val lat = profilePrefs.getCoordinate(
             Prefs.Key.LAT_DEFAULT,
             Prefs.Key.LAT_DEFAULT_STR,
             Prefs.Default.LAT_DEFAULT
-        ) ?: Prefs.Default.LAT_DEFAULT.toDouble()
-        val lon = p?.getSafeCoordinate(
+        )
+        val lon = profilePrefs.getCoordinate(
             Prefs.Key.LON_DEFAULT,
             Prefs.Key.LON_DEFAULT_STR,
             Prefs.Default.LON_DEFAULT
-        ) ?: Prefs.Default.LON_DEFAULT.toDouble()
+        )
         pedir(lat, lon, ignorarThrottle)
     }
 

@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -736,13 +737,13 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun setupGpsCoordinatesEditor(tabBinding: TabDisplayGpsBinding) {
-        val latStr = prefs.getSafeCoordinate(
+        val latStr = profilePrefs.getCoordinate(
             Prefs.Key.LAT_DEFAULT,
             Prefs.Key.LAT_DEFAULT_STR,
             Prefs.Default.LAT_DEFAULT
         ).toString()
 
-        val lonStr = prefs.getSafeCoordinate(
+        val lonStr = profilePrefs.getCoordinate(
             Prefs.Key.LON_DEFAULT,
             Prefs.Key.LON_DEFAULT_STR,
             Prefs.Default.LON_DEFAULT
@@ -807,10 +808,8 @@ class SettingsActivity : AppCompatActivity() {
             lon !in -180.0..180.0 ->
                 AlertUtils.show(this, "Longitud inválida. Debe estar entre -180 y 180")
             else -> {
-                prefs.edit {
-                    putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, lat)
-                    putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, lon)
-                }
+                profilePrefs.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, lat)
+                profilePrefs.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, lon)
                 AlertUtils.show(this, "Guardado ✓")
             }
         }
@@ -1013,6 +1012,7 @@ class SettingsActivity : AppCompatActivity() {
             val tabBinding = TabGeneralHealthBinding.bind(v)
             val health = LauncherEventBus.health.value
 
+            tabBinding.rowProfileValue.text = profilePrefs.getActiveProfile()
             tabBinding.rowTelemetryValue.text = when (health.telemetryStatus) {
                 LauncherEventBus.TelemetryStatus.TORQUE -> "TORQUE OK"
                 LauncherEventBus.TelemetryStatus.HYBRID -> "HYBRID OK"
@@ -1025,16 +1025,25 @@ class SettingsActivity : AppCompatActivity() {
             } else {
                 health.thermalTempC?.let { "OK ${it}°" } ?: "OK"
             }
-            tabBinding.rowGpsValue.text = resolverEstadoGps()
+            tabBinding.rowGpsValue.text = resolverEstadoGps(health)
             tabBinding.rowBluetoothValue.text = resolverEstadoBluetooth()
             tabBinding.rowMemoryValue.text = resolverMemoriaRuntime()
         }
     }
 
-    private fun resolverEstadoGps(): String {
+    private fun resolverEstadoGps(health: LauncherEventBus.HealthState): String {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             return "SIN PERMISO"
         }
+
+        if (health.lastGpsFixAtMs > 0L) {
+            val ageSeconds = ((SystemClock.elapsedRealtime() - health.lastGpsFixAtMs) / 1000L)
+                .coerceAtLeast(0L)
+            val accuracy = health.lastGpsAccuracyM?.let { " ${it.toInt()}m" } ?: ""
+            val provider = health.lastGpsProvider?.uppercase()?.take(3) ?: "GPS"
+            return "$provider ${ageSeconds}s$accuracy"
+        }
+
         val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
         val gps = runCatching { lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)
         val net = runCatching { lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
@@ -1153,6 +1162,7 @@ class SettingsActivity : AppCompatActivity() {
         try { wm.scanResults?.toList() ?: emptyList() }
         catch (_: SecurityException) { emptyList() }
 
+    @Suppress("DEPRECATION")
     private fun obtenerSsidConectado(wm: WifiManager): String =
         wm.connectionInfo?.ssid?.replace("\"", "") ?: ""
 
@@ -1249,11 +1259,11 @@ class SettingsActivity : AppCompatActivity() {
                 actualizarEstadoBoton(btn1m,    m == "1m")
             }
 
-            btnNever.setOnClickListener { prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, "never").apply(); updReturn("never") }
-            btn30s.setOnClickListener   { prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s").apply();   updReturn("30s") }
-            btn1m.setOnClickListener    { prefs.edit().putString(Prefs.Key.AUTO_LAUNCH_RETURN, "1m").apply();    updReturn("1m") }
+            btnNever.setOnClickListener { profilePrefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "never"); updReturn("never") }
+            btn30s.setOnClickListener   { profilePrefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s");   updReturn("30s") }
+            btn1m.setOnClickListener    { profilePrefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "1m");    updReturn("1m") }
 
-            val valorActual = prefs.getSafeString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
+            val valorActual = profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
             updReturn(valorActual)
             lanzarCargaApps(tabBinding)
         }
@@ -1269,15 +1279,31 @@ class SettingsActivity : AppCompatActivity() {
                     .toList()
             }
             if (!isDestroyed) {
-                configurarSelectorApp(tabBinding.txtNavAppSeleccionada, tabBinding.btnSeleccionarNavApp, tabBinding.imgNavApp, Prefs.Key.PKG_NAV, apps)
+                configurarSelectorApp(
+                    tabBinding.txtNavAppSeleccionada,
+                    tabBinding.btnSeleccionarNavApp,
+                    tabBinding.imgNavApp,
+                    Prefs.Key.PKG_NAV,
+                    apps,
+                    perfilado = true,
+                    defaultValue = Prefs.Default.PKG_NAV
+                )
                 configurarSelectorApp(tabBinding.txtPhoneAppSeleccionada, tabBinding.btnSeleccionarPhoneApp, tabBinding.imgPhoneApp, Prefs.Key.PKG_PHONE, apps)
                 configurarSelectorApp(tabBinding.txtSearchAppSeleccionada, tabBinding.btnSeleccionarSearchApp, tabBinding.imgSearchApp, Prefs.Key.PKG_SEARCH, apps)
             }
         }
     }
 
-    private fun configurarSelectorApp(txt: TextView, btn: View, img: ImageView, key: String, apps: List<Pair<String, String>>) {
-        val pkg = prefs.getString(key, "")
+    private fun configurarSelectorApp(
+        txt: TextView,
+        btn: View,
+        img: ImageView,
+        key: String,
+        apps: List<Pair<String, String>>,
+        perfilado: Boolean = false,
+        defaultValue: String = ""
+    ) {
+        val pkg = if (perfilado) profilePrefs.getString(key, defaultValue) else prefs.getString(key, defaultValue)
 
         fun actualizarVista(p: String) {
             val app = apps.find { it.second == p } ?: apps.firstOrNull()
@@ -1294,7 +1320,11 @@ class SettingsActivity : AppCompatActivity() {
         actualizarVista(pkg ?: "")
         btn.setOnClickListener {
             mostrarMenuSeleccionApp("App", apps) { _, p ->
-                prefs.edit().putString(key, p).apply()
+                if (perfilado) {
+                    profilePrefs.putString(key, p)
+                } else {
+                    prefs.edit().putString(key, p).apply()
+                }
                 actualizarVista(p)
             }
         }
@@ -1349,25 +1379,32 @@ class SettingsActivity : AppCompatActivity() {
         mostrarTab(contenido, "feat_aut", R.layout.tab_features_automation) { v ->
             val tabBinding = TabFeaturesAutomationBinding.bind(v)
             val swReturn  = tabBinding.switchReturnHome
+            val swLaunch  = tabBinding.switchAutoLaunchApps
             val swSpeed   = tabBinding.switchSpeedHmi
             val swThermal = tabBinding.switchThermalWatchdog
 
-            // 1. Auto Return
+            // 1. Smart App Start
+            swLaunch.isChecked = profilePrefs.getBoolean(Prefs.Key.AUTO_LAUNCH_APPS, Prefs.Default.AUTO_LAUNCH_APPS)
+            swLaunch.setOnCheckedChangeListener { _, activo ->
+                profilePrefs.putBoolean(Prefs.Key.AUTO_LAUNCH_APPS, activo)
+            }
+
+            // 2. Auto Return
             val modo = try {
-                prefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s") ?: "30s"
+                profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
             } catch (e: Exception) { "30s" }
             swReturn.isChecked = modo != "never"
             swReturn.setOnCheckedChangeListener { _, b ->
-                prefs.edit { putString(Prefs.Key.AUTO_LAUNCH_RETURN, if (b) "30s" else "never") }
+                profilePrefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, if (b) "30s" else "never")
             }
 
-            // 2. Speed-Adaptive HMI
+            // 3. Speed-Adaptive HMI
             swSpeed.isChecked = prefs.getBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, Prefs.Default.SPEED_ADAPTIVE_HMI)
             swSpeed.setOnCheckedChangeListener { _, b ->
                 prefs.edit { putBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, b) }
             }
 
-            // 3. Thermal Watchdog
+            // 4. Thermal Watchdog
             swThermal.isChecked = prefs.getBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, Prefs.Default.THERMAL_WATCHDOG_ON)
             swThermal.setOnCheckedChangeListener { _, activo -> handleThermalWatchdogChange(swThermal, activo) }
         }

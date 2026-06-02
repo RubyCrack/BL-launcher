@@ -74,6 +74,24 @@
                 android:importantForAccessibility="no"
                 android:layerType="none"/>
 
+            <TextView
+                android:id="@+id/txtThermalWarningGlobal"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_gravity="center_horizontal|top"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_zoom_btn"
+                android:backgroundTint="#CC2A0B00"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:minWidth="86dp"
+                android:paddingHorizontal="10dp"
+                android:text="THERMAL"
+                android:textColor="#FFFF7043"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone"/>
+
             <!-- ── Info Navegación (Arriba Izquierda) ── -->
             <androidx.cardview.widget.CardView
                 android:id="@+id/navInfoCard"

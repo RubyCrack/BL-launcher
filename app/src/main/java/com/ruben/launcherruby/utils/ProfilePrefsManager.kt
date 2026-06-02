@@ -46,12 +46,35 @@ class ProfilePrefsManager(context: Context) {
         return fallback
     }
 
+    fun getCoordinate(floatKey: String, stringKey: String, default: Float): Double {
+        if (!isProfileKey(floatKey) && !isProfileKey(stringKey)) {
+            return globalPrefs.getSafeCoordinate(floatKey, stringKey, default)
+        }
+
+        val profilePrefs = prefsForActiveProfile()
+        if (profilePrefs.contains(stringKey) || profilePrefs.contains(floatKey)) {
+            return profilePrefs.getSafeCoordinate(floatKey, stringKey, default)
+        }
+
+        val fallback = globalPrefs.getSafeCoordinate(floatKey, stringKey, default)
+        profilePrefs.edit { putCoordinate(floatKey, stringKey, fallback) }
+        return fallback
+    }
+
     fun putString(key: String, value: String) {
         prefsForKey(key).edit { putString(key, value) }
     }
 
     fun putBoolean(key: String, value: Boolean) {
         prefsForKey(key).edit { putBoolean(key, value) }
+    }
+
+    fun putCoordinate(floatKey: String, stringKey: String, value: Double) {
+        if (isProfileKey(floatKey) || isProfileKey(stringKey)) {
+            prefsForActiveProfile().edit { putCoordinate(floatKey, stringKey, value) }
+        } else {
+            globalPrefs.edit { putCoordinate(floatKey, stringKey, value) }
+        }
     }
 
     fun remove(key: String) {
@@ -96,7 +119,15 @@ class ProfilePrefsManager(context: Context) {
             Prefs.Key.SHOW_MUSIC_WIDGET,
             Prefs.Key.WAVE_MODE,
             Prefs.Key.SLOT_CARD_A,
-            Prefs.Key.SLOT_CARD_B
+            Prefs.Key.SLOT_CARD_B,
+            Prefs.Key.LAT_DEFAULT,
+            Prefs.Key.LON_DEFAULT,
+            Prefs.Key.LAT_DEFAULT_STR,
+            Prefs.Key.LON_DEFAULT_STR,
+            Prefs.Key.PKG_NAV,
+            Prefs.Key.MUSICA_PKG_PREF,
+            Prefs.Key.AUTO_LAUNCH_APPS,
+            Prefs.Key.AUTO_LAUNCH_RETURN
         )
     }
 }
