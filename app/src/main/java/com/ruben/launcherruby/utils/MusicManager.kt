@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.utils
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -58,9 +59,16 @@ class MusicManager(private val context: Context) {
     )
 
     companion object {
+        private const val APP_PACKAGE = "com.ruben.launcherruby"
+        private const val NOTIFICATION_RECEIVER_CLASS = "com.ruben.launcherruby.utils.NotificationReceiver"
         private const val MAX_CARATULA_PX = 256
         // Deuda técnica V4: sesión 0 captura audio global en Android 9/10,
         // pero Android 11+ lo restringe. Mantener fallback futuro por sesión real.
+
+        private val NOTIFICATION_LISTENER_COMPONENT = ComponentName(
+            APP_PACKAGE,
+            NOTIFICATION_RECEIVER_CLASS
+        )
 
         // FIX-BITMAP: Paint precalculado una vez — cero allocations en scaleBitmapIfNeeded().
         // FILTER_BITMAP_FLAG activa el filtro bilineal durante el escalado,
@@ -71,32 +79,38 @@ class MusicManager(private val context: Context) {
         // RectF reutilizable para el drawBitmap de escalado.
         // Acceso exclusivo desde el hilo Default del scope: sin contención.
         private val SCALE_DST_RECT = RectF()
+
+        private val RADIO_STATES = setOf(
+            PlaybackState.STATE_PLAYING,
+            PlaybackState.STATE_BUFFERING
+        )
+
+        private fun radioApp(nombre: String, usaSkip: Boolean = true) = AppProfile(
+            esRadio              = true,
+            nombreMostrable      = nombre,
+            ignorarDuracion      = true,
+            estadosReproduciendo = RADIO_STATES,
+            usaSkipParaEmisora   = usaSkip
+        )
+
+        // Perfiles estáticos: una sola instanciación para todas las recreaciones.
+        private val PERFILES_FALLBACK: Map<String, AppProfile> = mapOf(
+            "com.android.car.radio" to radioApp("Radio FM", usaSkip = false),
+            "fm.rockfm.radio"       to radioApp("Rock FM"),
+            "com.ivoox.app.android" to radioApp("iVoox"),
+            "es.cope.android"       to radioApp("COPE"),
+            "com.onda.android"      to radioApp("Onda Cero"),
+            "es.cadenaser.android"  to radioApp("Cadena SER"),
+            "com.mytuner.radio"     to radioApp("myTuner Radio"),
+            "com.radio.fmradio"     to radioApp("FM Radio", usaSkip = false),
+            "com.jancar.radio"      to radioApp("Radio", usaSkip = false),
+            "com.xyauto.radio"      to radioApp("Radio", usaSkip = false),
+        )
     }
 
     // ── Perfiles explícitos ───────────────────────────────────────────────
 
-    private fun radioApp(nombre: String, usaSkip: Boolean = true) = AppProfile(
-        esRadio              = true,
-        nombreMostrable      = nombre,
-        ignorarDuracion      = true,
-        estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING),
-        usaSkipParaEmisora   = usaSkip
-    )
-
-    private val perfilesFallback: Map<String, AppProfile> = mapOf(
-        "com.android.car.radio" to radioApp("Radio FM", usaSkip = false),
-        "fm.rockfm.radio"       to radioApp("Rock FM"),
-        "com.ivoox.app.android" to radioApp("iVoox"),
-        "es.cope.android"       to radioApp("COPE"),
-        "com.onda.android"      to radioApp("Onda Cero"),
-        "es.cadenaser.android"  to radioApp("Cadena SER"),
-        "com.mytuner.radio"     to radioApp("myTuner Radio"),
-        "com.radio.fmradio"     to radioApp("FM Radio", usaSkip = false),
-        "com.jancar.radio"      to radioApp("Radio", usaSkip = false),
-        "com.xyauto.radio"      to radioApp("Radio", usaSkip = false),
-    )
-
-    private fun perfilPara(packageName: String): AppProfile? = perfilesFallback[packageName]
+    private fun perfilPara(packageName: String): AppProfile? = PERFILES_FALLBACK[packageName]
 
     // ── Detección heurística de radio genérica ────────────────────────────
 
@@ -181,6 +195,7 @@ class MusicManager(private val context: Context) {
     private var ultimaCaratulaGeneration = -1
     private var ultimaCaratulaWidth = -1
     private var ultimaCaratulaHeight = -1
+    private val appLabelCache = HashMap<String, String>()
 
     var paquetePreferido: String?
         get() = prefs.getString(Prefs.Key.MUSICA_PKG_PREF, null)
@@ -222,9 +237,13 @@ class MusicManager(private val context: Context) {
         }
 
         try {
-            val cn = android.content.ComponentName(context, NotificationReceiver::class.java)
-            mediaSessionManager?.addOnActiveSessionsChangedListener(sessionListener!!, cn)
-            conectarSesion(mediaSessionManager?.getActiveSessions(cn) ?: emptyList())
+            mediaSessionManager?.addOnActiveSessionsChangedListener(
+                sessionListener!!,
+                NOTIFICATION_LISTENER_COMPONENT
+            )
+            conectarSesion(
+                mediaSessionManager?.getActiveSessions(NOTIFICATION_LISTENER_COMPONENT) ?: emptyList()
+            )
             escuchaActiva = true
             iniciarDebounce()
         } catch (e: SecurityException) {
@@ -400,9 +419,7 @@ class MusicManager(private val context: Context) {
     }
 
     private fun conectarSesion(controllers: List<MediaController>) {
-        val nuevo = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-            ?: controllers.firstOrNull { it.packageName == paquetePreferido }
-            ?: controllers.firstOrNull()
+        val nuevo = seleccionarSesionActiva(controllers)
 
         controladorActivo?.unregisterCallback(mediaCallback)
 
@@ -417,6 +434,26 @@ class MusicManager(private val context: Context) {
         ultimaCaratulaRadioValida  = null
         controladorActivo?.registerCallback(mediaCallback)
         requestUpdate()
+    }
+
+    private fun seleccionarSesionActiva(controllers: List<MediaController>): MediaController? {
+        var primera: MediaController? = null
+        var preferida: MediaController? = null
+        var reproduciendo: MediaController? = null
+        val paqueteObjetivo = paquetePreferido
+
+        for (controller in controllers) {
+            if (primera == null) primera = controller
+            if (preferida == null && controller.packageName == paqueteObjetivo) preferida = controller
+            if (reproduciendo == null &&
+                controller.playbackState?.state == PlaybackState.STATE_PLAYING
+            ) {
+                reproduciendo = controller
+            }
+            if (reproduciendo != null && (paqueteObjetivo == null || preferida != null)) break
+        }
+
+        return reproduciendo ?: preferida ?: primera
     }
 
     private fun publicarEstado() {
@@ -476,16 +513,20 @@ class MusicManager(private val context: Context) {
         if (artista.isEmpty()) {
             artista = perfil?.nombreMostrable ?: run {
                 if (perfil?.esRadio == true) {
-                    runCatching {
-                        context.packageManager.getApplicationLabel(
-                            context.packageManager.getApplicationInfo(ctrl.packageName, 0)
-                        ).toString()
-                    }.getOrDefault("")
+                    obtenerNombreApp(ctrl.packageName)
                 } else ""
             }
         }
         return artista
     }
+
+    private fun obtenerNombreApp(packageName: String): String =
+        appLabelCache.getOrPut(packageName) {
+            runCatching {
+                val info = context.packageManager.getApplicationInfo(packageName, 0)
+                context.packageManager.getApplicationLabel(info).toString()
+            }.getOrDefault(packageName)
+        }
 
     private data class MusicaParams(
         val meta: MediaMetadata?,

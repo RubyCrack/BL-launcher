@@ -234,24 +234,24 @@ class AdminActivity : AppCompatActivity() {
             }
         }
 
-        resolverCoordenadasAsync(ub)
-        AlertUtils.show(this, getString(R.string.toast_guardados))
-        finish()
+        binding.btnGuardar.isEnabled = false
+        lifecycleScope.launch {
+            resolverYGuardarCoordenadas(ub)
+            if (isFinishing || isDestroyed) return@launch
+            AlertUtils.show(this@AdminActivity, getString(R.string.toast_guardados))
+            finish()
+        }
     }
 
-    /**
-     * Mejora v4.7: Fallback automático a Nominatim si Geocoder falla.
-     */
-    private fun resolverCoordenadasAsync(ubicacion: String) {
-        lifecycleScope.launch(DispatcherProvider.io) {
-            runCatching {
-                resolverCoordenadas(ubicacion)?.let { coords ->
-                    guardarCoordenadasEnMain(coords)
+    private suspend fun resolverYGuardarCoordenadas(ubicacion: String) {
+        val coords = withContext(DispatcherProvider.io) {
+            runCatching { resolverCoordenadas(ubicacion) }
+                .onFailure { e ->
+                    android.util.Log.e("AdminActivity", "Error crítico Geocoding: ${e.message}")
                 }
-            }.onFailure { e ->
-                android.util.Log.e("AdminActivity", "Error crítico Geocoding: ${e.message}")
-            }
+                .getOrNull()
         }
+        coords?.let { guardarLatLon(it.first, it.second) }
     }
 
     private suspend fun resolverCoordenadas(ubicacion: String): Pair<Double, Double>? {
@@ -271,12 +271,6 @@ class AdminActivity : AppCompatActivity() {
         } catch (e: Exception) {
             android.util.Log.w("AdminActivity", "Geocoder nativo falló, probando fallback...")
             null
-        }
-    }
-
-    private suspend fun guardarCoordenadasEnMain(coords: Pair<Double, Double>) {
-        withContext(DispatcherProvider.main) {
-            if (!isDestroyed) guardarLatLon(coords.first, coords.second)
         }
     }
 
@@ -312,6 +306,7 @@ class AdminActivity : AppCompatActivity() {
         searchJob = lifecycleScope.launch {
             delay(600) // Debounce más generoso para radios lentas
             val results = buscarSugerenciasUbicacion(query)
+            if (!isActive || isFinishing || isDestroyed) return@launch
             if (!isFinishing && results.isNotEmpty()) {
                 val adapter = ArrayAdapter(this@AdminActivity, android.R.layout.simple_dropdown_item_1line, results)
                 binding.editUbicacion.setAdapter(adapter)
