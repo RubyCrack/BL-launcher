@@ -233,6 +233,13 @@ class SettingsActivity : AppCompatActivity() {
         handlerWifi = null
     }
 
+    private fun limpiarRecursosSeccionActual() {
+        if (ultimaSeccion != "connections") return
+        desregistrarWifiReceiver()
+        handlerWifi?.removeCallbacksAndMessages(null)
+        wifiAdapter = null
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) window.ocultarBarrasSistema()
@@ -297,6 +304,7 @@ class SettingsActivity : AppCompatActivity() {
     // ── SECCIÓN: THEME ────────────────────────────────────────────────────
 
     private fun mostrarSeccionTheme(tabInicial: String) {
+        limpiarRecursosSeccionActual()
         ultimaSeccion = "theme"
         marcarSidebarActivo(binding.btnMenuTheme)
         binding.contenidoSettings.removeAllViews()
@@ -500,6 +508,7 @@ class SettingsActivity : AppCompatActivity() {
     // ── SECCIÓN: DISPLAY ──────────────────────────────────────────────────
 
     private fun mostrarSeccionDisplay(tabInicial: String) {
+        limpiarRecursosSeccionActual()
         ultimaSeccion = "display"
         marcarSidebarActivo(binding.btnMenuDisplay)
         binding.contenidoSettings.removeAllViews()
@@ -913,6 +922,7 @@ class SettingsActivity : AppCompatActivity() {
     // ── SECCIÓN: GENERAL ──────────────────────────────────────────────────
 
     private fun mostrarSeccionGeneral(tabInicial: String) {
+        limpiarRecursosSeccionActual()
         ultimaSeccion = "general"
         marcarSidebarActivo(binding.btnMenuGeneral)
         binding.contenidoSettings.removeAllViews()
@@ -1002,6 +1012,7 @@ class SettingsActivity : AppCompatActivity() {
     // ── SECCIÓN: CONNECTIONS ──────────────────────────────────────────────
 
     private fun mostrarSeccionConnections() {
+        limpiarRecursosSeccionActual()
         ultimaSeccion = "connections"
         marcarSidebarActivo(binding.btnMenuConnections)
         binding.contenidoSettings.removeAllViews()
@@ -1075,6 +1086,7 @@ class SettingsActivity : AppCompatActivity() {
 
             handlerUI.post {
                 if (isDestroyed) return@post
+                if (!rv.isAttachedToWindow) return@post
                 if (redes.isEmpty()) {
                     rv.visibility  = View.GONE
                     sin.visibility = View.VISIBLE
@@ -1116,6 +1128,7 @@ class SettingsActivity : AppCompatActivity() {
     // ── SECCIÓN: FEATURES ─────────────────────────────────────────────────
 
     private fun mostrarSeccionFeatures(tabInicial: String) {
+        limpiarRecursosSeccionActual()
         ultimaSeccion = "features"
         marcarSidebarActivo(binding.btnMenuFeatures)
         binding.contenidoSettings.removeAllViews()
@@ -1341,6 +1354,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun mostrarSeccionReservada(n: String, b: TextView) {
+        limpiarRecursosSeccionActual()
+        ultimaSeccion = "reserved"
         marcarSidebarActivo(b)
         binding.contenidoSettings.removeAllViews()
         val sectionBinding = SectionReservadaBinding.inflate(layoutInflater, binding.contenidoSettings, false)
@@ -1421,7 +1436,8 @@ class SettingsActivity : AppCompatActivity() {
                     BitmapFactory.decodeFile(path, opts)
                 }.getOrNull()
             }
-            if (!isDestroyed) imageView?.setImageBitmap(bmp)
+            if (!isDestroyed && imageView != null) imageView.setImageBitmap(bmp)
+            else bmp?.recycle()
         }
     }
 

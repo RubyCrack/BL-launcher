@@ -47,7 +47,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *  FIX-MARKER-DUPE  Guard id-in-marcadores en encolarMarcador().
  *
  *  FIX-ANCHOR-THREAD  lastAnchorLocation escrito y leído solo en Main.
- *  FIX-A              RGB_565 para icono del radar.
+ *  FIX-A              ARGB_8888 para icono del radar: conserva alpha y evita
+ *                     fondo negro en Google Maps.
  *  FIX-B              Literales Int directos en lugar de Color.parseColor.
  *  FIX-D              Cada Runnable se elimina de pendientes al ejecutarse.
  *  FIX-G              Typeface lazy.
@@ -249,8 +250,8 @@ class RadarOverlayManager {
     private fun crearIcono(): BitmapDescriptor {
         val size = 36
 
-        // FIX-A: RGB_565 — 2 bytes/pixel, icono opaco (sin alpha).
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
+        // FIX-A: ARGB_8888 conserva la transparencia del marcador.
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val cx     = size / 2f
         val cy     = size / 2f

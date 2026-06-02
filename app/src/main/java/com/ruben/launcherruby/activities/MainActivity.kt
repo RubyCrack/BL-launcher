@@ -26,7 +26,9 @@ import androidx.core.content.edit
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityMainBinding
 import com.ruben.launcherruby.utils.*
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -156,8 +158,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun observarFlujosDeDatos() {
-        lifecycleScope.launch { musicManager.state.collectLatest { onMusicStateChanged(it) } }
-        lifecycleScope.launch { weatherManager.state.collectLatest { onWeatherChanged(it) } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { musicManager.state.collectLatest { onMusicStateChanged(it) } }
+                launch { weatherManager.state.collectLatest { onWeatherChanged(it) } }
+            }
+        }
     }
 
     override fun onDestroy() {

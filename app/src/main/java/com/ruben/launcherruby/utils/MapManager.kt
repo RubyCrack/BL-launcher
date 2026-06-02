@@ -555,7 +555,8 @@ class MapManager(
         val posicionCambioSuficiente = ultimaCamaraPosicion == null ||
                 distanciaLatLng(posicion, ultimaCamaraPosicion!!) >= UMBRAL_CAM_MOVIMIENTO_M
 
-        val bearingCambioSuficiente = abs(bearing - ultimoCamaraBearing) >= UMBRAL_CAM_ROTACION_GRADOS
+        val bearingCambioSuficiente = distanciaAngularAbs(bearing, ultimoCamaraBearing) >=
+                UMBRAL_CAM_ROTACION_GRADOS
 
         if (!posicionCambioSuficiente && !bearingCambioSuficiente) return
 
@@ -575,6 +576,13 @@ class MapManager(
             .tilt(TILT)
             .build()
         googleMap?.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
+    }
+
+    private fun distanciaAngularAbs(a: Float, b: Float): Float {
+        var diff = (a - b) % 360f
+        if (diff > 180f) diff -= 360f
+        if (diff < -180f) diff += 360f
+        return abs(diff)
     }
 
     fun centrarEnMiUbicacion() {

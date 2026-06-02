@@ -285,16 +285,13 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         aplicarModoNoche()
         weatherManager.pedirConPrefs()
 
-        // ── LANZAMIENTO EN DOS FASES (v5.0) ──
-        // card: retardo 400ms para no bloquear el primer frame del layout.
-        // classic: infla el stub inmediatamente — el mapa es el elemento principal.
+        // ── INICIALIZACIÓN DEL MAPA ──
+        // Card se inicializa inline: un launch diferido podía arrancar MapView
+        // después de onPause() y dejarlo sin su pausa correspondiente.
         if (tipo == "card") {
-            lifecycleScope.launch {
-                delay(400)
-                inflarComponentesPesados()
-                reaplicarModoNochePostInflate()   // FIX-MODONOCHE-PREINFLATE
-                inicializarMapaPostLaunch(savedInstanceState)
-            }
+            inflarComponentesPesados()
+            reaplicarModoNochePostInflate()   // FIX-MODONOCHE-PREINFLATE
+            inicializarMapaPostLaunch(savedInstanceState)
         } else {
             // FIX-CLASSIC-STUB: inflarComponentesPesados también infla el stub,
             // pero para classic no hay Binding.Card → llamamos directamente inflate().
