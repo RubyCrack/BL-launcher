@@ -1137,30 +1137,42 @@ class SettingsActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     private fun actualizarRedes(wm: WifiManager, rv: RecyclerView, sin: View) {
         handlerWifi?.post {
-            val redes = try { wm.scanResults?.toList() ?: emptyList() } catch (e: SecurityException) { emptyList() }
-            val conn  = wm.connectionInfo?.ssid?.replace("\"", "") ?: ""
+            val redes = obtenerResultadosWifi(wm)
+            val conn  = obtenerSsidConectado(wm)
 
             handlerUI.post {
                 if (isDestroyed) return@post
                 if (!rv.isAttachedToWindow) return@post
-                if (redes.isEmpty()) {
-                    rv.visibility  = View.GONE
-                    sin.visibility = View.VISIBLE
-                    return@post
-                }
-                rv.visibility  = View.VISIBLE
-                sin.visibility = View.GONE
-
-                val adapter = wifiAdapter
-                if (adapter == null || rv.adapter !== adapter) {
-                    wifiAdapter = WifiAdapter(redes.toMutableList(), conn) {
-                        startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
-                    }
-                    rv.adapter = wifiAdapter
-                } else {
-                    adapter.actualizar(redes, conn)
-                }
+                if (mostrarEstadoWifiVacio(redes, rv, sin)) return@post
+                actualizarAdapterWifi(redes, conn, rv, sin)
             }
+        }
+    }
+
+    private fun obtenerResultadosWifi(wm: WifiManager): List<android.net.wifi.ScanResult> =
+        try { wm.scanResults?.toList() ?: emptyList() }
+        catch (_: SecurityException) { emptyList() }
+
+    private fun obtenerSsidConectado(wm: WifiManager): String =
+        wm.connectionInfo?.ssid?.replace("\"", "") ?: ""
+
+    private fun mostrarEstadoWifiVacio(redes: List<android.net.wifi.ScanResult>, rv: RecyclerView, sin: View): Boolean {
+        val vacio = redes.isEmpty()
+        rv.visibility = if (vacio) View.GONE else View.VISIBLE
+        sin.visibility = if (vacio) View.VISIBLE else View.GONE
+        return vacio
+    }
+
+    private fun actualizarAdapterWifi(redes: List<android.net.wifi.ScanResult>, conn: String, rv: RecyclerView, sin: View) {
+        sin.visibility = View.GONE
+        val adapter = wifiAdapter
+        if (adapter == null || rv.adapter !== adapter) {
+            wifiAdapter = WifiAdapter(redes.toMutableList(), conn) {
+                startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+            }
+            rv.adapter = wifiAdapter
+        } else {
+            adapter.actualizar(redes, conn)
         }
     }
 
