@@ -14,6 +14,8 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.LruCache
 import android.view.View
 import android.view.ViewGroup
@@ -101,6 +103,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var iconGps:           ImageView? = null
     private var iconBluetooth:     ImageView? = null
     private var mapOverlayNoche:   View? = null
+    private var txtThermalWarningGlobal: TextView? = null
     private lateinit var btnHome:           View
     private lateinit var btnPhone:          View
     private lateinit var btnApps:           View
@@ -224,6 +227,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             val act = ref.get() ?: return
             if (act.isDestroyed || act.isFinishing) return
 
+            LauncherEventBus.updateGps(location)
+
             val valorInt = if (act.velocidadEsKm) (location.speed * 3.6f).toInt() else (location.speed * 2.237f).toInt()
             val valorStr = valorInt.toString()
 
@@ -310,6 +315,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
 
         observarFlujosDeDatos()
+        programarAutoLaunchPostArranque()
     }
 
     /**
@@ -466,6 +472,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 iconGps = b.root.findViewById(R.id.iconGps)
                 iconBluetooth = b.root.findViewById(R.id.iconBluetooth)
                 mapOverlayNoche = b.root.findViewById(R.id.mapOverlayNoche)
+                txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
 
                 btnHome = b.btnHome; btnPhone = b.btnPhone; btnApps = b.btnApps; btnMusic = b.btnMusic
                 btnNav = b.btnNav; btnWeb = b.btnWeb; btnSettings = b.btnSettings
@@ -489,6 +496,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 txtTimeCurrent = null; txtTimeTotal = null; tachoViewCard = b.tachoViewCard
                 btnNext = b.btnNext; btnPrev = b.btnPrev; slotCardA = b.slotCardA; slotCardB = b.slotCardB
                 txtWeatherLabel = b.root.findViewById(R.id.txtWeatherLabel)
+                txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
 
                 // FIX-STUB-MAP: asignación descomentada. Sin esta línea,
                 // stubMapView era siempre null y el mapa nunca se inicializaba
@@ -505,6 +513,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 iconGps = b.root.findViewById(R.id.iconGps)
                 iconBluetooth = b.root.findViewById(R.id.iconBluetooth)
                 mapOverlayNoche = b.root.findViewById(R.id.mapOverlayNoche)
+                txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
 
                 btnHome = b.bottomDock.btnHome; btnPhone = b.bottomDock.btnPhone; btnApps = b.bottomDock.btnApps; btnMusic = b.bottomDock.btnMusic
                 btnNav = b.bottomDock.btnNav; btnWeb = b.bottomDock.btnWeb; btnSettings = b.bottomDock.btnSettings
@@ -566,17 +575,21 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun onCarTelemetryChanged(state: CarTelemetryManager.CarState) {
-        if (state.timeout) {
-            LauncherEventBus.updateTelemetry(LauncherEventBus.TelemetryStatus.TIMEOUT)
-            actualizarEstadoTelemetriaPerformance(LauncherEventBus.TelemetryStatus.TIMEOUT)
-            carManager.dumpTelemetryState()
-            weatherManager.actualizarTemperaturaCanbus(null)
-            return
+        val telemetryStatus = if (state.timeout) {
+            LauncherEventBus.TelemetryStatus.TIMEOUT
+        } else {
+            resolverEstadoTelemetria(state)
         }
-        val telemetryStatus = resolverEstadoTelemetria(state)
+        
         LauncherEventBus.updateTelemetry(telemetryStatus)
         actualizarEstadoTelemetriaPerformance(telemetryStatus)
-        actualizarTemperaturaVisual(state)
+        
+        if (state.timeout) {
+            weatherManager.actualizarTemperaturaCanbus(null)
+        } else {
+            actualizarTemperaturaVisual(state)
+        }
+        
         actualizarRpmVisual(state)
         actualizarLucesModoNoche(state)
         actualizarWidgetsPerformance(state)
@@ -635,17 +648,25 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun resolverEstadoTelemetria(state: CarTelemetryManager.CarState): LauncherEventBus.TelemetryStatus {
-        val hasTorque = state.turboBoost is CarTelemetryManager.Dato.Valor ||
+        val hasTorque = !state.obdTimedOut && (
+                state.obdRpm is CarTelemetryManager.Dato.Valor ||
+                state.obdSpeed is CarTelemetryManager.Dato.Valor ||
+                state.turboBoost is CarTelemetryManager.Dato.Valor ||
                 state.engineLoad is CarTelemetryManager.Dato.Valor ||
                 state.coolantTemp is CarTelemetryManager.Dato.Valor ||
                 state.batteryVoltage is CarTelemetryManager.Dato.Valor
-        val hasCanbus = state.temperaturaExterior is CarTelemetryManager.Dato.Valor ||
+            )
+        val hasCanbus = !state.canTimedOut && (
+                state.canRpm is CarTelemetryManager.Dato.Valor ||
+                state.canSpeed is CarTelemetryManager.Dato.Valor ||
+                state.temperaturaExterior is CarTelemetryManager.Dato.Valor ||
                 state.lucesEncendidas is CarTelemetryManager.Dato.Valor ||
                 state.puertaAbierta is CarTelemetryManager.Dato.Valor
+            )
         return when {
             hasTorque && hasCanbus -> LauncherEventBus.TelemetryStatus.HYBRID
             hasTorque -> LauncherEventBus.TelemetryStatus.TORQUE
-            hasCanbus || state.rpm > 0 || state.velocidad > 0 -> LauncherEventBus.TelemetryStatus.CANBUS
+            hasCanbus -> LauncherEventBus.TelemetryStatus.CANBUS
             else -> LauncherEventBus.TelemetryStatus.UNKNOWN
         }
     }
@@ -673,6 +694,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         performanceUi?.txtThermalStatusPerf?.setTextColor(
             if (active) "#FFFF7043".toColorInt() else "#66FFFFFF".toColorInt()
         )
+        txtThermalWarningGlobal?.visibility = if (active) View.VISIBLE else View.GONE
+        txtThermalWarningGlobal?.text = if (active) "THERMAL ${tempC ?: "--"}°" else "THERMAL"
         cacheUltimoTermico = texto
     }
 
@@ -998,10 +1021,20 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             val distancia = prefs.getSafeFloat(Prefs.Key.GPS_DISTANCIA_M, Prefs.Default.GPS_DISTANCIA)
                 .coerceIn(0f, 50f)
             lm.requestLocationUpdates(prov, intervalo, distancia, listener as LocationListener)
+            lm.getLastKnownLocation(prov)?.takeIf { esLastKnownLocationValida(it) }?.let { loc ->
+                listener.onLocationChanged(loc)
+            }
         } catch (_: Exception) {
             // Ignorado.
         }
     }
+
+    private fun esLastKnownLocationValida(location: Location): Boolean {
+        val ageMs = System.currentTimeMillis() - location.time
+        val precisionOk = !location.hasAccuracy() || location.accuracy <= LAST_KNOWN_LOCATION_ACCURACY_MAX_M
+        return ageMs in 0..LAST_KNOWN_LOCATION_MAX_AGE_MS && precisionOk
+    }
+
     private fun detenerGPS() {
         try {
             locationListener?.let { locationManager?.removeUpdates(it as LocationListener) }
@@ -1102,12 +1135,19 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         btnHome.setOnClickListener { mapManager?.limpiarBusqueda(); navInfoCard?.visibility = View.GONE; navProgressBar?.visibility = View.GONE }
         btnPhone.setOnClickListener { val p = prefs.getSafeString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE); packageManager.getLaunchIntentForPackage(p)?.let { startActivity(it) } ?: AlertUtils.show(this, "Error Phone") }
         btnApps.setOnClickListener { startActivity(Intent(this, AppsActivity::class.java)) }
-        btnMusic.setOnClickListener { musicManager.getPaqueteActivo()?.let { p -> packageManager.getLaunchIntentForPackage(p)?.let { startActivity(it) } } }
-        btnNav.setOnClickListener { val p = prefs.getSafeString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV); packageManager.getLaunchIntentForPackage(p)?.let { startActivity(it) } ?: AlertUtils.show(this, "Error Nav") }
+        btnMusic.setOnClickListener { abrirMusicaActivaOSelector(it) }
+        btnNav.setOnClickListener {
+            val p = profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
+            packageManager.getLaunchIntentForPackage(p)?.let { startActivity(it) } ?: AlertUtils.show(this, "Error Nav")
+        }
         btnWeb.setOnClickListener {
             val p = prefs.getSafeString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH)
-            val l = runCatching { packageManager.getLaunchIntentForPackage(p)?.let { startActivity(it) } }.isSuccess
-            if (!l) startActivity(Intent(Intent.ACTION_VIEW, "https://www.google.com".toUri()))
+            val intent = packageManager.getLaunchIntentForPackage(p)
+            if (intent != null) {
+                startActivity(intent)
+            } else {
+                startActivity(Intent(Intent.ACTION_VIEW, "https://www.google.com".toUri()))
+            }
         }
         btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         btnSelectorMusica.setOnClickListener { mostrarSelectorMusica(it) }
@@ -1127,6 +1167,46 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             btnVolume?.setOnClickListener { (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_SAME, android.media.AudioManager.FLAG_SHOW_UI) }
             btnCompass?.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
             b.weatherWidget.setOnClickListener { weatherManager.pedirConPrefs(true) }
+        }
+    }
+
+    private fun programarAutoLaunchPostArranque() {
+        val perfilActivo = profilePrefs.getActiveProfile()
+        if (perfilActivo in autoLaunchExecutedProfiles) return
+        if (!profilePrefs.getBoolean(Prefs.Key.AUTO_LAUNCH_APPS, Prefs.Default.AUTO_LAUNCH_APPS)) return
+
+        lifecycleScope.launch {
+            delay(AUTO_LAUNCH_INITIAL_DELAY_MS)
+            if (isDestroyed || isFinishing) return@launch
+
+            val musicPackage = resolverPaqueteMusicaAutoLaunch()
+            val navPackage = profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
+                .takeUnless { it == musicPackage }
+
+            if (musicPackage.isNullOrBlank() && navPackage.isNullOrBlank()) return@launch
+
+            autoLaunchExecutedProfiles.add(perfilActivo)
+
+            val returnMode = profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
+            ejecutarAutoLaunchDesdeContexto(applicationContext, musicPackage, navPackage, returnMode)
+        }
+    }
+
+    private fun resolverPaqueteMusicaAutoLaunch(): String? {
+        val preferido = profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
+        return resolverPaqueteLanzable(preferido) ?: resolverPaqueteLanzable(musicManager.getPaqueteActivo())
+    }
+
+    private fun resolverPaqueteLanzable(packageName: String?): String? =
+        packageName?.takeIf { it.isNotBlank() && packageManager.getLaunchIntentForPackage(it) != null }
+
+    private fun abrirMusicaActivaOSelector(anchor: View) {
+        val paquete = musicManager.getPaqueteActivo()
+        val intent = paquete?.let { packageManager.getLaunchIntentForPackage(it) }
+        if (intent != null) {
+            startActivity(intent)
+        } else {
+            mostrarSelectorMusica(anchor)
         }
     }
 
@@ -1201,11 +1281,69 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     companion object {
         private const val REQ_RECORD_AUDIO = 1001
         private const val GATING_TACHO_MS = 25L
+        private const val AUTO_LAUNCH_INITIAL_DELAY_MS = 4_500L
+        private const val AUTO_LAUNCH_BETWEEN_APPS_DELAY_MS = 1_000L
+        private const val AUTO_RETURN_30S_MS = 30_000L
+        private const val AUTO_RETURN_1M_MS = 60_000L
+        private const val LAST_KNOWN_LOCATION_MAX_AGE_MS = 15 * 60 * 1000L
+        private const val LAST_KNOWN_LOCATION_ACCURACY_MAX_M = 80f
+        private val autoLaunchExecutedProfiles = mutableSetOf<String>()
+        private val autoReturnHandler = Handler(Looper.getMainLooper())
+        private var autoReturnRunnable: Runnable? = null
         private val MUSIC_APP_FALLBACKS = listOf(
             "com.spotify.music", "deezer.android.app", "fm.rockfm.radio", "com.google.android.music",
             "com.android.car.radio", "com.ivoox.app.android", "es.cope.android", "com.onda.android",
             "es.cadenaser.android", "com.mytuner.radio", "com.radio.fmradio", "com.jancar.radio",
             "com.xyauto.radio", "com.android.fmradio"
         )
+
+        private fun ejecutarAutoLaunchDesdeContexto(
+            context: Context,
+            musicPackage: String?,
+            navPackage: String?,
+            returnMode: String
+        ) {
+            val appContext = context.applicationContext
+            val musicLanzada = lanzarPaqueteDesdeContexto(appContext, musicPackage)
+
+            autoReturnHandler.postDelayed({
+                val navLanzada = lanzarPaqueteDesdeContexto(appContext, navPackage)
+                if (musicLanzada || navLanzada) {
+                    programarAutoReturnDesdeAutoLaunch(appContext, returnMode)
+                }
+            }, AUTO_LAUNCH_BETWEEN_APPS_DELAY_MS)
+        }
+
+        private fun lanzarPaqueteDesdeContexto(context: Context, packageName: String?): Boolean {
+            val limpio = packageName?.takeIf { it.isNotBlank() } ?: return false
+            val intent = context.packageManager.getLaunchIntentForPackage(limpio)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            } ?: return false
+
+            return runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+        }
+
+        private fun programarAutoReturnDesdeAutoLaunch(context: Context, mode: String) {
+            val delayMs = when (mode) {
+                "30s" -> AUTO_RETURN_30S_MS
+                "1m" -> AUTO_RETURN_1M_MS
+                else -> return
+            }
+
+            autoReturnRunnable?.let { autoReturnHandler.removeCallbacks(it) }
+
+            val appContext = context.applicationContext
+            val runnable = Runnable {
+                val intent = Intent(appContext, HomeActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                runCatching { appContext.startActivity(intent) }
+            }
+            autoReturnRunnable = runnable
+            autoReturnHandler.postDelayed(runnable, delayMs)
+        }
     }
 }

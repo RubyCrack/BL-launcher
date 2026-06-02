@@ -113,12 +113,19 @@ class CircularGaugeView @JvmOverloads constructor(
         strokeCap = Paint.Cap.ROUND
     }
 
-    // Aguja — solo stroke, sin fill shadow (FIX-L v12.0).
-    private val paintNeedleStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style       = Paint.Style.STROKE
-        strokeWidth = 3.5f
-        color       = Color.WHITE
-        strokeCap   = Paint.Cap.ROUND
+    private val paintNeedleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+    }
+    private val paintNeedleEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+        color = 0xAA000000.toInt()
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val paintNeedleHub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
     }
 
     private val paintValue = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -138,7 +145,6 @@ class CircularGaugeView @JvmOverloads constructor(
 
     // ── GRÁFICOS Y SHADERS PRECACHEADOS ──────────────────────────────────
     private val needlePath      = Path()
-    private val innerNeedlePath = Path()
     private val rectF           = RectF()
     private var centerX = 0f
     private var centerY = 0f
@@ -243,6 +249,7 @@ class CircularGaugeView @JvmOverloads constructor(
         this.maxValue = max
         this.label    = label
         this.unit     = unit
+        updateLabelTextSize()
         // FIX-M (v12.1): pasar siempre por applyAccentColor la primera vez,
         // independientemente de si color == accentColor (valor por defecto CYAN).
         applyAccentColor(color, forceInit = !accentColorInitialized)
@@ -291,6 +298,15 @@ class CircularGaugeView @JvmOverloads constructor(
         rebuildSweepGradient()
     }
 
+    private fun updateLabelTextSize() {
+        if (radius <= 0f) return
+        paintLabel.textSize = when {
+            label.length >= 7 -> radius * 0.28f
+            label.length >= 6 -> radius * 0.31f
+            else              -> radius * 0.36f
+        }
+    }
+
     /**
      * FIX-N (v12.1): guard de calibración.
      * Si configure() no fue llamado aún, el rango min/max es el por defecto (0..100)
@@ -324,24 +340,15 @@ class CircularGaugeView @JvmOverloads constructor(
         rectF.set(centerX - radius, centerY - radius, centerX + radius, centerY + radius)
 
         paintValue.textSize = radius * 0.85f
-        paintLabel.textSize = radius * 0.40f
         paintUnit.textSize  = radius * 0.22f
+        updateLabelTextSize()
 
-        val bW = radius * 0.12f
+        val bW = radius * 0.16f
         needlePath.reset()
-        needlePath.moveTo(0f, -bW / 2)
-        needlePath.lineTo(0f,  bW / 2)
-        needlePath.lineTo(radius * 1.15f, 0f)
+        needlePath.moveTo(radius * -0.10f, -bW * 0.36f)
+        needlePath.lineTo(radius * 0.10f,  bW * 0.36f)
+        needlePath.lineTo(radius * 1.10f, 0f)
         needlePath.close()
-
-        innerNeedlePath.reset()
-        innerNeedlePath.moveTo(radius * 0.1f, -bW / 4f)
-        innerNeedlePath.lineTo(radius * 0.1f,  bW / 4f)
-        innerNeedlePath.lineTo(radius * 1.0f, 0f)
-        innerNeedlePath.close()
-
-        needlePath.op(innerNeedlePath, Path.Op.DIFFERENCE)
-        needlePath.addCircle(0f, 0f, bW * 0.4f, Path.Direction.CW)
 
         rebuildSweepGradient()
     }
@@ -368,14 +375,14 @@ class CircularGaugeView @JvmOverloads constructor(
         paintFillShader.shader = sweepGradient
 
         if (isMetalGlowEnabled) {
-            paintNeedleStroke.shader = LinearGradient(
+            paintNeedleFill.shader = LinearGradient(
                 0f, -radius * 0.12f, radius * 1.15f, radius * 0.12f,
-                intArrayOf(Color.WHITE, Color.LTGRAY, Color.WHITE, Color.GRAY),
+                intArrayOf(0xFFFFFFFF.toInt(), 0xFFE6E6E6.toInt(), 0xFFFFFFFF.toInt(), 0xFFBDBDBD.toInt()),
                 null, Shader.TileMode.CLAMP
             )
         } else {
-            paintNeedleStroke.shader = null
-            paintNeedleStroke.color = Color.WHITE
+            paintNeedleFill.shader = null
+            paintNeedleFill.color = Color.WHITE
         }
     }
 
@@ -464,11 +471,13 @@ class CircularGaugeView @JvmOverloads constructor(
         // 4 — Arco brillante estrecho con SweepGradient precalculado fuera de onDraw()
         canvas.drawArc(rectF, 135f, sweepAngle, false, paintFillShader)
 
-        // 5 — Aguja (solo stroke; FIX-L v12.0: sin fill shadow)
+        // 5 — Aguja compacta con relleno limpio y contorno fino.
         canvas.save()
         canvas.translate(centerX, centerY)
         canvas.rotate(135f + sweepAngle)
-        canvas.drawPath(needlePath, paintNeedleStroke)
+        canvas.drawPath(needlePath, paintNeedleFill)
+        canvas.drawPath(needlePath, paintNeedleEdge)
+        canvas.drawCircle(0f, 0f, radius * 0.075f, paintNeedleHub)
         canvas.restore()
     }
 }

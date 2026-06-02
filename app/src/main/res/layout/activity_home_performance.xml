@@ -176,31 +176,32 @@
         android:id="@+id/txtTelemetryStatusPerf"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="18dp"
+        android:layout_marginBottom="20dp"
         android:text="OBD --"
         android:textColor="#88FFFFFF"
-        android:textSize="11sp"
+        android:textSize="17sp"
+        android:textStyle="bold"
         android:gravity="center"
         android:includeFontPadding="false"
-        app:layout_constraintWidth_percent="0.36"
+        app:layout_constraintWidth_percent="0.42"
         app:layout_constraintBottom_toBottomOf="@id/tachoViewPerformance"
         app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
 
     <TextView
         android:id="@+id/txtThermalStatusPerf"
-        android:layout_width="0dp"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:layout_marginBottom="18dp"
+        android:layout_marginBottom="20dp"
         android:text="THERMAL OK"
         android:textColor="#66FFFFFF"
-        android:textSize="11sp"
-        android:gravity="start"
+        android:textSize="17sp"
+        android:textStyle="bold"
+        android:gravity="center"
         android:includeFontPadding="false"
-        app:layout_constraintWidth_percent="0.25"
         app:layout_constraintBottom_toBottomOf="@id/tachoViewPerformance"
-        app:layout_constraintStart_toStartOf="@id/tachoViewPerformance" />
+        app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
+        android:layout_marginStart="60dp" />
 
     <!--
         FIX-4: txtVelocidadPerf con tamaño fijo via constraintWidth_percent.

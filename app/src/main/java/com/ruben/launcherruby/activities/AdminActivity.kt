@@ -43,6 +43,7 @@ class AdminActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityAdminBinding
     private val prefs: SharedPreferences by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
+    private val profilePrefs by lazy { ProfilePrefsManager(this) }
 
     private var searchJob: Job? = null
     private var opcionesLauncher: List<Pair<String, String>> = emptyList()
@@ -295,10 +296,8 @@ class AdminActivity : AppCompatActivity() {
     }
 
     private fun guardarLatLon(lat: Double, lon: Double) {
-        prefs.edit {
-            putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, lat)
-            putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, lon)
-        }
+        profilePrefs.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, lat)
+        profilePrefs.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, lon)
     }
 
     private fun ejecutarBusquedaRemota(query: String) {

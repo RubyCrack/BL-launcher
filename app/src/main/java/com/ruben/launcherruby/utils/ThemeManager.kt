@@ -19,6 +19,7 @@ object ThemeManager {
     data class ThemeColors(val primary: Int, val secondary: Int, val accent: Int)
 
     private const val TAG = "ThemeManager"
+    private const val DEFAULT_THEME = "Dark"
 
     // Scope de nivel de objeto — vive mientras vive el proceso del launcher.
     // SupervisorJob: un fallo en un broadcast de LED no cancela el scope entero.
@@ -36,7 +37,9 @@ object ThemeManager {
     )
 
     fun getThemeColors(themeName: String?): ThemeColors =
-        themes[themeName] ?: themes["Dark"]!!
+        themes[themeName] ?: checkNotNull(themes[DEFAULT_THEME]) {
+            "Tema por defecto no registrado: $DEFAULT_THEME"
+        }
 
     /**
      * Aplica el tema visual a las vistas proporcionadas.
