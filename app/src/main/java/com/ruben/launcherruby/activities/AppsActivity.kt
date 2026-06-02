@@ -8,18 +8,19 @@ import androidx.recyclerview.widget.GridLayoutManager
 import com.ruben.launcherruby.adapters.AppsAdapter
 import com.ruben.launcherruby.databinding.ActivityAppsBinding
 import com.ruben.launcherruby.models.AppInfo
+import com.ruben.launcherruby.utils.AppRegistryManager
 import com.ruben.launcherruby.utils.DispatcherProvider
 import com.ruben.launcherruby.utils.Prefs
+import com.ruben.launcherruby.utils.ProfilePrefsManager
 import com.ruben.launcherruby.utils.ThemeManager
 import com.ruben.launcherruby.utils.ocultarBarrasSistema
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class AppsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityAppsBinding
-    private val prefs by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
+    private val profilePrefs by lazy { ProfilePrefsManager(this) }
     private var temaAplicado: String? = null
 
     // Referencia al adapter para poder llamar trimCache() en onTrimMemory
@@ -53,7 +54,7 @@ class AppsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         window.ocultarBarrasSistema()
-        val temaActual = prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         if (temaActual != temaAplicado) {
             ThemeManager.applyTheme(temaActual, binding.animatedBackground)
             temaAplicado = temaActual
@@ -79,45 +80,39 @@ class AppsActivity : AppCompatActivity() {
     }
 
     private fun cargarApps() {
-        binding.progressBarApps.visibility = View.VISIBLE
-        binding.rvApps.visibility = View.GONE
+        val cached = AppRegistryManager.getCachedApps()
+        if (cached != null) {
+            mostrarApps(cached)
+        } else {
+            binding.progressBarApps.visibility = View.VISIBLE
+            binding.rvApps.visibility = View.GONE
+        }
 
-        lifecycleScope.launch(DispatcherProvider.io) {
-            val apps = obtenerAppsInstaladas()
-
-            withContext(DispatcherProvider.main) {
-                if (isFinishing || isDestroyed) return@withContext
-                binding.progressBarApps.visibility = View.GONE
-                binding.rvApps.visibility = View.VISIBLE
-
-                val adapter = AppsAdapter(apps, lifecycleScope) { app ->
-                    // FIX-D: FLAG_ACTIVITY_NEW_TASK necesario cuando se lanza desde
-                    // un contexto que puede no tener task propia (head unit con
-                    // múltiples stacks). Sin él, algunas apps de radio/navegación
-                    // lanzadas desde el cajón no aparecen en primer plano.
-                    packageManager.getLaunchIntentForPackage(app.packageName)
-                        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        ?.let { startActivity(it) }
-                }
-                // FIX-A: activar IDs estables en el adapter
-                adapter.setHasStableIds(true)
-
-                appsAdapter = adapter
-                binding.rvApps.adapter = adapter
-            }
+        lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+            val apps = AppRegistryManager.loadApps(applicationContext)
+            if (isFinishing || isDestroyed) return@launch
+            if (cached != null && apps == cached) return@launch
+            mostrarApps(apps)
         }
     }
 
-    private fun obtenerAppsInstaladas(): List<AppInfo> {
-        val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-        // FIX S6524: convertimos a lista inmutable para cumplir con SonarQube
-        val apps = packageManager.queryIntentActivities(intent, 0).toList()
+    private fun mostrarApps(apps: List<AppInfo>) {
+        binding.progressBarApps.visibility = View.GONE
+        binding.rvApps.visibility = View.VISIBLE
 
-        return apps.asSequence().mapNotNull { resolveInfo ->
-            val pkg = resolveInfo.activityInfo.packageName
-            if (pkg == packageName) return@mapNotNull null
-            val label = resolveInfo.loadLabel(packageManager).toString()
-            AppInfo(label, pkg)
-        }.sortedBy { it.label.lowercase() }.toList()
+        val adapter = AppsAdapter(apps, lifecycleScope) { app ->
+            // FIX-D: FLAG_ACTIVITY_NEW_TASK necesario cuando se lanza desde
+            // un contexto que puede no tener task propia (head unit con
+            // múltiples stacks). Sin él, algunas apps de radio/navegación
+            // lanzadas desde el cajón no aparecen en primer plano.
+            packageManager.getLaunchIntentForPackage(app.packageName)
+                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ?.let { startActivity(it) }
+        }
+        // FIX-A: activar IDs estables en el adapter
+        adapter.setHasStableIds(true)
+
+        appsAdapter = adapter
+        binding.rvApps.adapter = adapter
     }
 }

@@ -66,6 +66,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private val prefs by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
+    private val profilePrefs by lazy { ProfilePrefsManager(this) }
     private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.io
 
     private val viewCache = mutableMapOf<String, WeakReference<View>>()
@@ -112,18 +113,21 @@ class SettingsActivity : AppCompatActivity() {
     // ── Activity Results ──────────────────────────────────────────────────
 
     private val pickWallpaper = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { procesarImagenSeleccionada(it, "wallpaper_custom.jpg", Prefs.Key.WALLPAPER_PATH, true) }
+        uri?.let { procesarImagenSeleccionada(it, nombreImagenPerfil("wallpaper_custom.jpg"), Prefs.Key.WALLPAPER_PATH, true) }
     }
 
     private val pickSplash = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { procesarImagenSeleccionada(it, "splash_custom.jpg", Prefs.Key.SPLASH_PATH, false) }
+        uri?.let { procesarImagenSeleccionada(it, nombreImagenPerfil("splash_custom.jpg"), Prefs.Key.SPLASH_PATH, false) }
     }
+
+    private fun nombreImagenPerfil(baseName: String): String =
+        "${profilePrefs.getActiveProfile().lowercase()}_$baseName"
 
     private fun procesarImagenSeleccionada(uri: Uri, nombre: String, prefKey: String, esWallpaper: Boolean) {
         lifecycleScope.launch {
             val path = FileUtils.guardarImagenLocal(this@SettingsActivity, uri, nombre)
             if (path != null) {
-                prefs.edit().putString(prefKey, path).apply()
+                profilePrefs.putString(prefKey, path)
                 if (esWallpaper) aplicarWallpaper(path)
                 AlertUtils.show(this@SettingsActivity, "Imagen guardada ✓")
                 if (esWallpaper) mostrarSeccionTheme("wallpaper") else mostrarSeccionTheme("splash")
@@ -206,7 +210,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         window.ocultarBarrasSistema()
         aplicarBrilloGuardado()
-        ThemeManager.applyTheme(prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), binding.animatedBackground)
+        ThemeManager.applyTheme(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), binding.animatedBackground)
     }
 
     override fun onDestroy() {
@@ -364,7 +368,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarThemesList(container: android.widget.LinearLayout) {
         val temas = listOf("Light", "Dark", "Sky Glass", "Rose Dusk", "Arctic Drive", "Emerald Night", "Midnight Drive")
-        val temaActual = prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
 
         container.removeAllViews()
         temas.forEach { tema ->
@@ -391,7 +395,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun aplicarCambioTema(tema: String, container: android.widget.LinearLayout) {
-        prefs.edit { putString(Prefs.Key.UI_THEME, tema) }
+        profilePrefs.putString(Prefs.Key.UI_THEME, tema)
         AlertUtils.show(this, "Tema $tema aplicado")
         ThemeManager.applyTheme(tema, binding.animatedBackground)
         container.children.forEach { child ->
@@ -417,18 +421,18 @@ class SettingsActivity : AppCompatActivity() {
             tabBinding.dotPerformance.visibility = if (tipo == "performance") View.VISIBLE else View.GONE
         }
 
-        actualizarDots(prefs.getSafeString(Prefs.Key.DASHBOARD_TIPO, "classic"))
+        actualizarDots(profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO))
 
         tabBinding.cardClassicDashboard.setOnClickListener {
-            prefs.edit().putString(Prefs.Key.DASHBOARD_TIPO, "classic").apply()
+            profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, "classic")
             actualizarDots("classic")
         }
         tabBinding.cardCardDashboard.setOnClickListener {
-            prefs.edit().putString(Prefs.Key.DASHBOARD_TIPO, "card").apply()
+            profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, "card")
             actualizarDots("card")
         }
         tabBinding.cardPerformanceDashboard.setOnClickListener {
-            prefs.edit().putString(Prefs.Key.DASHBOARD_TIPO, "performance").apply()
+            profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, "performance")
             actualizarDots("performance")
         }
     }
@@ -458,13 +462,13 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun guardarSlot(key: String, valor: String, map: Map<TextView, String>) {
-        prefs.edit { putString(key, valor) }
+        profilePrefs.putString(key, valor)
         actualizarVisualSlot(key, map)
         AlertUtils.show(this, "Slot: $valor")
     }
 
     private fun actualizarVisualSlot(prefKey: String, opcIdMap: Map<TextView, String>) {
-        val actual = prefs.getString(prefKey, "") ?: ""
+        val actual = profilePrefs.getString(prefKey, "")
         opcIdMap.forEach { (tv, valor) ->
             val sel = valor == actual
             tv.setTextColor(if (sel) Color.WHITE else colorSidebarInactivo)
@@ -479,10 +483,10 @@ class SettingsActivity : AppCompatActivity() {
         ultimoTab = "wallpaper"
         mostrarTab(contenido, "theme_wall", R.layout.tab_features_wallpaper) { v ->
             val tabBinding = TabFeaturesWallpaperBinding.bind(v)
-            prefs.getString(Prefs.Key.WALLPAPER_PATH, null)?.let { if (File(it).exists()) cargarImagenAsync(it, tabBinding.imgWallpaperPreview) }
+            profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH)?.let { if (File(it).exists()) cargarImagenAsync(it, tabBinding.imgWallpaperPreview) }
             actualizarPuntosWallpaper(tabBinding)
             tabBinding.cardWallpaperDefault.setOnClickListener {
-                prefs.edit().remove(Prefs.Key.WALLPAPER_PATH).apply()
+                profilePrefs.remove(Prefs.Key.WALLPAPER_PATH)
                 tabBinding.imgWallpaperPreview.setImageDrawable(null)
                 actualizarPuntosWallpaper(tabBinding)
             }
@@ -491,7 +495,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun actualizarPuntosWallpaper(tabBinding: TabFeaturesWallpaperBinding) {
-        val hasCustom = prefs.getString(Prefs.Key.WALLPAPER_PATH, null) != null
+        val hasCustom = profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH) != null
         tabBinding.dotWallpaperDefault.visibility = if (hasCustom) View.GONE else View.VISIBLE
         tabBinding.dotWallpaperCustom.visibility  = if (hasCustom) View.VISIBLE else View.GONE
     }
@@ -500,7 +504,7 @@ class SettingsActivity : AppCompatActivity() {
         ultimoTab = "splash"
         mostrarTab(contenido, "theme_spl", R.layout.tab_features_splash) { v ->
             val tabBinding = TabFeaturesSplashBinding.bind(v)
-            prefs.getString(Prefs.Key.SPLASH_PATH, null)?.let { if (File(it).exists()) cargarImagenAsync(it, tabBinding.imgSplashPreview) }
+            profilePrefs.getNullableString(Prefs.Key.SPLASH_PATH)?.let { if (File(it).exists()) cargarImagenAsync(it, tabBinding.imgSplashPreview) }
             tabBinding.btnBrowseSplash.setOnClickListener { pickSplash.launch(arrayOf("image/*")) }
         }
     }
@@ -632,11 +636,11 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarBotonPar(b1: TextView, b2: TextView, key: String, v1: String, v2: String) {
         fun sel(s: String, persist: Boolean) {
-            if (persist) prefs.edit { putString(key, s) }
+            if (persist) profilePrefs.putString(key, s)
             actualizarEstadoBoton(b1, s == v1)
             actualizarEstadoBoton(b2, s == v2)
         }
-        sel(prefs.getString(key, v1) ?: v1, false)
+        sel(profilePrefs.getString(key, v1), false)
         b1.setOnClickListener { sel(v1, true) }
         b2.setOnClickListener { sel(v2, true) }
     }
@@ -659,12 +663,12 @@ class SettingsActivity : AppCompatActivity() {
         )
 
         fun upd(m: String, persist: Boolean) {
-            if (persist) prefs.edit { putString(Prefs.Key.MAP_STYLE_MODE, m) }
+            if (persist) profilePrefs.putString(Prefs.Key.MAP_STYLE_MODE, m)
             btns.forEach { (key, btn) -> actualizarEstadoBoton(btn, key == m) }
             if (persist) MapManager.getInstancia()?.setPreferenciaEstilo(m)
         }
 
-        upd(prefs.getSafeString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE), false)
+        upd(profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE), false)
         tabBinding.btnMapStyleAuto.setOnClickListener  { upd("auto", true) }
         tabBinding.btnMapStyleLight.setOnClickListener { upd("light", true) }
         tabBinding.btnMapStyleDark.setOnClickListener  { upd("dark", true) }
@@ -822,7 +826,7 @@ class SettingsActivity : AppCompatActivity() {
             )
 
             fun sel(m: String, persist: Boolean) {
-                if (persist) prefs.edit { putString(Prefs.Key.MODO_NOCHE, m) }
+                if (persist) profilePrefs.putString(Prefs.Key.MODO_NOCHE, m)
                 btns.forEach { (k, b) -> actualizarEstadoBoton(b, k == m) }
                 tabBinding.layoutHorasNoche.visibility = if (m == "auto") View.VISIBLE else View.GONE
             }
@@ -835,7 +839,7 @@ class SettingsActivity : AppCompatActivity() {
             tabBinding.txtNocheFinValor.text = TIME_FORMAT.format(hF)
             tabBinding.seekNocheInicio.setOnSeekBarChangeListener(crearSeekBarListener(tabBinding.txtNocheInicioValor, Prefs.Key.NOCHE_HORA_INI))
             tabBinding.seekNocheFin.setOnSeekBarChangeListener(crearSeekBarListener(tabBinding.txtNocheFinValor, Prefs.Key.NOCHE_HORA_FIN))
-            sel(prefs.getString(Prefs.Key.MODO_NOCHE, "auto") ?: "auto", false)
+            sel(profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE), false)
             btns.forEach { (k, b) -> b.setOnClickListener { sel(k, true) } }
         }
     }
@@ -933,7 +937,8 @@ class SettingsActivity : AppCompatActivity() {
             "about"    to sectionBinding.tabAbout,
             "update"   to sectionBinding.tabUpdate,
             "exit"     to sectionBinding.tabExit,
-            "permisos" to sectionBinding.tabPermisos
+            "permisos" to sectionBinding.tabPermisos,
+            "health"   to sectionBinding.tabHealth
         )
 
         fun marcar(key: String) = tabs.forEach { (k, view) ->
@@ -954,6 +959,7 @@ class SettingsActivity : AppCompatActivity() {
             "update"   -> configurarShowUpdate(c)
             "exit"     -> configurarShowExit(c)
             "permisos" -> configurarShowPermisos(c)
+            "health"   -> configurarShowHealth(c)
             else       -> configurarShowAbout(c)
         }
     }
@@ -1000,6 +1006,56 @@ class SettingsActivity : AppCompatActivity() {
             configurarFilaPermiso(tabBinding.estadoUbicacion, tabBinding.btnUbicacion, Manifest.permission.ACCESS_FINE_LOCATION, 2001)
             configurarFilaPermiso(tabBinding.estadoAudio, tabBinding.btnAudio, Manifest.permission.RECORD_AUDIO, 2002)
         }
+    }
+
+    private fun configurarShowHealth(c: FrameLayout) {
+        mostrarTab(c, "gen_health", R.layout.tab_general_health) { v ->
+            val tabBinding = TabGeneralHealthBinding.bind(v)
+            val health = LauncherEventBus.health.value
+
+            tabBinding.rowTelemetryValue.text = when (health.telemetryStatus) {
+                LauncherEventBus.TelemetryStatus.TORQUE -> "TORQUE OK"
+                LauncherEventBus.TelemetryStatus.HYBRID -> "HYBRID OK"
+                LauncherEventBus.TelemetryStatus.CANBUS -> "CANBUS OK"
+                LauncherEventBus.TelemetryStatus.TIMEOUT -> "SIN DATOS"
+                LauncherEventBus.TelemetryStatus.UNKNOWN -> "--"
+            }
+            tabBinding.rowThermalValue.text = if (health.thermalActive) {
+                "ACTIVO ${health.thermalTempC ?: "--"}°"
+            } else {
+                health.thermalTempC?.let { "OK ${it}°" } ?: "OK"
+            }
+            tabBinding.rowGpsValue.text = resolverEstadoGps()
+            tabBinding.rowBluetoothValue.text = resolverEstadoBluetooth()
+            tabBinding.rowMemoryValue.text = resolverMemoriaRuntime()
+        }
+    }
+
+    private fun resolverEstadoGps(): String {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            return "SIN PERMISO"
+        }
+        val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+        val gps = runCatching { lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+        val net = runCatching { lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
+        return when {
+            gps -> "GPS OK"
+            net -> "NETWORK"
+            else -> "OFF"
+        }
+    }
+
+    private fun resolverEstadoBluetooth(): String {
+        val bm = getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+        val adapter = bm?.adapter ?: return "--"
+        return if (adapter.isEnabled) "ON" else "OFF"
+    }
+
+    private fun resolverMemoriaRuntime(): String {
+        val runtime = Runtime.getRuntime()
+        val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
+        val maxMb = runtime.maxMemory() / (1024 * 1024)
+        return "${usedMb}/${maxMb} MB"
     }
 
     private fun configurarFilaPermiso(st: TextView, btn: View, p: String, rc: Int) {
@@ -1252,17 +1308,17 @@ class SettingsActivity : AppCompatActivity() {
             actualizarEstadoBoton(bReac, m == "reactive")
         }
 
-        bOff.setOnClickListener  { prefs.edit().putString(Prefs.Key.WAVE_MODE, "off").apply();       upd("off") }
-        bSim.setOnClickListener  { prefs.edit().putString(Prefs.Key.WAVE_MODE, "simulated").apply(); upd("simulated") }
+        bOff.setOnClickListener  { profilePrefs.putString(Prefs.Key.WAVE_MODE, "off");       upd("off") }
+        bSim.setOnClickListener  { profilePrefs.putString(Prefs.Key.WAVE_MODE, "simulated"); upd("simulated") }
         bReac.setOnClickListener {
-            if (prefs.getString(Prefs.Key.WAVE_MODE, "off") != "reactive") mostrarPopupReactive { activarReactive() }
+            if (profilePrefs.getString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE) != "reactive") mostrarPopupReactive { activarReactive() }
         }
-        upd(prefs.getString(Prefs.Key.WAVE_MODE, "off") ?: "off")
+        upd(profilePrefs.getString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE))
     }
 
     private fun activarReactive() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            prefs.edit().putString(Prefs.Key.WAVE_MODE, "reactive").apply()
+            profilePrefs.putString(Prefs.Key.WAVE_MODE, "reactive")
             AlertUtils.show(this, "Reactive OK")
         } else {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
@@ -1392,11 +1448,11 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarToggle(bO: TextView, bI: TextView, k: String, d: Boolean) {
         fun u(on: Boolean, persist: Boolean) {
-            if (persist) prefs.edit().putBoolean(k, on).apply()
+            if (persist) profilePrefs.putBoolean(k, on)
             actualizarEstadoBoton(bO, !on)
             actualizarEstadoBoton(bI, on)
         }
-        u(prefs.getBoolean(k, d), false)
+        u(profilePrefs.getBoolean(k, d), false)
         bO.setOnClickListener { u(false, true) }
         bI.setOnClickListener { u(true, true) }
     }
@@ -1444,7 +1500,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, gr: IntArray) {
         super.onRequestPermissionsResult(rc, p, gr)
         if (rc == 1001 && gr.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            prefs.edit().putString(Prefs.Key.WAVE_MODE, "reactive").apply()
+            profilePrefs.putString(Prefs.Key.WAVE_MODE, "reactive")
             AlertUtils.show(this, "Reactive ON")
         }
     }
