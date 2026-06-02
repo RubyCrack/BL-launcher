@@ -162,6 +162,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     // ── Managers ──────────────────────────────────────────────────────────
     private val prefs: SharedPreferences by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
+    private val profilePrefs by lazy { ProfilePrefsManager(this) }
     private lateinit var musicManager:   MusicManager
     private lateinit var weatherManager: WeatherManager
     private lateinit var carManager:     CarTelemetryManager
@@ -171,6 +172,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var cacheUltimaVelocidad: String? = null
     private var cacheUltimasRpm:      String? = null
     private var cacheUltimoBoost:     String? = null
+    private var cacheUltimaTelemetria:String? = null
+    private var cacheUltimoTermico:   String? = null
     private var cacheUltimoReloj:     String? = null
     private var cacheUltimoTitulo:    String? = null
     private var cacheUltimoPaquete:   String? = null
@@ -252,7 +255,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         set(value) {
             if (_modoNocheForzado == value) return
             _modoNocheForzado = value
-            prefs.edit { putString(Prefs.Key.MODO_NOCHE, value) }
+            profilePrefs.putString(Prefs.Key.MODO_NOCHE, value)
         }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -261,11 +264,11 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val tipo = prefs.getSafeString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
+        val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
         dashboardActual = tipo
         locationListener = SafeLocationListener(this)
 
-        _modoNocheForzado = prefs.getSafeString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
+        _modoNocheForzado = profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
 
         ui = when (tipo) {
             "card" -> Binding.Card(ActivityHomeCardBinding.inflate(layoutInflater).also { setContentView(it.root) })
@@ -276,6 +279,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         musicManager   = MusicManager(this)
         weatherManager = WeatherManager(this, this)
         carManager     = CarTelemetryManager(this)
+        AppRegistryManager.prewarm(applicationContext)
 
         initViews()
         solicitarPermisoSiNecesario()
@@ -381,7 +385,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         mapManager = MapManager(this, mv) { d, c -> activarNavegacionUI(d, c) }.also {
             it.inicializar(savedInstanceState)
             it.setPreferenciaEstilo(
-                prefs.getSafeString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
+                profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
             )
         }
     }
@@ -398,12 +402,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     override fun onResume() {
         super.onResume()
-        if (prefs.getSafeString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO) != dashboardActual) { recreate(); return }
-        velocidadEsKm = prefs.getSafeString(Prefs.Key.UNIDAD_VEL, Prefs.Default.UNIDAD_VEL) == "km"
+        if (profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO) != dashboardActual) { recreate(); return }
+        velocidadEsKm = profilePrefs.getString(Prefs.Key.UNIDAD_VEL, Prefs.Default.UNIDAD_VEL) == "km"
         velocimetroVisible = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
         txtVelocidad?.visibility = if (velocimetroVisible) View.VISIBLE else View.GONE
         txtKmh?.visibility = if (velocimetroVisible) View.VISIBLE else View.GONE
-        _modoNocheForzado = prefs.getSafeString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
+        _modoNocheForzado = profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
         window.ocultarBarrasSistema()
         animatedBackground?.reanudarAnimador()
         musicManager.iniciar()
@@ -562,7 +566,16 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun onCarTelemetryChanged(state: CarTelemetryManager.CarState) {
-        if (state.timeout) { carManager.dumpTelemetryState(); weatherManager.actualizarTemperaturaCanbus(null); return }
+        if (state.timeout) {
+            LauncherEventBus.updateTelemetry(LauncherEventBus.TelemetryStatus.TIMEOUT)
+            actualizarEstadoTelemetriaPerformance(LauncherEventBus.TelemetryStatus.TIMEOUT)
+            carManager.dumpTelemetryState()
+            weatherManager.actualizarTemperaturaCanbus(null)
+            return
+        }
+        val telemetryStatus = resolverEstadoTelemetria(state)
+        LauncherEventBus.updateTelemetry(telemetryStatus)
+        actualizarEstadoTelemetriaPerformance(telemetryStatus)
         actualizarTemperaturaVisual(state)
         actualizarRpmVisual(state)
         actualizarLucesModoNoche(state)
@@ -621,6 +634,48 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         return String.format(Locale.US, "%.1f bar", boost.coerceAtLeast(0f))
     }
 
+    private fun resolverEstadoTelemetria(state: CarTelemetryManager.CarState): LauncherEventBus.TelemetryStatus {
+        val hasTorque = state.turboBoost is CarTelemetryManager.Dato.Valor ||
+                state.engineLoad is CarTelemetryManager.Dato.Valor ||
+                state.coolantTemp is CarTelemetryManager.Dato.Valor ||
+                state.batteryVoltage is CarTelemetryManager.Dato.Valor
+        val hasCanbus = state.temperaturaExterior is CarTelemetryManager.Dato.Valor ||
+                state.lucesEncendidas is CarTelemetryManager.Dato.Valor ||
+                state.puertaAbierta is CarTelemetryManager.Dato.Valor
+        return when {
+            hasTorque && hasCanbus -> LauncherEventBus.TelemetryStatus.HYBRID
+            hasTorque -> LauncherEventBus.TelemetryStatus.TORQUE
+            hasCanbus || state.rpm > 0 || state.velocidad > 0 -> LauncherEventBus.TelemetryStatus.CANBUS
+            else -> LauncherEventBus.TelemetryStatus.UNKNOWN
+        }
+    }
+
+    private fun actualizarEstadoTelemetriaPerformance(status: LauncherEventBus.TelemetryStatus) {
+        val texto = when (status) {
+            LauncherEventBus.TelemetryStatus.TORQUE -> "TORQUE OK"
+            LauncherEventBus.TelemetryStatus.HYBRID -> "HYBRID OK"
+            LauncherEventBus.TelemetryStatus.CANBUS -> "CANBUS OK"
+            LauncherEventBus.TelemetryStatus.TIMEOUT -> "SIN DATOS"
+            LauncherEventBus.TelemetryStatus.UNKNOWN -> "OBD --"
+        }
+        if (texto == cacheUltimaTelemetria) return
+        performanceUi?.txtTelemetryStatusPerf?.text = texto
+        performanceUi?.txtTelemetryStatusPerf?.setTextColor(
+            if (status == LauncherEventBus.TelemetryStatus.TIMEOUT) "#FFFF7043".toColorInt() else "#88FFFFFF".toColorInt()
+        )
+        cacheUltimaTelemetria = texto
+    }
+
+    private fun actualizarEstadoTermicoPerformance(active: Boolean, tempC: Int?) {
+        val texto = if (active) "THERMAL ${tempC ?: "--"}°" else "THERMAL OK"
+        if (texto == cacheUltimoTermico) return
+        performanceUi?.txtThermalStatusPerf?.text = texto
+        performanceUi?.txtThermalStatusPerf?.setTextColor(
+            if (active) "#FFFF7043".toColorInt() else "#66FFFFFF".toColorInt()
+        )
+        cacheUltimoTermico = texto
+    }
+
     private fun gestionarHmiPorVelocidad(velocidad: Int) {
         val hmiPreferido = prefs.getBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, Prefs.Default.SPEED_ADAPTIVE_HMI)
         if (!hmiPreferido) { if (hmiReducidoPorVelocidad) restaurarHmiNormal(); return }
@@ -653,19 +708,30 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 }.getOrNull()
             } ?: return@launch
 
-            if (tempC > 75 && !throttleTermicoActivo) activarModoAhorroTermico()
-            else if (tempC < 65 && throttleTermicoActivo) desactivarModoAhorroTermico()
+            when {
+                tempC > 75 && !throttleTermicoActivo -> activarModoAhorroTermico(tempC)
+                tempC < 65 && throttleTermicoActivo -> desactivarModoAhorroTermico(tempC)
+                else -> {
+                    LauncherEventBus.updateThermal(throttleTermicoActivo, tempC)
+                    actualizarEstadoTermicoPerformance(throttleTermicoActivo, tempC)
+                }
+            }
         }
     }
 
-    private fun activarModoAhorroTermico() {
+    private fun activarModoAhorroTermico(tempC: Int? = null) {
         throttleTermicoActivo = true
+        LauncherEventBus.updateThermal(true, tempC)
+        actualizarEstadoTermicoPerformance(true, tempC)
         animatedBackground?.pausarAnimador()
+        radioWaveView?.detener()
         AlertUtils.show(this, "Ahorro térmico activo 🌡️")
     }
 
-    private fun desactivarModoAhorroTermico() {
+    private fun desactivarModoAhorroTermico(tempC: Int? = null) {
         throttleTermicoActivo = false
+        LauncherEventBus.updateThermal(false, tempC)
+        actualizarEstadoTermicoPerformance(false, tempC)
         animatedBackground?.reanudarAnimador()
         AlertUtils.show(this, "Temperatura OK")
     }
@@ -727,7 +793,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     private fun gestionarVisualizador(state: MusicManager.MusicState) {
         val wv = radioWaveView ?: return
-        val esRadio = musicManager.esRadioActiva(); val modo = prefs.getSafeString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE)
+        val esRadio = musicManager.esRadioActiva(); val modo = profilePrefs.getString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE)
         if (!esRadio || !state.reproduciendo || modo == "off") { wv.detener(); wv.visibility = View.GONE; return }
         wv.visibility = View.VISIBLE
         if (modo == "reactive") {
@@ -813,7 +879,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun aplicarFondoDinamico(bitmap: Bitmap) {
-        if (prefs.getSafeString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) != "Dark") {
+        if (profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) != "Dark") {
             paletteJob?.cancel()
             aplicarTemaSeleccionado()
             return
@@ -867,7 +933,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         sincronizarLedsFisicos(result.led)
     }
 
-    private fun aplicarTemaSeleccionado() { aplicarTemaSeleccionadoManual(prefs.getSafeString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)) }
+    private fun aplicarTemaSeleccionado() { aplicarTemaSeleccionadoManual(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)) }
     private fun aplicarTemaSeleccionadoManual(tema: String) {
         val accent = buildList {
             classicUi?.let { b -> add(b.btnHome); add(b.txtVelocidad); add(b.txtClockMap); add(b.txtMapEmoji) }
@@ -881,7 +947,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         ThemeManager.applyTheme(tema, animatedBackground, backgroundGradient, accent)
     }
 
-    private fun aplicarModoNocheAutomatico(luces: Boolean?) { aplicarTemaSeleccionadoManual(if (luces == true) "Dark" else prefs.getSafeString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)) }
+    private fun aplicarModoNocheAutomatico(luces: Boolean?) { aplicarTemaSeleccionadoManual(if (luces == true) "Dark" else profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)) }
     private fun aplicarModoNoche() {
         val n = if (_modoNocheForzado == "on") true else if (_modoNocheForzado == "off") false else esHoraNocturna()
         if (n == ultimoEstadoNoche) return
@@ -963,7 +1029,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     private fun actualizarRelojYCalendario() {
         val d = Date()
-        val f = if (prefs.getSafeString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA) == "12") fmtHora12 else fmtHora24
+        val f = if (profilePrefs.getString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA) == "12") fmtHora12 else fmtHora24
         val horaStr = f.format(d)
 
         if (horaStr != cacheUltimoReloj) {
@@ -983,8 +1049,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             return
         }
 
-        val tipo = prefs.getSafeString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
-        val tema = prefs.getSafeString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
+        val tema = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         val key = "$tipo|$tema|${v.width}x${v.height}"
         if (key == ultimoThumbnailKey) return
 
@@ -1006,7 +1072,11 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
         val guardado = withContext(DispatcherProvider.io) {
             try {
-                val f = if (tipo == "card") "dashboard_card.jpg" else "dashboard_classic.jpg"
+                val f = when (tipo) {
+                    "card" -> "dashboard_card.jpg"
+                    "performance" -> "dashboard_performance.jpg"
+                    else -> "dashboard_classic.jpg"
+                }
                 FileOutputStream(File(filesDir, f)).use {
                     bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, it)
                 }

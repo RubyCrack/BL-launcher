@@ -41,6 +41,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: SharedPreferences
+    private val profilePrefs by lazy { ProfilePrefsManager(this) }
 
     private var animando = false
     private var tts: TextToSpeech? = null
@@ -120,10 +121,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (tieneHome && sesion != null) { lanzarLauncherDePerfil(sesion); return }
+        if (tieneHome && sesion != null) { profilePrefs.setActiveProfile(sesion); lanzarLauncherDePerfil(sesion); return }
         if (sesionConfirmada) {
             prefs.edit { remove(Prefs.Key.SESION_CONFIRMADA) }
-            if (sesion != null) { lanzarLauncherDePerfil(sesion); return }
+            if (sesion != null) { profilePrefs.setActiveProfile(sesion); lanzarLauncherDePerfil(sesion); return }
         }
 
         inflarUI()
@@ -229,6 +230,7 @@ class MainActivity : AppCompatActivity() {
             weatherManager = WeatherManager(this)
             observarFlujosDeDatos()
         }
+        AppRegistryManager.prewarm(applicationContext)
         binding.root.post { if (!isDestroyed) iniciarTTS() }
         solicitarOIniciarGPS()
         weatherManager.pedirConPrefs()
@@ -252,7 +254,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun aplicarTemaGlobal() {
-        val tema = prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val tema = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         ThemeManager.applyTheme(tema, binding.animatedBgMain, binding.backgroundGradient, listOf(binding.txtVelocidad, binding.txtTiempo))
     }
 
@@ -322,6 +324,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ejecutarLanzamiento(perfil: String) {
+        profilePrefs.setActiveProfile(perfil)
         prefs.edit {
             putString(Prefs.Key.SESION_ACTIVA, perfil)
             putBoolean(Prefs.Key.SESION_CONFIRMADA, true)

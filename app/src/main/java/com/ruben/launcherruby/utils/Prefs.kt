@@ -11,6 +11,7 @@ object Prefs {
         // ── Perfiles ──────────────────────────────────────────────────────
         const val SESION_ACTIVA      = "sesion_activa"
         const val SESION_CONFIRMADA  = "sesion_confirmada"
+        const val PERFIL_ACTIVO      = "perfil_activo"
         const val NOMBRE_PAPA        = "nombre_papa"
         const val NOMBRE_RUBEN       = "nombre_ruben"
         const val FOTO_PAPA          = "foto_papa_path"

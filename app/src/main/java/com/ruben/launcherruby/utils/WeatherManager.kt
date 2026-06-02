@@ -67,6 +67,7 @@ class WeatherManager(
 
     private val appContext: Context        = context.applicationContext
     private val prefs: SharedPreferences? = appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+    private val profilePrefs = ProfilePrefsManager(appContext)
 
     private var scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val _state = MutableStateFlow(WeatherState())
@@ -114,7 +115,7 @@ class WeatherManager(
     }
 
     private fun convertirTemp(celsius: Int): Pair<Int, String> {
-        val useFahrenheit = prefs?.getSafeString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
+        val useFahrenheit = profilePrefs.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
         return if (useFahrenheit) Pair((celsius * 9 / 5) + 32, "°F") else Pair(celsius, "°C")
     }
 
