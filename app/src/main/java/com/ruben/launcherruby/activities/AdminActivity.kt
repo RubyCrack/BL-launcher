@@ -49,6 +49,7 @@ class AdminActivity : AppCompatActivity() {
     private var opcionesLauncher: List<Pair<String, String>> = emptyList()
     private var indicePapa = 0
     private var indiceRuben = 0
+    private var perfilPorDefectoSeleccionado = Prefs.Default.PERFIL_POR_DEFECTO
 
     private val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -154,6 +155,9 @@ class AdminActivity : AppCompatActivity() {
 
         binding.imgPapaAdmin.setOnClickListener { pickFotoPapa.launch(arrayOf("image/*")) }
         binding.imgRubenAdmin.setOnClickListener { pickFotoRuben.launch(arrayOf("image/*")) }
+        binding.radioPapaDefault.setOnClickListener { seleccionarPerfilPorDefecto(ProfilePrefsManager.PROFILE_PAPA) }
+        binding.radioRubenDefault.setOnClickListener { seleccionarPerfilPorDefecto(ProfilePrefsManager.PROFILE_RUBEN) }
+        binding.radioNoneDefault.setOnClickListener { seleccionarPerfilPorDefecto(AUTO_PROFILE_NONE) }
 
         binding.btnSelectorManual.setOnClickListener {
             val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
@@ -175,6 +179,13 @@ class AdminActivity : AppCompatActivity() {
                 // No se requiere acción posterior a la edición de ubicación.
             }
         })
+    }
+
+    private fun seleccionarPerfilPorDefecto(valor: String) {
+        perfilPorDefectoSeleccionado = resolverPerfilPorDefecto(valor)
+        binding.radioPapaDefault.isChecked = perfilPorDefectoSeleccionado == ProfilePrefsManager.PROFILE_PAPA
+        binding.radioRubenDefault.isChecked = perfilPorDefectoSeleccionado == ProfilePrefsManager.PROFILE_RUBEN
+        binding.radioNoneDefault.isChecked = perfilPorDefectoSeleccionado == AUTO_PROFILE_NONE
     }
 
     /**
@@ -200,6 +211,10 @@ class AdminActivity : AppCompatActivity() {
         binding.editUbicacion.setText(prefs.getString(Prefs.Key.UBICACION_NOM, Prefs.Default.UBICACION_NOM))
         binding.editNombrePapa.setText(prefs.getString(Prefs.Key.NOMBRE_PAPA, getString(R.string.nombre_papa_default)))
         binding.editNombreRuben.setText(prefs.getString(Prefs.Key.NOMBRE_RUBEN, getString(R.string.nombre_ruben_default)))
+        seleccionarPerfilPorDefecto(
+            prefs.getString(Prefs.Key.PERFIL_POR_DEFECTO, Prefs.Default.PERFIL_POR_DEFECTO)
+                ?: Prefs.Default.PERFIL_POR_DEFECTO
+        )
 
         cargarFotoOptimizado(prefs.getString(Prefs.Key.FOTO_PAPA, null),  binding.imgPapaAdminPhoto)
         cargarFotoOptimizado(prefs.getString(Prefs.Key.FOTO_RUBEN, null), binding.imgRubenAdminPhoto)
@@ -229,6 +244,7 @@ class AdminActivity : AppCompatActivity() {
             putString(Prefs.Key.NOMBRE_PAPA, nP)
             putString(Prefs.Key.NOMBRE_RUBEN, nR)
             putString(Prefs.Key.UBICACION_NOM, ub)
+            putString(Prefs.Key.PERFIL_POR_DEFECTO, perfilPorDefectoSeleccionado)
             if (opcionesLauncher.isNotEmpty()) {
                 putString(Prefs.Key.PKG_PAPA, opcionesLauncher[indicePapa].second)
                 putString(Prefs.Key.PKG_RUBEN, opcionesLauncher[indiceRuben].second)
@@ -360,5 +376,17 @@ class AdminActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) window.ocultarBarrasSistema()
+    }
+
+    private fun resolverPerfilPorDefecto(valor: String?): String =
+        when (valor) {
+            ProfilePrefsManager.PROFILE_PAPA -> ProfilePrefsManager.PROFILE_PAPA
+            ProfilePrefsManager.PROFILE_RUBEN -> ProfilePrefsManager.PROFILE_RUBEN
+            AUTO_PROFILE_NONE -> AUTO_PROFILE_NONE
+            else -> AUTO_PROFILE_NONE
+        }
+
+    private companion object {
+        private const val AUTO_PROFILE_NONE = "NONE"
     }
 }

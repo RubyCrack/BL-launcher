@@ -165,6 +165,17 @@
 
                         </LinearLayout>
 
+                        <RadioButton
+                            android:id="@+id/radioPapaDefault"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_marginTop="10dp"
+                            android:fontFamily="@font/montserrat"
+                            android:text="Auto-iniciar"
+                            android:textColor="#FFFFFF"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -267,10 +278,32 @@
 
                         </LinearLayout>
 
+                        <RadioButton
+                            android:id="@+id/radioRubenDefault"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_marginTop="10dp"
+                            android:fontFamily="@font/montserrat"
+                            android:text="Auto-iniciar"
+                            android:textColor="#FFFFFF"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
             </LinearLayout>
+
+            <RadioButton
+                android:id="@+id/radioNoneDefault"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_gravity="center"
+                android:layout_marginTop="12dp"
+                android:fontFamily="@font/montserrat"
+                android:text="Desactivar Auto-inicio"
+                android:textColor="#80FFFFFF"
+                android:textSize="14sp" />
 
             <!-- Ubicación -->
             <com.google.android.material.card.MaterialCardView

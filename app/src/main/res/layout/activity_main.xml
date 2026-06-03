@@ -256,6 +256,23 @@
 
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/txtAutoLaunchCountdown"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="32dp"
+        android:layout_marginTop="6dp"
+        android:fontFamily="@font/montserrat"
+        android:gravity="center"
+        android:textColor="#AAFFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/adminPerfiles"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/contenedorPerfiles" />
+
     <!-- Botón ADMIN. PERFILES centrado, entre los perfiles y el widget de música -->
     <TextView
         android:id="@+id/adminPerfiles"
@@ -276,7 +293,7 @@
         app:layout_constraintBottom_toTopOf="@id/widgetMusica"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/contenedorPerfiles"
+        app:layout_constraintTop_toBottomOf="@id/txtAutoLaunchCountdown"
         app:layout_constraintVertical_bias="0.5" />
 
     <!-- Widget música — igual que el original -->

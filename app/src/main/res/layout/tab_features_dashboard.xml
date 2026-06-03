@@ -65,7 +65,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:scaleType="centerCrop"
-                    android:src="#1A2A3A" />
+                    android:src="@drawable/bg_dashboard_card_dark" />
             </androidx.cardview.widget.CardView>
 
             <View
@@ -107,7 +107,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:scaleType="centerCrop"
-                    android:src="#1A2A3A" />
+                    android:src="@drawable/bg_dashboard_card_dark" />
             </androidx.cardview.widget.CardView>
 
             <View
@@ -150,7 +150,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:scaleType="centerCrop"
-                    android:src="#1A2A3A" />
+                    android:src="@drawable/bg_dashboard_card_dark" />
             </androidx.cardview.widget.CardView>
 
             <View

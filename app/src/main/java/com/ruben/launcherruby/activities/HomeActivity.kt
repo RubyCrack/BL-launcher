@@ -44,7 +44,6 @@ import com.ruben.launcherruby.views.CircularGaugeView
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import java.io.File
-import java.io.FileOutputStream
 import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.*
@@ -183,7 +182,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var cachePaletteKey:      Long = -1L
     private var cachePaletteResult:   PaletteResult? = null
     private var paletteSolicitadaKey: Long = -1L
-    private var ultimoThumbnailKey:   String? = null
 
     // FIX #1: LruCache con límite de 20 entradas.
     private val iconCache = object : LruCache<String, android.graphics.drawable.Drawable>(20) {}
@@ -201,7 +199,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     // FIX #8: lifecycleScope con mainImmediate.
     private var progressJob: Job? = null
     private var paletteJob: Job? = null
-    private var thumbnailJob: Job? = null
     private var velocidadEsKm = true
     private var velocimetroVisible = true
 
@@ -422,7 +419,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         actualizarIconosEstado()
         aplicarTemaSeleccionado()
         aplicarWowModeEfectos()
-        programarThumbnailDashboard()
 
         navInfoCard?.visibility = View.GONE
         navProgressBar?.visibility = View.GONE
@@ -436,14 +432,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         detenerGPS()
         radioWaveView?.detener()
         mapManager?.pausar()
-        thumbnailJob?.cancel()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         progressJob?.cancel()
         paletteJob?.cancel()
-        thumbnailJob?.cancel()
         musicManager.liberar()
         weatherManager.liberar()
         detenerGPS()
@@ -1089,54 +1083,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     private fun formatearTiempo(ms: Long): String { val t = ms / 1000; return "%d:%02d".format(t / 60, t % 60) }
 
-    private fun programarThumbnailDashboard() {
-        val v = window.decorView.rootView
-        if (v.width == 0 || v.height == 0) {
-            v.post { if (!isDestroyed && !isFinishing) programarThumbnailDashboard() }
-            return
-        }
-
-        val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
-        val tema = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        val key = "$tipo|$tema|${v.width}x${v.height}"
-        if (key == ultimoThumbnailKey) return
-
-        thumbnailJob?.cancel()
-        thumbnailJob = lifecycleScope.launch {
-            delay(1200L)
-            if (isDestroyed || isFinishing || !isActive) return@launch
-            capturarThumbnailDashboard(v, key, tipo)
-        }
-    }
-
-    private suspend fun capturarThumbnailDashboard(v: View, key: String, tipo: String) {
-        if (v.width == 0 || v.height == 0) return
-        val esc = 0.25f
-        val bmp = Bitmap.createBitmap((v.width * esc).toInt(), (v.height * esc).toInt(), Bitmap.Config.RGB_565)
-        val can = android.graphics.Canvas(bmp)
-        can.scale(esc, esc)
-        v.draw(can)
-
-        val guardado = withContext(DispatcherProvider.io) {
-            try {
-                val f = when (tipo) {
-                    "card" -> "dashboard_card.jpg"
-                    "performance" -> "dashboard_performance.jpg"
-                    else -> "dashboard_classic.jpg"
-                }
-                FileOutputStream(File(filesDir, f)).use {
-                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, it)
-                }
-                true
-            } catch (_: Exception) {
-                false
-            } finally {
-                bmp.recycle()
-            }
-        }
-        if (guardado) ultimoThumbnailKey = key
-    }
-
     fun activarNavegacionUI(d: String, c: String) {
         navInfoCard?.visibility = View.VISIBLE
         navProgressBar?.visibility = View.VISIBLE
@@ -1193,22 +1139,20 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             delay(AUTO_LAUNCH_INITIAL_DELAY_MS)
             if (isDestroyed || isFinishing) return@launch
 
-            val musicPackage = resolverPaqueteMusicaAutoLaunch()
-            val navPackage = profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
-                .takeUnless { it == musicPackage }
+            val app1Package = resolverPaqueteLanzable(
+                profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_APP_1, Prefs.Default.AUTO_LAUNCH_APP_1)
+            )
+            val app2Package = resolverPaqueteLanzable(
+                profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_APP_2, Prefs.Default.AUTO_LAUNCH_APP_2)
+            )?.takeUnless { it == app1Package }
 
-            if (musicPackage.isNullOrBlank() && navPackage.isNullOrBlank()) return@launch
+            if (app1Package.isNullOrBlank() && app2Package.isNullOrBlank()) return@launch
 
             autoLaunchExecutedProfiles.add(perfilActivo)
 
             val returnMode = profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
-            ejecutarAutoLaunchDesdeContexto(applicationContext, musicPackage, navPackage, returnMode)
+            ejecutarAutoLaunchDesdeContexto(applicationContext, app1Package, app2Package, returnMode)
         }
-    }
-
-    private fun resolverPaqueteMusicaAutoLaunch(): String? {
-        val preferido = profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
-        return resolverPaqueteLanzable(preferido) ?: resolverPaqueteLanzable(musicManager.getPaqueteActivo())
     }
 
     private fun resolverPaqueteLanzable(packageName: String?): String? =
@@ -1313,16 +1257,16 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
         private fun ejecutarAutoLaunchDesdeContexto(
             context: Context,
-            musicPackage: String?,
-            navPackage: String?,
+            firstPackage: String?,
+            secondPackage: String?,
             returnMode: String
         ) {
             val appContext = context.applicationContext
-            val musicLanzada = lanzarPaqueteDesdeContexto(appContext, musicPackage)
+            val firstLaunched = lanzarPaqueteDesdeContexto(appContext, firstPackage)
 
             autoReturnHandler.postDelayed({
-                val navLanzada = lanzarPaqueteDesdeContexto(appContext, navPackage)
-                if (musicLanzada || navLanzada) {
+                val secondLaunched = lanzarPaqueteDesdeContexto(appContext, secondPackage)
+                if (firstLaunched || secondLaunched) {
                     programarAutoReturnDesdeAutoLaunch(appContext, returnMode)
                 }
             }, AUTO_LAUNCH_BETWEEN_APPS_DELAY_MS)

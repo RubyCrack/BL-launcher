@@ -29,7 +29,10 @@ import com.ruben.launcherruby.utils.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -55,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var musicManager: MusicManager
     private lateinit var weatherManager: WeatherManager
     private var velocimetroVisible = true
+    private var autoLaunchJob: Job? = null
 
     /**
      * FIX LEAK: Listener estático con WeakReference para evitar que LocationManager
@@ -107,17 +111,11 @@ class MainActivity : AppCompatActivity() {
         locationListener = SafeLocationListener(this)
 
         val tieneHome       = intent?.hasCategory(Intent.CATEGORY_HOME)     == true
-        val tieneLauncher   = intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true
-        val esAccionMain    = intent?.action == Intent.ACTION_MAIN
         val sesion          = prefs.getString(Prefs.Key.SESION_ACTIVA, null)
         val sesionConfirmada = prefs.getBoolean(Prefs.Key.SESION_CONFIRMADA, false)
 
-        if (esAccionMain && tieneLauncher && !tieneHome) {
-            prefs.edit {
-                remove(Prefs.Key.SESION_ACTIVA)
-                remove(Prefs.Key.SESION_CONFIRMADA)
-            }
-            inflarUI()
+        if (esAperturaDesdeCajon(intent)) {
+            cerrarSesionDesdeLauncher(showToast = false)
             return
         }
 
@@ -127,6 +125,32 @@ class MainActivity : AppCompatActivity() {
             if (sesion != null) { profilePrefs.setActiveProfile(sesion); lanzarLauncherDePerfil(sesion); return }
         }
 
+        inflarUI()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (esAperturaDesdeCajon(intent)) {
+            cerrarSesionDesdeLauncher(showToast = true)
+        }
+    }
+
+    private fun esAperturaDesdeCajon(intent: Intent?): Boolean =
+        intent?.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+            !intent.hasCategory(Intent.CATEGORY_HOME)
+
+    private fun cerrarSesionDesdeLauncher(showToast: Boolean) {
+        cancelarAutoLaunchCountdown()
+        detenerGPS()
+        prefs.edit {
+            remove(Prefs.Key.SESION_ACTIVA)
+            remove(Prefs.Key.SESION_CONFIRMADA)
+        }
+        if (showToast) {
+            android.widget.Toast.makeText(this, "Sesión cerrada", android.widget.Toast.LENGTH_SHORT).show()
+        }
         inflarUI()
     }
 
@@ -145,8 +169,8 @@ class MainActivity : AppCompatActivity() {
         if (::weatherManager.isInitialized) weatherManager.pedirConPrefs()
     }
 
-    override fun onPause() { super.onPause(); detenerGPS() }
-    override fun onStop()  { super.onStop(); detenerGPS() }
+    override fun onPause() { super.onPause(); cancelarAutoLaunchCountdown(); detenerGPS() }
+    override fun onStop()  { super.onStop(); cancelarAutoLaunchCountdown(); detenerGPS() }
 
     private fun detenerGPS() {
         try {
@@ -268,13 +292,25 @@ class MainActivity : AppCompatActivity() {
         }
         binding.imgPerfilPapa.outlineProvider = redondeo; binding.imgPerfilPapa.clipToOutline = true
         binding.imgPerfilRuben.outlineProvider = redondeo; binding.imgPerfilRuben.clipToOutline = true
-        binding.btnPapa.setOnClickListener { if (!animando) animarSeleccion(it, binding.btnRuben, binding.glowPapa, "PAPA") }
-        binding.btnRuben.setOnClickListener { if (!animando) animarSeleccion(it, binding.btnPapa, binding.glowRuben, "RUBEN") }
+        binding.btnPapa.setOnClickListener {
+            cancelarAutoLaunchCountdown()
+            if (!animando) animarSeleccion(it, binding.btnRuben, binding.glowPapa, "PAPA")
+        }
+        binding.btnRuben.setOnClickListener {
+            cancelarAutoLaunchCountdown()
+            if (!animando) animarSeleccion(it, binding.btnPapa, binding.glowRuben, "RUBEN")
+        }
         binding.iconoMusica.setOnClickListener { musicManager.togglePlayPause() }
         binding.btnMusicaAnterior.setOnClickListener { musicManager.anterior() }
         binding.btnMusicaSiguiente.setOnClickListener { musicManager.siguiente() }
-        binding.adminPerfiles.setOnClickListener { startActivity(Intent(this, AdminActivity::class.java)) }
-        binding.btnConfiguracion.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        binding.adminPerfiles.setOnClickListener {
+            cancelarAutoLaunchCountdown()
+            startActivity(Intent(this, AdminActivity::class.java))
+        }
+        binding.btnConfiguracion.setOnClickListener {
+            cancelarAutoLaunchCountdown()
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 // Bloqueado en la pantalla de selección para evitar salir del launcher por accidente.
@@ -290,6 +326,7 @@ class MainActivity : AppCompatActivity() {
         binding.bloqueInfo.alpha = 1f; binding.bloqueInfo.translationY = 0f
         binding.txtSaludo.alpha = 1f; binding.reloj.alpha = 1f; binding.fecha.alpha = 1f
         binding.widgetMusica.alpha = 1f; binding.widgetMusica.translationY = 0f
+        binding.txtAutoLaunchCountdown.visibility = View.GONE
         pararRespiracion()
     }
 
@@ -299,7 +336,45 @@ class MainActivity : AppCompatActivity() {
         binding.btnPapa.animate().translationX(0f).alpha(1f).setDuration(500).start()
         binding.btnRuben.animate().translationX(0f).alpha(1f).setDuration(500).setStartDelay(80).start()
         iniciarRespiracion()
+        iniciarCuentaAtrasAutoLaunch()
     }
+
+    private fun iniciarCuentaAtrasAutoLaunch() {
+        val perfilPredeterminado = resolverPerfilPorDefectoAutoLaunch()
+        if (perfilPredeterminado == AUTO_PROFILE_NONE) {
+            cancelarAutoLaunchCountdown()
+            return
+        }
+
+        autoLaunchJob?.cancel()
+        autoLaunchJob = lifecycleScope.launch {
+            for (i in AUTO_LAUNCH_SECONDS downTo 1) {
+                if (!isActive || isFinishing || isDestroyed || animando) return@launch
+                binding.txtAutoLaunchCountdown.text = "Iniciando perfil de $perfilPredeterminado en $i..."
+                binding.txtAutoLaunchCountdown.visibility = View.VISIBLE
+                delay(1000L)
+            }
+            binding.txtAutoLaunchCountdown.visibility = View.GONE
+            if (isActive && !isFinishing && !isDestroyed && !animando) {
+                ejecutarLanzamiento(perfilPredeterminado)
+            }
+        }
+    }
+
+    private fun cancelarAutoLaunchCountdown() {
+        autoLaunchJob?.cancel()
+        autoLaunchJob = null
+        if (::binding.isInitialized) {
+            binding.txtAutoLaunchCountdown.visibility = View.GONE
+        }
+    }
+
+    private fun resolverPerfilPorDefectoAutoLaunch(): String =
+        when (prefs.getString(Prefs.Key.PERFIL_POR_DEFECTO, Prefs.Default.PERFIL_POR_DEFECTO)) {
+            ProfilePrefsManager.PROFILE_PAPA -> ProfilePrefsManager.PROFILE_PAPA
+            ProfilePrefsManager.PROFILE_RUBEN -> ProfilePrefsManager.PROFILE_RUBEN
+            else -> AUTO_PROFILE_NONE
+        }
 
     private fun iniciarRespiracion() {
         if (isDestroyed || isFinishing || respirandoActivo) return
@@ -328,6 +403,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ejecutarLanzamiento(perfil: String) {
+        cancelarAutoLaunchCountdown()
         profilePrefs.setActiveProfile(perfil)
         prefs.edit {
             putString(Prefs.Key.SESION_ACTIVA, perfil)
@@ -415,4 +491,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) window.ocultarBarrasSistema() }
+
+    private companion object {
+        private const val AUTO_PROFILE_NONE = "NONE"
+        private const val AUTO_LAUNCH_SECONDS = 5
+    }
 }

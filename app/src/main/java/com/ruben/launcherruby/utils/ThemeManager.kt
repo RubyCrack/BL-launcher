@@ -27,13 +27,13 @@ object ThemeManager {
     private val ioScope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
 
     private val themes = mapOf(
-        "Light"          to ThemeColors(0xFFD4CFC9.toInt(), 0xFFEAE6E1.toInt(), 0xFF2C7BE5.toInt()),
-        "Dark"           to ThemeColors(0xFF121212.toInt(), 0xFF050505.toInt(), 0xFF4CAF50.toInt()),
-        "Sky Glass"      to ThemeColors(0xFF5D9CEC.toInt(), 0xFF4A89DC.toInt(), 0xFF2196F3.toInt()),
-        "Rose Dusk"      to ThemeColors(0xFFAC92EC.toInt(), 0xFF967ADC.toInt(), 0xFFE91E63.toInt()),
-        "Arctic Drive"   to ThemeColors(0xFF4FC1E9.toInt(), 0xFF3BAFDA.toInt(), 0xFF00BCD4.toInt()),
-        "Emerald Night"  to ThemeColors(0xFF48CFAD.toInt(), 0xFF37BC9B.toInt(), 0xFF009688.toInt()),
-        "Midnight Drive" to ThemeColors(0xFF2C3E50.toInt(), 0xFF1A252F.toInt(), 0xFF607D8B.toInt())
+        "Light"          to ThemeColors(0xFFE0E5EC.toInt(), 0xFFFFFFFF.toInt(), 0xFF2962FF.toInt()),
+        "Dark"           to ThemeColors(0xFF0A0A0A.toInt(), 0xFF000000.toInt(), 0xFFFF3366.toInt()),
+        "Sky Glass"      to ThemeColors(0xFF0A192F.toInt(), 0xFF020C1B.toInt(), 0xFF00E5FF.toInt()),
+        "Rose Dusk"      to ThemeColors(0xFF2A0A18.toInt(), 0xFF1A050F.toInt(), 0xFFFF2A75.toInt()),
+        "Arctic Drive"   to ThemeColors(0xFF15232D.toInt(), 0xFF0B131A.toInt(), 0xFF33B5E5.toInt()),
+        "Emerald Night"  to ThemeColors(0xFF05201A.toInt(), 0xFF01100C.toInt(), 0xFF00E676.toInt()),
+        "Midnight Drive" to ThemeColors(0xFF1E2124.toInt(), 0xFF171A1D.toInt(), 0xFFFFAB00.toInt())
     )
 
     fun getThemeColors(themeName: String?): ThemeColors =
@@ -63,22 +63,13 @@ object ThemeManager {
 
         val colors = getThemeColors(themeName)
 
-        val primarySoft = if (themeName != "Light" && themeName != "Dark") {
-            dimColor(colors.primary, 0.5f)
-        } else {
-            colors.primary
-        }
+        val primarySoft = colors.primary
 
         animatedBg?.setColores(primarySoft, colors.secondary)
 
         filterImg?.apply {
             setColorFilter(colors.secondary, PorterDuff.Mode.MULTIPLY)
-            alpha = when (themeName) {
-                "Light"                  -> 0.02f
-                "Dark"                   -> 0.25f
-                "Rose Dusk", "Sky Glass" -> 0.12f
-                else                     -> 0.15f
-            }
+            alpha = if (themeName == "Light") 0.02f else 0.15f
         }
 
         // FIX: el cast check inline es la solución correcta para una lista
