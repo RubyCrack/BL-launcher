@@ -1,12 +1,12 @@
 [versions]
 agp = "9.2.1"
-coreKtx = "1.10.1"
+coreKtx = "1.12.0"
 junit = "4.13.2"
 junitVersion = "1.1.5"
 espressoCore = "3.5.1"
 appcompat = "1.6.1"
-material = "1.10.0"
-activityKtx = "1.8.0"
+material = "1.11.0"
+activityKtx = "1.8.2"
 constraintlayout = "2.1.4"
 playServicesMaps = "19.1.0"
 playServicesLocation = "21.3.0"
@@ -36,4 +36,3 @@ androidx-lifecycle-viewmodel-ktx = { group = "androidx.lifecycle", name = "lifec
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-

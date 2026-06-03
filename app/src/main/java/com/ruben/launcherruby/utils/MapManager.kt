@@ -260,8 +260,11 @@ class MapManager(
         mapView.getMapAsync(this)
     }
 
+    fun iniciar()  { mapView.onStart() }
     fun reanudar() { mapView.onResume() }
     fun pausar()   { mapView.onPause() }
+    fun detener()  { mapView.onStop() }
+    fun bajaMemoria() { mapView.onLowMemory() }
 
     /**
      * FIX-SAVESTATE: MapView requiere onSaveInstanceState para persistir su

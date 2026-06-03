@@ -9,6 +9,9 @@ import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.models.AppInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,6 +25,9 @@ object AppRegistryManager {
 
     @Volatile
     private var cachedApps: List<AppInfo>? = null
+
+    private val _state = MutableStateFlow<List<AppInfo>?>(null)
+    val state: StateFlow<List<AppInfo>?> = _state.asStateFlow()
 
     @Volatile
     private var dirty = true
@@ -38,7 +44,7 @@ object AppRegistryManager {
         }
     }
 
-    fun getCachedApps(): List<AppInfo>? = synchronized(cacheLock) { cachedApps }
+    fun getCachedApps(): List<AppInfo>? = _state.value ?: synchronized(cacheLock) { cachedApps }
 
     fun prewarm(context: Context) {
         val appContext = context.applicationContext
@@ -51,15 +57,22 @@ object AppRegistryManager {
     suspend fun loadApps(context: Context): List<AppInfo> {
         val appContext = context.applicationContext
         ensureReceiverRegistered(appContext)
-        getCachedApps()?.takeIf { !dirty }?.let { return it }
+        getCachedApps()?.takeIf { !dirty }?.let {
+            _state.value = it
+            return it
+        }
 
         return scanMutex.withLock {
-            getCachedApps()?.takeIf { !dirty }?.let { return@withLock it }
+            getCachedApps()?.takeIf { !dirty }?.let {
+                _state.value = it
+                return@withLock it
+            }
             val apps = withContext(DispatcherProvider.io) { scanInstalledApps(appContext) }
             synchronized(cacheLock) {
                 cachedApps = apps
                 dirty = false
             }
+            _state.value = apps
             apps
         }
     }

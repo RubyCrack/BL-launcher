@@ -81,7 +81,7 @@ class MainActivity : AppCompatActivity() {
             val velocidad = (location.speed * 3.6f).toInt().toString()
             if (act.velocimetroVisible) act.binding.txtVelocidad.text = velocidad
         }
-        @Deprecated("Deprecated")
+        @Suppress("OVERRIDE_DEPRECATION")
         override fun onStatusChanged(p0: String?, p1: Int, p2: Bundle?) {
             // Requerido por API 28 aunque esté depreciado en versiones superiores.
             // Se mantiene para garantizar compatibilidad con radios Android 9.
@@ -258,7 +258,6 @@ class MainActivity : AppCompatActivity() {
             weatherManager = WeatherManager(this)
             observarFlujosDeDatos()
         }
-        AppRegistryManager.prewarm(applicationContext)
         binding.root.post { if (!isDestroyed) iniciarTTS() }
         solicitarOIniciarGPS()
         weatherManager.pedirConPrefs()

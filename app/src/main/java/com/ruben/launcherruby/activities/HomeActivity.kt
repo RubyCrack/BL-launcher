@@ -3,6 +3,7 @@ package com.ruben.launcherruby.activities
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -16,6 +17,7 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.LruCache
 import android.view.View
 import android.view.ViewGroup
@@ -182,6 +184,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var cachePaletteKey:      Long = -1L
     private var cachePaletteResult:   PaletteResult? = null
     private var paletteSolicitadaKey: Long = -1L
+    private var ultimoUpdateIconosEstado = 0L
 
     // FIX #1: LruCache con límite de 20 entradas.
     private val iconCache = object : LruCache<String, android.graphics.drawable.Drawable>(20) {}
@@ -281,7 +284,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         musicManager   = MusicManager(this)
         weatherManager = WeatherManager(this, this)
         carManager     = CarTelemetryManager(this)
-        AppRegistryManager.prewarm(applicationContext)
 
         initViews()
         solicitarPermisoSiNecesario()
@@ -318,7 +320,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     /**
      * MapView necesita onSaveInstanceState para preservar su
      * estado (tiles, posición, zoom) ante kills del LMK del AC8257.
-     * Sin esto, al restaurar el proceso el mapa recarga todo desde cero y
+     * Sin este guardado, al restaurar el proceso el mapa recarga la escena desde cero y
      * puede arrancar en lat 0/0 o con tiles corruptos.
      */
     override fun onSaveInstanceState(outState: Bundle) {
@@ -390,6 +392,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             it.setPreferenciaEstilo(
                 profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
             )
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                it.iniciar()
+            }
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                it.reanudar()
+            }
         }
     }
 
@@ -400,11 +408,21 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         btnCompass?.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
     }
 
-    override fun onStart() { super.onStart(); carManager.registrar() }
-    override fun onStop()  { super.onStop(); carManager.desregistrar() }
+    override fun onStart() {
+        super.onStart()
+        mapManager?.iniciar()
+        carManager.registrar()
+    }
+
+    override fun onStop() {
+        carManager.desregistrar()
+        mapManager?.detener()
+        super.onStop()
+    }
 
     override fun onResume() {
         super.onResume()
+        cancelarAutoReturnPendiente()
         if (profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO) != dashboardActual) { recreate(); return }
         velocidadEsKm = profilePrefs.getString(Prefs.Key.UNIDAD_VEL, Prefs.Default.UNIDAD_VEL) == "km"
         velocimetroVisible = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
@@ -445,6 +463,11 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         radioWaveView?.detener()
         mapManager?.liberar()
         menuMusicaPopup?.dismiss()
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        mapManager?.bajaMemoria()
     }
 
     private fun initViews() {
@@ -587,6 +610,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         actualizarRpmVisual(state)
         actualizarLucesModoNoche(state)
         actualizarWidgetsPerformance(state)
+        actualizarIconosEstadoSiProcede()
         gestionarHmiPorVelocidad(state.velocidad)
     }
 
@@ -829,8 +853,21 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         wv.visibility = View.VISIBLE
         if (modo == "reactive") {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) wv.iniciarConVisualizer(musicManager.getAudioSessionId())
-            else { wv.iniciar(); if (!prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)) { prefs.edit { putBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, true) }; requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001) } }
+            else { wv.iniciar(); if (!prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)) { prefs.edit { putBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, true) }; requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO) } }
         } else wv.iniciar()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_RECORD_AUDIO) return
+        val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            gestionarVisualizador(musicManager.state.value)
+        }
     }
 
     private fun actualizarTextoMusica(state: MusicManager.MusicState) {
@@ -1053,20 +1090,49 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     @SuppressLint("MissingPermission")
     private fun actualizarIconosEstado() {
-        val gpsEnabledByUser = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
-        val gps = gpsEnabledByUser &&
-                ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
-                (getSystemService(LOCATION_SERVICE) as LocationManager).isProviderEnabled(LocationManager.GPS_PROVIDER)
-        iconGps?.imageTintList = android.content.res.ColorStateList.valueOf(if (gps) "#4CAF50".toColorInt() else "#555555".toColorInt())
         lifecycleScope.launch(DispatcherProvider.io) {
-            val conn = runCatching {
-                val bt = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
-                bt?.isEnabled == true &&
-                        bt.bondedDevices?.any { it.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED } == true
-            }.getOrDefault(false)
-            withContext(DispatcherProvider.main) { if (!isDestroyed) iconBluetooth?.imageTintList = android.content.res.ColorStateList.valueOf(if (conn) "#2196F3".toColorInt() else "#555555".toColorInt()) }
+            val gpsColor = resolverColorGps()
+            val conn = hayBluetoothConectado()
+            val bluetoothColor = if (conn) "#2196F3".toColorInt() else "#555555".toColorInt()
+            withContext(DispatcherProvider.main) {
+                if (!isDestroyed) {
+                    iconGps?.imageTintList = android.content.res.ColorStateList.valueOf(gpsColor)
+                    iconBluetooth?.imageTintList = android.content.res.ColorStateList.valueOf(bluetoothColor)
+                }
+            }
         }
     }
+
+    private fun actualizarIconosEstadoSiProcede() {
+        val ahora = SystemClock.elapsedRealtime()
+        if (ahora - ultimoUpdateIconosEstado < STATUS_ICONS_REFRESH_MS) return
+        ultimoUpdateIconosEstado = ahora
+        actualizarIconosEstado()
+    }
+
+    private fun resolverColorGps(): Int {
+        val gpsEnabledByUser = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
+        val providerEnabled = runCatching {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
+                (getSystemService(LOCATION_SERVICE) as LocationManager).isProviderEnabled(LocationManager.GPS_PROVIDER)
+        }.getOrDefault(false)
+
+        if (!gpsEnabledByUser || !providerEnabled) return "#555555".toColorInt()
+
+        val lastFixAtMs = LauncherEventBus.health.value.lastGpsFixAtMs
+        val hasRecentFix = lastFixAtMs > 0L &&
+            SystemClock.elapsedRealtime() - lastFixAtMs <= GPS_FIX_RECENT_MS
+
+        return if (hasRecentFix) "#4CAF50".toColorInt() else "#FFC107".toColorInt()
+    }
+
+    private fun hayBluetoothConectado(): Boolean =
+        runCatching {
+            val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            adapter?.isEnabled == true &&
+                (adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED ||
+                    adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED)
+        }.getOrDefault(false)
 
     private fun actualizarRelojYCalendario() {
         val d = Date()
@@ -1243,6 +1309,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         private const val AUTO_LAUNCH_BETWEEN_APPS_DELAY_MS = 1_000L
         private const val AUTO_RETURN_30S_MS = 30_000L
         private const val AUTO_RETURN_1M_MS = 60_000L
+        private const val GPS_FIX_RECENT_MS = 15_000L
+        private const val STATUS_ICONS_REFRESH_MS = 3_000L
         private const val LAST_KNOWN_LOCATION_MAX_AGE_MS = 15 * 60 * 1000L
         private const val LAST_KNOWN_LOCATION_ACCURACY_MAX_M = 80f
         private val autoLaunchExecutedProfiles = mutableSetOf<String>()
@@ -1295,6 +1363,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
             val appContext = context.applicationContext
             val runnable = Runnable {
+                autoReturnRunnable = null
                 val intent = Intent(appContext, HomeActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }
@@ -1302,6 +1371,13 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             }
             autoReturnRunnable = runnable
             autoReturnHandler.postDelayed(runnable, delayMs)
+        }
+
+        private fun cancelarAutoReturnPendiente() {
+            autoReturnRunnable?.let { runnable ->
+                autoReturnHandler.removeCallbacks(runnable)
+                autoReturnRunnable = null
+            }
         }
     }
 }

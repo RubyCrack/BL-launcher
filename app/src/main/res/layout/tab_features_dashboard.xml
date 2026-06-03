@@ -336,7 +336,7 @@
         android:textStyle="bold"
         android:layout_marginBottom="16dp"/>
 
-    <Switch
+    <androidx.appcompat.widget.SwitchCompat
         android:id="@+id/switchNeonGlow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -345,7 +345,7 @@
         android:textSize="16sp"
         android:layout_marginBottom="12dp" />
 
-    <Switch
+    <androidx.appcompat.widget.SwitchCompat
         android:id="@+id/switchMetalGlow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -354,7 +354,7 @@
         android:textSize="16sp"
         android:layout_marginBottom="12dp" />
 
-    <Switch
+    <androidx.appcompat.widget.SwitchCompat
         android:id="@+id/switchThermalGlow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

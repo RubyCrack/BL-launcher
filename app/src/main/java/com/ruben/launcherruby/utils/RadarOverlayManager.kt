@@ -21,8 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  *  FIX-COMPLEXITY  actualizar() tenía complejidad cognitiva 35 (SonarQube S3776,
  *         límite 15). Causa: coroutine + withContext + dos bucles + lateinit var
- *         task + lambdas anidadas, todo en un único método.
- *         Solución: extraídos tres métodos privados —
+ *         task + lambdas anidadas, concentrado en una única función.
+ *         Solución: extraídas tres funciones privadas —
  *           · aplicarDiffEnMain()  coordinador del diff en Main thread
  *           · eliminarObsoletos()  cleanup de marcadores caducados
  *           · encolarMarcador()    staggered add de un único marcador
@@ -61,7 +61,7 @@ class RadarOverlayManager {
     // FIX-LIBERADO-FLAG
     private val liberado = AtomicBoolean(false)
 
-    // @MainThread-only: todos los accesos ocurren en Main thread.
+    // @MainThread-only: cada acceso ocurre en Main thread.
     private val pendientes = mutableListOf<Runnable>()
     private val marcadores = mutableMapOf<Long, Marker>()
     private var updateJob: Job? = null
@@ -83,7 +83,7 @@ class RadarOverlayManager {
     companion object {
         private const val MS_ENTRE_MARCADORES  = 16L
         private const val MARCADORES_POR_TICK  = 5
-        private const val MIN_DISTANCE_QUERY_M = 350f
+        private const val MIN_DISTANCE_QUERY_M = 8_000f
         private const val MIN_ZOOM_LEVEL       = 13.5f
         private const val TAG                  = "RadarOverlayManager"
     }

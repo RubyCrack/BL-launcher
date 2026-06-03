@@ -5,6 +5,7 @@ import android.util.LruCache
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
@@ -50,6 +51,7 @@ class AppsAdapter(
     private val preloadLock = Any()
     private var preloadJob: Job? = null
     private var defaultIcon: Drawable? = null
+    private val touchInterpolator = DecelerateInterpolator()
 
     fun trimCache() {
         synchronized(iconCacheLock) { iconCache.evictAll() }
@@ -74,13 +76,21 @@ class AppsAdapter(
                 val pos = adapterPosition
                 if (pos == RecyclerView.NO_ID.toInt()) return@setOnClickListener
                 val app = apps.getOrNull(pos) ?: return@setOnClickListener
-                // FIX-E: alpha flash en lugar de scale bounce
+                itemView.animate().cancel()
+                itemView.alpha = 1f
                 itemView.animate()
-                    .alpha(0.5f)
-                    .setDuration(80L)
+                    .scaleX(APP_PRESS_SCALE)
+                    .scaleY(APP_PRESS_SCALE)
+                    .setDuration(APP_PRESS_DOWN_MS)
+                    .setInterpolator(touchInterpolator)
                     .withEndAction {
-                        itemView.animate().alpha(1f).setDuration(80L).start()
-                        onAppClick(app)
+                        itemView.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(APP_PRESS_UP_MS)
+                            .setInterpolator(touchInterpolator)
+                            .withEndAction { onAppClick(app) }
+                            .start()
                     }
                     .start()
             }
@@ -100,6 +110,10 @@ class AppsAdapter(
         val app = apps[position]
         holder.loadJob?.cancel()
         holder.loadJob = null
+        holder.itemView.animate().cancel()
+        holder.itemView.alpha = 1f
+        holder.itemView.scaleX = 1f
+        holder.itemView.scaleY = 1f
         holder.name.text = app.label
 
         val cached = getCachedIcon(app.packageName)
@@ -176,6 +190,10 @@ class AppsAdapter(
     // FIX-D: cancelación garantizada en el momento de reciclado
     override fun onViewRecycled(holder: ViewHolder) {
         super.onViewRecycled(holder)
+        holder.itemView.animate().cancel()
+        holder.itemView.alpha = 1f
+        holder.itemView.scaleX = 1f
+        holder.itemView.scaleY = 1f
         holder.loadJob?.cancel()
         holder.loadJob = null
         // Limpiar la referencia al drawable para que GC pueda actuar
@@ -196,4 +214,10 @@ class AppsAdapter(
     // Estable por packageName — permite al RecyclerView reutilizar vistas
     // correctamente y evita animaciones de cambio innecesarias
     override fun getItemId(position: Int): Long = apps[position].packageName.hashCode().toLong()
+
+    private companion object {
+        private const val APP_PRESS_SCALE = 0.95f
+        private const val APP_PRESS_DOWN_MS = 55L
+        private const val APP_PRESS_UP_MS = 85L
+    }
 }

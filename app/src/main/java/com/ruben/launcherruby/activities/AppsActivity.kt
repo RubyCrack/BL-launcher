@@ -14,7 +14,10 @@ import com.ruben.launcherruby.utils.Prefs
 import com.ruben.launcherruby.utils.ProfilePrefsManager
 import com.ruben.launcherruby.utils.ThemeManager
 import com.ruben.launcherruby.utils.ocultarBarrasSistema
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class AppsActivity : AppCompatActivity() {
@@ -25,6 +28,7 @@ class AppsActivity : AppCompatActivity() {
 
     // Referencia al adapter para poder llamar trimCache() en onTrimMemory
     private var appsAdapter: AppsAdapter? = null
+    private var appsMostradas: List<AppInfo>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,14 +93,25 @@ class AppsActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                AppRegistryManager.state.collectLatest { apps ->
+                    if (apps != null && apps != appsMostradas && !isFinishing && !isDestroyed) {
+                        mostrarApps(apps)
+                    }
+                }
+            }
+        }
+
+        lifecycleScope.launch(DispatcherProvider.mainImmediate) {
             val apps = AppRegistryManager.loadApps(applicationContext)
             if (isFinishing || isDestroyed) return@launch
-            if (cached != null && apps == cached) return@launch
+            if (apps == appsMostradas) return@launch
             mostrarApps(apps)
         }
     }
 
     private fun mostrarApps(apps: List<AppInfo>) {
+        appsMostradas = apps
         binding.progressBarApps.visibility = View.GONE
         binding.rvApps.visibility = View.VISIBLE
 

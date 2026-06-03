@@ -48,8 +48,8 @@ class RadarRepository {
     )
 
     companion object {
-        private const val RADIO_METROS        = 1000
-        private const val TIMEOUT_CONSULTA_MS = 15_000L
+        private const val RADIO_METROS        = 10_000
+        private const val TIMEOUT_CONSULTA_MS = 30_000L
         private const val TAG                 = "RadarRepository"
 
         // FIX-E: singleton de proceso — un solo pool de conexiones y thread pool OkHttp.

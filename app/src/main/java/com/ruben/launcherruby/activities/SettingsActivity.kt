@@ -29,11 +29,11 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.graphics.toColorInt
@@ -1648,7 +1648,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun handleThermalWatchdogChange(swThermal: Switch, activo: Boolean) {
+    private fun handleThermalWatchdogChange(swThermal: SwitchCompat, activo: Boolean) {
         if (!activo) {
             prefs.edit { putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, false) }
             return
@@ -1666,7 +1666,7 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
 
-    private fun setSwitchCheckedSilently(switch: Switch, checked: Boolean) {
+    private fun setSwitchCheckedSilently(switch: SwitchCompat, checked: Boolean) {
         switch.setOnCheckedChangeListener(null)
         switch.isChecked = checked
         switch.setOnCheckedChangeListener { _, activo -> handleThermalWatchdogChange(switch, activo) }
