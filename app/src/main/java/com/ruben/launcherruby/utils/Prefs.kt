@@ -12,6 +12,7 @@ object Prefs {
         const val SESION_ACTIVA      = "sesion_activa"
         const val SESION_CONFIRMADA  = "sesion_confirmada"
         const val PERFIL_ACTIVO      = "perfil_activo"
+        const val PERFIL_POR_DEFECTO = "perfil_por_defecto"
         const val NOMBRE_PAPA        = "nombre_papa"
         const val NOMBRE_RUBEN       = "nombre_ruben"
         const val FOTO_PAPA          = "foto_papa_path"
@@ -63,6 +64,8 @@ object Prefs {
         const val WALLPAPER_PATH     = "wallpaper_path"
         const val SPLASH_PATH        = "splash_path"
         const val AUTO_LAUNCH_APPS   = "auto_launch_apps"
+        const val AUTO_LAUNCH_APP_1  = "auto_launch_app_1"
+        const val AUTO_LAUNCH_APP_2  = "auto_launch_app_2"
         const val AUTO_LAUNCH_RETURN = "auto_launch_return"
         const val SHOW_ANDROID_WIDGET = "show_android_widget"
         const val AUTO_RETURN        = "auto_return"
@@ -92,6 +95,8 @@ object Prefs {
     }
 
     object Default {
+        const val PERFIL_POR_DEFECTO = "PAPA"
+
         const val UI_THEME        = "Dark"
         const val MODO_OSCURO     = "dark"
         const val BRILLO_MODO     = "manual"
@@ -123,6 +128,8 @@ object Prefs {
         const val WIDGET_TEMP_SOURCE = "weather"
 
         const val AUTO_LAUNCH_APPS   = false
+        const val AUTO_LAUNCH_APP_1  = ""
+        const val AUTO_LAUNCH_APP_2  = ""
         const val RADIO_VISUALIZER  = false
         const val AUTO_RESUME       = false
         const val SHOW_MUSIC_WIDGET = true

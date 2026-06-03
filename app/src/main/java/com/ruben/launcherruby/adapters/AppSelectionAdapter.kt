@@ -62,6 +62,7 @@ internal class AppSelectionAdapter(
         holder.boundPackageName = pkg
         holder.name.text = label
         holder.icon.setImageResource(android.R.drawable.sym_def_app_icon)
+        if (pkg.isBlank()) return
 
         holder.loadJob = adapterScope.launch(DispatcherProvider.io) {
             val icon: Drawable? = try {

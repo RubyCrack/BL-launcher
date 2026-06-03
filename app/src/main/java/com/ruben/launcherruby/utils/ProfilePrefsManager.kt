@@ -131,5 +131,7 @@ private val PROFILE_KEYS = setOf(
     Prefs.Key.PKG_NAV,
     Prefs.Key.MUSICA_PKG_PREF,
     Prefs.Key.AUTO_LAUNCH_APPS,
+    Prefs.Key.AUTO_LAUNCH_APP_1,
+    Prefs.Key.AUTO_LAUNCH_APP_2,
     Prefs.Key.AUTO_LAUNCH_RETURN
 )
