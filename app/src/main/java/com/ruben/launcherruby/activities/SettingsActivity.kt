@@ -122,7 +122,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun nombreImagenPerfil(baseName: String): String =
-        "${profilePrefs.getActiveProfile().lowercase()}_$baseName"
+        "${profilePrefs.activeProfile.lowercase()}_$baseName"
 
     private fun procesarImagenSeleccionada(uri: Uri, nombre: String, prefKey: String, esWallpaper: Boolean) {
         lifecycleScope.launch {
@@ -1012,7 +1012,7 @@ class SettingsActivity : AppCompatActivity() {
             val tabBinding = TabGeneralHealthBinding.bind(v)
             val health = LauncherEventBus.health.value
 
-            tabBinding.rowProfileValue.text = profilePrefs.getActiveProfile()
+            tabBinding.rowProfileValue.text = profilePrefs.activeProfile
             tabBinding.rowTelemetryValue.text = when (health.telemetryStatus) {
                 LauncherEventBus.TelemetryStatus.TORQUE -> "TORQUE OK"
                 LauncherEventBus.TelemetryStatus.HYBRID -> "HYBRID OK"

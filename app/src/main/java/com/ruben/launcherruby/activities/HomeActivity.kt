@@ -89,17 +89,17 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private val performanceUi get() = (ui as? Binding.Performance)?.b
 
     // ── Vistas resueltas UNA SOLA VEZ en initViews() ─────────────────────
-    private lateinit var txtClock:          TextView
+    private var txtClock:          TextView? = null
     private var txtVelocidad:      TextView? = null
-    private lateinit var txtTiempoDock:     TextView
-    private lateinit var txtSongName:       TextView
-    private lateinit var txtArtistAndAlbum: TextView
-    private lateinit var imgAppActual:      ImageView
-    private lateinit var btnPlayPause:      View
-    private lateinit var imgAlbum:          ImageView
-    private lateinit var musicWidget:       View
-    private lateinit var musicProgress:     ProgressBar
-    private lateinit var btnSelectorMusica: View
+    private var txtTiempoDock:     TextView? = null
+    private var txtSongName:       TextView? = null
+    private var txtArtistAndAlbum: TextView? = null
+    private var imgAppActual:      ImageView? = null
+    private var btnPlayPause:      View? = null
+    private var imgAlbum:          ImageView? = null
+    private var musicWidget:       View? = null
+    private var musicProgress:     ProgressBar? = null
+    private var btnSelectorMusica: View? = null
     private var iconGps:           ImageView? = null
     private var iconBluetooth:     ImageView? = null
     private var mapOverlayNoche:   View? = null
@@ -474,23 +474,23 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 mapOverlayNoche = b.root.findViewById(R.id.mapOverlayNoche)
                 txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
 
-                btnHome = b.btnHome; btnPhone = b.btnPhone; btnApps = b.btnApps; btnMusic = b.btnMusic
-                btnNav = b.btnNav; btnWeb = b.btnWeb; btnSettings = b.btnSettings
+                btnHome = b.bottomDock.btnHome; btnPhone = b.bottomDock.btnPhone; btnApps = b.bottomDock.btnApps; btnMusic = b.bottomDock.btnMusic
+                btnNav = b.bottomDock.btnNav; btnWeb = b.bottomDock.btnWeb; btnSettings = b.bottomDock.btnSettings
                 animatedBackground = b.animatedBackground; backgroundGradient = b.backgroundGradient
-                radioWaveView = b.radioWaveView; btnModoNoche = b.btnModoNoche
+                radioWaveView = b.radioWaveView; btnModoNoche = null
                 txtKmh = b.root.findViewById(R.id.txtKmh)
                 txtWeatherLabel = b.root.findViewById(R.id.txtWeatherLabel)
             }
             is Binding.Card -> {
                 val b = u.b
                 cardRpm = b.rpmWidget; cardWeather = b.weatherWidget; cardMusic = b.musicWidget
-                txtClock = b.txtClock; txtTiempoDock = b.txtTiempoDock
+                txtClock = b.txtClockStrip; txtTiempoDock = b.txtTiempoDock
                 txtSongName = b.txtSongName; txtArtistAndAlbum = b.txtArtistAndAlbum; imgAppActual = b.imgAppActual
                 btnPlayPause = b.btnPlayPause; imgAlbum = b.imgAlbum; musicWidget = b.musicWidget
                 musicProgress = b.musicProgress; btnSelectorMusica = b.btnSelectorMusica
 
-                btnHome = b.btnHome; btnPhone = b.btnPhone; btnApps = b.btnApps; btnMusic = b.btnMusic
-                btnNav = b.btnNav; btnWeb = b.btnWeb; btnSettings = b.btnSettings
+                btnHome = b.bottomDock.btnHome; btnPhone = b.bottomDock.btnPhone; btnApps = b.bottomDock.btnApps; btnMusic = b.bottomDock.btnMusic
+                btnNav = b.bottomDock.btnNav; btnWeb = b.bottomDock.btnWeb; btnSettings = b.bottomDock.btnSettings
                 animatedBackground = b.musicAnimatedBackground; backgroundGradient = b.backgroundGradient
                 radioWaveView = b.radioWaveView; controlsLayout = b.controlsLayout
                 txtTimeCurrent = null; txtTimeTotal = null; tachoViewCard = b.tachoViewCard
@@ -505,10 +505,10 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             }
             is Binding.Performance -> {
                 val b = u.b
-                txtClock = b.bottomDock.txtClock; txtVelocidad = b.txtVelocidadPerf; txtTiempoDock = b.bottomDock.txtTiempoDock
-                txtSongName = b.bottomDock.txtSongName; txtArtistAndAlbum = b.bottomDock.txtArtistAndAlbum; imgAppActual = b.bottomDock.imgAppActual
-                btnPlayPause = b.bottomDock.btnPlayPause; imgAlbum = b.bottomDock.imgAlbum; musicWidget = b.bottomDock.musicWidget
-                musicProgress = b.bottomDock.musicProgress; btnSelectorMusica = b.bottomDock.btnSelectorMusica
+                txtClock = null; txtVelocidad = b.txtVelocidadPerf; txtTiempoDock = null
+                txtSongName = null; txtArtistAndAlbum = null; imgAppActual = null
+                btnPlayPause = null; imgAlbum = null; musicWidget = null
+                musicProgress = null; btnSelectorMusica = null
 
                 iconGps = b.root.findViewById(R.id.iconGps)
                 iconBluetooth = b.root.findViewById(R.id.iconBluetooth)
@@ -517,7 +517,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
                 btnHome = b.bottomDock.btnHome; btnPhone = b.bottomDock.btnPhone; btnApps = b.bottomDock.btnApps; btnMusic = b.bottomDock.btnMusic
                 btnNav = b.bottomDock.btnNav; btnWeb = b.bottomDock.btnWeb; btnSettings = b.bottomDock.btnSettings
-                animatedBackground = b.animatedBackground; radioWaveView = b.bottomDock.radioWaveView
+                animatedBackground = b.animatedBackground; radioWaveView = null
 
                 gaugeTurbo = b.gaugeTurbo; gaugeCoolant = b.gaugeCoolant; gaugeLoad = b.gaugeLoad
                 gaugeIntake = b.gaugeIntake; gaugeVoltage = b.gaugeVoltage; gaugeOil = b.gaugeOil
@@ -625,43 +625,54 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             cacheUltimoBoost = boostTexto
         }
 
-        fun getV(d: CarTelemetryManager.Dato<*>): Float = when(d) {
-            is CarTelemetryManager.Dato.Valor -> when(val v = d.v) {
-                is Number -> v.toFloat()
-                else -> 0f
-            }
-            else -> 0f
-        }
-
-        gaugeTurbo?.setData(getV(s.turboBoost), 0f, 2f, "TURBO", "BAR", "#4CAF50".toColorInt())
-        gaugeCoolant?.setData(getV(s.coolantTemp), 40f, 120f, "COOLANT", "°C", "#2196F3".toColorInt())
-        gaugeLoad?.setData(getV(s.engineLoad), 0f, 100f, "LOAD", "%", "#FF9800".toColorInt())
+        gaugeTurbo?.setData(s.turboBoost.valueOrZero(), 0f, 2f, "TURBO", "BAR", "#4CAF50".toColorInt())
+        gaugeCoolant?.setData(s.coolantTemp.valueOrZero(), 40f, 120f, "COOLANT", "°C", "#2196F3".toColorInt())
+        gaugeLoad?.setData(s.engineLoad.valueOrZero(), 0f, 100f, "LOAD", "%", "#FF9800".toColorInt())
 
         gaugeIntake?.setData(0f, 0f, 60f, "INTAKE", "°C", "#9C27B0".toColorInt())
-        gaugeVoltage?.setData(getV(s.batteryVoltage), 10f, 15f, "VOLTAGE", "V", "#FFEB3B".toColorInt())
+        gaugeVoltage?.setData(s.batteryVoltage.valueOrZero(), 10f, 15f, "VOLTAGE", "V", "#FFEB3B".toColorInt())
         gaugeOil?.setData(0f, 40f, 150f, "OIL", "°C", "#F44336".toColorInt())
     }
 
-    private fun formatearBoost(dato: CarTelemetryManager.Dato<Float>): String {
-        val boost = (dato as? CarTelemetryManager.Dato.Valor)?.v ?: return "-- bar"
+    private fun formatearBoost(boost: Float): String {
+        if (boost.isUnknownTelemetry()) return "-- bar"
         return String.format(Locale.US, "%.1f bar", boost.coerceAtLeast(0f))
     }
 
+    private fun Int.isKnownTelemetry(): Boolean =
+        this != CarTelemetryManager.UNKNOWN_INT
+
+    private fun Float.isUnknownTelemetry(): Boolean =
+        isNaN()
+
+    private fun Int.valueOrZero(): Float =
+        if (isKnownTelemetry()) toFloat() else 0f
+
+    private fun Float.valueOrZero(): Float =
+        if (isUnknownTelemetry()) 0f else this
+
+    private fun Int.toTelemetryBooleanOrNull(): Boolean? =
+        when (this) {
+            1 -> true
+            0 -> false
+            else -> null
+        }
+
     private fun resolverEstadoTelemetria(state: CarTelemetryManager.CarState): LauncherEventBus.TelemetryStatus {
         val hasTorque = !state.obdTimedOut && (
-                state.obdRpm is CarTelemetryManager.Dato.Valor ||
-                state.obdSpeed is CarTelemetryManager.Dato.Valor ||
-                state.turboBoost is CarTelemetryManager.Dato.Valor ||
-                state.engineLoad is CarTelemetryManager.Dato.Valor ||
-                state.coolantTemp is CarTelemetryManager.Dato.Valor ||
-                state.batteryVoltage is CarTelemetryManager.Dato.Valor
+                state.obdRpm.isKnownTelemetry() ||
+                state.obdSpeed.isKnownTelemetry() ||
+                !state.turboBoost.isUnknownTelemetry() ||
+                !state.engineLoad.isUnknownTelemetry() ||
+                state.coolantTemp.isKnownTelemetry() ||
+                !state.batteryVoltage.isUnknownTelemetry()
             )
         val hasCanbus = !state.canTimedOut && (
-                state.canRpm is CarTelemetryManager.Dato.Valor ||
-                state.canSpeed is CarTelemetryManager.Dato.Valor ||
-                state.temperaturaExterior is CarTelemetryManager.Dato.Valor ||
-                state.lucesEncendidas is CarTelemetryManager.Dato.Valor ||
-                state.puertaAbierta is CarTelemetryManager.Dato.Valor
+                state.canRpm.isKnownTelemetry() ||
+                state.canSpeed.isKnownTelemetry() ||
+                state.temperaturaExterior.isKnownTelemetry() ||
+                state.lucesEncendidas.isKnownTelemetry() ||
+                state.puertaAbierta.isKnownTelemetry()
             )
         return when {
             hasTorque && hasCanbus -> LauncherEventBus.TelemetryStatus.HYBRID
@@ -710,14 +721,14 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private fun aplicarHmiSeguridad() {
         hmiReducidoPorVelocidad = true
         controlsLayout?.animate()?.alpha(0f)?.setDuration(500)?.withEndAction { if (hmiReducidoPorVelocidad) controlsLayout?.visibility = View.GONE }?.start()
-        txtSongName.animate().scaleX(1.15f).scaleY(1.15f).setDuration(500).start()
+        txtSongName?.animate()?.scaleX(1.15f)?.scaleY(1.15f)?.setDuration(500)?.start()
     }
 
     private fun restaurarHmiNormal() {
         hmiReducidoPorVelocidad = false
         actualizarVisibilidadControles()
         controlsLayout?.animate()?.alpha(1f)?.setDuration(500)?.start()
-        txtSongName.animate().scaleX(1f).scaleY(1f).setDuration(500).start()
+        txtSongName?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(500)?.start()
     }
 
     private fun comprobarSaludTermica() {
@@ -760,21 +771,24 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun actualizarTemperaturaVisual(state: CarTelemetryManager.CarState) {
-        val tempTexto = when (val t = state.temperaturaExterior) { is CarTelemetryManager.Dato.Valor -> { weatherManager.actualizarTemperaturaCanbus(t.v); "${t.v}°" }; else -> null }
+        val tempTexto = state.temperaturaExterior.takeIf { it.isKnownTelemetry() }?.let { temp ->
+            weatherManager.actualizarTemperaturaCanbus(temp)
+            "$temp°"
+        }
         tempTexto?.let { txt -> classicUi?.txtMapTempCanbus?.text = txt; cardUi?.txtTiempoDock?.text = txt }
     }
 
     private fun actualizarLucesModoNoche(state: CarTelemetryManager.CarState) {
-        val lucesActuales: Boolean? = when (val l = state.lucesEncendidas) { is CarTelemetryManager.Dato.Valor -> l.v; else -> null }
+        val lucesActuales: Boolean? = state.lucesEncendidas.toTelemetryBooleanOrNull()
         if (lucesActuales != ultimoEstadoLuces) { ultimoEstadoLuces = lucesActuales; aplicarModoNocheAutomatico(lucesActuales) }
     }
 
     private fun actualizarVisibilidadControles() {
         val esRadio = musicManager.esRadioActiva(); val usaSkip = musicManager.radioUsaSkip()
-        musicProgress.visibility = if (esRadio) View.GONE else View.VISIBLE
+        musicProgress?.visibility = if (esRadio) View.GONE else View.VISIBLE
         txtTimeCurrent?.visibility = if (esRadio) View.GONE else View.VISIBLE
         txtTimeTotal?.visibility = if (esRadio) View.GONE else View.VISIBLE
-        btnPlayPause.visibility = if (esRadio) View.GONE else View.VISIBLE
+        btnPlayPause?.visibility = if (esRadio) View.GONE else View.VISIBLE
         controlsLayout?.visibility = if (!esRadio || usaSkip) View.VISIBLE else View.GONE
         configurarBotonesSiguienteAnterior(esRadio, usaSkip)
     }
@@ -792,7 +806,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             it.txtMapEmoji.text = state.emoji
         }
         cardUi?.let {
-            txtTiempoDock.text = state.textoCorto
+            txtTiempoDock?.text = state.textoCorto
         }
 
         val labelStr = "WEATHER ${state.emoji}"
@@ -828,8 +842,8 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private fun actualizarTextoMusica(state: MusicManager.MusicState) {
         val titulo = state.titulo.ifEmpty { getString(R.string.sin_reproduccion) }
         if (titulo != cacheUltimoTitulo) {
-            txtSongName.text = titulo
-            txtArtistAndAlbum.text = state.artista.ifEmpty { state.album }
+            txtSongName?.text = titulo
+            txtArtistAndAlbum?.text = state.artista.ifEmpty { state.album }
             cacheUltimoTitulo = titulo
         }
     }
@@ -846,7 +860,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
         val cached = iconCache[state.paqueteApp]
         if (cached != null) {
-            imgAppActual.setImageDrawable(cached)
+            imgAppActual?.setImageDrawable(cached)
             btnMusic.setImageDrawable(cached)
             btnMusic.imageTintList = null
             return
@@ -858,7 +872,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             }
             if (!isDestroyed && state.paqueteApp == cacheUltimoPaquete && icon != null) {
                 iconCache.put(state.paqueteApp, icon)
-                imgAppActual.setImageDrawable(icon)
+                imgAppActual?.setImageDrawable(icon)
                 btnMusic.setImageDrawable(icon)
                 btnMusic.imageTintList = null
             } else if (!isDestroyed && state.paqueteApp == cacheUltimoPaquete) {
@@ -870,7 +884,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     private fun actualizarCaratula(bitmap: Bitmap?) {
         if (bitmap != null) {
-            imgAlbum.setImageBitmap(bitmap)
+            imgAlbum?.setImageBitmap(bitmap)
             if (ultimoEstado?.esCaratulaParaPalette == true) {
                 aplicarFondoDinamico(bitmap)
             } else {
@@ -879,7 +893,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             }
         } else if (!musicManager.esRadioActiva()) {
             paletteJob?.cancel()
-            imgAlbum.setImageResource(R.drawable.ic_music_note)
+            imgAlbum?.setImageResource(R.drawable.ic_music_note)
             aplicarTemaSeleccionado()
         }
         if (ui is Binding.Card) (btnPlayPause as? ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
@@ -892,9 +906,9 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             var s = initialState
             while (isActive && musicManager.estaReproduciendo()) {
                 if (s.duracion > 0) {
-                    musicProgress.max = s.duracion.toInt()
+                    musicProgress?.max = s.duracion.toInt()
                     val actual = (s.posicion + (System.currentTimeMillis() - ultimoTimestamp)).coerceAtMost(s.duracion)
-                    musicProgress.progress = actual.toInt(); txtTimeCurrent?.text = formatearTiempo(actual); txtTimeTotal?.text = formatearTiempo(s.duracion)
+                    musicProgress?.progress = actual.toInt(); txtTimeCurrent?.text = formatearTiempo(actual); txtTimeTotal?.text = formatearTiempo(s.duracion)
                 }
                 delay(1000L); s = ultimoEstado ?: break
             }
@@ -959,12 +973,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private fun aplicarTemaSeleccionado() { aplicarTemaSeleccionadoManual(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)) }
     private fun aplicarTemaSeleccionadoManual(tema: String) {
         val accent = buildList {
-            classicUi?.let { b -> add(b.btnHome); add(b.txtVelocidad); add(b.txtClockMap); add(b.txtMapEmoji) }
-            cardUi?.let { b -> add(b.btnHome) }
+            add(btnHome)
+            classicUi?.let { b -> add(b.txtVelocidad); add(b.txtClockMap); add(b.txtMapEmoji) }
 
             navProgressBar?.let { add(it) }
             txtVelocidad?.let { add(it) }
-            txtTiempoDock.let { add(it) }
+            txtTiempoDock?.let { add(it) }
             txtKmh?.let { add(it) }
         }
         ThemeManager.applyTheme(tema, animatedBackground, backgroundGradient, accent)
@@ -1066,7 +1080,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         val horaStr = f.format(d)
 
         if (horaStr != cacheUltimoReloj) {
-            txtClock.text = horaStr
+            txtClock?.text = horaStr
             cacheUltimoReloj = horaStr
             classicUi?.let { it.txtMapDiaSemana.text = fmtDiaSem.format(d).uppercase(); it.txtMapDia.text = fmtDiaNum.format(d) }
             cardUi?.let { it.txtCalMonth.text = fmtMes.format(d).uppercase(); it.txtCalDayName.text = fmtDiaNom.format(d); it.txtCalDayNum.text = fmtDiaNum.format(d) }
@@ -1150,12 +1164,12 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             }
         }
         btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        btnSelectorMusica.setOnClickListener { mostrarSelectorMusica(it) }
-        btnPlayPause.setOnClickListener { musicManager.togglePlayPause() }
+        btnSelectorMusica?.setOnClickListener { mostrarSelectorMusica(it) }
+        btnPlayPause?.setOnClickListener { musicManager.togglePlayPause() }
         btnNext?.setOnClickListener { musicManager.siguiente() }; btnPrev?.setOnClickListener { musicManager.anterior() }
-        musicWidget.setOnClickListener { if (musicManager.esRadioActiva()) musicManager.togglePlayPause() }
+        musicWidget?.setOnClickListener { if (musicManager.esRadioActiva()) musicManager.togglePlayPause() }
         classicUi?.let { b ->
-            b.btnModoNoche.setOnClickListener { modoNocheForzado = if (_modoNocheForzado == "auto") "on" else if (_modoNocheForzado == "on") "off" else "auto"; aplicarModoNoche() }
+            btnModoNoche?.setOnClickListener { modoNocheForzado = if (_modoNocheForzado == "auto") "on" else if (_modoNocheForzado == "on") "off" else "auto"; aplicarModoNoche() }
             b.btnMiUbicacion.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
             b.btnZoomIn.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) }
             b.btnZoomOut.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) }
@@ -1171,7 +1185,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun programarAutoLaunchPostArranque() {
-        val perfilActivo = profilePrefs.getActiveProfile()
+        val perfilActivo = profilePrefs.activeProfile
         if (perfilActivo in autoLaunchExecutedProfiles) return
         if (!profilePrefs.getBoolean(Prefs.Key.AUTO_LAUNCH_APPS, Prefs.Default.AUTO_LAUNCH_APPS)) return
 

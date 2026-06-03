@@ -9,57 +9,60 @@ class ProfilePrefsManager(context: Context) {
     private val appContext = context.applicationContext
     private val globalPrefs: SharedPreferences =
         appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-
-    fun getActiveProfile(): String =
+    private var currentProfile: String =
         normalizeProfile(globalPrefs.getString(Prefs.Key.PERFIL_ACTIVO, null))
+    private var activeProfilePrefs: SharedPreferences =
+        appContext.getSharedPreferences(profilePrefsFile(currentProfile), Context.MODE_PRIVATE)
+
+    val activeProfile: String
+        get() = currentProfile
 
     fun setActiveProfile(profileId: String) {
+        val normalized = normalizeProfile(profileId)
+        if (normalized != currentProfile) {
+            currentProfile = normalized
+            activeProfilePrefs = appContext.getSharedPreferences(profilePrefsFile(normalized), Context.MODE_PRIVATE)
+        }
         globalPrefs.edit {
-            putString(Prefs.Key.PERFIL_ACTIVO, normalizeProfile(profileId))
+            putString(Prefs.Key.PERFIL_ACTIVO, normalized)
         }
     }
 
-    fun getString(key: String, default: String): String {
-        if (!isProfileKey(key)) return globalPrefs.getSafeString(key, default)
-        val profilePrefs = prefsForActiveProfile()
-        if (profilePrefs.contains(key)) return profilePrefs.getSafeString(key, default)
-        val fallback = globalPrefs.getSafeString(key, default)
-        profilePrefs.edit { putString(key, fallback) }
-        return fallback
-    }
+    fun getString(key: String, default: String): String =
+        if (!isProfileKey(key)) {
+            globalPrefs.getSafeString(key, default)
+        } else if (activeProfilePrefs.contains(key)) {
+            activeProfilePrefs.getSafeString(key, default)
+        } else {
+            globalPrefs.getSafeString(key, default)
+        }
 
-    fun getNullableString(key: String): String? {
-        if (!isProfileKey(key)) return globalPrefs.getString(key, null)
-        val profilePrefs = prefsForActiveProfile()
-        if (profilePrefs.contains(key)) return profilePrefs.getString(key, null)?.takeIf { it.isNotEmpty() }
-        val fallback = globalPrefs.getString(key, null)
-        if (fallback != null) profilePrefs.edit { putString(key, fallback) }
-        return fallback
-    }
+    fun getNullableString(key: String): String? =
+        if (!isProfileKey(key)) {
+            globalPrefs.getString(key, null)
+        } else if (activeProfilePrefs.contains(key)) {
+            activeProfilePrefs.getString(key, null)?.takeIf { it.isNotEmpty() }
+        } else {
+            globalPrefs.getString(key, null)
+        }
 
-    fun getBoolean(key: String, default: Boolean): Boolean {
-        if (!isProfileKey(key)) return globalPrefs.getBoolean(key, default)
-        val profilePrefs = prefsForActiveProfile()
-        if (profilePrefs.contains(key)) return profilePrefs.getBoolean(key, default)
-        val fallback = globalPrefs.getBoolean(key, default)
-        profilePrefs.edit { putBoolean(key, fallback) }
-        return fallback
-    }
+    fun getBoolean(key: String, default: Boolean): Boolean =
+        if (!isProfileKey(key)) {
+            globalPrefs.getBoolean(key, default)
+        } else if (activeProfilePrefs.contains(key)) {
+            activeProfilePrefs.getBoolean(key, default)
+        } else {
+            globalPrefs.getBoolean(key, default)
+        }
 
-    fun getCoordinate(floatKey: String, stringKey: String, default: Float): Double {
+    fun getCoordinate(floatKey: String, stringKey: String, default: Float): Double =
         if (!isProfileKey(floatKey) && !isProfileKey(stringKey)) {
-            return globalPrefs.getSafeCoordinate(floatKey, stringKey, default)
+            globalPrefs.getSafeCoordinate(floatKey, stringKey, default)
+        } else if (activeProfilePrefs.contains(stringKey) || activeProfilePrefs.contains(floatKey)) {
+            activeProfilePrefs.getSafeCoordinate(floatKey, stringKey, default)
+        } else {
+            globalPrefs.getSafeCoordinate(floatKey, stringKey, default)
         }
-
-        val profilePrefs = prefsForActiveProfile()
-        if (profilePrefs.contains(stringKey) || profilePrefs.contains(floatKey)) {
-            return profilePrefs.getSafeCoordinate(floatKey, stringKey, default)
-        }
-
-        val fallback = globalPrefs.getSafeCoordinate(floatKey, stringKey, default)
-        profilePrefs.edit { putCoordinate(floatKey, stringKey, fallback) }
-        return fallback
-    }
 
     fun putString(key: String, value: String) {
         prefsForKey(key).edit { putString(key, value) }
@@ -71,7 +74,7 @@ class ProfilePrefsManager(context: Context) {
 
     fun putCoordinate(floatKey: String, stringKey: String, value: Double) {
         if (isProfileKey(floatKey) || isProfileKey(stringKey)) {
-            prefsForActiveProfile().edit { putCoordinate(floatKey, stringKey, value) }
+            activeProfilePrefs.edit { putCoordinate(floatKey, stringKey, value) }
         } else {
             globalPrefs.edit { putCoordinate(floatKey, stringKey, value) }
         }
@@ -79,55 +82,54 @@ class ProfilePrefsManager(context: Context) {
 
     fun remove(key: String) {
         if (isProfileKey(key)) {
-            prefsForActiveProfile().edit { putString(key, "") }
+            activeProfilePrefs.edit { putString(key, "") }
         } else {
             globalPrefs.edit { remove(key) }
         }
     }
 
     private fun prefsForKey(key: String): SharedPreferences =
-        if (isProfileKey(key)) prefsForActiveProfile() else globalPrefs
-
-    private fun prefsForActiveProfile(): SharedPreferences =
-        appContext.getSharedPreferences(profilePrefsFile(getActiveProfile()), Context.MODE_PRIVATE)
-
-    private fun normalizeProfile(profileId: String?): String =
-        when (profileId?.uppercase()) {
-            PROFILE_RUBEN -> PROFILE_RUBEN
-            else -> PROFILE_PAPA
-        }
-
-    private fun profilePrefsFile(profileId: String): String =
-        "${Prefs.FILE}_profile_${profileId.lowercase()}"
-
-    private fun isProfileKey(key: String): Boolean = key in PROFILE_KEYS
+        if (isProfileKey(key)) activeProfilePrefs else globalPrefs
 
     companion object {
         const val PROFILE_PAPA = "PAPA"
         const val PROFILE_RUBEN = "RUBEN"
 
-        private val PROFILE_KEYS = setOf(
-            Prefs.Key.UI_THEME,
-            Prefs.Key.FORMATO_HORA,
-            Prefs.Key.UNIDAD_VEL,
-            Prefs.Key.UNIDAD_TEMP,
-            Prefs.Key.MODO_NOCHE,
-            Prefs.Key.MAP_STYLE_MODE,
-            Prefs.Key.DASHBOARD_TIPO,
-            Prefs.Key.WALLPAPER_PATH,
-            Prefs.Key.SPLASH_PATH,
-            Prefs.Key.SHOW_MUSIC_WIDGET,
-            Prefs.Key.WAVE_MODE,
-            Prefs.Key.SLOT_CARD_A,
-            Prefs.Key.SLOT_CARD_B,
-            Prefs.Key.LAT_DEFAULT,
-            Prefs.Key.LON_DEFAULT,
-            Prefs.Key.LAT_DEFAULT_STR,
-            Prefs.Key.LON_DEFAULT_STR,
-            Prefs.Key.PKG_NAV,
-            Prefs.Key.MUSICA_PKG_PREF,
-            Prefs.Key.AUTO_LAUNCH_APPS,
-            Prefs.Key.AUTO_LAUNCH_RETURN
-        )
     }
 }
+
+private fun normalizeProfile(profileId: String?): String =
+    when (profileId?.uppercase()) {
+        ProfilePrefsManager.PROFILE_RUBEN -> ProfilePrefsManager.PROFILE_RUBEN
+        else -> ProfilePrefsManager.PROFILE_PAPA
+    }
+
+private fun profilePrefsFile(profileId: String): String =
+    "${Prefs.FILE}_profile_${profileId.lowercase()}"
+
+private fun isProfileKey(key: String): Boolean =
+    key in PROFILE_KEYS
+
+private val PROFILE_KEYS = setOf(
+    Prefs.Key.UI_THEME,
+    Prefs.Key.FORMATO_HORA,
+    Prefs.Key.UNIDAD_VEL,
+    Prefs.Key.UNIDAD_TEMP,
+    Prefs.Key.MODO_NOCHE,
+    Prefs.Key.MAP_STYLE_MODE,
+    Prefs.Key.DASHBOARD_TIPO,
+    Prefs.Key.WALLPAPER_PATH,
+    Prefs.Key.SPLASH_PATH,
+    Prefs.Key.SHOW_MUSIC_WIDGET,
+    Prefs.Key.WAVE_MODE,
+    Prefs.Key.SLOT_CARD_A,
+    Prefs.Key.SLOT_CARD_B,
+    Prefs.Key.LAT_DEFAULT,
+    Prefs.Key.LON_DEFAULT,
+    Prefs.Key.LAT_DEFAULT_STR,
+    Prefs.Key.LON_DEFAULT_STR,
+    Prefs.Key.PKG_NAV,
+    Prefs.Key.MUSICA_PKG_PREF,
+    Prefs.Key.AUTO_LAUNCH_APPS,
+    Prefs.Key.AUTO_LAUNCH_RETURN
+)

@@ -22,10 +22,14 @@ internal class WifiAdapter(
         setHasStableIds(true)
     }
 
-    class VH(vi: View) : RecyclerView.ViewHolder(vi) {
+    inner class VH(vi: View) : RecyclerView.ViewHolder(vi) {
         val n: TextView = vi.findViewById(R.id.txtWifiNombre)
         val e: TextView = vi.findViewById(R.id.txtWifiEstado)
         val i: ImageView = vi.findViewById(R.id.imgWifiSenal)
+
+        init {
+            itemView.setOnClickListener { onClick() }
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
@@ -50,7 +54,6 @@ internal class WifiAdapter(
             else -> R.drawable.ic_wifi
         }
         holder.i.setImageResource(icono)
-        holder.itemView.setOnClickListener { onClick() }
     }
 
     fun actualizar(nuevasRedes: List<ScanResult>, nuevaSsid: String) {

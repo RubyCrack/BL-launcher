@@ -208,15 +208,19 @@ class MainActivity : AppCompatActivity() {
             state.paqueteApp.contains("deezer")  -> binding.iconoMusica.setImageResource(R.drawable.ic_deezer)
             state.paqueteApp.contains("spotify") -> binding.iconoMusica.setImageResource(R.drawable.ic_spotify)
             state.paqueteApp.isNotEmpty() -> {
-                // Icono de app desconocida: se intenta en Main. Si el sistema no
-                // lo tiene cacheado internamente este es un acceso de baja frecuencia
-                // (solo cambia al cambiar de app activa), aceptable como están.
-                try {
-                    val icono = packageManager.getApplicationIcon(state.paqueteApp)
-                    binding.iconoMusica.setImageDrawable(icono)
-                    binding.iconoMusica.imageTintList = null
-                } catch (_: Exception) {
-                    binding.iconoMusica.setImageResource(android.R.drawable.ic_media_play)
+                lifecycleScope.launch {
+                    val paquete = state.paqueteApp
+                    val icono = withContext(DispatcherProvider.io) {
+                        runCatching { packageManager.getApplicationIcon(paquete) }.getOrNull()
+                    }
+                    if (!isDestroyed && paquete == musicManager.state.value.paqueteApp) {
+                        if (icono != null) {
+                            binding.iconoMusica.setImageDrawable(icono)
+                            binding.iconoMusica.imageTintList = null
+                        } else {
+                            binding.iconoMusica.setImageResource(android.R.drawable.ic_media_play)
+                        }
+                    }
                 }
             }
         }

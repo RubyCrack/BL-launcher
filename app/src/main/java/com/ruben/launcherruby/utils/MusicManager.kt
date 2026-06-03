@@ -85,6 +85,14 @@ class MusicManager(private val context: Context) {
             PlaybackState.STATE_BUFFERING
         )
 
+        private val GENERIC_RADIO_PROFILE = AppProfile(
+            esRadio              = true,
+            nombreMostrable      = null,
+            ignorarDuracion      = true,
+            estadosReproduciendo = RADIO_STATES,
+            usaSkipParaEmisora   = true
+        )
+
         private fun radioApp(nombre: String, usaSkip: Boolean = true) = AppProfile(
             esRadio              = true,
             nombreMostrable      = nombre,
@@ -146,13 +154,7 @@ class MusicManager(private val context: Context) {
     ): AppProfile? {
         perfilPara(packageName)?.let { return it }
         return if (esRadioGenerica(meta, playbackState)) {
-            AppProfile(
-                esRadio              = true,
-                nombreMostrable      = null,
-                ignorarDuracion      = true,
-                estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING),
-                usaSkipParaEmisora   = true
-            )
+            GENERIC_RADIO_PROFILE
         } else null
     }
 
