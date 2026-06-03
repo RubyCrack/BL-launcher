@@ -27,13 +27,8 @@ import kotlin.coroutines.resumeWithException
  *
  * FIXES v4.1:
  *
- * FIX-OKHTTP-SHUTDOWN: liberar() cancelaba el scope pero dejaba vivo el
- * OkHttpClient con su ConnectionPool y su ExecutorService interno. En el AC8257
- * con 1-2GB RAM, el pool de OkHttp mantiene hasta 5 conexiones y 5 threads de
- * dispatcher activos en background indefinidamente. En una app de launcher que
- * puede reiniciarse múltiples veces (perfil Papa → Ruben → Papa...), esto
- * acumulaba threads huérfanos en cada ciclo. Añadido shutdown() controlado del
- * dispatcher y eviction del pool en liberar().
+ * FIX-OKHTTP-SINGLETON: OkHttpClient compartido a nivel de proceso. Evita crear
+ * pools de conexiones y dispatcher threads por cada instancia de WeatherManager.
  *
  * FIX-SAFE-FLOAT: getSafeFloat eliminado de aquí. Ahora se usa la extensión
  * centralizada en Extensions.kt que además implementa fallback de parseo String
@@ -76,14 +71,6 @@ class WeatherManager(
     private var ultimoEstadoApi: WeatherState? = null
     private val consultaEnCurso = AtomicBoolean(false)
 
-    // FIX-OKHTTP-SHUTDOWN: referencia nullable para poder nullificar tras liberar()
-    // y evitar que un scope reconstruido use un cliente cerrado.
-    private var okHttpClient: OkHttpClient? = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
-
     // Flag para bloquear reconstrucción del scope tras liberar() definitivo.
     private val liberado = AtomicBoolean(false)
 
@@ -100,6 +87,12 @@ class WeatherManager(
         private const val KEY_CACHE_EMOJI = "weather_cache_emoji"
         private const val KEY_CACHE_TEXTO = "weather_cache_texto"
         private const val KEY_CACHE_CODE  = "weather_cache_code"
+
+        private val HTTP_CLIENT: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
 
         fun emojiDeWeathercode(code: Int): String = when (code) {
             0            -> "☀️"
@@ -158,15 +151,10 @@ class WeatherManager(
         // FIX-SCOPE-GUARD: reconstruir solo si no se ha liberado definitivamente
         if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
-        val client = okHttpClient ?: run {
-            consultaEnCurso.set(false)
-            return
-        }
-
         scope.launch {
             if (!isActive) { consultaEnCurso.set(false); return@launch }
             try {
-                realizarConsultaOkHttp(client, lat, lon)
+                realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
             } catch (e: Exception) {
                 Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
             } finally {
@@ -316,39 +304,14 @@ class WeatherManager(
     }
 
     /**
-     * FIX-OKHTTP-SHUTDOWN v4.1:
-     *
-     * La versión anterior cancelaba el scope pero dejaba el OkHttpClient activo.
-     * El ConnectionPool de OkHttp mantiene por defecto hasta 5 conexiones abiertas
-     * y su Dispatcher mantiene un ExecutorService con threads de background
-     * indefinidamente. En el AC8257 con 1-2GB RAM, cada ciclo de vida del launcher
-     * (recreate, cambio de perfil, rotación de configuración) dejaba un conjunto
-     * de threads huérfanos. Tras 3-4 ciclos el sistema podía llegar a 15-20 threads
-     * de OkHttp en background consumiendo RAM y compitiendo por CPU.
-     *
-     * Ahora liberar():
-     * 1. Marca el flag `liberado` para bloquear reconstrucciones futuras del scope.
-     * 2. Evict all del ConnectionPool: cierra las conexiones Keep-Alive abiertas.
-     * 3. Shutdown del ExecutorService del Dispatcher: termina los threads de red.
-     * 4. Nullifica okHttpClient para que pedir() no use un cliente cerrado.
-     *
-     * Nota: OkHttpClient.dispatcher().cancelAll() cancela llamadas en vuelo antes
-     * del shutdown, evitando IllegalStateException del ExecutorService al intentar
-     * ejecutar en un pool cerrado.
+     * El OkHttpClient es singleton de proceso. No se cierra aquí porque su
+     * dispatcher y connection pool son compartidos por todas las instancias de
+     * WeatherManager.
      */
     fun liberar() {
         liberado.set(true)
         scope.cancel()
         consultaEnCurso.set(false)
-
-        okHttpClient?.let { client ->
-            runCatching {
-                client.dispatcher.cancelAll()
-                client.dispatcher.executorService.shutdown()
-                client.connectionPool.evictAll()
-            }
-        }
-        okHttpClient = null
     }
 
     private fun cargarUltimoEstado(): WeatherState {

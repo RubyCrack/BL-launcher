@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="dark_panel">#141414</color>
-
-    <color name="text_primary">#FFFFFF</color>
     <color name="text_secondary">#AAAAAA</color>
     <color name="borde_perfil_default">#FFFFFF</color>
     <color name="transparent">#00000000</color>

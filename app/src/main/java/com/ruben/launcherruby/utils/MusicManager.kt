@@ -8,10 +8,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -169,6 +172,9 @@ class MusicManager(private val context: Context) {
     private val prefs: SharedPreferences by lazy {
         context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
     }
+    private val audioManager: AudioManager by lazy {
+        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
 
     private val _state = MutableStateFlow(MusicState())
     val state: StateFlow<MusicState> = _state.asStateFlow()
@@ -187,6 +193,7 @@ class MusicManager(private val context: Context) {
 
     private var mediaSessionManager: MediaSessionManager? = null
     private var controladorActivo: MediaController? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
     private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
     private var escuchaActiva = false
     private val profilePrefs = ProfilePrefsManager(context)
@@ -216,6 +223,15 @@ class MusicManager(private val context: Context) {
             debounceRequestUpdate()
         }
         override fun onPlaybackStateChanged(state: PlaybackState?) { requestUpdate() }
+    }
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> pausarPorPerdidaAudioFocus()
+            AudioManager.AUDIOFOCUS_GAIN -> Unit
+        }
     }
 
     /**
@@ -267,6 +283,7 @@ class MusicManager(private val context: Context) {
         debounceJob?.cancel()
         debounceJob = null
 
+        abandonarAudioFocus()
         controladorActivo?.unregisterCallback(mediaCallback)
         sessionListener?.let { mediaSessionManager?.removeOnActiveSessionsChangedListener(it) }
         escuchaActiva = false
@@ -289,13 +306,48 @@ class MusicManager(private val context: Context) {
         val ctrl = controladorActivo
         if (ctrl != null) {
             if (ctrl.playbackState?.state == PlaybackState.STATE_PLAYING) ctrl.transportControls.pause()
-            else ctrl.transportControls.play()
+            else if (solicitarAudioFocus()) ctrl.transportControls.play()
         } else {
             paquetePreferido?.let { pkg ->
                 context.packageManager.getLaunchIntentForPackage(pkg)
                     ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     ?.let { context.startActivity(it) }
             }
+        }
+    }
+
+    private fun solicitarAudioFocus(): Boolean {
+        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setOnAudioFocusChangeListener(audioFocusListener)
+                .build()
+                .also { audioFocusRequest = it }
+            audioManager.requestAudioFocus(request)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+        }
+        return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun abandonarAudioFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            audioFocusRequest = null
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(audioFocusListener)
+        }
+    }
+
+    private fun pausarPorPerdidaAudioFocus() {
+        controladorActivo?.transportControls?.pause()
+        if (_state.value.reproduciendo) {
+            _state.value = _state.value.copy(reproduciendo = false)
         }
     }
 

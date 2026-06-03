@@ -4,7 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
 import android.util.Log
 import com.ruben.launcherruby.utils.DispatcherProvider
 import kotlinx.coroutines.*
@@ -58,6 +61,8 @@ class CarTelemetryManager(context: Context) {
     private val stateLock = Any()
     private var pendingState: CarState? = null
     private var emitJob: Job? = null
+    private var receiverThread: HandlerThread? = null
+    private var receiverHandler: Handler? = null
 
     @Volatile private var lastCanEventMs: Long = 0L
     @Volatile private var lastObdEventMs: Long = 0L
@@ -339,10 +344,12 @@ class CarTelemetryManager(context: Context) {
         synchronized(receiverLock) {
             if (receptorRegistrado) return
             if (!scope.isActive) scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
+            ensureReceiverThread()
             val canFilter = IntentFilter().apply { CAN_ACTIONS.forEach { addAction(it) } }
             val torqueFilter = IntentFilter(TORQUE_ACTION)
-            androidx.core.content.ContextCompat.registerReceiver(appContext, carReceiver, canFilter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
-            androidx.core.content.ContextCompat.registerReceiver(appContext, torqueReceiver, torqueFilter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+            val handler = checkNotNull(receiverHandler)
+            registerTelemetryReceiver(carReceiver, canFilter, handler)
+            registerTelemetryReceiver(torqueReceiver, torqueFilter, handler)
             receptorRegistrado = true
             val now = android.os.SystemClock.elapsedRealtime()
             lastCanEventMs = now
@@ -362,14 +369,52 @@ class CarTelemetryManager(context: Context) {
     fun desregistrar() {
         synchronized(receiverLock) {
             if (!receptorRegistrado) return
-            scope.cancel()
-            emitJob = null
-            synchronized(stateLock) { pendingState = null }
             receptorRegistrado = false
             try {
                 appContext.unregisterReceiver(carReceiver)
                 appContext.unregisterReceiver(torqueReceiver)
             } catch (e: Exception) { /* canal ya cerrado */ }
+            scope.cancel()
+            emitJob = null
+            synchronized(stateLock) { pendingState = null }
+            stopReceiverThread()
+        }
+    }
+
+    private fun ensureReceiverThread() {
+        if (receiverThread?.isAlive == true && receiverHandler != null) return
+        val thread = HandlerThread("BBirdTelemetryRx").apply { start() }
+        receiverThread = thread
+        receiverHandler = Handler(thread.looper)
+    }
+
+    private fun stopReceiverThread() {
+        receiverHandler?.removeCallbacksAndMessages(null)
+        receiverHandler = null
+        receiverThread?.quitSafely()
+        receiverThread = null
+    }
+
+    @Suppress("kotlin:S5322")
+    private fun registerTelemetryReceiver(
+        receiver: BroadcastReceiver,
+        filter: IntentFilter,
+        handler: Handler
+    ) {
+        // Torque Pro y los CANbus Jancar/SYU emiten broadcasts desde paquetes externos.
+        // El receiver debe estar exportado para recibirlos; la seguridad se mantiene
+        // limitando las acciones registradas y parseando extras con helpers tolerantes.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            appContext.registerReceiver(
+                receiver,
+                filter,
+                null,
+                handler,
+                Context.RECEIVER_EXPORTED
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appContext.registerReceiver(receiver, filter, null, handler)
         }
     }
 

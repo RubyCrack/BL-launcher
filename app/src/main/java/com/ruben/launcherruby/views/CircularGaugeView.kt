@@ -117,6 +117,16 @@ class CircularGaugeView @JvmOverloads constructor(
         style = Paint.Style.FILL
         color = Color.WHITE
     }
+    private val paintNeedleGlowOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val paintNeedleGlowMid = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private val paintNeedleEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2f
@@ -164,18 +174,15 @@ class CircularGaugeView @JvmOverloads constructor(
     companion object {
         private const val FONT_CONDENSED = "sans-serif-condensed"
 
-        // FIX-J (v12.0): lerp lineal frame-rate independent. Sin Math.pow(), sin JNI.
-        // alpha = LERP_BASE_ALPHA * (dt_ms / 16f). A 60fps α≈0.15, a 30fps α≈0.30.
-        private const val LERP_BASE_ALPHA = 0.15f
+        // Lerp ease-out frame-rate independent. Sin Math.pow(), sin JNI.
+        // alpha = LERP_BASE_ALPHA * (dt_ms / 16f). A 60fps α≈0.18, a 30fps α≈0.36.
+        private const val LERP_BASE_ALPHA = 0.18f
         private const val LERP_MIN_ALPHA  = 0.05f
         private const val LERP_MAX_ALPHA  = 0.60f
 
         private const val NEEDLE_SNAP_THRESHOLD = 0.01f
-
-        // FIX-O (v12.1): cap de FPS coherente con RadioWaveView (~30fps).
-        // postInvalidateDelayed(NEEDLE_FRAME_MS) mientras la aguja interpola.
-        // Evita contención en el hilo UI cuando ambas vistas están activas.
-        private const val NEEDLE_FRAME_MS = 33L
+        private const val NEEDLE_GLOW_OUTER_ALPHA = 38
+        private const val NEEDLE_GLOW_MID_ALPHA = 102
     }
 
     // ── ANIMADORES ───────────────────────────────────────────────────────
@@ -295,8 +302,13 @@ class CircularGaugeView @JvmOverloads constructor(
         // FIX-I (v12.0): asignación a paintFillAlpha aquí, nunca en onDraw().
         paintFillAlpha.color  = this.accentColorAlpha
         paintLabel.color      = color
+        paintNeedleGlowOuter.color = withAlpha(color, NEEDLE_GLOW_OUTER_ALPHA)
+        paintNeedleGlowMid.color = withAlpha(color, NEEDLE_GLOW_MID_ALPHA)
         rebuildSweepGradient()
     }
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        (alpha shl 24) or (color and 0x00FFFFFF)
 
     private fun updateLabelTextSize() {
         if (radius <= 0f) return
@@ -336,6 +348,8 @@ class CircularGaugeView @JvmOverloads constructor(
         // FIX-I (v12.0): strokeWidths calculados aquí, nunca en onDraw().
         paintFillAlpha.strokeWidth  = strokeW
         paintFillShader.strokeWidth = strokeW * 0.45f
+        paintNeedleGlowOuter.strokeWidth = radius * 0.16f
+        paintNeedleGlowMid.strokeWidth = radius * 0.09f
 
         rectF.set(centerX - radius, centerY - radius, centerX + radius, centerY + radius)
 
@@ -374,16 +388,8 @@ class CircularGaugeView @JvmOverloads constructor(
         }
         paintFillShader.shader = sweepGradient
 
-        if (isMetalGlowEnabled) {
-            paintNeedleFill.shader = LinearGradient(
-                0f, -radius * 0.12f, radius * 1.15f, radius * 0.12f,
-                intArrayOf(0xFFFFFFFF.toInt(), 0xFFE6E6E6.toInt(), 0xFFFFFFFF.toInt(), 0xFFBDBDBD.toInt()),
-                null, Shader.TileMode.CLAMP
-            )
-        } else {
-            paintNeedleFill.shader = null
-            paintNeedleFill.color = Color.WHITE
-        }
+        paintNeedleFill.shader = null
+        paintNeedleFill.color = Color.WHITE
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -424,9 +430,9 @@ class CircularGaugeView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         // ── Lerp de aguja frame-rate independent ──────────────────────────
         //
-        // FIX-J (v12.0): lerp lineal escalado con dt, sin Math.pow() ni JNI.
-        // FIX-O (v12.1): postInvalidateDelayed(NEEDLE_FRAME_MS=33ms) en lugar de
-        // postInvalidateOnAnimation(), coherente con el cap de 30fps de RadioWaveView.
+        // Lerp ease-out escalado con dt, sin Math.pow() ni JNI.
+        // postInvalidateOnAnimation() sincroniza la aguja con Choreographer solo
+        // mientras hay movimiento; en reposo no se programa ningún redibujado.
         if (!isCalibrating) {
             val now   = System.nanoTime()
             val dtNs  = if (lastFrameTimeNs == 0L) 16_000_000L
@@ -438,7 +444,7 @@ class CircularGaugeView @JvmOverloads constructor(
                 val dtMs  = dtNs / 1_000_000f
                 val alpha = (LERP_BASE_ALPHA * dtMs / 16f).coerceIn(LERP_MIN_ALPHA, LERP_MAX_ALPHA)
                 needleValue += diff * alpha
-                postInvalidateDelayed(NEEDLE_FRAME_MS)
+                postInvalidateOnAnimation()
             } else {
                 needleValue     = targetValue
                 lastFrameTimeNs = 0L
@@ -453,8 +459,9 @@ class CircularGaugeView @JvmOverloads constructor(
         // la PowerVR GE8300 (puede crashar el render thread).
         // Si el rango es inválido, sweepAngle = 0f: aguja en reposo, sin arcos de relleno.
         // Coste en el path normal: una resta Float y una comparación — negligible.
-        val range      = maxValue - minValue
-        val sweepAngle = if (range > 0f) ((needleValue - minValue) / range) * 270f else 0f
+        val range = maxValue - minValue
+        val normalized = if (range > 0f) ((needleValue - minValue) / range).coerceIn(0f, 1f) else 0f
+        val sweepAngle = normalized * 270f
 
         // 1 — Textos
         canvas.drawText(valueBuffer, valueBufferStart, valueCharCount,
@@ -475,6 +482,10 @@ class CircularGaugeView @JvmOverloads constructor(
         canvas.save()
         canvas.translate(centerX, centerY)
         canvas.rotate(135f + sweepAngle)
+        if (isMetalGlowEnabled) {
+            canvas.drawPath(needlePath, paintNeedleGlowOuter)
+            canvas.drawPath(needlePath, paintNeedleGlowMid)
+        }
         canvas.drawPath(needlePath, paintNeedleFill)
         canvas.drawPath(needlePath, paintNeedleEdge)
         canvas.drawCircle(0f, 0f, radius * 0.075f, paintNeedleHub)

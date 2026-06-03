@@ -44,7 +44,7 @@
                     android:layout_marginTop="4dp"/>
             </LinearLayout>
 
-            <Switch
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchGpsMaster"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -165,7 +165,7 @@
                     android:layout_marginTop="4dp"/>
             </LinearLayout>
 
-            <Switch
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchRadares"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -204,7 +204,7 @@
                     android:layout_marginTop="4dp"/>
             </LinearLayout>
 
-            <Switch
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchVelocimetro"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
