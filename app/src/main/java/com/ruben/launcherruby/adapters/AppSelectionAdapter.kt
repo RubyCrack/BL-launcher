@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.adapters
 
 import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
@@ -9,6 +10,14 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.utils.DispatcherProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class AppSelectionAdapter(
     private val apps: List<Pair<String, String>>,
@@ -16,9 +25,26 @@ internal class AppSelectionAdapter(
     private val onSelected: (label: String, packageName: String) -> Unit
 ) : RecyclerView.Adapter<AppSelectionAdapter.VH>() {
 
-    class VH(view: View) : RecyclerView.ViewHolder(view) {
+    private val adapterScope = CoroutineScope(SupervisorJob() + DispatcherProvider.main)
+
+    init {
+        setHasStableIds(true)
+    }
+
+    inner class VH(view: View) : RecyclerView.ViewHolder(view) {
         val name: TextView = view.findViewById(R.id.txtAppName)
         val icon: ImageView = view.findViewById(R.id.imgAppIcon)
+        var loadJob: Job? = null
+        var boundPackageName: String? = null
+
+        init {
+            itemView.setOnClickListener {
+                val pos = adapterPosition
+                if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
+                val (label, pkg) = apps.getOrNull(pos) ?: return@setOnClickListener
+                onSelected(label, pkg)
+            }
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
@@ -26,15 +52,51 @@ internal class AppSelectionAdapter(
 
     override fun getItemCount(): Int = apps.size
 
+    override fun getItemId(position: Int): Long =
+        apps[position].second.hashCode().toLong()
+
     override fun onBindViewHolder(holder: VH, position: Int) {
         val (label, pkg) = apps[position]
+        holder.loadJob?.cancel()
+        holder.loadJob = null
+        holder.boundPackageName = pkg
         holder.name.text = label
-        try {
-            holder.icon.setImageDrawable(packageManager.getApplicationIcon(pkg))
-        } catch (e: Exception) {
-            Log.e(TAG, "Icon fail: ${e.message}")
+        holder.icon.setImageResource(android.R.drawable.sym_def_app_icon)
+
+        holder.loadJob = adapterScope.launch(DispatcherProvider.io) {
+            val icon: Drawable? = try {
+                packageManager.getApplicationIcon(pkg)
+            } catch (e: Exception) {
+                Log.e(TAG, "Icon fail: ${e.message}")
+                null
+            }
+
+            if (!isActive || icon == null) return@launch
+            withContext(DispatcherProvider.main) {
+                if (!isActive) return@withContext
+                val currentPos = holder.adapterPosition
+                if (currentPos == RecyclerView.NO_POSITION ||
+                    holder.boundPackageName != pkg ||
+                    apps.getOrNull(currentPos)?.second != pkg
+                ) {
+                    return@withContext
+                }
+                holder.icon.setImageDrawable(icon)
+            }
         }
-        holder.itemView.setOnClickListener { onSelected(label, pkg) }
+    }
+
+    override fun onViewRecycled(holder: VH) {
+        super.onViewRecycled(holder)
+        holder.loadJob?.cancel()
+        holder.loadJob = null
+        holder.boundPackageName = null
+        holder.icon.setImageDrawable(null)
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        super.onDetachedFromRecyclerView(recyclerView)
+        adapterScope.cancel()
     }
 
     private companion object {

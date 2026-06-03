@@ -32,9 +32,15 @@ object LauncherEventBus {
     fun updateTelemetry(status: TelemetryStatus) {
         val previous = _health.value
         val now = SystemClock.elapsedRealtime()
+        val statusChanged = previous.telemetryStatus != status
+        val shouldRefreshTimestamp =
+            status != TelemetryStatus.TIMEOUT &&
+                    now - previous.lastTelemetryAtMs >= TELEMETRY_TIMESTAMP_THROTTLE_MS
+        if (!statusChanged && !shouldRefreshTimestamp) return
+
         _health.value = previous.copy(
             telemetryStatus = status,
-            lastTelemetryAtMs = if (status == TelemetryStatus.TIMEOUT) previous.lastTelemetryAtMs else now
+            lastTelemetryAtMs = if (shouldRefreshTimestamp) now else previous.lastTelemetryAtMs
         )
     }
 
@@ -52,4 +58,6 @@ object LauncherEventBus {
             lastGpsProvider = location.provider
         )
     }
+
+    private const val TELEMETRY_TIMESTAMP_THROTTLE_MS = 1_000L
 }
