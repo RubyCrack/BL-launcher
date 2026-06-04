@@ -29,12 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *         El handler.post solo limpia marcadores y bitmaps, que requieren
  *         Main thread pero no necesitan velocidad de cancelación.
  *
- *  FIX-REUSE-GUARD  inicializar() podía llamarse después de liberar()
- *         dejando liberado=true permanentemente, por lo que actualizar()
- *         siempre retornaba inmediatamente. Ahora inicializar() resetea
- *         liberado a false si aún no se han liberado recursos de mapa.
- *         NOTA: el ciclo liberar() → inicializar() solo es seguro si se
- *         llama en Main thread (mismo requisito que el resto de la clase).
+ *  El manager es de un solo uso: liberar() cancela definitivamente su scope.
+ *  MapManager crea una instancia nueva para un nuevo ciclo de vida.
  *
  * FIXES heredados de v6.1 / v6.0:
  *
@@ -89,14 +85,11 @@ class RadarOverlayManager {
     /**
      * Inicializa el icono y prepara el manager para su uso.
      *
-     * FIX-REUSE-GUARD: resetea liberado a false para permitir el ciclo
-     * liberar() → inicializar() (p.ej. al recrear GoogleMap).
+     * No debe llamarse de nuevo después de liberar().
      * PRECONDICIÓN: debe llamarse desde Main thread.
      */
     fun inicializar() {
-        // Solo resetear si el mapa de marcadores está limpio (postcondición
-        // garantizada por liberar()) — evita resetear en un estado inconsistente.
-        liberado.set(false)
+        if (liberado.get()) return
         if (icono == null) icono = crearIcono()
     }
 

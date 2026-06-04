@@ -701,15 +701,29 @@ class SettingsActivity : AppCompatActivity() {
         )
 
         fun marcarTab(key: String) = tabs.forEach { (k, v) ->
-            v.alpha = if (k == key) 1f else 0.5f
-            v.paint.isFakeBoldText = k == key
-            v.invalidate()
+            actualizarTabDisplay(v, k == key)
         }
         tabs.forEach { (key, view) -> view.setOnClickListener { marcarTab(key); configurarTabDisplay(key, contenido) } }
 
         marcarTab(tabInicial)
         configurarTabDisplay(tabInicial, contenido)
         binding.contenidoSettings.addView(sectionBinding.root)
+        aplicarContrasteTemaClaro(sectionBinding.root)
+    }
+
+    private fun actualizarTabDisplay(tab: TextView, activo: Boolean) {
+        val temaClaro = temaClaroActivo()
+        tab.alpha = 1f
+        tab.paint.isFakeBoldText = activo
+        tab.setTextColor(
+            when {
+                activo && temaClaro -> LIGHT_TEXT_PRIMARY
+                activo -> Color.WHITE
+                temaClaro -> LIGHT_TEXT_SECONDARY
+                else -> COLOR_INACTIVO
+            }
+        )
+        tab.invalidate()
     }
 
     private fun configurarTabDisplay(key: String, contenido: FrameLayout) {
@@ -1591,9 +1605,10 @@ class SettingsActivity : AppCompatActivity() {
 
         bOff.setOnClickListener  { profilePrefs.putString(Prefs.Key.WAVE_MODE, "off");       upd("off") }
         bSim.setOnClickListener  { profilePrefs.putString(Prefs.Key.WAVE_MODE, "simulated"); upd("simulated") }
-        val waveActual = profilePrefs.getString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE)
         bReac.setOnClickListener {
-            if (waveActual != "reactive") mostrarPopupReactive { activarReactive() }
+            if (profilePrefs.getString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE) != "reactive") {
+                mostrarPopupReactive { activarReactive() }
+            }
         }
         upd(profilePrefs.getString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE))
     }
@@ -1601,10 +1616,17 @@ class SettingsActivity : AppCompatActivity() {
     private fun activarReactive() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             profilePrefs.putString(Prefs.Key.WAVE_MODE, "reactive")
+            actualizarWaveSeleccion("reactive")
             AlertUtils.show(this, "Reactive OK")
         } else {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
         }
+    }
+
+    private fun actualizarWaveSeleccion(mode: String) {
+        actualizarEstadoBoton(findViewById(R.id.btnWaveOff), mode == "off")
+        actualizarEstadoBoton(findViewById(R.id.btnWaveSimulated), mode == "simulated")
+        actualizarEstadoBoton(findViewById(R.id.btnWaveReactive), mode == "reactive")
     }
 
     private fun mostrarPopupReactive(on: (() -> Unit)?) {
@@ -1750,9 +1772,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun restablecerConfig() {
-        // FIX: prefs.edit { clear() } usa commit() bloqueante por defecto en
-        // androidx.core.content.edit. En eMMC lento esto puede bloquear el Main
-        // Thread varios ms y provocar jank o ANR. Usar apply() (asíncrono).
+        profilePrefs.clearAllProfiles()
         prefs.edit(commit = false) { clear() }
         viewCache.clear()
         AlertUtils.show(this, "Reset ✓")
@@ -1840,6 +1860,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(rc, p, gr)
         if (rc == 1001 && gr.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             profilePrefs.putString(Prefs.Key.WAVE_MODE, "reactive")
+            actualizarWaveSeleccion("reactive")
             AlertUtils.show(this, "Reactive ON")
         }
     }

@@ -102,6 +102,7 @@ class CarTelemetryManager(context: Context) {
     // el scope de coroutines (watchdog). @Volatile garantiza visibilidad
     // cruzada de hilos sin sincronización.
     @Volatile private var lastCanEventMs: Long = 0L
+    @Volatile private var lastCanDriveEventMs: Long = 0L
     @Volatile private var lastObdEventMs: Long = 0L
 
     // FIX-MODO-BUSQUEDA: activable en campo sin recompilar via:
@@ -336,6 +337,7 @@ class CarTelemetryManager(context: Context) {
         val now = android.os.SystemClock.elapsedRealtime()
         // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile (fuente del watchdog).
         lastCanEventMs = now
+        lastCanDriveEventMs = now
         val new = resolverPrioridades(old.copy(
             canSpeed           = extraerVelocidad(intent, old.canSpeed),
             canRpm             = extraerRpm(intent, old.canRpm),
@@ -407,6 +409,7 @@ class CarTelemetryManager(context: Context) {
             receptorRegistrado = true
             val now = android.os.SystemClock.elapsedRealtime()
             lastCanEventMs = now
+            lastCanDriveEventMs = now
             lastObdEventMs = now
             val initial = resolverPrioridades(currentState().copy(
                 canTimedOut    = false,
@@ -488,37 +491,62 @@ class CarTelemetryManager(context: Context) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 val old = currentState()
                 var new = old
+
                 // FIX-TIMESTAMP-DUAL: el watchdog lee SOLO los campos @Volatile.
                 // No lee state.lastCanEventMs para evitar divergencia con el
                 // delay de emitCoalesced (hasta 40ms entre write y StateFlow emit).
-                if (!old.canTimedOut && now - lastCanEventMs >= SOURCE_TIMEOUT_MS) {
-                    new = new.copy(
-                        lucesEncendidas    = UNKNOWN_INT,
-                        lucesLargasActivas = UNKNOWN_INT,
-                        frenoActivo        = UNKNOWN_INT,
-                        temperaturaExterior = UNKNOWN_INT,
-                        puertaAbierta      = UNKNOWN_INT,
-                        tempHvacConductor  = UNKNOWN_FLOAT,
-                        canRpm             = UNKNOWN_INT,
-                        canSpeed           = UNKNOWN_INT,
-                        canTimedOut        = true
-                    )
-                }
-                if (!old.obdTimedOut && now - lastObdEventMs >= SOURCE_TIMEOUT_MS) {
-                    new = new.copy(
-                        turboBoost     = UNKNOWN_FLOAT,
-                        engineLoad     = UNKNOWN_FLOAT,
-                        coolantTemp    = UNKNOWN_INT,
-                        batteryVoltage = UNKNOWN_FLOAT,
-                        obdRpm         = UNKNOWN_INT,
-                        obdSpeed       = UNKNOWN_INT,
-                        obdTimedOut    = true
-                    )
-                }
+                new = checkCanTimeout(now, old, new)
+                new = checkCanDriveTimeout(now, old, new)
+                new = checkObdTimeout(now, old, new)
+
                 new = resolverPrioridades(new)
                 if (new != old) emitCoalesced(new)
             }
         }
+    }
+
+    private fun checkCanTimeout(now: Long, old: CarState, current: CarState): CarState {
+        if (!old.canTimedOut && now - lastCanEventMs >= SOURCE_TIMEOUT_MS) {
+            return current.copy(
+                lucesEncendidas     = UNKNOWN_INT,
+                lucesLargasActivas  = UNKNOWN_INT,
+                frenoActivo         = UNKNOWN_INT,
+                temperaturaExterior = UNKNOWN_INT,
+                puertaAbierta       = UNKNOWN_INT,
+                tempHvacConductor   = UNKNOWN_FLOAT,
+                canRpm              = UNKNOWN_INT,
+                canSpeed            = UNKNOWN_INT,
+                canTimedOut         = true
+            )
+        }
+        return current
+    }
+
+    private fun checkCanDriveTimeout(now: Long, old: CarState, current: CarState): CarState {
+        if (now - lastCanDriveEventMs >= SOURCE_TIMEOUT_MS &&
+            (old.canRpm != UNKNOWN_INT || old.canSpeed != UNKNOWN_INT)
+        ) {
+            return current.copy(
+                canRpm   = UNKNOWN_INT,
+                canSpeed = UNKNOWN_INT
+            )
+        }
+        return current
+    }
+
+    private fun checkObdTimeout(now: Long, old: CarState, current: CarState): CarState {
+        if (!old.obdTimedOut && now - lastObdEventMs >= SOURCE_TIMEOUT_MS) {
+            return current.copy(
+                turboBoost     = UNKNOWN_FLOAT,
+                engineLoad     = UNKNOWN_FLOAT,
+                coolantTemp    = UNKNOWN_INT,
+                batteryVoltage = UNKNOWN_FLOAT,
+                obdRpm         = UNKNOWN_INT,
+                obdSpeed       = UNKNOWN_INT,
+                obdTimedOut    = true
+            )
+        }
+        return current
     }
 
     fun dumpTelemetryState() { /* ... */ }

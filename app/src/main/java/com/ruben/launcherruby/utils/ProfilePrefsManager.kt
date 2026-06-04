@@ -89,6 +89,13 @@ class ProfilePrefsManager(context: Context) {
         prefsForKey(key).edit { remove(key) }
     }
 
+    fun clearAllProfiles() {
+        for (profileId in arrayOf(PROFILE_PAPA, PROFILE_RUBEN)) {
+            appContext.getSharedPreferences(profilePrefsFile(profileId), Context.MODE_PRIVATE)
+                .edit(commit = false) { clear() }
+        }
+    }
+
     private fun prefsForKey(key: String): SharedPreferences =
         if (isProfileKey(key)) activeProfilePrefs else globalPrefs
 
