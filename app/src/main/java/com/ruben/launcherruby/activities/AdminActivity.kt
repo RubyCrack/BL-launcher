@@ -102,7 +102,7 @@ class AdminActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         lifecycleScope.launch {
-            withContext(DispatcherProvider.default) { escanearLaunchersHome() }
+            escanearLaunchersHome()
             cargarDatos() // Cargar datos después de tener los launchers
         }
 
@@ -141,7 +141,7 @@ class AdminActivity : AppCompatActivity() {
     }
 
     private fun aplicarTema() {
-        val tema = prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) ?: "Dark"
+        val tema = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         val esTemaClaro = (tema == "Light")
         val colorTexto = if (esTemaClaro) android.graphics.Color.BLACK else android.graphics.Color.WHITE
 

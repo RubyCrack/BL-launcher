@@ -116,6 +116,7 @@ class MainActivity : AppCompatActivity() {
 
         prefs = getSharedPreferences(Prefs.FILE, MODE_PRIVATE)
         locationListener = SafeLocationListener(this)
+        configurarBackBloqueado()
 
         val tieneHome       = intent?.hasCategory(Intent.CATEGORY_HOME)     == true
         val sesion          = prefs.getString(Prefs.Key.SESION_ACTIVA, null)
@@ -333,12 +334,15 @@ class MainActivity : AppCompatActivity() {
             cancelarAutoLaunchCountdown()
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+        ejecutarAnimacionEntrada()
+    }
+
+    private fun configurarBackBloqueado() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 // Bloqueado en la pantalla de selección para evitar salir del launcher por accidente.
             }
         })
-        ejecutarAnimacionEntrada()
     }
 
     private fun restaurarEstadoVisual() {

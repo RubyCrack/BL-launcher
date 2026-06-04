@@ -62,6 +62,7 @@ class RadarRepository {
     }
 
     private val consultaEnCurso = AtomicBoolean(false)
+    private val callLock = Any()
 
     // FIX-CALL-IDENTITY: AtomicReference en lugar de @Volatile var.
     // Permite CAS en onFailure/onResponse para evitar nullificar una llamada
@@ -89,31 +90,33 @@ class RadarRepository {
      * El caller debe hacer withContext(Dispatchers.Main) antes de tocar vistas.
      */
     fun consultar(lat: Double, lng: Double, onResultado: (List<RadarInfo>) -> Unit) {
-        if (!consultaEnCurso.compareAndSet(false, true)) {
-            Log.d(TAG, "consultar() ignorada: ya hay una consulta en curso")
-            return
+        val call = synchronized(callLock) {
+            if (!consultaEnCurso.compareAndSet(false, true)) {
+                Log.d(TAG, "consultar() ignorada: ya hay una consulta en curso")
+                return
+            }
+            timestampUltimaConsulta = System.currentTimeMillis()
+
+            val query = """
+                [out:json][timeout:10];
+                (
+                  node["highway"="speed_camera"](around:$RADIO_METROS,$lat,$lng);
+                  node["enforcement"="maxspeed"](around:$RADIO_METROS,$lat,$lng);
+                  node["man_made"="surveillance"]["surveillance:type"="camera"](around:$RADIO_METROS,$lat,$lng);
+                );
+                out body;
+            """.trimIndent()
+
+            val request = Request.Builder()
+                .url("https://overpass-api.de/api/interpreter")
+                .header("User-Agent", "LauncherRuby/6.1 (Automotive; MediaTek AC8257)")
+                .post(query.toRequestBody("text/plain".toMediaType()))
+                .build()
+
+            // Asignar antes de liberar el lock para que cancelar() siempre vea
+            // la llamada que corresponde a consultaEnCurso=true.
+            clienteHttp.newCall(request).also { llamadaActiva.set(it) }
         }
-        timestampUltimaConsulta = System.currentTimeMillis()
-
-        val query = """
-            [out:json][timeout:10];
-            (
-              node["highway"="speed_camera"](around:$RADIO_METROS,$lat,$lng);
-              node["enforcement"="maxspeed"](around:$RADIO_METROS,$lat,$lng);
-              node["man_made"="surveillance"]["surveillance:type"="camera"](around:$RADIO_METROS,$lat,$lng);
-            );
-            out body;
-        """.trimIndent()
-
-        val request = Request.Builder()
-            .url("https://overpass-api.de/api/interpreter")
-            .header("User-Agent", "LauncherRuby/6.1 (Automotive; MediaTek AC8257)")
-            .post(query.toRequestBody("text/plain".toMediaType()))
-            .build()
-
-        // FIX-F: asignar ANTES de enqueue para que cancelar() tenga referencia válida.
-        val call = clienteHttp.newCall(request)
-        llamadaActiva.set(call)
 
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -121,8 +124,11 @@ class RadarRepository {
                 // FIX-CALL-IDENTITY: solo nullificar si esta llamada sigue siendo
                 // la activa. Si cancelar() ya registró una nueva, compareAndSet
                 // falla silenciosamente — correcto.
-                llamadaActiva.compareAndSet(call, null)
-                consultaEnCurso.set(false)
+                synchronized(callLock) {
+                    if (llamadaActiva.compareAndSet(call, null)) {
+                        consultaEnCurso.set(false)
+                    }
+                }
             }
 
             override fun onResponse(call: Call, response: Response) {
@@ -143,8 +149,11 @@ class RadarRepository {
                     Log.e(TAG, "Error procesando respuesta (parseOk=$parseOk): $e")
                 } finally {
                     // FIX-CALL-IDENTITY: misma guardia que en onFailure.
-                    llamadaActiva.compareAndSet(call, null)
-                    consultaEnCurso.set(false)
+                    synchronized(callLock) {
+                        if (llamadaActiva.compareAndSet(call, null)) {
+                            consultaEnCurso.set(false)
+                        }
+                    }
                 }
             }
         })
@@ -199,12 +208,11 @@ class RadarRepository {
     }
 
     fun cancelar() {
-        // FIX-CALL-IDENTITY: getAndSet atómico — obtenemos la referencia actual
-        // y la reemplazamos por null en una sola operación, sin dejar ventana
-        // en la que consultar() pueda escribir una nueva llamada que luego
-        // nullificaríamos por error.
-        llamadaActiva.getAndSet(null)?.cancel()
-        consultaEnCurso.set(false)
+        val call = synchronized(callLock) {
+            consultaEnCurso.set(false)
+            llamadaActiva.getAndSet(null)
+        }
+        call?.cancel()
     }
 
     /**
