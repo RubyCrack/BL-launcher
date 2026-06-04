@@ -196,9 +196,15 @@ class SettingsActivity : AppCompatActivity() {
             val path = FileUtils.guardarImagenLocal(this@SettingsActivity, uri, nombre)
             if (path != null) {
                 profilePrefs.putString(prefKey, path)
-                if (esWallpaper) aplicarWallpaper(path)
-                AlertUtils.show(this@SettingsActivity, "Imagen guardada ✓")
-                if (esWallpaper) mostrarSeccionTheme("wallpaper") else mostrarSeccionTheme("splash")
+                if (esWallpaper) {
+                    aplicarWallpaper(path)
+                    AlertUtils.show(this@SettingsActivity, "Imagen guardada ✓")
+                    mostrarSeccionTheme("wallpaper")
+                } else {
+                    viewCache.remove("theme_spl")
+                    AlertUtils.show(this@SettingsActivity, "Imagen guardada ✓")
+                    mostrarSeccionTheme("splash")
+                }
             }
         }
     }
@@ -317,6 +323,7 @@ class SettingsActivity : AppCompatActivity() {
         desregistrarWifiReceiver()
         handlerWifi?.removeCallbacksAndMessages(null)
         wifiAdapter = null
+        viewCache.remove("conn_wifi")
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -369,6 +376,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun mostrarTab(contenedor: FrameLayout, cacheKey: String, layoutRes: Int, init: (View) -> Unit) {
+        // FIX: WeakReference.get() puede devolver null si el GC recogió la vista
+        // (p.ej. si el sistema necesitó memoria mientras Settings estaba en background).
+        // En ese caso se reinflará — comportamiento correcto y seguro.
         var vista = viewCache[cacheKey]?.get()
         if (vista == null) {
             vista = layoutInflater.inflate(layoutRes, contenedor, false).also { init(it) }
@@ -1318,7 +1328,12 @@ class SettingsActivity : AppCompatActivity() {
 
     @Suppress("DEPRECATION")
     private fun actualizarRedes(wm: WifiManager, rv: RecyclerView, sin: View) {
-        handlerWifi?.post {
+        // FIX: verificar que el HandlerThread sigue vivo antes de post().
+        // Si limpiarHiloWifi() fue llamado mientras había un scan pendiente,
+        // postear en un looper detenido lanza IllegalStateException en algunas ROMs.
+        val hw = handlerWifi ?: return
+        if (hiloWifi?.isAlive != true) return
+        hw.post {
             val redes = obtenerResultadosWifi(wm)
             val conn  = obtenerSsidConectado(wm)
 
@@ -1715,7 +1730,10 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun restablecerConfig() {
-        prefs.edit { clear() }
+        // FIX: prefs.edit { clear() } usa commit() bloqueante por defecto en
+        // androidx.core.content.edit. En eMMC lento esto puede bloquear el Main
+        // Thread varios ms y provocar jank o ANR. Usar apply() (asíncrono).
+        prefs.edit(commit = false) { clear() }
         viewCache.clear()
         AlertUtils.show(this, "Reset ✓")
         startActivity(Intent(this, MainActivity::class.java).apply {

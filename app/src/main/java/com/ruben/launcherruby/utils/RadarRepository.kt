@@ -10,34 +10,34 @@ import java.io.IOException
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * RadarRepository v6.0 — AC8257 Hardened Edition
+ * RadarRepository v6.1 — AC8257 Hardened Edition
  *
- * FIXES v6.0 sobre v5.0:
+ * FIXES v6.1 sobre v6.0:
  *
- *  FIX-SUBSTR  buildTitulo() encadenaba dos substringBefore() que creaban dos
- *         String intermedias para extraer la parte numérica de maxspeed.
- *         Reemplazado por una sola pasada con indexOfFirst que detecta el primer
- *         delimitador (espacio o tab) y hace un único substring(0, idx).
- *         Si no hay delimitador, se usa la String original directamente sin
- *         ninguna copia: cero allocations en el caso más común ("50", "30"…).
+ *  FIX-CALL-IDENTITY  cancelar() asigna llamadaActiva = null, pero si
+ *         una nueva consultar() ya había registrado una nueva llamada,
+ *         el onFailure/onResponse de la llamada anterior podía nullificar
+ *         llamadaActiva apuntando ya a la llamada NUEVA, dejándola
+ *         sin referencia para cancelar y marcando consultaEnCurso=false
+ *         prematuramente.
+ *         Solución: llamadaActiva migrado a AtomicReference<Call?>.
+ *         onFailure y onResponse verifican llamadaActiva.compareAndSet(call, null)
+ *         — solo nullifican si la referencia aún apunta a su propia llamada.
+ *         cancelar() usa getAndSet(null) para obtener la referencia a cancelar
+ *         sin dejar ventana de sustitución.
  *
- * FIXES heredados de v5.0:
+ * FIXES heredados de v6.0:
  *
- *  FIX-A  onResultado() se invoca en el hilo IO de OkHttp, nunca en Main.
- *         El caller debe hacer withContext(Main) antes de tocar vistas.
- *
- *  FIX-B  contains() con ignoreCase en lugar de lowercase() — sin String intermedia.
- *
- *  FIX-C  Concatenación directa en lugar de template — un solo StringBuilder.
- *
- *  FIX-D  Flag parseOk para no entregar lista parcial si el stream falla a mitad.
- *
+ *  FIX-SUBSTR  buildTitulo() una sola pasada con indexOfFirst.
+ *  FIX-A  onResultado() invocado en hilo IO de OkHttp, nunca en Main.
+ *  FIX-B  contains() con ignoreCase — sin String intermedia.
+ *  FIX-C  Concatenación directa con + en lugar de template.
+ *  FIX-D  Flag parseOk para no entregar lista parcial si el stream falla.
  *  FIX-E  OkHttpClient singleton de proceso en companion object.
- *
- *  FIX-F  Call asignado a llamadaActiva ANTES de enqueue para que cancelar()
- *         siempre tenga referencia válida.
+ *  FIX-F  Call asignado a llamadaActiva ANTES de enqueue.
  */
 class RadarRepository {
 
@@ -62,8 +62,14 @@ class RadarRepository {
     }
 
     private val consultaEnCurso = AtomicBoolean(false)
-    @Volatile private var llamadaActiva:           Call? = null
-    @Volatile private var timestampUltimaConsulta: Long  = 0L
+
+    // FIX-CALL-IDENTITY: AtomicReference en lugar de @Volatile var.
+    // Permite CAS en onFailure/onResponse para evitar nullificar una llamada
+    // diferente de la que completó, y getAndSet en cancelar() para evitar
+    // la ventana de sustitución entre get() y set(null).
+    private val llamadaActiva = AtomicReference<Call?>(null)
+
+    @Volatile private var timestampUltimaConsulta: Long = 0L
 
     fun puedeConsultar(): Boolean {
         if (!consultaEnCurso.get()) return true
@@ -101,19 +107,22 @@ class RadarRepository {
 
         val request = Request.Builder()
             .url("https://overpass-api.de/api/interpreter")
-            .header("User-Agent", "LauncherRuby/6.0 (Automotive; MediaTek AC8257)")
+            .header("User-Agent", "LauncherRuby/6.1 (Automotive; MediaTek AC8257)")
             .post(query.toRequestBody("text/plain".toMediaType()))
             .build()
 
         // FIX-F: asignar ANTES de enqueue para que cancelar() tenga referencia válida.
         val call = clienteHttp.newCall(request)
-        llamadaActiva = call
+        llamadaActiva.set(call)
 
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 if (!call.isCanceled()) Log.e(TAG, "Error de red: $e")
+                // FIX-CALL-IDENTITY: solo nullificar si esta llamada sigue siendo
+                // la activa. Si cancelar() ya registró una nueva, compareAndSet
+                // falla silenciosamente — correcto.
+                llamadaActiva.compareAndSet(call, null)
                 consultaEnCurso.set(false)
-                llamadaActiva = null
             }
 
             override fun onResponse(call: Call, response: Response) {
@@ -133,8 +142,9 @@ class RadarRepository {
                 } catch (e: Exception) {
                     Log.e(TAG, "Error procesando respuesta (parseOk=$parseOk): $e")
                 } finally {
+                    // FIX-CALL-IDENTITY: misma guardia que en onFailure.
+                    llamadaActiva.compareAndSet(call, null)
                     consultaEnCurso.set(false)
-                    llamadaActiva = null
                 }
             }
         })
@@ -189,14 +199,17 @@ class RadarRepository {
     }
 
     fun cancelar() {
-        llamadaActiva?.cancel()
-        llamadaActiva = null
+        // FIX-CALL-IDENTITY: getAndSet atómico — obtenemos la referencia actual
+        // y la reemplazamos por null en una sola operación, sin dejar ventana
+        // en la que consultar() pueda escribir una nueva llamada que luego
+        // nullificaríamos por error.
+        llamadaActiva.getAndSet(null)?.cancel()
         consultaEnCurso.set(false)
     }
 
     /**
      * FIX-SUBSTR: una sola pasada con indexOfFirst para localizar el primer
-     * delimitador. Si no hay ninguno, `numStr` es la String original sin copia.
+     * delimitador. Si no hay ninguno, numStr es la String original sin copia.
      * Caso típico ("50", "30"): cero allocations de String intermedia.
      *
      * FIX-B: contains() con ignoreCase — sin lowercase() ni String intermedia.

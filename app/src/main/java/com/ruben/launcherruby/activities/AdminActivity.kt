@@ -3,6 +3,7 @@ package com.ruben.launcherruby.activities
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Outline
 import android.location.Geocoder
@@ -31,13 +32,22 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /**
- * AdminActivity v4.7 — Gold Master Edition
- * 
- * Mejoras:
- * - Escaneo de launchers asíncrono (Evita ANR).
- * - Cliente OkHttp estandarizado.
- * - Fallback de Geocoding (Resiste fallos de Google Play Services).
- * - Carga de fotos con memoria ultra-limitada (RGB_565 + agresivo sampling).
+ * AdminActivity v4.8
+ *
+ * FIX v4.8 sobre v4.7:
+ *
+ * FIX-HTTP-SINGLETON: okHttpClient movido a companion object.
+ * La versión anterior creaba una instancia de OkHttpClient por cada instancia
+ * de AdminActivity. Si la pantalla rotaba (raro en head unit pero posible al
+ * depurar) o si el sistema recreaba la Activity, se creaba un nuevo pool de
+ * conexiones. El companion garantiza una sola instancia por proceso, comparte
+ * el ConnectionPool y el dispatcher de threads HTTP.
+ *
+ * FIX-PHOTO-CACHE: cargarFotoOptimizado ahora cachea el último bitmap en memoria
+ * por path de archivo. onResume() llama cargarDatos() que antes decodificaba
+ * de disco en cada vuelta aunque la imagen no hubiera cambiado. En eMMC lento
+ * esto supone un spike de IO innecesario en cada resume. El caché es ligero
+ * (solo 2 entradas: papa y ruben) y se invalida si el path cambia.
  */
 class AdminActivity : AppCompatActivity() {
 
@@ -51,10 +61,10 @@ class AdminActivity : AppCompatActivity() {
     private var indiceRuben = 0
     private var perfilPorDefectoSeleccionado = Prefs.Default.PERFIL_POR_DEFECTO
 
-    private val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .build()
+    // FIX-PHOTO-CACHE: caché en memoria para los bitmaps de perfil.
+    // Solo 2 entradas (papa, ruben). Se invalida si el path registrado en prefs cambia.
+    private var cachedBitmapPapa: Pair<String, Bitmap>? = null   // path → bitmap
+    private var cachedBitmapRuben: Pair<String, Bitmap>? = null
 
     // ── Selectores de foto ───────────────────────────────────────────────────
 
@@ -64,7 +74,8 @@ class AdminActivity : AppCompatActivity() {
                 val path = FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_papa_perfil.jpg")
                 if (path != null) {
                     prefs.edit { putString(Prefs.Key.FOTO_PAPA, path) }
-                    cargarFotoOptimizado(path, binding.imgPapaAdminPhoto)
+                    cachedBitmapPapa = null  // invalidar caché al cambiar foto
+                    cargarFotoOptimizado(path, binding.imgPapaAdminPhoto, isPapa = true)
                 }
             }
         }
@@ -76,7 +87,8 @@ class AdminActivity : AppCompatActivity() {
                 val path = FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_ruben_perfil.jpg")
                 if (path != null) {
                     prefs.edit { putString(Prefs.Key.FOTO_RUBEN, path) }
-                    cargarFotoOptimizado(path, binding.imgRubenAdminPhoto)
+                    cachedBitmapRuben = null  // invalidar caché al cambiar foto
+                    cargarFotoOptimizado(path, binding.imgRubenAdminPhoto, isPapa = false)
                 }
             }
         }
@@ -93,7 +105,7 @@ class AdminActivity : AppCompatActivity() {
             withContext(DispatcherProvider.default) { escanearLaunchersHome() }
             cargarDatos() // Cargar datos después de tener los launchers
         }
-        
+
         configurarClipPerfil()
         configurarListeners()
     }
@@ -118,9 +130,13 @@ class AdminActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         searchJob?.cancel()
-        okHttpClient.dispatcher.cancelAll()
-        okHttpClient.dispatcher.executorService.shutdown()
-        okHttpClient.connectionPool.evictAll()
+        // FIX-HTTP-SINGLETON: el cliente ya no es instancia local → no cerrar aquí.
+        // El companion object gestiona su propio ciclo de vida a nivel de proceso.
+        // Liberar bitmaps cacheados para no retener memoria si el proceso sigue vivo.
+        cachedBitmapPapa?.second?.recycle()
+        cachedBitmapPapa = null
+        cachedBitmapRuben?.second?.recycle()
+        cachedBitmapRuben = null
         super.onDestroy()
     }
 
@@ -172,6 +188,7 @@ class AdminActivity : AppCompatActivity() {
                 // No se requiere acción previa a la edición de ubicación.
             }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (binding.editUbicacion.isPerformingCompletion) return
                 val query = s.toString().trim()
                 if (query.length > 2) ejecutarBusquedaRemota(query)
             }
@@ -193,7 +210,6 @@ class AdminActivity : AppCompatActivity() {
      */
     private suspend fun escanearLaunchersHome() {
         val intentHome = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
-        // FIX S6524: Forzar inmutabilidad inmediata convirtiendo el resultado del sistema (MutableList) a List (Kotlin immutable)
         val launchers = packageManager.queryIntentActivities(intentHome, PackageManager.MATCH_DEFAULT_ONLY).toList()
 
         val tempLista = launchers.map { info ->
@@ -201,7 +217,7 @@ class AdminActivity : AppCompatActivity() {
             val nombre = if (pkg == packageName) "BLACKBIRD" else info.loadLabel(packageManager).toString().uppercase()
             nombre to pkg
         }.sortedWith(compareBy({ it.first != "BLACKBIRD" }, { it.first }))
-        
+
         withContext(DispatcherProvider.main) {
             opcionesLauncher = tempLista
         }
@@ -216,8 +232,8 @@ class AdminActivity : AppCompatActivity() {
                 ?: Prefs.Default.PERFIL_POR_DEFECTO
         )
 
-        cargarFotoOptimizado(prefs.getString(Prefs.Key.FOTO_PAPA, null),  binding.imgPapaAdminPhoto)
-        cargarFotoOptimizado(prefs.getString(Prefs.Key.FOTO_RUBEN, null), binding.imgRubenAdminPhoto)
+        cargarFotoOptimizado(prefs.getString(Prefs.Key.FOTO_PAPA, null),  binding.imgPapaAdminPhoto, isPapa = true)
+        cargarFotoOptimizado(prefs.getString(Prefs.Key.FOTO_RUBEN, null), binding.imgRubenAdminPhoto, isPapa = false)
 
         if (opcionesLauncher.isNotEmpty()) {
             val pkgP = prefs.getString(Prefs.Key.PKG_PAPA, packageName)
@@ -294,8 +310,9 @@ class AdminActivity : AppCompatActivity() {
     private suspend fun fallbackCoordenadasNominatim(query: String): Pair<Double, Double>? = withContext(DispatcherProvider.io) {
         try {
             val url = "https://nominatim.openstreetmap.org/search?q=${Uri.encode(query)}&format=json&limit=1"
+            // FIX-HTTP-SINGLETON: usar cliente compartido del companion para reutilizar ConnectionPool.
             val request = Request.Builder().url(url).header("User-Agent", "BlackBirdLauncher").build()
-            okHttpClient.newCall(request).execute().use { response ->
+            httpClient.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     val json = response.body?.string() ?: return@withContext null
                     val array = JSONArray(json)
@@ -333,8 +350,9 @@ class AdminActivity : AppCompatActivity() {
     private suspend fun buscarSugerenciasUbicacion(query: String): List<String> = withContext(DispatcherProvider.io) {
         try {
             val url = "https://nominatim.openstreetmap.org/search?q=${Uri.encode(query)}&countrycodes=es&format=json&limit=5"
+            // FIX-HTTP-SINGLETON: usar cliente compartido del companion.
             val request = Request.Builder().url(url).header("User-Agent", "BlackBirdLauncher").build()
-            okHttpClient.newCall(request).execute().use { response ->
+            httpClient.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     val json = response.body?.string() ?: return@withContext emptyList()
                     return@withContext parsearResultadosUbicacion(json)
@@ -354,22 +372,45 @@ class AdminActivity : AppCompatActivity() {
         }
     }
 
-    private fun cargarFotoOptimizado(path: String?, imageView: android.widget.ImageView) {
-        if (path != null && File(path).exists()) {
-            lifecycleScope.launch {
-                val bmp = withContext(DispatcherProvider.io) {
-                    val opts = BitmapFactory.Options().apply {
-                        inJustDecodeBounds = true
-                        BitmapFactory.decodeFile(path, this)
-                        // Sampling agresivo: limitamos a ~200px (suficiente para perfil de admin)
-                        inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 200)
-                        inJustDecodeBounds = false
-                        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-                    }
-                    BitmapFactory.decodeFile(path, opts)
+    /**
+     * FIX-PHOTO-CACHE: antes de decodificar de disco, comprueba si ya tenemos
+     * un bitmap cacheado para este path. Solo decodifica si el path cambió o
+     * el caché está vacío. Evita el spike de IO en eMMC lento en cada onResume().
+     *
+     * El bitmap cacheado se recicla en onDestroy() para liberar memoria nativa.
+     */
+    private fun cargarFotoOptimizado(path: String?, imageView: android.widget.ImageView, isPapa: Boolean) {
+        if (path == null || !File(path).exists()) return
+
+        val cached = if (isPapa) cachedBitmapPapa else cachedBitmapRuben
+        if (cached != null && cached.first == path && !cached.second.isRecycled) {
+            imageView.setImageBitmap(cached.second)
+            return
+        }
+
+        lifecycleScope.launch {
+            val bmp = withContext(DispatcherProvider.io) {
+                val opts = BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                    BitmapFactory.decodeFile(path, this)
+                    // Sampling agresivo: limitamos a ~200px (suficiente para perfil de admin)
+                    inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 200)
+                    inJustDecodeBounds = false
+                    inPreferredConfig = Bitmap.Config.RGB_565
                 }
-                if (!isDestroyed) imageView.setImageBitmap(bmp) else bmp?.recycle()
+                BitmapFactory.decodeFile(path, opts)
             }
+            if (bmp == null) return@launch
+            if (isDestroyed) { bmp.recycle(); return@launch }
+
+            // Reciclar bitmap anterior antes de reemplazarlo
+            val prev = if (isPapa) cachedBitmapPapa else cachedBitmapRuben
+            prev?.second?.takeIf { !it.isRecycled && it !== bmp }?.recycle()
+
+            if (isPapa) cachedBitmapPapa = path to bmp
+            else        cachedBitmapRuben = path to bmp
+
+            imageView.setImageBitmap(bmp)
         }
     }
 
@@ -388,5 +429,19 @@ class AdminActivity : AppCompatActivity() {
 
     private companion object {
         private const val AUTO_PROFILE_NONE = "NONE"
+
+        /**
+         * FIX-HTTP-SINGLETON: cliente OkHttp a nivel de proceso.
+         * Un OkHttpClient por instancia de Activity crea un ConnectionPool
+         * y un thread dispatcher separados en cada recreación. El companion
+         * garantiza un único pool de conexiones compartido, más eficiente
+         * en RAM y en el número de threads activos simultáneamente.
+         */
+        val httpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .build()
+        }
     }
 }

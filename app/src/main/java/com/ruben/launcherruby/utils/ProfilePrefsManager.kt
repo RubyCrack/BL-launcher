@@ -9,9 +9,9 @@ class ProfilePrefsManager(context: Context) {
     private val appContext = context.applicationContext
     private val globalPrefs: SharedPreferences =
         appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-    private var currentProfile: String =
+    @Volatile private var currentProfile: String =
         normalizeProfile(globalPrefs.getString(Prefs.Key.PERFIL_ACTIVO, null))
-    private var activeProfilePrefs: SharedPreferences =
+    @Volatile private var activeProfilePrefs: SharedPreferences =
         appContext.getSharedPreferences(profilePrefsFile(currentProfile), Context.MODE_PRIVATE)
 
     val activeProfile: String
@@ -80,12 +80,13 @@ class ProfilePrefsManager(context: Context) {
         }
     }
 
+    // FIX: remove() ahora elimina la clave real en lugar de escribir un string vacío.
+    // El bug anterior: putString(key, "") dejaba contains(key) == true en activeProfilePrefs,
+    // lo que hacía que el fallback a globalPrefs nunca se ejecutara tras un "borrado".
+    // Para claves de perfil se elimina del prefs del perfil activo, no del global,
+    // para que el fallback al global funcione correctamente después.
     fun remove(key: String) {
-        if (isProfileKey(key)) {
-            activeProfilePrefs.edit { putString(key, "") }
-        } else {
-            globalPrefs.edit { remove(key) }
-        }
+        prefsForKey(key).edit { remove(key) }
     }
 
     private fun prefsForKey(key: String): SharedPreferences =
@@ -94,7 +95,6 @@ class ProfilePrefsManager(context: Context) {
     companion object {
         const val PROFILE_PAPA = "PAPA"
         const val PROFILE_RUBEN = "RUBEN"
-
     }
 }
 

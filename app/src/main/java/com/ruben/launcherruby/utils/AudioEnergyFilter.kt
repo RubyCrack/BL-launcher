@@ -1,46 +1,32 @@
 package com.ruben.launcherruby.utils
 
 /**
- * AudioEnergyFilter v1.2 — Complex-FFT-Magnitude Edition
+ * AudioEnergyFilter v1.3 — BassRatio-Denominator Fix Edition
  *
- * FIXES v1.1 sobre v1.0:
+ * FIXES v1.3 sobre v1.2:
  *
- * FIX-SR-AWARE: calibrar() asumía SR=44100Hz hardcodeado.
- *   Muchos HALs de audio en HUs chinas (incluidas las basadas en AC8257)
- *   operan a 48000Hz. El error en hzPerBin es del ~8.8%, lo que desplaza
- *   los límites de banda: graves llegan hasta ~468Hz en lugar de 430Hz,
- *   y la clasificación bassRatio pierde la calibración de bassRatioMin.
- *   En la práctica esto puede hacer que cierto audio musical se clasifique
- *   como "sonido de sistema" y se suprima la animación incorrectamente.
+ * FIX-BASSRATIO-DENOM: en v1.2 el denominador de bassRatio incluía eSystem:
+ *   eMusicTotal = eMusicCore + eHigh + eSystem
+ *   bassRatio   = eMusicCore / eMusicTotal
  *
- *   Fix: el SR se infiere del campo samplingRate del Visualizer, expuesto
- *   por onFftDataCapture() como tercer parámetro (samplingRate en mHz,
- *   dividir por 1000 para obtener Hz).
- *   AudioEnergyFilter recibe el SR en calibrar() en lugar de hardcodearlo.
- *   Por compatibilidad, si el SR recibido es 0 o inválido, se usa 44100Hz
- *   como fallback. El SR se almacena en CalibrationData para que analyze()
- *   pueda detectar cambios de SR entre sesiones (inusual pero posible si
- *   el HAL reinicia).
+ *   Problema: si hay ruido de sistema alto, eMusicTotal sube → bassRatio baja
+ *   → activa el filtro de "sonido de sistema". Pero esSonidoDeSistema ya
+ *   detecta ese caso de forma independiente con (eSystem > eBass * 2f).
+ *   La inclusión de eSystem en el denominador hacía que ambas condiciones se
+ *   reforzaran mutuamente, suprimiendo la animación con audio musical legítimo
+ *   que tuviera algo de ruido de sistema de fondo (p.ej. notificaciones breves
+ *   mientras suena música).
  *
- *   CAMBIO DE API: analyze() recibe ahora el samplingRate en Hz.
- *   RadioWaveView debe actualizar la llamada en onFftDataCapture():
- *     energyFilter.analyze(dest, samplingRate / 1000)
+ *   Fix: el denominador de bassRatio usa solo las bandas de audio musical
+ *   (eMusicCore + eHigh). eSystem participa únicamente en esSonidoDeSistema,
+ *   donde sí es semánticamente correcto compararlo contra eBass.
  *
- * FIX-ANALYZE-GUARD: analyze() podía procesar un array de tamaño 0 o 1
- *   si el HAL devolvía un buffer corrupto. fft.size / 2 = 0 hacía que
- *   el bucle no ejecutara ninguna iteración pero binSystemEnd podía llegar
- *   a ser 0 o negativo tras hzToBin(), produciendo resultados indefinidos
- *   en las divisiones de normalización (/ binBassCount.toFloat() con
- *   binBassCount=0).
- *   Fix: guard explícito `if (fft.size < 4) return false` al inicio de
- *   analyze(), antes de cualquier otra operación.
+ *   Resultado: bassRatio es ahora un ratio puro de distribución espectral
+ *   musical, independiente de la energía de sistema, lo que elimina la
+ *   supresión falsa en escenarios mixtos.
  *
- * Mantenidas todas las correcciones de v1.0 (FIX-6, FIX-7, FIX-8).
- *
- * NOTA: este archivo no contiene cambios respecto a la v1.1 recibida.
- * El BUG-AEF-1 (SR no pasado desde RadioWaveView) se corrige en el
- * lado del llamador: RadioWaveView.onFftDataCapture() ahora pasa
- * energyFilter.analyze(dest, s / 1000) con el SR real del callback.
+ * Mantenidas todas las correcciones de v1.2 (FIX-MAG) y v1.1
+ * (FIX-SR-AWARE, FIX-ANALYZE-GUARD) y v1.0 (FIX-6, FIX-7, FIX-8).
  */
 class AudioEnergyFilter {
 
@@ -49,7 +35,7 @@ class AudioEnergyFilter {
     /** Energía mínima (RMS² suavizado) para considerar que hay audio. */
     var silenceThreshold: Float = 0.005f
 
-    /** Ratio mínimo de energía en graves+medios respecto al total. */
+    /** Ratio mínimo de energía en graves+medios respecto al total musical. */
     var bassRatioMin: Float = 0.15f
 
     /** Frames a mantener activo tras detectar silencio antes de congelar. */
@@ -106,10 +92,6 @@ class AudioEnergyFilter {
     /**
      * Analiza el array FFT del Visualizer y decide si hay audio musical.
      *
-     * CAMBIO v1.1: recibe samplingRateHz (SR en Hz, no mHz).
-     * En RadioWaveView, pasar: energyFilter.analyze(dest, samplingRate / 1000)
-     * donde samplingRate es el parámetro de onFftDataCapture() (en mHz).
-     *
      * @param fft            Array FFT del Visualizer
      * @param samplingRateHz Sample rate en Hz (p.ej. 44100 o 48000).
      *                       0 o negativo → fallback a 44100Hz.
@@ -125,7 +107,6 @@ class AudioEnergyFilter {
         }
 
         // FIX-ANALYZE-GUARD (v1.1): buffer corrupto o vacío del HAL.
-        // fft.size < 4 → halfBins < 2 → binBassEnd podría ser 0 → división por 0.
         if (fft.size < 4) return false
 
         // FIX-6 (v1.0): capturar referencia una sola vez para coherencia.
@@ -133,7 +114,6 @@ class AudioEnergyFilter {
         val srHz = if (samplingRateHz > 0) samplingRateHz else 44100
 
         // Recalibrar si cambia el tamaño del buffer o el sample rate.
-        // FIX-SR-AWARE (v1.1): calibrar() recibe el SR real, no hardcodeado.
         if (fft.size != c.captureSize || srHz != c.sampleRate) {
             calibrar(fft.size, srHz)
             return false
@@ -152,8 +132,7 @@ class AudioEnergyFilter {
             val base = k * 2
             val re   = fft[base].toInt()
             val im   = fft[base + 1].toInt()
-            // FIX-MAG (v1.2): usar componente real + imaginaria.
-            // Evita sqrt() y sigue siendo mucho más representativo que usar solo re.
+            // FIX-MAG (v1.2): magnitud aproximada sin sqrt.
             val absRe = if (re < 0) -re else re
             val absIm = if (im < 0) -im else im
             val mag   = absRe + absIm
@@ -173,10 +152,15 @@ class AudioEnergyFilter {
         val eHigh   = energyHigh   / c.binHighCount.toFloat()
         val eSystem = energySystem / c.binSystemCount.toFloat()
 
-        // ── 2. Energía total y ratio musical ─────────────────────────────
-        val eMusicCore  = eBass + eMid
-        val eMusicTotal = eMusicCore + eHigh + eSystem
-        val bassRatio   = if (eMusicTotal > 0f) eMusicCore / eMusicTotal else 0f
+        // ── 2. Energía total musical y ratio espectral ────────────────────
+        //
+        // FIX-BASSRATIO-DENOM (v1.3): denominador excluye eSystem.
+        // eSystem ya tiene su propia condición de detección (esSonidoDeSistema).
+        // Incluirlo aquí causaba supresión falsa de audio musical con ruido
+        // de sistema de fondo (notificaciones, pitidos de sistema, etc.).
+        val eMusicCore    = eBass + eMid
+        val eMusicSpectro = eMusicCore + eHigh   // denominador solo bandas musicales
+        val bassRatio     = if (eMusicSpectro > 0f) eMusicCore / eMusicSpectro else 0f
 
         // ── 3. RMS² normalizado y smoothing ──────────────────────────────
         val rawEnergy  = (eMusicCore / 128f) * (eMusicCore / 128f)
@@ -215,17 +199,13 @@ class AudioEnergyFilter {
     // ── Calibración ───────────────────────────────────────────────────────
 
     /**
-     * FIX-SR-AWARE (v1.1): recibe el SR real del Visualizer en lugar de
-     * asumir 44100Hz. En HUs chinas con HAL a 48kHz el error sin este fix
-     * era del ~8.8% en los límites de banda, afectando bassRatioMin.
+     * FIX-SR-AWARE (v1.1): recibe el SR real del Visualizer.
      *
      * @param bufSize   Tamaño del buffer FFT del Visualizer.
      * @param srHz      Sample rate en Hz (44100 o 48000 típicamente).
      */
     private fun calibrar(bufSize: Int, srHz: Int) {
         val halfBins = bufSize / 2
-        // FIX-SR-AWARE: hzPerBin usa el SR real. Para bufSize=1024 y SR=48000:
-        // hzPerBin = 48000/1024 ≈ 46.9 Hz/bin (vs 43.1 con SR=44100).
         val hzPerBin = srHz.toFloat() / bufSize.toFloat()
 
         val bassEnd   = hzToBin(430f,  hzPerBin, halfBins)
@@ -233,7 +213,6 @@ class AudioEnergyFilter {
         val highEnd   = hzToBin(3000f, hzPerBin, halfBins)
         val systemEnd = hzToBin(6000f, hzPerBin, halfBins)
 
-        // FIX-6 (v1.0): publicar todos los límites como objeto inmutable.
         cal = CalibrationData(
             captureSize    = bufSize,
             sampleRate     = srHz,

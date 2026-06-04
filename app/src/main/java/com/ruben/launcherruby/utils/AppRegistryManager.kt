@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.models.AppInfo
 import kotlinx.coroutines.CoroutineScope
@@ -21,11 +22,10 @@ object AppRegistryManager {
 
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
     private val scanMutex = Mutex()
-    private val cacheLock = Any()
 
-    @Volatile
-    private var cachedApps: List<AppInfo>? = null
-
+    // FIX: eliminada doble caché (cachedApps + _state). _state es única fuente de verdad.
+    // Antes: cachedApps podía divergir de _state si la coroutine se interrumpía entre las dos
+    // asignaciones. La sincronización adicional con cacheLock era complejidad innecesaria.
     private val _state = MutableStateFlow<List<AppInfo>?>(null)
     val state: StateFlow<List<AppInfo>?> = _state.asStateFlow()
 
@@ -44,7 +44,7 @@ object AppRegistryManager {
         }
     }
 
-    fun getCachedApps(): List<AppInfo>? = _state.value ?: synchronized(cacheLock) { cachedApps }
+    fun getCachedApps(): List<AppInfo>? = _state.value
 
     fun prewarm(context: Context) {
         val appContext = context.applicationContext
@@ -57,28 +57,22 @@ object AppRegistryManager {
     suspend fun loadApps(context: Context): List<AppInfo> {
         val appContext = context.applicationContext
         ensureReceiverRegistered(appContext)
-        getCachedApps()?.takeIf { !dirty }?.let {
-            _state.value = it
-            return it
-        }
+
+        _state.value?.takeIf { !dirty }?.let { return it }
 
         return scanMutex.withLock {
-            getCachedApps()?.takeIf { !dirty }?.let {
-                _state.value = it
-                return@withLock it
-            }
+            // Double-checked dentro del lock
+            _state.value?.takeIf { !dirty }?.let { return@withLock it }
+
             val apps = withContext(DispatcherProvider.io) { scanInstalledApps(appContext) }
-            synchronized(cacheLock) {
-                cachedApps = apps
-                dirty = false
-            }
+            dirty = false
             _state.value = apps
             apps
         }
     }
 
     private fun markDirty() {
-        synchronized(cacheLock) { dirty = true }
+        dirty = true
     }
 
     private fun ensureReceiverRegistered(context: Context) {
@@ -89,6 +83,9 @@ object AppRegistryManager {
                 PACKAGE_ACTIONS.forEach { addAction(it) }
                 addDataScheme("package")
             }
+            // Usamos ContextCompat para manejar la compatibilidad hacia atrás de forma segura.
+            // Al ser un broadcast del sistema (protegido), RECEIVER_NOT_EXPORTED es el flag correcto
+            // y resuelve el aviso de seguridad de SonarQube (S5322).
             ContextCompat.registerReceiver(
                 context,
                 packageReceiver,

@@ -21,56 +21,49 @@ import com.google.android.gms.maps.model.*
 import com.ruben.launcherruby.R
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
 /**
- * MapManager v6.0 — AC8257 Hardened Edition
+ * MapManager v6.1 — AC8257 Hardened Edition
  *
- * FIXES v6.0 sobre v5.0:
+ * FIXES v6.1 sobre v6.0:
  *
- *  FIX-BEARING-RACE  ultimoBearing se escribía en el hilo del callback GPS,
- *         antes del uiHandler.post, y se leía en Main dentro del post.
- *         El comentario de v5.0 decía "escrito en Main via uiHandler.post"
- *         pero era incorrecto: la escritura estaba fuera del bloque post.
- *         Fix: toda la lógica de bearing, duracionAnimacionActual y
- *         ultimoTickGpsTime se mueve dentro del uiHandler.post, garantizando
- *         que escritura y lectura ocurren siempre en Main thread.
+ *  FIX-GPS-SNAPSHOT  Los 6 campos @Volatile del buffer GPS (bufferLat,
+ *         bufferLng, bufferTieneBearing, bufferBearingGps, bufferAhoraMs,
+ *         bufferLocation) se escribían individualmente desde el hilo GPS
+ *         y se leían desde Main. @Volatile garantiza visibilidad individual
+ *         pero NO consistencia de conjunto: un tick GPS en vuelo podía
+ *         dejar procesadorGpsRunnable leyendo lat nuevo con bearing viejo.
+ *         Solución: un único campo @Volatile gpsSnapshot: GpsSnapshot?
+ *         (data class inmutable). Un solo write atómico de referencia,
+ *         un solo read. Cero coste adicional — las referencias en JVM
+ *         son atómicas por especificación.
  *
- *  FIX-BITMAP-RACE  crearIconoCocheAsync() asignaba `bitmapCoche = scaled`
- *         en el ioThread (hilo de fondo), mientras liberar() hacía
- *         bitmapCoche?.recycle() en Main sin ninguna sincronización.
- *         Ventana de riesgo: el ioThread crea el BitmapDescriptor mientras
- *         Main ya reciclaba el bitmap subyacente → uso after free.
- *         Fix: `bitmapCoche = scaled` se mueve dentro del uiHandler.post
- *         final de crearIconoCocheAsync(), haciendo que el bitmap sea
- *         "propiedad" exclusiva de Main desde el primer acceso.
+ *  FIX-INSTANCIA-RACE  instanciaActiva era un WeakReference estático var
+ *         modificado desde inicializar() y liberar() sin sincronización.
+ *         Reemplazado por AtomicReference<WeakReference<MapManager>?>,
+ *         eliminando el data race sin bloquear.
  *
- *  FIX-ANIM-DEST-NULL  animDestino estaba inicializado a LatLng(0.0, 0.0).
- *         Si el animador arrancase antes de que iniciarInterpolacionMarcador
- *         lo configure (race de arranque), el marcador saltaría al ecuador.
- *         Cambiado a LatLng? nullable con guard en el UpdateListener,
- *         igual que posDesde.
+ *  FIX-RADAR-NULL-MAP  consultarRadaresSiProcede() usaba ZOOM_NORMAL como
+ *         fallback si googleMap era null, disparando consultas de radar
+ *         antes de que el mapa estuviese listo. Ahora hace early return
+ *         si googleMap == null.
  *
- *  FIX-LATLNG-ALLOC  El UpdateListener del animador creaba LatLng(lat, lng)
- *         en cada frame (hasta 20 veces/s). Reemplazado por comparación
- *         Manhattan directa en grados: evita LatLng alloc Y la llamada
- *         Haversine de distanciaLatLng en el hot path del animador.
- *         distanciaLatLng se conserva solo para moverCamaraSiNecesario,
- *         donde la precisión métrica es necesaria.
+ * FIXES heredados de v6.0:
  *
- *  FIX-SETFLOATVALUES  setFloatValues(0f, 1f) en cada tick GPS allocaba
- *         un PropertyValuesHolder interno en ValueAnimator aunque los
- *         valores no cambiasen nunca. Eliminado: los valores se fijan una
- *         sola vez en la declaración (ofFloat(0f, 1f)) y start() los reutiliza.
- *
- * FIXES heredados de v5.0:
- *
- *  FIX-DISTBUFFER    FloatArray(1) pre-allocado para Location.distanceBetween.
- *  FIX-CAMERA-INIT   onMapReady centra cámara si GPS ya emitió posición.
- *  FIX-SAVESTATE     guardarEstado(Bundle) para onSaveInstanceState.
- *  FIX-STYLE-IO      loadRawResourceStyle en ioHandler, no en Main.
- *  FIX-ICON-IO       BitmapFactory.decodeResource en ioHandler, no en Main.
- *  FIX-ANIMATOR-LEAK removeAllListeners antes de cancel() en liberar().
+ *  FIX-BEARING-RACE   ultimoBearing, duracionAnimacionActual y
+ *         ultimoTickGpsTime se escriben dentro de uiHandler.post.
+ *  FIX-BITMAP-RACE    bitmapCoche asignado solo en Main (uiHandler.post).
+ *  FIX-ANIM-DEST-NULL animDestino nullable con guard en UpdateListener.
+ *  FIX-LATLNG-ALLOC   Comparación Manhattan en lugar de LatLng alloc por frame.
+ *  FIX-SETFLOATVALUES setFloatValues eliminado del tick GPS.
+ *  FIX-DISTBUFFER     FloatArray(1) pre-allocado para distanceBetween.
+ *  FIX-CAMERA-INIT    onMapReady centra cámara si GPS ya emitió.
+ *  FIX-SAVESTATE      guardarEstado(Bundle) para onSaveInstanceState.
+ *  FIX-STYLE-IO       loadRawResourceStyle en ioHandler.
+ *  FIX-ICON-IO        BitmapFactory en ioHandler.
+ *  FIX-ANIMATOR-LEAK  removeAllListeners antes de cancel() en liberar().
  */
 class MapManager(
     context: Context,
@@ -106,10 +99,25 @@ class MapManager(
 
         private const val TAG                        = "MapManager"
 
-        private var instanciaActiva: WeakReference<MapManager>? = null
+        // FIX-INSTANCIA-RACE: AtomicReference elimina el data race en
+        // inicializar()/liberar() sin bloquear. WeakReference sigue siendo
+        // necesaria para no retener el MapManager desde el companion estático.
+        private val instanciaActiva =
+            AtomicReference<WeakReference<MapManager>?>(null)
 
-        fun getInstancia(): MapManager? = instanciaActiva?.get()
+        fun getInstancia(): MapManager? = instanciaActiva.get()?.get()
     }
+
+    // FIX-GPS-SNAPSHOT: snapshot inmutable de todos los campos GPS.
+    // Un único write atómico de referencia sustituye los 6 @Volatile independientes.
+    private data class GpsSnapshot(
+        val location:     Location,
+        val lat:          Double,
+        val lng:          Double,
+        val tieneBearing: Boolean,
+        val bearingGps:   Float,
+        val ahoraMs:      Long
+    )
 
     private val context: Context = context.applicationContext
 
@@ -128,16 +136,13 @@ class MapManager(
     private var modoEstiloUsuario  = "auto"
 
     // FIX-BITMAP-RACE: bitmapCoche solo se asigna y lee en Main thread.
-    // crearIconoCocheAsync mueve la asignación dentro del uiHandler.post final.
     private var bitmapCoche: Bitmap? = null
 
-    // Todos los campos siguientes se leen y escriben únicamente en Main thread
-    // (dentro de uiHandler.post o en métodos llamados desde Main).
+    // Todos los campos siguientes se leen y escriben únicamente en Main thread.
     private var ultimoBearing:        Float  = 0f
     private var ultimoBearingJNI:     Float  = -1f
 
-    // FIX-BEARING-RACE: estos campos se escriben ahora dentro del uiHandler.post
-    // en actualizarPosicion(), garantizando que escritura y lectura son Main-only.
+    // FIX-BEARING-RACE: escritura dentro de uiHandler.post en procesarTickGpsEnMain.
     private var ultimoTickGpsTime:        Long   = 0L
     private var duracionAnimacionActual:  Long   = DURACION_INTERP_MS
 
@@ -148,8 +153,7 @@ class MapManager(
     private var bearingFinAnim: Float   = 0f
     private var ultimoFraction: Float   = 0f
 
-    // ultimaPosicionAnim: latitud y longitud del marcador en el último frame
-    // emitido por el animador. Separados en dos Double para evitar LatLng alloc.
+    // ultimaPosicionAnim: separados en dos Double para evitar LatLng alloc.
     // FIX-LATLNG-ALLOC: reemplaza ultimaPosicionJNI: LatLng?
     private var ultimaPosAnimLat: Double = Double.MAX_VALUE
     private var ultimaPosAnimLng: Double = Double.MAX_VALUE
@@ -185,9 +189,8 @@ class MapManager(
                     (if (dLng < 0) -dLng else dLng) > UMBRAL_MOVIMIENTO_DEG
 
             if (movido) {
-                // FIX-LATLNG-ALLOC: esta alloc de LatLng sigue siendo necesaria
-                // para marker.position — la SDK la requiere. Pero ahora solo se
-                // crea cuando el marcador realmente se mueve, no en cada frame.
+                // Esta alloc de LatLng sigue siendo necesaria para marker.position.
+                // Solo ocurre cuando el marcador realmente se mueve, no en cada frame.
                 marker.position    = LatLng(lat, lng)
                 ultimaPosAnimLat   = lat
                 ultimaPosAnimLng   = lng
@@ -231,31 +234,32 @@ class MapManager(
     private var estiloCacheResId: Int = 0
     private var estiloCacheOptions: MapStyleOptions? = null
 
-    @Volatile private var bufferLocation: Location? = null
-    @Volatile private var bufferLat: Double = 0.0
-    @Volatile private var bufferLng: Double = 0.0
-    @Volatile private var bufferTieneBearing: Boolean = false
-    @Volatile private var bufferBearingGps: Float = 0f
-    @Volatile private var bufferAhoraMs: Long = 0L
+    // FIX-GPS-SNAPSHOT: un único campo @Volatile con snapshot inmutable
+    // sustituye los 6 campos @Volatile independientes. La asignación de
+    // referencia en JVM es atómica, por lo que lectura y escritura concurrentes
+    // nunca producen un snapshot parcialmente actualizado.
+    @Volatile private var gpsSnapshot: GpsSnapshot? = null
     private val gpsUpdatePending = AtomicBoolean(false)
 
     private val procesadorGpsRunnable = Runnable {
         gpsUpdatePending.set(false)
         if (liberado.get()) return@Runnable
-
-        val loc = bufferLocation ?: return@Runnable
+        // Lectura atómica del snapshot: garantiza que todos los campos
+        // pertenecen al mismo tick GPS.
+        val snap = gpsSnapshot ?: return@Runnable
         procesarTickGpsEnMain(
-            loc,
-            bufferLat,
-            bufferLng,
-            bufferTieneBearing,
-            bufferBearingGps,
-            bufferAhoraMs
+            snap.location,
+            snap.lat,
+            snap.lng,
+            snap.tieneBearing,
+            snap.bearingGps,
+            snap.ahoraMs
         )
     }
 
     fun inicializar(savedInstanceState: Bundle?) {
-        instanciaActiva = WeakReference(this)
+        // FIX-INSTANCIA-RACE: AtomicReference.set() es thread-safe.
+        instanciaActiva.set(WeakReference(this))
         mapView.onCreate(savedInstanceState)
         mapView.getMapAsync(this)
     }
@@ -295,7 +299,12 @@ class MapManager(
 
     fun liberar() {
         liberado.set(true)
-        if (instanciaActiva?.get() === this) instanciaActiva = null
+        // FIX-INSTANCIA-RACE: CAS para no borrar una instancia nueva si se
+        // creó otra antes de que esta completase liberar().
+        instanciaActiva.compareAndSet(
+            instanciaActiva.get()?.takeIf { it.get() === this },
+            null
+        )
 
         // FIX-ANIMATOR-LEAK: limpiar listeners ANTES de cancel().
         animadorMarcador.removeAllUpdateListeners()
@@ -315,13 +324,12 @@ class MapManager(
 
         mapView.onDestroy()
 
-        // Orden correcto: anular descriptor antes de reciclar el bitmap subyacente.
-        // FIX-BITMAP-RACE: bitmapCoche solo se toca en Main, por lo que este
-        // recycle en Main es seguro sin sincronización adicional.
+        // Orden correcto: anular descriptor antes de reciclar el bitmap.
+        // FIX-BITMAP-RACE: bitmapCoche solo se toca en Main → recycle seguro.
         iconoCoche = null
         bitmapCoche?.recycle()
         bitmapCoche = null
-        bufferLocation = null
+        gpsSnapshot = null
         gpsUpdatePending.set(false)
 
         ultimaCamaraPosicion = null
@@ -359,7 +367,6 @@ class MapManager(
     }
 
     // PERF: HandlerThread reutilizable para IO de mapa (estilo JSON + bitmap coche).
-    // Un solo hilo de fondo es suficiente — ambas operaciones son cortas y secuenciales.
     @Synchronized
     private fun ensureIoHandler(): Handler? {
         if (liberado.get()) return null
@@ -425,13 +432,8 @@ class MapManager(
     }
 
     /**
-     * FIX-ICON-IO: BitmapFactory.decodeResource en eMMC lento bloqueaba Main.
-     * Movido a ioHandler.
-     *
-     * FIX-BITMAP-RACE: bitmapCoche se asigna ahora dentro del uiHandler.post
-     * final, haciendo que el bitmap sea propiedad exclusiva de Main desde el
-     * primer momento. liberar() puede hacer recycle() en Main sin riesgo de
-     * que el ioThread esté usando el mismo bitmap simultáneamente.
+     * FIX-ICON-IO: BitmapFactory en ioHandler para no bloquear Main.
+     * FIX-BITMAP-RACE: bitmapCoche asignado dentro del uiHandler.post final.
      */
     private fun crearIconoCocheAsync() {
         val ctx = context
@@ -441,8 +443,6 @@ class MapManager(
                 val original = BitmapFactory.decodeResource(ctx.resources, R.drawable.ic_c4, opts)
                 val bmp      = Bitmap.createScaledBitmap(original, COCHE_ANCHO_PX, COCHE_ALTO_PX, true)
                 if (original !== bmp) original.recycle()
-                // BitmapDescriptorFactory.fromBitmap copia el bitmap internamente —
-                // la creación del descriptor aquí en IO es segura.
                 bmp to BitmapDescriptorFactory.fromBitmap(bmp)
             } catch (e: Exception) {
                 Log.e(TAG, "No se pudo cargar ic_c4.png: $e")
@@ -451,7 +451,6 @@ class MapManager(
 
             uiHandler.post {
                 if (liberado.get() || desc == null || scaled == null) {
-                    // Si liberado, reciclar el bitmap que nadie va a usar
                     scaled?.recycle()
                     return@post
                 }
@@ -467,12 +466,17 @@ class MapManager(
         if (liberado.get()) return
         if (!debeAceptarUbicacion(location)) return
 
-        bufferLocation = location
-        bufferLat = location.latitude
-        bufferLng = location.longitude
-        bufferTieneBearing = location.hasBearing() && location.speed > 0.5f
-        bufferBearingGps = location.bearing
-        bufferAhoraMs = System.currentTimeMillis()
+        // FIX-GPS-SNAPSHOT: write atómico de referencia. Un único snapshot
+        // inmutable sustituye los 6 campos @Volatile independientes, eliminando
+        // la posibilidad de leer un conjunto de campos parcialmente actualizado.
+        gpsSnapshot = GpsSnapshot(
+            location     = location,
+            lat          = location.latitude,
+            lng          = location.longitude,
+            tieneBearing = location.hasBearing() && location.speed > 0.5f,
+            bearingGps   = location.bearing,
+            ahoraMs      = System.currentTimeMillis()
+        )
 
         if (gpsUpdatePending.compareAndSet(false, true)) {
             uiHandler.post(procesadorGpsRunnable)
@@ -493,7 +497,11 @@ class MapManager(
         ahoraMs: Long
     ) {
         if (ultimoTickGpsTime > 0L) {
-            duracionAnimacionActual = (ahoraMs - ultimoTickGpsTime).coerceIn(700L, 1500L)
+            // FIX-INTERPOLATOR-LAG: Permitir tiempos de interpolación bajos (hasta 100ms).
+            // Forzar un mínimo de 700ms causaba que en radios con GPS a 5Hz o 10Hz
+            // el marcador se moviera a 1/7 de su velocidad real, acumulando un lag
+            // progresivo kilométrico a velocidades de autopista.
+            duracionAnimacionActual = (ahoraMs - ultimoTickGpsTime).coerceIn(100L, 2000L)
         }
         ultimoTickGpsTime = ahoraMs
 
@@ -513,17 +521,21 @@ class MapManager(
 
     /**
      * Dispara la consulta de radares si el zoom y la distancia lo requieren.
-     * FIX-COMPLEXITY (S3776): extraído para eliminar el lambda anidado dentro
-     * de procesarTickGpsEnMain. Siempre llamado desde Main thread.
+     * FIX-RADAR-NULL-MAP: early return si googleMap == null. Antes se usaba
+     * ZOOM_NORMAL como fallback, que está por encima de MIN_ZOOM_LEVEL,
+     * disparando consultas antes de que el mapa estuviese inicializado.
      */
     private fun consultarRadaresSiProcede(location: Location, lat: Double, lng: Double) {
         if (!radaresActivos) return
-        val zoom = googleMap?.cameraPosition?.zoom ?: ZOOM_NORMAL
+        val map = googleMap ?: return          // FIX-RADAR-NULL-MAP
+        val zoom = map.cameraPosition.zoom
         if (!radarOverlay.shouldRefresh(location, zoom)) return
+
+        if (!radarRepo.puedeConsultar()) return // FIX-WATCHDOG-SILENCIOSO
 
         radarRepo.consultar(lat, lng) { radares ->
             if (liberado.get() || !radaresActivos) return@consultar
-            googleMap?.let { map -> radarOverlay.actualizar(map, radares, location) }
+            radarOverlay.actualizar(map, radares, location)
         }
     }
 
@@ -556,8 +568,7 @@ class MapManager(
 
         animadorMarcador.cancel()
         animadorMarcador.duration = duracionAnimacionActual
-        // FIX-SETFLOATVALUES: no se llama setFloatValues aquí — los valores
-        // 0f,1f ya están fijados en ofFloat(0f,1f) de la declaración.
+        // FIX-SETFLOATVALUES: los valores 0f,1f ya están fijados en ofFloat(0f,1f).
         // start() los reutiliza sin allocar PropertyValuesHolder.
         animadorMarcador.start()
     }
@@ -579,10 +590,17 @@ class MapManager(
     private fun actualizarCamaraEnVivo(posicion: LatLng, bearing: Float) {
         // moveCamera en lugar de animateCamera: Maps ya recibe posiciones
         // interpoladas por animadorMarcador. animateCamera añadiría un segundo
-        // ValueAnimator interno que compite por GPU con el nuestro.
+        // ValueAnimator que compite por GPU con el nuestro.
+        
+        // FIX-DICTATORIAL-ZOOM: Respetar el zoom manual del usuario.
+        // Si forzamos ZOOM_NORMAL en cada tick, el usuario no puede hacer
+        // pinch-to-zoom (el mapa volvería violentamente a 17f cada 5 metros).
+        val currentZoom = googleMap?.cameraPosition?.zoom ?: 0f
+        val zoomAplicar = if (currentZoom > 10f) currentZoom else ZOOM_NORMAL
+
         val camara = CameraPosition.Builder()
             .target(posicion)
-            .zoom(ZOOM_NORMAL)
+            .zoom(zoomAplicar)
             .bearing(bearing)
             .tilt(TILT)
             .build()
@@ -637,9 +655,8 @@ class MapManager(
 
     /**
      * FIX-DISTBUFFER: FloatArray(1) pre-allocado — cero alloc por llamada.
-     * Solo se usa en moverCamaraSiNecesario, donde la precisión Haversine
+     * Solo usado en moverCamaraSiNecesario donde la precisión Haversine
      * es necesaria para el umbral métrico de 5m.
-     * El hot path del animador usa comparación Manhattan (ver UMBRAL_MOVIMIENTO_DEG).
      */
     private fun distanciaLatLng(p1: LatLng, p2: LatLng): Float {
         Location.distanceBetween(

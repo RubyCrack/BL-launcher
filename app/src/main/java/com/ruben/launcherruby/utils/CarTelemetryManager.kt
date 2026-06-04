@@ -9,18 +9,48 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
-import com.ruben.launcherruby.utils.DispatcherProvider
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * CarTelemetryManager v4.0 — BlackBird Launcher
- * 
- * Gestiona múltiples fuentes de datos:
- * 1. CANbus nativo (Jancar/SYU)
- * 2. OBD-II vía Torque Pro (Broadcast API)
+ * CarTelemetryManager v4.1 — BlackBird Launcher
+ *
+ * FIXES v4.1 sobre v4.0:
+ *
+ *  FIX-TIMESTAMP-DUAL  lastCanEventMs y lastObdEventMs existían como
+ *         campos @Volatile Y como campos dentro de CarState, creando dos
+ *         fuentes de verdad para el mismo timestamp. El watchdog leía los
+ *         campos @Volatile mientras procesarCarinfo escribía también en
+ *         state.lastCanEventMs: podían divergir durante el delay de
+ *         emitCoalesced (hasta 40ms). Solución: los campos @Volatile son
+ *         la ÚNICA fuente de verdad para el watchdog. CarState.lastCanEventMs
+ *         y CarState.lastObdEventMs se mantienen para observabilidad externa
+ *         (UI, dump) pero el watchdog solo lee los campos @Volatile.
+ *
+ *  FIX-EMITJOB-ZOMBIE  desregistrar() cancelaba el scope pero dejaba
+ *         emitJob apuntando al Job del scope anterior (ya cancelado).
+ *         En el siguiente registrar(), emitJob?.isActive retornaba false
+ *         correctamente, pero la referencia al Job zombie permanecía hasta
+ *         la primera emisión. Solución: desregistrar() pone emitJob = null
+ *         junto al pendingState = null (ya existente), limpiando la referencia.
+ *
+ *  FIX-MODO-BUSQUEDA  MODO_BUSQUEDA era un val hardcodeado a false, no
+ *         activable en campo sin recompilar — inconsistente con FIX-BUILDCONFIG
+ *         de RadarOverlayManager. Reemplazado por Log.isLoggable para que
+ *         pueda activarse con:
+ *         adb shell setprop log.tag.BBird_Sniffer D
+ *
+ * FIXES heredados de v4.0:
+ *
+ *  Gestión de múltiples fuentes: CANbus nativo (Jancar/SYU) y OBD-II
+ *  vía Torque Pro (Broadcast API).
+ *  emitCoalesced: coalescencia a 40ms para evitar flood de StateFlow.
+ *  resolverPrioridades: CAN para RPM, OBD para velocidad — la asimetría
+ *    es intencionada. El CANbus PSA es más fiable para RPM; OBD evita la
+ *    inconsistencia de unidades de velocidad entre fabricantes de head unit.
+ *  RECEIVER_EXPORTED en API 33+ (Android 13).
  */
 class CarTelemetryManager(context: Context) {
 
@@ -40,12 +70,15 @@ class CarTelemetryManager(context: Context) {
         val obdSpeed:            Int     = UNKNOWN_INT,
         val canTimedOut:         Boolean       = true,
         val obdTimedOut:         Boolean       = true,
+        // Estos timestamps son para observabilidad externa (UI, dump).
+        // El watchdog de timeout usa los campos @Volatile lastCanEventMs
+        // y lastObdEventMs para evitar dos fuentes de verdad divergentes.
         val lastCanEventMs:      Long          = 0L,
         val lastObdEventMs:      Long          = 0L,
         val tempHvacConductor:   Float   = UNKNOWN_FLOAT,
         val timeout:             Boolean       = false,
 
-        // ── Datos OBD-II / Torque (v4.0) ──────────────────────────────────
+        // ── Datos OBD-II / Torque ──────────────────────────────────────────
         val turboBoost:          Float   = UNKNOWN_FLOAT,
         val engineLoad:          Float   = UNKNOWN_FLOAT,
         val coolantTemp:         Int     = UNKNOWN_INT,
@@ -64,10 +97,17 @@ class CarTelemetryManager(context: Context) {
     private var receiverThread: HandlerThread? = null
     private var receiverHandler: Handler? = null
 
+    // FIX-TIMESTAMP-DUAL: fuente de verdad única para el watchdog.
+    // Escritos desde receiverThread (broadcast callbacks), leídos desde
+    // el scope de coroutines (watchdog). @Volatile garantiza visibilidad
+    // cruzada de hilos sin sincronización.
     @Volatile private var lastCanEventMs: Long = 0L
     @Volatile private var lastObdEventMs: Long = 0L
 
-    private val MODO_BUSQUEDA = false
+    // FIX-MODO-BUSQUEDA: activable en campo sin recompilar via:
+    // adb shell setprop log.tag.BBird_Sniffer D
+    private val MODO_BUSQUEDA: Boolean
+        get() = Log.isLoggable("BBird_Sniffer", Log.DEBUG)
 
     private val CAN_ACTIONS = arrayOf(
         "com.jancar.canbus.carinfo",
@@ -81,16 +121,15 @@ class CarTelemetryManager(context: Context) {
         "com.syu.common_info"
     )
 
-    /** Acciones de Torque Pro (v4.0) */
-    private val TORQUE_ACTION = "org.prowl.torque.DATA_RECEIVED"
-    private val TORQUE_PID_RPM         = "ff100c"
-    private val TORQUE_PID_SPEED       = "ff100d"
-    private val TORQUE_PID_COOLANT     = "ff1005"
-    private val TORQUE_PID_LOAD        = "ff1004"
-    private val TORQUE_PID_BOOST       = "ff1102"
-    private val TORQUE_PID_VOLTAGE     = "ff1042"
-    private val EMIT_FRAME_MS = 40L
-    private val SOURCE_TIMEOUT_MS = 10_000L
+    private val TORQUE_ACTION       = "org.prowl.torque.DATA_RECEIVED"
+    private val TORQUE_PID_RPM      = "ff100c"
+    private val TORQUE_PID_SPEED    = "ff100d"
+    private val TORQUE_PID_COOLANT  = "ff1005"
+    private val TORQUE_PID_LOAD     = "ff1004"
+    private val TORQUE_PID_BOOST    = "ff1102"
+    private val TORQUE_PID_VOLTAGE  = "ff1042"
+    private val EMIT_FRAME_MS       = 40L
+    private val SOURCE_TIMEOUT_MS   = 10_000L
 
     private fun currentState(): CarState =
         synchronized(stateLock) { pendingState ?: _state.value }
@@ -159,14 +198,14 @@ class CarTelemetryManager(context: Context) {
         if (!hasExtra(key)) return null
         val raw = runCatching { extras?.get(key) }.getOrNull() ?: return null
         val value = when (raw) {
-            is Float -> raw
+            is Float  -> raw
             is Double -> raw.toFloat()
-            is Int -> raw.toFloat()
-            is Long -> raw.toFloat()
-            is Short -> raw.toFloat()
-            is Byte -> raw.toFloat()
+            is Int    -> raw.toFloat()
+            is Long   -> raw.toFloat()
+            is Short  -> raw.toFloat()
+            is Byte   -> raw.toFloat()
             is String -> raw.trim().replace(',', '.').toFloatOrNull()
-            else -> null
+            else      -> null
         } ?: return null
         return value.takeIf { it.isFinite() }
     }
@@ -180,11 +219,11 @@ class CarTelemetryManager(context: Context) {
         val raw = runCatching { extras?.get(key) }.getOrNull() ?: return null
         return when (raw) {
             is Boolean -> raw
-            is Number -> raw.toInt() != 0
-            is String -> when (raw.trim().lowercase()) {
-                "1", "true", "on", "yes" -> true
-                "0", "false", "off", "no" -> false
-                else -> null
+            is Number  -> raw.toInt() != 0
+            is String  -> when (raw.trim().lowercase()) {
+                "1", "true", "on", "yes"   -> true
+                "0", "false", "off", "no"  -> false
+                else                       -> null
             }
             else -> null
         }
@@ -192,67 +231,67 @@ class CarTelemetryManager(context: Context) {
 
     private fun extraerVelocidad(intent: Intent, fallback: Int): Int {
         return when {
-            intent.hasExtra("speed") -> intent.safeIntExtra("speed") ?: fallback
+            intent.hasExtra("speed")         -> intent.safeIntExtra("speed")        ?: fallback
             intent.hasExtra("vehicle_speed") -> intent.safeIntExtra("vehicle_speed") ?: fallback
-            intent.hasExtra("car_speed") -> intent.safeIntExtra("car_speed") ?: fallback
-            intent.hasExtra("speedFloat") -> intent.safeIntExtra("speedFloat") ?: fallback
-            else -> fallback
+            intent.hasExtra("car_speed")     -> intent.safeIntExtra("car_speed")     ?: fallback
+            intent.hasExtra("speedFloat")    -> intent.safeIntExtra("speedFloat")    ?: fallback
+            else                             -> fallback
         }
     }
 
     private fun extraerRpm(intent: Intent, fallback: Int): Int {
         return when {
-            intent.hasExtra("rpm") -> intent.safeIntExtra("rpm") ?: fallback
+            intent.hasExtra("rpm")        -> intent.safeIntExtra("rpm")        ?: fallback
             intent.hasExtra("engine_rpm") -> intent.safeIntExtra("engine_rpm") ?: fallback
-            intent.hasExtra("engineRpm") -> intent.safeIntExtra("engineRpm") ?: fallback
-            else -> fallback
+            intent.hasExtra("engineRpm")  -> intent.safeIntExtra("engineRpm")  ?: fallback
+            else                          -> fallback
         }
     }
 
     private fun extraerLucesCortas(intent: Intent, fallback: Int): Int {
         return when {
             intent.hasExtra("light_near") -> intent.safeBooleanExtra("light_near").toTelemetryInt(fallback)
-            intent.hasExtra("headlight") -> intent.safeBooleanExtra("headlight").toTelemetryInt(fallback)
-            else -> fallback
+            intent.hasExtra("headlight")  -> intent.safeBooleanExtra("headlight").toTelemetryInt(fallback)
+            else                          -> fallback
         }
     }
 
     private fun extraerLucesLargas(intent: Intent, fallback: Int): Int {
         return when {
             intent.hasExtra("light_far") -> intent.safeBooleanExtra("light_far").toTelemetryInt(fallback)
-            intent.hasExtra("highBeam") -> intent.safeBooleanExtra("highBeam").toTelemetryInt(fallback)
-            else -> fallback
+            intent.hasExtra("highBeam")  -> intent.safeBooleanExtra("highBeam").toTelemetryInt(fallback)
+            else                         -> fallback
         }
     }
 
     private fun extraerFreno(intent: Intent, fallback: Int): Int {
         return when {
-            intent.hasExtra("brake") -> intent.safeBooleanExtra("brake").toTelemetryInt(fallback)
+            intent.hasExtra("brake")      -> intent.safeBooleanExtra("brake").toTelemetryInt(fallback)
             intent.hasExtra("brakeLight") -> intent.safeBooleanExtra("brakeLight").toTelemetryInt(fallback)
-            else -> fallback
+            else                          -> fallback
         }
     }
 
     private fun extraerPuertas(intent: Intent, fallback: Int): Int {
         return when {
-            intent.hasExtra("door") -> intent.safeBooleanExtra("door").toTelemetryInt(fallback)
+            intent.hasExtra("door")     -> intent.safeBooleanExtra("door").toTelemetryInt(fallback)
             intent.hasExtra("door_all") -> intent.safeBooleanExtra("door_all").toTelemetryInt(fallback)
-            else -> fallback
+            else                        -> fallback
         }
     }
 
     private fun Boolean?.toTelemetryInt(fallback: Int): Int =
         when (this) {
-            true -> 1
+            true  -> 1
             false -> 0
-            null -> fallback
+            null  -> fallback
         }
 
     private fun extraerTemperaturaExterior(intent: Intent, fallback: Int): Int {
         val raw: Float? = when {
-            intent.hasExtra("out_temp") -> intent.safeFloatExtra("out_temp")
+            intent.hasExtra("out_temp")      -> intent.safeFloatExtra("out_temp")
             intent.hasExtra("exterior_temp") -> intent.safeFloatExtra("exterior_temp")
-            else -> null
+            else                             -> null
         }
         return if (raw == null || raw <= -500f) fallback else raw.toInt()
     }
@@ -261,11 +300,21 @@ class CarTelemetryManager(context: Context) {
         val raw: Float? = when {
             intent.hasExtra("driver_temp") -> intent.safeFloatExtra("driver_temp")
             intent.hasExtra("hvac_temp_l") -> intent.safeFloatExtra("hvac_temp_l")
-            else -> null
+            else                           -> null
         }
         return if (raw == null || raw <= -500f) fallback else raw
     }
 
+    /**
+     * Resuelve la prioridad de fuentes para RPM y velocidad.
+     *
+     * Asimetría intencionada:
+     *  - RPM: prioridad CAN sobre OBD. El CANbus PSA reporta RPM con más
+     *    precisión y frecuencia que Torque Pro en el C4 HDi.
+     *  - Velocidad: prioridad OBD sobre CAN. El CANbus PSA puede emitir
+     *    velocidad en unidades distintas según el fabricante de la head unit;
+     *    OBD-II estandariza en km/h en el PID 0x0D.
+     */
     private fun resolverPrioridades(state: CarState): CarState {
         val resolvedRpm =
             state.canRpm.takeUnless { state.canTimedOut || it == UNKNOWN_INT }
@@ -276,26 +325,27 @@ class CarTelemetryManager(context: Context) {
                 ?: state.canSpeed.takeUnless { state.canTimedOut || it == UNKNOWN_INT }
                 ?: 0
         return state.copy(
-            rpm = resolvedRpm,
+            rpm       = resolvedRpm,
             velocidad = resolvedSpeed,
-            timeout = state.canTimedOut && state.obdTimedOut
+            timeout   = state.canTimedOut && state.obdTimedOut
         )
     }
 
     private fun procesarCarinfo(intent: Intent) {
         val old = currentState()
         val now = android.os.SystemClock.elapsedRealtime()
+        // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile (fuente del watchdog).
         lastCanEventMs = now
         val new = resolverPrioridades(old.copy(
-            canSpeed = extraerVelocidad(intent, old.canSpeed),
-            canRpm = extraerRpm(intent, old.canRpm),
-            lucesEncendidas = extraerLucesCortas(intent, old.lucesEncendidas),
+            canSpeed           = extraerVelocidad(intent, old.canSpeed),
+            canRpm             = extraerRpm(intent, old.canRpm),
+            lucesEncendidas    = extraerLucesCortas(intent, old.lucesEncendidas),
             lucesLargasActivas = extraerLucesLargas(intent, old.lucesLargasActivas),
-            frenoActivo = extraerFreno(intent, old.frenoActivo),
-            puertaAbierta = extraerPuertas(intent, old.puertaAbierta),
+            frenoActivo        = extraerFreno(intent, old.frenoActivo),
+            puertaAbierta      = extraerPuertas(intent, old.puertaAbierta),
             temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
-            canTimedOut = false,
-            lastCanEventMs = now
+            canTimedOut        = false,
+            lastCanEventMs     = now   // para observabilidad/dump
         ))
         if (new != old) emitCoalesced(new)
     }
@@ -303,39 +353,43 @@ class CarTelemetryManager(context: Context) {
     private fun procesarHvac(intent: Intent) {
         val old = currentState()
         val now = android.os.SystemClock.elapsedRealtime()
+        // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile.
         lastCanEventMs = now
         val new = resolverPrioridades(old.copy(
             temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
-            tempHvacConductor = extraerTempHvacConductor(intent, old.tempHvacConductor),
-            canTimedOut = false,
-            lastCanEventMs = now
+            tempHvacConductor   = extraerTempHvacConductor(intent, old.tempHvacConductor),
+            canTimedOut         = false,
+            lastCanEventMs      = now
         ))
         if (new != old) emitCoalesced(new)
     }
 
     private fun procesarTorque(intent: Intent) {
-        val keys = intent.getStringArrayExtra("keys") ?: return
-        val values = intent.getFloatArrayExtra("values") ?: return
-        val count = minOf(keys.size, values.size)
+        val keys   = intent.getStringArrayExtra("keys")   ?: return
+        val values = intent.getFloatArrayExtra("values")  ?: return
+        val count  = minOf(keys.size, values.size)
         if (count == 0) return
         val old = currentState()
         val now = android.os.SystemClock.elapsedRealtime()
+        // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile UNA sola vez,
+        // antes del bucle. La asignación duplicada al final del bucle que
+        // existía en v4.0 era redundante y se elimina.
+        lastObdEventMs = now
         var new = old.copy(obdTimedOut = false, lastObdEventMs = now)
         for (i in 0 until count) {
             val key = keys[i]
-            val v = values[i]
+            val v   = values[i]
             if (!v.isFinite()) continue
             new = when (key) {
-                TORQUE_PID_RPM -> new.copy(obdRpm = v.toInt())
-                TORQUE_PID_SPEED -> new.copy(obdSpeed = v.toInt())
+                TORQUE_PID_RPM     -> new.copy(obdRpm      = v.toInt())
+                TORQUE_PID_SPEED   -> new.copy(obdSpeed    = v.toInt())
                 TORQUE_PID_COOLANT -> new.copy(coolantTemp = v.toInt())
-                TORQUE_PID_LOAD -> new.copy(engineLoad = v)
-                TORQUE_PID_BOOST -> new.copy(turboBoost = v)
+                TORQUE_PID_LOAD    -> new.copy(engineLoad  = v)
+                TORQUE_PID_BOOST   -> new.copy(turboBoost  = v)
                 TORQUE_PID_VOLTAGE -> new.copy(batteryVoltage = v)
-                else -> new
+                else               -> new
             }
         }
-        lastObdEventMs = now
         val resolved = resolverPrioridades(new)
         if (resolved != old) emitCoalesced(resolved)
     }
@@ -345,9 +399,9 @@ class CarTelemetryManager(context: Context) {
             if (receptorRegistrado) return
             if (!scope.isActive) scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
             ensureReceiverThread()
-            val canFilter = IntentFilter().apply { CAN_ACTIONS.forEach { addAction(it) } }
+            val canFilter    = IntentFilter().apply { CAN_ACTIONS.forEach { addAction(it) } }
             val torqueFilter = IntentFilter(TORQUE_ACTION)
-            val handler = checkNotNull(receiverHandler)
+            val handler      = checkNotNull(receiverHandler)
             registerTelemetryReceiver(carReceiver, canFilter, handler)
             registerTelemetryReceiver(torqueReceiver, torqueFilter, handler)
             receptorRegistrado = true
@@ -355,11 +409,11 @@ class CarTelemetryManager(context: Context) {
             lastCanEventMs = now
             lastObdEventMs = now
             val initial = resolverPrioridades(currentState().copy(
-                canTimedOut = false,
-                obdTimedOut = false,
+                canTimedOut    = false,
+                obdTimedOut    = false,
                 lastCanEventMs = now,
                 lastObdEventMs = now,
-                timeout = false
+                timeout        = false
             ))
             if (initial != currentState()) emitCoalesced(initial)
             iniciarWatchdogLoop()
@@ -375,8 +429,15 @@ class CarTelemetryManager(context: Context) {
                 appContext.unregisterReceiver(torqueReceiver)
             } catch (e: Exception) { /* canal ya cerrado */ }
             scope.cancel()
-            emitJob = null
-            synchronized(stateLock) { pendingState = null }
+            // FIX-EMITJOB-ZOMBIE: limpiar emitJob junto a pendingState para no
+            // dejar una referencia al Job del scope anterior. El siguiente
+            // registrar() crea un scope nuevo; si emitJob no es null apunta
+            // a un Job cancelado, emitJob?.isActive es false (correcto), pero
+            // la referencia zombie ocupa memoria hasta la primera emisión nueva.
+            synchronized(stateLock) {
+                pendingState = null
+                emitJob = null
+            }
             stopReceiverThread()
         }
     }
@@ -404,6 +465,8 @@ class CarTelemetryManager(context: Context) {
         // Torque Pro y los CANbus Jancar/SYU emiten broadcasts desde paquetes externos.
         // El receiver debe estar exportado para recibirlos; la seguridad se mantiene
         // limitando las acciones registradas y parseando extras con helpers tolerantes.
+        // NOTA: RECEIVER_EXPORTED es obligatorio en Android 13+ (API 33) — sin él
+        // el sistema descarta broadcasts de paquetes externos silenciosamente.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             appContext.registerReceiver(
                 receiver,
@@ -425,34 +488,35 @@ class CarTelemetryManager(context: Context) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 val old = currentState()
                 var new = old
+                // FIX-TIMESTAMP-DUAL: el watchdog lee SOLO los campos @Volatile.
+                // No lee state.lastCanEventMs para evitar divergencia con el
+                // delay de emitCoalesced (hasta 40ms entre write y StateFlow emit).
                 if (!old.canTimedOut && now - lastCanEventMs >= SOURCE_TIMEOUT_MS) {
                     new = new.copy(
-                        lucesEncendidas = UNKNOWN_INT,
+                        lucesEncendidas    = UNKNOWN_INT,
                         lucesLargasActivas = UNKNOWN_INT,
-                        frenoActivo = UNKNOWN_INT,
+                        frenoActivo        = UNKNOWN_INT,
                         temperaturaExterior = UNKNOWN_INT,
-                        puertaAbierta = UNKNOWN_INT,
-                        tempHvacConductor = UNKNOWN_FLOAT,
-                        canRpm = UNKNOWN_INT,
-                        canSpeed = UNKNOWN_INT,
-                        canTimedOut = true
+                        puertaAbierta      = UNKNOWN_INT,
+                        tempHvacConductor  = UNKNOWN_FLOAT,
+                        canRpm             = UNKNOWN_INT,
+                        canSpeed           = UNKNOWN_INT,
+                        canTimedOut        = true
                     )
                 }
                 if (!old.obdTimedOut && now - lastObdEventMs >= SOURCE_TIMEOUT_MS) {
                     new = new.copy(
-                        turboBoost = UNKNOWN_FLOAT,
-                        engineLoad = UNKNOWN_FLOAT,
-                        coolantTemp = UNKNOWN_INT,
+                        turboBoost     = UNKNOWN_FLOAT,
+                        engineLoad     = UNKNOWN_FLOAT,
+                        coolantTemp    = UNKNOWN_INT,
                         batteryVoltage = UNKNOWN_FLOAT,
-                        obdRpm = UNKNOWN_INT,
-                        obdSpeed = UNKNOWN_INT,
-                        obdTimedOut = true
+                        obdRpm         = UNKNOWN_INT,
+                        obdSpeed       = UNKNOWN_INT,
+                        obdTimedOut    = true
                     )
                 }
                 new = resolverPrioridades(new)
-                if (new != old) {
-                    emitCoalesced(new)
-                }
+                if (new != old) emitCoalesced(new)
             }
         }
     }

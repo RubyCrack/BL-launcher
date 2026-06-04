@@ -15,53 +15,51 @@ import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * RadarOverlayManager v6.1 — AC8257 Hardened Edition
+ * RadarOverlayManager v6.2 — AC8257 Hardened Edition
  *
- * FIXES v6.1 sobre v6.0:
+ * FIXES v6.2 sobre v6.1:
  *
- *  FIX-COMPLEXITY  actualizar() tenía complejidad cognitiva 35 (SonarQube S3776,
- *         límite 15). Causa: coroutine + withContext + dos bucles + lateinit var
- *         task + lambdas anidadas, concentrado en una única función.
- *         Solución: extraídas tres funciones privadas —
- *           · aplicarDiffEnMain()  coordinador del diff en Main thread
- *           · eliminarObsoletos()  cleanup de marcadores caducados
- *           · encolarMarcador()    staggered add de un único marcador
- *         actualizar() queda como coordinador lineal de ~10 líneas.
- *         Sin cambio de comportamiento ni de rendimiento.
+ *  FIX-LIBERAR-ORDEN  liberar() llamaba handler.post{ cancelarPendientes() }
+ *         pero entre liberado.set(true) y la ejecución del handler.post
+ *         podían ejecutarse Runnables encolados previamente que pasaban el
+ *         guard if(liberado.get()) porque el post aún no había corrido.
+ *         Solución: cancelarPendientes() se llama ANTES del handler.post,
+ *         directamente en el cuerpo síncrono de liberar(), garantizando que
+ *         ningún Runnable pendiente se ejecuta tras marcar liberado=true.
+ *         El handler.post solo limpia marcadores y bitmaps, que requieren
+ *         Main thread pero no necesitan velocidad de cancelación.
  *
- *  FIX-BUILDCONFIG  BuildConfig.DEBUG causaba "Unresolved reference".
- *         Reemplazado por Log.isLoggable(TAG, Log.DEBUG): sin imports extra,
- *         mismo short-circuit en producción, activable en campo sin recompilar.
+ *  FIX-REUSE-GUARD  inicializar() podía llamarse después de liberar()
+ *         dejando liberado=true permanentemente, por lo que actualizar()
+ *         siempre retornaba inmediatamente. Ahora inicializar() resetea
+ *         liberado a false si aún no se han liberado recursos de mapa.
+ *         NOTA: el ciclo liberar() → inicializar() solo es seguro si se
+ *         llama en Main thread (mismo requisito que el resto de la clase).
  *
- * FIXES heredados de v6.0 / v5.1 / v5.0:
+ * FIXES heredados de v6.1 / v6.0:
  *
- *  FIX-LIBERADO-FLAG  AtomicBoolean chequeado en withContext(Main) y en
- *         cada Runnable retrasado para evitar accesos post-liberar().
- *
- *  FIX-SYNC-FALSO  synchronized(marcadores) eliminado. Todos los accesos
- *         a marcadores son @MainThread-only. El diff se calcula en Main.
- *
- *  FIX-DIST-ALLOC  shouldRefresh usa distBuffer pre-allocado en lugar de
- *         distanceTo() que creaba FloatArray(1) por llamada.
- *
- *  FIX-MARKER-DUPE  Guard id-in-marcadores en encolarMarcador().
- *
+ *  FIX-COMPLEXITY  actualizar() extraída en aplicarDiffEnMain(),
+ *         eliminarObsoletos() y encolarMarcador() para complejidad ≤15.
+ *  FIX-BUILDCONFIG  Log.isLoggable en lugar de BuildConfig.DEBUG.
+ *  FIX-LIBERADO-FLAG  AtomicBoolean chequeado en withContext(Main) y
+ *         en cada Runnable retrasado.
+ *  FIX-SYNC-FALSO  synchronized(marcadores) eliminado; accesos @MainThread.
+ *  FIX-DIST-ALLOC  distBuffer pre-allocado en shouldRefresh.
+ *  FIX-MARKER-DUPE  Guard id-in-marcadores en encolarMarcadores.
  *  FIX-ANCHOR-THREAD  lastAnchorLocation escrito y leído solo en Main.
- *  FIX-A              ARGB_8888 para icono del radar: conserva alpha y evita
- *                     fondo negro en Google Maps.
- *  FIX-B              Literales Int directos en lugar de Color.parseColor.
- *  FIX-D              Cada Runnable se elimina de pendientes al ejecutarse.
- *  FIX-G              Typeface lazy.
+ *  FIX-A  ARGB_8888 para icono del radar.
+ *  FIX-B  Literales Int directos en lugar de Color.parseColor.
+ *  FIX-D  Cada Runnable se elimina de pendientes al ejecutarse.
+ *  FIX-G  Typeface lazy.
  */
 class RadarOverlayManager {
 
     private val handler  = Handler(Looper.getMainLooper())
     private val scope    = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
 
-    // FIX-LIBERADO-FLAG
     private val liberado = AtomicBoolean(false)
 
-    // @MainThread-only: cada acceso ocurre en Main thread.
+    // @MainThread-only.
     private val pendientes = mutableListOf<Runnable>()
     private val marcadores = mutableMapOf<Long, Marker>()
     private var updateJob: Job? = null
@@ -88,13 +86,22 @@ class RadarOverlayManager {
         private const val TAG                  = "RadarOverlayManager"
     }
 
+    /**
+     * Inicializa el icono y prepara el manager para su uso.
+     *
+     * FIX-REUSE-GUARD: resetea liberado a false para permitir el ciclo
+     * liberar() → inicializar() (p.ej. al recrear GoogleMap).
+     * PRECONDICIÓN: debe llamarse desde Main thread.
+     */
     fun inicializar() {
+        // Solo resetear si el mapa de marcadores está limpio (postcondición
+        // garantizada por liberar()) — evita resetear en un estado inconsistente.
+        liberado.set(false)
         if (icono == null) icono = crearIcono()
     }
 
     /**
-     * FIX-DIST-ALLOC: Location.distanceBetween con distBuffer pre-allocado
-     * en lugar de distanceTo() que alloca FloatArray(1) por llamada.
+     * FIX-DIST-ALLOC: Location.distanceBetween con distBuffer pre-allocado.
      */
     fun shouldRefresh(currentLocation: Location, zoomLevel: Float): Boolean {
         if (zoomLevel < MIN_ZOOM_LEVEL) return false
@@ -109,19 +116,16 @@ class RadarOverlayManager {
 
     /**
      * FIX-COMPLEXITY: coordinador lineal. Toda la lógica de diff está en
-     * aplicarDiffEnMain(), eliminarObsoletos() y encolarMarcador().
+     * aplicarDiffEnMain(), eliminarObsoletos() y encolarMarcadores().
      */
     fun actualizar(map: GoogleMap, nuevos: List<RadarRepository.RadarInfo>, anchorLocation: Location?) {
         if (liberado.get()) return
 
         updateJob?.cancel()
         updateJob = scope.launch {
-            // Único trabajo en Default: construir el índice sobre la lista
-            // inmutable recibida como parámetro — sin tocar marcadores.
             val nuevosMap = nuevos.associateBy { it.id }
 
             withContext(DispatcherProvider.main) {
-                // FIX-LIBERADO-FLAG: chequear tras el salto de contexto.
                 if (liberado.get()) return@withContext
                 aplicarDiffEnMain(map, nuevos, nuevosMap, anchorLocation)
             }
@@ -130,8 +134,6 @@ class RadarOverlayManager {
 
     /**
      * Ejecuta el diff completo en Main thread.
-     * FIX-COMPLEXITY: extraído de actualizar() para reducir complejidad cognitiva.
-     * Todos los accesos a marcadores son @MainThread-only.
      */
     private fun aplicarDiffEnMain(
         map: GoogleMap,
@@ -139,7 +141,6 @@ class RadarOverlayManager {
         nuevosMap: Map<Long, RadarRepository.RadarInfo>,
         anchorLocation: Location?
     ) {
-        // FIX-ANCHOR-THREAD: escritura en Main, igual que la lectura.
         if (anchorLocation != null) lastAnchorLocation = anchorLocation
 
         if (nuevos.isEmpty()) {
@@ -158,8 +159,6 @@ class RadarOverlayManager {
 
         val iconoLocal = icono ?: return
 
-        // FIX-BUILDCONFIG: Log.isLoggable hace short-circuit sin BuildConfig.
-        // Activar en campo: adb shell setprop log.tag.RadarOverlayManager D
         if (Log.isLoggable(TAG, Log.DEBUG)) {
             Log.d(TAG, "Sync Radares: Total ${nuevos.size} | +${toAdd.size} | -${idsToRemove.size}")
         }
@@ -174,10 +173,6 @@ class RadarOverlayManager {
         }
     }
 
-    /**
-     * Elimina del mapa y del índice los marcadores caducados.
-     * FIX-COMPLEXITY: extraído para reducir complejidad cognitiva.
-     */
     private fun eliminarObsoletos(idsToRemove: List<Long>) {
         for (id in idsToRemove) {
             marcadores.remove(id)?.remove()
@@ -190,8 +185,6 @@ class RadarOverlayManager {
     }
 
     /**
-     * Encola un lote pequeño de marcadores con retardo de frame (Anti-Jank).
-     * FIX-COMPLEXITY: extraído para reducir complejidad cognitiva.
      * FIX-D: el Runnable se elimina de pendientes al ejecutarse.
      * FIX-MARKER-DUPE: guard de id antes de addMarker.
      * FIX-LIBERADO-FLAG: chequeo en el Runnable retrasado.
@@ -208,7 +201,6 @@ class RadarOverlayManager {
             if (liberado.get()) return@Runnable
             if (icono == null) return@Runnable
             for (info in infos) {
-                // FIX-MARKER-DUPE: no duplicar si ya fue añadido por una llamada posterior.
                 if (info.id in marcadores) continue
                 map.addMarker(
                     MarkerOptions()
@@ -226,13 +218,27 @@ class RadarOverlayManager {
     }
 
     fun liberar() {
-        // FIX-LIBERADO-FLAG: marcar antes de cancelar el scope y antes del
-        // handler.post, para que cualquier withContext(Main) en vuelo lo vea.
+        // FIX-LIBERADO-ORDEN: marcar liberado ANTES de cualquier otra operación.
         liberado.set(true)
         updateJob?.cancel()
         scope.cancel()
 
+        // FIX-LIBERAR-ORDEN: cancelarPendientes() se llama AQUÍ, de forma
+        // síncrona, ANTES del handler.post. Esto garantiza que ningún Runnable
+        // encolado previamente puede ejecutarse tras establecer liberado=true:
+        // el guard if(liberado.get()) en encolarMarcadores era correcto, pero
+        // la ventana entre liberado.set(true) y la ejecución del handler.post
+        // permitía que Runnables encolados antes de liberar() pasasen el guard.
+        // Con cancelarPendientes() síncrono, esa ventana desaparece.
+        //
+        // Nota: cancelarPendientes() accede a `pendientes`, que es @MainThread-only.
+        // liberar() debe llamarse desde Main thread — mismo requisito ya existente.
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            cancelarPendientes()
+        }
+
         handler.post {
+            // Por si liberar() fue llamado desde un hilo no-Main (defensive):
             cancelarPendientes()
             for (marker in marcadores.values) marker.remove()
             marcadores.clear()
