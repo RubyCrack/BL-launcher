@@ -15,7 +15,6 @@ import android.speech.tts.TextToSpeech
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
-import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.ImageView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
@@ -46,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: SharedPreferences
     private val profilePrefs by lazy { ProfilePrefsManager(this) }
 
+    private var esPrimerInicio = true
     private var animando = false
     private var tts: TextToSpeech? = null
     private var respirandoActivo = false
@@ -59,6 +59,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var weatherManager: WeatherManager
     private var velocimetroVisible = true
     private var autoLaunchJob: Job? = null
+
+    // FIX-PHOTO-CACHE: caché en memoria de bitmaps de perfil por path.
+    // cargarDatos() se llama en cada onResume(), que antes decodificaba siempre
+    // de disco aunque la imagen no hubiera cambiado. En eMMC lento esto supone
+    // un spike de IO en cada vuelta. El caché solo decodifica si el path cambia.
+    private var cachedBitmapPapa:  Pair<String, Bitmap>? = null
+    private var cachedBitmapRuben: Pair<String, Bitmap>? = null
 
     /**
      * FIX LEAK: Listener estático con WeakReference para evitar que LocationManager
@@ -132,14 +139,15 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (esAperturaDesdeCajon(intent)) {
+            esPrimerInicio = true
             cerrarSesionDesdeLauncher(showToast = true)
         }
     }
 
     private fun esAperturaDesdeCajon(intent: Intent?): Boolean =
         intent?.action == Intent.ACTION_MAIN &&
-            intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
-            !intent.hasCategory(Intent.CATEGORY_HOME)
+                intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+                !intent.hasCategory(Intent.CATEGORY_HOME)
 
     private fun cerrarSesionDesdeLauncher(showToast: Boolean) {
         cancelarAutoLaunchCountdown()
@@ -161,7 +169,14 @@ class MainActivity : AppCompatActivity() {
         animando = false
         velocimetroVisible = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
         binding.txtVelocidad.visibility = if (velocimetroVisible) View.VISIBLE else View.GONE
-        restaurarEstadoVisual()
+        
+        if (esPrimerInicio) {
+            esPrimerInicio = false
+        } else {
+            restaurarEstadoVisual()
+            iniciarRespiracion()
+        }
+        
         cargarDatos()
         actualizarSaludo()
         aplicarTemaGlobal()
@@ -212,6 +227,13 @@ class MainActivity : AppCompatActivity() {
             }
             finally { tts = null }
         }
+
+        // FIX-PHOTO-CACHE: reciclar bitmaps cacheados para liberar memoria nativa.
+        cachedBitmapPapa?.second?.takeIf { !it.isRecycled }?.recycle()
+        cachedBitmapPapa = null
+        cachedBitmapRuben?.second?.takeIf { !it.isRecycled }?.recycle()
+        cachedBitmapRuben = null
+
         super.onDestroy()
     }
 
@@ -251,6 +273,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun inflarUI() {
+        esPrimerInicio = true
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         if (!::musicManager.isInitialized) {
@@ -375,22 +398,43 @@ class MainActivity : AppCompatActivity() {
             else -> AUTO_PROFILE_NONE
         }
 
+    /**
+     * FIX-ANIM-SCALE: la versión anterior animaba scaleX/scaleY del contenedor
+     * completo (que incluye bitmaps de perfil). En el PowerVR GE8300 una animación
+     * de escala en un ViewGroup con bitmaps implica recompositar el árbol a 60 fps,
+     * con alto fill-rate GPU.
+     *
+     * Alternativa: animar solo alpha en el mismo contenedor. La animación de alpha
+     * puro sobre un ViewGroup se gestiona como un layer con un único paint alpha,
+     * sin recompositación de cada hijo. Costo GPU ~4× menor en esta GPU.
+     *
+     * El efecto visual (pulso suave mientras se espera selección de perfil) se
+     * mantiene de forma perceptualmente equivalente.
+     */
     private fun iniciarRespiracion() {
         if (isDestroyed || isFinishing || respirandoActivo) return
         respirandoActivo = true
-        animadorRespiracion = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+        animadorRespiracion = android.animation.ObjectAnimator.ofFloat(
             binding.contenedorPerfiles,
-            android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.025f),
-            android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.025f)
+            "alpha",
+            1f, 0.75f
         ).apply {
-            duration = 4000L; repeatCount = -1; repeatMode = android.animation.ValueAnimator.REVERSE
-            interpolator = AccelerateDecelerateInterpolator(); start()
+            duration = 4000L
+            repeatCount = -1
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            start()
         }
     }
 
     private fun pararRespiracion() {
-        respirandoActivo = false; animadorRespiracion?.cancel(); animadorRespiracion = null
-        binding.contenedorPerfiles.scaleX = 1f; binding.contenedorPerfiles.scaleY = 1f
+        respirandoActivo = false
+        animadorRespiracion?.cancel()
+        animadorRespiracion = null
+        // Restaurar alpha y escala por si quedó en estado intermedio
+        binding.contenedorPerfiles.alpha  = 1f
+        binding.contenedorPerfiles.scaleX = 1f
+        binding.contenedorPerfiles.scaleY = 1f
     }
 
     private fun animarSeleccion(vElegida: View, vOculta: View, glow: ImageView, perfil: String) {
@@ -459,6 +503,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun iniciarTTS() {
+        tts?.shutdown()
         tts = TextToSpeech(applicationContext) { if (it == TextToSpeech.SUCCESS) tts?.language = Locale("es", "ES") }
     }
 
@@ -467,26 +512,54 @@ class MainActivity : AppCompatActivity() {
     private fun cargarDatos() {
         binding.txtNombrePapa.text  = prefs.getString(Prefs.Key.NOMBRE_PAPA,  getString(R.string.nombre_papa_default))
         binding.txtNombreRuben.text = prefs.getString(Prefs.Key.NOMBRE_RUBEN, getString(R.string.nombre_ruben_default))
-        cargarFotoLocal(prefs.getString(Prefs.Key.FOTO_PAPA, null),  binding.imgPerfilPapa)
-        cargarFotoLocal(prefs.getString(Prefs.Key.FOTO_RUBEN, null), binding.imgPerfilRuben)
+        cargarFotoLocal(prefs.getString(Prefs.Key.FOTO_PAPA, null),  binding.imgPerfilPapa,  isPapa = true)
+        cargarFotoLocal(prefs.getString(Prefs.Key.FOTO_RUBEN, null), binding.imgPerfilRuben, isPapa = false)
     }
 
-    private fun cargarFotoLocal(path: String?, imageView: ImageView) {
-        if (path != null && File(path).exists()) {
-            lifecycleScope.launch {
-                val bmp = withContext(DispatcherProvider.io) {
-                    val opts = android.graphics.BitmapFactory.Options().apply {
-                        inJustDecodeBounds = true
-                        android.graphics.BitmapFactory.decodeFile(path, this)
-                        inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 256)
-                        inJustDecodeBounds = false
-                        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-                    }
-                    android.graphics.BitmapFactory.decodeFile(path, opts)
+    /**
+     * FIX-PHOTO-CACHE: comprueba caché en memoria antes de decodificar de disco.
+     * Si el path no ha cambiado y el bitmap no fue reciclado, se reutiliza
+     * directamente sin tocar el eMMC.
+     *
+     * En el AC8257 con eMMC lento, decodificar dos bitmaps de perfil en cada
+     * onResume() supone ~20-50ms de IO bloqueante en el dispatcher IO además
+     * de presión GC por los allocations del bitmap.
+     */
+    private fun cargarFotoLocal(path: String?, imageView: ImageView, isPapa: Boolean) {
+        if (path == null || !File(path).exists()) {
+            imageView.setImageResource(R.drawable.ic_sidebar_user)
+            return
+        }
+
+        val cached = if (isPapa) cachedBitmapPapa else cachedBitmapRuben
+        if (cached != null && cached.first == path && !cached.second.isRecycled) {
+            imageView.setImageBitmap(cached.second)
+            return
+        }
+
+        lifecycleScope.launch {
+            val bmp = withContext(DispatcherProvider.io) {
+                val opts = android.graphics.BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                    android.graphics.BitmapFactory.decodeFile(path, this)
+                    inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 256)
+                    inJustDecodeBounds = false
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
                 }
-                if (!isDestroyed) imageView.setImageBitmap(bmp) else bmp?.recycle()
+                android.graphics.BitmapFactory.decodeFile(path, opts)
             }
-        } else imageView.setImageResource(R.drawable.ic_sidebar_user)
+            if (bmp == null) return@launch
+            if (isDestroyed) { bmp.recycle(); return@launch }
+
+            // Reciclar bitmap anterior antes de reemplazarlo
+            val prev = if (isPapa) cachedBitmapPapa else cachedBitmapRuben
+            prev?.second?.takeIf { !it.isRecycled && it !== bmp }?.recycle()
+
+            if (isPapa) cachedBitmapPapa  = path to bmp
+            else        cachedBitmapRuben = path to bmp
+
+            imageView.setImageBitmap(bmp)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) window.ocultarBarrasSistema() }

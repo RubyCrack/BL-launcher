@@ -16,48 +16,43 @@ import com.ruben.launcherruby.utils.AudioEnergyFilter
 import kotlin.math.abs
 
 /**
- * RadioWaveView v5.5 — Visualizer-Race-Safe Edition
+ * RadioWaveView v5.6 — Bin-Average + Simplified-Invalidate Edition
  * Optimizado para MediaTek AC8257 / PowerVR GE8300
  *
- * FIXES v5.4 sobre v5.3:
+ * FIXES v5.6 sobre v5.5:
  *
- * FIX-SR-PASS (BUG-AEF-1 / BUG-RWV-1):
- *   analyze(dest) se llamaba sin el samplingRateHz, dejando el parámetro
- *   con su valor por defecto de 44100Hz aunque AudioEnergyFilter v1.1 ya
- *   soporta SR-aware desde el Visualizer callback.
- *   Los HALs del AC8257 operan habitualmente a 48000Hz; sin este fix, los
- *   límites de banda quedaban desplazados ~8.8%, lo que podía clasificar
- *   audio musical como "sonido de sistema" y suprimir la animación.
- *   Fix: pasar `s / 1000` como segundo argumento de analyze().
- *   El parámetro `s` de onFftDataCapture() es el SR en mHz según la API
- *   de Android; dividir por 1000 produce Hz. Verificado: 44100000/1000=44100,
- *   48000000/1000=48000. Sin regresión si el HAL devuelve 44100Hz.
+ * FIX-BIN-AVERAGE (BUG-RWV-5):
+ *   amplitudeFor() leía un único bin por barra:
+ *     val i = (index * halfSize / BAR_COUNT).coerceIn(0, halfSize - 1)
+ *     abs(currentFft[i]) * 0.0078125f
+ *   Un bin único tiene alta varianza frame-a-frame, especialmente en el rango
+ *   de frecuencias medias donde la densidad espectral es irregular en HUs chinas
+ *   con HAL AC8257. Aunque el smoothing posterior reduce el efecto visual, la
+ *   señal de entrada ruidosa hace que el smoothing necesite un alpha muy bajo
+ *   (respuesta lenta) para ocultar el ruido, o un alpha alto con parpadeo.
+ *   Fix: promediar un rango de bins de anchura binWidth = halfSize / BAR_COUNT.
+ *   El coste adicional es O(binWidth) por barra por frame; en la práctica
+ *   binWidth ≈ 1024/2/24 ≈ 21 bins → ~500 sumas de byte por frame, negliigible
+ *   en el hilo de audio. El resultado es una amplitud más estable que permite
+ *   usar un smoothAlpha más alto (respuesta más viva) sin parpadeo.
  *
- * FIX-AMP-CRASH-GUARD (BUG-RWV-2):
- *   Race condition entre releaseVisualizer() (UI thread, pone cachedHalfSize=0)
- *   y el callback del Visualizer (hilo audio, puede escribir fftData tras el
- *   null de detener()). Si onDraw() llegaba a amplitudeFor() con
- *   cachedHalfSize=0 y currentFft!=null, la expresión:
- *     coerceIn(0, cachedHalfSize - 1) → coerceIn(0, -1)
- *   lanzaba IllegalArgumentException (min > max) crashando el render.
- *   Fix: guard de half-size inválido al inicio del branch
- *   FFT en amplitudeFor(). Si el half-size es inválido, se devuelve el valor
- *   idle, evitando el crash sin pérdida de estado visible.
- *   Verificado: no afecta al path SIMULATED ni al path STOPPED porque ambos
- *   tienen sus propias ramas en el when.
+ * FIX-SIMPLIFIED-INVALIDATE (BUG-RWV-6):
+ *   El mecanismo pendingCapInvalidate tenía un caso de pérdida de frame:
+ *   si pendingCapInvalidate=true (hay un postInvalidateDelayed pendiente del
+ *   FPS cap) y llega un nuevo dato FFT, safePostInvalidate() descartaba la
+ *   notificación. Si el sistema estaba bajo carga y el delayed llegaba tarde,
+ *   el frame se retrasaba sin necesidad.
+ *   Fix: eliminar pendingCapInvalidate y el postInvalidateDelayed. El FPS cap
+ *   se aplica íntegramente en onDraw() con early-return cuando el frame es
+ *   prematuro. safePostInvalidate() llama postInvalidate() sin condición (solo
+ *   guarda isShown). El frame cap sigue funcionando: el primer postInvalidate()
+ *   extra que llega antes de que expire FPS_LIMIT_MS es descartado por el
+ *   early-return en onDraw(), y Android no acumula invalidaciones pendientes
+ *   de la misma vista (las colapsa). Resultado: lógica más simple, sin pérdida
+ *   de frames bajo carga, y eliminación de un campo @Volatile innecesario.
  *
- * FIX-LINEAR-INTERPOLATOR-REUSE (BUG-RWV-4):
- *   `LinearInterpolator()` se creaba con `new` dentro de iniciar() en cada
- *   llamada, incluyendo el AUTO-RESCUE tras fallo del HAL. LinearInterpolator
- *   es stateless — no tiene estado mutable entre usos. Movido a campo de
- *   clase `linearInterpolator`, igual que el mismo fix en AnimatedGradientView
- *   (FIX-H). Elimina una allocación innecesaria en el path de inicialización
- *   y en el path de error.
- *
- * Mantenidas todas las correcciones de v5.3 (FIX-LUT-OFFSETS, FIX-PHASE-WRAP,
- * FIX-CACHED-HALF-SIZE-RESET, FIX-SMOOTH-TIME-RESET-ON-VISUALIZER) y
- * v5.2 (FIX-SIN-LUT, FIX-SMOOTH-DT, FIX-CAP-GUARD, FIX-SMOOTH-INIT) y
- * v5.1 (FIX-DOUBLE-INVALIDATE, FIX-SHADER-ONDRAW, FIX-SHADER-GUARD).
+ * Mantenidas todas las correcciones de v5.5 (FIX-SR-PASS, FIX-AMP-CRASH-GUARD,
+ * FIX-LINEAR-INTERPOLATOR-REUSE) y versiones anteriores.
  */
 class RadioWaveView @JvmOverloads constructor(
     context: Context,
@@ -73,7 +68,6 @@ class RadioWaveView @JvmOverloads constructor(
         private const val FPS_LIMIT_MS = 33L   // ~30 FPS cap
 
         // FIX-SMOOTH-DT (v5.2): suavizado frame-rate independent.
-        // SMOOTH_ALPHA_PER_MS = SMOOTH_FACTOR_60FPS / 16ms = 0.25 / 16 ≈ 0.01563f
         private const val SMOOTH_ALPHA_PER_MS = 0.01563f
         private const val SMOOTH_ALPHA_MIN    = 0.05f
         private const val SMOOTH_ALPHA_MAX    = 0.50f
@@ -89,20 +83,18 @@ class RadioWaveView @JvmOverloads constructor(
         // Factor de conversión: radianes → índice LUT entero.
         private val PHASE_TO_LUT: Double = SIN_LUT_SIZE / (2.0 * Math.PI)
 
-        // Frecuencias de las sinusoides (replica la fórmula original).
+        // Frecuencias de las sinusoides.
         private const val FREQ2 = 1.7f
         private const val FREQ3 = 0.8f
 
-        // Offsets de fase fija (en radianes) → precalculados como índices LUT.
+        // Offsets de fase fija → precalculados como índices LUT.
         private val PHASE2_OFFSET_LUT: Int = (1.0 * PHASE_TO_LUT).toInt()   // +1 rad
         private val PHASE3_OFFSET_LUT: Int = (2.0 * PHASE_TO_LUT).toInt()   // +2 rad
 
         // FIX-PHASE-WRAP: umbral para wrap de phase.
-        // 2π radianes en unidad de phase. Wrap cuando phase >= TWO_PI para
-        // mantener la precisión del Float en sesiones largas.
         private const val TWO_PI = (2.0 * Math.PI).toFloat()
 
-        // Amplitudes de mezcla (original: 0.45 + 0.30 + 0.25 = 1.0)
+        // Amplitudes de mezcla (0.45 + 0.30 + 0.25 = 1.0)
         private const val AMP1 = 0.45f
         private const val AMP2 = 0.30f
         private const val AMP3 = 0.25f
@@ -136,9 +128,6 @@ class RadioWaveView @JvmOverloads constructor(
     // FIX-SMOOTH-DT (v5.2): timestamp para dt frame-rate independent.
     private var lastSmoothTimeMs = 0L
 
-    // FIX-CAP-GUARD (v5.2): @Volatile → visible en hilo del Visualizer (safePostInvalidate).
-    @Volatile private var pendingCapInvalidate = false
-
     private var isThermalGlowEnabled = true
 
     private val simRunnable: Runnable = Runnable {
@@ -161,9 +150,6 @@ class RadioWaveView @JvmOverloads constructor(
     val energyFilter = AudioEnergyFilter()
 
     // FIX-LUT-OFFSETS (v5.3): barStepLut precalculados como campos, fuera del loop.
-    // barStepLut:  offset de índice LUT por barra para sin(t + i*0.45)
-    // barStep2Lut: ídem para sin(t*1.7 + i*0.45*1.7 + 1) → escala con FREQ2
-    // barStep3Lut: ídem para sin(t*0.8 + i*0.45*0.8 + 2) → escala con FREQ3
     private val barStepLut  = (0.45 * PHASE_TO_LUT).toInt()
     private val barStep2Lut = (0.45 * FREQ2 * PHASE_TO_LUT).toInt()
     private val barStep3Lut = (0.45 * FREQ3 * PHASE_TO_LUT).toInt()
@@ -196,14 +182,9 @@ class RadioWaveView @JvmOverloads constructor(
         Color.colorToHSV(baseColor, hsv)
 
         if (isThermalGlowEnabled) {
-            // Thermal Glow: Red/Orange at the top, Base at the bottom
-            val colorTop = THERMAL_TOP_COLOR
-            val colorMid = THERMAL_MID_COLOR
-            val colorBottom = baseColor
-            
             paint.shader = LinearGradient(
                 0f, 0f, 0f, h,
-                intArrayOf(colorTop, colorMid, colorBottom),
+                intArrayOf(THERMAL_TOP_COLOR, THERMAL_MID_COLOR, baseColor),
                 floatArrayOf(0f, 0.4f, 1f),
                 Shader.TileMode.CLAMP
             )
@@ -280,8 +261,6 @@ class RadioWaveView @JvmOverloads constructor(
                         fft.copyInto(dest)
                         fftData = dest
                         // FIX-SR-PASS (v5.4): pasar el SR real en Hz al filtro.
-                        // `s` es el samplingRate en mHz según la API de Android Visualizer.
-                        // s / 1000 → Hz. Activa la calibración SR-aware de AudioEnergyFilter.
                         if (energyFilter.analyze(dest, s / 1000)) safePostInvalidate()
                     }
                 },
@@ -294,8 +273,6 @@ class RadioWaveView @JvmOverloads constructor(
             localVisualizer = null
             mode       = Mode.VISUALIZER
         } catch (e: RuntimeException) {
-            // AUTO-RESCUE: si el HAL falla tras crear el Visualizer, liberarlo explícitamente
-            // antes de entrar en modo simulado para no dejar recursos nativos colgados.
             Log.w(TAG, "Visualizer init failed, using simulated mode", e)
             localVisualizer?.let { v ->
                 runCatching { v.setDataCaptureListener(null, 0, false, false) }
@@ -327,11 +304,10 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     fun detener() {
-        mode                 = Mode.STOPPED
-        pendingCapInvalidate = false
-        lastSmoothTimeMs     = 0L
+        mode             = Mode.STOPPED
+        lastSmoothTimeMs = 0L
         detenerAnimadorSimulado()
-        fftData              = null
+        fftData          = null
         releaseVisualizer()
         energyFilter.reset()
         if (isAttachedToWindow && isVisible) invalidate()
@@ -351,8 +327,7 @@ class RadioWaveView @JvmOverloads constructor(
             Mode.STOPPED    -> Unit
         }
         if (visible) {
-            pendingCapInvalidate = false
-            lastSmoothTimeMs     = 0L
+            lastSmoothTimeMs = 0L
         }
     }
 
@@ -366,20 +341,14 @@ class RadioWaveView @JvmOverloads constructor(
 
         val now = System.currentTimeMillis()
 
-        // FIX-CAP-GUARD (v5.2): early return total cuando el frame es prematuro.
-        // No se llama a drawBars() — el framebuffer ya tiene el contenido anterior.
-        // FIX-DOUBLE-INVALIDATE (v5.1): solo un postInvalidateDelayed() pendiente.
-        if (mode == Mode.VISUALIZER && now - lastDrawTime < FPS_LIMIT_MS) {
-            if (!pendingCapInvalidate) {
-                pendingCapInvalidate = true
-                val remaining = FPS_LIMIT_MS - (now - lastDrawTime)
-                postInvalidateDelayed(remaining.coerceAtLeast(1L))
-            }
-            return
-        }
+        // FPS cap: early-return si el frame es prematuro.
+        // FIX-SIMPLIFIED-INVALIDATE (v5.6): sin postInvalidateDelayed ni
+        // pendingCapInvalidate. Android colapsa invalidaciones de la misma
+        // vista → no se acumulan. El siguiente postInvalidate() del Visualizer
+        // llegará como máximo a FPS_LIMIT_MS del último frame dibujado.
+        if (mode == Mode.VISUALIZER && now - lastDrawTime < FPS_LIMIT_MS) return
 
-        pendingCapInvalidate = false
-        lastDrawTime         = now
+        lastDrawTime = now
 
         val currentFft = if (mode == Mode.VISUALIZER) fftData else null
 
@@ -416,15 +385,18 @@ class RadioWaveView @JvmOverloads constructor(
         val halfSize = cachedHalfSize
         return when {
             currentFft != null && halfSize > 0 -> {
-            // FIX-AMP-CRASH-GUARD (v5.4): race condition entre releaseVisualizer()
-            // (pone cachedHalfSize=0 en el UI thread) y el callback del Visualizer
-            // (puede escribir fftData justo después de que detener() lo ponga a null).
-            // Si cachedHalfSize=0, coerceIn(0, -1) lanzaría IllegalArgumentException.
-            // Devolver el valor idle es correcto: si el half-size es inválido, el
-            // Visualizer está siendo liberado y no hay datos válidos que mostrar.
-            val i = (index * halfSize / BAR_COUNT).coerceIn(0, halfSize - 1)
-            (abs(currentFft[i].toInt()) * 0.0078125f).coerceIn(0.05f, 1f)
-        }
+                // FIX-AMP-CRASH-GUARD (v5.4): cachedHalfSize=0 → coerceIn(0,-1) crash.
+                // FIX-BIN-AVERAGE (v5.6): promediar binWidth bins en lugar de leer uno.
+                // Reduce varianza espectral frame-a-frame → amplitudes más estables →
+                // permite smoothAlpha más alto sin parpadeo visible.
+                val binWidth = (halfSize / BAR_COUNT).coerceAtLeast(1)
+                val binStart = (index * halfSize / BAR_COUNT).coerceIn(0, halfSize - binWidth)
+                val binEnd   = (binStart + binWidth).coerceAtMost(halfSize - 1)
+                var sum = 0
+                for (b in binStart until binEnd) sum += abs(currentFft[b].toInt())
+                val avg = sum.toFloat() / (binEnd - binStart).coerceAtLeast(1)
+                (avg * 0.0078125f).coerceIn(0.05f, 1f)
+            }
             currentFft != null -> 0.08f
             mode == Mode.SIMULATED -> ampTable[index]
             else -> 0.08f + (index % 3) * 0.02f
@@ -441,15 +413,6 @@ class RadioWaveView @JvmOverloads constructor(
      *   baseIdx   = phase → índice LUT de sin(t)
      *   baseIdx2  = phase*1.7 → índice LUT de sin(t*1.7), + PHASE2_OFFSET_LUT para el +1 rad
      *   baseIdx3  = phase*0.8 → índice LUT de sin(t*0.8), + PHASE3_OFFSET_LUT para el +2 rad
-     *
-     *   Por barra i:
-     *     s1: (baseIdx  + i * barStepLut)  and MASK   ← step = 0.45 * PHASE_TO_LUT
-     *     s2: (baseIdx2 + i * barStep2Lut) and MASK   ← step = 0.45 * 1.7 * PHASE_TO_LUT ✓
-     *     s3: (baseIdx3 + i * barStep3Lut) and MASK   ← step = 0.45 * 0.8 * PHASE_TO_LUT ✓
-     *
-     * FIX-LUT-OFFSETS (v5.3): en v5.2 el step para s2 y s3 dentro del loop era
-     * (FREQ2 * PHASE_TO_LUT).toInt() que NO escalaba el 0.45 de la barra con la
-     * frecuencia. Ahora barStep2Lut y barStep3Lut son campos precalculados correctos.
      */
     private fun recalcAmpTable() {
         val p      = phase
@@ -466,11 +429,11 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     /**
-     * FIX-CAP-GUARD (v5.2): descarta notificaciones del hilo Visualizer si ya
-     * hay un frame programado. @Volatile garantiza visibilidad cross-thread.
+     * FIX-SIMPLIFIED-INVALIDATE (v5.6): sin guard de pendingCapInvalidate.
+     * El FPS cap vive en onDraw(). Android colapsa postInvalidate() duplicados.
      */
     private fun safePostInvalidate() {
-        if (!isShown || pendingCapInvalidate) return
+        if (!isShown) return
         postInvalidate()
     }
 
@@ -486,8 +449,7 @@ class RadioWaveView @JvmOverloads constructor(
         runCatching { v?.release() }
         fftBufA    = null
         fftBufB    = null
-        // FIX-CACHED-HALF-SIZE-RESET (v5.3): evitar que amplitudeFor() use un
-        // cachedHalfSize stale si el próximo Visualizer tiene distinto bufSize.
+        // FIX-CACHED-HALF-SIZE-RESET (v5.3): evitar cachedHalfSize stale.
         cachedHalfSize = 0
     }
 }

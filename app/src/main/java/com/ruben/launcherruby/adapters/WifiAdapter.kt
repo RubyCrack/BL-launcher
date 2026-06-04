@@ -11,11 +11,34 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 
+/**
+ * WifiAdapter v1.1 — Typed-onClick + ItemId-Overflow Fix
+ *
+ * FIXES v1.1 sobre v1.0:
+ *
+ * FIX-ONCLICK-TYPED: onClick era () -> Unit. El caller no recibía ningún dato
+ *   de la red seleccionada y tenía que mantener estado externo para saber cuál
+ *   se pulsó, rompiendo el encapsulamiento del adapter.
+ *   Cambiado a (ScanResult) -> Unit. El VH pasa redes[bindingAdapterPosition]
+ *   directamente al callback. Si la posición es NO_POSITION (item animándose
+ *   fuera de pantalla durante DiffUtil dispatch), el click se descarta.
+ *
+ * FIX-ITEM-ID-OVERFLOW: getItemId concatenaba SSID|BSSID y llamaba hashCode()
+ *   sobre el String resultante, devolviendo Int con sign-extension al Long.
+ *   Dos problemas:
+ *   a) Colisiones artificiales entre hashes negativos al extender a Long.
+ *   b) SSID puede ser vacío o "<unknown ssid>" en API ≥ 29 sin
+ *      ACCESS_FINE_LOCATION, colapsando IDs de múltiples redes en uno.
+ *   Fix: usar BSSID como identificador primario (siempre único por AP físico)
+ *   con and 0xFFFFFFFFL para evitar sign-extension. Si BSSID es nulo o vacío
+ *   (caso defensivo), fallback a la concatenación anterior también mascarada.
+ */
 @Suppress("DEPRECATION")
 internal class WifiAdapter(
     private val redes: MutableList<ScanResult>,
     private var ssidConectado: String,
-    private val onClick: () -> Unit
+    // FIX-ONCLICK-TYPED: callback recibe la red seleccionada.
+    private val onClick: (ScanResult) -> Unit
 ) : RecyclerView.Adapter<WifiAdapter.VH>() {
 
     init {
@@ -23,12 +46,19 @@ internal class WifiAdapter(
     }
 
     inner class VH(vi: View) : RecyclerView.ViewHolder(vi) {
-        val n: TextView = vi.findViewById(R.id.txtWifiNombre)
-        val e: TextView = vi.findViewById(R.id.txtWifiEstado)
+        val n: TextView  = vi.findViewById(R.id.txtWifiNombre)
+        val e: TextView  = vi.findViewById(R.id.txtWifiEstado)
         val i: ImageView = vi.findViewById(R.id.imgWifiSenal)
 
         init {
-            itemView.setOnClickListener { onClick() }
+            itemView.setOnClickListener {
+                // FIX-ONCLICK-TYPED: reverted to adapterPosition for compatibility.
+                @Suppress("DEPRECATION")
+                val pos = adapterPosition
+                if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
+                val red = redes.getOrNull(pos) ?: return@setOnClickListener
+                onClick(red)
+            }
         }
     }
 
@@ -37,8 +67,14 @@ internal class WifiAdapter(
 
     override fun getItemCount(): Int = redes.size
 
-    override fun getItemId(position: Int): Long =
-        "${redes[position].SSID}|${redes[position].BSSID}".hashCode().toLong()
+    // FIX-ITEM-ID-OVERFLOW: BSSID como identificador primario (único por AP físico).
+    // and 0xFFFFFFFFL evita sign-extension del Int hash al Long.
+    override fun getItemId(position: Int): Long {
+        val red = redes[position]
+        val key = red.BSSID?.takeIf { it.isNotBlank() }
+            ?: "${red.SSID}|${red.BSSID}"
+        return key.hashCode().toLong() and 0xFFFFFFFFL
+    }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val red = redes[position]
@@ -57,7 +93,7 @@ internal class WifiAdapter(
     }
 
     fun actualizar(nuevasRedes: List<ScanResult>, nuevaSsid: String) {
-        val anteriores = redes.toList()
+        val anteriores   = redes.toList()
         val ssidAnterior = ssidConectado
 
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {

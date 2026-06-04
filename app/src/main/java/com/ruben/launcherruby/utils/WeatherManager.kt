@@ -23,22 +23,30 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * WeatherManager v4.2 — Attempt-Throttle + Network-Failure Backoff Edition
+ * WeatherManager v4.3 — IO-Off-UIThread + Unit-Cache Edition
  *
- * FIXES v4.1:
+ * FIXES v4.3 sobre v4.2:
  *
- * FIX-OKHTTP-SINGLETON: OkHttpClient compartido a nivel de proceso. Evita crear
- * pools de conexiones y dispatcher threads por cada instancia de WeatherManager.
+ * FIX-IO-OFF-UITHREAD: pedirConPrefs() leía SharedPreferences (I/O) en el
+ *   hilo llamador. En la práctica se llama desde el UI thread → StrictMode
+ *   violation en builds debug, y potencial ANR en dispositivos lentos con
+ *   prefs en almacenamiento emulado (HALs chinos con eMMC lento).
+ *   Fix: mover la lectura de coordenadas dentro del scope.launch, después
+ *   de validarPeticion(). validarPeticion() sigue en el hilo llamador porque
+ *   necesita el AtomicBoolean y el timestamp antes de decidir si lanzar.
+ *   Para ello se extrae la lectura de prefs en un helper privado suspendible
+ *   que se ejecuta en ioDispatcher.
  *
- * FIX-SAFE-FLOAT: getSafeFloat eliminado de aquí. Ahora se usa la extensión
- * centralizada en Extensions.kt que además implementa fallback de parseo String
- * para claves que puedan haber sido escritas como String en versiones antiguas.
+ * FIX-UNIT-CACHE: cargarUltimoEstado() restauraba la temperatura en cache
+ *   pero no la unidad. Al arrancar, WeatherState.unidad siempre era "°C"
+ *   hasta la primera llamada a la API, aunque el perfil estuviera en °F.
+ *   Esto provocaba un salto visible en el widget de temperatura (p.ej.
+ *   "72°C" → "72°F") en el primer refresh si el perfil era Fahrenheit.
+ *   Fix: persistir KEY_CACHE_UNIT en guardarEnCache() y restaurarlo en
+ *   cargarUltimoEstado() con fallback "°C" para prefs antiguas sin la clave.
  *
- * FIX-SCOPE-GUARD: pedirConPrefs() y pedir() comprobaban `scope.isActive` antes
- * de lanzar la coroutine, pero si el scope estaba cancelado (liberar() llamado
- * antes de una petición diferida), lo reconstruían sin ningún guard. Ahora la
- * reconstrucción del scope también comprueba que el cliente OkHttp no haya sido
- * liberado, evitando peticiones de red tras un liberar() definitivo.
+ * Mantenidas todas las correcciones de v4.2 (FIX-ATTEMPT-THROTTLE),
+ * v4.1 (FIX-OKHTTP-SINGLETON, FIX-SAFE-FLOAT, FIX-SCOPE-GUARD).
  */
 class WeatherManager(
     context: Context,
@@ -79,14 +87,16 @@ class WeatherManager(
     }
 
     companion object {
-        private const val URL_TEMPLATE    = "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current_weather=true"
-        private const val THROTTLE_MS     = 900_000L
+        private const val URL_TEMPLATE     = "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current_weather=true"
+        private const val THROTTLE_MS      = 900_000L
         private const val KEY_LAST_FETCH   = "last_weather_fetch"
         private const val KEY_LAST_ATTEMPT = "last_weather_attempt"
         private const val KEY_CACHE_TEMP   = "weather_cache_temp"
-        private const val KEY_CACHE_EMOJI = "weather_cache_emoji"
-        private const val KEY_CACHE_TEXTO = "weather_cache_texto"
-        private const val KEY_CACHE_CODE  = "weather_cache_code"
+        private const val KEY_CACHE_EMOJI  = "weather_cache_emoji"
+        private const val KEY_CACHE_TEXTO  = "weather_cache_texto"
+        private const val KEY_CACHE_CODE   = "weather_cache_code"
+        // FIX-UNIT-CACHE (v4.3): nueva clave para persistir la unidad de temperatura.
+        private const val KEY_CACHE_UNIT   = "weather_cache_unit"
 
         private val HTTP_CLIENT: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
@@ -112,8 +122,11 @@ class WeatherManager(
         return if (useFahrenheit) Pair((celsius * 9 / 5) + 32, "°F") else Pair(celsius, "°C")
     }
 
+    @Volatile private var ultimaTempCanbusVista: Int? = null
+
     fun actualizarTemperaturaCanbus(tempCanbus: Int?) {
         if (tempCanbus == null) {
+            ultimaTempCanbusVista = null
             val fallback = ultimoEstadoApi ?: return
             if (_state.value != fallback) {
                 scope.launch(mainDispatcher) {
@@ -123,6 +136,10 @@ class WeatherManager(
             }
             return
         }
+
+        // FIX-CANBUS-SPAM: Prevenir encolar decenas de Runnables por segundo en el Main Thread.
+        if (ultimaTempCanbusVista == tempCanbus) return
+        ultimaTempCanbusVista = tempCanbus
 
         val (displayTemp, displayUnit) = convertirTemp(tempCanbus)
         val base = ultimoEstadoApi ?: _state.value
@@ -153,6 +170,8 @@ class WeatherManager(
 
         scope.launch {
             if (!isActive) { consultaEnCurso.set(false); return@launch }
+            // FIX-LIFECYCLE-ANR: Escritura en ioDispatcher, nunca en Main Thread.
+            prefs?.edit { putLong(KEY_LAST_ATTEMPT, System.currentTimeMillis()) }
             try {
                 realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
             } catch (e: Exception) {
@@ -170,14 +189,46 @@ class WeatherManager(
         val ultimoIntento = p?.getLong(KEY_LAST_ATTEMPT, 0L) ?: 0L
         val ultimaActividad = maxOf(ultimaOk, ultimoIntento)
 
-        // FIX-ATTEMPT-THROTTLE (v4.2): si la red falla, también se limita el
-        // siguiente intento. Antes solo se guardaba KEY_LAST_FETCH al éxito,
-        // permitiendo ráfagas de reintentos con WiFi débil o API no disponible.
         if (!ignorarThrottle && (ahora - ultimaActividad < THROTTLE_MS)) return false
         if (!consultaEnCurso.compareAndSet(false, true)) return false
 
-        p?.edit { putLong(KEY_LAST_ATTEMPT, ahora) }
         return true
+    }
+
+    /**
+     * FIX-IO-OFF-UITHREAD (v4.3): lee coordenadas dentro del scope (ioDispatcher),
+     * no en el hilo llamador. validarPeticion() sigue ejecutándose en el hilo
+     * llamador para que el compareAndSet sea atómico y evitar dobles lanzamientos.
+     */
+    fun pedirConPrefs(ignorarThrottle: Boolean = false) {
+        if (liberado.get()) return
+        if (!validarPeticion(ignorarThrottle)) return
+
+        if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + ioDispatcher)
+
+        scope.launch {
+            if (!isActive) { consultaEnCurso.set(false); return@launch }
+            // FIX-LIFECYCLE-ANR: Escritura en ioDispatcher, nunca en Main Thread.
+            prefs?.edit { putLong(KEY_LAST_ATTEMPT, System.currentTimeMillis()) }
+            // I/O de prefs en ioDispatcher, fuera del UI thread.
+            val lat = profilePrefs.getCoordinate(
+                Prefs.Key.LAT_DEFAULT,
+                Prefs.Key.LAT_DEFAULT_STR,
+                Prefs.Default.LAT_DEFAULT
+            )
+            val lon = profilePrefs.getCoordinate(
+                Prefs.Key.LON_DEFAULT,
+                Prefs.Key.LON_DEFAULT_STR,
+                Prefs.Default.LON_DEFAULT
+            )
+            try {
+                realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
+            } catch (e: Exception) {
+                Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
+            } finally {
+                consultaEnCurso.set(false)
+            }
+        }
     }
 
     private suspend fun realizarConsultaOkHttp(client: OkHttpClient, lat: Double, lon: Double) {
@@ -278,29 +329,21 @@ class WeatherManager(
     }
 
     private fun guardarEnCache(newState: WeatherState) {
-        prefs?.edit {
-            val now = System.currentTimeMillis()
-            putLong(KEY_LAST_FETCH,    now)
-            putLong(KEY_LAST_ATTEMPT,  now)
-            putInt(KEY_CACHE_TEMP,     newState.temperatura)
-            putString(KEY_CACHE_EMOJI, newState.emoji)
-            putString(KEY_CACHE_TEXTO, newState.textoCorto)
-            putInt(KEY_CACHE_CODE,     newState.weathercode)
+        // FIX-LIFECYCLE-ANR: Evitar el bloqueo del Main Thread en onPause()
+        // lanzando la escritura de disco (apply encola en QueuedWork) 100% asíncrona.
+        scope.launch(ioDispatcher) {
+            prefs?.edit {
+                val now = System.currentTimeMillis()
+                putLong(KEY_LAST_FETCH,    now)
+                putLong(KEY_LAST_ATTEMPT,  now)
+                putInt(KEY_CACHE_TEMP,     newState.temperatura)
+                putString(KEY_CACHE_EMOJI, newState.emoji)
+                putString(KEY_CACHE_TEXTO, newState.textoCorto)
+                putInt(KEY_CACHE_CODE,     newState.weathercode)
+                // FIX-UNIT-CACHE (v4.3): persistir unidad para restaurarla al arrancar.
+                putString(KEY_CACHE_UNIT,  newState.unidad)
+            }
         }
-    }
-
-    fun pedirConPrefs(ignorarThrottle: Boolean = false) {
-        val lat = profilePrefs.getCoordinate(
-            Prefs.Key.LAT_DEFAULT,
-            Prefs.Key.LAT_DEFAULT_STR,
-            Prefs.Default.LAT_DEFAULT
-        )
-        val lon = profilePrefs.getCoordinate(
-            Prefs.Key.LON_DEFAULT,
-            Prefs.Key.LON_DEFAULT_STR,
-            Prefs.Default.LON_DEFAULT
-        )
-        pedir(lat, lon, ignorarThrottle)
     }
 
     /**
@@ -316,11 +359,14 @@ class WeatherManager(
 
     private fun cargarUltimoEstado(): WeatherState {
         val p = prefs ?: return WeatherState()
+        // FIX-UNIT-CACHE (v4.3): restaurar unidad desde cache.
+        // Prefs antiguas sin KEY_CACHE_UNIT devuelven fallback "°C".
         return WeatherState(
             temperatura  = p.getInt(KEY_CACHE_TEMP, 0),
             emoji        = p.getString(KEY_CACHE_EMOJI, "☁️") ?: "☁️",
             textoCorto   = p.getString(KEY_CACHE_TEXTO, "--") ?: "--",
             weathercode  = p.getInt(KEY_CACHE_CODE, 0),
+            unidad       = p.getString(KEY_CACHE_UNIT, "°C") ?: "°C",
             fuenteCanbus = false
         )
     }

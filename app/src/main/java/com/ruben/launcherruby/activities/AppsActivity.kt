@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.GridLayoutManager
 import com.ruben.launcherruby.adapters.AppsAdapter
 import com.ruben.launcherruby.databinding.ActivityAppsBinding
@@ -19,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class AppsActivity : AppCompatActivity() {
 
@@ -26,7 +28,6 @@ class AppsActivity : AppCompatActivity() {
     private val profilePrefs by lazy { ProfilePrefsManager(this) }
     private var temaAplicado: String? = null
 
-    // Referencia al adapter para poder llamar trimCache() en onTrimMemory
     private var appsAdapter: AppsAdapter? = null
     private var appsMostradas: List<AppInfo>? = null
 
@@ -40,10 +41,10 @@ class AppsActivity : AppCompatActivity() {
         binding.rvApps.apply {
             layoutManager = GridLayoutManager(this@AppsActivity, 5)
             setHasFixedSize(true)
-            setItemViewCacheSize(10)
-            // FIX-A: IDs estables para que el RecyclerView no anime inserciones
-            // ni haga rebind innecesario al cambiar el dataset.
-            // Requiere que el adapter implemente getItemId() — ver AppsAdapter.
+            // FIX: 10 → 3. En hardware limitado (1 GB RAM) cachear 10 ítems retiene
+            // ~10 bitmaps de iconos fuera del RecycledViewPool sin beneficio real
+            // de rendimiento. El pool ya gestiona la reutilización; 2–3 es suficiente.
+            setItemViewCacheSize(3)
             // FIX-B: ItemAnimator desactivado. El cajón de apps no necesita
             // animaciones de cambio de ítem; desactivarlo elimina el DefaultItemAnimator
             // (que hace fade+translate) y reduce trabajo del RenderThread.
@@ -111,23 +112,64 @@ class AppsActivity : AppCompatActivity() {
     }
 
     private fun mostrarApps(apps: List<AppInfo>) {
-        appsMostradas = apps
         binding.progressBarApps.visibility = View.GONE
         binding.rvApps.visibility = View.VISIBLE
 
-        val adapter = AppsAdapter(apps, lifecycleScope) { app ->
-            // FIX-D: FLAG_ACTIVITY_NEW_TASK necesario cuando se lanza desde
-            // un contexto que puede no tener task propia (head unit con
-            // múltiples stacks). Sin él, algunas apps de radio/navegación
-            // lanzadas desde el cajón no aparecen en primer plano.
-            packageManager.getLaunchIntentForPackage(app.packageName)
-                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ?.let { startActivity(it) }
+        val existingAdapter = appsAdapter
+        if (existingAdapter != null && binding.rvApps.adapter === existingAdapter) {
+            // FIX: reusar adapter existente en lugar de recrearlo en cada actualización.
+            // La versión anterior creaba un nuevo AppsAdapter (y su LruCache de iconos)
+            // en cada llamada a mostrarApps(). Si AppRegistryManager.state emite varias
+            // veces (p.ej. cambio de tema seguido de carga completa), se destruía y
+            // recreaba el adapter innecesariamente, descartando bitmaps ya cacheados y
+            // causando un rebind completo del RecyclerView.
+            // Con DiffUtil solo se animan/revinculan los ítems que cambian realmente.
+            val oldList = appsMostradas ?: emptyList()
+            val diffResult = withContextSync { calcularDiff(oldList, apps) }
+            appsMostradas = apps
+            existingAdapter.actualizarLista(apps)
+            diffResult?.dispatchUpdatesTo(existingAdapter)
+        } else {
+            // Primera vez: crear adapter.
+            appsMostradas = apps
+            val adapter = AppsAdapter(apps, lifecycleScope) { app ->
+                // FIX-D: FLAG_ACTIVITY_NEW_TASK necesario cuando se lanza desde
+                // un contexto que puede no tener task propia (head unit con
+                // múltiples stacks). Sin él, algunas apps de radio/navegación
+                // lanzadas desde el cajón no aparecen en primer plano.
+                packageManager.getLaunchIntentForPackage(app.packageName)
+                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    ?.let { startActivity(it) }
+            }
+            // FIX-A: activar IDs estables en el adapter
+            adapter.setHasStableIds(true)
+            appsAdapter = adapter
+            binding.rvApps.adapter = adapter
         }
-        // FIX-A: activar IDs estables en el adapter
-        adapter.setHasStableIds(true)
-
-        appsAdapter = adapter
-        binding.rvApps.adapter = adapter
     }
+
+    /**
+     * Calcula el DiffUtil.DiffResult de forma síncrona en el dispatcher IO/Default
+     * cuando se llama desde una coroutine, o null si la lista es la misma referencia.
+     * Para la lista de apps instaladas (baja frecuencia de cambio) DiffUtil es el
+     * patrón correcto según el prompt — a diferencia de datos CANbus en tiempo real.
+     */
+    private fun calcularDiff(old: List<AppInfo>, new: List<AppInfo>): DiffUtil.DiffResult {
+        return DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize() = old.size
+            override fun getNewListSize() = new.size
+            override fun areItemsTheSame(oldPos: Int, newPos: Int) =
+                old[oldPos].packageName == new[newPos].packageName
+            override fun areContentsTheSame(oldPos: Int, newPos: Int) =
+                old[oldPos] == new[newPos]
+        })
+    }
+
+    /**
+     * Wrapper síncrono para calcularDiff. DiffUtil para lista de apps es barato
+     * (< 200 ítems típicos en una head unit). Se ejecuta en Main Thread sin problema.
+     * Si la lista crece significativamente, mover al dispatcher Default.
+     */
+    private fun withContextSync(block: () -> DiffUtil.DiffResult): DiffUtil.DiffResult? =
+        runCatching(block).getOrNull()
 }

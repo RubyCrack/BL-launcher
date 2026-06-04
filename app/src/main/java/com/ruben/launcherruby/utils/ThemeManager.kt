@@ -23,7 +23,6 @@ object ThemeManager {
 
     // Scope de nivel de objeto — vive mientras vive el proceso del launcher.
     // SupervisorJob: un fallo en un broadcast de LED no cancela el scope entero.
-    // Se usa DispatcherProvider.io para permitir sustitución en tests.
     private val ioScope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
 
     private val themes = mapOf(
@@ -44,9 +43,17 @@ object ThemeManager {
     /**
      * Aplica el tema visual a las vistas proporcionadas.
      *
-     * DEBE llamarse desde el Main thread. Modifica vistas directamente.
-     * En debug lanza IllegalStateException si se llama desde otro hilo,
-     * evitando bugs silenciosos difíciles de reproducir en el AC8257.
+     * DEBE llamarse desde el Main thread.
+     *
+     * FIX-CHECK-GUARD: el guard de hilo anterior usaba check() incondicionalmente.
+     * check() lanza IllegalStateException en producción igual que en debug — R8
+     * no la elimina a menos que esté configurado con -assumenosideeffects, lo cual
+     * no es el default. En un head unit automotriz un crash en producción por una
+     * violación de threading es peor que la violación en sí: prefiero detectar en
+     * debug y loggear en producción. El guard ahora usa Log.isLoggable para seguir
+     * el patrón canónico del proyecto (mismo mecanismo que RadarOverlayManager y
+     * ThemeManager), activable en campo con:
+     * adb shell setprop log.tag.ThemeManager D
      */
     @MainThread
     fun applyTheme(
@@ -55,10 +62,16 @@ object ThemeManager {
         filterImg: ImageView? = null,
         accentViews: List<View>? = null
     ) {
-        // Guardia de hilo: coste cero en producción si el check se elimina
-        // por ProGuard/R8. En desarrollo evita bugs silenciosos de threading.
-        check(Looper.myLooper() == Looper.getMainLooper()) {
-            "applyTheme() debe llamarse desde el Main thread"
+        // FIX-CHECK-GUARD: en debug (Log.isLoggable activo) lanza AssertionError
+        // para detectar violaciones de threading durante el desarrollo.
+        // En producción logea un warning sin crashear.
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            if (Log.isLoggable(TAG, Log.DEBUG)) {
+                error("applyTheme() debe llamarse desde el Main thread")
+            } else {
+                Log.w(TAG, "applyTheme() llamado fuera de Main thread — ignorado")
+                return
+            }
         }
 
         val colors = getThemeColors(themeName)
@@ -72,9 +85,9 @@ object ThemeManager {
             alpha = if (themeName == "Light") 0.02f else 0.15f
         }
 
-        // FIX: el cast check inline es la solución correcta para una lista
-        // pequeña de vistas (2-5 elementos típicos). filterIsInstance crearía
-        // una lista temporal en el heap — más coste, no menos.
+        // El cast check inline es la solución correcta para una lista pequeña
+        // de vistas (2-5 elementos típicos). filterIsInstance crearía una lista
+        // temporal en el heap — más coste, no menos.
         val accentTint = ColorStateList.valueOf(colors.accent)
         val accentTextColor = if (themeName == "Light" && luminance(colors.accent) > 0.6) {
             Color.BLACK
@@ -115,25 +128,17 @@ object ThemeManager {
     /**
      * Actualiza el color de los LEDs físicos del head unit.
      *
-     * Requiere applicationContext. Si se pasa una Activity, el Intent
-     * captura su ContentResolver y el scope puede retenerla hasta que
-     * la coroutine termine (hasta 1.5s por los tres timeouts encadenados).
-     * Llamar siempre con requireContext().applicationContext o similar.
-     *
+     * Requiere applicationContext para evitar retener Activity.
      * Es seguro llamar desde cualquier hilo — la coroutine corre en ioScope.
      */
     fun updatePhysicalButtonsColor(context: android.content.Context, color: Int) {
         val appContext = context.applicationContext
         val hex = colorToHexString(color)
 
-        // sendBroadcast() es fire-and-forget síncrono: retorna inmediatamente
-        // sin importar si existe receptor. withTimeout() no servía de nada aquí
-        // y bloqueaba la lógica de fallback: successMethod siempre se ponía a 1
-        // aunque el hardware no respondiera, dejando los métodos 2 y 3 inaccesibles.
-        //
-        // Solución: enviar los tres métodos incondicionalmente.
-        // El sistema descarta silenciosamente los broadcasts sin receptor.
-        // El hardware que entienda cada acción responderá; los demás la ignorarán.
+        // sendBroadcast() es fire-and-forget síncrono: retorna inmediatamente.
+        // Los tres métodos se envían incondicionalmente — el sistema descarta
+        // broadcasts sin receptor. El hardware que entienda cada acción responde;
+        // los demás la ignoran.
         ioScope.launch {
             runCatching {
                 appContext.sendBroadcast(
@@ -172,7 +177,6 @@ object ThemeManager {
 
     /**
      * Luminancia percibida (0.0 oscuro – 1.0 claro) según coeficientes ITU-R BT.601.
-     * Usado para garantizar contraste mínimo en tema Light.
      */
     fun luminance(color: Int): Double =
         (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0

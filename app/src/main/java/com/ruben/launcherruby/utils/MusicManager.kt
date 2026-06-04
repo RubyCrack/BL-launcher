@@ -3,7 +3,6 @@ package com.ruben.launcherruby.utils
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -14,7 +13,6 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
-import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -47,7 +45,8 @@ class MusicManager(private val context: Context) {
         val nombreMostrable: String? = null,
         val ignorarDuracion: Boolean = false,
         val estadosReproduciendo: Set<Int> = setOf(PlaybackState.STATE_PLAYING),
-        val usaSkipParaEmisora: Boolean = false
+        val usaSkipParaEmisora: Boolean = false,
+        val esRadioNativa: Boolean = false
     )
 
     data class MusicState(
@@ -58,7 +57,9 @@ class MusicManager(private val context: Context) {
         val paqueteApp: String = "",
         val duracion: Long = 0L,
         val posicion: Long = 0L,
-        val esCaratulaParaPalette: Boolean = true
+        val esCaratulaParaPalette: Boolean = true,
+        val esRadioNativaSinCaratula: Boolean = false,
+        val frecuenciaRadio: String = ""
     )
 
     companion object {
@@ -77,11 +78,11 @@ class MusicManager(private val context: Context) {
         // FILTER_BITMAP_FLAG activa el filtro bilineal durante el escalado,
         // equivalente al `filter = true` de createScaledBitmap pero sin la
         // copia intermedia ARGB_8888.
+        // FIX-RECT: SCALE_DST_RECT eliminado del companion. RectF es mutable —
+        // si scaleBitmapIfNeeded() se llamara desde dos hilos simultáneos,
+        // el .set() de uno corrompería el rect del otro silenciosamente.
+        // Se construye inline con los valores finales: coste mínimo, sin riesgo.
         private val SCALE_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
-
-        // RectF reutilizable para el drawBitmap de escalado.
-        // Acceso exclusivo desde el hilo Default del scope: sin contención.
-        private val SCALE_DST_RECT = RectF()
 
         private val RADIO_STATES = setOf(
             PlaybackState.STATE_PLAYING,
@@ -96,26 +97,27 @@ class MusicManager(private val context: Context) {
             usaSkipParaEmisora   = true
         )
 
-        private fun radioApp(nombre: String, usaSkip: Boolean = true) = AppProfile(
+        private fun radioApp(nombre: String, usaSkip: Boolean = true, nativa: Boolean = false) = AppProfile(
             esRadio              = true,
             nombreMostrable      = nombre,
             ignorarDuracion      = true,
             estadosReproduciendo = RADIO_STATES,
-            usaSkipParaEmisora   = usaSkip
+            usaSkipParaEmisora   = usaSkip,
+            esRadioNativa        = nativa
         )
 
         // Perfiles estáticos: una sola instanciación para todas las recreaciones.
         private val PERFILES_FALLBACK: Map<String, AppProfile> = mapOf(
-            "com.android.car.radio" to radioApp("Radio FM", usaSkip = false),
+            "com.android.car.radio" to radioApp("Radio FM", usaSkip = false, nativa = true),
             "fm.rockfm.radio"       to radioApp("Rock FM"),
             "com.ivoox.app.android" to radioApp("iVoox"),
             "es.cope.android"       to radioApp("COPE"),
             "com.onda.android"      to radioApp("Onda Cero"),
             "es.cadenaser.android"  to radioApp("Cadena SER"),
             "com.mytuner.radio"     to radioApp("myTuner Radio"),
-            "com.radio.fmradio"     to radioApp("FM Radio", usaSkip = false),
-            "com.jancar.radio"      to radioApp("Radio", usaSkip = false),
-            "com.xyauto.radio"      to radioApp("Radio", usaSkip = false),
+            "com.radio.fmradio"     to radioApp("FM Radio", usaSkip = false, nativa = true),
+            "com.jancar.radio"      to radioApp("Radio", usaSkip = false, nativa = true),
+            "com.xyauto.radio"      to radioApp("Radio", usaSkip = false, nativa = true),
         )
     }
 
@@ -126,9 +128,12 @@ class MusicManager(private val context: Context) {
     // ── Detección heurística de radio genérica ────────────────────────────
 
     private val regexFrecuencia = Regex(
-        """^\d{2,3}[.,]\d\s*(FM|AM|MHz|KHz)""",
+        """\b(\d{2,3}[.,]\d)\s*(FM|AM|MHz|KHz)?\b""",
         RegexOption.IGNORE_CASE
     )
+
+    private fun extraerFrecuenciaRadio(texto: String): String? =
+        regexFrecuencia.find(texto)?.groups?.get(1)?.value?.replace(',', '.')
 
     private fun esRadioGenerica(meta: MediaMetadata?, playbackState: PlaybackState?): Boolean {
         val duracion = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: -1L
@@ -141,7 +146,7 @@ class MusicManager(private val context: Context) {
         val titulo  = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
         val artista = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
 
-        if (titulo.contains(regexFrecuencia)) return true
+        if (extraerFrecuenciaRadio(titulo) != null) return true
         if (artista.contains(" - ") || titulo.contains(" - ")) return true
         if (titulo.isEmpty() && artista.isEmpty() && duracion <= 0L) return true
 
@@ -169,9 +174,14 @@ class MusicManager(private val context: Context) {
 
     // ─────────────────────────────────────────────────────────────────────
 
-    private val prefs: SharedPreferences by lazy {
-        context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+    // FIX-CACHE: appLabelCache con límite LRU de 20 entradas.
+    // HashMap sin cota nunca libera memoria — en una head unit con muchas apps
+    // instaladas acumularía strings indefinidamente. 20 cubre todas las apps
+    // de música reales con margen.
+    private val appLabelCache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 20
     }
+
     private val audioManager: AudioManager by lazy {
         context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
@@ -184,7 +194,7 @@ class MusicManager(private val context: Context) {
 
     private var scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
 
-    private val updateSignal = Channel<Unit>(Channel.CONFLATED)
+    private var updateSignal = Channel<Unit>(Channel.CONFLATED)
 
     // FIX-SCOPE: metaDebounceJob ahora se lanza dentro de `scope` en lugar de
     // crear un CoroutineScope huérfano por cada callback de metadatos.
@@ -193,7 +203,6 @@ class MusicManager(private val context: Context) {
 
     private var mediaSessionManager: MediaSessionManager? = null
     private var controladorActivo: MediaController? = null
-    private var audioFocusRequest: AudioFocusRequest? = null
     private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
     private var escuchaActiva = false
     private val profilePrefs = ProfilePrefsManager(context)
@@ -205,7 +214,6 @@ class MusicManager(private val context: Context) {
     private var ultimaCaratulaGeneration = -1
     private var ultimaCaratulaWidth = -1
     private var ultimaCaratulaHeight = -1
-    private val appLabelCache = HashMap<String, String>()
 
     var paquetePreferido: String?
         get() = profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
@@ -222,15 +230,9 @@ class MusicManager(private val context: Context) {
             perfilCache = null
             debounceRequestUpdate()
         }
-        override fun onPlaybackStateChanged(state: PlaybackState?) { requestUpdate() }
-    }
-
-    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> pausarPorPerdidaAudioFocus()
-            AudioManager.AUDIOFOCUS_GAIN -> Unit
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            perfilCache = null  // FIX-CACHE: perfilEfectivo() depende de playbackState vía esRadioGenerica()
+            requestUpdate()
         }
     }
 
@@ -254,6 +256,11 @@ class MusicManager(private val context: Context) {
     fun iniciar() {
         if (escuchaActiva) return
         if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
+        // FIX-CHANNEL: updateSignal.close() en liberar() deja el canal inutilizable.
+        // Si iniciar() se llama tras liberar() (onResume tras onPause), el canal
+        // cerrado haría que iniciarDebounce() consumiera un Flow que nunca emite
+        // → la UI deja de actualizarse aunque la música esté sonando.
+        if (updateSignal.isClosedForSend) updateSignal = Channel(Channel.CONFLATED)
 
         mediaSessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
 
@@ -283,7 +290,6 @@ class MusicManager(private val context: Context) {
         debounceJob?.cancel()
         debounceJob = null
 
-        abandonarAudioFocus()
         controladorActivo?.unregisterCallback(mediaCallback)
         sessionListener?.let { mediaSessionManager?.removeOnActiveSessionsChangedListener(it) }
         escuchaActiva = false
@@ -306,48 +312,13 @@ class MusicManager(private val context: Context) {
         val ctrl = controladorActivo
         if (ctrl != null) {
             if (ctrl.playbackState?.state == PlaybackState.STATE_PLAYING) ctrl.transportControls.pause()
-            else if (solicitarAudioFocus()) ctrl.transportControls.play()
+            else ctrl.transportControls.play()
         } else {
             paquetePreferido?.let { pkg ->
                 context.packageManager.getLaunchIntentForPackage(pkg)
                     ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     ?.let { context.startActivity(it) }
             }
-        }
-    }
-
-    private fun solicitarAudioFocus(): Boolean {
-        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val request = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setOnAudioFocusChangeListener(audioFocusListener)
-                .build()
-                .also { audioFocusRequest = it }
-            audioManager.requestAudioFocus(request)
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(
-                audioFocusListener,
-                AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN
-            )
-        }
-        return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-    }
-
-    private fun abandonarAudioFocus() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-            audioFocusRequest = null
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.abandonAudioFocus(audioFocusListener)
-        }
-    }
-
-    private fun pausarPorPerdidaAudioFocus() {
-        controladorActivo?.transportControls?.pause()
-        if (_state.value.reproduciendo) {
-            _state.value = _state.value.copy(reproduciendo = false)
         }
     }
 
@@ -420,8 +391,10 @@ class MusicManager(private val context: Context) {
 
     @OptIn(FlowPreview::class)
     private fun iniciarDebounce() {
+        debounceJob?.cancel() // FIX-DOUBLE-INIT: evita job huérfano si iniciar() se llama dos veces
         debounceJob = scope.launch {
-            updateSignal.consumeAsFlow().debounce(100L).collect { publicarEstado() }
+            // FIX-DEBOUNCE-FREEZE: sample(100L) asegura actualización fluida bajo bombardeo RDS.
+            updateSignal.consumeAsFlow().sample(100L).collect { publicarEstado() }
         }
     }
 
@@ -441,9 +414,9 @@ class MusicManager(private val context: Context) {
      *   2. Canvas.drawBitmap con FILTER_BITMAP_FLAG → escala con filtro bilineal
      *   = 0 bitmaps intermedios, mismo resultado visual
      *
-     * SCALE_PAINT y SCALE_DST_RECT son companion objects: cero allocations
-     * en hot path. Acceso seguro: publicarEstado() corre exclusivamente en
-     * el scope Default del manager, sin concurrencia.
+     * SCALE_PAINT es companion (inmutable, sin riesgo de concurrencia).
+     * RectF se construye inline con valores finales: una instancia local
+     * por llamada, sin riesgo de corrupción entre hilos.
      */
     private fun scaleBitmapIfNeeded(src: Bitmap?): Bitmap? {
         src ?: return null
@@ -463,8 +436,7 @@ class MusicManager(private val context: Context) {
             val h = (src.height * ratio).toInt().coerceAtLeast(1)
 
             val dst = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
-            SCALE_DST_RECT.set(0f, 0f, w.toFloat(), h.toFloat())
-            Canvas(dst).drawBitmap(src, null, SCALE_DST_RECT, SCALE_PAINT)
+            Canvas(dst).drawBitmap(src, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), SCALE_PAINT)
             dst
         } else {
             // Copia defensiva en RGB_565: no devolvemos la referencia original
@@ -539,16 +511,18 @@ class MusicManager(private val context: Context) {
 
         val esRadio         = perfil?.esRadio == true
         val tieneCancionReal = esRadio && artista.contains(" - ")
+        val esRadioNativaSinCaratula = esRadioNativaSinCaratula(ctrl.packageName, meta, perfil, artista)
 
         // FIX ROCKFM-FLICKER: carátula fijada al detectar canción real.
         if (tieneCancionReal) {
             ultimaCaratulaRadioValida = caratulaProcesada
         }
 
-        val caratulaFinal = if (esRadio && !tieneCancionReal && ultimoEstadoRadioValido != null) {
-            ultimaCaratulaRadioValida ?: caratulaProcesada
-        } else {
-            caratulaProcesada
+        val caratulaFinal = when {
+            esRadioNativaSinCaratula -> null
+            esRadio && !tieneCancionReal && ultimoEstadoRadioValido != null ->
+                ultimaCaratulaRadioValida ?: caratulaProcesada
+            else -> caratulaProcesada
         }
 
         val esGenerica = esCaratulaGenerica(meta, perfil)
@@ -556,11 +530,26 @@ class MusicManager(private val context: Context) {
         _caratula.value = caratulaFinal
 
         if (perfil != null && perfil.esRadio) {
-            publicarEstadoRadio(artista, reproduciendo, ctrl.packageName, perfil, esGenerica)
+            publicarEstadoRadio(meta, artista, reproduciendo, ctrl.packageName, perfil, esGenerica, esRadioNativaSinCaratula)
         } else {
             val params = MusicaParams(meta, artista, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica)
             publicarEstadoMusica(params)
         }
+    }
+
+    private fun esRadioNativaSinCaratula(
+        packageName: String,
+        meta: MediaMetadata?,
+        perfil: AppProfile?,
+        artista: String
+    ): Boolean {
+        if (perfil?.esRadio != true) return false
+        val titulo = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
+        val tieneCancionReal = artista.contains(" - ") || titulo.contains(" - ")
+        if (tieneCancionReal) return false
+        val tieneFrecuencia = extraerFrecuenciaRadio(titulo) != null ||
+                extraerFrecuenciaRadio(artista) != null
+        return tieneFrecuencia || perfil.esRadioNativa || perfilPara(packageName)?.esRadioNativa == true
     }
 
     private fun obtenerNombreArtista(
@@ -615,12 +604,35 @@ class MusicManager(private val context: Context) {
     }
 
     private fun publicarEstadoRadio(
+        meta: MediaMetadata?,
         artista: String,
         reproduciendo: Boolean,
         packageName: String,
         perfil: AppProfile,
-        esGenerica: Boolean
+        esGenerica: Boolean,
+        esRadioNativaSinCaratula: Boolean
     ) {
+        if (esRadioNativaSinCaratula) {
+            val titulo = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
+            val frecuencia = extraerFrecuenciaRadio(titulo)
+                ?: extraerFrecuenciaRadio(artista)
+                ?: ""
+            val textoPrincipal = frecuencia.ifBlank {
+                titulo.ifBlank { perfil.nombreMostrable ?: "FM" }
+            }
+            val nuevo = MusicState(
+                titulo = textoPrincipal,
+                artista = "",
+                reproduciendo = reproduciendo,
+                paqueteApp = packageName,
+                esCaratulaParaPalette = false,
+                esRadioNativaSinCaratula = true,
+                frecuenciaRadio = frecuencia
+            )
+            if (_state.value != nuevo) _state.value = nuevo
+            return
+        }
+
         val tieneCancionReal = artista.contains(" - ")
         val nuevo = if (tieneCancionReal) {
             MusicState(

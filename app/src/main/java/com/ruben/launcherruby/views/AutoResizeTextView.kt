@@ -61,6 +61,14 @@ class AutoResizeTextView @JvmOverloads constructor(
     private var measuredTextVersion = -1
     private var lastWidth = 0
 
+    var autoResizeEnabled = true
+        set(value) {
+            if (field == value) return
+            field = value
+            measuredTextVersion = -1
+            requestLayout()
+        }
+
     init {
         val dm = resources.displayMetrics
         minTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MIN_TEXT_SIZE_SP, dm)
@@ -78,6 +86,11 @@ class AutoResizeTextView @JvmOverloads constructor(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (!autoResizeEnabled) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val currentText = text ?: ""
 

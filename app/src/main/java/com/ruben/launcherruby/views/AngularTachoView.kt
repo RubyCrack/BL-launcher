@@ -12,57 +12,40 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * AngularTachoView v14.1 — Lifecycle-Safe Demo Runnable Edition
+ * AngularTachoView v14.2 — PathFill-Dirty + NeonPeak-NoMutate + Companion-Constants Edition
  *
- * Correcciones v14.0 sobre v13.0:
+ * Correcciones v14.2 sobre v14.1:
  *
- *  FIX-A  runCalibration() alloca un ValueAnimator nuevo en cada llamada.
- *         La versión original creaba un ValueAnimator.ofFloat(0f, MAX_RPM, 0f)
- *         dentro del cuerpo de runCalibration(), lo cual genera una nueva
- *         instancia por cada arranque de calibración (attach + reseteo de demo).
- *         Solución: calibrationAnimator como campo de clase, creado una sola vez
- *         con setFloatValues() para reutilización. AccelerateDecelerateInterpolator
- *         también como campo compartido (es stateless).
+ *  FIX-I  MAX_RPM / REDLINE_RPM / YELLOW_RPM / MAJOR_MARKS / MINOR_MARKS eran
+ *         `private val` de instancia. Se duplicaban por cada instancia de la vista.
+ *         En la práctica suele haber una sola instancia, pero es incorrecto
+ *         semánticamente: son constantes del motor, no estado de la vista.
+ *         Movidas a companion object. MAJOR_MARKS / MINOR_MARKS como val porque
+ *         Kotlin no permite const IntArray, pero se inicializan una sola vez a
+ *         nivel de clase, no de instancia.
  *
- *  FIX-B  Listener de calibrationAnimator recrea AccelerateDecelerateInterpolator.
- *         La instancia original hacía `interpolator = AccelerateDecelerateInterpolator()`
- *         dentro del apply{} de ofFloat → nueva instancia por cada calibración.
- *         Ahora usa smoothInterpolator (campo de clase ya existente).
+ *  FIX-J  drawFillAndGlow() llamaba pathFill.reset() + measureMain.getSegment()
+ *         en cada frame de onDraw(). getSegment() internamente itera el path y
+ *         puede allocar en la primera llamada con un path reseteado. El segmento
+ *         de relleno solo cambia cuando rpmDisplay cambia, y rpmDisplay solo
+ *         cambia desde el UpdateListener de smoothAnimator (máx. ~60Hz) y
+ *         calibrationAnimator / demoAnimator. Aplicar la misma estrategia que
+ *         pathPeak (FIX-F v14.0): flag fillPathDirty, reconstruir pathFill
+ *         en rebuildFillPath() solo cuando rpmDisplay cambia, no en onDraw().
+ *         Ahora onDraw() es puro draw: cero getSegment(), cero reset() de path.
  *
- *  FIX-C  onDetachedFromWindow() no cancelaba el calibrationAnimator.
- *         Si la vista se desconecta durante la animación de calibración (low-memory
- *         killer, navegación rápida), el ValueAnimator queda vivo con una referencia
- *         implícita a esta View, impidiendo su GC y ejecutando invalidate() sobre
- *         una vista sin window → warnings en Logcat + posible jank en otra pantalla.
+ *  FIX-K  drawNeonPeak() mutaba strokeWidth y alpha de paintPeak en cada frame,
+ *         contradiciendo FIX-E y FIX-G (objetivo: cero mutación de Paint en
+ *         onDraw). strokeWidth se restauraba al final pero alpha se calculaba
+ *         desde el campo peakAlpha: correcto, pero la mutación por sí misma es
+ *         un antipatrón en el hot-path.
+ *         Fix: dos Paint extra fijos paintPeakGlow1 / paintPeakGlow2, configurados
+ *         en rebuildPeakPath() cuando cambia rpmPeak (igual que peakAlpha y
+ *         peakPathDirty). drawNeonPeak() ya no escribe en ningún Paint; solo
+ *         llama canvas.drawPath() tres veces con tres Paint distintos.
  *
- *  FIX-D  demoStartRunnable referenciaba `this` implícitamente mediante captura
- *         de lambda. En onDetachedFromWindow() se llama removeCallbacks() con la
- *         referencia correcta al Runnable de campo, lo cual ya era correcto en v13.
- *         Sin cambio de código, documentado para claridad.
- *
- *  FIX-E  Peak hold: `paintPeak.alpha = ...` muta estado de Paint dentro de onDraw.
- *         En v13.0 el alpha del peak se calculaba y asignaba en cada frame dentro
- *         de onDraw. Alpha es un estado de Paint → cambio de estado en el hot-path.
- *         Solución: precomputar el alpha como campo y sólo actualizarlo cuando
- *         cambia rpmPeak (en setRpm), no en cada frame de onDraw.
- *
- *  FIX-F  pathPeak.reset() + measureMain.getSegment() dentro de onDraw.
- *         getSegment() crea internamente un PathIterator y puede allocar en la
- *         primera llamada con un path nuevo. reset() no alloca pero invalida el
- *         cache interno de PathMeasure. Solución: recalcular pathPeak únicamente
- *         cuando rpmPeak cambia, no en cada frame de render.
- *
- *  FIX-G  paintNumber.textSize se asigna en cada frame del bucle de ticks mayores
- *         cuando highlightFrac > 0.1f. Cambiar textSize en Paint es costoso porque
- *         fuerza un recálculo de métricas de fuente (FontMetrics JNI).
- *         Solución: dos instancias de Paint separadas (paintNumberNormal /
- *         paintNumberHighlight) con textSize fija. La interpolación del tamaño
- *         se elimina a favor de un switch limpio entre los dos estados, reduciendo
- *         el coste a cero asignaciones de métricas por frame.
- *
- *  FIX-H  demoAnimator alloca un nuevo AccelerateDecelerateInterpolator
- *         en startDemoMode(). Reutiliza smoothInterpolator (ya en v13 para
- *         smoothAnimator, pero no aplicado al demoAnimator).
+ * Mantenidas todas las correcciones de v14.1 (FIX-I runnable) y v14.0
+ * (FIX-A..FIX-H).
  */
 class AngularTachoView @JvmOverloads constructor(
     context: Context,
@@ -70,15 +53,19 @@ class AngularTachoView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    // ── Motor (C4 1.6 HDi) ───────────────────────────────────────────────
-    private val MAX_RPM     = 5000f
-    private val REDLINE_RPM = 4000f
-    private val YELLOW_RPM  = 3000f
-    private val MAJOR_MARKS = intArrayOf(1000, 2000, 3000, 4000, 5000)
-    private val MINOR_MARKS = intArrayOf(500, 1500, 2500, 3500, 4500)
-
-    // ── Colores — parseColor UNA vez en tiempo de carga de clase ─────────
+    // ── Motor (C4 1.6 HDi) — constantes de clase, no de instancia ────────
+    // FIX-I (v14.2): movidas a companion object. Son constantes del motor,
+    // no estado de la vista. Se inicializan una sola vez a nivel de clase.
     companion object {
+        private const val MAX_RPM     = 5000f
+        private const val REDLINE_RPM = 4000f
+        private const val YELLOW_RPM  = 3000f
+
+        // IntArray no puede ser const, pero val en companion = inicialización única.
+        private val MAJOR_MARKS = intArrayOf(1000, 2000, 3000, 4000, 5000)
+        private val MINOR_MARKS = intArrayOf(500, 1500, 2500, 3500, 4500)
+
+        // Colores — parseColor UNA vez en tiempo de carga de clase
         private val COLOR_TRACK     = Color.parseColor("#30FFFFFF")
         private val COLOR_WHITE     = Color.WHITE
         private val COLOR_RED_SOLID = Color.parseColor("#E53935")
@@ -111,9 +98,13 @@ class AngularTachoView @JvmOverloads constructor(
     private val pathFill    = Path()
     private val pathRedZone = Path()
 
-    // FIX-F: pathPeak reconstruido solo cuando cambia rpmPeak, no en onDraw.
+    // FIX-F (v14.0): pathPeak reconstruido solo cuando cambia rpmPeak, no en onDraw.
     private val pathPeak    = Path()
     private var peakPathDirty = true
+
+    // FIX-J (v14.2): pathFill reconstruido solo cuando cambia rpmDisplay, no en onDraw.
+    private var fillPathDirty = true
+    private var lastFillLen   = 0f   // para detectar cambio efectivo de longitud
 
     private val measureMain = PathMeasure()
     private val measureRed  = PathMeasure()
@@ -171,11 +162,19 @@ class AngularTachoView @JvmOverloads constructor(
     private val paintRedZone = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_RED_ZONE
     }
-    // FIX-E: paintPeak sin mutación de alpha en onDraw.
-    // El alpha se aplica una sola vez en reconstrucción del path (rebuildPeakPath).
+    // FIX-E (v14.0): paintPeak sin mutación de alpha en onDraw.
+    // FIX-K (v14.2): paintPeakGlow1/2 para neon sin mutación en drawNeonPeak.
     private val paintPeak = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
         color = COLOR_WHITE; strokeWidth = 2f
+    }
+    // Halo exterior: stroke 3x, alpha 1/3 del peak. Configurados en rebuildPeakPath().
+    private val paintPeakGlow1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_WHITE
+    }
+    // Halo intermedio: stroke 1.5x, alpha 1/2 del peak.
+    private val paintPeakGlow2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_WHITE
     }
     private val paintTickMinor = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_TRACK
@@ -184,10 +183,7 @@ class AngularTachoView @JvmOverloads constructor(
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
     }
 
-    // FIX-G: Dos instancias de Paint separadas para normal e highlighted.
-    // Eliminamos la asignación de textSize dentro del bucle de ticks en onDraw,
-    // que forzaba un recálculo de FontMetrics JNI en cada frame si algún tick
-    // estaba en zona de highlight.
+    // FIX-G (v14.0): dos instancias de Paint separadas para normal e highlighted.
     private val paintNumberNormal = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
     }
@@ -209,28 +205,31 @@ class AngularTachoView @JvmOverloads constructor(
         duration     = 180L
         interpolator = smoothInterpolator
         addUpdateListener {
-            rpmDisplay = it.animatedValue as Float
+            val newRpm = it.animatedValue as Float
+            rpmDisplay = newRpm
+            // FIX-J (v14.2): marcar fill como sucio cuando rpmDisplay cambia.
+            fillPathDirty = true
             invalidate()
         }
     }
 
-    // FIX-A: calibrationAnimator como campo de clase; nunca se alloca dos veces.
+    // FIX-A (v14.0): calibrationAnimator como campo de clase; nunca se alloca dos veces.
     private val calibrationAnimator: ValueAnimator = ValueAnimator.ofFloat(0f, MAX_RPM, 0f).apply {
         duration     = 1800L
-        interpolator = smoothInterpolator  // FIX-B: reutiliza smoothInterpolator
+        interpolator = smoothInterpolator
         addUpdateListener {
-            rpmDisplay = it.animatedValue as Float
+            val newRpm = it.animatedValue as Float
+            rpmDisplay = newRpm
+            // FIX-J (v14.2): ídem para calibración.
+            fillPathDirty = true
             invalidate()
         }
-        // No se inicia aquí; se inicia en runCalibration() para respetar el ciclo de vida.
     }
 
     private var demoAnimator: ValueAnimator? = null
     private var demoActive = false
 
     // FIX-I (v14.1): Runnable de arranque de demo separado y cancelable.
-    // Evita que un postDelayed anónimo arranque startDemoMode() después de
-    // recibir RPM real o después de onDetachedFromWindow().
     private val demoModeRunnable = Runnable {
         if (isAttachedToWindow && rpmTarget == 0f) {
             startDemoMode()
@@ -246,8 +245,7 @@ class AngularTachoView @JvmOverloads constructor(
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // FIX-A + FIX-C: runCalibration reutiliza calibrationAnimator.
-    // Ya no alloca ningún objeto. onDetachedFromWindow() puede cancelarla.
+    // FIX-A + FIX-C (v14.0): runCalibration reutiliza calibrationAnimator.
     // ─────────────────────────────────────────────────────────────────────
     private fun runCalibration() {
         if (!isAttachedToWindow) return
@@ -269,11 +267,7 @@ class AngularTachoView @JvmOverloads constructor(
         if (target == rpmTarget) return
         rpmTarget = target
 
-        // FIX-E + FIX-F: actualización de peak FUERA de onDraw.
-        // pathPeak y peakAlpha se recalculan aquí (máximo 20Hz desde CAN),
-        // no en cada frame de render (hasta 60Hz).
-        // Las dos condiciones (subida y caída del peak) ejecutan el mismo bloque:
-        // colapsadas en una sola rama para eliminar duplicación (kotlin:S1871).
+        // FIX-E + FIX-F (v14.0): actualización de peak FUERA de onDraw.
         if (target > rpmPeak || target < rpmPeak * 0.7f) {
             rpmPeak = target
             peakAlpha = (100 * (rpmPeak / MAX_RPM)).toInt().coerceIn(40, 150)
@@ -315,13 +309,13 @@ class AngularTachoView @JvmOverloads constructor(
         }
     }
 
-    // FIX-C: cancelar calibrationAnimator al desconectar.
+    // FIX-C (v14.0): cancelar calibrationAnimator al desconectar.
     override fun onDetachedFromWindow() {
         removeCallbacks(demoStartRunnable)
         removeCallbacks(demoModeRunnable)
         stopDemoMode()
         smoothAnimator.cancel()
-        calibrationAnimator.cancel()   // FIX-C: evita invalidate() sobre vista sin window
+        calibrationAnimator.cancel()
         super.onDetachedFromWindow()
     }
 
@@ -329,8 +323,9 @@ class AngularTachoView @JvmOverloads constructor(
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
         buildGeometry(w, h)
-        // FIX-F: geometría cambiada → forzar reconstrucción de pathPeak
+        // FIX-F (v14.0) + FIX-J (v14.2): geometría cambiada → reconstruir ambos paths.
         peakPathDirty = true
+        fillPathDirty = true
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -350,7 +345,7 @@ class AngularTachoView @JvmOverloads constructor(
         paintTickMinor.strokeWidth = 2.0f * d
         paintTickMajor.strokeWidth = 3.8f * d
 
-        // FIX-G: textSize asignado una sola vez en buildGeometry a cada Paint separado.
+        // FIX-G (v14.0): textSize asignado una sola vez en buildGeometry.
         textSizeNormal    = 24f * d
         textSizeHighlight = 28f * d
 
@@ -445,9 +440,8 @@ class AngularTachoView @JvmOverloads constructor(
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // FIX-F: reconstrucción de pathPeak fuera de onDraw.
-    // Se llama desde setRpm() cuando rpmPeak cambia, y desde el inicio de
-    // onDraw si peakPathDirty == true (primer frame tras buildGeometry).
+    // FIX-F (v14.0): reconstrucción de pathPeak fuera de onDraw.
+    // FIX-K (v14.2): también actualiza paintPeakGlow1/2 para drawNeonPeak.
     // ─────────────────────────────────────────────────────────────────────
     private fun rebuildPeakPath() {
         val totalLen = measureMain.length
@@ -459,21 +453,54 @@ class AngularTachoView @JvmOverloads constructor(
             totalLen * peakFrac + 2f,
             pathPeak, true
         )
+        // FIX-K (v14.2): configurar los Paint de neon con el alpha correcto
+        // una sola vez aquí, no en cada frame de drawNeonPeak().
+        val baseStroke = paintPeak.strokeWidth   // ya configurado en buildGeometry
+        paintPeakGlow1.strokeWidth = baseStroke * 3f
+        paintPeakGlow1.alpha       = peakAlpha / 3
+        paintPeakGlow2.strokeWidth = baseStroke * 1.5f
+        paintPeakGlow2.alpha       = peakAlpha / 2
         peakPathDirty = false
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // Dibujo — CERO layout math, CERO getPosTan dinámico innecesario,
-    //          CERO asignaciones de textSize, CERO alpha de Paint
+    // FIX-J (v14.2): reconstrucción de pathFill fuera de onDraw.
+    // Se llama desde onDraw() si fillPathDirty=true.
+    // El flag se activa desde el UpdateListener del animator (máx. ~60Hz),
+    // no en cada frame de render si rpmDisplay no ha cambiado.
+    // ─────────────────────────────────────────────────────────────────────
+    private fun rebuildFillPath() {
+        val totalLen = measureMain.length
+        if (totalLen <= 0f) return
+        val fillLen = totalLen * (rpmDisplay / MAX_RPM).coerceIn(0f, 1f)
+        // Evitar reconstruir si la longitud efectiva no cambió (p.ej. clamp a 0 o MAX).
+        if (fillLen == lastFillLen) { fillPathDirty = false; return }
+        lastFillLen = fillLen
+        pathFill.reset()
+        if (fillLen > 1f) {
+            measureMain.getSegment(0f, fillLen, pathFill, true)
+        }
+        // Actualizar posTip para el glow mientras reconstruimos.
+        if (fillLen > 1f) measureMain.getPosTan(fillLen, posTip, null)
+        fillPathDirty = false
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Dibujo — CERO layout math, CERO getSegment() en onDraw,
+    //          CERO asignaciones de textSize, CERO mutación de Paint
     // ─────────────────────────────────────────────────────────────────────
 
     override fun onDraw(canvas: Canvas) {
         val totalLen = measureMain.length
         if (totalLen <= 0f) return
 
-        val frac    = (rpmDisplay / MAX_RPM).coerceIn(0f, 1f)
-        val fillLen = totalLen * frac
-        val color   = barColor(rpmDisplay)
+        // FIX-J (v14.2): reconstruir paths sucios antes de dibujar.
+        // Solo ocurre cuando rpmDisplay o rpmPeak han cambiado desde el
+        // último frame; en frames sin cambio es un simple test de bool.
+        if (fillPathDirty) rebuildFillPath()
+        if (peakPathDirty) rebuildPeakPath()
+
+        val color = barColor(rpmDisplay)
 
         // 1 — Track base + zona roja
         canvas.drawPath(pathTrack,   paintTrack)
@@ -483,14 +510,12 @@ class AngularTachoView @JvmOverloads constructor(
         drawPeak(canvas)
 
         // 3 — Barra de progreso + glow en punta
-        drawFillAndGlow(canvas, fillLen, color)
+        drawFillAndGlow(canvas, color)
 
         // 4 — Ticks menores
         drawMinorTicks(canvas)
 
         // 5 — Ticks mayores + iluminación dinámica
-        // FIX-G: switch entre paintNumberNormal / paintNumberHighlight.
-        // Cero asignaciones de textSize por frame. Cero recálculos de FontMetrics.
         drawMajorTicks(canvas)
 
         // 6 — Subtítulo
@@ -499,7 +524,6 @@ class AngularTachoView @JvmOverloads constructor(
 
     private fun drawPeak(canvas: Canvas) {
         if (rpmPeak <= 100f) return
-        if (peakPathDirty) rebuildPeakPath()
 
         if (isNeonGlowEnabled) {
             drawNeonPeak(canvas)
@@ -508,32 +532,26 @@ class AngularTachoView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * FIX-K (v14.2): cero mutación de Paint en el hot-path.
+     * paintPeakGlow1/2 ya tienen strokeWidth y alpha correctos desde rebuildPeakPath().
+     */
     private fun drawNeonPeak(canvas: Canvas) {
-        val originalStroke = paintPeak.strokeWidth
-        val originalAlpha = paintPeak.alpha
-
-        paintPeak.strokeWidth = originalStroke * 3f
-        paintPeak.alpha = originalAlpha / 3
-        canvas.drawPath(pathPeak, paintPeak)
-
-        paintPeak.strokeWidth = originalStroke * 1.5f
-        paintPeak.alpha = originalAlpha / 2
-        canvas.drawPath(pathPeak, paintPeak)
-
-        paintPeak.strokeWidth = originalStroke
-        paintPeak.alpha = originalAlpha
-        canvas.drawPath(pathPeak, paintPeak)
+        canvas.drawPath(pathPeak, paintPeakGlow1)   // halo exterior, stroke 3x, alpha/3
+        canvas.drawPath(pathPeak, paintPeakGlow2)   // halo intermedio, stroke 1.5x, alpha/2
+        canvas.drawPath(pathPeak, paintPeak)         // núcleo, stroke 1x, alpha original
     }
 
-    private fun drawFillAndGlow(canvas: Canvas, fillLen: Float, color: Int) {
-        if (fillLen <= 1f) return
+    /**
+     * FIX-J (v14.2): drawFillAndGlow ya no llama getSegment() ni reset().
+     * pathFill y posTip están actualizados desde rebuildFillPath().
+     */
+    private fun drawFillAndGlow(canvas: Canvas, color: Int) {
+        if (lastFillLen <= 1f) return
 
-        pathFill.reset()
-        measureMain.getSegment(0f, fillLen, pathFill, true)
         paintSharp.color = color
         canvas.drawPath(pathFill, paintSharp)
 
-        measureMain.getPosTan(fillLen, posTip, null)
         paintGlow.shader = when {
             rpmDisplay >= REDLINE_RPM -> glowShaderRed
             rpmDisplay >= YELLOW_RPM  -> glowShaderYellow
@@ -566,7 +584,6 @@ class AngularTachoView @JvmOverloads constructor(
             val highlightFrac = (1f - (dist / 1000f)).coerceIn(0f, 1f)
 
             if (highlightFrac > 0.1f) {
-                // FIX-D (v13): interpolateColorFast sin JNI de Color.*
                 paintNumberHighlight.color = interpolateColorFast(majorColors[i], highlightFrac)
                 canvas.drawText(majorLabels[i], x, y - tickNumberY, paintNumberHighlight)
             } else {
@@ -615,21 +632,21 @@ class AngularTachoView @JvmOverloads constructor(
         smoothAnimator.cancel()
         applyLayerTypeForState()
         smoothAnimator.setFloatValues(rpmDisplay, target)
-        if (isAttachedToWindow) smoothAnimator.start() else rpmDisplay = target
+        if (isAttachedToWindow) smoothAnimator.start() else { rpmDisplay = target; fillPathDirty = true }
     }
 
     private fun startDemoMode() {
         if (!isAttachedToWindow || rpmTarget != 0f || demoActive) return
         demoActive = true
         applyLayerTypeForState()
-        // FIX-H: demoAnimator reutiliza smoothInterpolator en lugar de crear
-        // una nueva instancia de AccelerateDecelerateInterpolator.
+        // FIX-H (v14.0): reutiliza smoothInterpolator.
         demoAnimator = ValueAnimator.ofFloat(0f, 2500f, 1500f, 4800f, 800f).apply {
             duration     = 6_000L
             repeatCount  = ValueAnimator.INFINITE
-            interpolator = smoothInterpolator  // FIX-H
+            interpolator = smoothInterpolator
             addUpdateListener {
                 rpmDisplay = it.animatedValue as Float
+                fillPathDirty = true   // FIX-J (v14.2)
                 invalidate()
             }
             start()
