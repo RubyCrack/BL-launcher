@@ -20,6 +20,15 @@ object ThemeManager {
 
     private const val TAG = "ThemeManager"
     private const val DEFAULT_THEME = "Dark"
+    
+    private const val LIGHT_THEME_ALPHA = 0.02f
+    private const val DARK_THEME_ALPHA = 0.15f
+    private const val LUMINANCE_THRESHOLD_LIGHT = 0.6
+    private const val HEX_STRING_CAPACITY = 6
+    private const val HEX_SHIFT = 4
+    private const val HEX_MASK = 0xF
+    private const val COLOR_MIN = 0
+    private const val COLOR_MAX = 255
 
     // Scope de nivel de objeto — vive mientras vive el proceso del launcher.
     // SupervisorJob: un fallo en un broadcast de LED no cancela el scope entero.
@@ -68,10 +77,9 @@ object ThemeManager {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             if (Log.isLoggable(TAG, Log.DEBUG)) {
                 error("applyTheme() debe llamarse desde el Main thread")
-            } else {
-                Log.w(TAG, "applyTheme() llamado fuera de Main thread — ignorado")
-                return
             }
+            Log.w(TAG, "applyTheme() llamado fuera de Main thread — ignorado")
+            return
         }
 
         val colors = getThemeColors(themeName)
@@ -82,14 +90,14 @@ object ThemeManager {
 
         filterImg?.apply {
             setColorFilter(colors.secondary, PorterDuff.Mode.MULTIPLY)
-            alpha = if (themeName == "Light") 0.02f else 0.15f
+            alpha = if (themeName == "Light") LIGHT_THEME_ALPHA else DARK_THEME_ALPHA
         }
 
         // El cast check inline es la solución correcta para una lista pequeña
         // de vistas (2-5 elementos típicos). filterIsInstance crearía una lista
         // temporal en el heap — más coste, no menos.
         val accentTint = ColorStateList.valueOf(colors.accent)
-        val accentTextColor = if (themeName == "Light" && luminance(colors.accent) > 0.6) {
+        val accentTextColor = if (themeName == "Light" && luminance(colors.accent) > LUMINANCE_THRESHOLD_LIGHT) {
             Color.BLACK
         } else {
             colors.accent
@@ -113,10 +121,10 @@ object ThemeManager {
         val r = Color.red(color)
         val g = Color.green(color)
         val b = Color.blue(color)
-        return buildString(6) {
-            append(HEX_CHARS[r ushr 4]); append(HEX_CHARS[r and 0xF])
-            append(HEX_CHARS[g ushr 4]); append(HEX_CHARS[g and 0xF])
-            append(HEX_CHARS[b ushr 4]); append(HEX_CHARS[b and 0xF])
+        return buildString(HEX_STRING_CAPACITY) {
+            append(HEX_CHARS[r ushr HEX_SHIFT]); append(HEX_CHARS[r and HEX_MASK])
+            append(HEX_CHARS[g ushr HEX_SHIFT]); append(HEX_CHARS[g and HEX_MASK])
+            append(HEX_CHARS[b ushr HEX_SHIFT]); append(HEX_CHARS[b and HEX_MASK])
         }
     }
 
@@ -169,15 +177,21 @@ object ThemeManager {
      */
     fun dimColor(color: Int, factor: Float): Int {
         val a = Color.alpha(color)
-        val r = (Color.red(color)   * factor).toInt().coerceIn(0, 255)
-        val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
-        val b = (Color.blue(color)  * factor).toInt().coerceIn(0, 255)
+        val r = (Color.red(color)   * factor).toInt().coerceIn(COLOR_MIN, COLOR_MAX)
+        val g = (Color.green(color) * factor).toInt().coerceIn(COLOR_MIN, COLOR_MAX)
+        val b = (Color.blue(color)  * factor).toInt().coerceIn(COLOR_MIN, COLOR_MAX)
         return Color.argb(a, r, g, b)
     }
+
+    // Coeficientes ITU-R BT.601 para luminancia
+    private const val LUMINANCE_RED_WEIGHT = 0.299
+    private const val LUMINANCE_GREEN_WEIGHT = 0.587
+    private const val LUMINANCE_BLUE_WEIGHT = 0.114
+    private const val COLOR_MAX_DOUBLE = 255.0
 
     /**
      * Luminancia percibida (0.0 oscuro – 1.0 claro) según coeficientes ITU-R BT.601.
      */
     fun luminance(color: Int): Double =
-        (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0
+        (LUMINANCE_RED_WEIGHT * Color.red(color) + LUMINANCE_GREEN_WEIGHT * Color.green(color) + LUMINANCE_BLUE_WEIGHT * Color.blue(color)) / COLOR_MAX_DOUBLE
 }
