@@ -182,7 +182,10 @@ class MainActivity : AppCompatActivity() {
         actualizarSaludo()
         aplicarTemaGlobal()
         if (::musicManager.isInitialized) musicManager.iniciar()
-        if (::weatherManager.isInitialized) weatherManager.pedirConPrefs()
+        if (::weatherManager.isInitialized) {
+            weatherManager.refrescarPreferencias()
+            weatherManager.pedirConPrefs()
+        }
     }
 
     override fun onPause() { super.onPause(); cancelarAutoLaunchCountdown(); detenerGPS() }

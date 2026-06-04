@@ -7,8 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.media.AudioFocusRequest
-import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -17,6 +15,7 @@ import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * MusicManager v4.1 — BlackBird Launcher
@@ -182,10 +181,6 @@ class MusicManager(private val context: Context) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 20
     }
 
-    private val audioManager: AudioManager by lazy {
-        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    }
-
     private val _state = MutableStateFlow(MusicState())
     val state: StateFlow<MusicState> = _state.asStateFlow()
 
@@ -195,6 +190,7 @@ class MusicManager(private val context: Context) {
     private var scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
 
     private var updateSignal = Channel<Unit>(Channel.CONFLATED)
+    private var updateSignalClosed = false
 
     // FIX-SCOPE: metaDebounceJob ahora se lanza dentro de `scope` en lugar de
     // crear un CoroutineScope huérfano por cada callback de metadatos.
@@ -206,6 +202,8 @@ class MusicManager(private val context: Context) {
     private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
     private var escuchaActiva = false
     private val profilePrefs = ProfilePrefsManager(context)
+    private val publicationLock = Any()
+    private val lifecycleGeneration = AtomicLong(0L)
 
     private var ultimoEstadoRadioValido: MusicState? = null
     private var ultimaCaratulaRadioValida: Bitmap? = null
@@ -215,13 +213,18 @@ class MusicManager(private val context: Context) {
     private var ultimaCaratulaWidth = -1
     private var ultimaCaratulaHeight = -1
 
+    private var paquetePreferidoCached: String? =
+        profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
+
     var paquetePreferido: String?
-        get() = profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
+        get() = paquetePreferidoCached
         set(value) {
-            if (value.isNullOrBlank()) {
+            val normalized = value?.takeIf { it.isNotBlank() }
+            paquetePreferidoCached = normalized
+            if (normalized == null) {
                 profilePrefs.remove(Prefs.Key.MUSICA_PKG_PREF)
             } else {
-                profilePrefs.putString(Prefs.Key.MUSICA_PKG_PREF, value)
+                profilePrefs.putString(Prefs.Key.MUSICA_PKG_PREF, normalized)
             }
         }
 
@@ -256,11 +259,15 @@ class MusicManager(private val context: Context) {
     fun iniciar() {
         if (escuchaActiva) return
         if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
+        val generation = lifecycleGeneration.incrementAndGet()
         // FIX-CHANNEL: updateSignal.close() en liberar() deja el canal inutilizable.
         // Si iniciar() se llama tras liberar() (onResume tras onPause), el canal
         // cerrado haría que iniciarDebounce() consumiera un Flow que nunca emite
         // → la UI deja de actualizarse aunque la música esté sonando.
-        if (updateSignal.isClosedForSend) updateSignal = Channel(Channel.CONFLATED)
+        if (updateSignalClosed) {
+            updateSignal = Channel(Channel.CONFLATED)
+            updateSignalClosed = false
+        }
 
         mediaSessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
 
@@ -278,13 +285,14 @@ class MusicManager(private val context: Context) {
                 mediaSessionManager?.getActiveSessions(NOTIFICATION_LISTENER_COMPONENT) ?: emptyList()
             )
             escuchaActiva = true
-            iniciarDebounce()
+            iniciarDebounce(generation)
         } catch (e: SecurityException) {
             Log.e("MusicManager", "Sin permiso: ${e.message}")
         }
     }
 
     fun liberar() {
+        lifecycleGeneration.incrementAndGet()
         metaDebounceJob?.cancel()
         metaDebounceJob = null
         debounceJob?.cancel()
@@ -297,15 +305,18 @@ class MusicManager(private val context: Context) {
         // Cerrar el canal antes de cancelar el scope para evitar
         // que consumeAsFlow() lance ClosedReceiveChannelException internamente.
         runCatching { updateSignal.close() }
+        updateSignalClosed = true
         scope.cancel()
 
-        _state.value    = MusicState()
-        _caratula.value = null
-        ultimoEstadoRadioValido   = null
-        ultimaCaratulaRadioValida = null
-        ultimaCaratulaRaw         = null
-        ultimaCaratulaProcesada   = null
-        perfilCache               = null
+        synchronized(publicationLock) {
+            _state.value    = MusicState()
+            _caratula.value = null
+            ultimoEstadoRadioValido   = null
+            ultimaCaratulaRadioValida = null
+            ultimaCaratulaRaw         = null
+            ultimaCaratulaProcesada   = null
+            perfilCache               = null
+        }
     }
 
     fun togglePlayPause() {
@@ -390,11 +401,11 @@ class MusicManager(private val context: Context) {
     fun getAudioSessionId(): Int = 0
 
     @OptIn(FlowPreview::class)
-    private fun iniciarDebounce() {
+    private fun iniciarDebounce(generation: Long) {
         debounceJob?.cancel() // FIX-DOUBLE-INIT: evita job huérfano si iniciar() se llama dos veces
         debounceJob = scope.launch {
             // FIX-DEBOUNCE-FREEZE: sample(100L) asegura actualización fluida bajo bombardeo RDS.
-            updateSignal.consumeAsFlow().sample(100L).collect { publicarEstado() }
+            updateSignal.consumeAsFlow().sample(100L).collect { publicarEstado(generation) }
         }
     }
 
@@ -467,7 +478,26 @@ class MusicManager(private val context: Context) {
         ultimoEstadoRadioValido    = null
         ultimaCaratulaRadioValida  = null
         controladorActivo?.registerCallback(mediaCallback)
+        nuevo?.packageName?.let { precargarNombreApp(it) }
         requestUpdate()
+    }
+
+    private fun precargarNombreApp(packageName: String) {
+        synchronized(appLabelCache) {
+            if (appLabelCache.containsKey(packageName)) return
+        }
+        val generation = lifecycleGeneration.get()
+        scope.launch(DispatcherProvider.io) {
+            val label = runCatching {
+                val info = context.packageManager.getApplicationInfo(packageName, 0)
+                context.packageManager.getApplicationLabel(info).toString()
+            }.getOrDefault(packageName)
+            if (generation != lifecycleGeneration.get()) return@launch
+            synchronized(appLabelCache) {
+                appLabelCache[packageName] = label
+            }
+            requestUpdate()
+        }
     }
 
     private fun seleccionarSesionActiva(controllers: List<MediaController>): MediaController? {
@@ -490,9 +520,10 @@ class MusicManager(private val context: Context) {
         return reproduciendo ?: preferida ?: primera
     }
 
-    private fun publicarEstado() {
+    private fun publicarEstado(generation: Long) {
+        if (generation != lifecycleGeneration.get()) return
         val ctrl = controladorActivo ?: run {
-            _state.value = MusicState(paqueteApp = paquetePreferido ?: "")
+            publicarEstadoSinControlador(generation)
             return
         }
 
@@ -507,34 +538,73 @@ class MusicManager(private val context: Context) {
         val artista = obtenerNombreArtista(ctrl, meta, perfil)
         val caratulaRaw = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        synchronized(publicationLock) {
+            if (generation != lifecycleGeneration.get()) return
+            publicarEstadoControlador(ctrl, meta, playbackState, perfil, artista, reproduciendo, caratulaRaw)
+        }
+    }
+
+    private fun publicarEstadoSinControlador(generation: Long) {
+        synchronized(publicationLock) {
+            if (generation == lifecycleGeneration.get()) {
+                _state.value = MusicState(paqueteApp = paquetePreferido ?: "")
+            }
+        }
+    }
+
+    private fun publicarEstadoControlador(
+        ctrl: MediaController,
+        meta: MediaMetadata?,
+        playbackState: PlaybackState?,
+        perfil: AppProfile?,
+        artista: String,
+        reproduciendo: Boolean,
+        caratulaRaw: Bitmap?
+    ) {
         val caratulaProcesada = scaleBitmapIfNeeded(caratulaRaw)
-
-        val esRadio         = perfil?.esRadio == true
+        val esRadio = perfil?.esRadio == true
         val tieneCancionReal = esRadio && artista.contains(" - ")
-        val esRadioNativaSinCaratula = esRadioNativaSinCaratula(ctrl.packageName, meta, perfil, artista)
+        val esRadioNativaSinCaratula =
+            esRadioNativaSinCaratula(ctrl.packageName, meta, perfil, artista)
 
-        // FIX ROCKFM-FLICKER: carátula fijada al detectar canción real.
         if (tieneCancionReal) {
             ultimaCaratulaRadioValida = caratulaProcesada
         }
 
-        val caratulaFinal = when {
-            esRadioNativaSinCaratula -> null
-            esRadio && !tieneCancionReal && ultimoEstadoRadioValido != null ->
-                ultimaCaratulaRadioValida ?: caratulaProcesada
-            else -> caratulaProcesada
-        }
+        _caratula.value = resolverCaratulaFinal(
+            caratulaProcesada,
+            esRadio,
+            tieneCancionReal,
+            esRadioNativaSinCaratula
+        )
 
         val esGenerica = esCaratulaGenerica(meta, perfil)
-
-        _caratula.value = caratulaFinal
-
         if (perfil != null && perfil.esRadio) {
-            publicarEstadoRadio(meta, artista, reproduciendo, ctrl.packageName, perfil, esGenerica, esRadioNativaSinCaratula)
+            publicarEstadoRadio(
+                meta,
+                artista,
+                reproduciendo,
+                ctrl.packageName,
+                perfil,
+                esGenerica,
+                esRadioNativaSinCaratula
+            )
         } else {
             val params = MusicaParams(meta, artista, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica)
             publicarEstadoMusica(params)
         }
+    }
+
+    private fun resolverCaratulaFinal(
+        caratulaProcesada: Bitmap?,
+        esRadio: Boolean,
+        tieneCancionReal: Boolean,
+        esRadioNativaSinCaratula: Boolean
+    ): Bitmap? = when {
+        esRadioNativaSinCaratula -> null
+        esRadio && !tieneCancionReal && ultimoEstadoRadioValido != null ->
+            ultimaCaratulaRadioValida ?: caratulaProcesada
+        else -> caratulaProcesada
     }
 
     private fun esRadioNativaSinCaratula(
@@ -571,12 +641,7 @@ class MusicManager(private val context: Context) {
     }
 
     private fun obtenerNombreApp(packageName: String): String =
-        appLabelCache.getOrPut(packageName) {
-            runCatching {
-                val info = context.packageManager.getApplicationInfo(packageName, 0)
-                context.packageManager.getApplicationLabel(info).toString()
-            }.getOrDefault(packageName)
-        }
+        synchronized(appLabelCache) { appLabelCache[packageName] } ?: packageName
 
     private data class MusicaParams(
         val meta: MediaMetadata?,

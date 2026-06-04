@@ -455,6 +455,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         window.ocultarBarrasSistema()
         animatedBackground?.reanudarAnimador()
         musicManager.iniciar()
+        weatherManager.refrescarPreferencias()
         iniciarGPS()
         mapManager?.reanudar()
         actualizarIconosEstado()

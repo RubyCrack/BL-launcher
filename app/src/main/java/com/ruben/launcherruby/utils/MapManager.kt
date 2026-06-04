@@ -294,7 +294,10 @@ class MapManager(
     fun setRadaresActivos(activos: Boolean) {
         if (radaresActivos == activos) return
         radaresActivos = activos
-        if (!activos) googleMap?.let { radarOverlay.actualizar(it, emptyList(), null) }
+        if (!activos) {
+            radarRepo.cancelar()
+            radarOverlay.limpiar(resetAnchor = true)
+        }
     }
 
     fun liberar() {
@@ -403,7 +406,7 @@ class MapManager(
             try {
                 val options = MapStyleOptions.loadRawResourceStyle(ctx, resId)
                 uiHandler.post {
-                    if (!liberado.get()) {
+                    if (!liberado.get() && googleMap === map && resolverEstiloMapaResId() == resId) {
                         estiloCacheResId = resId
                         estiloCacheOptions = options
                         aplicarOpcionesEstilo(map, options)
@@ -470,7 +473,7 @@ class MapManager(
         // inmutable sustituye los 6 campos @Volatile independientes, eliminando
         // la posibilidad de leer un conjunto de campos parcialmente actualizado.
         gpsSnapshot = GpsSnapshot(
-            location     = location,
+            location     = Location(location),
             lat          = location.latitude,
             lng          = location.longitude,
             tieneBearing = location.hasBearing() && location.speed > 0.5f,
@@ -524,6 +527,9 @@ class MapManager(
      * FIX-RADAR-NULL-MAP: early return si googleMap == null. Antes se usaba
      * ZOOM_NORMAL como fallback, que está por encima de MIN_ZOOM_LEVEL,
      * disparando consultas antes de que el mapa estuviese inicializado.
+     *
+     * FIX-SIDEEFFECT-VISIBLE: liberarSiColgado() se llama explícitamente antes
+     * de puedeConsultar(). El watchdog ya no está oculto dentro de puedeConsultar().
      */
     private fun consultarRadaresSiProcede(location: Location, lat: Double, lng: Double) {
         if (!radaresActivos) return
@@ -531,7 +537,9 @@ class MapManager(
         val zoom = map.cameraPosition.zoom
         if (!radarOverlay.shouldRefresh(location, zoom)) return
 
-        if (!radarRepo.puedeConsultar()) return // FIX-WATCHDOG-SILENCIOSO
+        // Libera primero si hay una consulta colgada, luego comprueba si podemos lanzar.
+        radarRepo.liberarSiColgado()
+        if (!radarRepo.puedeConsultar()) return
 
         radarRepo.consultar(lat, lng) { radares ->
             if (liberado.get() || !radaresActivos) return@consultar
@@ -591,7 +599,7 @@ class MapManager(
         // moveCamera en lugar de animateCamera: Maps ya recibe posiciones
         // interpoladas por animadorMarcador. animateCamera añadiría un segundo
         // ValueAnimator que compite por GPU con el nuestro.
-        
+
         // FIX-DICTATORIAL-ZOOM: Respetar el zoom manual del usuario.
         // Si forzamos ZOOM_NORMAL en cada tick, el usuario no puede hacer
         // pinch-to-zoom (el mapa volvería violentamente a 17f cada 5 metros).

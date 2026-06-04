@@ -2,6 +2,7 @@ package com.ruben.launcherruby.utils
 
 import android.util.JsonReader
 import android.util.Log
+import android.os.SystemClock
 import com.google.android.gms.maps.model.LatLng
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -9,25 +10,30 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * RadarRepository v6.1 — AC8257 Hardened Edition
+ * RadarRepository v6.2 — AC8257 Hardened Edition
  *
- * FIXES v6.1 sobre v6.0:
+ * FIXES v6.2 sobre v6.1:
  *
- *  FIX-CALL-IDENTITY  cancelar() asigna llamadaActiva = null, pero si
- *         una nueva consultar() ya había registrado una nueva llamada,
- *         el onFailure/onResponse de la llamada anterior podía nullificar
- *         llamadaActiva apuntando ya a la llamada NUEVA, dejándola
- *         sin referencia para cancelar y marcando consultaEnCurso=false
- *         prematuramente.
- *         Solución: llamadaActiva migrado a AtomicReference<Call?>.
- *         onFailure y onResponse verifican llamadaActiva.compareAndSet(call, null)
- *         — solo nullifican si la referencia aún apunta a su propia llamada.
- *         cancelar() usa getAndSet(null) para obtener la referencia a cancelar
- *         sin dejar ventana de sustitución.
+ *  FIX-SIDEEFFECT-VISIBLE  puedeConsultar() tenía un side-effect oculto:
+ *         llamaba cancelar() internamente si detectaba un timeout. Un método
+ *         llamado puedeConsultar() no debe mutar estado — viola el principio
+ *         de menor sorpresa y dificulta el razonamiento del caller.
+ *         Solución: puedeConsultar() se mantiene como query pura (sin efectos).
+ *         El side-effect de liberación se eleva explícitamente al caller
+ *         (MapManager.consultarRadaresSiProcede) mediante liberarSiColgado(),
+ *         un método con nombre que comunica su efecto. El caller llama primero
+ *         liberarSiColgado() y luego puedeConsultar(), haciendo el flujo legible
+ *         y testeable de forma independiente.
+ *
+ * FIXES heredados de v6.1 / v6.0:
+ *
+ *  FIX-CALL-IDENTITY  La petición activa contiene su Call y su instante
+ *         monotónico de inicio. Los callbacks solo publican o liberan estado
+ *         si su propia petición sigue siendo la activa.
  *
  * FIXES heredados de v6.0:
  *
@@ -37,7 +43,7 @@ import java.util.concurrent.atomic.AtomicReference
  *  FIX-C  Concatenación directa con + en lugar de template.
  *  FIX-D  Flag parseOk para no entregar lista parcial si el stream falla.
  *  FIX-E  OkHttpClient singleton de proceso en companion object.
- *  FIX-F  Call asignado a llamadaActiva ANTES de enqueue.
+ *  FIX-F  Petición activa registrada mediante CAS ANTES de enqueue.
  */
 class RadarRepository {
 
@@ -50,6 +56,7 @@ class RadarRepository {
     companion object {
         private const val RADIO_METROS        = 10_000
         private const val TIMEOUT_CONSULTA_MS = 30_000L
+        private const val ERROR_RETRY_DELAY_MS = 15_000L
         private const val TAG                 = "RadarRepository"
 
         // FIX-E: singleton de proceso — un solo pool de conexiones y thread pool OkHttp.
@@ -61,27 +68,46 @@ class RadarRepository {
             .build()
     }
 
-    private val consultaEnCurso = AtomicBoolean(false)
-    private val callLock = Any()
+    private data class ActiveRequest(
+        val call: Call,
+        val startedAtMs: Long
+    )
 
-    // FIX-CALL-IDENTITY: AtomicReference en lugar de @Volatile var.
-    // Permite CAS en onFailure/onResponse para evitar nullificar una llamada
-    // diferente de la que completó, y getAndSet en cancelar() para evitar
-    // la ventana de sustitución entre get() y set(null).
-    private val llamadaActiva = AtomicReference<Call?>(null)
+    private val solicitudActiva = AtomicReference<ActiveRequest?>(null)
+    private val siguienteIntentoPermitidoMs = AtomicLong(0L)
 
-    @Volatile private var timestampUltimaConsulta: Long = 0L
+    /**
+     * Libera la llamada activa si lleva más de
+     * TIMEOUT_CONSULTA_MS sin completar (consulta colgada).
+     *
+     * FIX-SIDEEFFECT-VISIBLE: el side-effect de cancelación estaba oculto dentro
+     * de puedeConsultar(). Extraído aquí con nombre explícito para que el caller
+     * (MapManager) lo invoque conscientemente antes de consultar puedeConsultar().
+     * Esto hace el flujo legible: "libera si está colgado, luego comprueba si puedes".
+     *
+     * @return true si se detectó y liberó una consulta colgada.
+     */
+    fun liberarSiColgado(): Boolean {
+        val request = solicitudActiva.get() ?: return false
+        val elapsed = SystemClock.elapsedRealtime() - request.startedAtMs
+        if (elapsed <= TIMEOUT_CONSULTA_MS) return false
+        if (!solicitudActiva.compareAndSet(request, null)) return false
 
-    fun puedeConsultar(): Boolean {
-        if (!consultaEnCurso.get()) return true
-        val elapsed = System.currentTimeMillis() - timestampUltimaConsulta
-        if (elapsed > TIMEOUT_CONSULTA_MS) {
-            Log.w(TAG, "Consulta colgada (${elapsed}ms), desbloqueando")
-            cancelar()
-            return true
-        }
-        return false
+        Log.w(TAG, "Consulta colgada (${elapsed}ms), desbloqueando")
+        bloquearReintentos()
+        request.call.cancel()
+        return true
     }
+
+    /**
+     * Query pura: devuelve true si no hay ninguna consulta en curso.
+     *
+     * FIX-SIDEEFFECT-VISIBLE: no tiene side-effects. Llama a liberarSiColgado()
+     * antes si quieres el comportamiento de watchdog combinado.
+     */
+    fun puedeConsultar(): Boolean =
+        solicitudActiva.get() == null &&
+                SystemClock.elapsedRealtime() >= siguienteIntentoPermitidoMs.get()
 
     /**
      * Ejecuta la consulta Overpass de forma asíncrona.
@@ -90,73 +116,79 @@ class RadarRepository {
      * El caller debe hacer withContext(Dispatchers.Main) antes de tocar vistas.
      */
     fun consultar(lat: Double, lng: Double, onResultado: (List<RadarInfo>) -> Unit) {
-        val call = synchronized(callLock) {
-            if (!consultaEnCurso.compareAndSet(false, true)) {
-                Log.d(TAG, "consultar() ignorada: ya hay una consulta en curso")
-                return
-            }
-            timestampUltimaConsulta = System.currentTimeMillis()
+        if (!puedeConsultar()) {
+            Log.d(TAG, "consultar() ignorada: consulta activa o backoff")
+            return
+        }
 
-            val query = """
-                [out:json][timeout:10];
-                (
-                  node["highway"="speed_camera"](around:$RADIO_METROS,$lat,$lng);
-                  node["enforcement"="maxspeed"](around:$RADIO_METROS,$lat,$lng);
-                  node["man_made"="surveillance"]["surveillance:type"="camera"](around:$RADIO_METROS,$lat,$lng);
-                );
-                out body;
-            """.trimIndent()
+        val query = """
+            [out:json][timeout:10];
+            (
+              node["highway"="speed_camera"](around:$RADIO_METROS,$lat,$lng);
+              node["enforcement"="maxspeed"](around:$RADIO_METROS,$lat,$lng);
+              node["man_made"="surveillance"]["surveillance:type"="camera"](around:$RADIO_METROS,$lat,$lng);
+            );
+            out body;
+        """.trimIndent()
 
-            val request = Request.Builder()
-                .url("https://overpass-api.de/api/interpreter")
-                .header("User-Agent", "LauncherRuby/6.1 (Automotive; MediaTek AC8257)")
-                .post(query.toRequestBody("text/plain".toMediaType()))
-                .build()
+        val request = Request.Builder()
+            .url("https://overpass-api.de/api/interpreter")
+            .header("User-Agent", "LauncherRuby/6.1 (Automotive; MediaTek AC8257)")
+            .post(query.toRequestBody("text/plain".toMediaType()))
+            .build()
 
-            // Asignar antes de liberar el lock para que cancelar() siempre vea
-            // la llamada que corresponde a consultaEnCurso=true.
-            clienteHttp.newCall(request).also { llamadaActiva.set(it) }
+        val call = clienteHttp.newCall(request)
+        val activeRequest = ActiveRequest(call, SystemClock.elapsedRealtime())
+        if (!solicitudActiva.compareAndSet(null, activeRequest)) {
+            Log.d(TAG, "consultar() colisión: otra consulta inició simultáneamente")
+            return
         }
 
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 if (!call.isCanceled()) Log.e(TAG, "Error de red: $e")
-                // FIX-CALL-IDENTITY: solo nullificar si esta llamada sigue siendo
-                // la activa. Si cancelar() ya registró una nueva, compareAndSet
-                // falla silenciosamente — correcto.
-                synchronized(callLock) {
-                    if (llamadaActiva.compareAndSet(call, null)) {
-                        consultaEnCurso.set(false)
-                    }
-                }
+                finalizarConError(activeRequest)
             }
 
             override fun onResponse(call: Call, response: Response) {
-                // FIX-D: solo llamar onResultado si el parseo completó sin excepción.
-                var parseOk = false
                 try {
                     response.use { resp ->
-                        val body = resp.body ?: return
+                        if (!resp.isSuccessful) {
+                            Log.w(TAG, "Respuesta HTTP ${resp.code} de Overpass")
+                            finalizarConError(activeRequest)
+                            return
+                        }
+                        val body = resp.body
+                        if (body == null) {
+                            finalizarConError(activeRequest)
+                            return
+                        }
                         val radares = mutableListOf<RadarInfo>()
                         JsonReader(InputStreamReader(body.byteStream(), "UTF-8")).use { reader ->
                             procesarStreamRadares(reader, radares)
                         }
-                        parseOk = true
-                        // FIX-A: en hilo OkHttp IO — el caller hace withContext(Main).
-                        onResultado(radares)
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error procesando respuesta (parseOk=$parseOk): $e")
-                } finally {
-                    // FIX-CALL-IDENTITY: misma guardia que en onFailure.
-                    synchronized(callLock) {
-                        if (llamadaActiva.compareAndSet(call, null)) {
-                            consultaEnCurso.set(false)
+                        if (solicitudActiva.compareAndSet(activeRequest, null)) {
+                            siguienteIntentoPermitidoMs.set(0L)
+                            // En hilo OkHttp IO: el caller cambia a Main antes de tocar vistas.
+                            onResultado(radares)
                         }
                     }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error procesando respuesta: $e")
+                    finalizarConError(activeRequest)
                 }
             }
         })
+    }
+
+    private fun finalizarConError(request: ActiveRequest) {
+        if (solicitudActiva.compareAndSet(request, null)) {
+            bloquearReintentos()
+        }
+    }
+
+    private fun bloquearReintentos() {
+        siguienteIntentoPermitidoMs.set(SystemClock.elapsedRealtime() + ERROR_RETRY_DELAY_MS)
     }
 
     private fun procesarStreamRadares(reader: JsonReader, lista: MutableList<RadarInfo>) {
@@ -208,11 +240,8 @@ class RadarRepository {
     }
 
     fun cancelar() {
-        val call = synchronized(callLock) {
-            consultaEnCurso.set(false)
-            llamadaActiva.getAndSet(null)
-        }
-        call?.cancel()
+        siguienteIntentoPermitidoMs.set(0L)
+        solicitudActiva.getAndSet(null)?.call?.cancel()
     }
 
     /**

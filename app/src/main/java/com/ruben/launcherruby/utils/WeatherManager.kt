@@ -23,30 +23,25 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * WeatherManager v4.3 — IO-Off-UIThread + Unit-Cache Edition
+ * WeatherManager v4.4 — Async-Init + Profile-Unit Edition
  *
- * FIXES v4.3 sobre v4.2:
+ * FIXES v4.4 sobre v4.3:
  *
- * FIX-IO-OFF-UITHREAD: pedirConPrefs() leía SharedPreferences (I/O) en el
- *   hilo llamador. En la práctica se llama desde el UI thread → StrictMode
- *   violation en builds debug, y potencial ANR en dispositivos lentos con
- *   prefs en almacenamiento emulado (HALs chinos con eMMC lento).
- *   Fix: mover la lectura de coordenadas dentro del scope.launch, después
- *   de validarPeticion(). validarPeticion() sigue en el hilo llamador porque
- *   necesita el AtomicBoolean y el timestamp antes de decidir si lanzar.
- *   Para ello se extrae la lectura de prefs en un helper privado suspendible
- *   que se ejecuta en ioDispatcher.
+ * FIX-ASYNC-INIT: la carga inicial de caché, unidad y timestamps se ejecuta en
+ *   ioDispatcher. Las peticiones esperan una barrera interna antes de validar
+ *   el throttle, evitando lecturas de SharedPreferences desde el hilo llamador
+ *   y evitando que una caché tardía pise una respuesta nueva.
  *
- * FIX-UNIT-CACHE: cargarUltimoEstado() restauraba la temperatura en cache
- *   pero no la unidad. Al arrancar, WeatherState.unidad siempre era "°C"
- *   hasta la primera llamada a la API, aunque el perfil estuviera en °F.
- *   Esto provocaba un salto visible en el widget de temperatura (p.ej.
- *   "72°C" → "72°F") en el primer refresh si el perfil era Fahrenheit.
- *   Fix: persistir KEY_CACHE_UNIT en guardarEnCache() y restaurarlo en
- *   cargarUltimoEstado() con fallback "°C" para prefs antiguas sin la clave.
+ * FIX-PROFILE-UNIT: la temperatura API se persiste también en Celsius y la
+ *   unidad se mantiene en memoria. Al cambiar de perfil o volver de Ajustes,
+ *   el estado visible se reconstruye con la unidad actual sin pedir de nuevo
+ *   a la API ni consultar preferencias en cada actualización CANbus.
  *
- * Mantenidas todas las correcciones de v4.2 (FIX-ATTEMPT-THROTTLE),
- * v4.1 (FIX-OKHTTP-SINGLETON, FIX-SAFE-FLOAT, FIX-SCOPE-GUARD).
+ * FIX-MEMORY-THROTTLE: validarPeticion() compara timestamps en memoria,
+ *   inicializados desde preferencias y actualizados al registrar intentos y
+ *   respuestas correctas.
+ *
+ * Mantenidas las correcciones anteriores de cancelación, caché y OkHttp.
  */
 class WeatherManager(
     context: Context,
@@ -77,13 +72,26 @@ class WeatherManager(
     val state: StateFlow<WeatherState> = _state.asStateFlow()
 
     private var ultimoEstadoApi: WeatherState? = null
+    @Volatile private var ultimaTempApiCelsius: Int? = null
+    @Volatile private var ultimaTempCanbusVista: Int? = null
+    @Volatile private var usarFahrenheit = false
+    @Volatile private var ultimaConsultaOkMs = 0L
+    @Volatile private var ultimoIntentoMs = 0L
+
     private val consultaEnCurso = AtomicBoolean(false)
+    private val inicializacion = CompletableDeferred<Unit>()
 
     // Flag para bloquear reconstrucción del scope tras liberar() definitivo.
     private val liberado = AtomicBoolean(false)
 
     init {
-        _state.value = cargarUltimoEstado()
+        scope.launch {
+            try {
+                cargarPreferenciasIniciales()
+            } finally {
+                inicializacion.complete(Unit)
+            }
+        }
     }
 
     companion object {
@@ -92,6 +100,7 @@ class WeatherManager(
         private const val KEY_LAST_FETCH   = "last_weather_fetch"
         private const val KEY_LAST_ATTEMPT = "last_weather_attempt"
         private const val KEY_CACHE_TEMP   = "weather_cache_temp"
+        private const val KEY_CACHE_TEMP_C = "weather_cache_temp_celsius"
         private const val KEY_CACHE_EMOJI  = "weather_cache_emoji"
         private const val KEY_CACHE_TEXTO  = "weather_cache_texto"
         private const val KEY_CACHE_CODE   = "weather_cache_code"
@@ -117,14 +126,14 @@ class WeatherManager(
         }
     }
 
+    private data class CachedWeather(val tempCelsius: Int, val state: WeatherState)
+
     private fun convertirTemp(celsius: Int): Pair<Int, String> {
-        val useFahrenheit = profilePrefs.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
-        return if (useFahrenheit) Pair((celsius * 9 / 5) + 32, "°F") else Pair(celsius, "°C")
+        return if (usarFahrenheit) Pair((celsius * 9 / 5) + 32, "°F") else Pair(celsius, "°C")
     }
 
-    @Volatile private var ultimaTempCanbusVista: Int? = null
-
     fun actualizarTemperaturaCanbus(tempCanbus: Int?) {
+        if (liberado.get()) return
         if (tempCanbus == null) {
             ultimaTempCanbusVista = null
             val fallback = ultimoEstadoApi ?: return
@@ -141,17 +150,7 @@ class WeatherManager(
         if (ultimaTempCanbusVista == tempCanbus) return
         ultimaTempCanbusVista = tempCanbus
 
-        val (displayTemp, displayUnit) = convertirTemp(tempCanbus)
-        val base = ultimoEstadoApi ?: _state.value
-
-        val nuevo = WeatherState(
-            temperatura  = displayTemp,
-            emoji        = base.emoji,
-            textoCorto   = "$displayTemp$displayUnit",
-            weathercode  = base.weathercode,
-            unidad       = displayUnit,
-            fuenteCanbus = true
-        )
+        val nuevo = crearEstadoCanbus(tempCanbus)
 
         if (_state.value == nuevo) return
 
@@ -163,17 +162,19 @@ class WeatherManager(
 
     fun pedir(lat: Double, lon: Double, ignorarThrottle: Boolean = false) {
         if (liberado.get()) return
-        if (!validarPeticion(ignorarThrottle)) return
 
         // FIX-SCOPE-GUARD: reconstruir solo si no se ha liberado definitivamente
         if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
         scope.launch {
-            if (!isActive) { consultaEnCurso.set(false); return@launch }
-            // FIX-LIFECYCLE-ANR: Escritura en ioDispatcher, nunca en Main Thread.
-            prefs?.edit { putLong(KEY_LAST_ATTEMPT, System.currentTimeMillis()) }
+            inicializacion.await()
+            refrescarPreferenciasInterno()
+            if (!isActive || !validarPeticion(ignorarThrottle)) return@launch
+            registrarIntento()
             try {
                 realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
             } finally {
@@ -183,11 +184,8 @@ class WeatherManager(
     }
 
     private fun validarPeticion(ignorarThrottle: Boolean): Boolean {
-        val p = prefs
         val ahora = System.currentTimeMillis()
-        val ultimaOk = p?.getLong(KEY_LAST_FETCH, 0L) ?: 0L
-        val ultimoIntento = p?.getLong(KEY_LAST_ATTEMPT, 0L) ?: 0L
-        val ultimaActividad = maxOf(ultimaOk, ultimoIntento)
+        val ultimaActividad = maxOf(ultimaConsultaOkMs, ultimoIntentoMs)
 
         if (!ignorarThrottle && (ahora - ultimaActividad < THROTTLE_MS)) return false
         if (!consultaEnCurso.compareAndSet(false, true)) return false
@@ -195,21 +193,17 @@ class WeatherManager(
         return true
     }
 
-    /**
-     * FIX-IO-OFF-UITHREAD (v4.3): lee coordenadas dentro del scope (ioDispatcher),
-     * no en el hilo llamador. validarPeticion() sigue ejecutándose en el hilo
-     * llamador para que el compareAndSet sea atómico y evitar dobles lanzamientos.
-     */
+    /** Lee coordenadas y valida el throttle dentro del scope de IO. */
     fun pedirConPrefs(ignorarThrottle: Boolean = false) {
         if (liberado.get()) return
-        if (!validarPeticion(ignorarThrottle)) return
 
         if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
         scope.launch {
-            if (!isActive) { consultaEnCurso.set(false); return@launch }
-            // FIX-LIFECYCLE-ANR: Escritura en ioDispatcher, nunca en Main Thread.
-            prefs?.edit { putLong(KEY_LAST_ATTEMPT, System.currentTimeMillis()) }
+            inicializacion.await()
+            refrescarPreferenciasInterno()
+            if (!isActive || !validarPeticion(ignorarThrottle)) return@launch
+            registrarIntento()
             // I/O de prefs en ioDispatcher, fuera del UI thread.
             val lat = profilePrefs.getCoordinate(
                 Prefs.Key.LAT_DEFAULT,
@@ -223,11 +217,32 @@ class WeatherManager(
             )
             try {
                 realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
             } finally {
                 consultaEnCurso.set(false)
             }
+        }
+    }
+
+    fun refrescarPreferencias() {
+        if (liberado.get()) return
+        scope.launch {
+            inicializacion.await()
+            refrescarPreferenciasInterno()
+        }
+    }
+
+    private suspend fun refrescarPreferenciasInterno() {
+        val nuevaUnidadFahrenheit =
+            profilePrefs.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
+        if (nuevaUnidadFahrenheit == usarFahrenheit) return
+
+        usarFahrenheit = nuevaUnidadFahrenheit
+        withContext(mainDispatcher) {
+            reaplicarUnidadActual()
         }
     }
 
@@ -237,19 +252,15 @@ class WeatherManager(
         val rawData = ejecutarConsultaAsync(client, request)
 
         if (rawData != null && scope.isActive) {
-            val (displayTemp, displayUnit) = convertirTemp(rawData.first)
-            val newState = WeatherState(
-                temperatura  = displayTemp,
-                emoji        = emojiDeWeathercode(rawData.second),
-                textoCorto   = "$displayTemp$displayUnit",
-                weathercode  = rawData.second,
-                unidad       = displayUnit,
-                fuenteCanbus = false
+            val newState = crearEstadoApi(
+                tempCelsius = rawData.first,
+                emoji = emojiDeWeathercode(rawData.second),
+                weathercode = rawData.second
             )
 
+            guardarEnCache(rawData.first, newState)
             withContext(mainDispatcher) {
-                aplicarNuevoEstadoApi(newState)
-                guardarEnCache(newState)
+                aplicarNuevoEstadoApi(rawData.first, newState)
             }
         }
     }
@@ -312,7 +323,8 @@ class WeatherManager(
         return Pair(temp, code)
     }
 
-    private fun aplicarNuevoEstadoApi(newState: WeatherState) {
+    private fun aplicarNuevoEstadoApi(tempCelsius: Int, newState: WeatherState) {
+        ultimaTempApiCelsius = tempCelsius
         ultimoEstadoApi = newState
 
         if (!_state.value.fuenteCanbus) {
@@ -328,21 +340,25 @@ class WeatherManager(
         }
     }
 
-    private fun guardarEnCache(newState: WeatherState) {
-        // FIX-LIFECYCLE-ANR: Evitar el bloqueo del Main Thread en onPause()
-        // lanzando la escritura de disco (apply encola en QueuedWork) 100% asíncrona.
-        scope.launch(ioDispatcher) {
-            prefs?.edit {
-                val now = System.currentTimeMillis()
-                putLong(KEY_LAST_FETCH,    now)
-                putLong(KEY_LAST_ATTEMPT,  now)
-                putInt(KEY_CACHE_TEMP,     newState.temperatura)
-                putString(KEY_CACHE_EMOJI, newState.emoji)
-                putString(KEY_CACHE_TEXTO, newState.textoCorto)
-                putInt(KEY_CACHE_CODE,     newState.weathercode)
-                // FIX-UNIT-CACHE (v4.3): persistir unidad para restaurarla al arrancar.
-                putString(KEY_CACHE_UNIT,  newState.unidad)
-            }
+    private fun registrarIntento() {
+        val now = System.currentTimeMillis()
+        ultimoIntentoMs = now
+        prefs?.edit { putLong(KEY_LAST_ATTEMPT, now) }
+    }
+
+    private fun guardarEnCache(tempCelsius: Int, newState: WeatherState) {
+        val now = System.currentTimeMillis()
+        ultimaConsultaOkMs = now
+        ultimoIntentoMs = now
+        prefs?.edit {
+            putLong(KEY_LAST_FETCH,    now)
+            putLong(KEY_LAST_ATTEMPT,  now)
+            putInt(KEY_CACHE_TEMP,     newState.temperatura)
+            putInt(KEY_CACHE_TEMP_C,   tempCelsius)
+            putString(KEY_CACHE_EMOJI, newState.emoji)
+            putString(KEY_CACHE_TEXTO, newState.textoCorto)
+            putInt(KEY_CACHE_CODE,     newState.weathercode)
+            putString(KEY_CACHE_UNIT,  newState.unidad)
         }
     }
 
@@ -357,17 +373,91 @@ class WeatherManager(
         consultaEnCurso.set(false)
     }
 
-    private fun cargarUltimoEstado(): WeatherState {
-        val p = prefs ?: return WeatherState()
-        // FIX-UNIT-CACHE (v4.3): restaurar unidad desde cache.
-        // Prefs antiguas sin KEY_CACHE_UNIT devuelven fallback "°C".
-        return WeatherState(
-            temperatura  = p.getInt(KEY_CACHE_TEMP, 0),
+    private suspend fun cargarPreferenciasIniciales() {
+        usarFahrenheit =
+            profilePrefs.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
+        ultimaConsultaOkMs = prefs?.getLong(KEY_LAST_FETCH, 0L) ?: 0L
+        ultimoIntentoMs = prefs?.getLong(KEY_LAST_ATTEMPT, 0L) ?: 0L
+        val cached = cargarUltimoEstado()
+
+        withContext(mainDispatcher) {
+            cached?.let {
+                ultimaTempApiCelsius = it.tempCelsius
+                ultimoEstadoApi = it.state
+            }
+
+            val current = _state.value
+            val next = when {
+                current.fuenteCanbus -> crearEstadoCanbus(ultimaTempCanbusVista ?: return@withContext)
+                cached != null && current == WeatherState() -> cached.state
+                else -> null
+            }
+            publicarEstadoSiCambia(next)
+        }
+    }
+
+    private fun cargarUltimoEstado(): CachedWeather? {
+        val p = prefs ?: return null
+        if (!p.contains(KEY_CACHE_TEMP) && !p.contains(KEY_CACHE_TEMP_C)) return null
+
+        val tempCelsius = if (p.contains(KEY_CACHE_TEMP_C)) {
+            p.getInt(KEY_CACHE_TEMP_C, 0)
+        } else {
+            val oldTemp = p.getInt(KEY_CACHE_TEMP, 0)
+            val oldUnit = p.getString(KEY_CACHE_UNIT, "°C")
+            if (oldUnit == "°F") ((oldTemp - 32) * 5 / 9) else oldTemp
+        }
+        val (displayTemp, displayUnit) = convertirTemp(tempCelsius)
+        val state = WeatherState(
+            temperatura  = displayTemp,
             emoji        = p.getString(KEY_CACHE_EMOJI, "☁️") ?: "☁️",
-            textoCorto   = p.getString(KEY_CACHE_TEXTO, "--") ?: "--",
+            textoCorto   = "$displayTemp$displayUnit",
             weathercode  = p.getInt(KEY_CACHE_CODE, 0),
-            unidad       = p.getString(KEY_CACHE_UNIT, "°C") ?: "°C",
+            unidad       = displayUnit,
             fuenteCanbus = false
         )
+        return CachedWeather(tempCelsius, state)
+    }
+
+    private fun reaplicarUnidadActual() {
+        val apiTemp = ultimaTempApiCelsius
+        if (apiTemp != null) {
+            val base = ultimoEstadoApi ?: WeatherState()
+            ultimoEstadoApi = crearEstadoApi(apiTemp, base.emoji, base.weathercode)
+        }
+
+        val next = ultimaTempCanbusVista?.let(::crearEstadoCanbus) ?: ultimoEstadoApi
+        publicarEstadoSiCambia(next)
+    }
+
+    private fun crearEstadoApi(tempCelsius: Int, emoji: String, weathercode: Int): WeatherState {
+        val (displayTemp, displayUnit) = convertirTemp(tempCelsius)
+        return WeatherState(
+            temperatura = displayTemp,
+            emoji = emoji,
+            textoCorto = "$displayTemp$displayUnit",
+            weathercode = weathercode,
+            unidad = displayUnit,
+            fuenteCanbus = false
+        )
+    }
+
+    private fun crearEstadoCanbus(tempCelsius: Int): WeatherState {
+        val base = ultimoEstadoApi ?: _state.value
+        val (displayTemp, displayUnit) = convertirTemp(tempCelsius)
+        return WeatherState(
+            temperatura = displayTemp,
+            emoji = base.emoji,
+            textoCorto = "$displayTemp$displayUnit",
+            weathercode = base.weathercode,
+            unidad = displayUnit,
+            fuenteCanbus = true
+        )
+    }
+
+    private fun publicarEstadoSiCambia(newState: WeatherState?) {
+        if (newState == null || _state.value == newState) return
+        _state.value = newState
+        listener?.onWeatherChanged(newState)
     }
 }

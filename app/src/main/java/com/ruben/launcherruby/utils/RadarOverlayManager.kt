@@ -15,9 +15,19 @@ import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * RadarOverlayManager v6.2 — AC8257 Hardened Edition
+ * RadarOverlayManager v6.3 — AC8257 Hardened Edition
  *
- * FIXES v6.2 sobre v6.1:
+ * FIXES v6.3 sobre v6.2:
+ *
+ *  FIX-MAIN-IMMEDIATE  El diff se calcula fuera de Main y las mutaciones del
+ *         mapa se entregan mediante DispatcherProvider.mainImmediate.
+ *
+ *  FIX-LIBERAR-ASSERT  liberar() tenía un bloque handler.post{ cancelarPendientes() }
+ *         como fallback defensivo si se llamaba desde un hilo no-Main. Este
+ *         fallback ocultaba silenciosamente un bug de uso incorrecto.
+ *         Reemplazado por una precondición explícita que falla rápido.
+ *
+ * FIXES heredados de v6.2 / v6.1 / v6.0:
  *
  *  FIX-LIBERAR-ORDEN  liberar() llamaba handler.post{ cancelarPendientes() }
  *         pero entre liberado.set(true) y la ejecución del handler.post
@@ -33,6 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *  MapManager crea una instancia nueva para un nuevo ciclo de vida.
  *
  * FIXES heredados de v6.1 / v6.0:
+ *
  *
  *  FIX-COMPLEXITY  actualizar() extraída en aplicarDiffEnMain(),
  *         eliminarObsoletos() y encolarMarcador() para complejidad ≤15.
@@ -118,7 +129,9 @@ class RadarOverlayManager {
         updateJob = scope.launch {
             val nuevosMap = nuevos.associateBy { it.id }
 
-            withContext(DispatcherProvider.main) {
+            // El diff se prepara fuera de Main y solo la mutación del mapa se
+            // entrega al hilo principal.
+            withContext(DispatcherProvider.mainImmediate) {
                 if (liberado.get()) return@withContext
                 aplicarDiffEnMain(map, nuevos, nuevosMap, anchorLocation)
             }
@@ -156,13 +169,13 @@ class RadarOverlayManager {
             Log.d(TAG, "Sync Radares: Total ${nuevos.size} | +${toAdd.size} | -${idsToRemove.size}")
         }
 
-        var batchIndex = 0
+        var delaySlot = 0
         var startIndex = 0
         while (startIndex < toAdd.size) {
             val endIndex = (startIndex + MARCADORES_POR_TICK).coerceAtMost(toAdd.size)
-            encolarMarcadores(map, toAdd.subList(startIndex, endIndex), iconoLocal, batchIndex)
+            encolarMarcadores(map, toAdd.subList(startIndex, endIndex), iconoLocal, delaySlot)
             startIndex = endIndex
-            batchIndex++
+            delaySlot++
         }
     }
 
@@ -175,6 +188,22 @@ class RadarOverlayManager {
     private fun cancelarPendientes() {
         for (task in pendientes) handler.removeCallbacks(task)
         pendientes.clear()
+    }
+
+    /**
+     * Elimina todos los marcadores sin destruir el manager.
+     * resetAnchor fuerza una consulta nueva en la siguiente ubicación válida.
+     */
+    fun limpiar(resetAnchor: Boolean) {
+        check(Looper.myLooper() == Looper.getMainLooper()) {
+            "limpiar() debe llamarse desde Main thread"
+        }
+        updateJob?.cancel()
+        updateJob = null
+        cancelarPendientes()
+        for (marker in marcadores.values) marker.remove()
+        marcadores.clear()
+        if (resetAnchor) lastAnchorLocation = null
     }
 
     /**
@@ -211,35 +240,24 @@ class RadarOverlayManager {
     }
 
     fun liberar() {
+        // FIX-LIBERAR-ASSERT: liberar() DEBE llamarse desde Main thread.
+        // El fallback silencioso previo (handler.post { cancelarPendientes() })
+        // ocultaba este error: si liberar() se invocaba fuera de Main, la ventana
+        // entre liberado.set(true) y el post seguía existiendo.
+        check(Looper.myLooper() == Looper.getMainLooper()) {
+            "liberar() debe llamarse desde Main thread. Caller: ${Thread.currentThread().name}"
+        }
+
         // FIX-LIBERADO-ORDEN: marcar liberado ANTES de cualquier otra operación.
         liberado.set(true)
         updateJob?.cancel()
         scope.cancel()
 
-        // FIX-LIBERAR-ORDEN: cancelarPendientes() se llama AQUÍ, de forma
-        // síncrona, ANTES del handler.post. Esto garantiza que ningún Runnable
-        // encolado previamente puede ejecutarse tras establecer liberado=true:
-        // el guard if(liberado.get()) en encolarMarcadores era correcto, pero
-        // la ventana entre liberado.set(true) y la ejecución del handler.post
-        // permitía que Runnables encolados antes de liberar() pasasen el guard.
-        // Con cancelarPendientes() síncrono, esa ventana desaparece.
-        //
-        // Nota: cancelarPendientes() accede a `pendientes`, que es @MainThread-only.
-        // liberar() debe llamarse desde Main thread — mismo requisito ya existente.
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            cancelarPendientes()
-        }
+        limpiar(resetAnchor = true)
 
-        handler.post {
-            // Por si liberar() fue llamado desde un hilo no-Main (defensive):
-            cancelarPendientes()
-            for (marker in marcadores.values) marker.remove()
-            marcadores.clear()
-            icono = null
-            bitmapIcono?.recycle()
-            bitmapIcono = null
-            lastAnchorLocation = null
-        }
+        icono = null
+        bitmapIcono?.recycle()
+        bitmapIcono = null
     }
 
     // ─────────────────────────────────────────────────────────────────────
