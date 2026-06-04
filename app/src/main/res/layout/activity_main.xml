@@ -125,6 +125,8 @@
         android:layout_marginHorizontal="32dp"
         android:gravity="center"
         android:orientation="horizontal"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         app:layout_constraintBottom_toTopOf="@id/adminPerfiles"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -143,11 +145,13 @@
             android:orientation="vertical"
             android:background="@android:color/transparent"
             android:alpha="0"
-            android:padding="8dp">
+            android:padding="8dp"
+            android:clipChildren="false"
+            android:clipToPadding="false">
 
             <FrameLayout
-                android:layout_width="240dp"
-                android:layout_height="240dp">
+                android:layout_width="280dp"
+                android:layout_height="280dp">
 
                 <ImageView
                     android:id="@+id/glowPapa"
@@ -159,8 +163,8 @@
                     android:layout_gravity="center" />
 
                 <FrameLayout
-                    android:layout_width="228dp"
-                    android:layout_height="228dp"
+                    android:layout_width="268dp"
+                    android:layout_height="268dp"
                     android:layout_gravity="center">
                     <View
                         android:layout_width="match_parent"
@@ -169,8 +173,8 @@
 
                     <ImageView
                         android:id="@+id/imgPerfilPapa"
-                        android:layout_width="220dp"
-                        android:layout_height="220dp"
+                        android:layout_width="260dp"
+                        android:layout_height="260dp"
                         android:layout_gravity="center"
                         android:scaleType="centerCrop"
                         android:src="@drawable/ic_sidebar_user" />
@@ -204,11 +208,13 @@
             android:orientation="vertical"
             android:background="@android:color/transparent"
             android:alpha="0"
-            android:padding="8dp">
+            android:padding="8dp"
+            android:clipChildren="false"
+            android:clipToPadding="false">
 
             <FrameLayout
-                android:layout_width="240dp"
-                android:layout_height="240dp">
+                android:layout_width="280dp"
+                android:layout_height="280dp">
 
                 <ImageView
                     android:id="@+id/glowRuben"
@@ -220,8 +226,8 @@
                     android:layout_gravity="center" />
 
                 <FrameLayout
-                    android:layout_width="228dp"
-                    android:layout_height="228dp"
+                    android:layout_width="268dp"
+                    android:layout_height="268dp"
                     android:layout_gravity="center">
                     <View
                         android:layout_width="match_parent"
@@ -230,8 +236,8 @@
 
                     <ImageView
                         android:id="@+id/imgPerfilRuben"
-                        android:layout_width="220dp"
-                        android:layout_height="220dp"
+                        android:layout_width="260dp"
+                        android:layout_height="260dp"
                         android:layout_gravity="center"
                         android:scaleType="centerCrop"
                         android:src="@drawable/ic_sidebar_user" />

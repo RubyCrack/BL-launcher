@@ -294,146 +294,171 @@
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
                     android:paddingHorizontal="16dp"
-                    android:paddingBottom="4dp">
+                    android:paddingBottom="6dp">
 
-                    <!-- CAMBIO 3a — Widget de RPM (Reemplaza Calendario) -->
-                    <LinearLayout
-                        android:id="@+id/widgetRpm"
+                    <!-- WOW Factor: Widget RPM Pill -->
+                    <com.google.android.material.card.MaterialCardView
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
                         android:layout_weight="1"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical">
-                        <TextView
-                            android:id="@+id/txtRpm"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="--"
-                            android:textColor="#FFFFFF"
-                            android:textSize="20sp"
-                            android:textStyle="bold"/>
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
-                            android:text="rpm"
-                            android:textColor="#99FFFFFF"
-                            android:textSize="9sp"/>
-                    </LinearLayout>
-
-                    <View android:layout_width="1dp" android:layout_height="24dp" android:background="#20FFFFFF" android:layout_marginHorizontal="8dp"/>
-
-                    <!-- CAMBIO 3b — Widget de Clima (Soporta API y CANbus) -->
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical">
-
+                        android:layout_marginEnd="6dp"
+                        app:cardBackgroundColor="#26FFFFFF"
+                        app:cardCornerRadius="16dp"
+                        app:cardElevation="0dp">
                         <LinearLayout
-                            android:id="@+id/tempWeatherSource"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
+                            android:id="@+id/widgetRpm"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
                             android:orientation="horizontal"
-                            android:gravity="center_vertical"
-                            android:visibility="visible">
+                            android:gravity="center">
                             <TextView
-                                android:id="@+id/txtMapEmoji"
+                                android:id="@+id/txtRpm"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="🌡️"
-                                android:textSize="18sp"/>
-                            <TextView
-                                android:id="@+id/txtMapTempValor"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="6dp"
-                                android:text="--°"
+                                android:text="--"
                                 android:textColor="#FFFFFF"
-                                android:textSize="16sp"
+                                android:textSize="18sp"
                                 android:textStyle="bold"/>
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:id="@+id/tempCanbusSource"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:orientation="horizontal"
-                            android:gravity="center_vertical"
-                            android:visibility="gone">
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="🚗"
-                                android:textSize="18sp"/>
-                            <TextView
-                                android:id="@+id/txtMapTempCanbus"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="6dp"
-                                android:text="--°"
-                                android:textColor="#4CAF50"
-                                android:textSize="16sp"
-                                android:textStyle="bold"/>
+                                android:layout_marginStart="4dp"
+                                android:text="rpm"
+                                android:textColor="#99FFFFFF"
+                                android:textSize="10sp"/>
                         </LinearLayout>
-                    </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
 
-                    <View android:layout_width="1dp" android:layout_height="24dp" android:background="#20FFFFFF" android:layout_marginHorizontal="8dp"/>
-
-                    <!-- 3. Reloj -->
-                    <LinearLayout
+                    <!-- WOW Factor: Widget Clima Pill -->
+                    <com.google.android.material.card.MaterialCardView
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical">
-                        <TextView
-                            android:id="@+id/txtClockMap"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="00:00"
-                            android:textColor="#FFFFFF"
-                            android:textSize="18sp"
-                            android:textStyle="bold"/>
-                    </LinearLayout>
+                        android:layout_height="match_parent"
+                        android:layout_weight="1.2"
+                        android:layout_marginHorizontal="6dp"
+                        app:cardBackgroundColor="#26FFFFFF"
+                        app:cardCornerRadius="16dp"
+                        app:cardElevation="0dp">
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:orientation="horizontal"
+                            android:gravity="center">
 
-                    <!-- Widgets ocultos para compatibilidad (Calendario eliminado) -->
+                            <LinearLayout
+                                android:id="@+id/tempWeatherSource"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical"
+                                android:visibility="visible">
+                                <TextView
+                                    android:id="@+id/txtMapEmoji"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="🌡️"
+                                    android:textSize="16sp"/>
+                                <TextView
+                                    android:id="@+id/txtMapTempValor"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="6dp"
+                                    android:text="--°"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold"/>
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:id="@+id/tempCanbusSource"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical"
+                                android:visibility="gone">
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="🚗"
+                                    android:textSize="16sp"/>
+                                <TextView
+                                    android:id="@+id/txtMapTempCanbus"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="6dp"
+                                    android:text="--°"
+                                    android:textColor="#4CAF50"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold"/>
+                            </LinearLayout>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <!-- WOW Factor: Widget Reloj Pill -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_marginHorizontal="6dp"
+                        app:cardBackgroundColor="#26FFFFFF"
+                        app:cardCornerRadius="16dp"
+                        app:cardElevation="0dp">
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:orientation="horizontal"
+                            android:gravity="center">
+                            <TextView
+                                android:id="@+id/txtClockMap"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="00:00"
+                                android:textColor="#FFFFFF"
+                                android:textSize="18sp"
+                                android:textStyle="bold"/>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <!-- Widgets ocultos para compatibilidad -->
                     <TextView android:id="@+id/txtMapDiaSemana" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
                     <TextView android:id="@+id/txtMapDia" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
                     <TextView android:id="@+id/txtWeatherLabel" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
 
-                    <View android:layout_width="1dp" android:layout_height="24dp" android:background="#20FFFFFF" android:layout_marginHorizontal="8dp"/>
-
-                    <!-- 4. Widgets / Status -->
-                    <LinearLayout
+                    <!-- WOW Factor: Status / Widgets flotantes -->
+                    <com.google.android.material.card.MaterialCardView
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
                         android:layout_weight="1.2"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical|end">
-                        <ImageView
-                            android:id="@+id/iconGps"
-                            android:layout_width="14dp"
-                            android:layout_height="14dp"
-                            android:src="@drawable/ic_location"
-                            app:tint="#4CAF50"/>
-                        <ImageView
-                            android:id="@+id/iconBluetooth"
-                            android:layout_width="14dp"
-                            android:layout_height="14dp"
-                            android:layout_marginStart="8dp"
-                            android:src="@drawable/ic_bluetooth"
-                            app:tint="#888888"/>
-                        <ImageButton
-                            android:id="@+id/btnMapWidget1"
-                            android:layout_width="28dp"
-                            android:layout_height="28dp"
-                            android:layout_marginStart="8dp"
-                            android:src="@android:drawable/ic_menu_agenda"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            app:tint="#80FFFFFF"/>
-                    </LinearLayout>
+                        android:layout_marginStart="6dp"
+                        app:cardBackgroundColor="#00000000"
+                        app:cardElevation="0dp">
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical|end">
+                            <ImageView
+                                android:id="@+id/iconGps"
+                                android:layout_width="14dp"
+                                android:layout_height="14dp"
+                                android:src="@drawable/ic_location"
+                                app:tint="#4CAF50"/>
+                            <ImageView
+                                android:id="@+id/iconBluetooth"
+                                android:layout_width="14dp"
+                                android:layout_height="14dp"
+                                android:layout_marginStart="8dp"
+                                android:src="@drawable/ic_bluetooth"
+                                app:tint="#888888"/>
+                            <ImageButton
+                                android:id="@+id/btnMapWidget1"
+                                android:layout_width="28dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="8dp"
+                                android:src="@android:drawable/ic_menu_agenda"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                app:tint="#80FFFFFF"/>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
 
                 </LinearLayout>
             </LinearLayout>

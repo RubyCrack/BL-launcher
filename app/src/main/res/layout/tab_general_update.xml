@@ -1,51 +1,91 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
+<ScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical">
+    android:layout_height="match_parent"
+    android:fadeScrollbars="true">
 
-    <TextView
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Software Update"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp"
-        android:fontFamily="@font/montserrat"
-        android:textStyle="bold"
-        android:layout_marginBottom="12dp" />
+        android:orientation="vertical"
+        android:padding="16dp">
 
-    <TextView
-        android:id="@+id/txtVersionInstalada"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Installed version: —"
-        android:textColor="#AAFFFFFF"
-        android:textSize="16sp"
-        android:fontFamily="@font/montserrat"
-        android:layout_marginBottom="32dp" />
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            app:cardBackgroundColor="#1AFFFFFF"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="#33FFFFFF">
 
-    <TextView
-        android:id="@+id/btnCheckUpdate"
-        android:layout_width="260dp"
-        android:layout_height="50dp"
-        android:gravity="center"
-        android:text="Check for updates"
-        android:textColor="#FFFFFF"
-        android:textSize="16sp"
-        android:fontFamily="@font/montserrat"
-        android:textStyle="bold"
-        android:background="@drawable/bg_segment_item"
-        android:clickable="true"
-        android:focusable="true" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="24dp">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Opens GitHub Releases in browser"
-        android:textColor="#88FFFFFF"
-        android:textSize="14sp"
-        android:fontFamily="@font/montserrat"
-        android:layout_marginTop="12dp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="SOFTWARE UPDATE"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp"
+                    android:fontFamily="@font/montserrat"
+                    android:textStyle="bold"
+                    android:layout_marginBottom="16dp" />
 
-</LinearLayout>
+                <TextView
+                    android:id="@+id/txtVersionInstalada"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Installed version: —"
+                    android:textColor="#AAAAAA"
+                    android:textSize="15sp"
+                    android:fontFamily="@font/montserrat"
+                    android:layout_marginBottom="24dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+                    
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Opens GitHub Releases in browser"
+                        android:textColor="#88FFFFFF"
+                        android:textSize="13sp"
+                        android:fontFamily="@font/montserrat" />
+
+                    <FrameLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_segmented_control">
+
+                        <TextView
+                            android:id="@+id/btnCheckUpdate"
+                            android:layout_width="160dp"
+                            android:layout_height="44dp"
+                            android:gravity="center"
+                            android:text="CHECK"
+                            android:textColor="#FFFFFF"
+                            android:textSize="14sp"
+                            android:fontFamily="@font/montserrat"
+                            android:textStyle="bold"
+                            android:background="@drawable/bg_segment_item"
+                            android:clickable="true"
+                            android:focusable="true" />
+                    </FrameLayout>
+                </LinearLayout>
+
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+    </LinearLayout>
+</ScrollView>
