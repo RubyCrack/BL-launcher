@@ -134,6 +134,8 @@ class SettingsActivity : AppCompatActivity() {
         private val LIGHT_DIVIDER = "#22000000".toColorInt()
         private val LIGHT_STROKE  = LIGHT_DIVIDER
         private val LIGHT_CHIP_BG = "#EEF2F7".toColorInt()
+        private val DARK_CHIP_BG  = "#1AFFFFFF".toColorInt()
+        private val DARK_CHIP_ACTIVE_BG = "#CCFFFFFF".toColorInt()
 
         private const val GPS_INTERVALO_MIN_S   = 2
         private const val GPS_INTERVALO_MAX_S   = 10
@@ -376,9 +378,6 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun mostrarTab(contenedor: FrameLayout, cacheKey: String, layoutRes: Int, init: (View) -> Unit) {
-        // FIX: WeakReference.get() puede devolver null si el GC recogió la vista
-        // (p.ej. si el sistema necesitó memoria mientras Settings estaba en background).
-        // En ese caso se reinflará — comportamiento correcto y seguro.
         var vista = viewCache[cacheKey]?.get()
         if (vista == null) {
             vista = layoutInflater.inflate(layoutRes, contenedor, false).also { init(it) }
@@ -386,8 +385,21 @@ class SettingsActivity : AppCompatActivity() {
         }
         if (vista.parent === contenedor) return
         (vista.parent as? ViewGroup)?.removeView(vista)
+        
+        // Animacion de salida (opcional pero complejo con recycle, mejor vaciamos y animamos entrada)
         contenedor.removeAllViews()
         contenedor.addView(vista)
+        
+        // WoW Factor: Transición fluida estilo iOS/MBUX
+        vista.alpha = 0f
+        vista.translationX = 80f
+        vista.animate()
+            .alpha(1f)
+            .translationX(0f)
+            .setDuration(300)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
+            .start()
+
         aplicarContrasteTemaClaro(vista)
     }
 
@@ -480,7 +492,7 @@ class SettingsActivity : AppCompatActivity() {
             when {
                 activo -> Color.BLACK
                 temaClaro -> LIGHT_CHIP_BG
-                else -> Color.parseColor("#1AFFFFFF")
+                else -> DARK_CHIP_BG
             }
         )
         cornerRadius = CHIP_CORNER_RADIUS
@@ -571,7 +583,7 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
 
-        setColor(if (temaClaro) LIGHT_CHIP_BG else "#1AFFFFFF".toColorInt())
+        setColor(if (temaClaro) LIGHT_CHIP_BG else DARK_CHIP_BG)
         setStroke(if (temaClaro) 1 else 0, if (temaClaro) LIGHT_STROKE else Color.TRANSPARENT)
     }
 
@@ -1156,6 +1168,9 @@ class SettingsActivity : AppCompatActivity() {
     private fun configurarShowExit(c: FrameLayout) {
         mostrarTab(c, "gen_exit", R.layout.tab_general_exit) { v ->
             val tabBinding = TabGeneralExitBinding.bind(v)
+            tabBinding.btnAndroidSettings.setOnClickListener {
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
+            }
             tabBinding.btnExit.setOnClickListener   { finishAffinity() }
             tabBinding.btnReboot.setOnClickListener { ejecutarReboot() }
             tabBinding.btnReset.setOnClickListener  { restablecerConfig() }
@@ -1410,8 +1425,13 @@ class SettingsActivity : AppCompatActivity() {
 
         fun marcar(k: String) {
             tabs.forEach { (key, view) ->
-                view.alpha = if (key == k) 1f else 0.5f
-                view.paint.isFakeBoldText = key == k
+                val activo = (key == k)
+                view.alpha = if (activo) 1f else 0.6f
+                view.paint.isFakeBoldText = activo
+                view.setTextColor(if (activo) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                view.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                    if (activo) DARK_CHIP_ACTIVE_BG else DARK_CHIP_BG
+                )
                 view.invalidate()
             }
             configurarTabFeatures(k, c)

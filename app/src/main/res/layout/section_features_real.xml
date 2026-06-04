@@ -8,73 +8,92 @@
     android:paddingEnd="28dp"
     android:paddingTop="20dp">
 
-    <LinearLayout
+    <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
-
-        <TextView
-            android:id="@+id/tabFeatGeneral"
+        android:scrollbars="none"
+        android:layout_marginBottom="24dp">
+        
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="General"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:fontFamily="@font/montserrat"
-            android:paddingEnd="32dp"
-            android:paddingBottom="14dp"
-            android:clickable="true"
-            android:focusable="true" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
-        <TextView
-            android:id="@+id/tabFeatMusic"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Music"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:fontFamily="@font/montserrat"
-            android:paddingEnd="32dp"
-            android:paddingBottom="14dp"
-            android:alpha="0.5"
-            android:clickable="true"
-            android:focusable="true" />
+            <TextView
+                android:id="@+id/tabFeatGeneral"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="General"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:fontFamily="@font/montserrat"
+                android:background="@drawable/bg_zoom_btn"
+                android:backgroundTint="#CCFFFFFF"
+                android:textColorHint="#000000"
+                android:paddingHorizontal="24dp"
+                android:paddingVertical="10dp"
+                android:layout_marginEnd="12dp"
+                android:clickable="true"
+                android:focusable="true" />
 
-        <TextView
-            android:id="@+id/tabFeatAutomation"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Automation"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:fontFamily="@font/montserrat"
-            android:paddingEnd="32dp"
-            android:paddingBottom="14dp"
-            android:alpha="0.5"
-            android:clickable="true"
-            android:focusable="true" />
+            <TextView
+                android:id="@+id/tabFeatMusic"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Music"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:fontFamily="@font/montserrat"
+                android:background="@drawable/bg_zoom_btn"
+                android:backgroundTint="#1AFFFFFF"
+                android:paddingHorizontal="24dp"
+                android:paddingVertical="10dp"
+                android:layout_marginEnd="12dp"
+                android:alpha="0.5"
+                android:clickable="true"
+                android:focusable="true" />
 
-        <TextView
-            android:id="@+id/tabFeatDriver"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Driver Assistant"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:fontFamily="@font/montserrat"
-            android:paddingBottom="14dp"
-            android:alpha="0.5"
-            android:clickable="true"
-            android:focusable="true" />
+            <TextView
+                android:id="@+id/tabFeatAutomation"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Automation"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:fontFamily="@font/montserrat"
+                android:background="@drawable/bg_zoom_btn"
+                android:backgroundTint="#1AFFFFFF"
+                android:paddingHorizontal="24dp"
+                android:paddingVertical="10dp"
+                android:layout_marginEnd="12dp"
+                android:alpha="0.5"
+                android:clickable="true"
+                android:focusable="true" />
 
-    </LinearLayout>
+            <TextView
+                android:id="@+id/tabFeatDriver"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Driver Assistant"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:fontFamily="@font/montserrat"
+                android:background="@drawable/bg_zoom_btn"
+                android:backgroundTint="#1AFFFFFF"
+                android:paddingHorizontal="24dp"
+                android:paddingVertical="10dp"
+                android:layout_marginEnd="12dp"
+                android:alpha="0.5"
+                android:clickable="true"
+                android:focusable="true" />
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="#33FFFFFF"
-        android:layout_marginBottom="24dp" />
+        </LinearLayout>
+    </HorizontalScrollView>
 
     <FrameLayout
         android:id="@+id/featuresRealContenido"

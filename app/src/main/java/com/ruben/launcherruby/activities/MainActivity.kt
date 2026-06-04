@@ -355,8 +355,16 @@ class MainActivity : AppCompatActivity() {
     private fun ejecutarAnimacionEntrada() {
         binding.btnPapa.translationX  = -300f; binding.btnPapa.alpha  = 0f
         binding.btnRuben.translationX =  300f; binding.btnRuben.alpha = 0f
+        
+        binding.bloqueInfo.translationY = -50f; binding.bloqueInfo.alpha = 0f
+        binding.widgetMusica.translationY = 50f; binding.widgetMusica.alpha = 0f
+
         binding.btnPapa.animate().translationX(0f).alpha(1f).setDuration(500).start()
         binding.btnRuben.animate().translationX(0f).alpha(1f).setDuration(500).setStartDelay(80).start()
+        
+        binding.bloqueInfo.animate().translationY(0f).alpha(1f).setDuration(600).setStartDelay(200).start()
+        binding.widgetMusica.animate().translationY(0f).alpha(1f).setDuration(600).setStartDelay(300).start()
+
         iniciarRespiracion()
         iniciarCuentaAtrasAutoLaunch()
     }

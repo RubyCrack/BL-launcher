@@ -103,6 +103,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var btnPlayPause:      View? = null
     private var imgAlbum:          ImageView? = null
     private var albumCard:         View? = null
+    private var albumGlowView:     ImageView? = null
     private var musicWidget:       View? = null
     private var musicProgress:     ProgressBar? = null
     private var btnSelectorMusica: View? = null
@@ -508,6 +509,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 txtClock = b.txtClockMap; txtVelocidad = b.txtVelocidad; txtTiempoDock = b.txtMapTempValor
                 txtSongName = b.txtSongName; txtArtistAndAlbum = b.txtArtistAndAlbum; imgAppActual = b.imgAppActual
                 btnPlayPause = b.btnPlayPause; imgAlbum = b.imgAlbum; albumCard = b.cardAlbum; musicWidget = b.musicWidget
+                albumGlowView = b.albumGlowView
                 musicProgress = b.musicProgress; btnSelectorMusica = b.btnSelectorMusica
 
                 // FIX-CLASSIC-STUB-ASSIGN: stubMapView debe asignarse aquí.
@@ -536,6 +538,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 txtClock = b.txtClockStrip; txtTiempoDock = b.txtTiempoDock
                 txtSongName = b.txtSongName; txtArtistAndAlbum = b.txtArtistAndAlbum; imgAppActual = b.imgAppActual
                 btnPlayPause = b.btnPlayPause; imgAlbum = b.imgAlbum; albumCard = b.cardAlbum; musicWidget = b.musicWidget
+                albumGlowView = null // Only exists in Classic mode currently
                 musicProgress = b.musicProgress; btnSelectorMusica = b.btnSelectorMusica
 
                 btnHome = b.bottomDock.btnHome; btnPhone = b.bottomDock.btnPhone; btnApps = b.bottomDock.btnApps; btnMusic = b.bottomDock.btnMusic
@@ -557,6 +560,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 txtClock = null; txtVelocidad = b.txtVelocidadPerf; txtTiempoDock = null
                 txtSongName = null; txtArtistAndAlbum = null; imgAppActual = null
                 btnPlayPause = null; imgAlbum = null; albumCard = null; musicWidget = null
+                albumGlowView = null
                 musicProgress = null; btnSelectorMusica = null
 
                 iconGps = b.root.findViewById(R.id.iconGps)
@@ -615,9 +619,18 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         if (activar == fmTunerModeActive) return
         fmTunerModeActive = activar
 
-        albumCard?.visibility = if (activar) View.GONE else View.VISIBLE
-        imgAlbum?.visibility = if (activar) View.GONE else View.VISIBLE
-        txtArtistAndAlbum?.visibility = if (activar) View.GONE else View.VISIBLE
+        // WOW Factor: Crossfade Animations
+        if (activar) {
+            albumCard?.animate()?.alpha(0f)?.setDuration(300)?.withEndAction { albumCard?.visibility = View.GONE }
+            imgAlbum?.animate()?.alpha(0f)?.setDuration(300)?.withEndAction { imgAlbum?.visibility = View.GONE }
+            txtArtistAndAlbum?.animate()?.alpha(0f)?.setDuration(300)?.withEndAction { txtArtistAndAlbum?.visibility = View.GONE }
+            albumGlowView?.animate()?.alpha(0f)?.setDuration(300)?.withEndAction { albumGlowView?.visibility = View.GONE }
+        } else {
+            albumCard?.apply { visibility = View.VISIBLE; alpha = 0f; animate().alpha(1f).setDuration(300).withEndAction(null) }
+            imgAlbum?.apply { visibility = View.VISIBLE; alpha = 0f; animate().alpha(1f).setDuration(300).withEndAction(null) }
+            txtArtistAndAlbum?.apply { visibility = View.VISIBLE; alpha = 0f; animate().alpha(1f).setDuration(300).withEndAction(null) }
+            albumGlowView?.apply { visibility = View.VISIBLE; alpha = 0f }
+        }
 
         configurarTextoSintonizador(activar)
         configurarRadioWaveSintonizador(activar)
@@ -627,10 +640,11 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         val song = txtSongName ?: return
         (song as? AutoResizeTextView)?.autoResizeEnabled = !activar
         if (activar) {
-            song.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD))
+            // WOW Factor: Tipografía gigante y gruesa para el modo FM
+            song.setTypeface(Typeface.create("sans-serif-black", Typeface.NORMAL))
             song.setTextSize(
                 TypedValue.COMPLEX_UNIT_SP,
-                if (ui is Binding.Card) FM_TEXT_SIZE_CARD_SP else FM_TEXT_SIZE_CLASSIC_SP
+                if (ui is Binding.Card) 72f else 84f
             )
         } else {
             song.setTypeface(songTextNormalTypeface, Typeface.BOLD)
@@ -811,14 +825,16 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun actualizarEstadoTermicoPerformance(active: Boolean, tempC: Int?) {
-        val texto = if (active) "THERMAL ${tempC ?: "--"}°" else "THERMAL OK"
+        val baseText = tempC?.let { "CPU $it°C" } ?: "THERMAL OK"
+        val texto = if (active) "THERMAL OVERHEAT" else baseText
+        
         if (texto == cacheUltimoTermico) return
         performanceUi?.txtThermalStatusPerf?.text = texto
         performanceUi?.txtThermalStatusPerf?.setTextColor(
             if (active) "#FFFF7043".toColorInt() else "#66FFFFFF".toColorInt()
         )
         txtThermalWarningGlobal?.visibility = if (active) View.VISIBLE else View.GONE
-        txtThermalWarningGlobal?.text = if (active) "THERMAL ${tempC ?: "--"}°" else "THERMAL"
+        txtThermalWarningGlobal?.text = if (active) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
         cacheUltimoTermico = texto
     }
 
@@ -945,6 +961,28 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         actualizarTextoMusica(state)
         actualizarIconoApp(state)
         actualizarProgreso(state)
+        
+        // WOW Factor: Animaciones Reactivas (Bounce + Glow)
+        if (state.reproduciendo && !fmTunerModeActive) {
+            albumCard?.animate()?.scaleX(0.95f)?.scaleY(0.95f)?.setDuration(100)?.withEndAction {
+                albumCard?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(150)?.start()
+            }?.start()
+            
+            if (albumGlowView?.tag == null) {
+                albumGlowView?.visibility = View.VISIBLE
+                val pulse = android.animation.ObjectAnimator.ofFloat(albumGlowView, "alpha", 0.1f, 0.4f)
+                pulse.duration = 1000
+                pulse.repeatMode = android.animation.ObjectAnimator.REVERSE
+                pulse.repeatCount = android.animation.ObjectAnimator.INFINITE
+                pulse.start()
+                albumGlowView?.tag = pulse
+            }
+        } else {
+            (albumGlowView?.tag as? android.animation.ObjectAnimator)?.cancel()
+            albumGlowView?.tag = null
+            albumGlowView?.alpha = 0f
+            albumGlowView?.visibility = View.GONE
+        }
     }
 
     private fun gestionarVisualizador(state: MusicManager.MusicState) {
@@ -1265,16 +1303,26 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
     private fun solicitarPermisoSiNecesario() { if (!musicManager.tienePermisoNotificaciones()) runCatching { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) } }
 
+    private fun View.setBounceClickListener(action: (View) -> Unit) {
+        setOnClickListener { v ->
+            // WOW Factor: Bounce animation on click
+            v.animate().scaleX(0.85f).scaleY(0.85f).setDuration(80).withEndAction {
+                v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+            }.start()
+            action(v)
+        }
+    }
+
     private fun configurarBotones() {
-        btnHome.setOnClickListener { mapManager?.limpiarBusqueda(); navInfoCard?.visibility = View.GONE; navProgressBar?.visibility = View.GONE }
-        btnPhone.setOnClickListener { val p = prefs.getSafeString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE); packageManager.getLaunchIntentForPackage(p)?.let { startActivity(it) } ?: AlertUtils.show(this, "Error Phone") }
-        btnApps.setOnClickListener { startActivity(Intent(this, AppsActivity::class.java)) }
-        btnMusic.setOnClickListener { abrirMusicaActivaOSelector(it) }
-        btnNav.setOnClickListener {
+        btnHome.setBounceClickListener { mapManager?.limpiarBusqueda(); navInfoCard?.visibility = View.GONE; navProgressBar?.visibility = View.GONE }
+        btnPhone.setBounceClickListener { val p = prefs.getSafeString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE); packageManager.getLaunchIntentForPackage(p)?.let { startActivity(it) } ?: AlertUtils.show(this, "Error Phone") }
+        btnApps.setBounceClickListener { startActivity(Intent(this, AppsActivity::class.java)) }
+        btnMusic.setBounceClickListener { abrirMusicaActivaOSelector(it) }
+        btnNav.setBounceClickListener {
             val p = profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
             packageManager.getLaunchIntentForPackage(p)?.let { startActivity(it) } ?: AlertUtils.show(this, "Error Nav")
         }
-        btnWeb.setOnClickListener {
+        btnWeb.setBounceClickListener {
             val p = prefs.getSafeString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH)
             val intent = packageManager.getLaunchIntentForPackage(p)
             if (intent != null) {
@@ -1283,7 +1331,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 startActivity(Intent(Intent.ACTION_VIEW, "https://www.google.com".toUri()))
             }
         }
-        btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        btnSettings.setBounceClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         btnSelectorMusica?.setOnClickListener { mostrarSelectorMusica(it) }
         btnPlayPause?.setOnClickListener { musicManager.togglePlayPause() }
         btnNext?.setOnClickListener { musicManager.siguiente() }; btnPrev?.setOnClickListener { musicManager.anterior() }

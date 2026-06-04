@@ -376,7 +376,7 @@ class AngularTachoView @JvmOverloads constructor(
 
         // Geometría Audi RS
         val padX = 20f * d
-        val topM = 40f * d
+        val topM = 54f * d
         val botM = 20f * d
         val pt1x = padX;      val pt1y = h - botM
         val pt2x = w * 0.35f; val pt2y = topM
