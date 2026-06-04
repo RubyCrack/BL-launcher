@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.media.audiofx.Visualizer
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.Log
 import android.view.View
@@ -66,6 +67,7 @@ class RadioWaveView @JvmOverloads constructor(
         private const val GAP_RATIO    = 0.30f
         private const val PHASE_STEP   = 0.06f
         private const val FPS_LIMIT_MS = 33L   // ~30 FPS cap
+        private const val BASE_FRAME_MS = 16.6667f
 
         // FIX-SMOOTH-DT (v5.2): suavizado frame-rate independent.
         private const val SMOOTH_ALPHA_PER_MS = 0.01563f
@@ -112,9 +114,11 @@ class RadioWaveView @JvmOverloads constructor(
         alpha = 255
     }
     private val rect = RectF()
+    private val hsvTemp = FloatArray(3)
 
     private var barW    = 0f
     private var gap     = 0f
+    private var stride  = 0f
     private var barHMax = 0f
     private var halfH   = 0f
 
@@ -124,6 +128,7 @@ class RadioWaveView @JvmOverloads constructor(
 
     private var phase        = 0f
     private var lastDrawTime = 0L
+    private var lastSimFrameTime = 0L
 
     // FIX-SMOOTH-DT (v5.2): timestamp para dt frame-rate independent.
     private var lastSmoothTimeMs = 0L
@@ -132,10 +137,16 @@ class RadioWaveView @JvmOverloads constructor(
 
     private val simRunnable: Runnable = Runnable {
         if (mode != Mode.SIMULATED || !isShown) return@Runnable
-        phase += PHASE_STEP
-        if (phase >= TWO_PI) phase -= TWO_PI
-        recalcAmpTable()
-        invalidate()
+        val now = SystemClock.uptimeMillis()
+        val elapsed = if (lastSimFrameTime == 0L) FPS_LIMIT_MS else now - lastSimFrameTime
+        if (elapsed >= FPS_LIMIT_MS) {
+            lastSimFrameTime = now
+            val phaseElapsed = elapsed.coerceAtMost(100L)
+            phase += PHASE_STEP * (phaseElapsed / BASE_FRAME_MS)
+            phase %= TWO_PI
+            recalcAmpTable()
+            invalidate()
+        }
         postOnAnimation(simRunnable)
     }
 
@@ -147,7 +158,7 @@ class RadioWaveView @JvmOverloads constructor(
     private var cachedHalfSize = 0
     private var visualizer: Visualizer? = null
 
-    val energyFilter = AudioEnergyFilter()
+    private val energyFilter = AudioEnergyFilter()
 
     // FIX-LUT-OFFSETS (v5.3): barStepLut precalculados como campos, fuera del loop.
     private val barStepLut  = (0.45 * PHASE_TO_LUT).toInt()
@@ -178,8 +189,7 @@ class RadioWaveView @JvmOverloads constructor(
         val h = height.toFloat()
         if (h <= 0f) return
 
-        val hsv = FloatArray(3)
-        Color.colorToHSV(baseColor, hsv)
+        Color.colorToHSV(baseColor, hsvTemp)
 
         if (isThermalGlowEnabled) {
             paint.shader = LinearGradient(
@@ -189,12 +199,12 @@ class RadioWaveView @JvmOverloads constructor(
                 Shader.TileMode.CLAMP
             )
         } else {
-            hsv[2] = (hsv[2] * 1.2f).coerceAtMost(1f)
-            val colorTop = Color.HSVToColor(255, hsv)
+            hsvTemp[2] = (hsvTemp[2] * 1.2f).coerceAtMost(1f)
+            val colorTop = Color.HSVToColor(255, hsvTemp)
 
-            hsv[1] = (hsv[1] * 1.1f).coerceAtMost(1f)
-            hsv[2] = (hsv[2] * 0.7f).coerceAtLeast(0.2f)
-            val colorBottom = Color.HSVToColor(210, hsv)
+            hsvTemp[1] = (hsvTemp[1] * 1.1f).coerceAtMost(1f)
+            hsvTemp[2] = (hsvTemp[2] * 0.7f).coerceAtLeast(0.2f)
+            val colorBottom = Color.HSVToColor(210, hsvTemp)
 
             val colorEdge = Color.argb(100, 0, 0, 0)
 
@@ -214,6 +224,7 @@ class RadioWaveView @JvmOverloads constructor(
         val totalGap = w * GAP_RATIO
         barW    = (w - totalGap) / BAR_COUNT
         gap     = totalGap / (BAR_COUNT - 1)
+        stride  = barW + gap
         barHMax = h - 6f
         halfH   = h / 2f
 
@@ -298,6 +309,7 @@ class RadioWaveView @JvmOverloads constructor(
         detenerAnimadorSimulado()
         mode             = Mode.SIMULATED
         lastSmoothTimeMs = 0L
+        lastSimFrameTime = 0L
         visibility       = VISIBLE
 
         postOnAnimation(simRunnable)
@@ -306,6 +318,7 @@ class RadioWaveView @JvmOverloads constructor(
     fun detener() {
         mode             = Mode.STOPPED
         lastSmoothTimeMs = 0L
+        lastSimFrameTime = 0L
         detenerAnimadorSimulado()
         fftData          = null
         releaseVisualizer()
@@ -321,7 +334,10 @@ class RadioWaveView @JvmOverloads constructor(
         when (mode) {
             Mode.SIMULATED  -> {
                 removeCallbacks(simRunnable)
-                if (visible) postOnAnimation(simRunnable)
+                if (visible) {
+                    lastSimFrameTime = 0L
+                    postOnAnimation(simRunnable)
+                }
             }
             Mode.VISUALIZER -> runCatching { visualizer?.enabled = visible }
             Mode.STOPPED    -> Unit
@@ -339,7 +355,7 @@ class RadioWaveView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         if (barW <= 0f) return
 
-        val now = System.currentTimeMillis()
+        val now = SystemClock.uptimeMillis()
 
         // FPS cap: early-return si el frame es prematuro.
         // FIX-SIMPLIFIED-INVALIDATE (v5.6): sin postInvalidateDelayed ni
@@ -371,13 +387,14 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     private fun drawBars(canvas: Canvas) {
+        var x = 0f
         for (i in 0 until BAR_COUNT) {
             val amp  = smoothedAmps[i]
             val barH = (amp * barHMax).coerceAtLeast(6f)
-            val x    = i * (barW + gap)
             val y    = halfH - barH / 2f
             rect.set(x, y, x + barW, y + barH)
             canvas.drawRoundRect(rect, 4f, 4f, paint)
+            x += stride
         }
     }
 
