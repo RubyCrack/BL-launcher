@@ -2,6 +2,7 @@ package com.ruben.launcherruby
 
 import android.app.Application
 import com.ruben.launcherruby.utils.AppRegistryManager
+import com.ruben.launcherruby.utils.JancarCanBusClient
 import com.ruben.launcherruby.utils.OfflineCrashReporter
 
 class BlackBirdApplication : Application() {
@@ -9,5 +10,6 @@ class BlackBirdApplication : Application() {
         super.onCreate()
         OfflineCrashReporter.install(this)
         AppRegistryManager.prewarm(this)
+        JancarCanBusClient.start(this)
     }
 }

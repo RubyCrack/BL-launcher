@@ -1,0 +1,99 @@
+package com.ruben.launcherruby.ui.settings
+
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.widget.ImageView
+import androidx.core.content.edit
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.activities.MainActivity
+import com.ruben.launcherruby.databinding.TabUserProfileBinding
+import com.ruben.launcherruby.utils.Prefs
+import com.ruben.launcherruby.utils.ProfilePrefsManager
+import java.io.File
+
+class SettingsUserController(
+    private val context: Context,
+    private val prefs: SharedPreferences,
+    private val profilePrefs: ProfilePrefsManager,
+    private val loadImage: (String, ImageView) -> Unit,
+    private val dp: (Int) -> Int
+) {
+
+    fun bind(tabBinding: TabUserProfileBinding) {
+        val currentProfile = profilePrefs.activeProfile
+        val targetProfile = if (currentProfile == ProfilePrefsManager.PROFILE_PAPA) {
+            ProfilePrefsManager.PROFILE_RUBEN
+        } else {
+            ProfilePrefsManager.PROFILE_PAPA
+        }
+
+        tabBinding.txtUserProfileName.text = profileName(currentProfile).uppercase()
+        tabBinding.txtUserProfileStatus.text = context.getString(R.string.user_active_profile)
+        tabBinding.btnSwitchProfile.text = context.getString(
+            R.string.user_switch_profile,
+            profileName(targetProfile).uppercase()
+        )
+        loadProfilePhoto(currentProfile, tabBinding.imgUserPhoto)
+
+        tabBinding.btnSwitchProfile.setOnClickListener {
+            switchProfile(targetProfile)
+        }
+        tabBinding.btnChooseProfile.setOnClickListener {
+            returnToProfileSelection()
+        }
+    }
+
+    private fun profileName(profileId: String): String =
+        when (profileId) {
+            ProfilePrefsManager.PROFILE_RUBEN ->
+                prefs.getString(Prefs.Key.NOMBRE_RUBEN, context.getString(R.string.nombre_ruben_default))
+            else ->
+                prefs.getString(Prefs.Key.NOMBRE_PAPA, context.getString(R.string.nombre_papa_default))
+        } ?: profileId
+
+    private fun profilePhotoPath(profileId: String): String? =
+        prefs.getString(
+            if (profileId == ProfilePrefsManager.PROFILE_RUBEN) Prefs.Key.FOTO_RUBEN else Prefs.Key.FOTO_PAPA,
+            null
+        )
+
+    private fun loadProfilePhoto(profileId: String, imageView: ImageView) {
+        val path = profilePhotoPath(profileId)
+        if (path != null && File(path).exists()) {
+            imageView.imageTintList = null
+            imageView.setPadding(0, 0, 0, 0)
+            loadImage(path, imageView)
+            return
+        }
+
+        imageView.setPadding(dp(28), dp(28), dp(28), dp(28))
+        imageView.imageTintList = ColorStateList.valueOf(Color.WHITE)
+        imageView.setImageResource(R.drawable.ic_sidebar_user)
+    }
+
+    private fun switchProfile(profileId: String) {
+        profilePrefs.setActiveProfile(profileId)
+        prefs.edit(commit = true) {
+            putString(Prefs.Key.SESION_ACTIVA, profileId)
+            putBoolean(Prefs.Key.SESION_CONFIRMADA, true)
+        }
+        openProfileSelection()
+    }
+
+    private fun returnToProfileSelection() {
+        prefs.edit(commit = true) {
+            remove(Prefs.Key.SESION_ACTIVA)
+            remove(Prefs.Key.SESION_CONFIRMADA)
+        }
+        openProfileSelection()
+    }
+
+    private fun openProfileSelection() {
+        context.startActivity(Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        })
+    }
+}

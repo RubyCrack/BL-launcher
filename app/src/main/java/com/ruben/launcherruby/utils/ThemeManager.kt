@@ -104,6 +104,9 @@ object ThemeManager {
         }
         accentViews?.forEach { view ->
             when (view) {
+                is com.google.android.material.progressindicator.BaseProgressIndicator<*> -> view.setIndicatorColor(colors.accent)
+                is com.ruben.launcherruby.views.HorizontalFillProgressView -> view.setProgressColor(colors.accent)
+                is com.ruben.launcherruby.views.PillProgressView -> view.setProgressColor(colors.accent)
                 is ProgressBar -> view.progressTintList = accentTint
                 else           -> view.backgroundTintList = accentTint
             }

@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.activities
 
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -133,13 +134,12 @@ class AppsActivity : AppCompatActivity() {
             // Primera vez: crear adapter.
             appsMostradas = apps
             val adapter = AppsAdapter(apps, lifecycleScope) { app ->
-                // FIX-D: FLAG_ACTIVITY_NEW_TASK necesario cuando se lanza desde
-                // un contexto que puede no tener task propia (head unit con
-                // múltiples stacks). Sin él, algunas apps de radio/navegación
-                // lanzadas desde el cajón no aparecen en primer plano.
-                packageManager.getLaunchIntentForPackage(app.packageName)
-                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    ?.let { startActivity(it) }
+                val launchIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    component = ComponentName(app.packageName, app.activityName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { startActivity(launchIntent) }
             }
             // FIX-A: activar IDs estables en el adapter
             adapter.setHasStableIds(true)

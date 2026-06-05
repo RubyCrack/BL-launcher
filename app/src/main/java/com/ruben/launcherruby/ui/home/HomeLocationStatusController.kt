@@ -1,0 +1,191 @@
+package com.ruben.launcherruby.ui.home
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.SystemClock
+import android.widget.ImageView
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.toColorInt
+import androidx.lifecycle.LifecycleCoroutineScope
+import com.ruben.launcherruby.utils.DispatcherProvider
+import com.ruben.launcherruby.utils.LauncherEventBus
+import com.ruben.launcherruby.utils.Prefs
+import com.ruben.launcherruby.utils.getSafeFloat
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class HomeLocationStatusController(
+    private val context: Context,
+    private val prefs: SharedPreferences,
+    private val lifecycleScope: LifecycleCoroutineScope,
+    private val isActivityDestroyed: () -> Boolean,
+    private val updateSpeedText: (String) -> Unit,
+    private val updateMapPosition: (Location) -> Unit
+) {
+    private var locationManager: LocationManager? = null
+    private var locationListener: SafeLocationListener? = null
+    private var iconGps: ImageView? = null
+    private var iconBluetooth: ImageView? = null
+    private var lastStatusIconUpdate = 0L
+    private var lastSpeedText: String? = null
+
+    fun bindIcons(iconGps: ImageView?, iconBluetooth: ImageView?) {
+        this.iconGps = iconGps
+        this.iconBluetooth = iconBluetooth
+    }
+
+    @SuppressLint("MissingPermission")
+    fun startGps(speedInKm: Boolean, speedVisible: Boolean) {
+        stopGps()
+        if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)) {
+            updateSpeedText("--")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        val manager = locationManager
+            ?: (context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager).also {
+                locationManager = it
+            }
+        val provider = when {
+            manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+            manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            else -> return
+        }
+        val listener = SafeLocationListener(speedInKm, speedVisible)
+        locationListener = listener
+        try {
+            val interval = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, Prefs.Default.GPS_INTERVALO)
+                .coerceIn(GPS_INTERVAL_MIN_MS, GPS_INTERVAL_MAX_MS)
+            val distance = prefs.getSafeFloat(Prefs.Key.GPS_DISTANCIA_M, Prefs.Default.GPS_DISTANCIA)
+                .coerceIn(GPS_DISTANCE_MIN_M, GPS_DISTANCE_MAX_M)
+            manager.requestLocationUpdates(provider, interval, distance, listener)
+            manager.getLastKnownLocation(provider)?.takeIf { isLastKnownLocationValid(it) }?.let { location ->
+                listener.onLocationChanged(location)
+            }
+        } catch (_: Exception) {
+            // Ignorado.
+        }
+    }
+
+    fun stopGps() {
+        try {
+            locationListener?.let { locationManager?.removeUpdates(it) }
+        } catch (_: Exception) {
+            // Ignorado.
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun updateStatusIcons() {
+        lifecycleScope.launch(DispatcherProvider.io) {
+            val gpsColor = resolveGpsColor()
+            val connected = isBluetoothConnected()
+            val bluetoothColor = if (connected) BLUETOOTH_CONNECTED_COLOR else STATUS_DISABLED_COLOR
+            withContext(DispatcherProvider.main) {
+                if (!isActivityDestroyed()) {
+                    iconGps?.imageTintList = ColorStateList.valueOf(gpsColor)
+                    iconBluetooth?.imageTintList = ColorStateList.valueOf(bluetoothColor)
+                }
+            }
+        }
+    }
+
+    fun updateStatusIconsIfNeeded() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastStatusIconUpdate < STATUS_ICONS_REFRESH_MS) return
+        lastStatusIconUpdate = now
+        updateStatusIcons()
+    }
+
+    private fun isLastKnownLocationValid(location: Location): Boolean {
+        val ageMs = System.currentTimeMillis() - location.time
+        val accuracyOk = !location.hasAccuracy() || location.accuracy <= LAST_KNOWN_LOCATION_ACCURACY_MAX_M
+        return ageMs in 0..LAST_KNOWN_LOCATION_MAX_AGE_MS && accuracyOk
+    }
+
+    private fun resolveGpsColor(): Int {
+        val gpsEnabledByUser = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
+        val providerEnabled = runCatching {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
+                (context.getSystemService(Context.LOCATION_SERVICE) as LocationManager).isProviderEnabled(LocationManager.GPS_PROVIDER)
+        }.getOrDefault(false)
+
+        if (!gpsEnabledByUser || !providerEnabled) return STATUS_DISABLED_COLOR
+
+        val lastFixAtMs = LauncherEventBus.health.value.lastGpsFixAtMs
+        val hasRecentFix = lastFixAtMs > 0L &&
+            SystemClock.elapsedRealtime() - lastFixAtMs <= GPS_FIX_RECENT_MS
+
+        return if (hasRecentFix) GPS_RECENT_FIX_COLOR else GPS_WAITING_FIX_COLOR
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun isBluetoothConnected(): Boolean =
+        runCatching {
+            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            adapter?.isEnabled == true &&
+                (adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED ||
+                    adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED)
+        }.getOrDefault(false)
+
+    private inner class SafeLocationListener(
+        private val speedInKm: Boolean,
+        private val speedVisible: Boolean
+    ) : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            if (isActivityDestroyed()) return
+
+            LauncherEventBus.updateGps(location)
+
+            val speed = if (speedInKm) (location.speed * KMH_MULTIPLIER).toInt() else (location.speed * MPH_MULTIPLIER).toInt()
+            val speedText = speed.toString()
+
+            if (speedVisible && speedText != lastSpeedText) {
+                updateSpeedText(speedText)
+                lastSpeedText = speedText
+            }
+            updateMapPosition(location)
+        }
+
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {
+            // Requerido por API 28.
+        }
+
+        override fun onProviderEnabled(provider: String) {
+            // Sin acción visual.
+        }
+
+        override fun onProviderDisabled(provider: String) {
+            updateSpeedText("--")
+        }
+    }
+
+    private companion object {
+        private const val KMH_MULTIPLIER = 3.6f
+        private const val MPH_MULTIPLIER = 2.237f
+        private const val GPS_INTERVAL_MIN_MS = 2_000L
+        private const val GPS_INTERVAL_MAX_MS = 10_000L
+        private const val GPS_DISTANCE_MIN_M = 0f
+        private const val GPS_DISTANCE_MAX_M = 50f
+        private const val GPS_FIX_RECENT_MS = 15_000L
+        private const val STATUS_ICONS_REFRESH_MS = 3_000L
+        private const val LAST_KNOWN_LOCATION_MAX_AGE_MS = 15 * 60 * 1000L
+        private const val LAST_KNOWN_LOCATION_ACCURACY_MAX_M = 80f
+        private val STATUS_DISABLED_COLOR = "#555555".toColorInt()
+        private val BLUETOOTH_CONNECTED_COLOR = "#2196F3".toColorInt()
+        private val GPS_RECENT_FIX_COLOR = "#4CAF50".toColorInt()
+        private val GPS_WAITING_FIX_COLOR = "#FFC107".toColorInt()
+    }
+}

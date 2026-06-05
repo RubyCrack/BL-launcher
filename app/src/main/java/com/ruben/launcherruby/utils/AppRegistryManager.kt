@@ -99,14 +99,24 @@ object AppRegistryManager {
     private fun scanInstalledApps(context: Context): List<AppInfo> {
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY).toList()
+        val defaultActivities = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            .asSequence()
+            .map { it.activityInfo.packageName to it.activityInfo.name }
+            .toSet()
+        val apps = pm.queryIntentActivities(intent, 0).toList()
 
         return apps.asSequence()
-            .mapNotNull { resolveInfo ->
-                val pkg = resolveInfo.activityInfo.packageName
-                if (pkg == context.packageName) return@mapNotNull null
-                val label = resolveInfo.loadLabel(pm).toString()
-                AppInfo(label, pkg)
+            .filterNot { it.activityInfo.packageName == context.packageName }
+            .groupBy { it.activityInfo.packageName }
+            .map { (pkg, activities) ->
+                val resolved = activities.firstOrNull {
+                    (pkg to it.activityInfo.name) in defaultActivities
+                } ?: activities.first()
+                AppInfo(
+                    label = resolved.loadLabel(pm).toString(),
+                    packageName = pkg,
+                    activityName = resolved.activityInfo.name
+                )
             }
             .sortedBy { it.label.lowercase() }
             .toList()

@@ -82,6 +82,20 @@
             android:clickable="true"
             android:focusable="true" />
 
+        <TextView
+            android:id="@+id/tabRadio"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Radio"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:fontFamily="@font/montserrat"
+            android:alpha="0.5"
+            android:paddingStart="32dp"
+            android:paddingBottom="14dp"
+            android:clickable="true"
+            android:focusable="true" />
+
     </LinearLayout>
 
     <View

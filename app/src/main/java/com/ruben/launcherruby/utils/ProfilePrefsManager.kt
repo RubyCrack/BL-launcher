@@ -9,21 +9,28 @@ class ProfilePrefsManager(context: Context) {
     private val appContext = context.applicationContext
     private val globalPrefs: SharedPreferences =
         appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-    @Volatile private var currentProfile: String =
+    private val lock = Any()
+
+    private var currentProfile: String =
         normalizeProfile(globalPrefs.getString(Prefs.Key.PERFIL_ACTIVO, null))
-    @Volatile private var activeProfilePrefs: SharedPreferences =
+    private var activeProfilePrefs: SharedPreferences =
         appContext.getSharedPreferences(profilePrefsFile(currentProfile), Context.MODE_PRIVATE)
 
     val activeProfile: String
-        get() = currentProfile
+        get() = synchronized(lock) {
+            refreshActiveProfileLocked()
+            currentProfile
+        }
 
     fun setActiveProfile(profileId: String) {
         val normalized = normalizeProfile(profileId)
-        if (normalized != currentProfile) {
-            currentProfile = normalized
-            activeProfilePrefs = appContext.getSharedPreferences(profilePrefsFile(normalized), Context.MODE_PRIVATE)
+        synchronized(lock) {
+            if (normalized != currentProfile) {
+                currentProfile = normalized
+                activeProfilePrefs = appContext.getSharedPreferences(profilePrefsFile(normalized), Context.MODE_PRIVATE)
+            }
         }
-        globalPrefs.edit {
+        globalPrefs.edit(commit = true) {
             putString(Prefs.Key.PERFIL_ACTIVO, normalized)
         }
     }
@@ -31,37 +38,75 @@ class ProfilePrefsManager(context: Context) {
     fun getString(key: String, default: String): String =
         if (!isProfileKey(key)) {
             globalPrefs.getSafeString(key, default)
-        } else if (activeProfilePrefs.contains(key)) {
-            activeProfilePrefs.getSafeString(key, default)
         } else {
-            globalPrefs.getSafeString(key, default)
+            synchronized(lock) {
+                refreshActiveProfileLocked()
+                if (activeProfilePrefs.contains(key)) {
+                    activeProfilePrefs.getSafeString(key, default)
+                } else {
+                    globalPrefs.getSafeString(key, default)
+                }
+            }
         }
 
     fun getNullableString(key: String): String? =
         if (!isProfileKey(key)) {
             globalPrefs.getString(key, null)
-        } else if (activeProfilePrefs.contains(key)) {
-            activeProfilePrefs.getString(key, null)?.takeIf { it.isNotEmpty() }
         } else {
-            globalPrefs.getString(key, null)
+            synchronized(lock) {
+                refreshActiveProfileLocked()
+                if (activeProfilePrefs.contains(key)) {
+                    activeProfilePrefs.getString(key, null)?.takeIf { it.isNotEmpty() }
+                } else {
+                    globalPrefs.getString(key, null)
+                }
+            }
         }
 
     fun getBoolean(key: String, default: Boolean): Boolean =
         if (!isProfileKey(key)) {
             globalPrefs.getBoolean(key, default)
-        } else if (activeProfilePrefs.contains(key)) {
-            activeProfilePrefs.getBoolean(key, default)
         } else {
-            globalPrefs.getBoolean(key, default)
+            synchronized(lock) {
+                refreshActiveProfileLocked()
+                if (activeProfilePrefs.contains(key)) {
+                    activeProfilePrefs.getBoolean(key, default)
+                } else {
+                    globalPrefs.getBoolean(key, default)
+                }
+            }
         }
 
     fun getCoordinate(floatKey: String, stringKey: String, default: Float): Double =
         if (!isProfileKey(floatKey) && !isProfileKey(stringKey)) {
             globalPrefs.getSafeCoordinate(floatKey, stringKey, default)
-        } else if (activeProfilePrefs.contains(stringKey) || activeProfilePrefs.contains(floatKey)) {
-            activeProfilePrefs.getSafeCoordinate(floatKey, stringKey, default)
         } else {
-            globalPrefs.getSafeCoordinate(floatKey, stringKey, default)
+            synchronized(lock) {
+                refreshActiveProfileLocked()
+                if (activeProfilePrefs.contains(stringKey) || activeProfilePrefs.contains(floatKey)) {
+                    activeProfilePrefs.getSafeCoordinate(floatKey, stringKey, default)
+                } else {
+                    globalPrefs.getSafeCoordinate(floatKey, stringKey, default)
+                }
+            }
+        }
+
+    fun getInt(key: String, default: Int): Int =
+        if (!isProfileKey(key)) {
+            globalPrefs.getInt(key, default)
+        } else synchronized(lock) {
+            refreshActiveProfileLocked()
+            if (activeProfilePrefs.contains(key)) activeProfilePrefs.getInt(key, default)
+            else globalPrefs.getInt(key, default)
+        }
+
+    fun getLong(key: String, default: Long): Long =
+        if (!isProfileKey(key)) {
+            globalPrefs.getLong(key, default)
+        } else synchronized(lock) {
+            refreshActiveProfileLocked()
+            if (activeProfilePrefs.contains(key)) activeProfilePrefs.getLong(key, default)
+            else globalPrefs.getLong(key, default)
         }
 
     fun putString(key: String, value: String) {
@@ -72,9 +117,20 @@ class ProfilePrefsManager(context: Context) {
         prefsForKey(key).edit { putBoolean(key, value) }
     }
 
+    fun putInt(key: String, value: Int) {
+        prefsForKey(key).edit { putInt(key, value) }
+    }
+
+    fun putLong(key: String, value: Long) {
+        prefsForKey(key).edit { putLong(key, value) }
+    }
+
     fun putCoordinate(floatKey: String, stringKey: String, value: Double) {
         if (isProfileKey(floatKey) || isProfileKey(stringKey)) {
-            activeProfilePrefs.edit { putCoordinate(floatKey, stringKey, value) }
+            synchronized(lock) {
+                refreshActiveProfileLocked()
+                activeProfilePrefs.edit { putCoordinate(floatKey, stringKey, value) }
+            }
         } else {
             globalPrefs.edit { putCoordinate(floatKey, stringKey, value) }
         }
@@ -90,18 +146,33 @@ class ProfilePrefsManager(context: Context) {
     }
 
     fun clearAllProfiles() {
-        for (profileId in arrayOf(PROFILE_PAPA, PROFILE_RUBEN)) {
+        for (profileId in PROFILES) {
             appContext.getSharedPreferences(profilePrefsFile(profileId), Context.MODE_PRIVATE)
-                .edit(commit = false) { clear() }
+                .edit(commit = true) { clear() }
         }
     }
 
     private fun prefsForKey(key: String): SharedPreferences =
-        if (isProfileKey(key)) activeProfilePrefs else globalPrefs
+        if (isProfileKey(key)) {
+            synchronized(lock) {
+                refreshActiveProfileLocked()
+                activeProfilePrefs
+            }
+        } else {
+            globalPrefs
+        }
+
+    private fun refreshActiveProfileLocked() {
+        val normalized = normalizeProfile(globalPrefs.getString(Prefs.Key.PERFIL_ACTIVO, null))
+        if (normalized == currentProfile) return
+        currentProfile = normalized
+        activeProfilePrefs = appContext.getSharedPreferences(profilePrefsFile(normalized), Context.MODE_PRIVATE)
+    }
 
     companion object {
         const val PROFILE_PAPA = "PAPA"
         const val PROFILE_RUBEN = "RUBEN"
+        val PROFILES = arrayOf(PROFILE_PAPA, PROFILE_RUBEN)
     }
 }
 
@@ -129,6 +200,7 @@ private val PROFILE_KEYS = setOf(
     Prefs.Key.SPLASH_PATH,
     Prefs.Key.SHOW_MUSIC_WIDGET,
     Prefs.Key.WAVE_MODE,
+    Prefs.Key.DYNAMIC_ALBUM_BACKGROUND,
     Prefs.Key.SLOT_CARD_A,
     Prefs.Key.SLOT_CARD_B,
     Prefs.Key.LAT_DEFAULT,
@@ -140,5 +212,6 @@ private val PROFILE_KEYS = setOf(
     Prefs.Key.AUTO_LAUNCH_APPS,
     Prefs.Key.AUTO_LAUNCH_APP_1,
     Prefs.Key.AUTO_LAUNCH_APP_2,
-    Prefs.Key.AUTO_LAUNCH_RETURN
+    Prefs.Key.AUTO_LAUNCH_RETURN,
+    Prefs.Key.MUSIC_PROGRESS_STYLE
 )

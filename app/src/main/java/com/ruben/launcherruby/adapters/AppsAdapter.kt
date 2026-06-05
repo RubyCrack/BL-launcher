@@ -102,12 +102,14 @@ class AppsAdapter(
                     .scaleY(APP_PRESS_SCALE)
                     .setDuration(APP_PRESS_DOWN_MS)
                     .setInterpolator(touchInterpolator)
+                    .withLayer()
                     .withEndAction {
                         itemView.animate()
                             .scaleX(1f)
                             .scaleY(1f)
                             .setDuration(APP_PRESS_UP_MS)
                             .setInterpolator(touchInterpolator)
+                            .withLayer()
                             .withEndAction { onAppClick(app) }
                             .start()
                     }

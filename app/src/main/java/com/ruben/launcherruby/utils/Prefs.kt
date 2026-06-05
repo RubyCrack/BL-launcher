@@ -80,7 +80,9 @@ object Prefs {
         const val MUSICA_PERMISO_PEDIDO = "permiso_musica_pedido"
         const val AUTO_RESUME           = "auto_resume"
         const val SHOW_MUSIC_WIDGET     = "show_music_widget"
+        const val MUSIC_PROGRESS_STYLE  = "music_progress_style"
         const val WAVE_MODE             = "wave_mode"
+        const val DYNAMIC_ALBUM_BACKGROUND = "dynamic_album_background"
 
         // ── Slots modulares ───────────────────────────────────────────────
         const val SLOT_CARD_A = "slot_card_a"
@@ -133,7 +135,9 @@ object Prefs {
         const val RADIO_VISUALIZER  = false
         const val AUTO_RESUME       = false
         const val SHOW_MUSIC_WIDGET = true
+        const val MUSIC_PROGRESS_STYLE = "line"
         const val WAVE_MODE         = "simulated"
+        const val DYNAMIC_ALBUM_BACKGROUND = false
 
         const val LED_MODE         = "dynamic"
         const val LED_STATIC_COLOR = 0xFFFF0000.toInt()

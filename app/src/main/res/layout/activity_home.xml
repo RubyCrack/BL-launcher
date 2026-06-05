@@ -619,6 +619,17 @@
                 <!-- Controles prev/play/next — pill de cristal
                      NOTA: btnPrev y btnNext viven FUERA de controlsLayout para
                      poder mostrarse en modo radio (emisora) sin play/pause. -->
+                <!-- Progreso: Ring/Pill (Rodea los controles) -->
+                <com.ruben.launcherruby.views.PillProgressView
+                    android:id="@+id/musicProgressRing"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:visibility="gone"
+                    app:layout_constraintTop_toTopOf="@id/controlsLayout"
+                    app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
+                    app:layout_constraintStart_toStartOf="@id/controlsLayout"
+                    app:layout_constraintEnd_toEndOf="@id/controlsLayout"/>
+
                 <LinearLayout
                     android:id="@+id/controlsLayout"
                     android:layout_width="wrap_content"
@@ -638,15 +649,24 @@
                         android:layout_width="52dp"
                         android:layout_height="52dp"/>
 
-                    <ImageButton
-                        android:id="@+id/btnPlayPause"
-                        android:layout_width="64dp"
-                        android:layout_height="64dp"
-                        android:layout_marginHorizontal="4dp"
-                        android:src="@android:drawable/ic_media_play"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:padding="8dp"
-                        app:tint="#FFFFFF"/>
+                    <androidx.constraintlayout.widget.ConstraintLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="4dp">
+
+                        <ImageButton
+                            android:id="@+id/btnPlayPause"
+                            android:layout_width="64dp"
+                            android:layout_height="64dp"
+                            android:src="@android:drawable/ic_media_play"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:padding="8dp"
+                            app:tint="#FFFFFF"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toBottomOf="parent"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintEnd_toEndOf="parent"/>
+                    </androidx.constraintlayout.widget.ConstraintLayout>
 
                     <!-- Placeholder derecho -->
                     <Space
@@ -681,7 +701,7 @@
                     app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
                     app:layout_constraintEnd_toEndOf="@id/controlsLayout"/>
 
-                <!-- Barra de progreso pegada al fondo -->
+                <!-- Barra de progreso pegada al fondo (Line) -->
                 <ProgressBar
                     android:id="@+id/musicProgress"
                     style="@style/Widget.AppCompat.ProgressBar.Horizontal"
@@ -691,6 +711,18 @@
                     android:layout_marginBottom="16dp"
                     android:progressDrawable="@drawable/custom_progress_bar"
                     android:max="100"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"/>
+
+                <!-- Barra de progreso: Fill Bar -->
+                <com.ruben.launcherruby.views.HorizontalFillProgressView
+                    android:id="@+id/musicProgressBlock"
+                    android:layout_width="0dp"
+                    android:layout_height="20dp"
+                    android:layout_marginHorizontal="24dp"
+                    android:layout_marginBottom="10dp"
+                    android:visibility="gone"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"/>

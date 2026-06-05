@@ -179,13 +179,16 @@ class AngularTachoView @JvmOverloads constructor(
     private val paintTickMinor = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_TRACK
     }
-    private val paintTickMajor = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+    private val paintTickMajorLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_LABEL
+    }
+    private val paintTickMajorRed = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_RED_SOLID
     }
 
     // FIX-G (v14.0): dos instancias de Paint separadas para normal e highlighted.
     private val paintNumberNormal = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
+        textAlign = Paint.Align.CENTER; color = COLOR_LABEL
     }
     private val paintNumberHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -343,7 +346,8 @@ class AngularTachoView @JvmOverloads constructor(
         paintSharp.strokeWidth     = sharpW
         paintRedZone.strokeWidth   = sharpW
         paintTickMinor.strokeWidth = 2.0f * d
-        paintTickMajor.strokeWidth = 3.8f * d
+        paintTickMajorLabel.strokeWidth = 3.8f * d
+        paintTickMajorRed.strokeWidth = 3.8f * d
 
         // FIX-G (v14.0): textSize asignado una sola vez en buildGeometry.
         textSizeNormal    = 24f * d
@@ -548,6 +552,7 @@ class AngularTachoView @JvmOverloads constructor(
      */
     private fun drawFillAndGlow(canvas: Canvas, color: Int) {
         if (lastFillLen <= 1f) return
+        if (glowShaderWhite == null) return
 
         paintSharp.color = color
         canvas.drawPath(pathFill, paintSharp)
@@ -577,8 +582,8 @@ class AngularTachoView @JvmOverloads constructor(
             val y       = tickPos[5 + i][1]
             val rpmMark = MAJOR_MARKS[i].toFloat()
 
-            paintTickMajor.color = if (rpmMark >= REDLINE_RPM) COLOR_RED_SOLID else COLOR_LABEL
-            canvas.drawLine(x, y, x, y - tickMajorLen, paintTickMajor)
+            val paintMajor = if (rpmMark >= REDLINE_RPM) paintTickMajorRed else paintTickMajorLabel
+            canvas.drawLine(x, y, x, y - tickMajorLen, paintMajor)
 
             val dist          = abs(rpmMark - rpmDisplay)
             val highlightFrac = (1f - (dist / 1000f)).coerceIn(0f, 1f)
@@ -587,7 +592,6 @@ class AngularTachoView @JvmOverloads constructor(
                 paintNumberHighlight.color = interpolateColorFast(majorColors[i], highlightFrac)
                 canvas.drawText(majorLabels[i], x, y - tickNumberY, paintNumberHighlight)
             } else {
-                paintNumberNormal.color = COLOR_LABEL
                 canvas.drawText(majorLabels[i], x, y - tickNumberY, paintNumberNormal)
             }
         }
