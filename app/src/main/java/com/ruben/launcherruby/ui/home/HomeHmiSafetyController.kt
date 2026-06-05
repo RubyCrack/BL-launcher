@@ -55,7 +55,7 @@ class HomeHmiSafetyController(
 
     fun checkThermalHealth() {
         lifecycleScope.launch {
-            val tempC = withContext(DispatcherProvider.io) {
+            val tempC = withContext(thermalDispatcher) {
                 runCatching {
                     val thermalFile = File(THERMAL_ZONE_0_PATH)
                     if (!thermalFile.exists()) return@runCatching null
@@ -115,5 +115,8 @@ class HomeHmiSafetyController(
         private const val THERMAL_MILLI_CELSIUS_THRESHOLD = 1000
         private const val THERMAL_ENABLE_C = 75
         private const val THERMAL_DISABLE_C = 65
+
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        private val thermalDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
     }
 }
