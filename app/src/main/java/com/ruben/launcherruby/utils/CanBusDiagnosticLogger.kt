@@ -161,7 +161,7 @@ object CanBusDiagnosticLogger {
                 return@runCatching "Guardado en carpeta elegida"
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                exportWithMediaStore(context, source)
+                MediaStoreExporter.exportWithMediaStore(context, source)
             } else {
                 exportLegacy(context, source)
             }
@@ -169,7 +169,7 @@ object CanBusDiagnosticLogger {
         }.getOrElse { error ->
             val fallback = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    exportWithMediaStore(context, source)
+                    MediaStoreExporter.exportWithMediaStore(context, source)
                 } else {
                     exportLegacy(context, source)
                 }
@@ -188,7 +188,7 @@ object CanBusDiagnosticLogger {
         val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocumentId)
         val destination = checkNotNull(
-            DocumentsContract.createDocument(resolver, parentUri, MIME_TYPE_TEXT, source.name)
+            DocumentsContract.createDocument(resolver, parentUri, "text/plain", source.name)
         ) { "No se pudo crear el archivo en la carpeta elegida" }
         checkNotNull(resolver.openOutputStream(destination)) { "No se pudo abrir el destino" }.use { output ->
             source.inputStream().use { input -> input.copyTo(output) }
@@ -225,8 +225,40 @@ object CanBusDiagnosticLogger {
             }
     }
 
-    @RequiresApi(Build.VERSION_CODES.Q)
-    private fun exportWithMediaStore(context: Context, source: File) {
+    @Suppress("DEPRECATION", "kotlin:S5324")
+    private fun exportLegacy(context: Context, source: File) {
+        check(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+        ) { "Falta permiso de escritura para exportar a Descargas" }
+
+        // API 28 no ofrece MediaStore.Downloads ni scoped storage. El acceso se
+        // limita a la carpeta pública de Descargas tras comprobar el permiso.
+        val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val destinationDir = File(downloadDir, "BlackBird/CanBusLogs").apply { mkdirs() }
+        source.copyTo(File(destinationDir, source.name), overwrite = true)
+        pruneOldLogs(destinationDir)
+    }
+
+    private const val LOG_DIR = "CanBusLogs"
+    private const val MAX_LOG_FILES = 10
+    private const val MAX_EVENT_LENGTH = 1_000
+    private const val PREFS_NAME = "canbus_diagnostic_logger"
+    private const val KEY_EXPORT_TREE_URI = "export_tree_uri"
+    private const val DEFAULT_DESTINATION_LABEL = "Descargas/BlackBird/CanBusLogs"
+    private val FILE_DATE_FORMAT = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
+    private val LINE_DATE_FORMAT = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+}
+
+@RequiresApi(Build.VERSION_CODES.Q)
+private object MediaStoreExporter {
+    private const val MIME_TYPE_TEXT = "text/plain"
+    private const val DOWNLOAD_RELATIVE_PATH = "Download/BlackBird/CanBusLogs"
+    private const val MAX_LOG_FILES = 10
+
+    fun exportWithMediaStore(context: Context, source: File) {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, source.name)
@@ -252,24 +284,6 @@ object CanBusDiagnosticLogger {
         }
     }
 
-    @Suppress("DEPRECATION", "kotlin:S5324")
-    private fun exportLegacy(context: Context, source: File) {
-        check(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-        ) { "Falta permiso de escritura para exportar a Descargas" }
-
-        // API 28 no ofrece MediaStore.Downloads ni scoped storage. El acceso se
-        // limita a la carpeta pública de Descargas tras comprobar el permiso.
-        val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val destinationDir = File(downloadDir, "BlackBird/CanBusLogs").apply { mkdirs() }
-        source.copyTo(File(destinationDir, source.name), overwrite = true)
-        pruneOldLogs(destinationDir)
-    }
-
-    @RequiresApi(Build.VERSION_CODES.Q)
     private fun pruneMediaStoreLogs(context: Context) {
         val resolver = context.contentResolver
         val projection = arrayOf(
@@ -297,15 +311,4 @@ object CanBusDiagnosticLogger {
             }
         }
     }
-
-    private const val LOG_DIR = "CanBusLogs"
-    private const val MAX_LOG_FILES = 10
-    private const val MAX_EVENT_LENGTH = 1_000
-    private const val PREFS_NAME = "canbus_diagnostic_logger"
-    private const val KEY_EXPORT_TREE_URI = "export_tree_uri"
-    private const val DOWNLOAD_RELATIVE_PATH = "Download/BlackBird/CanBusLogs"
-    private const val DEFAULT_DESTINATION_LABEL = "Descargas/BlackBird/CanBusLogs"
-    private const val MIME_TYPE_TEXT = "text/plain"
-    private val FILE_DATE_FORMAT = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
-    private val LINE_DATE_FORMAT = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 }
