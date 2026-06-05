@@ -1,0 +1,84 @@
+package com.ruben.launcherruby.ui.home
+
+import android.os.SystemClock
+import com.ruben.launcherruby.utils.CarTelemetryManager
+import com.ruben.launcherruby.utils.LauncherEventBus
+import java.util.Locale
+
+object HomeTelemetryFormatter {
+
+    fun formatBoost(boost: Float): String {
+        if (isUnknownTelemetry(boost)) return "-- bar"
+        return String.format(Locale.US, "%.1f bar", boost.coerceAtLeast(0f))
+    }
+
+    fun intValueOrZero(value: Int): Float =
+        if (isKnownTelemetry(value)) value.toFloat() else 0f
+
+    fun floatValueOrZero(value: Float): Float =
+        if (isUnknownTelemetry(value)) 0f else value
+
+    fun telemetryBooleanOrNull(value: Int): Boolean? =
+        when (value) {
+            1 -> true
+            0 -> false
+            else -> null
+        }
+
+    fun isKnownTelemetry(value: Int): Boolean =
+        value != CarTelemetryManager.UNKNOWN_INT
+
+    fun isUnknownTelemetry(value: Float): Boolean =
+        value.isNaN()
+
+    fun resolveStatus(state: CarTelemetryManager.CarState): LauncherEventBus.TelemetryStatus {
+        val hasTorque = !state.obdTimedOut && (
+            isKnownTelemetry(state.obdRpm) ||
+                isKnownTelemetry(state.obdSpeed) ||
+                !isUnknownTelemetry(state.turboBoost) ||
+                !isUnknownTelemetry(state.engineLoad) ||
+                isKnownTelemetry(state.coolantTemp) ||
+                !isUnknownTelemetry(state.batteryVoltage)
+            )
+        val hasCanbus = !state.canTimedOut && (
+            isKnownTelemetry(state.canRpm) ||
+                isKnownTelemetry(state.canSpeed) ||
+                isKnownTelemetry(state.temperaturaExterior) ||
+                isKnownTelemetry(state.lucesEncendidas) ||
+                isKnownTelemetry(state.puertaAbierta)
+            )
+        return when {
+            hasTorque && hasCanbus -> LauncherEventBus.TelemetryStatus.HYBRID
+            hasTorque -> LauncherEventBus.TelemetryStatus.TORQUE
+            hasCanbus -> LauncherEventBus.TelemetryStatus.CANBUS
+            else -> LauncherEventBus.TelemetryStatus.UNKNOWN
+        }
+    }
+
+    fun resolveDetail(
+        state: CarTelemetryManager.CarState,
+        status: LauncherEventBus.TelemetryStatus
+    ): String =
+        when (status) {
+            LauncherEventBus.TelemetryStatus.TORQUE ->
+                "Torque OK ${torqueDataSummary(state)}"
+            LauncherEventBus.TelemetryStatus.HYBRID ->
+                "Hybrid OK ${torqueDataSummary(state)}"
+            LauncherEventBus.TelemetryStatus.CANBUS ->
+                if (state.torqueInstalled) "CANBus OK; Torque sin datos" else "CANBus OK; Torque no instalado"
+            LauncherEventBus.TelemetryStatus.TIMEOUT ->
+                "Telemetría perdida"
+            LauncherEventBus.TelemetryStatus.UNKNOWN ->
+                if (state.torqueInstalled) "Torque instalado, esperando datos" else "Torque no instalado"
+        }
+
+    private fun torqueDataSummary(state: CarTelemetryManager.CarState): String {
+        val pid = state.lastObdPidName.ifBlank { "DATA" }
+        val rpm = state.obdRpm.takeIf(::isKnownTelemetry)?.let { "RPM $it" }
+        val speed = state.obdSpeed.takeIf(::isKnownTelemetry)?.let { "${it}km/h" }
+        val age = state.lastObdEventMs.takeIf { it > 0L }?.let {
+            "${((SystemClock.elapsedRealtime() - it) / 1000L).coerceAtLeast(0L)}s"
+        }
+        return listOfNotNull(pid, rpm, speed, age).joinToString(" · ")
+    }
+}

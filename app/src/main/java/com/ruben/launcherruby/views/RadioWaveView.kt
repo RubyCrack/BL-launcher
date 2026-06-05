@@ -15,9 +15,10 @@ import android.view.View
 import androidx.core.view.isVisible
 import com.ruben.launcherruby.utils.AudioEnergyFilter
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 /**
- * RadioWaveView v5.6 — Bin-Average + Simplified-Invalidate Edition
+ * RadioWaveView v5.7 — Correct FFT + Continuous Frame Scheduling Edition
  * Optimizado para MediaTek AC8257 / PowerVR GE8300
  *
  * FIXES v5.6 sobre v5.5:
@@ -37,20 +38,15 @@ import kotlin.math.abs
  *   en el hilo de audio. El resultado es una amplitud más estable que permite
  *   usar un smoothAlpha más alto (respuesta más viva) sin parpadeo.
  *
- * FIX-SIMPLIFIED-INVALIDATE (BUG-RWV-6):
- *   El mecanismo pendingCapInvalidate tenía un caso de pérdida de frame:
- *   si pendingCapInvalidate=true (hay un postInvalidateDelayed pendiente del
- *   FPS cap) y llega un nuevo dato FFT, safePostInvalidate() descartaba la
- *   notificación. Si el sistema estaba bajo carga y el delayed llegaba tarde,
- *   el frame se retrasaba sin necesidad.
- *   Fix: eliminar pendingCapInvalidate y el postInvalidateDelayed. El FPS cap
- *   se aplica íntegramente en onDraw() con early-return cuando el frame es
- *   prematuro. safePostInvalidate() llama postInvalidate() sin condición (solo
- *   guarda isShown). El frame cap sigue funcionando: el primer postInvalidate()
- *   extra que llega antes de que expire FPS_LIMIT_MS es descartado por el
- *   early-return en onDraw(), y Android no acumula invalidaciones pendientes
- *   de la misma vista (las colapsa). Resultado: lógica más simple, sin pérdida
- *   de frames bajo carga, y eliminación de un campo @Volatile innecesario.
+ * FIX-CONTINUOUS-FRAMES (BUG-RWV-6):
+ *   Si un callback FFT llegaba antes de expirar el límite de FPS, onDraw()
+ *   descartaba ese frame sin garantizar otro dibujo al finalizar la ventana.
+ *   Fix: programar un único frame pendiente para el instante elegible.
+ *
+ * FIX-COMPLEX-BIN-COUNT (BUG-RWV-7):
+ *   cachedHalfSize ya representa el número de bins complejos del FFT. Volver a
+ *   dividirlo por dos descartaba media banda útil. Ahora se aprovecha íntegramente el
+ *   espectro disponible, omitiendo únicamente el bin DC.
  *
  * Mantenidas todas las correcciones de v5.5 (FIX-SR-PASS, FIX-AMP-CRASH-GUARD,
  * FIX-LINEAR-INTERPOLATOR-REUSE) y versiones anteriores.
@@ -132,6 +128,11 @@ class RadioWaveView @JvmOverloads constructor(
 
     // FIX-SMOOTH-DT (v5.2): timestamp para dt frame-rate independent.
     private var lastSmoothTimeMs = 0L
+    private var pendingVisualizerFrame = false
+    private val visualizerFrameRunnable = Runnable {
+        pendingVisualizerFrame = false
+        if (mode == Mode.VISUALIZER && isShown) invalidate()
+    }
 
     private var isThermalGlowEnabled = true
 
@@ -320,6 +321,7 @@ class RadioWaveView @JvmOverloads constructor(
         lastSmoothTimeMs = 0L
         lastSimFrameTime = 0L
         detenerAnimadorSimulado()
+        cancelPendingVisualizerFrame()
         fftData          = null
         releaseVisualizer()
         energyFilter.reset()
@@ -339,7 +341,10 @@ class RadioWaveView @JvmOverloads constructor(
                     postOnAnimation(simRunnable)
                 }
             }
-            Mode.VISUALIZER -> runCatching { visualizer?.enabled = visible }
+            Mode.VISUALIZER -> {
+                runCatching { visualizer?.enabled = visible }
+                if (!visible) cancelPendingVisualizerFrame()
+            }
             Mode.STOPPED    -> Unit
         }
         if (visible) {
@@ -357,13 +362,12 @@ class RadioWaveView @JvmOverloads constructor(
 
         val now = SystemClock.uptimeMillis()
 
-        // FPS cap: early-return si el frame es prematuro.
-        // FIX-SIMPLIFIED-INVALIDATE (v5.6): sin postInvalidateDelayed ni
-        // pendingCapInvalidate. Android colapsa invalidaciones de la misma
-        // vista → no se acumulan. El siguiente postInvalidate() del Visualizer
-        // llegará como máximo a FPS_LIMIT_MS del último frame dibujado.
-        if (mode == Mode.VISUALIZER && now - lastDrawTime < FPS_LIMIT_MS) return
+        if (mode == Mode.VISUALIZER && now - lastDrawTime < FPS_LIMIT_MS) {
+            scheduleNextVisualizerFrame(now)
+            return
+        }
 
+        cancelPendingVisualizerFrame()
         lastDrawTime = now
 
         val currentFft = if (mode == Mode.VISUALIZER) fftData else null
@@ -400,24 +404,32 @@ class RadioWaveView @JvmOverloads constructor(
 
     private fun amplitudeFor(index: Int, currentFft: ByteArray?): Float {
         val halfSize = cachedHalfSize
-        return when {
-            currentFft != null && halfSize > 0 -> {
-                // FIX-AMP-CRASH-GUARD (v5.4): cachedHalfSize=0 → coerceIn(0,-1) crash.
-                // FIX-BIN-AVERAGE (v5.6): promediar binWidth bins en lugar de leer uno.
-                // Reduce varianza espectral frame-a-frame → amplitudes más estables →
-                // permite smoothAlpha más alto sin parpadeo visible.
-                val binWidth = (halfSize / BAR_COUNT).coerceAtLeast(1)
-                val binStart = (index * halfSize / BAR_COUNT).coerceIn(0, halfSize - binWidth)
-                val binEnd   = (binStart + binWidth).coerceAtMost(halfSize - 1)
-                var sum = 0
-                for (b in binStart until binEnd) sum += abs(currentFft[b].toInt())
-                val avg = sum.toFloat() / (binEnd - binStart).coerceAtLeast(1)
-                (avg * 0.0078125f).coerceIn(0.05f, 1f)
-            }
-            currentFft != null -> 0.08f
-            mode == Mode.SIMULATED -> ampTable[index]
-            else -> 0.08f + (index % 3) * 0.02f
+        if (currentFft == null || halfSize <= 0) {
+            return if (mode == Mode.SIMULATED) ampTable[index] else 0.08f + (index % 3) * 0.02f
         }
+
+        // Android Visualizer entrega FFT en pares real/imaginario.
+        // cachedHalfSize ya es el número de bins complejos, no hay que
+        // dividirlo de nuevo. Se omite el bin DC para evitar una barra
+        // sobredimensionada por el offset de la señal.
+        val complexBins = minOf(halfSize, currentFft.size / 2)
+        if (complexBins <= 1) return 0.08f
+
+        val usableBins = complexBins - 1
+        val binStart = 1 + index * usableBins / BAR_COUNT
+        val binEnd = (1 + (index + 1) * usableBins / BAR_COUNT).coerceAtMost(complexBins)
+        
+        var sum = 0f
+        for (bin in binStart until binEnd) {
+            val base = bin * 2
+            val real = currentFft[base].toInt()
+            val imaginary = currentFft[base + 1].toInt()
+            val ar = if (real < 0) -real else real
+            val ai = if (imaginary < 0) -imaginary else imaginary
+            sum += if (ar > ai) ar + (ai * 0.4f) else ai + (ar * 0.4f)
+        }
+        val avg = sum / (binEnd - binStart).coerceAtLeast(1)
+        return (avg / 128f).coerceIn(0.05f, 1f)
     }
 
     /**
@@ -445,13 +457,24 @@ class RadioWaveView @JvmOverloads constructor(
         }
     }
 
-    /**
-     * FIX-SIMPLIFIED-INVALIDATE (v5.6): sin guard de pendingCapInvalidate.
-     * El FPS cap vive en onDraw(). Android colapsa postInvalidate() duplicados.
-     */
     private fun safePostInvalidate() {
         if (!isShown) return
         postInvalidate()
+    }
+
+    private fun scheduleNextVisualizerFrame(now: Long) {
+        if (pendingVisualizerFrame) return
+        pendingVisualizerFrame = true
+        postDelayed(
+            visualizerFrameRunnable,
+            (FPS_LIMIT_MS - (now - lastDrawTime)).coerceAtLeast(1L)
+        )
+    }
+
+    private fun cancelPendingVisualizerFrame() {
+        if (!pendingVisualizerFrame) return
+        removeCallbacks(visualizerFrameRunnable)
+        pendingVisualizerFrame = false
     }
 
     private fun detenerAnimadorSimulado() {
@@ -466,6 +489,7 @@ class RadioWaveView @JvmOverloads constructor(
         runCatching { v?.release() }
         fftBufA    = null
         fftBufB    = null
+        cancelPendingVisualizerFrame()
         // FIX-CACHED-HALF-SIZE-RESET (v5.3): evitar cachedHalfSize stale.
         cachedHalfSize = 0
     }

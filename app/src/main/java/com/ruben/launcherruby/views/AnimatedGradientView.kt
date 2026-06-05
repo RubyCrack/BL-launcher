@@ -72,7 +72,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     private var matrizSucia  = true   // FIX-F (v5.0): dirty-flag para setLocalMatrix
 
     private val paint        = Paint()
-    private var gradientCache: RadialGradient? = null
+
     private val shaderMatrix = Matrix()
 
     private lateinit var gradientColors: IntArray
@@ -138,7 +138,6 @@ class AnimatedGradientView @JvmOverloads constructor(
         setAnimadorActivo(false)
         animator?.cancel()
         animator = null
-        gradientCache = null
         paint.shader = null
         super.onDetachedFromWindow()
     }
@@ -168,28 +167,19 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         if (anchura == 0f || altura == 0f) return
-        if (gradientCache == null) {
+        val shader = paint.shader
+        if (shader == null) {
             canvas.drawColor(colorFondo)
             return
         }
 
-        // FIX-J (v5.1): sustituir gradientCache!! por comprobación segura.
-        // buildShader() puede retornar sin asignar gradientCache si radio <= 0f.
-        // En ese caso se omite setLocalMatrix para este frame; matrizSucia se
-        // mantiene en true y se reintentará cuando buildShader() tenga éxito.
-        // El operador !! original podía lanzar NPE en el render thread si
-        // onSizeChanged producía radio=0 sin pasar por onDraw intermedio.
         if (matrizSucia) {
-            val shader = gradientCache
-            if (shader != null) {
                 val cx = cx0 + cosTable[indiceTabla] * oscX
                 val cy = cy0 + sinTable[indiceTabla] * oscY
                 shaderMatrix.setTranslate(cx, cy)
                 shader.setLocalMatrix(shaderMatrix)   // referencia directa, sin null-check inline
                 matrizSucia = false
             }
-            // Si shader==null: matrizSucia permanece true → reintento en el próximo frame.
-        }
 
         canvas.drawRect(0f, 0f, anchura, altura, paint)
     }
@@ -200,17 +190,22 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     private fun setAnimadorActivo(activo: Boolean) {
         animadorActivo = activo
-        if (activo) animator?.resume() else animator?.pause()
+        if (!activo) {
+            animator?.cancel()
+            animator = null
+        } else if (animator == null) {
+            iniciarAnimador()
+        }
     }
 
     private fun buildShader() {
         if (radio <= 0f) return
-        gradientCache = RadialGradient(
+        val newShader = RadialGradient(
             0f, 0f, radio,
             gradientColors, gradientPositions,
             Shader.TileMode.CLAMP
         )
-        paint.shader = gradientCache
+        paint.shader = newShader
         matrizSucia  = true   // shader nuevo → matriz debe reaplicarse
     }
 

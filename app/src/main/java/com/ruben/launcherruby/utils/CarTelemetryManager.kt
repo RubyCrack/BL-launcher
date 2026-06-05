@@ -70,6 +70,8 @@ class CarTelemetryManager(context: Context) {
         val obdSpeed:            Int     = UNKNOWN_INT,
         val canTimedOut:         Boolean       = true,
         val obdTimedOut:         Boolean       = true,
+        val torqueInstalled:     Boolean       = false,
+        val lastObdPidName:      String        = "",
         // Estos timestamps son para observabilidad externa (UI, dump).
         // El watchdog de timeout usa los campos @Volatile lastCanEventMs
         // y lastObdEventMs para evitar dos fuentes de verdad divergentes.
@@ -129,6 +131,7 @@ class CarTelemetryManager(context: Context) {
     private val TORQUE_PID_LOAD     = "ff1004"
     private val TORQUE_PID_BOOST    = "ff1102"
     private val TORQUE_PID_VOLTAGE  = "ff1042"
+    private val TORQUE_PACKAGE       = "org.prowl.torque"
     private val EMIT_FRAME_MS       = 40L
     private val SOURCE_TIMEOUT_MS   = 10_000L
 
@@ -377,21 +380,44 @@ class CarTelemetryManager(context: Context) {
         // antes del bucle. La asignación duplicada al final del bucle que
         // existía en v4.0 era redundante y se elimina.
         lastObdEventMs = now
-        var new = old.copy(obdTimedOut = false, lastObdEventMs = now)
+        var obdRpm = old.obdRpm
+        var obdSpeed = old.obdSpeed
+        var coolantTemp = old.coolantTemp
+        var engineLoad = old.engineLoad
+        var turboBoost = old.turboBoost
+        var batteryVoltage = old.batteryVoltage
+        var lastPidName = old.lastObdPidName
+
         for (i in 0 until count) {
-            val key = keys[i]
+            val key = keys[i].lowercase()
             val v   = values[i]
             if (!v.isFinite()) continue
-            new = when (key) {
-                TORQUE_PID_RPM     -> new.copy(obdRpm      = v.toInt())
-                TORQUE_PID_SPEED   -> new.copy(obdSpeed    = v.toInt())
-                TORQUE_PID_COOLANT -> new.copy(coolantTemp = v.toInt())
-                TORQUE_PID_LOAD    -> new.copy(engineLoad  = v)
-                TORQUE_PID_BOOST   -> new.copy(turboBoost  = v)
-                TORQUE_PID_VOLTAGE -> new.copy(batteryVoltage = v)
-                else               -> new
+            var recognized = true
+            when (key) {
+                TORQUE_PID_RPM -> obdRpm = v.toInt()
+                TORQUE_PID_SPEED -> obdSpeed = v.toInt()
+                TORQUE_PID_COOLANT -> coolantTemp = v.toInt()
+                TORQUE_PID_LOAD -> engineLoad = v
+                TORQUE_PID_BOOST -> turboBoost = v
+                TORQUE_PID_VOLTAGE -> batteryVoltage = v
+                else -> recognized = false
+            }
+            if (recognized) {
+                lastPidName = torquePidName(key)
             }
         }
+        val new = old.copy(
+            torqueInstalled = true,
+            obdTimedOut = false,
+            lastObdEventMs = now,
+            obdRpm = obdRpm,
+            obdSpeed = obdSpeed,
+            coolantTemp = coolantTemp,
+            engineLoad = engineLoad,
+            turboBoost = turboBoost,
+            batteryVoltage = batteryVoltage,
+            lastObdPidName = lastPidName
+        )
         val resolved = resolverPrioridades(new)
         if (resolved != old) emitCoalesced(resolved)
     }
@@ -407,21 +433,26 @@ class CarTelemetryManager(context: Context) {
             registerTelemetryReceiver(carReceiver, canFilter, handler)
             registerTelemetryReceiver(torqueReceiver, torqueFilter, handler)
             receptorRegistrado = true
-            val now = android.os.SystemClock.elapsedRealtime()
-            lastCanEventMs = now
-            lastCanDriveEventMs = now
-            lastObdEventMs = now
-            val initial = resolverPrioridades(currentState().copy(
-                canTimedOut    = false,
-                obdTimedOut    = false,
-                lastCanEventMs = now,
-                lastObdEventMs = now,
-                timeout        = false
-            ))
-            if (initial != currentState()) emitCoalesced(initial)
+            val old = currentState()
+            val initial = old.copy(torqueInstalled = isTorqueInstalled())
+            if (initial != old) emitCoalesced(initial)
             iniciarWatchdogLoop()
         }
     }
+
+    private fun isTorqueInstalled(): Boolean =
+        appContext.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE) != null
+
+    private fun torquePidName(pid: String): String =
+        when (pid) {
+            TORQUE_PID_RPM -> "RPM"
+            TORQUE_PID_SPEED -> "SPEED"
+            TORQUE_PID_COOLANT -> "COOLANT"
+            TORQUE_PID_LOAD -> "LOAD"
+            TORQUE_PID_BOOST -> "BOOST"
+            TORQUE_PID_VOLTAGE -> "VOLTAGE"
+            else -> pid
+        }
 
     fun desregistrar() {
         synchronized(receiverLock) {

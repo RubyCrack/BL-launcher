@@ -236,14 +236,22 @@ class AdminActivity : AppCompatActivity() {
         cargarFotoOptimizado(prefs.getString(Prefs.Key.FOTO_RUBEN, null), binding.imgRubenAdminPhoto, isPapa = false)
 
         if (opcionesLauncher.isNotEmpty()) {
-            val pkgP = prefs.getString(Prefs.Key.PKG_PAPA, packageName)
+            val pkgP = validarLauncherGuardado(Prefs.Key.PKG_PAPA)
             indicePapa = opcionesLauncher.indexOfFirst { it.second == pkgP }.takeIf { it >= 0 } ?: 0
             binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
 
-            val pkgR = prefs.getString(Prefs.Key.PKG_RUBEN, packageName)
+            val pkgR = validarLauncherGuardado(Prefs.Key.PKG_RUBEN)
             indiceRuben = opcionesLauncher.indexOfFirst { it.second == pkgR }.takeIf { it >= 0 } ?: 0
             binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
         }
+    }
+
+    private fun validarLauncherGuardado(key: String): String {
+        val guardado = prefs.getString(key, packageName) ?: packageName
+        if (opcionesLauncher.any { it.second == guardado }) return guardado
+
+        prefs.edit { putString(key, packageName) }
+        return packageName
     }
 
     private fun guardarCambios() {

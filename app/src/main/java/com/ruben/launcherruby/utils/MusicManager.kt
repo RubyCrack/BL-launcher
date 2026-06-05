@@ -13,6 +13,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.util.Log
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import java.util.concurrent.atomic.AtomicLong
@@ -189,8 +190,7 @@ class MusicManager(private val context: Context) {
 
     private var scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
 
-    private var updateSignal = Channel<Unit>(Channel.CONFLATED)
-    private var updateSignalClosed = false
+    private val updateSignal = MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     // FIX-SCOPE: metaDebounceJob ahora se lanza dentro de `scope` en lugar de
     // crear un CoroutineScope huérfano por cada callback de metadatos.
@@ -260,14 +260,6 @@ class MusicManager(private val context: Context) {
         if (escuchaActiva) return
         if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
         val generation = lifecycleGeneration.incrementAndGet()
-        // FIX-CHANNEL: updateSignal.close() en liberar() deja el canal inutilizable.
-        // Si iniciar() se llama tras liberar() (onResume tras onPause), el canal
-        // cerrado haría que iniciarDebounce() consumiera un Flow que nunca emite
-        // → la UI deja de actualizarse aunque la música esté sonando.
-        if (updateSignalClosed) {
-            updateSignal = Channel(Channel.CONFLATED)
-            updateSignalClosed = false
-        }
 
         mediaSessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
 
@@ -304,8 +296,7 @@ class MusicManager(private val context: Context) {
 
         // Cerrar el canal antes de cancelar el scope para evitar
         // que consumeAsFlow() lance ClosedReceiveChannelException internamente.
-        runCatching { updateSignal.close() }
-        updateSignalClosed = true
+        // No es necesario cerrar un SharedFlow.
         scope.cancel()
 
         synchronized(publicationLock) {
@@ -326,9 +317,7 @@ class MusicManager(private val context: Context) {
             else ctrl.transportControls.play()
         } else {
             paquetePreferido?.let { pkg ->
-                context.packageManager.getLaunchIntentForPackage(pkg)
-                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    ?.let { context.startActivity(it) }
+                JancarAppCatalog.launch(context, pkg, Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         }
     }
@@ -367,9 +356,7 @@ class MusicManager(private val context: Context) {
 
     fun seleccionarApp(paquete: String) {
         paquetePreferido = paquete
-        context.packageManager.getLaunchIntentForPackage(paquete)
-            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            ?.let { context.startActivity(it) }
+        JancarAppCatalog.launch(context, paquete, Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     fun getPaqueteActivo(): String? = controladorActivo?.packageName ?: paquetePreferido
@@ -405,11 +392,12 @@ class MusicManager(private val context: Context) {
         debounceJob?.cancel() // FIX-DOUBLE-INIT: evita job huérfano si iniciar() se llama dos veces
         debounceJob = scope.launch {
             // FIX-DEBOUNCE-FREEZE: sample(100L) asegura actualización fluida bajo bombardeo RDS.
-            updateSignal.consumeAsFlow().sample(100L).collect { publicarEstado(generation) }
+            // SharedFlow no se cierra nunca, evitando bugs de reconexión.
+            updateSignal.sample(100L).collect { publicarEstado(generation) }
         }
     }
 
-    private fun requestUpdate() { updateSignal.trySend(Unit) }
+    private fun requestUpdate() { updateSignal.tryEmit(Unit) }
 
     /**
      * FIX-BITMAP v4.1: de 3 bitmaps intermedios a 1.

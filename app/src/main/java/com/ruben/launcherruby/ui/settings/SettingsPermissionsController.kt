@@ -1,0 +1,177 @@
+package com.ruben.launcherruby.ui.settings
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.view.View
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import com.ruben.launcherruby.databinding.TabGeneralPermisosBinding
+
+class SettingsPermissionsController(
+    private val activity: AppCompatActivity
+) {
+
+    fun bind(binding: TabGeneralPermisosBinding) {
+        configureRuntimePermissionRow(
+            binding.rowUbicacion,
+            binding.estadoUbicacion,
+            binding.btnUbicacion,
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            REQ_LOCATION
+        )
+        configureRuntimePermissionRow(
+            binding.rowAudio,
+            binding.estadoAudio,
+            binding.btnAudio,
+            listOf(Manifest.permission.RECORD_AUDIO),
+            REQ_AUDIO
+        )
+        configureSpecialPermissionRow(
+            binding.rowNotificaciones,
+            binding.estadoNotificaciones,
+            binding.btnNotificaciones,
+            ::hasNotificationListenerPermission,
+            ::openNotificationListenerSettings
+        )
+        configureRuntimePermissionRow(
+            binding.rowImagenes,
+            binding.estadoImagenes,
+            binding.btnImagenes,
+            imagePermissions(),
+            REQ_IMAGES
+        )
+        configureRuntimePermissionRow(
+            binding.rowBluetooth,
+            binding.estadoBluetooth,
+            binding.btnBluetooth,
+            bluetoothPermissions(),
+            REQ_BLUETOOTH
+        )
+
+        binding.btnGrantAllPermissions.setOnClickListener {
+            requestMissingPermissions()
+        }
+        binding.btnOpenNativeSettings.setOnClickListener {
+            openNativeSettings()
+        }
+    }
+
+    private fun configureRuntimePermissionRow(
+        row: View,
+        status: TextView,
+        button: TextView,
+        permissions: List<String>,
+        requestCode: Int
+    ) {
+        val granted = permissions.isEmpty() || permissions.all { isGranted(it) }
+        status.setTextColor(if (granted) Color.GREEN else Color.RED)
+        button.visibility = if (granted) View.GONE else View.VISIBLE
+        button.text = "Activar"
+
+        val action = View.OnClickListener {
+            val missing = permissions.filterNot(::isGranted)
+            if (missing.isNotEmpty()) {
+                activity.requestPermissions(missing.toTypedArray(), requestCode)
+            }
+        }
+        row.setOnClickListener(if (granted) null else action)
+        button.setOnClickListener(action)
+    }
+
+    private fun configureSpecialPermissionRow(
+        row: View,
+        status: TextView,
+        button: TextView,
+        isGranted: () -> Boolean,
+        openSettings: () -> Unit
+    ) {
+        val granted = isGranted()
+        status.setTextColor(if (granted) Color.GREEN else Color.RED)
+        button.visibility = if (granted) View.GONE else View.VISIBLE
+        button.text = "Abrir"
+
+        val action = View.OnClickListener { openSettings() }
+        row.setOnClickListener(if (granted) null else action)
+        button.setOnClickListener(action)
+    }
+
+    private fun requestMissingPermissions() {
+        val missingPermissions = buildList {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.READ_MEDIA_IMAGES)
+            }
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+                add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+        }.filter {
+            ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
+        }
+
+        if (missingPermissions.isNotEmpty()) {
+            activity.requestPermissions(missingPermissions.toTypedArray(), REQ_ALL)
+        }
+    }
+
+    private fun imagePermissions(): List<String> = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> listOf(Manifest.permission.READ_MEDIA_IMAGES)
+        Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2 -> buildList {
+            add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        else -> emptyList()
+    }
+
+    private fun bluetoothPermissions(): List<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            emptyList()
+        }
+
+    private fun isGranted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasNotificationListenerPermission(): Boolean {
+        val enabledListeners = Settings.Secure.getString(
+            activity.contentResolver,
+            "enabled_notification_listeners"
+        ) ?: return false
+
+        return enabledListeners.split(":").any { flattenedName ->
+            ComponentName.unflattenFromString(flattenedName)?.packageName == activity.packageName
+        }
+    }
+
+    private fun openNotificationListenerSettings() {
+        activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
+    private fun openNativeSettings() {
+        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:${activity.packageName}")
+        })
+    }
+
+    private companion object {
+        private const val REQ_LOCATION = 2001
+        private const val REQ_AUDIO = 2002
+        private const val REQ_IMAGES = 2003
+        private const val REQ_BLUETOOTH = 2004
+        private const val REQ_ALL = 2005
+    }
+}

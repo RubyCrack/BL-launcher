@@ -434,7 +434,7 @@ class CircularGaugeView @JvmOverloads constructor(
         // postInvalidateOnAnimation() sincroniza la aguja con Choreographer solo
         // mientras hay movimiento; en reposo no se programa ningún redibujado.
         if (!isCalibrating) {
-            val now   = System.nanoTime()
+            val now   = android.os.SystemClock.elapsedRealtimeNanos()
             val dtNs  = if (lastFrameTimeNs == 0L) 16_000_000L
             else (now - lastFrameTimeNs).coerceAtMost(64_000_000L)
             lastFrameTimeNs = now

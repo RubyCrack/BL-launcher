@@ -17,13 +17,15 @@ import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.ImageView
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.ActivityMainBinding
+import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.utils.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -59,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var weatherManager: WeatherManager
     private var velocimetroVisible = true
     private var autoLaunchJob: Job? = null
+    private var ultimoPaqueteIconoMusica: String? = null
 
     // FIX-PHOTO-CACHE: caché en memoria de bitmaps de perfil por path.
     // cargarDatos() se llama en cada onResume(), que antes decodificaba siempre
@@ -102,12 +105,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var locationListener: SafeLocationListener? = null
-
-    private val pedirPermisoGPS: ActivityResultLauncher<Array<String>> =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-            if (results.values.all { it }) iniciarGPS()
-            else AlertUtils.show(this, getString(R.string.permiso_gps_denegado))
-        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_LauncherRuby)
@@ -250,16 +247,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun onMusicStateChanged(state: MusicManager.MusicState) {
         if (!::binding.isInitialized) return
-        binding.txtCancion.text = if (state.titulo.isNotEmpty()) {
-            if (state.artista.isNotEmpty()) "${state.artista} - ${state.titulo}" else state.titulo
-        } else getString(R.string.esperando_musica)
+        actualizarTextoMusica(state)
+        actualizarIconoMusica(state.paqueteApp)
+    }
 
+    private fun actualizarIconoMusica(paqueteApp: String) {
+        if (paqueteApp == ultimoPaqueteIconoMusica) return
+        ultimoPaqueteIconoMusica = paqueteApp
         when {
-            state.paqueteApp.contains("deezer")  -> binding.iconoMusica.setImageResource(R.drawable.ic_deezer)
-            state.paqueteApp.contains("spotify") -> binding.iconoMusica.setImageResource(R.drawable.ic_spotify)
-            state.paqueteApp.isNotEmpty() -> {
+            paqueteApp.contains("deezer") -> {
+                binding.iconoMusica.setImageResource(R.drawable.ic_deezer)
+                binding.iconoMusica.imageTintList = null
+            }
+            paqueteApp.contains("spotify") -> {
+                binding.iconoMusica.setImageResource(R.drawable.ic_spotify)
+                binding.iconoMusica.imageTintList = null
+            }
+            paqueteApp.isNotEmpty() -> {
                 lifecycleScope.launch {
-                    val paquete = state.paqueteApp
+                    val paquete = paqueteApp
                     val icono = withContext(DispatcherProvider.io) {
                         runCatching { packageManager.getApplicationIcon(paquete) }.getOrNull()
                     }
@@ -273,7 +279,20 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            else -> {
+                binding.iconoMusica.setImageResource(R.drawable.ic_music_note)
+                binding.iconoMusica.imageTintList = null
+            }
         }
+    }
+
+    private fun actualizarTextoMusica(state: MusicManager.MusicState) {
+        val titulo = state.titulo.trim()
+        val artista = state.artista.trim()
+
+        binding.txtCancion.text = titulo.ifEmpty { getString(R.string.esperando_musica) }
+        binding.txtArtista.text = artista
+        binding.txtArtista.visibility = if (artista.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun inflarUI() {
@@ -286,10 +305,11 @@ class MainActivity : AppCompatActivity() {
             observarFlujosDeDatos()
         }
         binding.root.post { if (!isDestroyed) iniciarTTS() }
-        solicitarOIniciarGPS()
+        iniciarGPSSiTienePermiso()
         weatherManager.pedirConPrefs()
         configurarUI()
         binding.txtCancion.isSelected = true
+        binding.txtArtista.isSelected = true
     }
 
     private fun actualizarSaludo() {
@@ -456,7 +476,9 @@ class MainActivity : AppCompatActivity() {
         animando = true; pararRespiracion()
         glow.animate().alpha(0.8f).setDuration(300).start()
         vOculta.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(400).start()
-        vElegida.animate().scaleX(1.15f).scaleY(1.15f).setDuration(500).withEndAction { ejecutarLanzamiento(perfil) }.start()
+        vElegida.animate().scaleX(1.15f).scaleY(1.15f).setDuration(500).withEndAction {
+            binding.root.postDelayed({ ejecutarLanzamiento(perfil) }, TTS_EXIT_GRACE_MS)
+        }.start()
         hablar(if (perfil == "PAPA") getString(R.string.hola_papa) else getString(R.string.hola_ruben))
     }
 
@@ -471,27 +493,70 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun lanzarLauncherDePerfil(perfil: String) {
-        val paquete = prefs.getString(if (perfil == "PAPA") Prefs.Key.PKG_PAPA else Prefs.Key.PKG_RUBEN, null)
+        val keyPaquete = if (perfil == "PAPA") Prefs.Key.PKG_PAPA else Prefs.Key.PKG_RUBEN
+        val paquete = prefs.getString(keyPaquete, null)
         if (paquete == packageName || paquete.isNullOrEmpty()) { lanzarHomeInterno(); return }
         packageManager.getLaunchIntentForPackage(paquete)?.let {
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP); startActivity(it); finish()
-        } ?: manejarAppNoEncontrada(paquete)
+        } ?: manejarAppNoEncontrada(keyPaquete, paquete)
     }
 
     private fun lanzarHomeInterno() { startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish() }
 
-    private fun manejarAppNoEncontrada(paquete: String) {
-        AlertUtils.show(this, getString(R.string.app_no_instalada, paquete))
+    private fun manejarAppNoEncontrada(keyPaquete: String, paquete: String) {
         prefs.edit {
-            remove(Prefs.Key.SESION_ACTIVA)
             remove(Prefs.Key.SESION_CONFIRMADA)
         }
-        animando = false; if (!::binding.isInitialized) inflarUI()
+        if (!::binding.isInitialized) inflarUI()
+        mostrarSelectorLauncherPerfil(keyPaquete, paquete)
     }
 
-    private fun solicitarOIniciarGPS() {
+    private fun mostrarSelectorLauncherPerfil(keyPaquete: String, paquete: String) {
+        lifecycleScope.launch {
+            val apps = withContext(DispatcherProvider.io) { obtenerAppsLauncherParaPerfil() }
+            if (isFinishing || isDestroyed) return@launch
+
+            val dialogBinding = DialogAppSelectionBinding.inflate(layoutInflater)
+            val dialog = AlertDialog.Builder(this@MainActivity)
+                .setView(dialogBinding.root)
+                .setOnCancelListener {
+                    prefs.edit { putString(keyPaquete, packageName) }
+                    AlertUtils.show(this@MainActivity, getString(R.string.app_no_instalada_fallback, paquete))
+                    lanzarHomeInterno()
+                }
+                .create()
+
+            dialogBinding.txtDialogTitle.text = "App de perfil no encontrada"
+            dialogBinding.rvAppList.layoutManager = LinearLayoutManager(this@MainActivity)
+            dialogBinding.rvAppList.adapter = AppSelectionAdapter(apps, packageManager) { _, selectedPackage ->
+                prefs.edit { putString(keyPaquete, selectedPackage) }
+                dialog.dismiss()
+                if (selectedPackage == packageName) {
+                    lanzarHomeInterno()
+                } else {
+                    packageManager.getLaunchIntentForPackage(selectedPackage)?.let {
+                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        startActivity(it)
+                        finish()
+                    } ?: lanzarHomeInterno()
+                }
+            }
+            dialog.show()
+        }
+    }
+
+    private fun obtenerAppsLauncherParaPerfil(): List<Pair<String, String>> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(intent, 0)
+            .map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+            .distinctBy { it.second }
+            .filterNot { it.second == packageName }
+            .sortedBy { it.first.lowercase(Locale.getDefault()) }
+        return listOf("BlackBird Home" to packageName) + apps
+    }
+
+    private fun iniciarGPSSiTienePermiso() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) iniciarGPS()
-        else pedirPermisoGPS.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
 
     @SuppressLint("MissingPermission")
@@ -519,7 +584,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun iniciarTTS() {
         tts?.shutdown()
-        tts = TextToSpeech(applicationContext) { if (it == TextToSpeech.SUCCESS) tts?.language = Locale("es", "ES") }
+        tts = TextToSpeech(applicationContext) {
+            if (it == TextToSpeech.SUCCESS) {
+                tts?.language = Locale("es", "ES")
+                tts?.setSpeechRate(TTS_SPEECH_RATE)
+            }
+        }
     }
 
     private fun hablar(texto: String) { tts?.speak(texto, TextToSpeech.QUEUE_FLUSH, null, null) }
@@ -582,5 +652,7 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         private const val AUTO_PROFILE_NONE = "NONE"
         private const val AUTO_LAUNCH_SECONDS = 5
+        private const val TTS_EXIT_GRACE_MS = 350L
+        private const val TTS_SPEECH_RATE = 1.12f
     }
 }

@@ -1,0 +1,117 @@
+package com.ruben.launcherruby.ui.home
+
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import androidx.lifecycle.LifecycleCoroutineScope
+import com.ruben.launcherruby.activities.HomeActivity
+import com.ruben.launcherruby.utils.JancarAppCatalog
+import com.ruben.launcherruby.utils.Prefs
+import com.ruben.launcherruby.utils.ProfilePrefsManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+class HomeAutoLaunchController(
+    private val appContext: Context,
+    private val profilePrefs: ProfilePrefsManager,
+    private val lifecycleScope: LifecycleCoroutineScope,
+    private val isActivityUnavailable: () -> Boolean
+) {
+    private val autoReturnHandler = Handler(Looper.getMainLooper())
+    private var autoReturnRunnable: Runnable? = null
+
+    fun schedulePostStartup() {
+        val activeProfile = profilePrefs.activeProfile
+        if (activeProfile in autoLaunchExecutedProfiles) return
+        if (!profilePrefs.getBoolean(Prefs.Key.AUTO_LAUNCH_APPS, Prefs.Default.AUTO_LAUNCH_APPS)) return
+
+        lifecycleScope.launch {
+            delay(AUTO_LAUNCH_INITIAL_DELAY_MS)
+            if (isActivityUnavailable()) return@launch
+
+            val app1Package = resolveLaunchablePackage(
+                profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_APP_1, Prefs.Default.AUTO_LAUNCH_APP_1)
+            )
+            val app2Package = resolveLaunchablePackage(
+                profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_APP_2, Prefs.Default.AUTO_LAUNCH_APP_2)
+            )?.takeUnless { it == app1Package }
+
+            if (app1Package.isNullOrBlank() && app2Package.isNullOrBlank()) return@launch
+
+            autoLaunchExecutedProfiles.add(activeProfile)
+
+            val returnMode = profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
+            executeAutoLaunch(app1Package, app2Package, returnMode)
+        }
+    }
+
+    fun cancelPendingReturn() {
+        autoReturnRunnable?.let { runnable ->
+            autoReturnHandler.removeCallbacks(runnable)
+            autoReturnRunnable = null
+        }
+    }
+
+    fun clearProfile(profile: String) {
+        autoLaunchExecutedProfiles.remove(profile)
+    }
+
+    fun destroy() {
+        cancelPendingReturn()
+        autoReturnHandler.removeCallbacksAndMessages(null)
+    }
+
+    private fun resolveLaunchablePackage(packageName: String?): String? =
+        packageName?.takeIf { it.isNotBlank() && JancarAppCatalog.isLaunchable(appContext, it) }
+
+    private fun executeAutoLaunch(
+        firstPackage: String?,
+        secondPackage: String?,
+        returnMode: String
+    ) {
+        val firstLaunched = launchPackage(firstPackage)
+
+        autoReturnHandler.postDelayed({
+            if (isActivityUnavailable()) return@postDelayed
+            val secondLaunched = launchPackage(secondPackage)
+            if (firstLaunched || secondLaunched) {
+                scheduleAutoReturn(returnMode)
+            }
+        }, AUTO_LAUNCH_BETWEEN_APPS_DELAY_MS)
+    }
+
+    private fun launchPackage(packageName: String?): Boolean {
+        val clean = packageName?.takeIf { it.isNotBlank() } ?: return false
+        return JancarAppCatalog.launch(appContext, clean, Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    private fun scheduleAutoReturn(mode: String) {
+        val delayMs = when (mode) {
+            "30s" -> AUTO_RETURN_30S_MS
+            "1m" -> AUTO_RETURN_1M_MS
+            else -> return
+        }
+
+        cancelPendingReturn()
+
+        val runnable = Runnable {
+            autoReturnRunnable = null
+            if (isActivityUnavailable()) return@Runnable
+            val intent = Intent(appContext, HomeActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            runCatching { appContext.startActivity(intent) }
+        }
+        autoReturnRunnable = runnable
+        autoReturnHandler.postDelayed(runnable, delayMs)
+    }
+
+    private companion object {
+        private const val AUTO_LAUNCH_INITIAL_DELAY_MS = 4_500L
+        private const val AUTO_LAUNCH_BETWEEN_APPS_DELAY_MS = 1_000L
+        private const val AUTO_RETURN_30S_MS = 30_000L
+        private const val AUTO_RETURN_1M_MS = 60_000L
+        private val autoLaunchExecutedProfiles = mutableSetOf<String>()
+    }
+}

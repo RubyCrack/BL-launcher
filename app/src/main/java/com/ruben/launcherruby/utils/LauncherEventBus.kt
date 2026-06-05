@@ -19,6 +19,7 @@ object LauncherEventBus {
 
     data class HealthState(
         val telemetryStatus: TelemetryStatus = TelemetryStatus.UNKNOWN,
+        val telemetryDetail: String = "--",
         val lastTelemetryAtMs: Long = 0L,
         val thermalActive: Boolean = false,
         val thermalTempC: Int? = null,
@@ -30,17 +31,19 @@ object LauncherEventBus {
     private val _health = MutableStateFlow(HealthState())
     val health: StateFlow<HealthState> = _health.asStateFlow()
 
-    fun updateTelemetry(status: TelemetryStatus) {
+    fun updateTelemetry(status: TelemetryStatus, detail: String = "--") {
         val now = SystemClock.elapsedRealtime()
         _health.update { previous ->
             val statusChanged = previous.telemetryStatus != status
+            val detailChanged = previous.telemetryDetail != detail
             val shouldRefreshTimestamp =
                 status != TelemetryStatus.TIMEOUT &&
                         now - previous.lastTelemetryAtMs >= TELEMETRY_TIMESTAMP_THROTTLE_MS
-            if (!statusChanged && !shouldRefreshTimestamp) return@update previous
+            if (!statusChanged && !detailChanged && !shouldRefreshTimestamp) return@update previous
 
             previous.copy(
                 telemetryStatus = status,
+                telemetryDetail = detail,
                 lastTelemetryAtMs = if (shouldRefreshTimestamp) now else previous.lastTelemetryAtMs
             )
         }
