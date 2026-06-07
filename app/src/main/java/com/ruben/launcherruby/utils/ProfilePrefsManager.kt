@@ -193,6 +193,8 @@ private val PROFILE_KEYS = setOf(
     Prefs.Key.FORMATO_HORA,
     Prefs.Key.UNIDAD_VEL,
     Prefs.Key.UNIDAD_TEMP,
+    Prefs.Key.MOTION_MODE,
+    Prefs.Key.REDUCE_MOTION_WHILE_DRIVING,
     Prefs.Key.MODO_NOCHE,
     Prefs.Key.MAP_STYLE_MODE,
     Prefs.Key.DASHBOARD_TIPO,

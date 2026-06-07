@@ -105,7 +105,7 @@ object AppRegistryManager {
             .toSet()
         val apps = pm.queryIntentActivities(intent, 0).toList()
 
-        return apps.asSequence()
+        val standardApps = apps.asSequence()
             .filterNot { it.activityInfo.packageName == context.packageName }
             .groupBy { it.activityInfo.packageName }
             .map { (pkg, activities) ->
@@ -118,8 +118,14 @@ object AppRegistryManager {
                     activityName = resolved.activityInfo.name
                 )
             }
-            .sortedBy { it.label.lowercase() }
             .toList()
+
+        // Inyectamos las apps ocultas chinas (Radio, Bluetooth, Zlink)
+        val hiddenJancarApps = JancarAppCatalog.getHiddenJancarApps(context)
+
+        return (standardApps + hiddenJancarApps)
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase() }
     }
 
     private val PACKAGE_ACTIONS = setOf(

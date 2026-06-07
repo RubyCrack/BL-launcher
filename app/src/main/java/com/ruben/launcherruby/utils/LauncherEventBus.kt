@@ -44,7 +44,7 @@ object LauncherEventBus {
             previous.copy(
                 telemetryStatus = status,
                 telemetryDetail = detail,
-                lastTelemetryAtMs = if (shouldRefreshTimestamp) now else previous.lastTelemetryAtMs
+                lastTelemetryAtMs = if (statusChanged || shouldRefreshTimestamp) now else previous.lastTelemetryAtMs
             )
         }
     }

@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -96,6 +97,8 @@ class CarTelemetryManager(context: Context) {
     private val stateLock = Any()
     private var pendingState: CarState? = null
     private var emitJob: Job? = null
+    private var nativeCanJob: Job? = null
+    private var jancarCarJob: Job? = null
     private var receiverThread: HandlerThread? = null
     private var receiverHandler: Handler? = null
 
@@ -437,6 +440,8 @@ class CarTelemetryManager(context: Context) {
             val initial = old.copy(torqueInstalled = isTorqueInstalled())
             if (initial != old) emitCoalesced(initial)
             iniciarWatchdogLoop()
+            observarCanbusNativo()
+            observarJancarCarService()
         }
     }
 
@@ -472,8 +477,96 @@ class CarTelemetryManager(context: Context) {
                 pendingState = null
                 emitJob = null
             }
+            nativeCanJob = null
+            jancarCarJob = null
             stopReceiverThread()
         }
+    }
+
+    private fun observarCanbusNativo() {
+        if (nativeCanJob?.isActive == true) return
+        nativeCanJob = scope.launch {
+            JancarCanBusClient.state.collectLatest { nativeState ->
+                procesarCanbusNativo(nativeState)
+            }
+        }
+    }
+
+    private fun procesarCanbusNativo(nativeState: JancarCanBusClient.NativeCanState) {
+        if (nativeState.lastDashboardAtMs <= 0L) return
+
+        val old = currentState()
+        val now = android.os.SystemClock.elapsedRealtime()
+        val hasDriveData =
+            nativeState.rpm != UNKNOWN_INT ||
+                nativeState.speed != UNKNOWN_INT
+        val hasAnyData =
+            hasDriveData ||
+                nativeState.ambientTemp != UNKNOWN_INT ||
+                nativeState.coolantTemp != UNKNOWN_INT
+
+        if (!hasAnyData) return
+
+        lastCanEventMs = now
+        if (hasDriveData) lastCanDriveEventMs = now
+
+        val canCoolant = nativeState.coolantTemp
+            .takeIf { old.obdTimedOut && it != UNKNOWN_INT }
+            ?: old.coolantTemp
+
+        val new = resolverPrioridades(old.copy(
+            canRpm = nativeState.rpm.takeIf { it != UNKNOWN_INT } ?: old.canRpm,
+            canSpeed = nativeState.speed.takeIf { it != UNKNOWN_INT } ?: old.canSpeed,
+            temperaturaExterior = nativeState.ambientTemp.takeIf { it != UNKNOWN_INT } ?: old.temperaturaExterior,
+            coolantTemp = canCoolant,
+            canTimedOut = false,
+            lastCanEventMs = now
+        ))
+
+        if (new != old) emitCoalesced(new)
+    }
+
+    private fun observarJancarCarService() {
+        if (jancarCarJob?.isActive == true) return
+        jancarCarJob = scope.launch {
+            JancarCarServiceClient.state.collectLatest { carServiceState ->
+                procesarJancarCarService(carServiceState)
+            }
+        }
+    }
+
+    private fun procesarJancarCarService(carServiceState: JancarCarServiceClient.CarServiceState) {
+        if (carServiceState.lastSampleAtMs <= 0L) return
+
+        val old = currentState()
+        val now = android.os.SystemClock.elapsedRealtime()
+        val hasDriveData =
+            carServiceState.rpm != UNKNOWN_INT ||
+                carServiceState.speed != UNKNOWN_INT
+        val hasAnyData =
+            hasDriveData ||
+                carServiceState.doorMask != UNKNOWN_INT ||
+                carServiceState.lightMask != UNKNOWN_INT ||
+                carServiceState.headLightOn != null
+
+        if (!hasAnyData) return
+
+        lastCanEventMs = now
+        if (hasDriveData) lastCanDriveEventMs = now
+
+        val new = resolverPrioridades(old.copy(
+            canRpm = carServiceState.rpm.takeIf { it != UNKNOWN_INT } ?: old.canRpm,
+            canSpeed = carServiceState.speed.takeIf { it != UNKNOWN_INT } ?: old.canSpeed,
+            puertaAbierta = carServiceState.doorMask.takeIf { it != UNKNOWN_INT && it != 0 }?.let { 1 }
+                ?: carServiceState.doorMask.takeIf { it == 0 }
+                ?: old.puertaAbierta,
+            lucesEncendidas = carServiceState.headLightOn.toTelemetryInt(old.lucesEncendidas),
+            lucesLargasActivas = old.lucesLargasActivas,
+            canTimedOut = false,
+            lastCanEventMs = now
+        ))
+
+        if (new != old) emitCoalesced(new)
     }
 
     private fun ensureReceiverThread() {

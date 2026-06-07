@@ -2,14 +2,21 @@ package com.ruben.launcherruby.ui.settings
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.SystemClock
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
+import com.ruben.launcherruby.utils.AlertUtils
+import com.ruben.launcherruby.utils.JancarAppCatalog
 import com.ruben.launcherruby.utils.LauncherEventBus
+import com.ruben.launcherruby.utils.MapDiagnostics
+import com.ruben.launcherruby.utils.Prefs
 import com.ruben.launcherruby.utils.ProfilePrefsManager
+import com.ruben.launcherruby.utils.WeatherManager
 
 class SettingsHealthStatusController(
     private val activity: AppCompatActivity,
@@ -18,17 +25,25 @@ class SettingsHealthStatusController(
 
     fun bind(binding: TabGeneralHealthBinding, health: LauncherEventBus.HealthState) {
         binding.rowProfileValue.text = profilePrefs.activeProfile
-        binding.rowTelemetryValue.text = health.telemetryDetail.takeIf { it != "--" }
-            ?: resolveTelemetryLabel(health.telemetryStatus)
+        binding.rowTelemetryValue.text = withTelemetryAge(
+            health.telemetryDetail.takeIf { it != "--" } ?: resolveTelemetryLabel(health.telemetryStatus),
+            health
+        )
+        binding.rowMapsValue.text = MapDiagnostics.compactStatus(activity)
+        binding.rowTorqueValue.text = withTelemetryAge(resolveTorqueState(health), health)
         configureTorqueButton(binding.btnOpenTorque)
+        configureMapButton(binding.btnTestMap)
         binding.rowThermalValue.text = if (health.thermalActive) {
             "ACTIVO ${health.thermalTempC ?: "--"}°"
         } else {
             health.thermalTempC?.let { "OK ${it}°" } ?: "OK"
         }
         binding.rowGpsValue.text = resolveGpsState(health)
+        binding.rowWeatherValue.text = resolveWeatherState()
         binding.rowBluetoothValue.text = resolveBluetoothState()
         binding.rowMemoryValue.text = resolveRuntimeMemory()
+        binding.rowAppsValue.text = resolveAppsState()
+        configureRadioMode(binding)
     }
 
     private fun resolveTelemetryLabel(status: LauncherEventBus.TelemetryStatus): String =
@@ -51,6 +66,45 @@ class SettingsHealthStatusController(
             }
         }
     }
+
+    private fun configureMapButton(button: TextView) {
+        button.setOnClickListener {
+            val state = MapDiagnostics.inspect(activity)
+            AlertUtils.show(activity, "Maps: ${MapDiagnostics.compactStatus(activity)}")
+            val uri = Uri.parse("geo:${Prefs.Default.LAT_DEFAULT},${Prefs.Default.LON_DEFAULT}?z=15")
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage("com.google.android.apps.maps")
+            }
+            val target = if (intent.resolveActivity(activity.packageManager) != null) intent else Intent(Intent.ACTION_VIEW, uri)
+            if (state.usable || target.resolveActivity(activity.packageManager) != null) {
+                runCatching { activity.startActivity(target) }
+            }
+        }
+    }
+
+    private fun resolveTorqueState(health: LauncherEventBus.HealthState): String =
+        when {
+            activity.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE) == null -> "NO INSTALADO"
+            health.telemetryStatus == LauncherEventBus.TelemetryStatus.TORQUE ||
+                health.telemetryStatus == LauncherEventBus.TelemetryStatus.HYBRID -> health.telemetryDetail
+            health.telemetryStatus == LauncherEventBus.TelemetryStatus.CANBUS -> "INSTALADO SIN OBD"
+            health.telemetryStatus == LauncherEventBus.TelemetryStatus.TIMEOUT -> "TIMEOUT"
+            else -> "ESPERANDO"
+        }
+
+    private fun withTelemetryAge(label: String, health: LauncherEventBus.HealthState): String {
+        if (health.lastTelemetryAtMs <= 0L || label == "NO INSTALADO" || label == "--") return label
+        val ageSeconds = ((SystemClock.elapsedRealtime() - health.lastTelemetryAtMs) / 1000L)
+            .coerceAtLeast(0L)
+        return "$label · ${formatAge(ageSeconds)}"
+    }
+
+    private fun formatAge(ageSeconds: Long): String =
+        if (ageSeconds < AGE_MINUTE_SECONDS) {
+            "${ageSeconds}s"
+        } else {
+            "${ageSeconds / AGE_MINUTE_SECONDS}m"
+        }
 
     private fun resolveGpsState(health: LauncherEventBus.HealthState): String {
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -79,6 +133,17 @@ class SettingsHealthStatusController(
         }
     }
 
+    private fun resolveWeatherState(): String {
+        val snapshot = WeatherManager.cachedSnapshot(activity)
+        if (!snapshot.available) return "--"
+        val age = snapshot.updatedAtMs.takeIf { it > 0L }?.let {
+            val ageSeconds = ((System.currentTimeMillis() - it) / 1000L).coerceAtLeast(0L)
+            " · ${formatAge(ageSeconds)}"
+        } ?: ""
+        val source = if (snapshot.stale) "CACHE" else "OK"
+        return "${snapshot.emoji} ${snapshot.tempText} $source$age"
+    }
+
     private fun resolveBluetoothState(): String {
         val bluetoothManager = activity.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
         val adapter = bluetoothManager?.adapter ?: return "--"
@@ -92,7 +157,48 @@ class SettingsHealthStatusController(
         return "${usedMb}/${maxMb} MB"
     }
 
+    private fun resolveAppsState(): String {
+        val missing = buildList {
+            addIfBroken("PAPA", appPackage(Prefs.Key.PKG_PAPA, activity.packageName))
+            addIfBroken("RUBEN", appPackage(Prefs.Key.PKG_RUBEN, activity.packageName))
+            addIfBroken("NAV", profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV))
+        }
+        return if (missing.isEmpty()) "OK" else missing.joinToString(", ")
+    }
+
+    private fun MutableList<String>.addIfBroken(label: String, packageName: String) {
+        if (packageName == activity.packageName) return
+        if (!JancarAppCatalog.isLaunchable(activity, packageName)) add(label)
+    }
+
+    private fun appPackage(key: String, fallback: String): String =
+        activity.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).getString(key, fallback) ?: fallback
+
+    private fun configureRadioMode(binding: TabGeneralHealthBinding) {
+        val active = profilePrefs.getBoolean(Prefs.Key.RADIO_REAL_MODE, Prefs.Default.RADIO_REAL_MODE)
+        binding.rowRadioModeValue.text = if (active) "ON" else "OFF"
+        binding.btnApplyRadioMode.text = if (active) "MODO RADIO ACTIVO" else "APLICAR MODO RADIO"
+        binding.btnApplyRadioMode.setOnClickListener {
+            profilePrefs.putBoolean(Prefs.Key.RADIO_REAL_MODE, true)
+            profilePrefs.putBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, true)
+            profilePrefs.putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, true)
+            profilePrefs.putBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, false)
+            profilePrefs.putString(Prefs.Key.WAVE_MODE, "simulated")
+            profilePrefs.putString(Prefs.Key.MUSIC_PROGRESS_STYLE, "line")
+            JancarAppCatalog.preferredNativeRadioPackage(activity)?.let { radioPackage ->
+                profilePrefs.putString(Prefs.Key.MUSICA_PKG_PREF, radioPackage)
+            }
+            profilePrefs.putBoolean("neon_glow_enabled", false)
+            profilePrefs.putBoolean("metal_glow_enabled", false)
+            profilePrefs.putBoolean("thermal_glow_enabled", false)
+            binding.rowRadioModeValue.text = "ON"
+            binding.btnApplyRadioMode.text = "MODO RADIO ACTIVO"
+            AlertUtils.show(activity, "Modo radio real aplicado")
+        }
+    }
+
     private companion object {
         private const val TORQUE_PACKAGE = "org.prowl.torque"
+        private const val AGE_MINUTE_SECONDS = 60L
     }
 }

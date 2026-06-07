@@ -305,6 +305,65 @@
                 android:visibility="gone"/>
         </LinearLayout>
 
+        <LinearLayout
+            android:id="@+id/rowBattery"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:layout_marginBottom="16dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Batería"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp"
+                    android:fontFamily="@font/montserrat"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Evita que Android cierre música, GPS y logs"
+                    android:textColor="#AAFFFFFF"
+                    android:textSize="14sp"
+                    android:fontFamily="@font/montserrat"
+                    android:layout_marginTop="4dp"/>
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/estadoBattery"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="●"
+                android:textSize="22sp"/>
+
+            <TextView
+                android:id="@+id/btnBattery"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginStart="16dp"
+                android:text="Abrir"
+                android:gravity="center"
+                android:paddingHorizontal="20dp"
+                android:textColor="#AAFFFFFF"
+                android:textSize="14sp"
+                android:fontFamily="@font/montserrat"
+                android:background="@drawable/bg_toggle_container"
+                android:visibility="gone"/>
+        </LinearLayout>
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

@@ -7,8 +7,12 @@ import android.content.ServiceConnection
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -19,7 +23,20 @@ import kotlinx.coroutines.launch
  */
 object JancarCanBusClient {
 
+    data class NativeCanState(
+        val connected: Boolean = false,
+        val rpm: Int = UNKNOWN_INT,
+        val speed: Int = UNKNOWN_INT,
+        val gear: Int = UNKNOWN_INT,
+        val coolantTemp: Int = UNKNOWN_INT,
+        val ambientTemp: Int = UNKNOWN_INT,
+        val lastDashboardAtMs: Long = 0L,
+        val lastEvent: String = "idle"
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val _state = MutableStateFlow(NativeCanState())
+    val state: StateFlow<NativeCanState> = _state.asStateFlow()
     private var appContext: Context? = null
     @Volatile
     private var canBusBinder: IBinder? = null
@@ -72,11 +89,13 @@ object JancarCanBusClient {
     private val deathRecipient = IBinder.DeathRecipient {
         CanBusDiagnosticLogger.log("BINDER_DIED")
         canBusBinder = null
+        publishConnection(connected = false, event = "binder_died")
     }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("SERVICE_CONNECTED component=$name")
+            publishConnection(connected = true, event = "service_connected")
             scope.launch {
                 runCatching {
                     val binder = getCanService(service)
@@ -94,11 +113,13 @@ object JancarCanBusClient {
         override fun onServiceDisconnected(name: ComponentName) {
             CanBusDiagnosticLogger.log("SERVICE_DISCONNECTED component=$name")
             canBusBinder = null
+            publishConnection(connected = false, event = "service_disconnected")
         }
 
         override fun onBindingDied(name: ComponentName) {
             CanBusDiagnosticLogger.log("BINDING_DIED component=$name")
             canBusBinder = null
+            publishConnection(connected = false, event = "binding_died")
             appContext?.let { context ->
                 runCatching { context.unbindService(this) }
             }
@@ -108,6 +129,7 @@ object JancarCanBusClient {
 
         override fun onNullBinding(name: ComponentName) {
             CanBusDiagnosticLogger.log("NULL_BINDING component=$name")
+            publishConnection(connected = false, event = "null_binding")
             appContext?.let { context ->
                 runCatching { context.unbindService(this) }
             }
@@ -126,6 +148,7 @@ object JancarCanBusClient {
             CanBusDiagnosticLogger.log("BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
         }.getOrDefault(false)
         CanBusDiagnosticLogger.log("BIND_REQUEST accepted=$bound component=$CAN_PACKAGE/$CAN_SERVICE_CLASS")
+        publishConnection(connected = false, event = if (bound) "binding_requested" else "bind_failed")
     }
 
     fun captureSnapshot() {
@@ -223,11 +246,42 @@ object JancarCanBusClient {
         val values = IntArray(7) { parcel.readInt() }
         val floats = FloatArray(8) { parcel.readFloat() }
         val pedals = IntArray(3) { parcel.readInt() }
+        publishDashboard(values, floats)
         return "gear=${values[0]} odo=${values[1]} range=${values[2]} rpm=${values[3]} speed=${values[4]} " +
             "runningTime=${values[5]} fuelTankage=${values[6]} fuel=${floats[0]} fuelPct=${floats[1]} " +
             "avgFuel=${floats[2]} instFuel=${floats[3]} coolant=${floats[4]} oil=${floats[5]} " +
             "inlet=${floats[6]} ambient=${floats[7]} accPedal=${pedals[0]} brakePedal=${pedals[1]} throttle=${pedals[2]}"
     }
+
+    private fun publishDashboard(values: IntArray, floats: FloatArray) {
+        val now = SystemClock.elapsedRealtime()
+        _state.value = _state.value.copy(
+            connected = true,
+            gear = values.getOrUnknown(DASHBOARD_GEAR_INDEX),
+            rpm = values.getOrUnknown(DASHBOARD_RPM_INDEX).takeIf { it >= 0 } ?: UNKNOWN_INT,
+            speed = values.getOrUnknown(DASHBOARD_SPEED_INDEX).takeIf { it >= 0 } ?: UNKNOWN_INT,
+            coolantTemp = floats.getOrUnknown(DASHBOARD_COOLANT_INDEX).toTelemetryInt(),
+            ambientTemp = floats.getOrUnknown(DASHBOARD_AMBIENT_INDEX).toTelemetryInt(),
+            lastDashboardAtMs = now,
+            lastEvent = "dashboard"
+        )
+    }
+
+    private fun publishConnection(connected: Boolean, event: String) {
+        _state.value = _state.value.copy(
+            connected = connected,
+            lastEvent = event
+        )
+    }
+
+    private fun IntArray.getOrUnknown(index: Int): Int =
+        getOrNull(index) ?: UNKNOWN_INT
+
+    private fun FloatArray.getOrUnknown(index: Int): Float =
+        getOrNull(index) ?: UNKNOWN_FLOAT
+
+    private fun Float.toTelemetryInt(): Int =
+        if (isFinite() && this > INVALID_TEMPERATURE_THRESHOLD) toInt() else UNKNOWN_INT
 
     private fun readSteer(parcel: Parcel): String =
         "eps=${parcel.readInt()} omega=${parcel.readInt()}"
@@ -276,4 +330,13 @@ object JancarCanBusClient {
     private const val CALLBACK_DIAGNOSE = 15
     private const val CALLBACK_ALARM = 16
     private const val CALLBACK_CAR_PROPERTIES = 17
+
+    private const val DASHBOARD_GEAR_INDEX = 0
+    private const val DASHBOARD_RPM_INDEX = 3
+    private const val DASHBOARD_SPEED_INDEX = 4
+    private const val DASHBOARD_COOLANT_INDEX = 4
+    private const val DASHBOARD_AMBIENT_INDEX = 7
+    private const val INVALID_TEMPERATURE_THRESHOLD = -500f
+    private const val UNKNOWN_INT = Int.MIN_VALUE
+    private val UNKNOWN_FLOAT = Float.NaN
 }

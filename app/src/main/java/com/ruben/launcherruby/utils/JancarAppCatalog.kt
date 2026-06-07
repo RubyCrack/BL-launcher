@@ -35,6 +35,19 @@ object JancarAppCatalog {
         Entry("Android Auto", "com.google.android.projection.sink", listOf("com.google.android.projection.sink.ui.AndroidAutoActivity"))
     )
 
+    private val nativeRadioPackages = listOf(
+        "com.jancar.radio",
+        "com.android.car.radio",
+        "com.xyauto.radio",
+        "com.radio.fmradio",
+        "com.android.fmradio"
+    )
+
+    private val nativeBluetoothSourcePackages = setOf(
+        "com.jancar.bluetooth",
+        "com.jancar.music"
+    )
+
     fun availableRadioSettings(context: Context): List<Entry> =
         radioSettings.filter { resolveComponent(context, it) != null }
 
@@ -50,6 +63,15 @@ object JancarAppCatalog {
             context.packageManager.getLaunchIntentForPackage(packageName)
         }
     }
+
+    fun isNativeRadioPackage(packageName: String?): Boolean =
+        packageName in nativeRadioPackages
+
+    fun isNativeBluetoothSourcePackage(packageName: String?): Boolean =
+        packageName in nativeBluetoothSourcePackages
+
+    fun preferredNativeRadioPackage(context: Context): String? =
+        nativeRadioPackages.firstOrNull { isLaunchable(context, it) }
 
     fun createLaunchIntent(context: Context, entry: Entry): Intent? =
         resolveComponent(context, entry)?.let(::explicitLaunchIntent)
@@ -90,4 +112,17 @@ object JancarAppCatalog {
         runCatching {
             pm.getActivityInfo(component, 0).exported
         }.getOrDefault(false)
+
+    fun getHiddenJancarApps(context: Context): List<com.ruben.launcherruby.models.AppInfo> {
+        val allHidden = frequentApps + radioSettings
+        return allHidden.mapNotNull { entry ->
+            resolveComponent(context, entry)?.let { component ->
+                com.ruben.launcherruby.models.AppInfo(
+                    label = entry.label,
+                    packageName = component.packageName,
+                    activityName = component.className
+                )
+            }
+        }
+    }
 }
