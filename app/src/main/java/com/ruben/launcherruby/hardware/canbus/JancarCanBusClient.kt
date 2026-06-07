@@ -41,7 +41,11 @@ object JancarCanBusClient {
         val gear: Int = UNKNOWN_INT,
         val coolantTemp: Int = UNKNOWN_INT,
         val ambientTemp: Int = UNKNOWN_INT,
+        val leftTurn: Int = UNKNOWN_INT,
+        val rightTurn: Int = UNKNOWN_INT,
+        val hazard: Int = UNKNOWN_INT,
         val lastDashboardAtMs: Long = 0L,
+        val lastLightAtMs: Long = 0L,
         val lastEvent: String = "idle"
     )
 
@@ -297,8 +301,24 @@ object JancarCanBusClient {
     private fun readSteer(parcel: Parcel): String =
         "eps=${parcel.readInt()} omega=${parcel.readInt()}"
 
-    private fun readLight(parcel: Parcel): String =
-        "left=${parcel.readInt()} right=${parcel.readInt()} emergency=${parcel.readInt()}"
+    private fun readLight(parcel: Parcel): String {
+        val left = parcel.readInt()
+        val right = parcel.readInt()
+        val emergency = parcel.readInt()
+        publishLight(left, right, emergency)
+        return "left=$left right=$right emergency=$emergency"
+    }
+
+    private fun publishLight(left: Int, right: Int, emergency: Int) {
+        _state.value = _state.value.copy(
+            connected = true,
+            leftTurn = left,
+            rightTurn = right,
+            hazard = emergency,
+            lastLightAtMs = SystemClock.elapsedRealtime(),
+            lastEvent = "light"
+        )
+    }
 
     private fun readRadar(parcel: Parcel): String {
         val values = IntArray(28) { parcel.readInt() }

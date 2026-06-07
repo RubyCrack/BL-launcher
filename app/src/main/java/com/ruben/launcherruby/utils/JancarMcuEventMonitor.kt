@@ -1,0 +1,113 @@
+package com.ruben.launcherruby.utils
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+data class McuState(
+    val reverseActive: Boolean = false,
+    val accActive: Boolean = true,
+    val brakeActive: Boolean = false,
+    val zlinkPowerOn: Boolean = false,
+    val lastKeyEventType: Int = -1,
+    val lastKeyEventCode: Int = -1,
+    val rawLog: String = ""
+)
+
+object JancarMcuEventMonitor {
+    private const val TAG = "JancarMcuEventMonitor"
+
+    private val _state = MutableStateFlow(McuState())
+    val state: StateFlow<McuState> = _state.asStateFlow()
+
+    private var initialized = false
+
+    private const val ACTION_BACKCAR_STARTED = "android.backcar.action.STARTED"
+    private const val ACTION_BACKCAR_FINISH = "android.backcar.action.FINISH"
+    private const val ACTION_ACC = "com.jancar.services.action.acc"
+    private const val ACTION_BRAKE = "com.jancar.services.action.brake"
+    private const val ACTION_KEY_EVENT = "com.jancar.services.action.key.event"
+    private const val ACTION_ZLINK_POWER_ON = "com.zjinnova.zlink.action.POWER_ON"
+    private const val ACTION_ZLINK_POWER_OFF = "com.zjinnova.zlink.action.POWER_OFF"
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            val action = intent.action ?: return
+
+            // Dump extras safely
+            @Suppress("DEPRECATION")
+            val extrasDump = try {
+                intent.extras?.keySet()?.joinToString(", ") { key ->
+                    "$key=${intent.extras?.get(key)}"
+                } ?: "no_extras"
+            } catch (e: Exception) {
+                "error_reading_extras"
+            }
+
+            val logLine = "[${System.currentTimeMillis()}] $action | extras: $extrasDump"
+            Log.d(TAG, logLine)
+
+            _state.update { current ->
+                val newLog = (current.rawLog + "\n" + logLine).takeLast(2000) // Keep last 2000 chars
+
+                when (action) {
+                    ACTION_BACKCAR_STARTED -> current.copy(reverseActive = true, rawLog = newLog)
+                    ACTION_BACKCAR_FINISH -> current.copy(reverseActive = false, rawLog = newLog)
+                    ACTION_ACC -> {
+                        // Normally ACC is an int or boolean, we just log it for now but we can try to guess
+                        val accState = intent.getIntExtra("acc", -1)
+                        val isAccOn = if (accState != -1) accState == 1 else intent.getBooleanExtra("acc", true)
+                        current.copy(accActive = isAccOn, rawLog = newLog)
+                    }
+                    ACTION_BRAKE -> {
+                        val brakeState = intent.getIntExtra("brake", -1)
+                        val isBrakeOn = if (brakeState != -1) brakeState == 1 else intent.getBooleanExtra("brake", false)
+                        current.copy(brakeActive = isBrakeOn, rawLog = newLog)
+                    }
+                    ACTION_KEY_EVENT -> {
+                        val type = intent.getIntExtra("key_event_type", -1)
+                        val code = intent.getIntExtra("key_event_id", -1)
+                        current.copy(lastKeyEventType = type, lastKeyEventCode = code, rawLog = newLog)
+                    }
+                    ACTION_ZLINK_POWER_ON -> current.copy(zlinkPowerOn = true, rawLog = newLog)
+                    ACTION_ZLINK_POWER_OFF -> current.copy(zlinkPowerOn = false, rawLog = newLog)
+                    else -> current.copy(rawLog = newLog)
+                }
+            }
+        }
+    }
+
+    fun start(context: Context) {
+        if (initialized) return
+        initialized = true
+
+        val filter = IntentFilter().apply {
+            addAction(ACTION_BACKCAR_STARTED)
+            addAction(ACTION_BACKCAR_FINISH)
+            addAction(ACTION_ACC)
+            addAction(ACTION_BRAKE)
+            addAction(ACTION_KEY_EVENT)
+            addAction(ACTION_ZLINK_POWER_ON)
+            addAction(ACTION_ZLINK_POWER_OFF)
+        }
+
+        try {
+            androidx.core.content.ContextCompat.registerReceiver(
+                context.applicationContext,
+                receiver,
+                filter,
+                androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+            )
+            Log.i(TAG, "JancarMcuEventMonitor started and listening to global MCU intents")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error registering JancarMcuEventMonitor", e)
+        }
+    }
+}
