@@ -1,0 +1,263 @@
+package com.ruben.launcherruby.hardware.canbus
+
+import com.ruben.launcherruby.core.prefs.*
+import com.ruben.launcherruby.core.events.*
+import com.ruben.launcherruby.core.common.*
+import com.ruben.launcherruby.hardware.canbus.*
+import com.ruben.launcherruby.hardware.apps.*
+import com.ruben.launcherruby.features.music.*
+import com.ruben.launcherruby.features.maps.*
+import com.ruben.launcherruby.features.weather.*
+import com.ruben.launcherruby.features.theme.*
+import com.ruben.launcherruby.ui.views.*
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import android.os.Parcel
+import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Cliente pasivo para com.jancar.services.car.ICar.
+ *
+ * Solo usa getters verificados en la extracción local de APKs. No escribe en
+ * MCU/CAN, no registra callbacks y no modifica estado del coche.
+ */
+object JancarCarServiceClient {
+
+    data class CarServiceState(
+        val connected: Boolean = false,
+        val rpm: Int = UNKNOWN_INT,
+        val speed: Int = UNKNOWN_INT,
+        val steeringAngle: Int = UNKNOWN_INT,
+        val doorMask: Int = UNKNOWN_INT,
+        val lightMask: Int = UNKNOWN_INT,
+        val headLightOn: Boolean? = null,
+        val outsideTempRaw: Int = UNKNOWN_INT,
+        val vin: String = "",
+        val lastSampleAtMs: Long = 0L,
+        val lastEvent: String = "idle"
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val _state = MutableStateFlow(CarServiceState())
+    val state: StateFlow<CarServiceState> = _state.asStateFlow()
+
+    @Volatile
+    private var bound = false
+    @Volatile
+    private var binder: IBinder? = null
+    private var appContext: Context? = null
+    private var pollJob: Job? = null
+
+    private val deathRecipient = IBinder.DeathRecipient {
+        CanBusDiagnosticLogger.log("ICAR_BINDER_DIED")
+        binder = null
+        publishConnection(false, "binder_died")
+    }
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            CanBusDiagnosticLogger.log("ICAR_SERVICE_CONNECTED component=$name")
+            binder = service
+            runCatching { service.linkToDeath(deathRecipient, 0) }
+            publishConnection(true, "service_connected")
+            startPolling()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            CanBusDiagnosticLogger.log("ICAR_SERVICE_DISCONNECTED component=$name")
+            binder = null
+            publishConnection(false, "service_disconnected")
+        }
+
+        override fun onBindingDied(name: ComponentName) {
+            CanBusDiagnosticLogger.log("ICAR_BINDING_DIED component=$name")
+            binder = null
+            publishConnection(false, "binding_died")
+            appContext?.let { context -> runCatching { context.unbindService(this) } }
+            bound = false
+            appContext?.let { start(it) }
+        }
+
+        override fun onNullBinding(name: ComponentName) {
+            CanBusDiagnosticLogger.log("ICAR_NULL_BINDING component=$name")
+            publishConnection(false, "null_binding")
+            appContext?.let { context -> runCatching { context.unbindService(this) } }
+            bound = false
+        }
+    }
+
+    fun start(context: Context) {
+        if (bound) return
+        val contextApp = context.applicationContext
+        appContext = contextApp
+        val intent = Intent(SERVICE_ACTION).setComponent(ComponentName(SERVICE_PACKAGE, SERVICE_CLASS))
+        bound = runCatching {
+            contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.onFailure { error ->
+            CanBusDiagnosticLogger.log("ICAR_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
+        }.getOrDefault(false)
+        publishConnection(false, if (bound) "binding_requested" else "bind_failed")
+        CanBusDiagnosticLogger.log("ICAR_BIND_REQUEST accepted=$bound component=$SERVICE_PACKAGE/$SERVICE_CLASS")
+    }
+
+    fun captureSnapshot() {
+        scope.launch { readSnapshot() }
+    }
+
+    private fun startPolling() {
+        if (pollJob?.isActive == true) return
+        pollJob = scope.launch {
+            while (isActive) {
+                readSnapshot()
+                delay(POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun readSnapshot() {
+        val currentBinder = binder ?: return
+        val rpm = readRealTimeInfo(currentBinder, REALTIME_RPM).toTelemetryInt()
+        val speed = readRealTimeInfo(currentBinder, REALTIME_SPEED).toTelemetryInt()
+        val steer = readRealTimeInfo(currentBinder, REALTIME_STEERING).toTelemetryInt()
+        val doorMask = readInt(currentBinder, TRANSACTION_GET_DOOR_STATUS_MASK)
+        val lightMask = readInt(currentBinder, TRANSACTION_GET_LIGHT_STATUS_MASK)
+        val headLight = readBoolean(currentBinder, TRANSACTION_GET_HEAD_LIGHT_STATUS)
+        val outsideTemp = readInt(currentBinder, TRANSACTION_GET_OUTSIDE_TEMP_RAW_VALUE)
+        val vin = _state.value.vin.ifBlank { readString(currentBinder, TRANSACTION_GET_CAR_VIN).orEmpty() }
+
+        val hasData = rpm != UNKNOWN_INT ||
+            speed != UNKNOWN_INT ||
+            doorMask != UNKNOWN_INT ||
+            lightMask != UNKNOWN_INT ||
+            outsideTemp != UNKNOWN_INT
+        if (!hasData) return
+
+        val next = CarServiceState(
+            connected = true,
+            rpm = rpm,
+            speed = speed,
+            steeringAngle = steer,
+            doorMask = doorMask,
+            lightMask = lightMask,
+            headLightOn = headLight,
+            outsideTempRaw = outsideTemp,
+            vin = vin,
+            lastSampleAtMs = SystemClock.elapsedRealtime(),
+            lastEvent = "sample"
+        )
+        if (_state.value != next) _state.value = next
+        CanBusDiagnosticLogger.log(
+            "ICAR_SAMPLE rpm=${rpm.asLogValue()} speed=${speed.asLogValue()} " +
+                "steer=${steer.asLogValue()} doorMask=${doorMask.asLogValue()} " +
+                "lightMask=${lightMask.asLogValue()} outsideTempRaw=${outsideTemp.asLogValue()}"
+        )
+    }
+
+    private fun readRealTimeInfo(service: IBinder, id: Int): Float? {
+        val reply = transact(service, TRANSACTION_GET_REAL_TIME_INFO) { data ->
+            data.writeInt(id)
+        } ?: return null
+        return try {
+            reply.readFloat()
+        } finally {
+            reply.recycle()
+        }
+    }
+
+    private fun readInt(service: IBinder, code: Int): Int {
+        val reply = transact(service, code) ?: return UNKNOWN_INT
+        return try {
+            reply.readInt()
+        } finally {
+            reply.recycle()
+        }
+    }
+
+    private fun readBoolean(service: IBinder, code: Int): Boolean? {
+        val reply = transact(service, code) ?: return null
+        return try {
+            reply.readInt() != 0
+        } finally {
+            reply.recycle()
+        }
+    }
+
+    private fun readString(service: IBinder, code: Int): String? {
+        val reply = transact(service, code) ?: return null
+        return try {
+            reply.readString()
+        } finally {
+            reply.recycle()
+        }
+    }
+
+    private fun transact(
+        service: IBinder,
+        code: Int,
+        writeData: ((Parcel) -> Unit)? = null
+    ): Parcel? {
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(CAR_DESCRIPTOR)
+            writeData?.invoke(data)
+            if (!service.transact(code, data, reply, 0)) {
+                reply.recycle()
+                null
+            } else {
+                reply.readException()
+                reply
+            }
+        } catch (error: Exception) {
+            reply.recycle()
+            CanBusDiagnosticLogger.log("ICAR_READ_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
+            null
+        } finally {
+            data.recycle()
+        }
+    }
+
+    private fun publishConnection(connected: Boolean, event: String) {
+        _state.value = _state.value.copy(
+            connected = connected,
+            lastEvent = event
+        )
+    }
+
+    private fun Float?.toTelemetryInt(): Int =
+        this?.takeIf { it.isFinite() && it >= 0f }?.toInt() ?: UNKNOWN_INT
+
+    private fun Int.asLogValue(): String =
+        if (this == UNKNOWN_INT) "--" else toString()
+
+    private const val SERVICE_PACKAGE = "com.jancar.services"
+    private const val SERVICE_CLASS = "com.jancar.services.car.CarService"
+    private const val SERVICE_ACTION = "com.jancar.services.action.car"
+    private const val CAR_DESCRIPTOR = "com.jancar.services.car.ICar"
+
+    private const val TRANSACTION_GET_REAL_TIME_INFO = 9
+    private const val TRANSACTION_GET_DOOR_STATUS_MASK = 12
+    private const val TRANSACTION_GET_LIGHT_STATUS_MASK = 13
+    private const val TRANSACTION_GET_HEAD_LIGHT_STATUS = 14
+    private const val TRANSACTION_GET_OUTSIDE_TEMP_RAW_VALUE = 24
+    private const val TRANSACTION_GET_CAR_VIN = 40
+
+    private const val REALTIME_SPEED = 1
+    private const val REALTIME_RPM = 3
+    private const val REALTIME_STEERING = 4
+    private const val POLL_INTERVAL_MS = 1_000L
+    private const val UNKNOWN_INT = Int.MIN_VALUE
+}

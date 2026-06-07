@@ -1,14 +1,24 @@
 package com.ruben.launcherruby.ui.home
 
+import com.ruben.launcherruby.core.prefs.*
+import com.ruben.launcherruby.core.events.*
+import com.ruben.launcherruby.core.common.*
+import com.ruben.launcherruby.hardware.canbus.*
+import com.ruben.launcherruby.hardware.apps.*
+import com.ruben.launcherruby.features.music.*
+import com.ruben.launcherruby.features.maps.*
+import com.ruben.launcherruby.features.weather.*
+import com.ruben.launcherruby.features.theme.*
+import com.ruben.launcherruby.ui.views.*
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.ruben.launcherruby.activities.HomeActivity
-import com.ruben.launcherruby.utils.JancarAppCatalog
-import com.ruben.launcherruby.utils.Prefs
-import com.ruben.launcherruby.utils.ProfilePrefsManager
+import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

@@ -1,0 +1,353 @@
+package com.ruben.launcherruby.hardware.canbus
+
+import com.ruben.launcherruby.core.prefs.*
+import com.ruben.launcherruby.core.events.*
+import com.ruben.launcherruby.core.common.*
+import com.ruben.launcherruby.hardware.canbus.*
+import com.ruben.launcherruby.hardware.apps.*
+import com.ruben.launcherruby.features.music.*
+import com.ruben.launcherruby.features.maps.*
+import com.ruben.launcherruby.features.weather.*
+import com.ruben.launcherruby.features.theme.*
+import com.ruben.launcherruby.ui.views.*
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Binder
+import android.os.IBinder
+import android.os.Parcel
+import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Cliente de diagnóstico pasivo para el servicio CAN Jancar.
+ *
+ * Usa transacciones Binder de solo lectura verificadas en la APK original.
+ * No contiene ninguna llamada de escritura hacia el vehículo.
+ */
+object JancarCanBusClient {
+
+    data class NativeCanState(
+        val connected: Boolean = false,
+        val rpm: Int = UNKNOWN_INT,
+        val speed: Int = UNKNOWN_INT,
+        val gear: Int = UNKNOWN_INT,
+        val coolantTemp: Int = UNKNOWN_INT,
+        val ambientTemp: Int = UNKNOWN_INT,
+        val lastDashboardAtMs: Long = 0L,
+        val lastEvent: String = "idle"
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val _state = MutableStateFlow(NativeCanState())
+    val state: StateFlow<NativeCanState> = _state.asStateFlow()
+    private var appContext: Context? = null
+    @Volatile
+    private var canBusBinder: IBinder? = null
+    @Volatile
+    private var bound = false
+
+    private val listener = object : Binder() {
+        init {
+            attachInterface(null, CAN_LISTENER_DESCRIPTOR)
+        }
+
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (code == INTERFACE_TRANSACTION) {
+                reply?.writeString(CAN_LISTENER_DESCRIPTOR)
+                return true
+            }
+
+            return runCatching {
+                data.enforceInterface(CAN_LISTENER_DESCRIPTOR)
+                when (code) {
+                    CALLBACK_HVAC -> logUnsupportedCallback("HVAC", data)
+                    CALLBACK_CABIN -> logUnsupportedCallback("CABIN", data)
+                    CALLBACK_RADAR -> logParcelable("RADAR", data, ::readRadar)
+                    CALLBACK_STEER -> logParcelable("STEER", data, ::readSteer)
+                    CALLBACK_LIGHT -> logParcelable("LIGHT", data, ::readLight)
+                    CALLBACK_DASHBOARD -> logParcelable("DASHBOARD", data, ::readDashboard)
+                    CALLBACK_TPMS -> logUnsupportedCallback("TPMS", data)
+                    CALLBACK_DTC -> logUnsupportedCallback("DTC", data)
+                    CALLBACK_BACK_VIEW -> logUnsupportedCallback("BACK_VIEW", data)
+                    CALLBACK_RIGHT_VIEW -> logUnsupportedCallback("RIGHT_VIEW", data)
+                    CALLBACK_PANORAMIC -> logUnsupportedCallback("PANORAMIC", data)
+                    CALLBACK_PARKING_ASSIST -> logUnsupportedCallback("PARKING_ASSIST", data)
+                    CALLBACK_AUDIO -> logUnsupportedCallback("AUDIO", data)
+                    CALLBACK_PROPERTY_LIST -> logUnsupportedCallback("PROPERTY_LIST", data)
+                    CALLBACK_DIAGNOSE -> logUnsupportedCallback("DIAGNOSE", data)
+                    CALLBACK_ALARM -> logUnsupportedCallback("ALARM", data)
+                    CALLBACK_CAR_PROPERTIES -> logUnsupportedCallback("CAR_PROPERTIES", data)
+                    else -> return@runCatching super.onTransact(code, data, reply, flags)
+                }
+                reply?.writeNoException()
+                true
+            }.getOrElse { error ->
+                CanBusDiagnosticLogger.log("CALLBACK_ERROR code=$code error=${error.javaClass.simpleName}:${error.message}")
+                reply?.writeNoException()
+                true
+            }
+        }
+    }
+
+    private val deathRecipient = IBinder.DeathRecipient {
+        CanBusDiagnosticLogger.log("BINDER_DIED")
+        canBusBinder = null
+        publishConnection(connected = false, event = "binder_died")
+    }
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            CanBusDiagnosticLogger.log("SERVICE_CONNECTED component=$name")
+            publishConnection(connected = true, event = "service_connected")
+            scope.launch {
+                runCatching {
+                    val binder = getCanService(service)
+                        ?: error("getCanService returned null")
+                    canBusBinder = binder
+                    binder.linkToDeath(deathRecipient, 0)
+                    registerListener(binder)
+                    readInitialState(binder)
+                }.onFailure { error ->
+                    CanBusDiagnosticLogger.log("SERVICE_SETUP_ERROR ${error.javaClass.simpleName}:${error.message}")
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            CanBusDiagnosticLogger.log("SERVICE_DISCONNECTED component=$name")
+            canBusBinder = null
+            publishConnection(connected = false, event = "service_disconnected")
+        }
+
+        override fun onBindingDied(name: ComponentName) {
+            CanBusDiagnosticLogger.log("BINDING_DIED component=$name")
+            canBusBinder = null
+            publishConnection(connected = false, event = "binding_died")
+            appContext?.let { context ->
+                runCatching { context.unbindService(this) }
+            }
+            bound = false
+            appContext?.let { start(it) }
+        }
+
+        override fun onNullBinding(name: ComponentName) {
+            CanBusDiagnosticLogger.log("NULL_BINDING component=$name")
+            publishConnection(connected = false, event = "null_binding")
+            appContext?.let { context ->
+                runCatching { context.unbindService(this) }
+            }
+            bound = false
+        }
+    }
+
+    fun start(context: Context) {
+        if (bound) return
+        val contextApp = context.applicationContext
+        appContext = contextApp
+        val intent = Intent().setComponent(ComponentName(CAN_PACKAGE, CAN_SERVICE_CLASS))
+        bound = runCatching {
+            contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.onFailure { error ->
+            CanBusDiagnosticLogger.log("BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
+        }.getOrDefault(false)
+        CanBusDiagnosticLogger.log("BIND_REQUEST accepted=$bound component=$CAN_PACKAGE/$CAN_SERVICE_CLASS")
+        publishConnection(connected = false, event = if (bound) "binding_requested" else "bind_failed")
+    }
+
+    fun captureSnapshot() {
+        scope.launch {
+            val binder = canBusBinder
+            if (binder == null) {
+                CanBusDiagnosticLogger.log("SNAPSHOT_SKIPPED reason=not_connected")
+                return@launch
+            }
+            CanBusDiagnosticLogger.log("SNAPSHOT_REQUEST")
+            readInitialState(binder)
+        }
+    }
+
+    private fun getCanService(uiBinder: IBinder): IBinder? {
+        val reply = transact(uiBinder, CAN_UI_DESCRIPTOR, TRANSACTION_GET_CAN_SERVICE) { data ->
+            data.writeString("CanBusManager")
+        } ?: return null
+        return try {
+            reply.readStrongBinder()
+        } finally {
+            reply.recycle()
+        }
+    }
+
+    private fun registerListener(binder: IBinder) {
+        val reply = transact(binder, CAN_BUS_DESCRIPTOR, TRANSACTION_REGISTER_LISTENER) { data ->
+            data.writeStrongBinder(listener)
+        }
+        reply?.recycle()
+        CanBusDiagnosticLogger.log("LISTENER_REGISTERED")
+    }
+
+    private fun readInitialState(binder: IBinder) {
+        readGetter(binder, "RADAR", TRANSACTION_GET_RADAR, ::readRadar)
+        readGetter(binder, "STEER", TRANSACTION_GET_STEER, ::readSteer)
+        readGetter(binder, "LIGHT", TRANSACTION_GET_LIGHT, ::readLight)
+        readGetter(binder, "DASHBOARD", TRANSACTION_GET_DASHBOARD, ::readDashboard)
+    }
+
+    private fun readGetter(
+        binder: IBinder,
+        name: String,
+        code: Int,
+        reader: (Parcel) -> String
+    ) {
+        runCatching {
+            val reply = transact(binder, CAN_BUS_DESCRIPTOR, code) ?: return@runCatching
+            try {
+                val present = reply.readInt()
+                val value = if (present != 0) reader(reply) else "null"
+                CanBusDiagnosticLogger.log("INITIAL_$name $value")
+            } finally {
+                reply.recycle()
+            }
+        }.onFailure { error ->
+            CanBusDiagnosticLogger.log("INITIAL_${name}_ERROR ${error.javaClass.simpleName}:${error.message}")
+        }
+    }
+
+    private fun transact(
+        binder: IBinder,
+        descriptor: String,
+        code: Int,
+        writeData: ((Parcel) -> Unit)? = null
+    ): Parcel? {
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(descriptor)
+            writeData?.invoke(data)
+            if (!binder.transact(code, data, reply, 0)) {
+                reply.recycle()
+                null
+            } else {
+                reply.readException()
+                reply
+            }
+        } finally {
+            data.recycle()
+        }
+    }
+
+    private fun logParcelable(name: String, data: Parcel, reader: (Parcel) -> String) {
+        val present = data.readInt()
+        val value = if (present != 0) reader(data) else "null"
+        CanBusDiagnosticLogger.log("CALLBACK_$name $value")
+    }
+
+    private fun logUnsupportedCallback(name: String, data: Parcel) {
+        CanBusDiagnosticLogger.log("CALLBACK_$name received bytes=${data.dataAvail()}")
+    }
+
+    private fun readDashboard(parcel: Parcel): String {
+        val values = IntArray(7) { parcel.readInt() }
+        val floats = FloatArray(8) { parcel.readFloat() }
+        val pedals = IntArray(3) { parcel.readInt() }
+        publishDashboard(values, floats)
+        return "gear=${values[0]} odo=${values[1]} range=${values[2]} rpm=${values[3]} speed=${values[4]} " +
+            "runningTime=${values[5]} fuelTankage=${values[6]} fuel=${floats[0]} fuelPct=${floats[1]} " +
+            "avgFuel=${floats[2]} instFuel=${floats[3]} coolant=${floats[4]} oil=${floats[5]} " +
+            "inlet=${floats[6]} ambient=${floats[7]} accPedal=${pedals[0]} brakePedal=${pedals[1]} throttle=${pedals[2]}"
+    }
+
+    private fun publishDashboard(values: IntArray, floats: FloatArray) {
+        val now = SystemClock.elapsedRealtime()
+        _state.value = _state.value.copy(
+            connected = true,
+            gear = values.getOrUnknown(DASHBOARD_GEAR_INDEX),
+            rpm = values.getOrUnknown(DASHBOARD_RPM_INDEX).takeIf { it >= 0 } ?: UNKNOWN_INT,
+            speed = values.getOrUnknown(DASHBOARD_SPEED_INDEX).takeIf { it >= 0 } ?: UNKNOWN_INT,
+            coolantTemp = floats.getOrUnknown(DASHBOARD_COOLANT_INDEX).toTelemetryInt(),
+            ambientTemp = floats.getOrUnknown(DASHBOARD_AMBIENT_INDEX).toTelemetryInt(),
+            lastDashboardAtMs = now,
+            lastEvent = "dashboard"
+        )
+    }
+
+    private fun publishConnection(connected: Boolean, event: String) {
+        _state.value = _state.value.copy(
+            connected = connected,
+            lastEvent = event
+        )
+    }
+
+    private fun IntArray.getOrUnknown(index: Int): Int =
+        getOrNull(index) ?: UNKNOWN_INT
+
+    private fun FloatArray.getOrUnknown(index: Int): Float =
+        getOrNull(index) ?: UNKNOWN_FLOAT
+
+    private fun Float.toTelemetryInt(): Int =
+        if (isFinite() && this > INVALID_TEMPERATURE_THRESHOLD) toInt() else UNKNOWN_INT
+
+    private fun readSteer(parcel: Parcel): String =
+        "eps=${parcel.readInt()} omega=${parcel.readInt()}"
+
+    private fun readLight(parcel: Parcel): String =
+        "left=${parcel.readInt()} right=${parcel.readInt()} emergency=${parcel.readInt()}"
+
+    private fun readRadar(parcel: Parcel): String {
+        val values = IntArray(28) { parcel.readInt() }
+        val distanceValue = parcel.readFloat()
+        return "frontOn=${values[0]} rearOn=${values[1]} sideOn=${values[2]} unit=${values[3]} " +
+            "front=[${values[8]},${values[9]},${values[10]},${values[11]}] " +
+            "rear=[${values[12]},${values[13]},${values[14]},${values[15]}] " +
+            "left=[${values[16]},${values[17]},${values[18]},${values[19]}] " +
+            "right=[${values[20]},${values[21]},${values[22]},${values[23]}] " +
+            "show=${values[24]} volume=${values[27]} distance=$distanceValue"
+    }
+
+    private const val CAN_PACKAGE = "com.can.activity"
+    private const val CAN_SERVICE_CLASS = "com.can.ui.CanPopWind"
+    private const val CAN_UI_DESCRIPTOR = "com.autoai.canbus.ICanUI"
+    private const val CAN_BUS_DESCRIPTOR = "com.autoai.canbus.ICanBus"
+    private const val CAN_LISTENER_DESCRIPTOR = "com.autoai.canbus.ICanBusListener"
+
+    private const val TRANSACTION_GET_CAN_SERVICE = 1
+    private const val TRANSACTION_REGISTER_LISTENER = 1
+    private const val TRANSACTION_GET_RADAR = 15
+    private const val TRANSACTION_GET_STEER = 16
+    private const val TRANSACTION_GET_LIGHT = 17
+    private const val TRANSACTION_GET_DASHBOARD = 18
+
+    private const val CALLBACK_HVAC = 1
+    private const val CALLBACK_CABIN = 2
+    private const val CALLBACK_RADAR = 3
+    private const val CALLBACK_STEER = 4
+    private const val CALLBACK_LIGHT = 5
+    private const val CALLBACK_DASHBOARD = 6
+    private const val CALLBACK_TPMS = 7
+    private const val CALLBACK_DTC = 8
+    private const val CALLBACK_BACK_VIEW = 9
+    private const val CALLBACK_RIGHT_VIEW = 10
+    private const val CALLBACK_PANORAMIC = 11
+    private const val CALLBACK_PARKING_ASSIST = 12
+    private const val CALLBACK_AUDIO = 13
+    private const val CALLBACK_PROPERTY_LIST = 14
+    private const val CALLBACK_DIAGNOSE = 15
+    private const val CALLBACK_ALARM = 16
+    private const val CALLBACK_CAR_PROPERTIES = 17
+
+    private const val DASHBOARD_GEAR_INDEX = 0
+    private const val DASHBOARD_RPM_INDEX = 3
+    private const val DASHBOARD_SPEED_INDEX = 4
+    private const val DASHBOARD_COOLANT_INDEX = 4
+    private const val DASHBOARD_AMBIENT_INDEX = 7
+    private const val INVALID_TEMPERATURE_THRESHOLD = -500f
+    private const val UNKNOWN_INT = Int.MIN_VALUE
+    private val UNKNOWN_FLOAT = Float.NaN
+}

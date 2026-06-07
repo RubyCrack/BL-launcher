@@ -1,5 +1,15 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.core.prefs.*
+import com.ruben.launcherruby.core.events.*
+import com.ruben.launcherruby.core.common.*
+import com.ruben.launcherruby.hardware.canbus.*
+import com.ruben.launcherruby.hardware.apps.*
+import com.ruben.launcherruby.features.music.*
+import com.ruben.launcherruby.features.maps.*
+import com.ruben.launcherruby.features.weather.*
+import com.ruben.launcherruby.features.theme.*
+import com.ruben.launcherruby.ui.views.*
 import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -7,9 +17,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.ImageView
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.ruben.launcherruby.utils.AlertUtils
-import com.ruben.launcherruby.utils.FileUtils
-import com.ruben.launcherruby.utils.ProfilePrefsManager
+import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.common.FileUtils
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

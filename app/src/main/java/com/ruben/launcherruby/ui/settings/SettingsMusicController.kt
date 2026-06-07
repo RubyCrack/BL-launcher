@@ -1,5 +1,15 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.core.prefs.*
+import com.ruben.launcherruby.core.events.*
+import com.ruben.launcherruby.core.common.*
+import com.ruben.launcherruby.hardware.canbus.*
+import com.ruben.launcherruby.hardware.apps.*
+import com.ruben.launcherruby.features.music.*
+import com.ruben.launcherruby.features.maps.*
+import com.ruben.launcherruby.features.weather.*
+import com.ruben.launcherruby.features.theme.*
+import com.ruben.launcherruby.ui.views.*
 import android.Manifest
 import android.content.pm.PackageManager
 import android.widget.TextView
@@ -8,9 +18,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
-import com.ruben.launcherruby.utils.AlertUtils
-import com.ruben.launcherruby.utils.Prefs
-import com.ruben.launcherruby.utils.ProfilePrefsManager
+import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 
 class SettingsMusicController(
     private val activity: AppCompatActivity,

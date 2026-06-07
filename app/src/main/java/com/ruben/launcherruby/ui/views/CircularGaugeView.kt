@@ -1,0 +1,504 @@
+package com.ruben.launcherruby.ui.views
+
+import com.ruben.launcherruby.core.prefs.*
+import com.ruben.launcherruby.core.events.*
+import com.ruben.launcherruby.core.common.*
+import com.ruben.launcherruby.hardware.canbus.*
+import com.ruben.launcherruby.hardware.apps.*
+import com.ruben.launcherruby.features.music.*
+import com.ruben.launcherruby.features.maps.*
+import com.ruben.launcherruby.features.weather.*
+import com.ruben.launcherruby.features.theme.*
+import com.ruben.launcherruby.ui.views.*
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.*
+import android.util.AttributeSet
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import kotlin.math.abs
+
+/**
+ * CircularGaugeView v12.3 — No-Shader-OnDraw + NeedlePath-Fix Edition
+ *
+ * Correcciones v12.2 sobre v12.1:
+ *
+ *  FIX-P  (BUG-CGV-1) calibrationAnimator.cancel() dispara onAnimationEnd()
+ *         además de onAnimationCancel() en Android (comportamiento documentado
+ *         de AnimatorListenerAdapter). En onDetachedFromWindow() la secuencia
+ *         es cancel() → onAnimationEnd() → invalidate(). Llamar invalidate()
+ *         sobre una vista sin ventana es inofensivo para el sistema pero genera
+ *         trabajo inútil y puede retrasar el GC del render thread en el AC8257
+ *         (que ya está bajo presión de memoria).
+ *         Fix: guard `if (!isAttachedToWindow) return` al inicio de
+ *         onAnimationEnd(), antes de cualquier otra operación.
+ *
+ *         Análisis de efecto secundario: si la vista se desacopla durante la
+ *         calibración y luego se re-acopla, onAttachedToWindow() lanza un nuevo
+ *         postDelayed(calibrationStartRunnable, 600). isCalibrating quedará en
+ *         false (seteado por onDetachedFromWindow) y lastFrameTimeNs en 0L
+ *         (seteado por la rama de guard). La próxima calibración arrancará
+ *         correctamente desde el nuevo onAttachedToWindow. Sin regresión.
+ *
+ *  FIX-Q  (BUG-CGV-2) División por cero en onDraw() cuando maxValue == minValue.
+ *         Si configure() se llama con min == max (caso de error o gauge sin
+ *         rango definido), la expresión:
+ *           `(needleValue - minValue) / (maxValue - minValue)`
+ *         produce NaN. drawArc() con NaN como sweepAngle tiene comportamiento
+ *         indefinido en la PowerVR GE8300 y puede crashar el render thread.
+ *         Aunque configure() está bajo control del desarrollador, un error de
+ *         datos CAN podría producir maxValue == minValue si el rango se calcula
+ *         dinámicamente.
+ *         Fix: calcular `range = maxValue - minValue` y hacer guard antes de la
+ *         división. Si range <= 0f, sweepAngle = 0f. Coste: una resta y una
+ *         comparación Float por frame de render — negligible.
+ *
+ *         Análisis de efecto secundario: sweepAngle = 0f con range inválido
+ *         muestra la aguja en la posición inicial (135°) y ningún arco de
+ *         relleno. Es el comportamiento visible correcto ante un gauge sin
+ *         rango definido. No se afectan los paths normales donde range > 0.
+ *
+ * Mantenidas todas las correcciones de v12.1 (FIX-M..O) y v12.0 (FIX-I..L)
+ * y v11.0 (FIX-A..H).
+ */
+class CircularGaugeView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    private var minValue = 0f
+    private var maxValue = 100f
+    private var label    = ""
+    private var unit     = ""
+    private var accentColor      = Color.CYAN
+    private var accentColorAlpha = 0
+
+    var isMetalGlowEnabled = true
+        set(value) {
+            if (field == value) return
+            field = value
+            rebuildSweepGradient()
+            invalidate()
+        }
+
+    // FIX-M (v12.1): flag para distinguir "nunca configurado" de "configurado con el mismo color".
+    // Garantiza que paintFillAlpha.color se inicialice siempre en el primer configure().
+    private var accentColorInitialized = false
+
+    // FIX-N (v12.1): flag para saber si configure() fue llamado antes de la calibración automática.
+    private var configureWasCalled = false
+
+    private var targetValue  = 0f
+    private var needleValue  = 0f
+    private var isCalibrating = false
+
+    // FIX-C (v11): timestamp del último frame para lerp frame-rate independent.
+    private var lastFrameTimeNs = 0L
+
+    // ── PINTURAS INMUTABLES ────────────────────────────────────────────────
+    //
+    // REGLA: ninguna de estas Paints se muta en onDraw().
+    // Toda configuración ocurre en init{} o onSizeChanged() o applyAccentColor().
+
+    // Arco de fondo — color fijo, asignado en init.
+    private val paintTrack = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style      = Paint.Style.STROKE
+        strokeCap  = Paint.Cap.ROUND
+        color      = 0x19FFFFFF
+    }
+
+    // Arco alpha ancho — color actualizado en applyAccentColor(), nunca en onDraw().
+    private val paintFillAlpha = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style     = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        // color inicializado en applyAccentColor() desde configure() (FIX-M v12.1)
+    }
+
+    // Arco brillante estrecho — shader lazy, strokeWidth en onSizeChanged().
+    private val paintFillShader = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style     = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    private val paintNeedleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+    }
+    private val paintNeedleGlowOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val paintNeedleGlowMid = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val paintNeedleEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+        color = 0xAA000000.toInt()
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val paintNeedleHub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+    }
+
+    private val paintValue = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        color     = Color.WHITE
+        typeface  = Typeface.create(FONT_CONDENSED, Typeface.BOLD)
+    }
+    private val paintLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface  = Typeface.create(FONT_CONDENSED, Typeface.BOLD)
+    }
+    private val paintUnit = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        color     = Color.GRAY
+        typeface  = Typeface.create(FONT_CONDENSED, Typeface.NORMAL)
+    }
+
+    // ── GRÁFICOS Y SHADERS PRECACHEADOS ──────────────────────────────────
+    private val needlePath      = Path()
+    private val rectF           = RectF()
+    private var centerX = 0f
+    private var centerY = 0f
+    private var radius  = 0f
+
+    private var sweepGradient: SweepGradient? = null
+    private val shaderMatrix    = Matrix()
+    private val shaderColors    = IntArray(4)
+    private val shaderPositions = floatArrayOf(0f, 0.35f, 0.65f, 1f)
+
+    // ── MOTOR DE TEXTO ZERO-ALLOCATION ───────────────────────────────────
+    private val valueBuffer    = CharArray(8)
+    private var valueBufferStart = 0
+    private var valueCharCount   = 0
+    private var lastValueInt     = -1
+
+    companion object {
+        private const val FONT_CONDENSED = "sans-serif-condensed"
+
+        // Lerp ease-out frame-rate independent. Sin Math.pow(), sin JNI.
+        // alpha = LERP_BASE_ALPHA * (dt_ms / 16f). A 60fps α≈0.18, a 30fps α≈0.36.
+        private const val LERP_BASE_ALPHA = 0.18f
+        private const val LERP_MIN_ALPHA  = 0.05f
+        private const val LERP_MAX_ALPHA  = 0.60f
+
+        private const val NEEDLE_SNAP_THRESHOLD = 0.01f
+        private const val NEEDLE_GLOW_OUTER_ALPHA = 38
+        private const val NEEDLE_GLOW_MID_ALPHA = 102
+    }
+
+    // ── ANIMADORES ───────────────────────────────────────────────────────
+    private val calibrationInterpolator = DecelerateInterpolator()
+
+    private val calibrationAnimator: ValueAnimator =
+        ValueAnimator.ofFloat(0f, 100f, 0f).apply {
+            duration     = 1800
+            interpolator = calibrationInterpolator
+            addUpdateListener {
+                needleValue = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    // FIX-P (v12.2): cancel() en onDetachedFromWindow() dispara también
+                    // onAnimationEnd(). Si la vista no está adjunta, invalidate() es
+                    // trabajo inútil que presiona el GC y el render thread del AC8257.
+                    // Guard: si no hay ventana, solo limpiar el estado sin redibujar.
+                    if (!isAttachedToWindow) {
+                        isCalibrating   = false
+                        lastFrameTimeNs = 0L
+                        return
+                    }
+                    isCalibrating   = false
+                    lastFrameTimeNs = 0L
+                    invalidate()
+                }
+            })
+        }
+
+    private val calibrationStartRunnable = Runnable { runCalibration() }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Ciclo de vida
+    // ─────────────────────────────────────────────────────────────────────
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        postDelayed(calibrationStartRunnable, 600)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) {
+            calibrationAnimator.resume()
+        } else {
+            calibrationAnimator.pause()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(calibrationStartRunnable)
+        calibrationAnimator.cancel()
+        // FIX-K (v12.0): resetear isCalibrating para que updateValue() pueda invalidar
+        // correctamente al re-attach antes de que arranque la siguiente calibración.
+        isCalibrating = false
+        super.onDetachedFromWindow()
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // API pública
+    // ─────────────────────────────────────────────────────────────────────
+
+    /**
+     * Inicialización estática del gauge. Llamar desde Activity/Fragment en onCreate.
+     * No llamar desde el hot-path CAN.
+     */
+    fun configure(min: Float, max: Float, label: String, unit: String, color: Int) {
+        this.minValue = min
+        this.maxValue = max
+        this.label    = label
+        this.unit     = unit
+        updateLabelTextSize()
+        // FIX-M (v12.1): pasar siempre por applyAccentColor la primera vez,
+        // independientemente de si color == accentColor (valor por defecto CYAN).
+        applyAccentColor(color, forceInit = !accentColorInitialized)
+        accentColorInitialized = true
+        configureWasCalled     = true   // FIX-N (v12.1)
+        lastValueInt           = -1
+    }
+
+    /**
+     * Hot-path CAN: solo recibe el valor, sin reconfiguración.
+     * FIX-G (v11): dirty-check con threshold 0.5f para evitar invalidaciones en ralentí.
+     */
+    fun updateValue(value: Float) {
+        val clamped = value.coerceIn(minValue, maxValue)
+        if (abs(clamped - targetValue) < 0.5f) return
+        targetValue = clamped
+        if (!isCalibrating) invalidate()
+    }
+
+    /** Compatibilidad con código existente. */
+    fun setData(value: Float, min: Float, max: Float, label: String, unit: String, color: Int) {
+        if (this.minValue != min || this.maxValue != max ||
+            this.label != label || this.unit != unit || this.accentColor != color) {
+            configure(min, max, label, unit, color)
+        }
+        updateValue(value)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Helpers internos
+    // ─────────────────────────────────────────────────────────────────────
+
+    /**
+     * FIX-M (v12.1): forceInit = true omite el guard de igualdad de color para
+     * garantizar la inicialización de paintFillAlpha en el primer configure(),
+     * incluso si el color pasado coincide con el valor por defecto del campo accentColor.
+     */
+    private fun applyAccentColor(color: Int, forceInit: Boolean = false) {
+        if (!forceInit && this.accentColor == color) return
+        this.accentColor      = color
+        lastValueInt          = -1
+        this.accentColorAlpha = (70 shl 24) or (color and 0x00FFFFFF)
+        // FIX-I (v12.0): asignación a paintFillAlpha aquí, nunca en onDraw().
+        paintFillAlpha.color  = this.accentColorAlpha
+        paintLabel.color      = color
+        paintNeedleGlowOuter.color = withAlpha(color, NEEDLE_GLOW_OUTER_ALPHA)
+        paintNeedleGlowMid.color = withAlpha(color, NEEDLE_GLOW_MID_ALPHA)
+        rebuildSweepGradient()
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        (alpha shl 24) or (color and 0x00FFFFFF)
+
+    private fun updateLabelTextSize() {
+        if (radius <= 0f) return
+        paintLabel.textSize = when {
+            label.length >= 7 -> radius * 0.28f
+            label.length >= 6 -> radius * 0.31f
+            else              -> radius * 0.36f
+        }
+    }
+
+    /**
+     * FIX-N (v12.1): guard de calibración.
+     * Si configure() no fue llamado aún, el rango min/max es el por defecto (0..100)
+     * que puede ser incorrecto para este gauge. Se omite la calibración automática
+     * y se pospone hasta que configure() la solicite explícitamente.
+     */
+    private fun runCalibration() {
+        if (!configureWasCalled) return   // FIX-N (v12.1): rango aún no establecido
+        isCalibrating   = true
+        lastFrameTimeNs = 0L
+        calibrationAnimator.cancel()
+        calibrationAnimator.setFloatValues(minValue, maxValue, minValue)
+        calibrationAnimator.start()
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Layout
+    // ─────────────────────────────────────────────────────────────────────
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        centerX = w / 2f
+        centerY = h / 2f
+        radius  = (minOf(w, h) / 2f) * 0.70f
+
+        val strokeW = radius * 0.28f
+        paintTrack.strokeWidth      = strokeW
+        // FIX-I (v12.0): strokeWidths calculados aquí, nunca en onDraw().
+        paintFillAlpha.strokeWidth  = strokeW
+        paintFillShader.strokeWidth = strokeW * 0.45f
+        paintNeedleGlowOuter.strokeWidth = radius * 0.16f
+        paintNeedleGlowMid.strokeWidth = radius * 0.09f
+
+        rectF.set(centerX - radius, centerY - radius, centerX + radius, centerY + radius)
+
+        paintValue.textSize = radius * 0.85f
+        paintUnit.textSize  = radius * 0.22f
+        updateLabelTextSize()
+
+        val bW = radius * 0.16f
+        needlePath.reset()
+        needlePath.moveTo(radius * -0.10f, -bW * 0.36f)
+        needlePath.lineTo(radius * 0.10f,  bW * 0.36f)
+        needlePath.lineTo(radius * 1.10f, 0f)
+        needlePath.close()
+
+        rebuildSweepGradient()
+    }
+
+    /**
+     * FIX-R (v12.3): el SweepGradient se crea fuera de onDraw().
+     * Se reconstruye solo cuando cambia la geometría o el accentColor.
+     */
+    private fun rebuildSweepGradient() {
+        if (radius <= 0f) {
+            sweepGradient = null
+            paintFillShader.shader = null
+            return
+        }
+
+        shaderColors[0] = Color.TRANSPARENT
+        shaderColors[1] = accentColor
+        shaderColors[2] = accentColor
+        shaderColors[3] = Color.TRANSPARENT
+        shaderMatrix.setRotate(135f, centerX, centerY)
+        sweepGradient = SweepGradient(centerX, centerY, shaderColors, shaderPositions).apply {
+            setLocalMatrix(shaderMatrix)
+        }
+        paintFillShader.shader = sweepGradient
+
+        paintNeedleFill.shader = null
+        paintNeedleFill.color = Color.WHITE
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // formatValueToBuffer — zero-allocation, sin arraycopy (FIX-D v11)
+    // ─────────────────────────────────────────────────────────────────────
+
+    private fun formatValueToBuffer(value: Float) {
+        val total = (value * 10).toInt()
+        if (total == lastValueInt) return
+        lastValueInt = total
+
+        var v   = if (total < 0) -total else total
+        var pos = 7
+
+        valueBuffer[pos--] = (48 + (v % 10)).toChar()
+        valueBuffer[pos--] = '.'
+        v /= 10
+
+        if (v == 0) {
+            valueBuffer[pos--] = '0'
+        } else {
+            while (v > 0 && pos >= 0) {
+                valueBuffer[pos--] = (48 + (v % 10)).toChar()
+                v /= 10
+            }
+        }
+
+        if (total < 0 && pos >= 0) valueBuffer[pos--] = '-'
+
+        valueBufferStart = pos + 1
+        valueCharCount   = 8 - valueBufferStart
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Render — CERO mutaciones de Paint aquí
+    // ─────────────────────────────────────────────────────────────────────
+
+    override fun onDraw(canvas: Canvas) {
+        // ── Lerp de aguja frame-rate independent ──────────────────────────
+        //
+        // Lerp ease-out escalado con dt, sin Math.pow() ni JNI.
+        // postInvalidateOnAnimation() sincroniza la aguja con Choreographer solo
+        // mientras hay movimiento; en reposo no se programa ningún redibujado.
+        if (!isCalibrating) {
+            val now   = android.os.SystemClock.elapsedRealtimeNanos()
+            val dtNs  = if (lastFrameTimeNs == 0L) 16_000_000L
+            else (now - lastFrameTimeNs).coerceAtMost(64_000_000L)
+            lastFrameTimeNs = now
+
+            val diff = targetValue - needleValue
+            if (abs(diff) > NEEDLE_SNAP_THRESHOLD) {
+                val dtMs  = dtNs / 1_000_000f
+                val alpha = (LERP_BASE_ALPHA * dtMs / 16f).coerceIn(LERP_MIN_ALPHA, LERP_MAX_ALPHA)
+                needleValue += diff * alpha
+                postInvalidateOnAnimation()
+            } else {
+                needleValue     = targetValue
+                lastFrameTimeNs = 0L
+                // Aguja en reposo: no se programa ningún redibujado.
+            }
+        }
+
+        formatValueToBuffer(needleValue)
+
+        // FIX-Q (v12.2): guard contra división por cero cuando maxValue == minValue.
+        // Produce NaN en sweepAngle → comportamiento indefinido en drawArc() sobre
+        // la PowerVR GE8300 (puede crashar el render thread).
+        // Si el rango es inválido, sweepAngle = 0f: aguja en reposo, sin arcos de relleno.
+        // Coste en el path normal: una resta Float y una comparación — negligible.
+        val range = maxValue - minValue
+        val normalized = if (range > 0f) ((needleValue - minValue) / range).coerceIn(0f, 1f) else 0f
+        val sweepAngle = normalized * 270f
+
+        // 1 — Textos
+        canvas.drawText(valueBuffer, valueBufferStart, valueCharCount,
+            centerX, centerY - (radius * 0.02f), paintValue)
+        canvas.drawText(label, centerX, centerY + (radius * 0.62f), paintLabel)
+        canvas.drawText(unit,  centerX, centerY + (radius * 0.90f), paintUnit)
+
+        // 2 — Arco de fondo (color fijo 0x19FFFFFF, sin mutaciones en onDraw)
+        canvas.drawArc(rectF, 135f, 270f, false, paintTrack)
+
+        // 3 — Arco alpha ancho (paintFillAlpha: color y strokeWidth inmutables)
+        canvas.drawArc(rectF, 135f, sweepAngle, false, paintFillAlpha)
+
+        // 4 — Arco brillante estrecho con SweepGradient precalculado fuera de onDraw()
+        canvas.drawArc(rectF, 135f, sweepAngle, false, paintFillShader)
+
+        // 5 — Aguja compacta con relleno limpio y contorno fino.
+        canvas.save()
+        canvas.translate(centerX, centerY)
+        canvas.rotate(135f + sweepAngle)
+        if (isMetalGlowEnabled) {
+            canvas.drawPath(needlePath, paintNeedleGlowOuter)
+            canvas.drawPath(needlePath, paintNeedleGlowMid)
+        }
+        canvas.drawPath(needlePath, paintNeedleFill)
+        canvas.drawPath(needlePath, paintNeedleEdge)
+        canvas.drawCircle(0f, 0f, radius * 0.075f, paintNeedleHub)
+        canvas.restore()
+    }
+}

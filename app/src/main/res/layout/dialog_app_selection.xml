@@ -16,7 +16,7 @@
         android:layout_height="wrap_content">
 
         <!-- Fondo dinámico integrado -->
-        <com.ruben.launcherruby.views.AnimatedGradientView
+        <com.ruben.launcherruby.ui.views.AnimatedGradientView
             android:id="@+id/dialogAnimatedBackground"
             android:layout_width="0dp"
             android:layout_height="0dp"
