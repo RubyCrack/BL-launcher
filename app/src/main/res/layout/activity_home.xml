@@ -6,7 +6,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@android:color/transparent"
-    tools:context=".activities.HomeActivity">
+    tools:context=".ui.activities.HomeActivity"
+    tools:ignore="HardcodedText,ContentDescription">
 
     <!-- Guideline vertical 68% / 32% -->
     <androidx.constraintlayout.widget.Guideline
