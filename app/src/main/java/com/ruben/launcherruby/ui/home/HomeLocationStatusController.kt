@@ -1,5 +1,15 @@
 package com.ruben.launcherruby.ui.home
 
+import com.ruben.launcherruby.core.prefs.*
+import com.ruben.launcherruby.core.events.*
+import com.ruben.launcherruby.core.common.*
+import com.ruben.launcherruby.hardware.canbus.*
+import com.ruben.launcherruby.hardware.apps.*
+import com.ruben.launcherruby.features.music.*
+import com.ruben.launcherruby.features.maps.*
+import com.ruben.launcherruby.features.weather.*
+import com.ruben.launcherruby.features.theme.*
+import com.ruben.launcherruby.ui.views.*
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -18,10 +28,9 @@ import android.widget.ImageView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.ruben.launcherruby.utils.DispatcherProvider
-import com.ruben.launcherruby.utils.LauncherEventBus
-import com.ruben.launcherruby.utils.Prefs
-import com.ruben.launcherruby.utils.getSafeFloat
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.prefs.Prefs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 

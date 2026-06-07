@@ -1,10 +1,20 @@
 package com.ruben.launcherruby.ui.home
 
+import com.ruben.launcherruby.core.prefs.*
+import com.ruben.launcherruby.core.events.*
+import com.ruben.launcherruby.core.common.*
+import com.ruben.launcherruby.hardware.canbus.*
+import com.ruben.launcherruby.hardware.apps.*
+import com.ruben.launcherruby.features.music.*
+import com.ruben.launcherruby.features.maps.*
+import com.ruben.launcherruby.features.weather.*
+import com.ruben.launcherruby.features.theme.*
+import com.ruben.launcherruby.ui.views.*
 import android.view.View
 import android.widget.ImageView
 import android.widget.ProgressBar
-import com.ruben.launcherruby.views.HorizontalFillProgressView
-import com.ruben.launcherruby.views.PillProgressView
+import com.ruben.launcherruby.ui.views.HorizontalFillProgressView
+import com.ruben.launcherruby.ui.views.PillProgressView
 
 class HomeMusicUiController {
     private var musicProgress: ProgressBar? = null

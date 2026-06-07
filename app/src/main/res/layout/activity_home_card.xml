@@ -335,7 +335,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent">
 
-                <com.ruben.launcherruby.views.AngularTachoView
+                <com.ruben.launcherruby.ui.views.AngularTachoView
                     android:id="@+id/tachoViewCard"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent" />
@@ -569,7 +569,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent">
 
-                <com.ruben.launcherruby.views.AnimatedGradientView
+                <com.ruben.launcherruby.ui.views.AnimatedGradientView
                     android:id="@+id/musicAnimatedBackground"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"/>
@@ -691,7 +691,7 @@
                         app:layout_constraintEnd_toEndOf="parent"/>
 
                     <!-- Ondas de audio GRANDES — visibles en radio, ocultas en música -->
-                    <com.ruben.launcherruby.views.RadioWaveView
+                    <com.ruben.launcherruby.ui.views.RadioWaveView
                         android:id="@+id/radioWaveView"
                         android:layout_width="0dp"
                         android:layout_height="52dp"
@@ -728,7 +728,7 @@
                         app:layout_constraintEnd_toEndOf="parent"/>
 
                     <!-- Progreso: Fill Bar -->
-                    <com.ruben.launcherruby.views.HorizontalFillProgressView
+                    <com.ruben.launcherruby.ui.views.HorizontalFillProgressView
                         android:id="@+id/musicProgressBlock"
                         android:layout_width="0dp"
                         android:layout_height="20dp"
@@ -783,7 +783,7 @@
                         app:layout_constraintEnd_toEndOf="parent">
 
                         <!-- Progreso: Ring/Pill (Rodea los controles) -->
-                        <com.ruben.launcherruby.views.PillProgressView
+                        <com.ruben.launcherruby.ui.views.PillProgressView
                             android:id="@+id/musicProgressRing"
                             android:layout_width="0dp"
                             android:layout_height="0dp"

@@ -64,7 +64,7 @@
     -->
 
     <!-- FIX-6: AnimatedGradientView mantenida, sin background propio -->
-    <com.ruben.launcherruby.views.AnimatedGradientView
+    <com.ruben.launcherruby.ui.views.AnimatedGradientView
         android:id="@+id/animatedBackground"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -114,7 +114,7 @@
         AngularTachoView, txtRpmPerf, txtBoostPerf y txtVelocidadPerf tienen
         constraints directas al contenedor del tacómetro.
     -->
-    <com.ruben.launcherruby.views.AngularTachoView
+    <com.ruben.launcherruby.ui.views.AngularTachoView
         android:id="@+id/tachoViewPerformance"
         android:layout_width="0dp"
         android:layout_height="0dp"
@@ -269,7 +269,7 @@
     -->
 
     <!-- ── FILA 1 ─────────────────────────────────────────────────────── -->
-    <com.ruben.launcherruby.views.CircularGaugeView
+    <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeTurbo"
         android:layout_width="0dp"
         android:layout_height="0dp"
@@ -282,7 +282,7 @@
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_bias="0.04" />
 
-    <com.ruben.launcherruby.views.CircularGaugeView
+    <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeCoolant"
         android:layout_width="0dp"
         android:layout_height="0dp"
@@ -294,7 +294,7 @@
         app:layout_constraintEnd_toStartOf="@id/gaugeLoad"
         app:layout_constraintVertical_bias="0.04" />
 
-    <com.ruben.launcherruby.views.CircularGaugeView
+    <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeLoad"
         android:layout_width="0dp"
         android:layout_height="0dp"
@@ -307,7 +307,7 @@
         app:layout_constraintVertical_bias="0.04" />
 
     <!-- ── FILA 2 ─────────────────────────────────────────────────────── -->
-    <com.ruben.launcherruby.views.CircularGaugeView
+    <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeIntake"
         android:layout_width="0dp"
         android:layout_height="0dp"
@@ -320,7 +320,7 @@
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_bias="0.96" />
 
-    <com.ruben.launcherruby.views.CircularGaugeView
+    <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeVoltage"
         android:layout_width="0dp"
         android:layout_height="0dp"
@@ -332,7 +332,7 @@
         app:layout_constraintEnd_toStartOf="@id/gaugeOil"
         app:layout_constraintVertical_bias="0.96" />
 
-    <com.ruben.launcherruby.views.CircularGaugeView
+    <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeOil"
         android:layout_width="0dp"
         android:layout_height="0dp"

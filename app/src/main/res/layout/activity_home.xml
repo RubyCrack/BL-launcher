@@ -488,7 +488,7 @@
             android:layout_height="match_parent">
 
             <!-- Gradiente animado de fondo -->
-            <com.ruben.launcherruby.views.AnimatedGradientView
+            <com.ruben.launcherruby.ui.views.AnimatedGradientView
                 android:id="@+id/animatedBackground"
                 android:layout_width="0dp"
                 android:layout_height="0dp"
@@ -578,7 +578,7 @@
                 </com.google.android.material.card.MaterialCardView>
 
                 <!-- Título -->
-                <com.ruben.launcherruby.views.AutoResizeTextView
+                <com.ruben.launcherruby.ui.views.AutoResizeTextView
                     android:id="@+id/txtSongName"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -593,7 +593,7 @@
                     app:layout_constraintEnd_toEndOf="parent"/>
 
                 <!-- Artista -->
-                <com.ruben.launcherruby.views.AutoResizeTextView
+                <com.ruben.launcherruby.ui.views.AutoResizeTextView
                     android:id="@+id/txtArtistAndAlbum"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -606,7 +606,7 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"/>
 
-                <com.ruben.launcherruby.views.RadioWaveView
+                <com.ruben.launcherruby.ui.views.RadioWaveView
                     android:id="@+id/radioWaveView"
                     android:layout_width="0dp"
                     android:layout_height="48dp"
@@ -620,7 +620,7 @@
                      NOTA: btnPrev y btnNext viven FUERA de controlsLayout para
                      poder mostrarse en modo radio (emisora) sin play/pause. -->
                 <!-- Progreso: Ring/Pill (Rodea los controles) -->
-                <com.ruben.launcherruby.views.PillProgressView
+                <com.ruben.launcherruby.ui.views.PillProgressView
                     android:id="@+id/musicProgressRing"
                     android:layout_width="0dp"
                     android:layout_height="0dp"
@@ -716,7 +716,7 @@
                     app:layout_constraintEnd_toEndOf="parent"/>
 
                 <!-- Barra de progreso: Fill Bar -->
-                <com.ruben.launcherruby.views.HorizontalFillProgressView
+                <com.ruben.launcherruby.ui.views.HorizontalFillProgressView
                     android:id="@+id/musicProgressBlock"
                     android:layout_width="0dp"
                     android:layout_height="20dp"

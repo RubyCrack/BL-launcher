@@ -7,7 +7,7 @@
     android:layout_height="match_parent"
     tools:context=".activities.AdminActivity">
 
-    <com.ruben.launcherruby.views.AnimatedGradientView
+    <com.ruben.launcherruby.ui.views.AnimatedGradientView
         android:id="@+id/animatedBackground"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />

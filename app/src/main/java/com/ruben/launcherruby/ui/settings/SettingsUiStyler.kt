@@ -1,5 +1,15 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.core.prefs.*
+import com.ruben.launcherruby.core.events.*
+import com.ruben.launcherruby.core.common.*
+import com.ruben.launcherruby.hardware.canbus.*
+import com.ruben.launcherruby.hardware.apps.*
+import com.ruben.launcherruby.features.music.*
+import com.ruben.launcherruby.features.maps.*
+import com.ruben.launcherruby.features.weather.*
+import com.ruben.launcherruby.features.theme.*
+import com.ruben.launcherruby.ui.views.*
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -14,9 +24,9 @@ import androidx.core.graphics.toColorInt
 import androidx.core.view.children
 import com.google.android.material.button.MaterialButton
 import com.ruben.launcherruby.R
-import com.ruben.launcherruby.utils.Prefs
-import com.ruben.launcherruby.utils.ProfilePrefsManager
-import com.ruben.launcherruby.utils.ThemeManager
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.features.theme.ThemeManager
 
 class SettingsUiStyler(
     private val context: Context,
