@@ -466,7 +466,7 @@ class MainActivity : AppCompatActivity() {
             duration = 4000L
             repeatCount = -1
             repeatMode = android.animation.ValueAnimator.REVERSE
-            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            interpolator = android.view.animation.LinearInterpolator()
             start()
         }
     }

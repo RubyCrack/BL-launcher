@@ -36,6 +36,14 @@ class SettingsWifiController(
     private var wifiScanReceiver: BroadcastReceiver? = null
     private var wifiAdapter: WifiAdapter? = null
 
+    init {
+        activity.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) {
+                destroy()
+            }
+        })
+    }
+
     @Suppress("DEPRECATION")
     fun bind(binding: TabConnectionsWifiBinding) {
         ensureThread()
@@ -64,6 +72,7 @@ class SettingsWifiController(
         unregisterReceiver()
         wifiScanReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
+                if (activity.isDestroyed || activity.isFinishing) return
                 if (intent?.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false) == true) {
                     updateNetworks(wifiManager, recyclerView, emptyView)
                 }

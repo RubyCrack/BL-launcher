@@ -41,6 +41,8 @@ class SettingsHealthStatusController(
         )
         binding.rowMapsValue.text = MapDiagnostics.compactStatus(activity)
         binding.rowTorqueValue.text = withTelemetryAge(resolveTorqueState(health), health)
+        binding.rowAutoAiCanValue.text = resolveAutoAiCanState()
+        binding.rowJancarIcarValue.text = resolveJancarIcarState()
         configureTorqueButton(binding.btnOpenTorque)
         configureMapButton(binding.btnTestMap)
         binding.rowThermalValue.text = if (health.thermalActive) {
@@ -102,6 +104,36 @@ class SettingsHealthStatusController(
             else -> "ESPERANDO"
         }
 
+    private fun resolveAutoAiCanState(): String {
+        val state = JancarCanBusClient.state.value
+        val age = sourceAge(state.lastDashboardAtMs)
+        val data = listOfNotNull(
+            state.rpm.asKnownOrNull()?.let { "RPM $it" },
+            state.speed.asKnownOrNull()?.let { "${it}km/h" },
+            state.ambientTemp.asKnownOrNull()?.let { "${it}°" }
+        ).joinToString(" · ")
+        return when {
+            state.lastDashboardAtMs > 0L && data.isNotBlank() -> "OK $data$age"
+            state.connected -> "CONECTADO ${state.lastEvent.uppercase()}"
+            else -> "OFF ${state.lastEvent.uppercase()}"
+        }
+    }
+
+    private fun resolveJancarIcarState(): String {
+        val state = JancarCarServiceClient.state.value
+        val age = sourceAge(state.lastSampleAtMs)
+        val data = listOfNotNull(
+            state.rpm.asKnownOrNull()?.let { "RPM $it" },
+            state.speed.asKnownOrNull()?.let { "${it}km/h" },
+            state.doorMask.asKnownOrNull()?.let { "DOOR $it" }
+        ).joinToString(" · ")
+        return when {
+            state.lastSampleAtMs > 0L && data.isNotBlank() -> "OK $data$age"
+            state.connected -> "CONECTADO ${state.lastEvent.uppercase()}"
+            else -> "OFF ${state.lastEvent.uppercase()}"
+        }
+    }
+
     private fun withTelemetryAge(label: String, health: LauncherEventBus.HealthState): String {
         if (health.lastTelemetryAtMs <= 0L || label == "NO INSTALADO" || label == "--") return label
         val ageSeconds = ((SystemClock.elapsedRealtime() - health.lastTelemetryAtMs) / 1000L)
@@ -115,6 +147,15 @@ class SettingsHealthStatusController(
         } else {
             "${ageSeconds / AGE_MINUTE_SECONDS}m"
         }
+
+    private fun sourceAge(timestampMs: Long): String {
+        if (timestampMs <= 0L) return ""
+        val ageSeconds = ((SystemClock.elapsedRealtime() - timestampMs) / 1000L).coerceAtLeast(0L)
+        return " · ${formatAge(ageSeconds)}"
+    }
+
+    private fun Int.asKnownOrNull(): Int? =
+        takeIf { it != Int.MIN_VALUE }
 
     private fun resolveGpsState(health: LauncherEventBus.HealthState): String {
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
