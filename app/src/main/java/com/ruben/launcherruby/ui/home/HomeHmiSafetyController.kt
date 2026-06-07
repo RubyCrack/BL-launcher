@@ -69,8 +69,11 @@ class HomeHmiSafetyController(
                 runCatching {
                     val thermalFile = File(THERMAL_ZONE_0_PATH)
                     if (!thermalFile.exists()) return@runCatching null
-                    val rawTemp = thermalFile.readText().trim().toInt()
-                    if (rawTemp > THERMAL_MILLI_CELSIUS_THRESHOLD) rawTemp / THERMAL_MILLI_CELSIUS_THRESHOLD else rawTemp
+                    // Timeout defensivo: si el kernel se bloquea, no matamos el thread pool para siempre
+                    kotlinx.coroutines.withTimeoutOrNull(2000L) {
+                        val rawTemp = thermalFile.readText().trim().toInt()
+                        if (rawTemp > THERMAL_MILLI_CELSIUS_THRESHOLD) rawTemp / THERMAL_MILLI_CELSIUS_THRESHOLD else rawTemp
+                    }
                 }.getOrNull()
             } ?: return@launch
 
@@ -87,16 +90,20 @@ class HomeHmiSafetyController(
 
     private fun applySafetyHmi() {
         reducedBySpeed = true
+        controlsLayout?.animate()?.cancel()
         controlsLayout?.animate()?.alpha(0f)?.setDuration(HMI_ANIMATION_MS)?.withLayer()?.withEndAction {
             if (reducedBySpeed) controlsLayout?.visibility = View.GONE
         }?.start()
+        songTitle?.animate()?.cancel()
         songTitle?.animate()?.scaleX(HMI_TITLE_SCALE)?.scaleY(HMI_TITLE_SCALE)?.setDuration(HMI_ANIMATION_MS)?.withLayer()?.start()
     }
 
     private fun restoreNormalHmi() {
         reducedBySpeed = false
         restoreMusicControls()
+        controlsLayout?.animate()?.cancel()
         controlsLayout?.animate()?.alpha(1f)?.setDuration(HMI_ANIMATION_MS)?.withLayer()?.start()
+        songTitle?.animate()?.cancel()
         songTitle?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(HMI_ANIMATION_MS)?.withLayer()?.start()
     }
 
@@ -127,6 +134,7 @@ class HomeHmiSafetyController(
         private const val THERMAL_DISABLE_C = 65
 
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-        private val thermalDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
+        // Aumentado a 2 para evitar que un solo file-lock bloquee el watchdog completo
+        private val thermalDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(2)
     }
 }
