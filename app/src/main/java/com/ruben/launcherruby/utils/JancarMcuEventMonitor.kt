@@ -53,6 +53,7 @@ object JancarMcuEventMonitor {
 
             val logLine = "[${System.currentTimeMillis()}] $action | extras: $extrasDump"
             Log.d(TAG, logLine)
+            com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.log(logLine)
 
             _state.update { current ->
                 val newLog = (current.rawLog + "\n" + logLine).takeLast(2000) // Keep last 2000 chars
