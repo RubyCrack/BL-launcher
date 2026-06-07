@@ -495,6 +495,21 @@ class MusicManager(private val context: Context) {
         ultimoEstadoRadioValido    = null
         ultimaCaratulaRadioValida  = null
         controladorActivo?.registerCallback(mediaCallback)
+
+        // FIX-PKG-PREF: si la nueva sesión activa es de una app distinta al paquete
+        // preferido Y está reproduciendo/buffering activamente, actualizamos el preferido.
+        // Esto corrige el caso en que el usuario abre Deezer o RockFM directamente
+        // sin pasar por seleccionarApp(): el paquete preferido quedaba apuntando a la
+        // última app guardada (p.ej. Spotify) y el icono del dock no se actualizaba.
+        nuevo?.let { ctrl ->
+            val estado = ctrl.playbackState?.state
+            val activo = estado == PlaybackState.STATE_PLAYING ||
+                    estado == PlaybackState.STATE_BUFFERING
+            if (activo && ctrl.packageName != paquetePreferido) {
+                paquetePreferido = ctrl.packageName
+            }
+        }
+
         nuevo?.packageName?.let { precargarNombreApp(it) }
         requestUpdate()
     }
@@ -517,28 +532,23 @@ class MusicManager(private val context: Context) {
         }
     }
 
+    private fun isSesionActiva(controller: MediaController): Boolean {
+        val estado = controller.playbackState?.state
+        return estado == PlaybackState.STATE_PLAYING || estado == PlaybackState.STATE_BUFFERING
+    }
+
     private fun seleccionarSesionActiva(controllers: List<MediaController>): MediaController? {
-        var primera: MediaController? = null
-        var preferida: MediaController? = null
-        var reproduciendo: MediaController? = null
         val paqueteObjetivo = paquetePreferido
         val protegerRadioNativa = JancarAppCatalog.isNativeRadioPackage(paqueteObjetivo)
 
-        for (controller in controllers) {
-            if (protegerRadioNativa && JancarAppCatalog.isNativeBluetoothSourcePackage(controller.packageName)) {
-                continue
-            }
-            if (primera == null) primera = controller
-            if (preferida == null && controller.packageName == paqueteObjetivo) preferida = controller
-            if (reproduciendo == null &&
-                controller.playbackState?.state == PlaybackState.STATE_PLAYING
-            ) {
-                reproduciendo = controller
-            }
-            if (reproduciendo != null && (paqueteObjetivo == null || preferida != null)) break
+        val selectables = controllers.filterNot {
+            protegerRadioNativa && JancarAppCatalog.isNativeBluetoothSourcePackage(it.packageName)
         }
 
-        return reproduciendo ?: preferida ?: primera
+        return selectables.firstOrNull { it.packageName == paqueteObjetivo && isSesionActiva(it) }
+            ?: selectables.firstOrNull { isSesionActiva(it) }
+            ?: selectables.firstOrNull { it.packageName == paqueteObjetivo }
+            ?: selectables.firstOrNull()
     }
 
     private fun publicarEstado(generation: Long) {
@@ -569,7 +579,18 @@ class MusicManager(private val context: Context) {
     private fun publicarEstadoSinControlador(generation: Long) {
         synchronized(publicationLock) {
             if (generation == lifecycleGeneration.get()) {
-                val packageName = paquetePreferido ?: ""
+                // FIX-PKG-GHOST: no emitir el paquete preferido si la app no está instalada.
+                // Sin este fix, publicarEstadoSinControlador() emitía paquetePreferido
+                // (p.ej. "com.spotify.music") aunque Spotify no estuviera instalado.
+                // HomeActivity.actualizarIconoApp() intentaba cargar su icono, fallaba
+                // silenciosamente, y cacheUltimoPaquete quedaba fijado a "com.spotify.music",
+                // bloqueando actualizaciones futuras cuando llegaba Deezer o RockFM.
+                val packageName = paquetePreferido?.takeIf { pkg ->
+                    pkg.isNotBlank() && runCatching {
+                        context.packageManager.getApplicationInfo(pkg, 0)
+                        true
+                    }.getOrDefault(false)
+                } ?: ""
                 _state.value = MusicState(
                     paqueteApp = packageName,
                     appName = packageName.takeIf { it.isNotBlank() }?.let(::obtenerNombreApp).orEmpty()

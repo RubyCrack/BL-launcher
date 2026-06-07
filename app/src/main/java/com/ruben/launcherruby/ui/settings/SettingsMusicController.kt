@@ -32,6 +32,7 @@ class SettingsMusicController(
         configureToggle(binding.btnResumeOff, binding.btnResumeOn, Prefs.Key.AUTO_RESUME, false)
         configureToggle(binding.btnMusicWidgetOff, binding.btnMusicWidgetOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)
         configureDynamicAlbumBackground(binding)
+        configureVinylEffect(binding)
         configureWave(binding)
         configureMusicProgressStyle(binding)
     }
@@ -78,6 +79,28 @@ class SettingsMusicController(
                 },
                 onCancel = { update(false) }
             )
+        }
+    }
+
+    private fun configureVinylEffect(binding: TabFeaturesMusicBinding) {
+        val buttonOff = binding.btnVinylOff
+        val buttonOn = binding.btnVinylOn
+
+        fun update(on: Boolean) {
+            updateButtonState(buttonOff, !on)
+            updateButtonState(buttonOn, on)
+        }
+
+        update(profilePrefs.getBoolean(Prefs.Key.VINYL_EFFECT, Prefs.Default.VINYL_EFFECT))
+        
+        buttonOff.setOnClickListener {
+            profilePrefs.putBoolean(Prefs.Key.VINYL_EFFECT, false)
+            update(false)
+        }
+        
+        buttonOn.setOnClickListener {
+            profilePrefs.putBoolean(Prefs.Key.VINYL_EFFECT, true)
+            update(true)
         }
     }
 

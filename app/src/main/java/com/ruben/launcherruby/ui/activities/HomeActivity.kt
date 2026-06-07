@@ -259,6 +259,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private var ultimoEstadoNoche: Boolean? = null
     private var ultimoEstadoLuces: Boolean? = null
     private var ultimoEstado:      MusicManager.MusicState? = null
+    private var vinylAnimator:     android.animation.ObjectAnimator? = null
     private var albumGlowAnimator: android.animation.ObjectAnimator? = null
     private var dynamicAlbumBackgroundCache: Boolean? = null
     private var cachedMusicProgressStyle: String? = null
@@ -816,6 +817,16 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             cacheUltimasRpm = rpmTexto
         }
 
+        val colorBorde = if (state.rpm >= 4000) {
+            android.graphics.Color.parseColor("#FF1744") // Redline
+        } else if (state.rpm >= 3000) {
+            android.graphics.Color.parseColor("#FF9100") // Power Band
+        } else {
+            android.graphics.Color.parseColor("#33FFFFFF") // Normal
+        }
+        classicUi?.cardRpmMap?.strokeColor = colorBorde
+        cardUi?.rpmWidget?.strokeColor = colorBorde
+
         if (ahora - ultimoUpdateVisualTacho >= GATING_TACHO_MS) {
             tachoViewCard?.setRpm(state.rpm)
             performanceUi?.tachoViewPerformance?.setRpm(state.rpm)
@@ -863,7 +874,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private fun actualizarEstadoTermicoPerformance(active: Boolean, tempC: Int?) {
         val baseText = tempC?.let { "CPU $it°C" } ?: "THERMAL OK"
         val texto = if (active) "THERMAL OVERHEAT" else baseText
-        
+
         if (texto == cacheUltimoTermico) return
         performanceUi?.txtThermalStatusPerf?.text = texto
         performanceUi?.txtThermalStatusPerf?.setTextColor(
@@ -999,6 +1010,33 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             albumGlowView?.alpha = 0f
             albumGlowView?.visibility = View.GONE
         }
+        actualizarEfectoVinilo(state.reproduciendo)
+    }
+
+    private fun actualizarEfectoVinilo(reproduciendo: Boolean) {
+        val vinylEnabled = profilePrefs.getBoolean(Prefs.Key.VINYL_EFFECT, Prefs.Default.VINYL_EFFECT)
+        val card = albumCard as? com.google.android.material.card.MaterialCardView ?: return
+        if (vinylEnabled) {
+            val radius = card.height.toFloat() / 2f
+            if (radius > 0) card.radius = radius
+            if (vinylAnimator == null) {
+                vinylAnimator = android.animation.ObjectAnimator.ofFloat(card, "rotation", 0f, 360f).apply {
+                    duration = 10000
+                    repeatCount = android.animation.ObjectAnimator.INFINITE
+                    interpolator = android.view.animation.LinearInterpolator()
+                }
+            }
+            if (reproduciendo) {
+                if (vinylAnimator?.isPaused == true) vinylAnimator?.resume()
+                else if (vinylAnimator?.isStarted != true) vinylAnimator?.start()
+            } else {
+                vinylAnimator?.pause()
+            }
+        } else {
+            vinylAnimator?.cancel()
+            card.rotation = 0f
+            card.radius = 24f * resources.displayMetrics.density // ~24dp
+        }
     }
 
     private fun gestionarVisualizador(state: MusicManager.MusicState) {
@@ -1071,15 +1109,44 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
 
+    private fun aplicarTextoMusica(titulo: String, subtitulo: String) {
+        txtSongName?.text = titulo
+        txtArtistAndAlbum?.text = subtitulo
+        txtArtistAndAlbum?.visibility = if (subtitulo.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    private fun animarCambioTexto(v: View?, onMiddle: () -> Unit) {
+        v ?: return
+        v.animate().cancel()
+        v.animate().translationX(-50f).alpha(0f).setDuration(150).withLayer().withEndAction {
+            onMiddle()
+            v.translationX = 50f
+            v.animate().translationX(0f).alpha(1f).setDuration(200).withLayer().start()
+        }.start()
+    }
+
     private fun actualizarTextoMusica(state: MusicManager.MusicState) {
         val titulo = tituloMusicaMostrable(state)
         val subtitulo = subtituloMusicaMostrable(state)
         val textKey = "$titulo|$subtitulo"
         if (textKey == cacheUltimoTitulo) return
 
-        txtSongName?.text = titulo
-        txtArtistAndAlbum?.text = subtitulo
-        txtArtistAndAlbum?.visibility = if (subtitulo.isBlank()) View.GONE else View.VISIBLE
+        val doSlide = ultimoEstado?.reproduciendo == true && !cacheUltimoTitulo.isNullOrEmpty()
+
+        if (doSlide) {
+            animarCambioTexto(txtSongName) { txtSongName?.text = titulo }
+            animarCambioTexto(txtArtistAndAlbum) {
+                txtArtistAndAlbum?.text = subtitulo
+                txtArtistAndAlbum?.visibility = if (subtitulo.isBlank()) View.GONE else View.VISIBLE
+            }
+        } else {
+            listOfNotNull(txtSongName, txtArtistAndAlbum).forEach { v ->
+                v.animate().cancel()
+                v.alpha = 1f
+                v.translationX = 0f
+            }
+            aplicarTextoMusica(titulo, subtitulo)
+        }
         cacheUltimoTitulo = textKey
     }
 
@@ -1129,6 +1196,10 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 btnMusic.setImageDrawable(icon)
                 btnMusic.imageTintList = null
             } else if (!isDestroyed && state.paqueteApp == cacheUltimoPaquete) {
+                // FIX-ICON-CACHE: la app no está instalada → limpiar cacheUltimoPaquete
+                // para que la próxima actualización de estado (con otra app) no quede
+                // bloqueada por la guardia `if (state.paqueteApp == cacheUltimoPaquete)`.
+                cacheUltimoPaquete = null
                 btnMusic.setImageResource(R.drawable.ic_music_note)
                 aplicarTemaSeleccionado()
             }
@@ -1136,13 +1207,24 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun actualizarCaratula(bitmap: Bitmap?) {
-        // WOW Factor: Bounce de carátula solo cuando cambia
-        if (ultimoEstado?.reproduciendo == true && !fmTunerModeActive) {
-            albumCard?.animate()?.scaleX(0.95f)?.scaleY(0.95f)?.setDuration(100)?.withLayer()?.withEndAction {
-                albumCard?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(150)?.withLayer()?.start()
-            }?.start()
-        }
+        val doSlide = ultimoEstado?.reproduciendo == true && !fmTunerModeActive && imgAlbum?.drawable != null
+        albumCard?.animate()?.cancel()
 
+        if (doSlide) {
+            albumCard?.animate()?.translationX(-50f)?.alpha(0f)?.setDuration(150)?.withLayer()?.withEndAction {
+                procesarNuevaCaratula(bitmap)
+                albumCard?.translationX = 50f
+                albumCard?.animate()?.translationX(0f)?.alpha(1f)?.setDuration(200)?.withLayer()?.start()
+            }?.start()
+        } else {
+            albumCard?.alpha = 1f
+            albumCard?.translationX = 0f
+            procesarNuevaCaratula(bitmap)
+        }
+        if (ui is Binding.Card) (btnPlayPause as? ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
+    }
+
+    private fun procesarNuevaCaratula(bitmap: Bitmap?) {
         if (bitmap != null) {
             imgAlbum?.setImageBitmap(bitmap)
             if (ultimoEstado?.esCaratulaParaPalette == true) {
@@ -1156,7 +1238,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             imgAlbum?.setImageResource(R.drawable.ic_music_note)
             aplicarTemaSeleccionado()
         }
-        if (ui is Binding.Card) (btnPlayPause as? ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
+        actualizarEfectoVinilo(ultimoEstado?.reproduciendo == true)
     }
 
     private fun actualizarProgreso(state: MusicManager.MusicState) {
