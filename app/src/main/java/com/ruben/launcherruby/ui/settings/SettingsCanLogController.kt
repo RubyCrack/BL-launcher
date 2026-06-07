@@ -10,8 +10,11 @@ import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
 import com.ruben.launcherruby.utils.AlertUtils
 import com.ruben.launcherruby.utils.CanBusDiagnosticLogger
 import com.ruben.launcherruby.utils.DispatcherProvider
+import com.ruben.launcherruby.utils.JancarAppCatalog
+import com.ruben.launcherruby.utils.JancarCarServiceClient
 import com.ruben.launcherruby.utils.JancarCanBusClient
 import com.ruben.launcherruby.utils.LauncherEventBus
+import com.ruben.launcherruby.utils.MapDiagnostics
 import com.ruben.launcherruby.utils.Prefs
 import com.ruben.launcherruby.utils.ProfilePrefsManager
 import kotlinx.coroutines.launch
@@ -33,6 +36,7 @@ class SettingsCanLogController(
         tabBinding.btnStartCanLog.setOnClickListener {
             CanBusDiagnosticLogger.startSession(context)
             JancarCanBusClient.captureSnapshot()
+            JancarCarServiceClient.captureSnapshot()
         }
         tabBinding.btnStopCanLog.setOnClickListener {
             requestStopWithPermission()
@@ -81,6 +85,9 @@ class SettingsCanLogController(
     private fun buildDiagnosticSnapshot(): String {
         val health = LauncherEventBus.health.value
         val canLogState = CanBusDiagnosticLogger.state.value
+        val nativeCan = JancarCanBusClient.state.value
+        val jancarCar = JancarCarServiceClient.state.value
+        val maps = MapDiagnostics.inspect(context)
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         return buildString {
             appendLine("BLACKBIRD DIAGNOSTIC SNAPSHOT")
@@ -97,6 +104,14 @@ class SettingsCanLogController(
             appendLine("gpsAccuracyM=${health.lastGpsAccuracyM ?: "--"}")
             appendLine("gpsProvider=${health.lastGpsProvider ?: "--"}")
             appendLine()
+            appendLine("[maps]")
+            appendLine("apiKeyPresent=${maps.apiKeyPresent}")
+            appendLine("playServicesOk=${maps.playServicesOk}")
+            appendLine("playServicesStatus=${maps.playServicesStatus}")
+            appendLine("internetLikelyOk=${maps.internetLikelyOk}")
+            appendLine("lastMapReadyAgeMs=${maps.lastMapReadyAgeMs ?: "--"}")
+            appendLine("lastError=${maps.lastError ?: "--"}")
+            appendLine()
             appendLine("[permissions]")
             appendLine("location=${permissionGranted(Manifest.permission.ACCESS_FINE_LOCATION)}")
             appendLine("audio=${permissionGranted(Manifest.permission.RECORD_AUDIO)}")
@@ -110,13 +125,19 @@ class SettingsCanLogController(
             }
             appendLine()
             appendLine("[apps]")
-            appendLine("nav=${profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)}")
-            appendLine("phone=${prefs.getString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE)}")
-            appendLine("search=${prefs.getString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH)}")
-            appendLine("music=${profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, "")}")
+            appendAppStatus("torque", TORQUE_PACKAGE)
+            appendAppStatus("profilePapa", prefs.getString(Prefs.Key.PKG_PAPA, context.packageName) ?: context.packageName)
+            appendAppStatus("profileRuben", prefs.getString(Prefs.Key.PKG_RUBEN, context.packageName) ?: context.packageName)
+            appendAppStatus("nav", profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV))
+            appendAppStatus("phone", prefs.getString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE) ?: Prefs.Default.PKG_PHONE)
+            appendAppStatus("search", prefs.getString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH) ?: Prefs.Default.PKG_SEARCH)
+            profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, "").takeIf { it.isNotBlank() }?.let {
+                appendAppStatus("music", it)
+            } ?: appendLine("music=--")
             appendLine()
             appendLine("[profile_prefs]")
             appendLine("theme=${profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)}")
+            appendLine("radioRealMode=${profilePrefs.getBoolean(Prefs.Key.RADIO_REAL_MODE, Prefs.Default.RADIO_REAL_MODE)}")
             appendLine("dashboard=${profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)}")
             appendLine("mapStyle=${profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)}")
             appendLine("musicProgress=${profilePrefs.getString(Prefs.Key.MUSIC_PROGRESS_STYLE, Prefs.Default.MUSIC_PROGRESS_STYLE)}")
@@ -128,8 +149,38 @@ class SettingsCanLogController(
             appendLine("file=${canLogState.fileName ?: "--"}")
             appendLine("exportStatus=${canLogState.exportStatus ?: "--"}")
             appendLine("destination=${CanBusDiagnosticLogger.exportDestinationLabel(context)}")
+            appendLine()
+            appendLine("[native_can]")
+            appendLine("connected=${nativeCan.connected}")
+            appendLine("lastEvent=${nativeCan.lastEvent}")
+            appendLine("lastDashboardAgeMs=${ageMs(nativeCan.lastDashboardAtMs)}")
+            appendLine("rpm=${nativeCan.rpm.asDiagnosticValue()}")
+            appendLine("speed=${nativeCan.speed.asDiagnosticValue()}")
+            appendLine("gear=${nativeCan.gear.asDiagnosticValue()}")
+            appendLine("coolantTemp=${nativeCan.coolantTemp.asDiagnosticValue()}")
+            appendLine("ambientTemp=${nativeCan.ambientTemp.asDiagnosticValue()}")
+            appendLine()
+            appendLine("[jancar_icar]")
+            appendLine("connected=${jancarCar.connected}")
+            appendLine("lastEvent=${jancarCar.lastEvent}")
+            appendLine("lastSampleAgeMs=${ageMs(jancarCar.lastSampleAtMs)}")
+            appendLine("rpm=${jancarCar.rpm.asDiagnosticValue()}")
+            appendLine("speed=${jancarCar.speed.asDiagnosticValue()}")
+            appendLine("steeringAngle=${jancarCar.steeringAngle.asDiagnosticValue()}")
+            appendLine("doorMask=${jancarCar.doorMask.asDiagnosticValue()}")
+            appendLine("lightMask=${jancarCar.lightMask.asDiagnosticValue()}")
+            appendLine("headLightOn=${jancarCar.headLightOn ?: "--"}")
+            appendLine("outsideTempRaw=${jancarCar.outsideTempRaw.asDiagnosticValue()}")
+            appendLine("vin=${jancarCar.vin.ifBlank { "--" }}")
         }
     }
+
+    private fun StringBuilder.appendAppStatus(label: String, packageName: String) {
+        appendLine("$label=$packageName installed=${isPackageInstalled(packageName)} launchable=${JancarAppCatalog.isLaunchable(context, packageName)}")
+    }
+
+    private fun isPackageInstalled(packageName: String): Boolean =
+        runCatching { context.packageManager.getPackageInfo(packageName, 0) }.isSuccess
 
     private fun permissionGranted(permission: String): Boolean =
         androidx.core.content.ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
@@ -137,8 +188,12 @@ class SettingsCanLogController(
     private fun ageMs(timestampMs: Long): String =
         if (timestampMs > 0L) (android.os.SystemClock.elapsedRealtime() - timestampMs).coerceAtLeast(0L).toString() else "--"
 
+    private fun Int.asDiagnosticValue(): String =
+        takeIf { it != Int.MIN_VALUE }?.toString() ?: "--"
+
     companion object {
         private const val DISABLED_ALPHA = 0.45f
         private const val ENABLED_ALPHA = 1f
+        private const val TORQUE_PACKAGE = "org.prowl.torque"
     }
 }

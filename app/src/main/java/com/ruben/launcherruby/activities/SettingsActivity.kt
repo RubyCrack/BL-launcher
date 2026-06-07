@@ -19,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -28,6 +29,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.graphics.toColorInt
 import androidx.core.view.children
+import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
@@ -64,6 +66,7 @@ import com.ruben.launcherruby.utils.DispatcherProvider
 import com.ruben.launcherruby.utils.JancarAppCatalog
 import com.ruben.launcherruby.utils.LauncherEventBus
 import com.ruben.launcherruby.utils.MapManager
+import com.ruben.launcherruby.utils.MotionSettingsManager
 import com.ruben.launcherruby.utils.Prefs
 import com.ruben.launcherruby.utils.ProfilePrefsManager
 import com.ruben.launcherruby.utils.ThemeManager
@@ -113,6 +116,7 @@ class SettingsActivity : AppCompatActivity() {
     private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.io
 
     private val viewCache = mutableMapOf<String, WeakReference<View>>()
+    private val tabHostCache = mutableMapOf<String, WeakReference<View>>()
 
     private var sectionStateJob: Job? = null
     private val settingsCanLogController by lazy {
@@ -270,6 +274,7 @@ class SettingsActivity : AppCompatActivity() {
         window.ocultarBarrasSistema()
         aplicarBrilloGuardado()
         ThemeManager.applyTheme(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), binding.animatedBackground)
+        aplicarModoMovimientoSettings()
         settingsUiStyler.applyLightThemeContrast(binding.contenidoSettings)
 
         // Refrescar la pestaña de permisos si estamos en ella
@@ -350,25 +355,64 @@ class SettingsActivity : AppCompatActivity() {
                 init(it)
             }
             viewCache[cacheKey] = WeakReference(vista)
+            tabHostCache.remove(cacheKey)
         }
-        if (vista.parent === contenedor) return
-        (vista.parent as? ViewGroup)?.removeView(vista)
+        val host = tabHostCache[cacheKey]?.get() ?: crearTabHost(cacheKey, vista)
+        if (host.parent === contenedor) return
+        (host.parent as? ViewGroup)?.removeView(host)
         
         // Animacion de salida (opcional pero complejo con recycle, mejor vaciamos y animamos entrada)
         contenedor.removeAllViews()
-        contenedor.addView(vista)
+        contenedor.addView(host)
         
-        // WoW Factor: Transición fluida estilo iOS/MBUX
-        vista.alpha = 0f
-        vista.translationX = 80f
-        vista.animate()
-            .alpha(1f)
-            .translationX(0f)
-            .setDuration(300)
-            .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
-            .start()
+        if (MotionSettingsManager.allowsScreenTransitions(
+                profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
+            )
+        ) {
+            // WoW Factor: Transición fluida estilo iOS/MBUX
+            host.alpha = 0f
+            host.translationX = 80f
+            host.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(300)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
+                .start()
+        } else {
+            host.animate().cancel()
+            host.alpha = 1f
+            host.translationX = 0f
+        }
 
-        settingsUiStyler.applyLightThemeContrast(vista)
+        settingsUiStyler.applyLightThemeContrast(host)
+    }
+
+    private fun crearTabHost(cacheKey: String, content: View): View {
+        if (content is ScrollView || content is NestedScrollView) {
+            tabHostCache[cacheKey] = WeakReference(content)
+            return content
+        }
+
+        (content.parent as? ViewGroup)?.removeView(content)
+        val host = NestedScrollView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            isFillViewport = false
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            setPadding(0, 0, 0, dpSettings(28))
+            addView(
+                content,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        tabHostCache[cacheKey] = WeakReference(host)
+        return host
     }
 
     private fun dpSettings(value: Int): Int =
@@ -636,6 +680,7 @@ class SettingsActivity : AppCompatActivity() {
             val tabBinding = TabDisplayDarkmodeBinding.bind(v)
             setupDarkModeButtons(tabBinding)
             setupScreenOnButtons(tabBinding)
+            setupMotionButtons(tabBinding)
         }
     }
 
@@ -666,6 +711,43 @@ class SettingsActivity : AppCompatActivity() {
         selP(profilePrefs.getBoolean(Prefs.Key.PANTALLA_ON, true), false)
         btnOff.setOnClickListener { selP(false, true) }
         btnOn.setOnClickListener  { selP(true, true) }
+    }
+
+    private fun setupMotionButtons(tabBinding: TabDisplayDarkmodeBinding) {
+        val btns = mapOf(
+            MotionSettingsManager.MODE_NORMAL to tabBinding.btnMotionNormal,
+            MotionSettingsManager.MODE_REDUCED to tabBinding.btnMotionReduced,
+            MotionSettingsManager.MODE_OFF to tabBinding.btnMotionOff
+        )
+
+        fun select(mode: String, persist: Boolean) {
+            val normalized = MotionSettingsManager.normalize(mode)
+            if (persist) profilePrefs.putString(Prefs.Key.MOTION_MODE, normalized)
+            btns.forEach { (key, button) -> actualizarEstadoBoton(button, key == normalized) }
+            aplicarModoMovimientoSettings()
+        }
+
+        select(profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE), false)
+        btns.forEach { (mode, button) ->
+            button.setOnClickListener { select(mode, true) }
+        }
+
+        tabBinding.switchReduceMotionDriving.isChecked = profilePrefs.getBoolean(
+            Prefs.Key.REDUCE_MOTION_WHILE_DRIVING,
+            Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
+        )
+        tabBinding.switchReduceMotionDriving.setOnCheckedChangeListener { _, isChecked ->
+            profilePrefs.putBoolean(Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, isChecked)
+        }
+    }
+
+    private fun aplicarModoMovimientoSettings() {
+        val mode = profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
+        if (MotionSettingsManager.allowsDecorativeMotion(mode)) {
+            binding.animatedBackground.reanudarAnimador()
+        } else {
+            binding.animatedBackground.pausarAnimador()
+        }
     }
 
     private fun configurarShowBrightness(contenido: FrameLayout) {

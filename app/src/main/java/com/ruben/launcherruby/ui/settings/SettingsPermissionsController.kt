@@ -2,11 +2,13 @@ package com.ruben.launcherruby.ui.settings
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.View
 import android.widget.TextView
@@ -53,6 +55,13 @@ class SettingsPermissionsController(
             binding.btnBluetooth,
             bluetoothPermissions(),
             REQ_BLUETOOTH
+        )
+        configureSpecialPermissionRow(
+            binding.rowBattery,
+            binding.estadoBattery,
+            binding.btnBattery,
+            ::isIgnoringBatteryOptimizations,
+            ::openBatteryOptimizationSettings
         )
 
         binding.btnGrantAllPermissions.setOnClickListener {
@@ -159,6 +168,20 @@ class SettingsPermissionsController(
 
     private fun openNotificationListenerSettings() {
         activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val powerManager = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
+        return powerManager.isIgnoringBatteryOptimizations(activity.packageName)
+    }
+
+    private fun openBatteryOptimizationSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        } else {
+            openNativeSettings()
+        }
     }
 
     private fun openNativeSettings() {

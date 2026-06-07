@@ -55,6 +55,7 @@ class MusicManager(private val context: Context) {
         val album: String = "",
         val reproduciendo: Boolean = false,
         val paqueteApp: String = "",
+        val appName: String = "",
         val duracion: Long = 0L,
         val posicion: Long = 0L,
         val esCaratulaParaPalette: Boolean = true,
@@ -119,6 +120,7 @@ class MusicManager(private val context: Context) {
             "com.jancar.radio"      to radioApp("Radio", usaSkip = false, nativa = true),
             "com.xyauto.radio"      to radioApp("Radio", usaSkip = false, nativa = true),
         )
+
     }
 
     // ── Perfiles explícitos ───────────────────────────────────────────────
@@ -356,10 +358,20 @@ class MusicManager(private val context: Context) {
 
     fun seleccionarApp(paquete: String) {
         paquetePreferido = paquete
+        precargarNombreApp(paquete)
         JancarAppCatalog.launch(context, paquete, Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    fun getPaqueteActivo(): String? = controladorActivo?.packageName ?: paquetePreferido
+    fun getPaqueteActivo(): String? {
+        val preferred = paquetePreferido
+        val active = controladorActivo?.packageName
+        if (JancarAppCatalog.isNativeRadioPackage(preferred) &&
+            JancarAppCatalog.isNativeBluetoothSourcePackage(active)
+        ) {
+            return preferred
+        }
+        return active ?: preferred
+    }
 
     fun estaReproduciendo(): Boolean {
         val ctrl   = controladorActivo ?: return false
@@ -369,6 +381,12 @@ class MusicManager(private val context: Context) {
     }
 
     fun esRadioActiva(): Boolean {
+        val preferred = paquetePreferido
+        if (JancarAppCatalog.isNativeRadioPackage(preferred) &&
+            JancarAppCatalog.isNativeBluetoothSourcePackage(controladorActivo?.packageName)
+        ) {
+            return true
+        }
         controladorActivo ?: return false
         return perfilActual()?.esRadio == true
     }
@@ -493,8 +511,12 @@ class MusicManager(private val context: Context) {
         var preferida: MediaController? = null
         var reproduciendo: MediaController? = null
         val paqueteObjetivo = paquetePreferido
+        val protegerRadioNativa = JancarAppCatalog.isNativeRadioPackage(paqueteObjetivo)
 
         for (controller in controllers) {
+            if (protegerRadioNativa && JancarAppCatalog.isNativeBluetoothSourcePackage(controller.packageName)) {
+                continue
+            }
             if (primera == null) primera = controller
             if (preferida == null && controller.packageName == paqueteObjetivo) preferida = controller
             if (reproduciendo == null &&
@@ -535,7 +557,11 @@ class MusicManager(private val context: Context) {
     private fun publicarEstadoSinControlador(generation: Long) {
         synchronized(publicationLock) {
             if (generation == lifecycleGeneration.get()) {
-                _state.value = MusicState(paqueteApp = paquetePreferido ?: "")
+                val packageName = paquetePreferido ?: ""
+                _state.value = MusicState(
+                    paqueteApp = packageName,
+                    appName = packageName.takeIf { it.isNotBlank() }?.let(::obtenerNombreApp).orEmpty()
+                )
             }
         }
     }
@@ -648,6 +674,7 @@ class MusicManager(private val context: Context) {
             album                 = p.meta?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "",
             reproduciendo         = p.reproduciendo,
             paqueteApp            = p.packageName,
+            appName               = obtenerNombreApp(p.packageName),
             duracion              = if (p.perfil?.ignorarDuracion == true) 0L
             else p.meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
             posicion              = p.playbackState?.position ?: 0L,
@@ -678,6 +705,7 @@ class MusicManager(private val context: Context) {
                 artista = "",
                 reproduciendo = reproduciendo,
                 paqueteApp = packageName,
+                appName = obtenerNombreApp(packageName),
                 esCaratulaParaPalette = false,
                 esRadioNativaSinCaratula = true,
                 frecuenciaRadio = frecuencia
@@ -693,6 +721,7 @@ class MusicManager(private val context: Context) {
                 artista               = artista.substringBefore(" - ").trim(),
                 reproduciendo         = reproduciendo,
                 paqueteApp            = packageName,
+                appName               = obtenerNombreApp(packageName),
                 esCaratulaParaPalette = !esGenerica
             ).also { ultimoEstadoRadioValido = it }
         } else {
@@ -701,6 +730,7 @@ class MusicManager(private val context: Context) {
                     titulo                = perfil.nombreMostrable ?: "",
                     reproduciendo         = reproduciendo,
                     paqueteApp            = packageName,
+                    appName               = obtenerNombreApp(packageName),
                     esCaratulaParaPalette = false
                 )
         }

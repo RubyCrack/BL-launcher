@@ -2,19 +2,18 @@ package com.ruben.launcherruby.ui.home
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.drawable.Drawable
 import android.view.View
-import android.view.ViewGroup
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.PopupWindow
-import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.ruben.launcherruby.R
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.ruben.launcherruby.adapters.AppSelectionAdapter
+import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
+import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.utils.DispatcherProvider
 import com.ruben.launcherruby.utils.JancarAppCatalog
 import com.ruben.launcherruby.utils.MusicManager
+import com.ruben.launcherruby.utils.Prefs
+import com.ruben.launcherruby.utils.ProfilePrefsManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -22,12 +21,12 @@ import java.util.Locale
 class HomeMusicAppSelectorController(
     private val activity: Activity,
     private val lifecycleScope: LifecycleCoroutineScope,
-    private val musicManager: MusicManager
+    private val musicManager: MusicManager,
+    private val profilePrefs: ProfilePrefsManager = ProfilePrefsManager(activity)
 ) {
-    private data class MusicAppEntry(val label: String, val packageName: String, val icon: Drawable?)
-
-    private var musicAppsCache: List<MusicAppEntry>? = null
-    private var menuMusicaPopup: PopupWindow? = null
+    private var musicAppsCache: List<Pair<String, String>>? = null
+    private var selectorDialog: AlertDialog? = null
+    private var selectorRequestId = 0
 
     fun openActiveOrSelector(anchor: View) {
         val packageName = musicManager.getPaqueteActivo()
@@ -36,44 +35,44 @@ class HomeMusicAppSelectorController(
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun showSelector(anchor: View) {
-        menuMusicaPopup?.dismiss()
-        val parent = activity.window.decorView.findViewById<ViewGroup>(android.R.id.content)
-        val view = activity.layoutInflater.inflate(R.layout.popup_musica, parent, false)
-        val container = view.findViewById<LinearLayout>(R.id.menuContenedor)
-        menuMusicaPopup = PopupWindow(view, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-            elevation = POPUP_ELEVATION
-            showAsDropDown(anchor, POPUP_OFFSET_X, POPUP_OFFSET_Y)
-        }
+        selectorDialog?.dismiss()
+        val requestId = ++selectorRequestId
         lifecycleScope.launch {
             val apps = withContext(DispatcherProvider.io) { getMusicApps() }
-            if (activity.isFinishing || activity.isDestroyed || menuMusicaPopup?.isShowing != true) return@launch
-            apps.forEach { app ->
-                addMusicMenuEntry(container, app)
-            }
+            if (activity.isFinishing || activity.isDestroyed || requestId != selectorRequestId) return@launch
+            showDialog(apps)
         }
     }
 
     fun dismiss() {
-        menuMusicaPopup?.dismiss()
-        menuMusicaPopup = null
+        selectorRequestId++
+        selectorDialog?.dismiss()
+        selectorDialog = null
     }
 
-    private fun addMusicMenuEntry(container: LinearLayout, app: MusicAppEntry) {
-        val row = activity.layoutInflater.inflate(R.layout.item_menu_musica, container, false)
-        app.icon?.let { row.findViewById<ImageView>(R.id.imgMenuApp).setImageDrawable(it) }
-        row.findViewById<TextView>(R.id.txtMenuApp).text = app.label
-        row.setOnClickListener {
-            musicManager.seleccionarApp(app.packageName)
-            menuMusicaPopup?.dismiss()
+    private fun showDialog(apps: List<Pair<String, String>>) {
+        val binding = DialogAppSelectionBinding.inflate(activity.layoutInflater)
+        val dialog = AlertDialog.Builder(activity).setView(binding.root).create()
+        selectorDialog = dialog
+        AppSelectionDialogStyler.apply(binding, profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME))
+        binding.txtDialogTitle.text = "Seleccionar música"
+        binding.rvAppList.layoutManager = LinearLayoutManager(activity)
+        binding.rvAppList.adapter = AppSelectionAdapter(apps, activity.packageManager) { _, packageName ->
+            musicManager.seleccionarApp(packageName)
+            dialog.dismiss()
         }
-        container.addView(row)
+        dialog.setOnDismissListener {
+            if (selectorDialog === dialog) selectorDialog = null
+        }
+        dialog.show()
+        AppSelectionDialogStyler.prepareWindow(dialog.window)
     }
 
-    private fun getMusicApps(): List<MusicAppEntry> {
+    private fun getMusicApps(): List<Pair<String, String>> {
         val activePackage = musicManager.getPaqueteActivo()
-        musicAppsCache?.takeIf { activePackage == null || it.any { app -> app.packageName == activePackage } }?.let {
+        musicAppsCache?.takeIf { activePackage == null || it.any { app -> app.second == activePackage } }?.let {
             return it
         }
 
@@ -96,28 +95,20 @@ class HomeMusicAppSelectorController(
             .mapNotNull { pkg ->
                 runCatching {
                     val info = activity.packageManager.getApplicationInfo(pkg, 0)
-                    MusicAppEntry(
-                        label = activity.packageManager.getApplicationLabel(info).toString(),
-                        packageName = pkg,
-                        icon = activity.packageManager.getApplicationIcon(info)
-                    )
+                    activity.packageManager.getApplicationLabel(info).toString() to pkg
                 }.getOrNull()
             }
-            .sortedBy { it.label.lowercase(Locale.getDefault()) }
+            .sortedBy { it.first.lowercase(Locale.getDefault()) }
             .toList()
             .also { musicAppsCache = it }
     }
 
     private companion object {
-        private const val POPUP_ELEVATION = 20f
-        private const val POPUP_OFFSET_X = -200
-        private const val POPUP_OFFSET_Y = 15
-
         private val MUSIC_APP_FALLBACKS = listOf(
             "com.spotify.music", "deezer.android.app", "fm.rockfm.radio", "com.google.android.music",
             "com.android.car.radio", "com.ivoox.app.android", "es.cope.android", "com.onda.android",
             "es.cadenaser.android", "com.mytuner.radio", "com.radio.fmradio", "com.jancar.radio",
-            "com.xyauto.radio", "com.android.fmradio"
+            "com.xyauto.radio", "com.android.fmradio", "com.jancar.bluetooth", "com.jancar.music"
         )
     }
 }

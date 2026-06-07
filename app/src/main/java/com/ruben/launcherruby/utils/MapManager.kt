@@ -260,8 +260,13 @@ class MapManager(
     fun inicializar(savedInstanceState: Bundle?) {
         // FIX-INSTANCIA-RACE: AtomicReference.set() es thread-safe.
         instanciaActiva.set(WeakReference(this))
-        mapView.onCreate(savedInstanceState)
-        mapView.getMapAsync(this)
+        runCatching {
+            mapView.onCreate(savedInstanceState)
+            mapView.getMapAsync(this)
+        }.onFailure { error ->
+            MapDiagnostics.markError("MapView init: ${error.message ?: error.javaClass.simpleName}")
+            Log.e(TAG, "No se pudo inicializar MapView: $error")
+        }
     }
 
     fun iniciar()  { mapView.onStart() }
@@ -341,6 +346,7 @@ class MapManager(
 
     override fun onMapReady(map: GoogleMap) {
         if (liberado.get()) return
+        MapDiagnostics.markMapReady()
         googleMap = map
 
         radaresActivos = getPrefs().getBoolean(Prefs.Key.RADAR_ON, true)
@@ -354,6 +360,7 @@ class MapManager(
         try {
             map.isMyLocationEnabled = false
         } catch (e: SecurityException) {
+            MapDiagnostics.markError("Map location permission: ${e.message ?: "SecurityException"}")
             Log.e(TAG, "Permiso ubicación no concedido")
         }
 
@@ -364,9 +371,7 @@ class MapManager(
 
         // FIX-CAMERA-INIT: centrar la cámara en la última posición conocida
         // si el GPS ya emitió antes de que el mapa estuviera listo.
-        miUbicacion?.let { pos ->
-            actualizarCamaraEnVivo(pos, ultimoBearing)
-        }
+        miUbicacion?.let(::centrarCamaraInicial) ?: centrarEnUbicacionConfigurada()
     }
 
     // PERF: HandlerThread reutilizable para IO de mapa (estilo JSON + bitmap coche).
@@ -413,6 +418,7 @@ class MapManager(
                     }
                 }
             } catch (e: Exception) {
+                MapDiagnostics.markError("Map style: ${e.message ?: e.javaClass.simpleName}")
                 Log.e(TAG, "No se pudo cargar el estilo JSON: $e")
             }
         }
@@ -430,6 +436,7 @@ class MapManager(
         try {
             map.setMapStyle(options)
         } catch (e: Exception) {
+            MapDiagnostics.markError("Map apply style: ${e.message ?: e.javaClass.simpleName}")
             Log.e(TAG, "No se pudo aplicar el estilo JSON: $e")
         }
     }
@@ -448,6 +455,7 @@ class MapManager(
                 if (original !== bmp) original.recycle()
                 bmp to BitmapDescriptorFactory.fromBitmap(bmp)
             } catch (e: Exception) {
+                MapDiagnostics.markError("Map car icon: ${e.message ?: e.javaClass.simpleName}")
                 Log.e(TAG, "No se pudo cargar ic_c4.png: $e")
                 null to null
             }
@@ -613,6 +621,25 @@ class MapManager(
             .tilt(TILT)
             .build()
         googleMap?.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
+    }
+
+    private fun centrarCamaraInicial(posicion: LatLng) {
+        actualizarCamaraEnVivo(posicion, ultimoBearing)
+    }
+
+    private fun centrarEnUbicacionConfigurada() {
+        val prefsManager = ProfilePrefsManager(context)
+        val lat = prefsManager.getCoordinate(
+            Prefs.Key.LAT_DEFAULT,
+            Prefs.Key.LAT_DEFAULT_STR,
+            Prefs.Default.LAT_DEFAULT
+        )
+        val lng = prefsManager.getCoordinate(
+            Prefs.Key.LON_DEFAULT,
+            Prefs.Key.LON_DEFAULT_STR,
+            Prefs.Default.LON_DEFAULT
+        )
+        actualizarCamaraEnVivo(LatLng(lat, lng), 0f)
     }
 
     private fun distanciaAngularAbs(a: Float, b: Float): Float {

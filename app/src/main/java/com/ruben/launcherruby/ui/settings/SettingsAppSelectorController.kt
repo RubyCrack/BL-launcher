@@ -12,6 +12,7 @@ import com.ruben.launcherruby.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.databinding.TabFeaturesAutomationBinding
 import com.ruben.launcherruby.databinding.TabFeautresGeneralBinding
+import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.utils.Prefs
 import com.ruben.launcherruby.utils.ProfilePrefsManager
 import kotlinx.coroutines.CoroutineDispatcher
@@ -143,6 +144,10 @@ class SettingsAppSelectorController(
         val dialogBinding = DialogAppSelectionBinding.inflate(activity.layoutInflater)
         val dialog = AlertDialog.Builder(activity).setView(dialogBinding.root).create()
         val options = if (includeEmpty) listOf(STR_NO_SELECTION to "") + apps else apps
+        AppSelectionDialogStyler.apply(
+            dialogBinding,
+            profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        )
         dialogBinding.txtDialogTitle.text = title
         dialogBinding.rvAppList.layoutManager = LinearLayoutManager(activity)
         dialogBinding.rvAppList.adapter = AppSelectionAdapter(options, activity.packageManager) { label, packageName ->
@@ -150,6 +155,7 @@ class SettingsAppSelectorController(
             dialog.dismiss()
         }
         dialog.show()
+        AppSelectionDialogStyler.prepareWindow(dialog.window)
     }
 
     private data class AppSelectorViews(

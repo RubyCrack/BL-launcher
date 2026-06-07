@@ -26,6 +26,7 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.ActivityMainBinding
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
+import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.utils.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -526,6 +527,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 .create()
 
+            AppSelectionDialogStyler.apply(
+                dialogBinding,
+                profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+            )
             dialogBinding.txtDialogTitle.text = "App de perfil no encontrada"
             dialogBinding.rvAppList.layoutManager = LinearLayoutManager(this@MainActivity)
             dialogBinding.rvAppList.adapter = AppSelectionAdapter(apps, packageManager) { _, selectedPackage ->
@@ -542,6 +547,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             dialog.show()
+            AppSelectionDialogStyler.prepareWindow(dialog.window)
         }
     }
 

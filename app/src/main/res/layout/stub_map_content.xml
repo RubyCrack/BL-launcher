@@ -46,4 +46,18 @@
         android:layerType="none"
         android:visibility="gone"/>
 
+    <TextView
+        android:id="@+id/mapFallbackText"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#D0101010"
+        android:fontFamily="@font/montserrat"
+        android:gravity="center"
+        android:padding="24dp"
+        android:text="MAPA NO DISPONIBLE"
+        android:textColor="#FFFFFFFF"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:visibility="gone"/>
+
 </FrameLayout>

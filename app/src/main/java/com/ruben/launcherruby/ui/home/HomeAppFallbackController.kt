@@ -7,14 +7,18 @@ import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
+import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.utils.DispatcherProvider
 import com.ruben.launcherruby.utils.JancarAppCatalog
+import com.ruben.launcherruby.utils.Prefs
+import com.ruben.launcherruby.utils.ProfilePrefsManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class HomeAppFallbackController(
     private val activity: AppCompatActivity,
-    private val lifecycleScope: LifecycleCoroutineScope
+    private val lifecycleScope: LifecycleCoroutineScope,
+    private val profilePrefs: ProfilePrefsManager = ProfilePrefsManager(activity)
 ) {
 
     fun launchOrSelect(
@@ -53,6 +57,7 @@ class HomeAppFallbackController(
     ) {
         val binding = DialogAppSelectionBinding.inflate(activity.layoutInflater)
         val dialog = AlertDialog.Builder(activity).setView(binding.root).create()
+        AppSelectionDialogStyler.apply(binding, profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME))
         binding.txtDialogTitle.text = title
         binding.rvAppList.layoutManager = LinearLayoutManager(activity)
         binding.rvAppList.adapter = AppSelectionAdapter(apps, activity.packageManager) { _, packageName ->
@@ -60,6 +65,7 @@ class HomeAppFallbackController(
             dialog.dismiss()
         }
         dialog.show()
+        AppSelectionDialogStyler.prepareWindow(dialog.window)
     }
 
 }

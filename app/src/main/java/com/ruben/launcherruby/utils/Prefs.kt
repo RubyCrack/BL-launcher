@@ -41,6 +41,8 @@ object Prefs {
         const val FORMATO_HORA       = "formato_hora"
         const val UNIDAD_VEL         = "unidad_velocidad"
         const val UNIDAD_TEMP        = "unidad_temperatura"
+        const val MOTION_MODE        = "motion_mode"
+        const val REDUCE_MOTION_WHILE_DRIVING = "reduce_motion_while_driving"
 
         // ── GPS ───────────────────────────────────────────────────────────
         const val GPS_INTERVALO_MS   = "gps_intervalo_ms"
@@ -89,6 +91,7 @@ object Prefs {
         const val SLOT_CARD_B = "slot_card_b"
 
         // ── Optimización (v3.5.0) ─────────────────────────────────────────
+        const val RADIO_REAL_MODE    = "radio_real_mode"
         const val THERMAL_WATCHDOG_ON = "thermal_watchdog_enabled"
         const val SPEED_ADAPTIVE_HMI  = "speed_adaptive_hmi"
         
@@ -106,6 +109,8 @@ object Prefs {
         const val FORMATO_HORA    = "24"
         const val UNIDAD_VEL      = "km"
         const val UNIDAD_TEMP     = "C"
+        const val MOTION_MODE     = "normal"
+        const val REDUCE_MOTION_WHILE_DRIVING = false
 
         const val LAT_DEFAULT     = 40.965f
         const val LON_DEFAULT     = -5.664f
@@ -145,6 +150,7 @@ object Prefs {
         const val SLOT_CARD_A = "siguiente_cancion"
         const val SLOT_CARD_B = "shuffle_repeat"
 
+        const val RADIO_REAL_MODE    = false
         const val THERMAL_WATCHDOG_ON = false
         const val SPEED_ADAPTIVE_HMI  = true
         const val TELEMETRY_SOURCE    = "canbus"

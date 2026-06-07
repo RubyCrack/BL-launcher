@@ -60,7 +60,10 @@ class WeatherManager(
         val textoCorto: String   = "--",
         val weathercode: Int     = 0,
         val unidad: String       = "°C",
-        val fuenteCanbus: Boolean = false
+        val fuenteCanbus: Boolean = false,
+        val updatedAtMs: Long     = 0L,
+        val stale: Boolean        = false,
+        val fromCache: Boolean    = false
     )
 
     private val appContext: Context        = context.applicationContext
@@ -95,8 +98,17 @@ class WeatherManager(
     }
 
     companion object {
+        data class WeatherSnapshot(
+            val available: Boolean,
+            val tempText: String = "--",
+            val emoji: String = "☁️",
+            val updatedAtMs: Long = 0L,
+            val stale: Boolean = false
+        )
+
         private const val URL_TEMPLATE     = "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current_weather=true"
         private const val THROTTLE_MS      = 900_000L
+        private const val STALE_AFTER_MS   = 3_600_000L
         private const val KEY_LAST_FETCH   = "last_weather_fetch"
         private const val KEY_LAST_ATTEMPT = "last_weather_attempt"
         private const val KEY_CACHE_TEMP   = "weather_cache_temp"
@@ -124,6 +136,32 @@ class WeatherManager(
             95, 96, 99   -> "⛈️"
             else         -> "☁️"
         }
+
+        fun cachedSnapshot(context: Context): WeatherSnapshot {
+            val prefs = context.applicationContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+            if (!prefs.contains(KEY_CACHE_TEMP) && !prefs.contains(KEY_CACHE_TEMP_C)) {
+                return WeatherSnapshot(available = false)
+            }
+            val updatedAt = prefs.getLong(KEY_LAST_FETCH, 0L)
+            val tempText = if (prefs.contains(KEY_CACHE_TEMP_C)) {
+                val temp = prefs.getInt(KEY_CACHE_TEMP_C, 0)
+                "$temp°C"
+            } else {
+                val temp = prefs.getInt(KEY_CACHE_TEMP, 0)
+                val unit = prefs.getString(KEY_CACHE_UNIT, "°C") ?: "°C"
+                "$temp$unit"
+            }
+            return WeatherSnapshot(
+                available = true,
+                tempText = tempText,
+                emoji = prefs.getString(KEY_CACHE_EMOJI, "☁️") ?: "☁️",
+                updatedAtMs = updatedAt,
+                stale = isWeatherTimestampStale(updatedAt)
+            )
+        }
+
+        private fun isWeatherTimestampStale(timestampMs: Long): Boolean =
+            timestampMs <= 0L || System.currentTimeMillis() - timestampMs > STALE_AFTER_MS
     }
 
     private data class CachedWeather(val tempCelsius: Int, val state: WeatherState)
@@ -177,6 +215,7 @@ class WeatherManager(
                 throw e
             } catch (e: Exception) {
                 Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
+                marcarEstadoActualComoCacheSiViejo()
             } finally {
                 consultaEnCurso.set(false)
             }
@@ -191,6 +230,15 @@ class WeatherManager(
         if (!consultaEnCurso.compareAndSet(false, true)) return false
 
         return true
+    }
+
+    private fun marcarEstadoActualComoCacheSiViejo() {
+        val current = _state.value
+        if (current == WeatherState() || !isTimestampStale(ultimaConsultaOkMs) || current.stale) return
+        val staleState = current.copy(stale = true, fromCache = true)
+        scope.launch(mainDispatcher) {
+            publicarEstadoSiCambia(staleState)
+        }
     }
 
     /** Lee coordenadas y valida el throttle dentro del scope de IO. */
@@ -221,6 +269,7 @@ class WeatherManager(
                 throw e
             } catch (e: Exception) {
                 Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
+                marcarEstadoActualComoCacheSiViejo()
             } finally {
                 consultaEnCurso.set(false)
             }
@@ -414,7 +463,10 @@ class WeatherManager(
             textoCorto   = "$displayTemp$displayUnit",
             weathercode  = p.getInt(KEY_CACHE_CODE, 0),
             unidad       = displayUnit,
-            fuenteCanbus = false
+            fuenteCanbus = false,
+            updatedAtMs  = ultimaConsultaOkMs,
+            stale        = isTimestampStale(ultimaConsultaOkMs),
+            fromCache    = true
         )
         return CachedWeather(tempCelsius, state)
     }
@@ -432,13 +484,17 @@ class WeatherManager(
 
     private fun crearEstadoApi(tempCelsius: Int, emoji: String, weathercode: Int): WeatherState {
         val (displayTemp, displayUnit) = convertirTemp(tempCelsius)
+        val now = System.currentTimeMillis()
         return WeatherState(
             temperatura = displayTemp,
             emoji = emoji,
             textoCorto = "$displayTemp$displayUnit",
             weathercode = weathercode,
             unidad = displayUnit,
-            fuenteCanbus = false
+            fuenteCanbus = false,
+            updatedAtMs = now,
+            stale = false,
+            fromCache = false
         )
     }
 
@@ -451,9 +507,15 @@ class WeatherManager(
             textoCorto = "$displayTemp$displayUnit",
             weathercode = base.weathercode,
             unidad = displayUnit,
-            fuenteCanbus = true
+            fuenteCanbus = true,
+            updatedAtMs = base.updatedAtMs,
+            stale = base.stale,
+            fromCache = base.fromCache
         )
     }
+
+    private fun isTimestampStale(timestampMs: Long): Boolean =
+        isWeatherTimestampStale(timestampMs)
 
     private fun publicarEstadoSiCambia(newState: WeatherState?) {
         if (newState == null || _state.value == newState) return

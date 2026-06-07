@@ -7,6 +7,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.utils.AlertUtils
 import com.ruben.launcherruby.utils.CarTelemetryManager
+import com.ruben.launcherruby.utils.MapDiagnostics
 import com.ruben.launcherruby.utils.MusicManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -29,6 +30,7 @@ class HomeStartupHealthController(
                 if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                     add("GPS sin permiso")
                 }
+                if (!MapDiagnostics.inspect(activity).usable) add("Maps ${MapDiagnostics.compactStatus(activity)}")
                 addTelemetryIssue(carManager.state.value)
             }
 
