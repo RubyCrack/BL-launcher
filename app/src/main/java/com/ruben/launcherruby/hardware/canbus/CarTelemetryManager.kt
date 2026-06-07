@@ -74,6 +74,8 @@ class CarTelemetryManager(context: Context) {
         val frenoActivo:         Int     = UNKNOWN_INT,
         val temperaturaExterior: Int     = UNKNOWN_INT,
         val puertaAbierta:       Int     = UNKNOWN_INT,
+        val doorMask:            Int     = UNKNOWN_INT,
+        val lightMask:           Int     = UNKNOWN_INT,
         val rpm:                 Int           = 0,
         val velocidad:           Int           = 0,
         val canRpm:              Int     = UNKNOWN_INT,
@@ -101,6 +103,7 @@ class CarTelemetryManager(context: Context) {
 
     private val _state = MutableStateFlow(CarState())
     val state: StateFlow<CarState> = _state.asStateFlow()
+    private val profilePrefs = ProfilePrefsManager(appContext)
 
     private var scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
     private var receptorRegistrado = false
@@ -148,6 +151,11 @@ class CarTelemetryManager(context: Context) {
     private val TORQUE_PACKAGE       = "org.prowl.torque"
     private val EMIT_FRAME_MS       = 40L
     private val SOURCE_TIMEOUT_MS   = 10_000L
+
+    private val telemetrySource: String
+        get() = normalizeTelemetrySource(
+            profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE)
+        )
 
     private fun currentState(): CarState =
         synchronized(stateLock) { pendingState ?: _state.value }
@@ -334,22 +342,29 @@ class CarTelemetryManager(context: Context) {
      *    OBD-II estandariza en km/h en el PID 0x0D.
      */
     private fun resolverPrioridades(state: CarState): CarState {
+        val source = telemetrySource
+        val canEnabled = source != SOURCE_TORQUE
+        val torqueEnabled = source == SOURCE_AUTO || source == SOURCE_TORQUE
         val resolvedRpm =
-            state.canRpm.takeUnless { state.canTimedOut || it == UNKNOWN_INT }
-                ?: state.obdRpm.takeUnless { state.obdTimedOut || it == UNKNOWN_INT }
+            state.canRpm.takeIf { canEnabled && !state.canTimedOut && it != UNKNOWN_INT }
+                ?: state.obdRpm.takeIf { torqueEnabled && !state.obdTimedOut && it != UNKNOWN_INT }
                 ?: 0
         val resolvedSpeed =
-            state.obdSpeed.takeUnless { state.obdTimedOut || it == UNKNOWN_INT }
-                ?: state.canSpeed.takeUnless { state.canTimedOut || it == UNKNOWN_INT }
+            state.obdSpeed.takeIf { torqueEnabled && !state.obdTimedOut && it != UNKNOWN_INT }
+                ?: state.canSpeed.takeIf { canEnabled && !state.canTimedOut && it != UNKNOWN_INT }
                 ?: 0
         return state.copy(
             rpm       = resolvedRpm,
             velocidad = resolvedSpeed,
-            timeout   = state.canTimedOut && state.obdTimedOut
+            timeout   = when (source) {
+                SOURCE_TORQUE -> state.obdTimedOut
+                else -> state.canTimedOut && (source != SOURCE_AUTO || state.obdTimedOut)
+            }
         )
     }
 
     private fun procesarCarinfo(intent: Intent) {
+        if (telemetrySource != SOURCE_AUTO) return
         val old = currentState()
         val now = android.os.SystemClock.elapsedRealtime()
         // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile (fuente del watchdog).
@@ -362,6 +377,8 @@ class CarTelemetryManager(context: Context) {
             lucesLargasActivas = extraerLucesLargas(intent, old.lucesLargasActivas),
             frenoActivo        = extraerFreno(intent, old.frenoActivo),
             puertaAbierta      = extraerPuertas(intent, old.puertaAbierta),
+            doorMask           = old.doorMask,
+            lightMask          = old.lightMask,
             temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
             canTimedOut        = false,
             lastCanEventMs     = now   // para observabilidad/dump
@@ -370,6 +387,7 @@ class CarTelemetryManager(context: Context) {
     }
 
     private fun procesarHvac(intent: Intent) {
+        if (telemetrySource != SOURCE_AUTO) return
         val old = currentState()
         val now = android.os.SystemClock.elapsedRealtime()
         // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile.
@@ -384,6 +402,7 @@ class CarTelemetryManager(context: Context) {
     }
 
     private fun procesarTorque(intent: Intent) {
+        if (!allowsTorque()) return
         val keys   = intent.getStringArrayExtra("keys")   ?: return
         val values = intent.getFloatArrayExtra("values")  ?: return
         val count  = minOf(keys.size, values.size)
@@ -504,6 +523,7 @@ class CarTelemetryManager(context: Context) {
     }
 
     private fun procesarCanbusNativo(nativeState: JancarCanBusClient.NativeCanState) {
+        if (!allowsAutoAiCan()) return
         if (nativeState.lastDashboardAtMs <= 0L) return
 
         val old = currentState()
@@ -529,6 +549,9 @@ class CarTelemetryManager(context: Context) {
             canRpm = nativeState.rpm.takeIf { it != UNKNOWN_INT } ?: old.canRpm,
             canSpeed = nativeState.speed.takeIf { it != UNKNOWN_INT } ?: old.canSpeed,
             temperaturaExterior = nativeState.ambientTemp.takeIf { it != UNKNOWN_INT } ?: old.temperaturaExterior,
+            lucesEncendidas = anyActive(nativeState.leftTurn, nativeState.rightTurn, nativeState.hazard)
+                .toTelemetryInt(old.lucesEncendidas),
+            lightMask = buildAutoAiLightMask(nativeState, old.lightMask),
             coolantTemp = canCoolant,
             canTimedOut = false,
             lastCanEventMs = now
@@ -547,6 +570,7 @@ class CarTelemetryManager(context: Context) {
     }
 
     private fun procesarJancarCarService(carServiceState: JancarCarServiceClient.CarServiceState) {
+        if (!allowsIcar()) return
         if (carServiceState.lastSampleAtMs <= 0L) return
 
         val old = currentState()
@@ -571,6 +595,8 @@ class CarTelemetryManager(context: Context) {
             puertaAbierta = carServiceState.doorMask.takeIf { it != UNKNOWN_INT && it != 0 }?.let { 1 }
                 ?: carServiceState.doorMask.takeIf { it == 0 }
                 ?: old.puertaAbierta,
+            doorMask = carServiceState.doorMask.takeIf { it != UNKNOWN_INT } ?: old.doorMask,
+            lightMask = carServiceState.lightMask.takeIf { it != UNKNOWN_INT } ?: old.lightMask,
             lucesEncendidas = carServiceState.headLightOn.toTelemetryInt(old.lucesEncendidas),
             lucesLargasActivas = old.lucesLargasActivas,
             canTimedOut = false,
@@ -686,8 +712,51 @@ class CarTelemetryManager(context: Context) {
 
     fun dumpTelemetryState() { /* ... */ }
 
+    private fun allowsTorque(): Boolean =
+        telemetrySource.let { it == SOURCE_AUTO || it == SOURCE_TORQUE }
+
+    private fun allowsAutoAiCan(): Boolean =
+        telemetrySource.let { it == SOURCE_AUTO || it == SOURCE_AUTOAI }
+
+    private fun allowsIcar(): Boolean =
+        telemetrySource.let { it == SOURCE_AUTO || it == SOURCE_ICAR }
+
+    private fun anyActive(vararg values: Int): Boolean? {
+        val known = values.filter { it != UNKNOWN_INT }
+        if (known.isEmpty()) return null
+        return known.any { it != 0 }
+    }
+
+    private fun buildAutoAiLightMask(nativeState: JancarCanBusClient.NativeCanState, fallback: Int): Int {
+        if (nativeState.leftTurn == UNKNOWN_INT &&
+            nativeState.rightTurn == UNKNOWN_INT &&
+            nativeState.hazard == UNKNOWN_INT
+        ) return fallback
+
+        var mask = 0
+        if (nativeState.leftTurn > 0) mask = mask or LIGHT_MASK_LEFT
+        if (nativeState.rightTurn > 0) mask = mask or LIGHT_MASK_RIGHT
+        if (nativeState.hazard > 0) mask = mask or LIGHT_MASK_HAZARD
+        return mask
+    }
+
+    private fun normalizeTelemetrySource(value: String): String =
+        when (value.lowercase()) {
+            SOURCE_AUTOAI -> SOURCE_AUTOAI
+            SOURCE_ICAR -> SOURCE_ICAR
+            SOURCE_TORQUE -> SOURCE_TORQUE
+            else -> SOURCE_AUTO
+        }
+
     companion object {
         const val UNKNOWN_INT = Int.MIN_VALUE
         val UNKNOWN_FLOAT: Float = Float.NaN
+        const val SOURCE_AUTO = "auto"
+        const val SOURCE_AUTOAI = "autoai"
+        const val SOURCE_ICAR = "icar"
+        const val SOURCE_TORQUE = "torque"
+        const val LIGHT_MASK_LEFT = 1
+        const val LIGHT_MASK_RIGHT = 1 shl 1
+        const val LIGHT_MASK_HAZARD = 1 shl 2
     }
 }

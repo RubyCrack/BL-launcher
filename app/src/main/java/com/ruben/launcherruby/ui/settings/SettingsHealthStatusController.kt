@@ -41,6 +41,7 @@ class SettingsHealthStatusController(
         )
         binding.rowMapsValue.text = MapDiagnostics.compactStatus(activity)
         binding.rowTorqueValue.text = withTelemetryAge(resolveTorqueState(health), health)
+        configureTelemetrySource(binding)
         binding.rowAutoAiCanValue.text = resolveAutoAiCanState()
         binding.rowJancarIcarValue.text = resolveJancarIcarState()
         configureTorqueButton(binding.btnOpenTorque)
@@ -106,14 +107,15 @@ class SettingsHealthStatusController(
 
     private fun resolveAutoAiCanState(): String {
         val state = JancarCanBusClient.state.value
-        val age = sourceAge(state.lastDashboardAtMs)
+        val age = sourceAge(maxOf(state.lastDashboardAtMs, state.lastLightAtMs))
         val data = listOfNotNull(
             state.rpm.asKnownOrNull()?.let { "RPM $it" },
             state.speed.asKnownOrNull()?.let { "${it}km/h" },
-            state.ambientTemp.asKnownOrNull()?.let { "${it}°" }
+            state.ambientTemp.asKnownOrNull()?.let { "${it}°" },
+            formatAutoAiLights(state)
         ).joinToString(" · ")
         return when {
-            state.lastDashboardAtMs > 0L && data.isNotBlank() -> "OK $data$age"
+            (state.lastDashboardAtMs > 0L || state.lastLightAtMs > 0L) && data.isNotBlank() -> "OK $data$age"
             state.connected -> "CONECTADO ${state.lastEvent.uppercase()}"
             else -> "OFF ${state.lastEvent.uppercase()}"
         }
@@ -125,7 +127,8 @@ class SettingsHealthStatusController(
         val data = listOfNotNull(
             state.rpm.asKnownOrNull()?.let { "RPM $it" },
             state.speed.asKnownOrNull()?.let { "${it}km/h" },
-            state.doorMask.asKnownOrNull()?.let { "DOOR $it" }
+            formatDoorMask(state.doorMask),
+            formatLightMask(state.lightMask)
         ).joinToString(" · ")
         return when {
             state.lastSampleAtMs > 0L && data.isNotBlank() -> "OK $data$age"
@@ -156,6 +159,69 @@ class SettingsHealthStatusController(
 
     private fun Int.asKnownOrNull(): Int? =
         takeIf { it != Int.MIN_VALUE }
+
+    private fun configureTelemetrySource(binding: TabGeneralHealthBinding) {
+        val current = telemetrySource()
+        binding.rowTelemetrySourceValue.text = current.uppercase()
+        val buttons = listOf(
+            binding.btnTelemetryAuto to CarTelemetryManager.SOURCE_AUTO,
+            binding.btnTelemetryAutoAi to CarTelemetryManager.SOURCE_AUTOAI,
+            binding.btnTelemetryIcar to CarTelemetryManager.SOURCE_ICAR,
+            binding.btnTelemetryTorque to CarTelemetryManager.SOURCE_TORQUE
+        )
+        buttons.forEach { (button, source) ->
+            button.alpha = if (source == current) 1f else 0.55f
+            button.setOnClickListener {
+                profilePrefs.putString(Prefs.Key.TELEMETRY_SOURCE, source)
+                binding.rowTelemetrySourceValue.text = source.uppercase()
+                buttons.forEach { (candidate, candidateSource) ->
+                    candidate.alpha = if (candidateSource == source) 1f else 0.55f
+                }
+                AlertUtils.show(activity, "Fuente telemetría: ${source.uppercase()}")
+            }
+        }
+    }
+
+    private fun telemetrySource(): String =
+        when (profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE).lowercase()) {
+            CarTelemetryManager.SOURCE_AUTOAI -> CarTelemetryManager.SOURCE_AUTOAI
+            CarTelemetryManager.SOURCE_ICAR -> CarTelemetryManager.SOURCE_ICAR
+            CarTelemetryManager.SOURCE_TORQUE -> CarTelemetryManager.SOURCE_TORQUE
+            else -> CarTelemetryManager.SOURCE_AUTO
+        }
+
+    private fun formatAutoAiLights(state: JancarCanBusClient.NativeCanState): String? {
+        val parts = mutableListOf<String>()
+        if (state.leftTurn > 0) parts += "LEFT"
+        if (state.rightTurn > 0) parts += "RIGHT"
+        if (state.hazard > 0) parts += "WARN"
+        return parts.takeIf { it.isNotEmpty() }?.joinToString("+")
+    }
+
+    private fun formatDoorMask(mask: Int): String? {
+        val value = mask.asKnownOrNull() ?: return null
+        if (value == 0) return "DOORS OK"
+        val labels = listOf(
+            DOOR_DRIVER to "DRV",
+            DOOR_PASSENGER to "PAS",
+            DOOR_REAR_LEFT to "RL",
+            DOOR_REAR_RIGHT to "RR",
+            DOOR_TRUNK to "TRUNK",
+            DOOR_HOOD to "HOOD"
+        ).mapNotNull { (bit, label) -> label.takeIf { value and bit != 0 } }
+        return labels.takeIf { it.isNotEmpty() }?.joinToString("+") ?: "DOOR $value"
+    }
+
+    private fun formatLightMask(mask: Int): String? {
+        val value = mask.asKnownOrNull() ?: return null
+        if (value == 0) return null
+        val labels = listOf(
+            CarTelemetryManager.LIGHT_MASK_LEFT to "LEFT",
+            CarTelemetryManager.LIGHT_MASK_RIGHT to "RIGHT",
+            CarTelemetryManager.LIGHT_MASK_HAZARD to "WARN"
+        ).mapNotNull { (bit, label) -> label.takeIf { value and bit != 0 } }
+        return labels.takeIf { it.isNotEmpty() }?.joinToString("+") ?: "LIGHT $value"
+    }
 
     private fun resolveGpsState(health: LauncherEventBus.HealthState): String {
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -251,5 +317,11 @@ class SettingsHealthStatusController(
     private companion object {
         private const val TORQUE_PACKAGE = "org.prowl.torque"
         private const val AGE_MINUTE_SECONDS = 60L
+        private const val DOOR_DRIVER = 1
+        private const val DOOR_PASSENGER = 1 shl 1
+        private const val DOOR_REAR_LEFT = 1 shl 2
+        private const val DOOR_REAR_RIGHT = 1 shl 3
+        private const val DOOR_TRUNK = 1 shl 4
+        private const val DOOR_HOOD = 1 shl 5
     }
 }

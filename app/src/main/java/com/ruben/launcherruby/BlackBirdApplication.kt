@@ -14,6 +14,7 @@ import android.app.Application
 import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.JancarCanBusClient
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.core.common.OfflineCrashReporter
 
 class BlackBirdApplication : Application() {
@@ -23,5 +24,6 @@ class BlackBirdApplication : Application() {
         AppRegistryManager.prewarm(this)
         JancarCanBusClient.start(this)
         JancarCarServiceClient.start(this)
+        JancarMcuEventMonitor.start(this)
     }
 }

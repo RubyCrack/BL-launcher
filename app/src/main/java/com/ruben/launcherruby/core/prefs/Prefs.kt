@@ -106,7 +106,7 @@ object Prefs {
         const val SPEED_ADAPTIVE_HMI  = "speed_adaptive_hmi"
         
         // ── Telemetría Avanzada v4.0 (OBD-II / Torque) ────────────────────
-        const val TELEMETRY_SOURCE    = "telemetry_source"  // "canbus" | "torque" | "hybrid"
+        const val TELEMETRY_SOURCE    = "telemetry_source"  // "auto" | "autoai" | "icar" | "torque"
     }
 
     object Default {
@@ -163,6 +163,6 @@ object Prefs {
         const val RADIO_REAL_MODE    = false
         const val THERMAL_WATCHDOG_ON = false
         const val SPEED_ADAPTIVE_HMI  = true
-        const val TELEMETRY_SOURCE    = "canbus"
+        const val TELEMETRY_SOURCE    = "auto"
     }
 }

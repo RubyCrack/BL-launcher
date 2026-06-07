@@ -159,11 +159,13 @@ object JancarCarServiceClient {
             lastEvent = "sample"
         )
         if (_state.value != next) _state.value = next
-        CanBusDiagnosticLogger.log(
-            "ICAR_SAMPLE rpm=${rpm.asLogValue()} speed=${speed.asLogValue()} " +
-                "steer=${steer.asLogValue()} doorMask=${doorMask.asLogValue()} " +
-                "lightMask=${lightMask.asLogValue()} outsideTempRaw=${outsideTemp.asLogValue()}"
-        )
+        if (CanBusDiagnosticLogger.state.value.active) {
+            CanBusDiagnosticLogger.log(
+                "ICAR_SAMPLE rpm=${rpm.asLogValue()} speed=${speed.asLogValue()} " +
+                    "steer=${steer.asLogValue()} doorMask=${doorMask.asLogValue()} " +
+                    "lightMask=${lightMask.asLogValue()} outsideTempRaw=${outsideTemp.asLogValue()}"
+            )
+        }
     }
 
     private fun readRealTimeInfo(service: IBinder, id: Int): Float? {

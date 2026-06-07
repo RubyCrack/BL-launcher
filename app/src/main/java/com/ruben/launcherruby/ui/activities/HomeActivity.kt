@@ -763,7 +763,23 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
                 launch { weatherManager.state.collectLatest { onWeatherChanged(it) } }
                 launch { carManager.state.collectLatest { onCarTelemetryChanged(it) } }
                 launch { musicManager.caratulaFlow.collectLatest { actualizarCaratula(it) } }
+                launch { com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }
             }
+        }
+    }
+
+    private fun onMcuStateChanged(state: com.ruben.launcherruby.utils.McuState) {
+        if (state.reverseActive) {
+            animatedBackground?.pausarAnimador()
+            albumGlowAnimator?.cancel()
+            albumGlowView?.alpha = 0f
+            albumGlowView?.visibility = android.view.View.GONE
+            radioWaveView?.let(::ocultarVisualizador)
+            mapManager?.pausar()
+        } else {
+            aplicarPreferenciaMovimiento()
+            gestionarVisualizador(musicManager.state.value)
+            mapManager?.reanudar()
         }
     }
 
