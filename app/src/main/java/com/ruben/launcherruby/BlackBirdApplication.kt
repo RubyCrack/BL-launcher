@@ -25,5 +25,14 @@ class BlackBirdApplication : Application() {
         JancarCanBusClient.start(this)
         JancarCarServiceClient.start(this)
         JancarMcuEventMonitor.start(this)
+
+        val prefs = getSharedPreferences(com.ruben.launcherruby.core.prefs.Prefs.FILE, android.content.Context.MODE_PRIVATE)
+        if (prefs.getBoolean("auto_start_can_log", true)) {
+            com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.startSession(this, silent = true)
+            // Retrasar el Toast 5 segundos para asegurar que el WindowManager de la radio ha cargado y no crashee
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                com.ruben.launcherruby.core.common.AlertUtils.show(this, "Registro CAN Auto-Iniciado")
+            }, 5000)
+        }
     }
 }

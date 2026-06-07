@@ -17,10 +17,13 @@
 -keep class com.ruben.launcherruby.databinding.** { *; }
 
 # ── Tu app — Activities y Utils ───────────────────────────────
--keep class com.ruben.launcherruby.activities.** { *; }
+-keep class com.ruben.launcherruby.ui.activities.** { *; }
+-keep class com.ruben.launcherruby.ui.views.** { *; }
+-keep class com.ruben.launcherruby.core.** { *; }
+-keep class com.ruben.launcherruby.hardware.** { *; }
+-keep class com.ruben.launcherruby.features.** { *; }
 -keep class com.ruben.launcherruby.utils.** { *; }
 -keep class com.ruben.launcherruby.models.** { *; }
--keep class com.ruben.launcherruby.views.** { *; }
 
 # ── Blurry ────────────────────────────────────────────────────
 -keep class jp.wasabeef.blurry.** { *; }
@@ -37,9 +40,9 @@
 -keep class org.json.** { *; }
 
 # ── NotificationListenerService ───────────────────────────────
--keep class com.ruben.launcherruby.utils.NotificationReceiver { *; }
+-keep class com.ruben.launcherruby.core.common.NotificationReceiver { *; }
 
 # ── Evitar que se ofusquen los nombres de Prefs ───────────────
--keepclassmembers class com.ruben.launcherruby.utils.Prefs* {
+-keepclassmembers class com.ruben.launcherruby.core.prefs.Prefs* {
     public static final *;
 }

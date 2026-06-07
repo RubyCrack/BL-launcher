@@ -51,10 +51,13 @@ object CanBusDiagnosticLogger {
     private var currentFile: File? = null
     private var writer: BufferedWriter? = null
 
-    fun startSession(context: Context) {
+    fun startSession(context: Context, silent: Boolean = false) {
         if (acceptingEvents) return
         acceptingEvents = true
         appContext = context.applicationContext
+        if (!silent) {
+            com.ruben.launcherruby.core.common.AlertUtils.show(appContext, "Registro CAN Activado")
+        }
         executor.execute {
             closeWriter()
             val contextApp = appContext ?: return@execute
@@ -71,6 +74,7 @@ object CanBusDiagnosticLogger {
     fun stopSession() {
         if (!acceptingEvents) return
         acceptingEvents = false
+        com.ruben.launcherruby.core.common.AlertUtils.show(appContext, "Registro CAN Detenido")
         executor.execute {
             writeLine("SESSION_STOP_MANUAL")
             closeWriter()

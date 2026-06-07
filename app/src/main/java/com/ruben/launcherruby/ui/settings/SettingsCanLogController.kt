@@ -62,6 +62,12 @@ class SettingsCanLogController(
             exportDiagnostics()
         }
 
+        val autoStartEnabled = prefs.getBoolean("auto_start_can_log", true)
+        tabBinding.switchAutoStartCanLog.isChecked = autoStartEnabled
+        tabBinding.switchAutoStartCanLog.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("auto_start_can_log", isChecked).apply()
+        }
+
         updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
     }
 
