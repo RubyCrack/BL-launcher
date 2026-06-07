@@ -99,32 +99,42 @@
                 android:textStyle="bold"
                 android:visibility="gone"/>
 
-            <!-- ── Velocímetro (Arriba Derecha) ── -->
+            <!-- ── Velocímetro (Arriba Derecha) Flotante Masivo ── -->
             <LinearLayout
-                android:layout_width="64dp"
-                android:layout_height="64dp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:layout_gravity="end|top"
-                android:layout_margin="8dp"
+                android:layout_marginEnd="20dp"
+                android:layout_marginTop="16dp"
                 android:orientation="vertical"
-                android:gravity="center"
-                android:background="@drawable/bg_zoom_btn"
-                android:backgroundTint="#CC111111"
-                android:elevation="4dp">
+                android:gravity="center">
                 <TextView
                     android:id="@+id/txtVelocidad"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="0"
                     android:textColor="#FFFFFF"
-                    android:textSize="26sp"
-                    android:textStyle="bold"/>
+                    android:textSize="56sp"
+                    android:textStyle="bold"
+                    android:fontFamily="sans-serif-condensed"
+                    android:shadowColor="#AA000000"
+                    android:shadowDx="2"
+                    android:shadowDy="2"
+                    android:shadowRadius="4"
+                    android:includeFontPadding="false"/>
                 <TextView
                     android:id="@+id/txtKmh"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="km/h"
-                    android:textColor="#88FFFFFF"
-                    android:textSize="9sp"/>
+                    android:textColor="#EEFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:shadowColor="#AA000000"
+                    android:shadowDx="1"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
+                    android:layout_marginTop="-8dp"/>
             </LinearLayout>
 
             <!-- Botones de zoom + mi ubicación -->
@@ -195,7 +205,7 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
+                    android:layout_height="72dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
                     android:paddingStart="14dp"
@@ -204,39 +214,39 @@
 
                     <ImageButton
                         android:id="@+id/btnMicrofono"
-                        android:layout_width="38dp"
-                        android:layout_height="38dp"
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
                         android:src="@android:drawable/ic_btn_speak_now"
                         android:background="@drawable/bg_action_btn"
-                        android:padding="9dp"
+                        android:padding="14dp"
                         android:contentDescription="Micrófono"
                         app:tint="#FFFFFF"/>
 
                     <ImageButton
                         android:id="@+id/btnIrCasa"
-                        android:layout_width="38dp"
-                        android:layout_height="38dp"
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
                         android:layout_marginStart="8dp"
                         android:src="@android:drawable/ic_menu_myplaces"
                         android:background="@drawable/bg_action_btn"
-                        android:padding="9dp"
+                        android:padding="14dp"
                         android:contentDescription="Casa"
                         app:tint="#FFFFFF"/>
 
                     <ImageButton
                         android:id="@+id/btnIrTrabajo"
-                        android:layout_width="38dp"
-                        android:layout_height="38dp"
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
                         android:layout_marginStart="8dp"
                         android:src="@android:drawable/ic_menu_agenda"
                         android:background="@drawable/bg_action_btn"
-                        android:padding="9dp"
+                        android:padding="14dp"
                         android:contentDescription="Trabajo"
                         app:tint="#FFFFFF"/>
 
                     <LinearLayout
                         android:layout_width="0dp"
-                        android:layout_height="38dp"
+                        android:layout_height="56dp"
                         android:layout_weight="1"
                         android:layout_marginStart="10dp"
                         android:orientation="horizontal"
@@ -262,8 +272,8 @@
 
                         <ImageButton
                             android:id="@+id/btnLimpiarBusqueda"
-                            android:layout_width="30dp"
-                            android:layout_height="30dp"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
                             android:src="@android:drawable/ic_menu_close_clear_cancel"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:visibility="gone"
@@ -272,8 +282,8 @@
 
                         <ImageButton
                             android:id="@+id/btnBuscar"
-                            android:layout_width="34dp"
-                            android:layout_height="34dp"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
                             android:src="@android:drawable/ic_menu_search"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:contentDescription="Buscar"
@@ -299,11 +309,14 @@
 
                     <!-- WOW Factor: Widget RPM Pill -->
                     <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardRpmMap"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
-                        app:cardBackgroundColor="#26FFFFFF"
+                        app:cardBackgroundColor="@android:color/transparent"
+                        app:strokeWidth="1.5dp"
+                        app:strokeColor="#33FFFFFF"
                         app:cardCornerRadius="16dp"
                         app:cardElevation="0dp">
                         <LinearLayout
@@ -332,11 +345,14 @@
 
                     <!-- WOW Factor: Widget Clima Pill -->
                     <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardWeatherMap"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1.2"
                         android:layout_marginHorizontal="6dp"
-                        app:cardBackgroundColor="#26FFFFFF"
+                        app:cardBackgroundColor="@android:color/transparent"
+                        app:strokeWidth="1.5dp"
+                        app:strokeColor="#33FFFFFF"
                         app:cardCornerRadius="16dp"
                         app:cardElevation="0dp">
                         <LinearLayout
@@ -396,11 +412,14 @@
 
                     <!-- WOW Factor: Widget Reloj Pill -->
                     <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardClockMap"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
                         android:layout_marginHorizontal="6dp"
-                        app:cardBackgroundColor="#26FFFFFF"
+                        app:cardBackgroundColor="@android:color/transparent"
+                        app:strokeWidth="1.5dp"
+                        app:strokeColor="#33FFFFFF"
                         app:cardCornerRadius="16dp"
                         app:cardElevation="0dp">
                         <LinearLayout
@@ -439,14 +458,14 @@
                             android:gravity="center_vertical|end">
                             <ImageView
                                 android:id="@+id/iconGps"
-                                android:layout_width="14dp"
-                                android:layout_height="14dp"
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
                                 android:src="@drawable/ic_location"
                                 app:tint="#4CAF50"/>
                             <ImageView
                                 android:id="@+id/iconBluetooth"
-                                android:layout_width="14dp"
-                                android:layout_height="14dp"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
                                 android:layout_marginStart="8dp"
                                 android:src="@drawable/ic_bluetooth"
                                 app:tint="#888888"/>
@@ -634,7 +653,7 @@
                 <LinearLayout
                     android:id="@+id/controlsLayout"
                     android:layout_width="wrap_content"
-                    android:layout_height="64dp"
+                    android:layout_height="76dp"
                     android:layout_marginTop="12dp"
                     android:gravity="center"
                     android:orientation="horizontal"
@@ -647,8 +666,8 @@
                     <!-- Placeholder izquierdo: mismo tamaño que btnPrev para mantener el pill simétrico -->
                     <Space
                         android:id="@+id/spacePrev"
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"/>
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"/>
 
                     <androidx.constraintlayout.widget.ConstraintLayout
                         android:layout_width="wrap_content"
@@ -672,15 +691,15 @@
                     <!-- Placeholder derecho -->
                     <Space
                         android:id="@+id/spaceNext"
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"/>
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"/>
                 </LinearLayout>
 
                 <!-- btnPrev: anclado al inicio de controlsLayout, superpuesto sobre spacePrev -->
                 <ImageButton
                     android:id="@+id/btnPrev"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
                     android:src="@android:drawable/ic_media_previous"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:padding="10dp"
@@ -692,8 +711,8 @@
                 <!-- btnNext: anclado al final de controlsLayout, superpuesto sobre spaceNext -->
                 <ImageButton
                     android:id="@+id/btnNext"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
                     android:src="@android:drawable/ic_media_next"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:padding="10dp"
