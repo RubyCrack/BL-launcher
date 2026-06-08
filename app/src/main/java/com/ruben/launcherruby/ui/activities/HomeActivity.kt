@@ -25,6 +25,11 @@ import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.ViewModelProvider
+import com.ruben.launcherruby.ui.home.HomeViewModel
+import com.ruben.launcherruby.ui.home.TelemetryUiState
+import com.ruben.launcherruby.ui.home.WeatherUiState
+import com.ruben.launcherruby.ui.home.MusicUiState
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
@@ -81,7 +86,7 @@ import java.util.Locale
  *         Solución: añadir override onSaveInstanceState que delega en
  *         mapManager.guardarEstado(outState).
  */
-class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
+class HomeActivity : AppCompatActivity() {
 
     // ── Layouts ───────────────────────────────────────────────────────────
     private sealed class Binding {
@@ -181,13 +186,16 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             lifecycleScope
         ) { isDestroyed || isFinishing }
     }
-    private lateinit var musicManager:   MusicManager
-    private lateinit var weatherManager: WeatherManager
-    private lateinit var carManager:     CarTelemetryManager
+    private val musicManager: MusicManager get() = viewModel.musicManager
+    private val viewModel: HomeViewModel by lazy {
+        ViewModelProvider(this)[HomeViewModel::class.java]
+    }
     private var mapManager: MapManager? = null
 
     // ── Estado interno y Caché de UI (v4.4 Efficiency) ─────────────────────
     private var cacheUltimasRpm:      String? = null
+    private var cacheUltimaVelocidad: String? = null
+    private var cacheUltimoColorBordeRpm: Int? = null
     private var cacheUltimoBoost:     String? = null
     private var cacheUltimaTelemetria:String? = null
     private var cacheUltimoTermico:   String? = null
@@ -213,7 +221,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         override fun sizeOf(key: String, value: android.graphics.drawable.Drawable): Int {
             val w = value.intrinsicWidth.takeIf { it > 0 } ?: 48
             val h = value.intrinsicHeight.takeIf { it > 0 } ?: 48
-            // ARGB_8888: 4 bytes por pixel → /1024 para KB
+            // ARGB_8888: 4 bytes per pixel → /1024 para KB
             return (w * h * 4).coerceAtLeast(1024) / 1024
         }
     }
@@ -252,7 +260,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
     private val startupHealthController by lazy {
-        HomeStartupHealthController(this, lifecycleScope, musicManager, carManager)
+        HomeStartupHealthController(this, lifecycleScope, musicManager, viewModel.carManager)
     }
 
     private var dashboardActual:   String? = null
@@ -308,10 +316,6 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             else -> Binding.Classic(ActivityHomeBinding.inflate(layoutInflater).also { setContentView(it.root) })
         }
 
-        musicManager   = MusicManager(this)
-        weatherManager = WeatherManager(this, this)
-        carManager     = CarTelemetryManager(this)
-
         initViews()
         window.ocultarBarrasSistema()
         configurarBotones()
@@ -320,7 +324,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
         iniciarRelojCoroutine()
         aplicarModoNoche()
-        weatherManager.pedirConPrefs()
+        viewModel.weatherManager.pedirConPrefs()
 
         // ── INICIALIZACIÓN DEL MAPA ──
         // Card se inicializa inline: un launch diferido podía arrancar MapView
@@ -457,11 +461,11 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     override fun onStart() {
         super.onStart()
         mapManager?.iniciar()
-        carManager.registrar()
+        viewModel.registrarTelemetria()
     }
 
     override fun onStop() {
-        carManager.desregistrar()
+        viewModel.desregistrarTelemetria()
         mapManager?.detener()
         super.onStop()
     }
@@ -493,7 +497,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         window.ocultarBarrasSistema()
         aplicarPreferenciaMovimiento()
         musicManager.iniciar()
-        weatherManager.refrescarPreferencias()
+        viewModel.weatherManager.refrescarPreferencias()
         iniciarGPS()
         mapManager?.reanudar()
         actualizarFallbackMapa()
@@ -529,10 +533,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         progressJob?.cancel()
         paletteJob?.cancel()
         radioWaveStopJob?.cancel()
-        musicManager.liberar()
-        weatherManager.liberar()
         detenerGPS()
-        carManager.desregistrar()
         radioWaveView?.detener()
         mapManager?.liberar()
         // FIX: cerrar selector de música para que coroutines pendientes no
@@ -760,9 +761,10 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     private fun observarFlujosDeDatos() {
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { viewModel.musicUiState.collectLatest { onMusicUiStateChanged(it) } }
                 launch { musicManager.state.collectLatest { onMusicStateChanged(it) } }
-                launch { weatherManager.state.collectLatest { onWeatherChanged(it) } }
-                launch { carManager.state.collectLatest { onCarTelemetryChanged(it) } }
+                launch { viewModel.weatherUiState.collectLatest { onWeatherUiStateChanged(it) } }
+                launch { viewModel.telemetryUiState.collectLatest { onTelemetryUiStateChanged(it) } }
                 launch { musicManager.caratulaFlow.collectLatest { actualizarCaratula(it) } }
                 launch { com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }
             }
@@ -784,48 +786,37 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
 
-    private fun onCarTelemetryChanged(state: CarTelemetryManager.CarState) {
-        val telemetryStatus = if (state.timeout && (state.lastCanEventMs > 0L || state.lastObdEventMs > 0L)) {
-            LauncherEventBus.TelemetryStatus.TIMEOUT
-        } else {
-            HomeTelemetryFormatter.resolveStatus(state)
-        }
+    private fun onTelemetryUiStateChanged(state: TelemetryUiState) {
+        LauncherEventBus.updateTelemetry(state.status, state.statusDetail)
+        actualizarEstadoTelemetriaPerformance(state.status)
 
-        LauncherEventBus.updateTelemetry(telemetryStatus, HomeTelemetryFormatter.resolveDetail(state, telemetryStatus))
-        actualizarEstadoTelemetriaPerformance(telemetryStatus)
-
-        if (state.timeout) {
-            weatherManager.actualizarTemperaturaCanbus(null)
+        if (state.requiresWeatherFallback) {
+            viewModel.weatherManager.actualizarTemperaturaCanbus(null)
         } else {
-            actualizarTemperaturaVisual(state)
+            actualizarTemperaturaVisual(state.rawState)
         }
 
         actualizarRpmVisual(state)
-        actualizarLucesModoNoche(state)
+        actualizarLucesModoNoche(state.rawState)
         actualizarWidgetsPerformance(state)
         actualizarIconosEstadoSiProcede()
-        gestionarHmiPorVelocidad(state.velocidad)
+        gestionarHmiPorVelocidad(state.speed)
     }
 
-    private fun actualizarRpmVisual(state: CarTelemetryManager.CarState) {
+    private fun actualizarRpmVisual(state: TelemetryUiState) {
         val ahora = android.os.SystemClock.uptimeMillis()
-        val rpmTexto = if (state.rpm > 0) state.rpm.toString() else "--"
 
-        if (rpmTexto != cacheUltimasRpm) {
-            classicUi?.txtRpm?.text = rpmTexto
-            cardUi?.txtRpmCard?.text = rpmTexto
-            cacheUltimasRpm = rpmTexto
+        if (state.rpmText != cacheUltimasRpm) {
+            classicUi?.txtRpm?.text = state.rpmText
+            cardUi?.txtRpmCard?.text = state.rpmText
+            cacheUltimasRpm = state.rpmText
         }
 
-        val colorBorde = if (state.rpm >= 4000) {
-            android.graphics.Color.parseColor("#FF1744") // Redline
-        } else if (state.rpm >= 3000) {
-            android.graphics.Color.parseColor("#FF9100") // Power Band
-        } else {
-            android.graphics.Color.parseColor("#33FFFFFF") // Normal
+        if (state.rpmBorderColor != cacheUltimoColorBordeRpm) {
+            classicUi?.cardRpmMap?.strokeColor = state.rpmBorderColor
+            cardUi?.rpmWidget?.strokeColor = state.rpmBorderColor
+            cacheUltimoColorBordeRpm = state.rpmBorderColor
         }
-        classicUi?.cardRpmMap?.strokeColor = colorBorde
-        cardUi?.rpmWidget?.strokeColor = colorBorde
 
         if (ahora - ultimoUpdateVisualTacho >= GATING_TACHO_MS) {
             tachoViewCard?.setRpm(state.rpm)
@@ -834,18 +825,23 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
 
-    private fun actualizarWidgetsPerformance(s: CarTelemetryManager.CarState) {
+    private fun actualizarWidgetsPerformance(state: TelemetryUiState) {
         if (ui !is Binding.Performance) return
         val b = (ui as Binding.Performance).b
 
-        b.txtRpmPerf.text = if (s.rpm > 0) s.rpm.toString() else "--"
-        b.txtVelocidadPerf.text = s.velocidad.toString()
-        val boostTexto = HomeTelemetryFormatter.formatBoost(s.turboBoost)
-        if (boostTexto != cacheUltimoBoost) {
-            b.txtBoostPerf.text = boostTexto
-            cacheUltimoBoost = boostTexto
+        b.txtRpmPerf.text = state.rpmText
+        
+        if (state.speedText != cacheUltimaVelocidad) {
+            b.txtVelocidadPerf.text = state.speedText
+            cacheUltimaVelocidad = state.speedText
+        }
+        
+        if (state.boostText != cacheUltimoBoost) {
+            b.txtBoostPerf.text = state.boostText
+            cacheUltimoBoost = state.boostText
         }
 
+        val s = state.rawState
         gaugeTurbo?.setData(HomeTelemetryFormatter.floatValueOrZero(s.turboBoost), 0f, 2f, "TURBO", "BAR", "#4CAF50".toColorInt())
         gaugeCoolant?.setData(HomeTelemetryFormatter.intValueOrZero(s.coolantTemp), 40f, 120f, "COOLANT", "°C", "#2196F3".toColorInt())
         gaugeLoad?.setData(HomeTelemetryFormatter.floatValueOrZero(s.engineLoad), 0f, 100f, "LOAD", "%", "#FF9800".toColorInt())
@@ -872,7 +868,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     private fun actualizarEstadoTermicoPerformance(active: Boolean, tempC: Int?) {
-        val baseText = tempC?.let { "CPU $it°C" } ?: "THERMAL OK"
+        val baseText = tempC?.let { "CPU $it°C" } ?: "TEMP N/A"
         val texto = if (active) "THERMAL OVERHEAT" else baseText
 
         if (texto == cacheUltimoTermico) return
@@ -904,7 +900,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
 
     private fun actualizarTemperaturaVisual(state: CarTelemetryManager.CarState) {
         val tempTexto = state.temperaturaExterior.takeIf { HomeTelemetryFormatter.isKnownTelemetry(it) }?.let { temp ->
-            weatherManager.actualizarTemperaturaCanbus(temp)
+            viewModel.weatherManager.actualizarTemperaturaCanbus(temp)
             "$temp°"
         }
         tempTexto?.let { txt -> classicUi?.txtMapTempCanbus?.text = txt; cardUi?.txtTiempoDock?.text = txt }
@@ -922,74 +918,31 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         val style = cachedMusicProgressStyle ?: profilePrefs.getString(Prefs.Key.MUSIC_PROGRESS_STYLE, Prefs.Default.MUSIC_PROGRESS_STYLE)
         musicUiController.updateControls(esRadio, esRadioNativa, usaSkip, style, state.reproduciendo)
     }
-
-    override fun onWeatherChanged(state: WeatherManager.WeatherState) {
-        val staleAlpha = if (state.stale) WEATHER_STALE_ALPHA else 1f
+    private fun onWeatherUiStateChanged(state: WeatherUiState) {
         classicUi?.let {
-            val tempStr = "${state.temperatura}°"
-            it.txtMapTempValor.text = tempStr
+            it.txtMapTempValor.text = state.tempStr
             it.txtMapEmoji.text = state.emoji
-            it.txtMapTempValor.alpha = staleAlpha
-            it.txtMapEmoji.alpha = staleAlpha
+            it.txtMapTempValor.alpha = state.staleAlpha
+            it.txtMapEmoji.alpha = state.staleAlpha
         }
         cardUi?.let {
             txtTiempoDock?.text = state.textoCorto
-            it.txtTiempoDock.alpha = staleAlpha
-            it.txtWeatherDesc.text = descripcionClima(state)
-            it.txtWeatherDesc.alpha = staleAlpha
-            it.txtTempSourceLabel.text = etiquetaFuenteClima(state)
-            it.txtTempSourceLabel.setTextColor(colorFuenteClima(state))
+            it.txtTiempoDock.alpha = state.staleAlpha
+            it.txtWeatherDesc.text = state.weatherDesc
+            it.txtWeatherDesc.alpha = state.staleAlpha
+            it.txtTempSourceLabel.text = state.sourceLabel
+            it.txtTempSourceLabel.setTextColor(state.sourceColor)
         }
 
-        val labelStr = "WEATHER ${state.emoji}"
-        txtWeatherLabel?.text = labelStr
-        aplicarFondoAtmosferico(state)
+        txtWeatherLabel?.text = state.labelStr
+        cardWeather?.setCardBackgroundColor(state.backgroundColor)
     }
-
-    private fun aplicarFondoAtmosferico(state: WeatherManager.WeatherState) {
-        val colorBase = when {
-            state.temperatura < 15 -> "#E00A1A30".toColorInt()
-            state.temperatura > 25 -> "#E02B1208".toColorInt()
-            else -> "#CC121212".toColorInt()
-        }
-        cardWeather?.setCardBackgroundColor(colorBase)
-    }
-
-    private fun descripcionClima(state: WeatherManager.WeatherState): String {
-        val desc = when (state.weathercode) {
-            0 -> "Soleado"
-            1, 2, 3 -> "Nubes"
-            45, 48 -> "Niebla"
-            51, 53, 55, 80, 81, 82 -> "Lluvia ligera"
-            61, 63, 65 -> "Lluvia"
-            71, 73, 75 -> "Nieve"
-            95, 96, 99 -> "Tormenta"
-            else -> "Tiempo"
-        }
-        return if (state.stale) "$desc · cache" else desc
-    }
-
-    private fun etiquetaFuenteClima(state: WeatherManager.WeatherState): String =
-        when {
-            state.fuenteCanbus && state.stale -> "CAN/CACHE"
-            state.fuenteCanbus -> "CAN"
-            state.stale || state.fromCache -> "CACHE"
-            else -> "API"
-        }
-
-    private fun colorFuenteClima(state: WeatherManager.WeatherState): Int =
-        when {
-            state.stale -> "#FFFFAB40".toColorInt()
-            state.fuenteCanbus -> "#FF4CAF50".toColorInt()
-            else -> "#66FFFFFF".toColorInt()
-        }
 
     private fun onMusicStateChanged(state: MusicManager.MusicState) {
         ultimoEstado = state; ultimoTimestamp = SystemClock.elapsedRealtime()
         actualizarVisibilidadControles(state)
         actualizarModoRadioFmNativa(state)
         gestionarVisualizador(state)
-        actualizarTextoMusica(state)
         actualizarIconoApp(state)
         actualizarProgreso(state)
         // WOW Factor: Animaciones Reactivas (Glow)
@@ -1021,7 +974,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             if (radius > 0) card.radius = radius
             if (vinylAnimator == null) {
                 vinylAnimator = android.animation.ObjectAnimator.ofFloat(card, "rotation", 0f, 360f).apply {
-                    duration = 10000
+                    duration = 18000
                     repeatCount = android.animation.ObjectAnimator.INFINITE
                     interpolator = android.view.animation.LinearInterpolator()
                 }
@@ -1109,29 +1062,14 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
 
-    private fun aplicarTextoMusica(titulo: String, subtitulo: String) {
-        txtSongName?.text = titulo
-        txtArtistAndAlbum?.text = subtitulo
-        txtArtistAndAlbum?.visibility = if (subtitulo.isBlank()) View.GONE else View.VISIBLE
-    }
-
-    private fun animarCambioTexto(v: View?, onMiddle: () -> Unit) {
-        v ?: return
-        v.animate().cancel()
-        v.animate().translationX(-50f).alpha(0f).setDuration(150).withLayer().withEndAction {
-            onMiddle()
-            v.translationX = 50f
-            v.animate().translationX(0f).alpha(1f).setDuration(200).withLayer().start()
-        }.start()
-    }
-
-    private fun actualizarTextoMusica(state: MusicManager.MusicState) {
-        val titulo = tituloMusicaMostrable(state)
-        val subtitulo = subtituloMusicaMostrable(state)
+    private fun onMusicUiStateChanged(uiState: MusicUiState) {
+        val titulo = uiState.tituloMostrable
+        val subtitulo = uiState.subtituloMostrable
         val textKey = "$titulo|$subtitulo"
         if (textKey == cacheUltimoTitulo) return
 
-        val doSlide = ultimoEstado?.reproduciendo == true && !cacheUltimoTitulo.isNullOrEmpty()
+        val isPlaying = musicManager.state.value.reproduciendo
+        val doSlide = isPlaying && !cacheUltimoTitulo.isNullOrEmpty()
 
         if (doSlide) {
             animarCambioTexto(txtSongName) { txtSongName?.text = titulo }
@@ -1150,23 +1088,22 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         cacheUltimoTitulo = textKey
     }
 
-    private fun tituloMusicaMostrable(state: MusicManager.MusicState): String =
-        when {
-            state.esRadioNativaSinCaratula ->
-                state.frecuenciaRadio.ifBlank { state.titulo }.ifBlank { state.appName }.ifBlank { "FM" }
-            state.titulo.isNotBlank() -> state.titulo
-            state.appName.isNotBlank() -> state.appName
-            else -> getString(R.string.sin_reproduccion)
-        }
+    private fun aplicarTextoMusica(titulo: String, subtitulo: String) {
+        txtSongName?.text = titulo
+        txtArtistAndAlbum?.text = subtitulo
+        txtArtistAndAlbum?.visibility = if (subtitulo.isBlank()) View.GONE else View.VISIBLE
+    }
 
-    private fun subtituloMusicaMostrable(state: MusicManager.MusicState): String =
-        when {
-            state.artista.isNotBlank() -> state.artista
-            state.album.isNotBlank() -> state.album
-            state.paqueteApp.isNotBlank() && state.reproduciendo -> "Reproduciendo"
-            state.paqueteApp.isNotBlank() -> getString(R.string.sin_reproduccion)
-            else -> ""
-        }
+    private fun animarCambioTexto(v: View?, onMiddle: () -> Unit) {
+        v ?: return
+        v.animate().cancel()
+        v.animate().translationX(-50f).alpha(0f).setDuration(150).withLayer().withEndAction {
+            onMiddle()
+            v.translationX = 50f
+            v.animate().translationX(0f).alpha(1f).setDuration(200).withLayer().start()
+        }.start()
+    }
+
 
     private fun actualizarIconoApp(state: MusicManager.MusicState) {
         if (state.paqueteApp == cacheUltimoPaquete) return
@@ -1206,8 +1143,14 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
         }
     }
 
+    private var cacheUltimoTituloCaratula: String? = null
+
     private fun actualizarCaratula(bitmap: Bitmap?) {
-        val doSlide = ultimoEstado?.reproduciendo == true && !fmTunerModeActive && imgAlbum?.drawable != null
+        val currentTitle = musicManager.state.value.titulo
+        val isNewSong = currentTitle != cacheUltimoTituloCaratula
+        cacheUltimoTituloCaratula = currentTitle
+
+        val doSlide = isNewSong && musicManager.state.value.reproduciendo && !fmTunerModeActive && imgAlbum?.drawable != null
         albumCard?.animate()?.cancel()
 
         if (doSlide) {
@@ -1512,7 +1455,7 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
             btnZoomOutCard?.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) }
             btnVolume?.setOnClickListener { (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_SAME, android.media.AudioManager.FLAG_SHOW_UI) }
             btnCompass?.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
-            b.weatherWidget.setOnClickListener { weatherManager.pedirConPrefs(true) }
+            b.weatherWidget.setOnClickListener { viewModel.weatherManager.pedirConPrefs(true) }
         }
     }
 
@@ -1527,6 +1470,10 @@ class HomeActivity : AppCompatActivity(), WeatherManager.WeatherListener {
     }
 
     companion object {
+        private val COLOR_RPM_REDLINE = android.graphics.Color.parseColor("#FF1744")
+        private val COLOR_RPM_POWER   = android.graphics.Color.parseColor("#FF9100")
+        private val COLOR_RPM_NORMAL  = android.graphics.Color.parseColor("#33FFFFFF")
+
         private const val REQ_RECORD_AUDIO = 1001
         private const val GATING_TACHO_MS = 25L
         private const val FM_TEXT_SIZE_CLASSIC_SP = 52f

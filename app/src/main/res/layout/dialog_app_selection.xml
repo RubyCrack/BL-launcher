@@ -5,11 +5,10 @@
     android:layout_width="450dp"
     android:layout_height="wrap_content"
     android:layout_gravity="center"
-    app:cardCornerRadius="24dp"
-    app:cardElevation="0dp"
-    app:cardBackgroundColor="#CC0D0D18"
-    app:strokeWidth="3dp"
-    app:strokeColor="#80FFFFFF"> <!-- CHANGED: Bordes más marcados y anchos -->
+    app:cardCornerRadius="16dp"
+    app:cardElevation="24dp"
+    app:cardBackgroundColor="#2A2A3A"
+    app:strokeWidth="0dp">
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
@@ -32,20 +31,13 @@
             android:padding="20dp"
             android:text="Selecciona Aplicación"
             android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textSize="18sp"
             android:textStyle="bold"
             android:fontFamily="@font/montserrat"
             android:gravity="center"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent" />
-
-        <View
-            android:id="@+id/dialogDivider"
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="#33FFFFFF"
-            app:layout_constraintTop_toBottomOf="@id/txtDialogTitle" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvAppList"
@@ -55,7 +47,7 @@
             app:layout_constraintHeight_max="320dp"
             android:padding="8dp"
             android:clipToPadding="false"
-            app:layout_constraintTop_toBottomOf="@id/dialogDivider"
+            app:layout_constraintTop_toBottomOf="@id/txtDialogTitle"
             app:layout_constraintBottom_toBottomOf="parent" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>

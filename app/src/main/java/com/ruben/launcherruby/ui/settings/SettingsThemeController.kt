@@ -1,0 +1,181 @@
+package com.ruben.launcherruby.ui.settings
+
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.activity.result.ActivityResultLauncher
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.toColorInt
+import androidx.core.view.children
+import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.databinding.TabFeaturesDashboardBinding
+import com.ruben.launcherruby.databinding.TabFeaturesSplashBinding
+import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
+import com.ruben.launcherruby.features.theme.ThemeManager
+import com.ruben.launcherruby.ui.settings.SettingsUiStyler
+import com.ruben.launcherruby.ui.views.AnimatedGradientView
+import java.io.File
+
+class SettingsThemeController(
+    private val activity: AppCompatActivity,
+    private val profilePrefs: ProfilePrefsManager,
+    private val settingsUiStyler: SettingsUiStyler,
+    private val animatedBackgroundView: AnimatedGradientView?,
+    private val onThemeApplied: () -> Unit,
+    private val cargarImagenAsync: (String, ImageView) -> Unit,
+    private val pickWallpaper: ActivityResultLauncher<Array<String>>,
+    private val pickSplash: ActivityResultLauncher<Array<String>>,
+    private val colorSidebarInactivo: Int
+) {
+
+    fun bindDashboard(binding: TabFeaturesDashboardBinding) {
+        configurarThemesList(binding.themeContainer)
+        configurarDashboardCards(binding)
+        configurarModularSlots(binding)
+
+        binding.switchNeonGlow.isChecked = profilePrefs.getBoolean("neon_glow_enabled", true)
+        binding.switchNeonGlow.setOnCheckedChangeListener { _, isChecked ->
+            profilePrefs.putBoolean("neon_glow_enabled", isChecked)
+        }
+
+        binding.switchMetalGlow.isChecked = profilePrefs.getBoolean("metal_glow_enabled", true)
+        binding.switchMetalGlow.setOnCheckedChangeListener { _, isChecked ->
+            profilePrefs.putBoolean("metal_glow_enabled", isChecked)
+        }
+
+        binding.switchThermalGlow.isChecked = profilePrefs.getBoolean("thermal_glow_enabled", true)
+        binding.switchThermalGlow.setOnCheckedChangeListener { _, isChecked ->
+            profilePrefs.putBoolean("thermal_glow_enabled", isChecked)
+        }
+    }
+
+    private fun configurarThemesList(container: android.widget.LinearLayout) {
+        val temas = listOf("Light", "Dark", "Sky Glass", "Rose Dusk", "Arctic Drive", "Emerald Night", "Midnight Drive")
+        val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+
+        container.removeAllViews()
+        temas.forEach { tema ->
+            val btn = TextView(activity).apply {
+                text = tema
+                setTextColor(settingsUiStyler.themeChipTextColor(tema == temaActual))
+                textSize = 14f
+                setPadding(32, 16, 32, 16)
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 24, 0) }
+                background = settingsUiStyler.createThemeBackground(tema == temaActual)
+                setOnClickListener { aplicarCambioTema(tema, container) }
+            }
+            container.addView(btn)
+        }
+    }
+
+    private fun aplicarCambioTema(tema: String, container: android.widget.LinearLayout) {
+        profilePrefs.putString(Prefs.Key.UI_THEME, tema)
+        AlertUtils.show(activity, "Tema $tema aplicado")
+        ThemeManager.applyTheme(tema, animatedBackgroundView)
+        val temaClaro = tema == "Light"
+        container.children.forEach { child ->
+            if (child is TextView) {
+                settingsUiStyler.updateThemeChip(child, tema, temaClaro)
+            }
+        }
+        if (temaClaro) {
+            onThemeApplied()
+        } else {
+            activity.recreate()
+        }
+    }
+
+    private fun configurarDashboardCards(binding: TabFeaturesDashboardBinding) {
+        fun actualizarDots(tipo: String) {
+            binding.dotClassic.visibility = if (tipo == "classic") View.VISIBLE else View.GONE
+            binding.dotCard.visibility    = if (tipo == "card")    View.VISIBLE else View.GONE
+            binding.dotPerformance.visibility = if (tipo == "performance") View.VISIBLE else View.GONE
+        }
+
+        actualizarDots(profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO))
+
+        binding.cardClassicDashboard.setOnClickListener {
+            profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, "classic")
+            actualizarDots("classic")
+        }
+        binding.cardCardDashboard.setOnClickListener {
+            profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, "card")
+            actualizarDots("card")
+        }
+        binding.cardPerformanceDashboard.setOnClickListener {
+            profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, "performance")
+            actualizarDots("performance")
+        }
+    }
+
+    private fun configurarModularSlots(binding: TabFeaturesDashboardBinding) {
+        val mapA = mapOf(
+            binding.optSlotASiguiente to "shuffle_repeat",
+            binding.optSlotAClima to "clima",
+            binding.optSlotAVacio to "vacio"
+        )
+        val mapB = mapOf(
+            binding.optSlotBSiguiente to "shuffle_repeat",
+            binding.optSlotBClima to "clima",
+            binding.optSlotBVacio to "vacio"
+        )
+
+        actualizarVisualSlot(Prefs.Key.SLOT_CARD_A, mapA)
+        actualizarVisualSlot(Prefs.Key.SLOT_CARD_B, mapB)
+
+        mapA.forEach { (view, valor) -> view.setOnClickListener { guardarSlot(Prefs.Key.SLOT_CARD_A, valor, mapA) } }
+        mapB.forEach { (view, valor) -> view.setOnClickListener { guardarSlot(Prefs.Key.SLOT_CARD_B, valor, mapB) } }
+    }
+
+    private fun guardarSlot(key: String, valor: String, map: Map<TextView, String>) {
+        profilePrefs.putString(key, valor)
+        actualizarVisualSlot(key, map)
+        AlertUtils.show(activity, "Slot: $valor")
+    }
+
+    private fun actualizarVisualSlot(prefKey: String, opcIdMap: Map<TextView, String>) {
+        val actual = profilePrefs.getString(prefKey, "")
+        opcIdMap.forEach { (tv, valor) ->
+            val sel = valor == actual
+            tv.setTextColor(if (sel) Color.WHITE else colorSidebarInactivo)
+            (tv.background as? GradientDrawable)?.apply {
+                if (sel) { setColor(Color.BLACK); setStroke(2, Color.WHITE) }
+                else { setColor("#2A2A3A".toColorInt()); setStroke(0, Color.TRANSPARENT) }
+            }
+        }
+    }
+
+    fun bindWallpaper(binding: TabFeaturesWallpaperBinding) {
+        profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH)?.let {
+            if (File(it).exists()) cargarImagenAsync(it, binding.imgWallpaperPreview)
+        }
+        actualizarPuntosWallpaper(binding)
+        binding.cardWallpaperDefault.setOnClickListener {
+            profilePrefs.remove(Prefs.Key.WALLPAPER_PATH)
+            binding.imgWallpaperPreview.setImageDrawable(null)
+            actualizarPuntosWallpaper(binding)
+        }
+        binding.btnBrowseWallpaper.setOnClickListener { pickWallpaper.launch(arrayOf("image/*")) }
+    }
+
+    private fun actualizarPuntosWallpaper(binding: TabFeaturesWallpaperBinding) {
+        val hasCustom = profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH) != null
+        binding.dotWallpaperDefault.visibility = if (hasCustom) View.GONE else View.VISIBLE
+        binding.dotWallpaperCustom.visibility  = if (hasCustom) View.VISIBLE else View.GONE
+    }
+
+    fun bindSplash(binding: TabFeaturesSplashBinding) {
+        profilePrefs.getNullableString(Prefs.Key.SPLASH_PATH)?.let {
+            if (File(it).exists()) cargarImagenAsync(it, binding.imgSplashPreview)
+        }
+        binding.btnBrowseSplash.setOnClickListener { pickSplash.launch(arrayOf("image/*")) }
+    }
+}

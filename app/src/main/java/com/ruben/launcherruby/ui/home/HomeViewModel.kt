@@ -1,0 +1,202 @@
+package com.ruben.launcherruby.ui.home
+
+import android.app.Application
+import android.graphics.Color
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
+import com.ruben.launcherruby.features.weather.WeatherManager
+import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.R
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+class HomeViewModel(application: Application) : AndroidViewModel(application) {
+
+    val carManager = CarTelemetryManager(application)
+    val weatherManager = WeatherManager(application)
+    val musicManager = MusicManager(application)
+
+    private val _telemetryUiState = MutableStateFlow(TelemetryUiState())
+    val telemetryUiState: StateFlow<TelemetryUiState> = _telemetryUiState.asStateFlow()
+
+    private val _weatherUiState = MutableStateFlow(WeatherUiState())
+    val weatherUiState: StateFlow<WeatherUiState> = _weatherUiState.asStateFlow()
+
+    private val _musicUiState = MutableStateFlow(MusicUiState())
+    val musicUiState: StateFlow<MusicUiState> = _musicUiState.asStateFlow()
+
+    init {
+        observarCarManager()
+        observarWeatherManager()
+        observarMusicManager()
+    }
+
+    private fun observarCarManager() {
+        viewModelScope.launch(DispatcherProvider.default) {
+            carManager.state.collectLatest { state ->
+                val telemetryStatus = resolveTelemetryStatus(state)
+                val statusDetail = HomeTelemetryFormatter.resolveDetail(state, telemetryStatus)
+                
+                _telemetryUiState.value = createTelemetryUiState(state, telemetryStatus, statusDetail)
+            }
+        }
+    }
+
+    private fun createTelemetryUiState(
+        state: CarTelemetryManager.CarState,
+        telemetryStatus: LauncherEventBus.TelemetryStatus,
+        statusDetail: String
+    ): TelemetryUiState {
+        val rpmText = if (state.rpm > 0) state.rpm.toString() else "--"
+        val coolantText = if (HomeTelemetryFormatter.isKnownTelemetry(state.coolantTemp)) "${state.coolantTemp}°C" else "--"
+        val loadText = if (!HomeTelemetryFormatter.isUnknownTelemetry(state.engineLoad)) "${state.engineLoad.toInt()}%" else "--"
+        val voltageText = if (!HomeTelemetryFormatter.isUnknownTelemetry(state.batteryVoltage)) String.format(java.util.Locale.US, "%.1fv", state.batteryVoltage) else "--"
+
+        return TelemetryUiState(
+            status = telemetryStatus,
+            statusDetail = statusDetail,
+            rpm = state.rpm,
+            rpmText = rpmText,
+            rpmBorderColor = resolveRpmBorderColor(state.rpm),
+            speedText = state.velocidad.toString(),
+            boostText = HomeTelemetryFormatter.formatBoost(state.turboBoost),
+            coolantText = coolantText,
+            loadText = loadText,
+            voltageText = voltageText,
+            isTimeout = state.timeout,
+            requiresWeatherFallback = state.timeout,
+            speed = state.velocidad,
+            ambientTemp = state.temperaturaExterior,
+            lightsMask = state.lucesEncendidas,
+            doorsMask = state.puertaAbierta,
+            rawState = state
+        )
+    }
+
+    private fun resolveTelemetryStatus(state: CarTelemetryManager.CarState): LauncherEventBus.TelemetryStatus {
+        if (state.timeout && (state.lastCanEventMs > 0L || state.lastObdEventMs > 0L)) {
+            return LauncherEventBus.TelemetryStatus.TIMEOUT
+        }
+        return HomeTelemetryFormatter.resolveStatus(state)
+    }
+
+    private fun resolveRpmBorderColor(rpm: Int): Int {
+        return when {
+            rpm >= 4000 -> COLOR_RPM_REDLINE
+            rpm >= 3000 -> COLOR_RPM_POWER
+            else -> COLOR_RPM_NORMAL
+        }
+    }
+
+
+    private fun observarWeatherManager() {
+        viewModelScope.launch(DispatcherProvider.default) {
+            weatherManager.state.collectLatest { state ->
+                _weatherUiState.value = WeatherUiState(
+                    tempStr = "${state.temperatura}°",
+                    emoji = state.emoji,
+                    staleAlpha = if (state.stale) 0.62f else 1f,
+                    textoCorto = state.textoCorto,
+                    weatherDesc = resolveWeatherDesc(state.weathercode, state.stale),
+                    sourceLabel = resolveSourceLabel(state),
+                    sourceColor = resolveSourceColor(state),
+                    labelStr = "WEATHER ${state.emoji}",
+                    backgroundColor = resolveBackgroundColor(state.temperatura)
+                )
+            }
+        }
+    }
+
+    private fun resolveWeatherDesc(weathercode: Int, stale: Boolean): String {
+        val desc = when (weathercode) {
+            0 -> "Soleado"
+            1, 2, 3 -> "Nubes"
+            45, 48 -> "Niebla"
+            51, 53, 55, 80, 81, 82 -> "Lluvia ligera"
+            61, 63, 65 -> "Lluvia"
+            71, 73, 75 -> "Nieve"
+            95, 96, 99 -> "Tormenta"
+            else -> "Tiempo"
+        }
+        return if (stale) "$desc · cache" else desc
+    }
+
+    private fun resolveSourceLabel(state: WeatherManager.WeatherState): String {
+        return when {
+            state.fuenteCanbus && state.stale -> "CAN/CACHE"
+            state.fuenteCanbus -> "CAN"
+            state.stale || state.fromCache -> "CACHE"
+            else -> "API"
+        }
+    }
+
+    private fun resolveSourceColor(state: WeatherManager.WeatherState): Int {
+        return when {
+            state.stale -> Color.parseColor("#FFAB40")
+            state.fuenteCanbus -> Color.parseColor("#4CAF50")
+            else -> Color.parseColor("#66FFFFFF")
+        }
+    }
+
+    private fun resolveBackgroundColor(temperatura: Int): Int {
+        return when {
+            temperatura < 15 -> Color.parseColor("#E00A1A30")
+            temperatura > 25 -> Color.parseColor("#E02B1208")
+            else -> Color.parseColor("#CC121212")
+        }
+    }
+
+    private fun observarMusicManager() {
+        viewModelScope.launch(DispatcherProvider.default) {
+            musicManager.state.collectLatest { state ->
+                val tituloMostrable = when {
+                    state.esRadioNativaSinCaratula ->
+                        state.frecuenciaRadio.ifBlank { state.titulo }.ifBlank { state.appName }.ifBlank { "FM" }
+                    state.titulo.isNotBlank() -> state.titulo
+                    state.appName.isNotBlank() -> state.appName
+                    else -> getApplication<Application>().getString(R.string.sin_reproduccion)
+                }
+
+                val subtituloMostrable = when {
+                    state.artista.isNotBlank() -> state.artista
+                    state.album.isNotBlank() -> state.album
+                    state.paqueteApp.isNotBlank() && state.reproduciendo -> "Reproduciendo"
+                    state.paqueteApp.isNotBlank() -> getApplication<Application>().getString(R.string.sin_reproduccion)
+                    else -> ""
+                }
+
+                _musicUiState.value = MusicUiState(
+                    tituloMostrable = tituloMostrable,
+                    subtituloMostrable = subtituloMostrable
+                )
+            }
+        }
+    }
+
+    fun registrarTelemetria() {
+        carManager.registrar()
+    }
+
+    fun desregistrarTelemetria() {
+        carManager.desregistrar()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        carManager.desregistrar()
+        weatherManager.liberar()
+        musicManager.liberar()
+    }
+
+    companion object {
+        private val COLOR_RPM_REDLINE = Color.parseColor("#FF1744")
+        private val COLOR_RPM_POWER   = Color.parseColor("#FF9100")
+        private val COLOR_RPM_NORMAL  = Color.parseColor("#33FFFFFF")
+    }
+}

@@ -66,26 +66,65 @@ class HomeHmiSafetyController(
     fun checkThermalHealth() {
         lifecycleScope.launch {
             val tempC = withContext(thermalDispatcher) {
-                runCatching {
-                    val thermalFile = File(THERMAL_ZONE_0_PATH)
-                    if (!thermalFile.exists()) return@runCatching null
-                    // Timeout defensivo: si el kernel se bloquea, no matamos el thread pool para siempre
-                    kotlinx.coroutines.withTimeoutOrNull(2000L) {
-                        val rawTemp = thermalFile.readText().trim().toInt()
-                        if (rawTemp > THERMAL_MILLI_CELSIUS_THRESHOLD) rawTemp / THERMAL_MILLI_CELSIUS_THRESHOLD else rawTemp
-                    }
-                }.getOrNull()
-            } ?: return@launch
-
+                kotlinx.coroutines.withTimeoutOrNull(2000L) {
+                    getCpuTemperature()
+                }
+            }
+            
+            // Si no podemos leer la temperatura, asumimos que no hay sobrecalentamiento
+            // pero actualizamos la UI para mostrar "TEMP N/A" o similar (tempC = null)
+            val currentTemp = tempC
+            
             when {
-                tempC > THERMAL_ENABLE_C && !thermalThrottleActive -> enableThermalSaving(tempC)
-                tempC < THERMAL_DISABLE_C && thermalThrottleActive -> disableThermalSaving(tempC)
+                currentTemp != null && currentTemp > THERMAL_ENABLE_C && !thermalThrottleActive -> enableThermalSaving(currentTemp)
+                currentTemp != null && currentTemp < THERMAL_DISABLE_C && thermalThrottleActive -> disableThermalSaving(currentTemp)
                 else -> {
-                    LauncherEventBus.updateThermal(thermalThrottleActive, tempC)
-                    updateThermalPerformance(thermalThrottleActive, tempC)
+                    LauncherEventBus.updateThermal(thermalThrottleActive, currentTemp)
+                    updateThermalPerformance(thermalThrottleActive, currentTemp)
                 }
             }
         }
+    }
+
+    private fun getCpuTemperature(): Int? {
+        val dir = File("/sys/class/thermal/")
+        if (!dir.exists()) return null
+
+        var maxTemp: Int? = null
+        try {
+            val zones = dir.listFiles { file -> file.name.startsWith("thermal_zone") } ?: return null
+            for (zone in zones) {
+                val reading = processThermalZone(zone) ?: continue
+                if (reading.isCpuOrSoc) {
+                    return reading.value
+                }
+                if (maxTemp == null || reading.value > maxTemp) {
+                    maxTemp = reading.value
+                }
+            }
+        } catch (e: Exception) {
+            // Ignore
+        }
+        return maxTemp
+    }
+
+    private data class ThermalReading(val value: Int, val isCpuOrSoc: Boolean)
+
+    private fun processThermalZone(zone: File): ThermalReading? {
+        val tempFile = File(zone, "temp")
+        val typeFile = File(zone, "type")
+        if (!tempFile.exists()) return null
+
+        val rawTemp = tempFile.readText().trim().toIntOrNull() ?: return null
+        val type = if (typeFile.exists()) typeFile.readText().trim().lowercase() else ""
+        
+        val temp = if (rawTemp > 1000) rawTemp / 1000 else rawTemp
+        
+        // Ignorar lecturas locas (ej. -30 o 300 grados)
+        if (temp !in 0..150) return null
+        
+        val isCpuOrSoc = type.contains("cpu") || type.contains("soc") || type.contains("mtktsc")
+        return ThermalReading(temp, isCpuOrSoc)
     }
 
     private fun applySafetyHmi() {
@@ -128,8 +167,6 @@ class HomeHmiSafetyController(
         private const val HIGH_SPEED_HMI_THRESHOLD_KMH = 80
         private const val HMI_ANIMATION_MS = 500L
         private const val HMI_TITLE_SCALE = 1.15f
-        private const val THERMAL_ZONE_0_PATH = "/sys/class/thermal/thermal_zone0/temp"
-        private const val THERMAL_MILLI_CELSIUS_THRESHOLD = 1000
         private const val THERMAL_ENABLE_C = 75
         private const val THERMAL_DISABLE_C = 65
 

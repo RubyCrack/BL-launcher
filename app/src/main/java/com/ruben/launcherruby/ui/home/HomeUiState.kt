@@ -1,0 +1,42 @@
+package com.ruben.launcherruby.ui.home
+
+import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
+
+data class TelemetryUiState(
+    val status: LauncherEventBus.TelemetryStatus = LauncherEventBus.TelemetryStatus.UNKNOWN,
+    val statusDetail: String = "Iniciando telemetría...",
+    val rpm: Int = 0,
+    val rpmText: String = "--",
+    val rpmBorderColor: Int = android.graphics.Color.parseColor("#33FFFFFF"),
+    val speedText: String = "--",
+    val boostText: String = "-- bar",
+    val coolantText: String = "--",
+    val loadText: String = "--",
+    val voltageText: String = "--",
+    val isTimeout: Boolean = false,
+    val requiresWeatherFallback: Boolean = false,
+    // Raw values for side-effects (incremental migration)
+    val speed: Int = 0,
+    val ambientTemp: Int = -1,
+    val lightsMask: Int = -1,
+    val doorsMask: Int = -1,
+    val rawState: CarTelemetryManager.CarState = CarTelemetryManager.CarState()
+)
+
+data class WeatherUiState(
+    val tempStr: String = "--°",
+    val emoji: String = "❓",
+    val staleAlpha: Float = 1f,
+    val textoCorto: String = "--",
+    val weatherDesc: String = "Tiempo",
+    val sourceLabel: String = "API",
+    val sourceColor: Int = android.graphics.Color.parseColor("#66FFFFFF"),
+    val labelStr: String = "WEATHER ❓",
+    val backgroundColor: Int = android.graphics.Color.parseColor("#CC121212")
+)
+
+data class MusicUiState(
+    val tituloMostrable: String = "",
+    val subtituloMostrable: String = ""
+)
