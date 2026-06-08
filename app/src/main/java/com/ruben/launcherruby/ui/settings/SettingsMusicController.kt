@@ -167,26 +167,50 @@ class SettingsMusicController(
     }
 
     private fun showDynamicAlbumPopup(onAccept: () -> Unit, onCancel: () -> Unit) {
-        AlertDialog.Builder(activity)
-            .setTitle("Dynamic album background")
-            .setMessage(
-                "Album artwork colors will animate the music background.\n\n" +
-                    "This can slightly increase CPU/GPU usage, cause frequent color changes, " +
-                    "and reduce readability with some artwork.\n\n" +
-                    "Wave, progress and LED accents will remain dynamic even if this option is disabled."
-            )
-            .setPositiveButton("ACTIVATE") { _, _ -> onAccept() }
-            .setNegativeButton("CANCEL") { _, _ -> onCancel() }
-            .setOnCancelListener { onCancel() }
-            .show()
+        val view = activity.layoutInflater.inflate(R.layout.dialog_warning, null)
+        val dialog = AlertDialog.Builder(activity)
+            .setView(view)
+            .setCancelable(false)
+            .create()
+
+        view.findViewById<android.widget.TextView>(R.id.txtTitle).text = "Fondo de Álbum Dinámico"
+        view.findViewById<android.widget.TextView>(R.id.txtMessage).text = "Los colores de la carátula animarán el fondo de la música.\n\n" +
+                "Esto puede aumentar ligeramente el uso de CPU/GPU, causar cambios frecuentes de color, " +
+                "y reducir la legibilidad con algunas carátulas.\n\n" +
+                "Los detalles como las ondas y el progreso seguirán siendo dinámicos aunque desactives esta opción."
+        
+        view.findViewById<android.widget.Button>(R.id.btnAccept).setOnClickListener {
+            onAccept()
+            dialog.dismiss()
+        }
+        view.findViewById<android.widget.Button>(R.id.btnCancel).setOnClickListener {
+            onCancel()
+            dialog.dismiss()
+        }
+
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
     }
 
     private fun showReactivePopup(onAccept: () -> Unit) {
-        AlertDialog.Builder(activity)
-            .setTitle("Modo Reactivo")
-            .setMessage("Mic access required.")
-            .setPositiveButton("OK") { _, _ -> onAccept() }
-            .show()
+        val view = activity.layoutInflater.inflate(R.layout.dialog_warning, null)
+        val dialog = AlertDialog.Builder(activity)
+            .setView(view)
+            .setCancelable(true)
+            .create()
+
+        view.findViewById<android.widget.TextView>(R.id.txtTitle).text = "Modo Reactivo"
+        view.findViewById<android.widget.TextView>(R.id.txtMessage).text = "Se requiere acceso al micrófono para visualizar el audio en tiempo real."
+        
+        view.findViewById<android.widget.Button>(R.id.btnCancel).visibility = android.view.View.GONE
+        view.findViewById<android.widget.Button>(R.id.btnAccept).text = "ENTENDIDO"
+        view.findViewById<android.widget.Button>(R.id.btnAccept).setOnClickListener {
+            onAccept()
+            dialog.dismiss()
+        }
+
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
     }
 
     companion object {

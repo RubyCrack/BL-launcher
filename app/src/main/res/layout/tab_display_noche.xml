@@ -1,153 +1,183 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
+<ScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical">
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Night Mode"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp"
-        android:fontFamily="@font/montserrat"
-        android:textStyle="bold"
-        android:layout_marginBottom="12dp" />
+    android:layout_height="match_parent"
+    android:fadeScrollbars="true">
 
     <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="50dp"
-        android:orientation="horizontal"
-        android:background="@drawable/bg_segmented_control"
-        android:layout_marginBottom="24dp">
-
-        <TextView
-            android:id="@+id/btnNocheAuto"
-            android:layout_width="110dp"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="Auto"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
-            android:background="@drawable/bg_segment_item"
-            android:clickable="true"
-            android:focusable="true" />
-
-        <TextView
-            android:id="@+id/btnNocheOn"
-            android:layout_width="110dp"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="On"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
-            android:background="@drawable/bg_segment_item"
-            android:clickable="true"
-            android:focusable="true" />
-
-        <TextView
-            android:id="@+id/btnNocheOff"
-            android:layout_width="110dp"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="Off"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
-            android:background="@drawable/bg_segment_item"
-            android:clickable="true"
-            android:focusable="true" />
-
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/layoutHorasNoche"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:visibility="visible">
+        android:padding="16dp">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Start time"
+            android:text="Modo Noche (Atenuación)"
             android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textSize="18sp"
             android:fontFamily="@font/montserrat"
             android:textStyle="bold"
-            android:layout_marginBottom="6dp" />
+            android:layout_marginBottom="24dp" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="64dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="12dp">
-
-            <SeekBar
-                android:id="@+id/seekNocheInicio"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:layout_marginBottom="24dp">
+            
+            <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:max="23"
-                android:progress="21"
-                android:progressTint="#FFFFFF"
-                android:thumbTint="#FFFFFF"
-                android:layout_marginEnd="12dp" />
-
-            <TextView
-                android:id="@+id/txtNocheInicioValor"
-                android:layout_width="56dp"
-                android:layout_height="wrap_content"
-                android:text="21:00"
+                android:text="Modo Noche"
                 android:textColor="#FFFFFF"
-                android:textSize="16sp"
+                android:textSize="18sp"
                 android:fontFamily="@font/montserrat"
-                android:textStyle="bold"
-                android:gravity="end" />
-        </LinearLayout>
+                android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="End time"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
-            android:textStyle="bold"
-            android:layout_marginTop="8dp"
-            android:layout_marginBottom="6dp" />
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="50dp"
+                android:orientation="horizontal"
+                android:background="@drawable/bg_segmented_control">
+
+                <TextView
+                    android:id="@+id/btnNocheAuto"
+                    android:layout_width="100dp"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="Auto"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat"
+                    android:background="@drawable/bg_segment_item"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btnNocheOn"
+                    android:layout_width="100dp"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="On"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat"
+                    android:background="@drawable/bg_segment_item"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btnNocheOff"
+                    android:layout_width="100dp"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="Off"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat"
+                    android:background="@drawable/bg_segment_item"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+            </LinearLayout>
+        </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/layoutHorasNoche"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <SeekBar
-                android:id="@+id/seekNocheFin"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:max="23"
-                android:progress="7"
-                android:progressTint="#FFFFFF"
-                android:thumbTint="#FFFFFF"
-                android:layout_marginEnd="12dp" />
+            android:orientation="vertical"
+            android:background="@drawable/bg_toggle_container"
+            android:padding="20dp"
+            android:visibility="visible">
 
             <TextView
-                android:id="@+id/txtNocheFinValor"
-                android:layout_width="56dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="07:00"
+                android:text="Hora de inicio"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
                 android:textStyle="bold"
-                android:gravity="end" />
+                android:layout_marginBottom="12dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="24dp">
+
+                <SeekBar
+                    android:id="@+id/seekNocheInicio"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:max="23"
+                    android:progress="21"
+                    android:progressTint="#FFFFFF"
+                    android:thumbTint="#FFFFFF"
+                    android:layout_marginEnd="12dp" />
+
+                <TextView
+                    android:id="@+id/txtNocheInicioValor"
+                    android:layout_width="60dp"
+                    android:layout_height="wrap_content"
+                    android:text="21:00"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp"
+                    android:fontFamily="@font/montserrat"
+                    android:textStyle="bold"
+                    android:gravity="end" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Hora de fin"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold"
+                android:layout_marginBottom="12dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <SeekBar
+                    android:id="@+id/seekNocheFin"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:max="23"
+                    android:progress="7"
+                    android:progressTint="#FFFFFF"
+                    android:thumbTint="#FFFFFF"
+                    android:layout_marginEnd="12dp" />
+
+                <TextView
+                    android:id="@+id/txtNocheFinValor"
+                    android:layout_width="60dp"
+                    android:layout_height="wrap_content"
+                    android:text="07:00"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp"
+                    android:fontFamily="@font/montserrat"
+                    android:textStyle="bold"
+                    android:gravity="end" />
+            </LinearLayout>
         </LinearLayout>
+
     </LinearLayout>
-</LinearLayout>
+</ScrollView>

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fadeScrollbars="true">
@@ -12,129 +11,123 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <com.google.android.material.card.MaterialCardView
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Comandos del Sistema"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:fontFamily="@font/montserrat"
+            android:textStyle="bold"
+            android:layout_marginBottom="24dp" />
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardBackgroundColor="#1AFFFFFF"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
-            app:strokeWidth="1dp"
-            app:strokeColor="#33FFFFFF">
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:layout_marginBottom="12dp">
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/btnAndroidSettings"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="24dp">
+                android:layout_height="44dp"
+                android:gravity="center_vertical"
+                android:text="Ajustes de Android"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:drawableStart="@android:drawable/ic_menu_preferences"
+                android:drawableTint="#FFFFFF"
+                android:drawablePadding="16dp"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="SYSTEM COMMANDS"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
-                    android:fontFamily="@font/montserrat"
-                    android:textStyle="bold"
-                    android:layout_marginBottom="24dp" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:layout_marginBottom="12dp">
 
-                <FrameLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_segmented_control"
-                    android:layout_marginBottom="12dp">
+            <TextView
+                android:id="@+id/btnExit"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:gravity="center_vertical"
+                android:text="Salir del launcher"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:drawableStart="@android:drawable/ic_menu_close_clear_cancel"
+                android:drawableTint="#FFFFFF"
+                android:drawablePadding="16dp"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
 
-                    <TextView
-                        android:id="@+id/btnAndroidSettings"
-                        android:layout_width="match_parent"
-                        android:layout_height="50dp"
-                        android:gravity="center_vertical"
-                        android:paddingHorizontal="20dp"
-                        android:text="Android Settings"
-                        android:textColor="#FFFFFF"
-                        android:textSize="15sp"
-                        android:fontFamily="@font/montserrat"
-                        android:drawableStart="@android:drawable/ic_menu_preferences"
-                        android:drawableTint="#FFFFFF"
-                        android:drawablePadding="16dp"
-                        android:background="@drawable/bg_segment_item"
-                        android:clickable="true"
-                        android:focusable="true" />
-                </FrameLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:layout_marginBottom="12dp">
 
-                <FrameLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_segmented_control"
-                    android:layout_marginBottom="12dp">
+            <TextView
+                android:id="@+id/btnReboot"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:gravity="center_vertical"
+                android:text="Reiniciar dispositivo"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:drawableStart="@android:drawable/ic_menu_rotate"
+                android:drawableTint="#FFFFFF"
+                android:drawablePadding="16dp"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
 
-                    <TextView
-                        android:id="@+id/btnExit"
-                        android:layout_width="match_parent"
-                        android:layout_height="50dp"
-                        android:gravity="center_vertical"
-                        android:paddingHorizontal="20dp"
-                        android:text="Exit launcher"
-                        android:textColor="#FFFFFF"
-                        android:textSize="15sp"
-                        android:fontFamily="@font/montserrat"
-                        android:drawableStart="@android:drawable/ic_menu_close_clear_cancel"
-                        android:drawableTint="#FFFFFF"
-                        android:drawablePadding="16dp"
-                        android:background="@drawable/bg_segment_item"
-                        android:clickable="true"
-                        android:focusable="true" />
-                </FrameLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:layout_marginBottom="12dp">
 
-                <FrameLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_segmented_control"
-                    android:layout_marginBottom="12dp">
-
-                    <TextView
-                        android:id="@+id/btnReboot"
-                        android:layout_width="match_parent"
-                        android:layout_height="50dp"
-                        android:gravity="center_vertical"
-                        android:paddingHorizontal="20dp"
-                        android:text="Reboot device"
-                        android:textColor="#FFFFFF"
-                        android:textSize="15sp"
-                        android:fontFamily="@font/montserrat"
-                        android:drawableStart="@android:drawable/ic_menu_rotate"
-                        android:drawableTint="#FFFFFF"
-                        android:drawablePadding="16dp"
-                        android:background="@drawable/bg_segment_item"
-                        android:clickable="true"
-                        android:focusable="true" />
-                </FrameLayout>
-
-                <FrameLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_segmented_control">
-
-                    <TextView
-                        android:id="@+id/btnReset"
-                        android:layout_width="match_parent"
-                        android:layout_height="50dp"
-                        android:gravity="center_vertical"
-                        android:paddingHorizontal="20dp"
-                        android:text="Reset settings"
-                        android:textColor="#FF5252"
-                        android:textSize="15sp"
-                        android:fontFamily="@font/montserrat"
-                        android:drawableStart="@android:drawable/ic_menu_revert"
-                        android:drawableTint="#FF5252"
-                        android:drawablePadding="16dp"
-                        android:background="@drawable/bg_segment_item"
-                        android:clickable="true"
-                        android:focusable="true" />
-                </FrameLayout>
-
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+            <TextView
+                android:id="@+id/btnReset"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:gravity="center_vertical"
+                android:text="Restablecer ajustes"
+                android:textColor="#FF5252"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:drawableStart="@android:drawable/ic_menu_revert"
+                android:drawableTint="#FF5252"
+                android:drawablePadding="16dp"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
 
     </LinearLayout>
 </ScrollView>

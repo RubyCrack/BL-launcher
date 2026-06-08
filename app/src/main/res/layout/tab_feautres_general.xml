@@ -12,327 +12,290 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Opcion: Show Android Widget -->
-        <com.google.android.material.card.MaterialCardView
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardBackgroundColor="#1AFFFFFF"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
-            app:strokeWidth="1dp"
-            app:strokeColor="#33FFFFFF">
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:layout_marginBottom="16dp">
+            
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Mostrar Widget de Android"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold" />
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_width="wrap_content"
+                android:layout_height="50dp"
                 android:orientation="horizontal"
-                android:padding="20dp"
-                android:gravity="center_vertical">
+                android:background="@drawable/bg_segmented_control">
 
                 <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="SHOW ANDROID WIDGET"
+                    android:id="@+id/btnWidgetOff"
+                    android:layout_width="90dp"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="OFF"
                     android:textColor="#FFFFFF"
-                    android:textSize="15sp"
+                    android:textSize="16sp"
                     android:fontFamily="@font/montserrat"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:orientation="horizontal"
-                    android:background="@drawable/bg_segmented_control">
-
-                    <TextView
-                        android:id="@+id/btnWidgetOff"
-                        android:layout_width="90dp"
-                        android:layout_height="match_parent"
-                        android:gravity="center"
-                        android:text="OFF"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp"
-                        android:fontFamily="@font/montserrat"
-                        android:background="@drawable/bg_segment_item"
-                        android:clickable="true"
-                        android:focusable="true" />
-
-                    <TextView
-                        android:id="@+id/btnWidgetOn"
-                        android:layout_width="90dp"
-                        android:layout_height="match_parent"
-                        android:gravity="center"
-                        android:text="ON"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp"
-                        android:fontFamily="@font/montserrat"
-                        android:background="@drawable/bg_segment_item"
-                        android:clickable="true"
-                        android:focusable="true" />
-                </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Opcion: Auto Return to Home -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardBackgroundColor="#1AFFFFFF"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
-            app:strokeWidth="1dp"
-            app:strokeColor="#33FFFFFF">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:padding="20dp"
-                android:gravity="center_vertical">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="AUTO RETURN TO HOME"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
-                    android:fontFamily="@font/montserrat"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:orientation="horizontal"
-                    android:background="@drawable/bg_segmented_control">
-
-                    <TextView
-                        android:id="@+id/btnReturnNever"
-                        android:layout_width="80dp"
-                        android:layout_height="match_parent"
-                        android:gravity="center"
-                        android:text="NEVER"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp"
-                        android:fontFamily="@font/montserrat"
-                        android:background="@drawable/bg_segment_item"
-                        android:clickable="true"
-                        android:focusable="true" />
-
-                    <TextView
-                        android:id="@+id/btnReturn30s"
-                        android:layout_width="70dp"
-                        android:layout_height="match_parent"
-                        android:gravity="center"
-                        android:text="30s"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp"
-                        android:fontFamily="@font/montserrat"
-                        android:background="@drawable/bg_segment_item"
-                        android:clickable="true"
-                        android:focusable="true" />
-
-                    <TextView
-                        android:id="@+id/btnReturn1m"
-                        android:layout_width="70dp"
-                        android:layout_height="match_parent"
-                        android:gravity="center"
-                        android:text="1m"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp"
-                        android:fontFamily="@font/montserrat"
-                        android:background="@drawable/bg_segment_item"
-                        android:clickable="true"
-                        android:focusable="true" />
-                </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Opcion: App de Navegacion -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardBackgroundColor="#1AFFFFFF"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
-            app:strokeWidth="1dp"
-            app:strokeColor="#33FFFFFF">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:padding="20dp"
-                android:gravity="center_vertical">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="APP DE NAVEGACIÓN"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
-                    android:fontFamily="@font/montserrat"
-                    android:textStyle="bold"/>
-
-                <ImageView
-                    android:id="@+id/imgNavApp"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:scaleType="fitCenter"
-                    android:layout_marginEnd="12dp"/>
-
-                <TextView
-                    android:id="@+id/txtNavAppSeleccionada"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Google Maps"
-                    android:textColor="#AAAAAA"
-                    android:textSize="15sp"
-                    android:fontFamily="@font/montserrat"
-                    android:layout_marginEnd="24dp"/>
-
-                <TextView
-                    android:id="@+id/btnSeleccionarNavApp"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="CAMBIAR"
-                    android:textColor="#4CAF50"
-                    android:textSize="14sp"
-                    android:fontFamily="@font/montserrat"
-                    android:textStyle="bold"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:padding="8dp"
+                    android:background="@drawable/bg_segment_item"
                     android:clickable="true"
-                    android:focusable="true"/>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+                    android:focusable="true" />
 
-        <!-- Opcion: App de Telefono -->
-        <com.google.android.material.card.MaterialCardView
+                <TextView
+                    android:id="@+id/btnWidgetOn"
+                    android:layout_width="90dp"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="ON"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat"
+                    android:background="@drawable/bg_segment_item"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardBackgroundColor="#1AFFFFFF"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
-            app:strokeWidth="1dp"
-            app:strokeColor="#33FFFFFF">
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:layout_marginBottom="16dp">
+            
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Auto Return a Home"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold" />
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_width="wrap_content"
+                android:layout_height="50dp"
                 android:orientation="horizontal"
-                android:padding="20dp"
-                android:gravity="center_vertical">
+                android:background="@drawable/bg_segmented_control">
 
                 <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="APP DE TELÉFONO"
+                    android:id="@+id/btnReturnNever"
+                    android:layout_width="90dp"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="NUNCA"
                     android:textColor="#FFFFFF"
-                    android:textSize="15sp"
+                    android:textSize="16sp"
                     android:fontFamily="@font/montserrat"
-                    android:textStyle="bold"/>
-
-                <ImageView
-                    android:id="@+id/imgPhoneApp"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:scaleType="fitCenter"
-                    android:layout_marginEnd="12dp"/>
-
-                <TextView
-                    android:id="@+id/txtPhoneAppSeleccionada"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Teléfono"
-                    android:textColor="#AAAAAA"
-                    android:textSize="15sp"
-                    android:fontFamily="@font/montserrat"
-                    android:layout_marginEnd="24dp"/>
-
-                <TextView
-                    android:id="@+id/btnSeleccionarPhoneApp"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="CAMBIAR"
-                    android:textColor="#4CAF50"
-                    android:textSize="14sp"
-                    android:fontFamily="@font/montserrat"
-                    android:textStyle="bold"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:padding="8dp"
+                    android:background="@drawable/bg_segment_item"
                     android:clickable="true"
-                    android:focusable="true"/>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+                    android:focusable="true" />
 
-        <!-- Opcion: App de Búsqueda -->
-        <com.google.android.material.card.MaterialCardView
+                <TextView
+                    android:id="@+id/btnReturn30s"
+                    android:layout_width="80dp"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="30s"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat"
+                    android:background="@drawable/bg_segment_item"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btnReturn1m"
+                    android:layout_width="80dp"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="1m"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat"
+                    android:background="@drawable/bg_segment_item"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardBackgroundColor="#1AFFFFFF"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
-            app:strokeWidth="1dp"
-            app:strokeColor="#33FFFFFF">
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:layout_marginBottom="16dp">
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <TextView
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:padding="20dp"
-                android:gravity="center_vertical">
+                android:layout_weight="1"
+                android:text="App de Navegación"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold"/>
 
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="APP DE BÚSQUEDA"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
-                    android:fontFamily="@font/montserrat"
-                    android:textStyle="bold"/>
+            <ImageView
+                android:id="@+id/imgNavApp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:scaleType="fitCenter"
+                android:layout_marginEnd="12dp"/>
 
-                <ImageView
-                    android:id="@+id/imgSearchApp"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:scaleType="fitCenter"
-                    android:layout_marginEnd="12dp"/>
+            <TextView
+                android:id="@+id/txtNavAppSeleccionada"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Google Maps"
+                android:textColor="#AAAAAA"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:layout_marginEnd="24dp"/>
 
-                <TextView
-                    android:id="@+id/txtSearchAppSeleccionada"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Google"
-                    android:textColor="#AAAAAA"
-                    android:textSize="15sp"
-                    android:fontFamily="@font/montserrat"
-                    android:layout_marginEnd="24dp"/>
+            <TextView
+                android:id="@+id/btnSeleccionarNavApp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="CAMBIAR"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold"
+                android:background="@drawable/bg_segment_item"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp"
+                android:clickable="true"
+                android:focusable="true"/>
+        </LinearLayout>
 
-                <TextView
-                    android:id="@+id/btnSeleccionarSearchApp"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="CAMBIAR"
-                    android:textColor="#4CAF50"
-                    android:textSize="14sp"
-                    android:fontFamily="@font/montserrat"
-                    android:textStyle="bold"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:padding="8dp"
-                    android:clickable="true"
-                    android:focusable="true"/>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:layout_marginBottom="16dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="App de Teléfono"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold"/>
+
+            <ImageView
+                android:id="@+id/imgPhoneApp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:scaleType="fitCenter"
+                android:layout_marginEnd="12dp"/>
+
+            <TextView
+                android:id="@+id/txtPhoneAppSeleccionada"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Teléfono"
+                android:textColor="#AAAAAA"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:layout_marginEnd="24dp"/>
+
+            <TextView
+                android:id="@+id/btnSeleccionarPhoneApp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="CAMBIAR"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold"
+                android:background="@drawable/bg_segment_item"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp"
+                android:clickable="true"
+                android:focusable="true"/>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:layout_marginBottom="16dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="App de Búsqueda"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold"/>
+
+            <ImageView
+                android:id="@+id/imgSearchApp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:scaleType="fitCenter"
+                android:layout_marginEnd="12dp"/>
+
+            <TextView
+                android:id="@+id/txtSearchAppSeleccionada"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Google"
+                android:textColor="#AAAAAA"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:layout_marginEnd="24dp"/>
+
+            <TextView
+                android:id="@+id/btnSeleccionarSearchApp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="CAMBIAR"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/montserrat"
+                android:textStyle="bold"
+                android:background="@drawable/bg_segment_item"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp"
+                android:clickable="true"
+                android:focusable="true"/>
+        </LinearLayout>
 
     </LinearLayout>
 </ScrollView>

@@ -214,7 +214,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginBottom="20dp"
-        android:text="THERMAL OK"
+        android:text="TEMP N/A"
         android:textColor="#66FFFFFF"
         android:textSize="17sp"
         android:textStyle="bold"

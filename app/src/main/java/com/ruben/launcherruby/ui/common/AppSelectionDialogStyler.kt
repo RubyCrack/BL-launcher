@@ -40,7 +40,6 @@ object AppSelectionDialogStyler {
             ThemeManager.dimColor(colors.secondary, BACKGROUND_SECONDARY_DIM)
         )
         binding.txtDialogTitle.setTextColor(Color.WHITE)
-        binding.dialogDivider.setBackgroundColor(strokeColor)
     }
 
     fun prepareWindow(window: Window?) {

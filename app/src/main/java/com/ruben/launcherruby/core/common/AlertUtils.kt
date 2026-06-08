@@ -42,19 +42,15 @@ object AlertUtils {
     fun show(context: Context?, message: String, iconRes: Int = 0) {
         if (context == null) return
 
-        // Captura directa: el post se ejecuta casi inmediatamente.
         val appCtx = context.applicationContext
 
         mainHandler.post {
-            // Guardia para Activities destruidas — comprobamos en el momento
-            // de ejecución, no en el de encolado, para mayor precisión.
             if (context is Activity && (context.isFinishing || context.isDestroyed)) return@post
 
             try {
                 Toast.makeText(appCtx, message, Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {
-                // Silencioso: en algunas ROMs de head unit el WindowManager
-                // puede estar en estado inconsistente durante arranque/apagado.
+                // Silencioso
             }
         }
     }

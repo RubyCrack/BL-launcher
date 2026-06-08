@@ -73,6 +73,13 @@ class SettingsPermissionsController(
             ::isIgnoringBatteryOptimizations,
             ::openBatteryOptimizationSettings
         )
+        configureSpecialPermissionRow(
+            binding.rowOverlay,
+            binding.estadoOverlay,
+            binding.btnOverlay,
+            ::hasOverlayPermission,
+            ::openOverlaySettings
+        )
 
         binding.btnGrantAllPermissions.setOnClickListener {
             requestMissingPermissions()
@@ -98,9 +105,12 @@ class SettingsPermissionsController(
             val missing = permissions.filterNot(::isGranted)
             if (missing.isNotEmpty()) {
                 activity.requestPermissions(missing.toTypedArray(), requestCode)
+            } else {
+                openNativeSettings()
             }
         }
-        row.setOnClickListener(if (granted) null else action)
+        
+        row.setOnClickListener(action)
         button.setOnClickListener(action)
     }
 
@@ -117,7 +127,7 @@ class SettingsPermissionsController(
         button.text = "Abrir"
 
         val action = View.OnClickListener { openSettings() }
-        row.setOnClickListener(if (granted) null else action)
+        row.setOnClickListener(action)
         button.setOnClickListener(action)
     }
 
@@ -191,6 +201,24 @@ class SettingsPermissionsController(
             activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         } else {
             openNativeSettings()
+        }
+    }
+
+    private fun hasOverlayPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Settings.canDrawOverlays(activity)
+        } else {
+            true // En versiones antiguas no se requería explícitamente de esta forma
+        }
+    }
+
+    private fun openOverlaySettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${activity.packageName}")
+            )
+            activity.startActivity(intent)
         }
     }
 

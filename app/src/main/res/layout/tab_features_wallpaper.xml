@@ -1,131 +1,138 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
+<HorizontalScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="horizontal"
-    android:gravity="top">
+    android:scrollbars="none">
 
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:gravity="center_horizontal"
-        android:layout_marginEnd="24dp">
+        android:orientation="horizontal"
+        android:padding="16dp"
+        android:gravity="top">
 
-        <androidx.cardview.widget.CardView
-            android:id="@+id/cardWallpaperDefault"
-            android:layout_width="180dp"
-            android:layout_height="110dp"
-            app:cardCornerRadius="12dp"
-            app:cardBackgroundColor="#2A2A3A"
-            app:cardElevation="4dp"
-            android:clickable="true"
-            android:focusable="true">
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center_horizontal"
+            android:layout_marginEnd="24dp">
 
-            <ImageView
-                android:id="@+id/imgWallpaperDefaultPreview"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="centerCrop"
-                android:src="@drawable/bg_settings_gradient" />
+            <androidx.cardview.widget.CardView
+                android:id="@+id/cardWallpaperDefault"
+                android:layout_width="180dp"
+                android:layout_height="110dp"
+                app:cardCornerRadius="12dp"
+                app:cardBackgroundColor="#2A2A3A"
+                app:cardElevation="4dp"
+                android:clickable="true"
+                android:focusable="true">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:gravity="bottom"
-                android:background="#44000000">
-
-                <TextView
+                <ImageView
+                    android:id="@+id/imgWallpaperDefaultPreview"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Predeterminado"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:fontFamily="@font/montserrat"
-                    android:padding="12dp" />
-            </LinearLayout>
-
-        </androidx.cardview.widget.CardView>
-
-        <View
-            android:id="@+id/dotWallpaperDefault"
-            android:layout_width="10dp"
-            android:layout_height="10dp"
-            android:layout_marginTop="12dp"
-            android:background="#FFFFFF"
-            android:visibility="gone" />
-
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:gravity="center_horizontal">
-
-        <androidx.cardview.widget.CardView
-            android:layout_width="180dp"
-            android:layout_height="110dp"
-            app:cardCornerRadius="12dp"
-            app:cardBackgroundColor="#2A2A3A"
-            app:cardElevation="4dp">
-
-            <ImageView
-                android:id="@+id/imgWallpaperPreview"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="centerCrop"
-                android:src="@null" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:gravity="bottom"
-                android:background="#66000000">
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/bg_settings_gradient" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:layout_height="match_parent"
+                    android:orientation="vertical"
+                    android:gravity="bottom"
+                    android:background="#44000000">
 
                     <TextView
-                        android:id="@+id/btnBrowseWallpaper"
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Browse more"
+                        android:text="Predeterminado"
                         android:textColor="#FFFFFF"
                         android:textSize="16sp"
                         android:fontFamily="@font/montserrat"
-                        android:clickable="true"
-                        android:focusable="true" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="•••"
-                        android:textColor="#AAFFFFFF"
-                        android:textSize="16sp" />
-
+                        android:padding="12dp" />
                 </LinearLayout>
-            </LinearLayout>
 
-        </androidx.cardview.widget.CardView>
+            </androidx.cardview.widget.CardView>
 
-        <View
-            android:id="@+id/dotWallpaperCustom"
-            android:layout_width="10dp"
-            android:layout_height="10dp"
-            android:layout_marginTop="12dp"
-            android:background="#FFFFFF"
-            android:visibility="gone" />
+            <View
+                android:id="@+id/dotWallpaperDefault"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:layout_marginTop="12dp"
+                android:background="#FFFFFF"
+                android:visibility="gone" />
+
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center_horizontal">
+
+            <androidx.cardview.widget.CardView
+                android:layout_width="180dp"
+                android:layout_height="110dp"
+                app:cardCornerRadius="12dp"
+                app:cardBackgroundColor="#2A2A3A"
+                app:cardElevation="4dp">
+
+                <ImageView
+                    android:id="@+id/imgWallpaperPreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop"
+                    android:src="@null" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical"
+                    android:gravity="bottom"
+                    android:background="#66000000">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:padding="12dp">
+
+                        <TextView
+                            android:id="@+id/btnBrowseWallpaper"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Browse more"
+                            android:textColor="#FFFFFF"
+                            android:textSize="16sp"
+                            android:fontFamily="@font/montserrat"
+                            android:clickable="true"
+                            android:focusable="true" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="•••"
+                            android:textColor="#AAFFFFFF"
+                            android:textSize="16sp" />
+
+                    </LinearLayout>
+                </LinearLayout>
+
+            </androidx.cardview.widget.CardView>
+
+            <View
+                android:id="@+id/dotWallpaperCustom"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:layout_marginTop="12dp"
+                android:background="#FFFFFF"
+                android:visibility="gone" />
+
+        </LinearLayout>
 
     </LinearLayout>
-
-</LinearLayout>
+</HorizontalScrollView>
