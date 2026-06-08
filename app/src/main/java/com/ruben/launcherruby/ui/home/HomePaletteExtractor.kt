@@ -24,7 +24,9 @@ object HomePaletteExtractor {
             val sample = bitmap.scale(PALETTE_SAMPLE_SIZE, PALETTE_SAMPLE_SIZE, false)
             try {
                 val palette = Palette.from(sample).generate()
-                val vibrant = palette.getVibrantColor(DEFAULT_PALETTE_COLOR)
+                val rawVibrant = palette.getVibrantColor(DEFAULT_PALETTE_COLOR)
+                // WOW Factor: Asegurar que la barra de progreso brille y se distinga del fondo
+                val vibrant = ThemeManager.ensureMinimumLuminance(rawVibrant, 0.4)
                 Result(
                     vibrant = vibrant,
                     dimmed = ThemeManager.dimColor(vibrant, PALETTE_DIM_FACTOR),

@@ -40,7 +40,8 @@ class HomeLocationStatusController(
     private val lifecycleScope: LifecycleCoroutineScope,
     private val isActivityDestroyed: () -> Boolean,
     private val updateSpeedText: (String) -> Unit,
-    private val updateMapPosition: (Location) -> Unit
+    private val updateMapPosition: (Location) -> Unit,
+    private val updateWeatherPosition: (Location) -> Unit
 ) {
     private var locationManager: LocationManager? = null
     private var locationListener: SafeLocationListener? = null
@@ -165,6 +166,7 @@ class HomeLocationStatusController(
                 lastSpeedText = speedText
             }
             updateMapPosition(location)
+            updateWeatherPosition(location)
         }
 
         @Suppress("OVERRIDE_DEPRECATION")

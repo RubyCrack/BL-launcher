@@ -72,6 +72,12 @@ class HorizontalFillProgressView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setTrackColor(color: Int) {
+        if (trackPaint.color == color) return
+        trackPaint.color = color
+        invalidate()
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val inset = resources.displayMetrics.density

@@ -288,22 +288,13 @@ class MusicManager(private val context: Context) {
             )
             val sessions = mediaSessionManager?.getActiveSessions(NOTIFICATION_LISTENER_COMPONENT) ?: emptyList()
             
-            // DIAGNOSTICO: Avisar al usuario si está vacío a pesar de tener permiso
-            if (sessions.isEmpty()) {
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    com.ruben.launcherruby.core.common.AlertUtils.show(context, "DIAGNÓSTICO: Android dice que hay 0 sesiones activas. Reinicia la radio o abre Deezer.")
-                }, 3000)
-            }
+
 
             conectarSesion(sessions)
             escuchaActiva = true
             iniciarDebounce(generation)
         } catch (e: SecurityException) {
             Log.e("MusicManager", "Sin permiso: ${e.message}")
-            // DIAGNOSTICO: Avisar al usuario si el permiso está roto a nivel de OS
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                android.widget.Toast.makeText(context, "ERROR DE PERMISO: El OS ha bloqueado el acceso. Quita el permiso en Ajustes y vuélvelo a dar.", android.widget.Toast.LENGTH_LONG).show()
-            }, 3000)
         }
     }
 

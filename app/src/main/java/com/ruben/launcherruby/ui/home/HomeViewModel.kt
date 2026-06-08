@@ -107,7 +107,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     sourceLabel = resolveSourceLabel(state),
                     sourceColor = resolveSourceColor(state),
                     labelStr = "WEATHER ${state.emoji}",
-                    backgroundColor = resolveBackgroundColor(state.temperatura)
+                    backgroundColor = resolveBackgroundColor(state.temperatura),
+                    cityName = state.cityName
                 )
             }
         }
@@ -138,17 +139,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun resolveSourceColor(state: WeatherManager.WeatherState): Int {
         return when {
-            state.stale -> Color.parseColor("#FFAB40")
-            state.fuenteCanbus -> Color.parseColor("#4CAF50")
-            else -> Color.parseColor("#66FFFFFF")
+            state.stale -> COLOR_WEATHER_STALE
+            state.fuenteCanbus -> COLOR_WEATHER_CANBUS
+            else -> COLOR_WEATHER_NORMAL
         }
     }
 
     private fun resolveBackgroundColor(temperatura: Int): Int {
         return when {
-            temperatura < 15 -> Color.parseColor("#E00A1A30")
-            temperatura > 25 -> Color.parseColor("#E02B1208")
-            else -> Color.parseColor("#CC121212")
+            temperatura < 15 -> COLOR_WEATHER_BG_COLD
+            temperatura > 25 -> COLOR_WEATHER_BG_HOT
+            else -> COLOR_WEATHER_BG_NORMAL
         }
     }
 
@@ -198,5 +199,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         private val COLOR_RPM_REDLINE = Color.parseColor("#FF1744")
         private val COLOR_RPM_POWER   = Color.parseColor("#FF9100")
         private val COLOR_RPM_NORMAL  = Color.parseColor("#33FFFFFF")
+
+        private val COLOR_WEATHER_STALE    = Color.parseColor("#FFAB40")
+        private val COLOR_WEATHER_CANBUS   = Color.parseColor("#4CAF50")
+        private val COLOR_WEATHER_NORMAL   = Color.parseColor("#66FFFFFF")
+        private val COLOR_WEATHER_BG_COLD  = Color.parseColor("#E00A1A30")
+        private val COLOR_WEATHER_BG_HOT   = Color.parseColor("#E02B1208")
+        private val COLOR_WEATHER_BG_NORMAL = Color.parseColor("#CC121212")
     }
 }

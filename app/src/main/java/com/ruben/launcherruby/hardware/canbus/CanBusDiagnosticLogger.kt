@@ -139,14 +139,19 @@ object CanBusDiagnosticLogger {
 
     private fun writeLine(event: String) {
         val currentWriter = writer ?: return
-        val safeEvent = event
-            .replace('\n', ' ')
-            .replace('\r', ' ')
-            .take(MAX_EVENT_LENGTH)
         runCatching {
             currentWriter.append(LINE_DATE_FORMAT.format(Date()))
             currentWriter.append(' ')
-            currentWriter.appendLine(safeEvent)
+            val limit = minOf(event.length, MAX_EVENT_LENGTH)
+            for (i in 0 until limit) {
+                val c = event[i]
+                if (c == '\n' || c == '\r') {
+                    currentWriter.append(' ')
+                } else {
+                    currentWriter.append(c)
+                }
+            }
+            currentWriter.appendLine()
             currentWriter.flush()
         }
     }

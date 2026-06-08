@@ -213,6 +213,7 @@ private val PROFILE_KEYS = setOf(
     Prefs.Key.SHOW_MUSIC_WIDGET,
     Prefs.Key.WAVE_MODE,
     Prefs.Key.DYNAMIC_ALBUM_BACKGROUND,
+    Prefs.Key.VINYL_EFFECT,
     Prefs.Key.SLOT_CARD_A,
     Prefs.Key.SLOT_CARD_B,
     Prefs.Key.LAT_DEFAULT,

@@ -208,4 +208,21 @@ object ThemeManager {
      */
     fun luminance(color: Int): Double =
         (LUMINANCE_RED_WEIGHT * Color.red(color) + LUMINANCE_GREEN_WEIGHT * Color.green(color) + LUMINANCE_BLUE_WEIGHT * Color.blue(color)) / COLOR_MAX_DOUBLE
+
+    /**
+     * Aclara un color hasta que alcance una luminancia mínima, útil para asegurar contraste
+     * sobre fondos oscuros.
+     */
+    fun ensureMinimumLuminance(color: Int, minLuminance: Double): Int {
+        var current = color
+        while (luminance(current) < minLuminance) {
+            val a = Color.alpha(current)
+            val r = (Color.red(current) + 15).coerceAtMost(255)
+            val g = (Color.green(current) + 15).coerceAtMost(255)
+            val b = (Color.blue(current) + 15).coerceAtMost(255)
+            current = Color.argb(a, r, g, b)
+            if (r == 255 && g == 255 && b == 255) break
+        }
+        return current
+    }
 }

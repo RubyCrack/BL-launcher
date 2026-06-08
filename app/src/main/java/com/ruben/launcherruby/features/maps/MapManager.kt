@@ -78,6 +78,7 @@ import kotlin.math.abs
 class MapManager(
     context: Context,
     private val mapView: MapView,
+    private val onMapLoaded: (() -> Unit)? = null,
     private val onNavegacion: ((distancia: String, calle: String) -> Unit)? = null
 ) : OnMapReadyCallback {
 
@@ -130,6 +131,7 @@ class MapManager(
     )
 
     private val context: Context = context.applicationContext
+    private val prefsManager = ProfilePrefsManager(this.context)
 
     var googleMap: GoogleMap? = null
         private set
@@ -315,6 +317,10 @@ class MapManager(
         }
     }
 
+    fun setAnimacionesDecorativas(activas: Boolean) {
+        radarOverlay.setAnimacionesDecorativas(activas)
+    }
+
     fun liberar() {
         liberado.set(true)
         // FIX-INSTANCIA-RACE: CAS para no borrar una instancia nueva si se
@@ -367,6 +373,15 @@ class MapManager(
         map.isTrafficEnabled                 = false
         map.isBuildingsEnabled               = false
         map.isIndoorEnabled                  = false
+        // WOW Factor: Smart Padding. Movemos el "centro" del mapa a la derecha
+        // solo si el dashboard tiene el dock lateral gigante (classic o performance).
+        // En "card", el padding arruina el centrado porque el widget flotante es muy pequeño.
+        val tipoDashboard = ProfilePrefsManager(context).getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
+        if (tipoDashboard != "card") {
+            val leftPaddingPx = (300 * context.resources.displayMetrics.density).toInt()
+            map.setPadding(leftPaddingPx, 0, 0, 0)
+        }
+
         try {
             map.isMyLocationEnabled = false
         } catch (e: SecurityException) {
@@ -382,6 +397,11 @@ class MapManager(
         // FIX-CAMERA-INIT: centrar la cámara en la última posición conocida
         // si el GPS ya emitió antes de que el mapa estuviera listo.
         miUbicacion?.let(::centrarCamaraInicial) ?: centrarEnUbicacionConfigurada()
+        
+        map.setOnMapLoadedCallback {
+            if (liberado.get()) return@setOnMapLoadedCallback
+            onMapLoaded?.invoke()
+        }
     }
 
     // PERF: HandlerThread reutilizable para IO de mapa (estilo JSON + bitmap coche).
@@ -434,11 +454,36 @@ class MapManager(
         }
     }
 
+    fun notificarCambioTemaLauncher() {
+        if (modoEstiloUsuario == "theme") {
+            aplicarEstiloMapa()
+        }
+    }
+
+    private fun resolverTemaDinamico(): Int {
+        val theme = com.ruben.launcherruby.core.prefs.ProfilePrefsManager(context).getString(
+            com.ruben.launcherruby.core.prefs.Prefs.Key.UI_THEME, "Dark"
+        )
+        return when (theme) {
+            "Sky Glass" -> R.raw.map_style_sky_glass
+            "Rose Dusk" -> R.raw.map_style_rose_dusk
+            "Emerald Night" -> R.raw.map_style_emerald_night
+            "Arctic Drive" -> R.raw.map_style_arctic_drive
+            "Midnight Drive" -> R.raw.map_style_midnight_drive
+            "Dark" -> R.raw.map_style_dark
+            "Light" -> R.raw.map_style_light
+            else -> R.raw.map_style_theme
+        }
+    }
+
     private fun resolverEstiloMapaResId(): Int {
+        if (modoEstiloUsuario == "theme") {
+            return resolverTemaDinamico()
+        }
         return when (modoEstiloUsuario) {
             "light" -> R.raw.map_style_light
             "dark"  -> R.raw.map_style_dark
-            else    -> if (esModoNocheActivo) R.raw.map_style_dark else R.raw.map_style_light
+            else    -> if (esModoNocheActivo) resolverTemaDinamico() else R.raw.map_style_light
         }
     }
 
@@ -533,6 +578,10 @@ class MapManager(
         iniciarInterpolacionMarcador(nuevaPosicion)
 
         consultarRadaresSiProcede(location, nuevoLat, nuevoLng)
+        
+        googleMap?.let { map ->
+            radarOverlay.animarRadarCercano(map, location)
+        }
     }
 
     private fun debeAceptarUbicacion(location: Location): Boolean {
@@ -638,7 +687,6 @@ class MapManager(
     }
 
     private fun centrarEnUbicacionConfigurada() {
-        val prefsManager = ProfilePrefsManager(context)
         val lat = prefsManager.getCoordinate(
             Prefs.Key.LAT_DEFAULT,
             Prefs.Key.LAT_DEFAULT_STR,

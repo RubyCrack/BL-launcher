@@ -16,8 +16,7 @@ data class McuState(
     val brakeActive: Boolean = false,
     val zlinkPowerOn: Boolean = false,
     val lastKeyEventType: Int = -1,
-    val lastKeyEventCode: Int = -1,
-    val rawLog: String = ""
+    val lastKeyEventCode: Int = -1
 )
 
 object JancarMcuEventMonitor {
@@ -27,6 +26,12 @@ object JancarMcuEventMonitor {
     val state: StateFlow<McuState> = _state.asStateFlow()
 
     private var initialized = false
+
+    private val logLines = java.util.ArrayDeque<String>()
+    
+    fun getRawLog(): String = synchronized(logLines) {
+        logLines.joinToString("\n")
+    }
 
     private const val ACTION_BACKCAR_STARTED = "android.backcar.action.STARTED"
     private const val ACTION_BACKCAR_FINISH = "android.backcar.action.FINISH"
@@ -55,31 +60,34 @@ object JancarMcuEventMonitor {
             Log.d(TAG, logLine)
             com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.log(logLine)
 
-            _state.update { current ->
-                val newLog = (current.rawLog + "\n" + logLine).takeLast(2000) // Keep last 2000 chars
+            synchronized(logLines) {
+                logLines.addLast(logLine)
+                if (logLines.size > 20) logLines.removeFirst()
+            }
 
+            _state.update { current ->
                 when (action) {
-                    ACTION_BACKCAR_STARTED -> current.copy(reverseActive = true, rawLog = newLog)
-                    ACTION_BACKCAR_FINISH -> current.copy(reverseActive = false, rawLog = newLog)
+                    ACTION_BACKCAR_STARTED -> current.copy(reverseActive = true)
+                    ACTION_BACKCAR_FINISH -> current.copy(reverseActive = false)
                     ACTION_ACC -> {
                         // Normally ACC is an int or boolean, we just log it for now but we can try to guess
                         val accState = intent.getIntExtra("acc", -1)
                         val isAccOn = if (accState != -1) accState == 1 else intent.getBooleanExtra("acc", true)
-                        current.copy(accActive = isAccOn, rawLog = newLog)
+                        current.copy(accActive = isAccOn)
                     }
                     ACTION_BRAKE -> {
                         val brakeState = intent.getIntExtra("brake", -1)
                         val isBrakeOn = if (brakeState != -1) brakeState == 1 else intent.getBooleanExtra("brake", false)
-                        current.copy(brakeActive = isBrakeOn, rawLog = newLog)
+                        current.copy(brakeActive = isBrakeOn)
                     }
                     ACTION_KEY_EVENT -> {
                         val type = intent.getIntExtra("key_event_type", -1)
                         val code = intent.getIntExtra("key_event_id", -1)
-                        current.copy(lastKeyEventType = type, lastKeyEventCode = code, rawLog = newLog)
+                        current.copy(lastKeyEventType = type, lastKeyEventCode = code)
                     }
-                    ACTION_ZLINK_POWER_ON -> current.copy(zlinkPowerOn = true, rawLog = newLog)
-                    ACTION_ZLINK_POWER_OFF -> current.copy(zlinkPowerOn = false, rawLog = newLog)
-                    else -> current.copy(rawLog = newLog)
+                    ACTION_ZLINK_POWER_ON -> current.copy(zlinkPowerOn = true)
+                    ACTION_ZLINK_POWER_OFF -> current.copy(zlinkPowerOn = false)
+                    else -> current
                 }
             }
         }

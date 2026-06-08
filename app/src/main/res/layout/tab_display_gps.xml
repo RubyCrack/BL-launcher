@@ -86,19 +86,20 @@
                 android:layout_marginBottom="20dp"/>
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="50dp"
                 android:orientation="horizontal"
                 android:background="@drawable/bg_segmented_control">
 
                 <TextView
                     android:id="@+id/btnMapStyleAuto"
-                    android:layout_width="110dp"
+                    android:layout_width="0dp"
                     android:layout_height="match_parent"
+                    android:layout_weight="1"
                     android:gravity="center"
                     android:text="Auto"
                     android:textColor="#FFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
@@ -106,12 +107,13 @@
 
                 <TextView
                     android:id="@+id/btnMapStyleLight"
-                    android:layout_width="110dp"
+                    android:layout_width="0dp"
                     android:layout_height="match_parent"
+                    android:layout_weight="1"
                     android:gravity="center"
                     android:text="Light"
                     android:textColor="#FFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
@@ -119,12 +121,27 @@
 
                 <TextView
                     android:id="@+id/btnMapStyleDark"
-                    android:layout_width="110dp"
+                    android:layout_width="0dp"
                     android:layout_height="match_parent"
+                    android:layout_weight="1"
                     android:gravity="center"
                     android:text="Dark"
                     android:textColor="#FFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="14sp"
+                    android:fontFamily="@font/montserrat"
+                    android:background="@drawable/bg_segment_item"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btnMapStyleTheme"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="Theme"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
