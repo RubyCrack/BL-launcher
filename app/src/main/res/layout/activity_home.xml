@@ -40,7 +40,7 @@
         app:cardCornerRadius="24dp"
         app:strokeWidth="1.5dp"
         app:strokeColor="#26FFFFFF"
-        app:cardBackgroundColor="#0D000000"
+        app:cardBackgroundColor="#151515"
         app:cardElevation="0dp"
         app:cardPreventCornerOverlap="false"
         app:layout_constraintTop_toTopOf="parent"
@@ -69,6 +69,22 @@
                 android:layout_height="match_parent"
                 android:layout="@layout/stub_map_content"
                 android:inflatedId="@+id/mapContainerRoot"/>
+
+            <!-- 1. Vignette overlay for Glassmorphism blending -->
+            <View
+                android:id="@+id/mapVignetteOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_map_vignette"
+                android:importantForAccessibility="no" />
+
+            <!-- 2. Flashbang shield (evita flashazo blanco al arrancar) -->
+            <View
+                android:id="@+id/mapFlashbangShield"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#12121A"
+                android:importantForAccessibility="no" />
 
             <View
                 android:id="@+id/mapOverlayNoche"
@@ -559,15 +575,15 @@
                     </LinearLayout>
                 </androidx.cardview.widget.CardView>
 
-                <!-- Glow oval detrás de la carátula -->
                 <ImageView
                     android:id="@+id/albumGlowView"
                     android:layout_width="0dp"
                     android:layout_height="0dp"
                     android:layout_marginTop="24dp"
-                    android:src="@drawable/bg_album_glow"
-                    android:scaleType="fitXY"
-                    android:alpha="0.3"
+                    android:scaleType="centerCrop"
+                    android:scaleX="1.6"
+                    android:scaleY="1.6"
+                    android:alpha="0.0"
                     android:visibility="gone"
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintBottom_toTopOf="@id/txtSongName"
@@ -579,10 +595,10 @@
                     android:id="@+id/cardAlbum"
                     android:layout_width="0dp"
                     android:layout_height="0dp"
-                    android:layout_marginTop="44dp"
-                    app:cardCornerRadius="24dp"
-                    app:cardElevation="4dp"
-                    app:strokeWidth="1dp"
+                    app:cardCornerRadius="16dp"
+                    app:cardBackgroundColor="#151515"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="1.5dp"
                     app:strokeColor="#33FFFFFF"
                     app:layout_constraintWidth_percent="0.55"
                     app:layout_constraintDimensionRatio="1:1"

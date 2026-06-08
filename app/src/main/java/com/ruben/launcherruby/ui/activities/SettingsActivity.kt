@@ -655,7 +655,8 @@ class SettingsActivity : AppCompatActivity() {
         val btns = mapOf(
             "auto" to tabBinding.btnMapStyleAuto,
             "light" to tabBinding.btnMapStyleLight,
-            "dark" to tabBinding.btnMapStyleDark
+            "dark" to tabBinding.btnMapStyleDark,
+            "theme" to tabBinding.btnMapStyleTheme
         )
 
         fun upd(m: String, persist: Boolean) {
@@ -668,6 +669,7 @@ class SettingsActivity : AppCompatActivity() {
         tabBinding.btnMapStyleAuto.setOnClickListener  { upd("auto", true) }
         tabBinding.btnMapStyleLight.setOnClickListener { upd("light", true) }
         tabBinding.btnMapStyleDark.setOnClickListener  { upd("dark", true) }
+        tabBinding.btnMapStyleTheme.setOnClickListener { upd("theme", true) }
     }
 
     private fun setupGpsSwitches(tabBinding: TabDisplayGpsBinding) {

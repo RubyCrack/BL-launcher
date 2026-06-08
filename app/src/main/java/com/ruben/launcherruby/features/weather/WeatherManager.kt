@@ -12,7 +12,10 @@ import com.ruben.launcherruby.features.theme.*
 import com.ruben.launcherruby.ui.views.*
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.content.Context
+import android.location.Location
+import android.location.Geocoder
 import android.content.SharedPreferences
+import java.util.Locale
 import android.util.JsonReader
 import android.util.Log
 import androidx.core.content.edit
@@ -74,7 +77,8 @@ class WeatherManager(
         val fuenteCanbus: Boolean = false,
         val updatedAtMs: Long     = 0L,
         val stale: Boolean        = false,
-        val fromCache: Boolean    = false
+        val fromCache: Boolean    = false,
+        val cityName: String      = "--"
     )
 
     private val appContext: Context        = context.applicationContext
@@ -94,6 +98,9 @@ class WeatherManager(
 
     private val consultaEnCurso = AtomicBoolean(false)
     private val inicializacion = CompletableDeferred<Unit>()
+
+    @Volatile private var lastGpsLocation: Location? = null
+    @Volatile private var lastFetchLocation: Location? = null
 
     // Flag para bloquear reconstrucción del scope tras liberar() definitivo.
     private val liberado = AtomicBoolean(false)
@@ -127,8 +134,8 @@ class WeatherManager(
         private const val KEY_CACHE_EMOJI  = "weather_cache_emoji"
         private const val KEY_CACHE_TEXTO  = "weather_cache_texto"
         private const val KEY_CACHE_CODE   = "weather_cache_code"
-        // FIX-UNIT-CACHE (v4.3): nueva clave para persistir la unidad de temperatura.
         private const val KEY_CACHE_UNIT   = "weather_cache_unit"
+        private const val KEY_CACHE_CITY   = "weather_cache_city"
 
         private val HTTP_CLIENT: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
@@ -209,6 +216,21 @@ class WeatherManager(
         }
     }
 
+    fun actualizarPosicionGps(location: Location) {
+        lastGpsLocation = location
+        val prevFetch = lastFetchLocation ?: return
+        
+        // Si nos hemos movido > 10km
+        if (location.distanceTo(prevFetch) > 10_000f) {
+            val ahora = System.currentTimeMillis()
+            val ultimaActividad = maxOf(ultimaConsultaOkMs, ultimoIntentoMs)
+            // Throttle de 5 minutos (300,000 ms) para GPS
+            if (ahora - ultimaActividad > 300_000L) {
+                pedir(location.latitude, location.longitude, ignorarThrottle = true)
+            }
+        }
+    }
+
     fun pedir(lat: Double, lon: Double, ignorarThrottle: Boolean = false) {
         if (liberado.get()) return
 
@@ -221,6 +243,7 @@ class WeatherManager(
             if (!isActive || !validarPeticion(ignorarThrottle)) return@launch
             registrarIntento()
             try {
+                lastFetchLocation = Location("").apply { latitude = lat; longitude = lon }
                 realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
             } catch (e: CancellationException) {
                 throw e
@@ -263,6 +286,13 @@ class WeatherManager(
             refrescarPreferenciasInterno()
             if (!isActive || !validarPeticion(ignorarThrottle)) return@launch
             registrarIntento()
+            
+            val gps = lastGpsLocation
+            if (gps != null) {
+                ejecutarPeticion(gps.latitude, gps.longitude)
+                return@launch
+            }
+
             // I/O de prefs en ioDispatcher, fuera del UI thread.
             val lat = profilePrefs.getCoordinate(
                 Prefs.Key.LAT_DEFAULT,
@@ -274,16 +304,21 @@ class WeatherManager(
                 Prefs.Key.LON_DEFAULT_STR,
                 Prefs.Default.LON_DEFAULT
             )
-            try {
-                realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
-                marcarEstadoActualComoCacheSiViejo()
-            } finally {
-                consultaEnCurso.set(false)
-            }
+            ejecutarPeticion(lat, lon)
+        }
+    }
+
+    private suspend fun ejecutarPeticion(lat: Double, lon: Double) {
+        try {
+            lastFetchLocation = Location("").apply { latitude = lat; longitude = lon }
+            realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
+            marcarEstadoActualComoCacheSiViejo()
+        } finally {
+            consultaEnCurso.set(false)
         }
     }
 
@@ -307,6 +342,20 @@ class WeatherManager(
     }
 
     private suspend fun realizarConsultaOkHttp(client: OkHttpClient, lat: Double, lon: Double) {
+        // Resolvemos el nombre de la ciudad primero
+        var city = "--"
+        try {
+            val geocoder = Geocoder(appContext, Locale.getDefault())
+            @Suppress("DEPRECATION")
+            val addresses: List<android.location.Address>? = geocoder.getFromLocation(lat, lon, 1)
+            if (!addresses.isNullOrEmpty()) {
+                val address = addresses[0]
+                city = address.locality ?: address.subAdminArea ?: address.adminArea ?: "--"
+            }
+        } catch (e: Exception) {
+            Log.e("WeatherManager", "Geocoder failed: ${e.message}")
+        }
+
         val url     = String.format(java.util.Locale.US, URL_TEMPLATE, lat, lon)
         val request = Request.Builder().url(url).build()
         val rawData = ejecutarConsultaAsync(client, request)
@@ -315,7 +364,8 @@ class WeatherManager(
             val newState = crearEstadoApi(
                 tempCelsius = rawData.first,
                 emoji = emojiDeWeathercode(rawData.second),
-                weathercode = rawData.second
+                weathercode = rawData.second,
+                cityName = city
             )
 
             guardarEnCache(rawData.first, newState)
@@ -392,7 +442,7 @@ class WeatherManager(
             listener?.onWeatherChanged(newState)
         } else {
             val actual     = _state.value
-            val actualizado = actual.copy(emoji = newState.emoji, weathercode = newState.weathercode)
+            val actualizado = actual.copy(emoji = newState.emoji, weathercode = newState.weathercode, cityName = newState.cityName)
             if (actualizado != actual) {
                 _state.value = actualizado
                 listener?.onWeatherChanged(actualizado)
@@ -419,6 +469,7 @@ class WeatherManager(
             putString(KEY_CACHE_TEXTO, newState.textoCorto)
             putInt(KEY_CACHE_CODE,     newState.weathercode)
             putString(KEY_CACHE_UNIT,  newState.unidad)
+            putString(KEY_CACHE_CITY,  newState.cityName)
         }
     }
 
@@ -477,7 +528,8 @@ class WeatherManager(
             fuenteCanbus = false,
             updatedAtMs  = ultimaConsultaOkMs,
             stale        = isTimestampStale(ultimaConsultaOkMs),
-            fromCache    = true
+            fromCache    = true,
+            cityName     = p.getString(KEY_CACHE_CITY, "--") ?: "--"
         )
         return CachedWeather(tempCelsius, state)
     }
@@ -486,14 +538,14 @@ class WeatherManager(
         val apiTemp = ultimaTempApiCelsius
         if (apiTemp != null) {
             val base = ultimoEstadoApi ?: WeatherState()
-            ultimoEstadoApi = crearEstadoApi(apiTemp, base.emoji, base.weathercode)
+            ultimoEstadoApi = crearEstadoApi(apiTemp, base.emoji, base.weathercode, base.cityName)
         }
 
         val next = ultimaTempCanbusVista?.let(::crearEstadoCanbus) ?: ultimoEstadoApi
         publicarEstadoSiCambia(next)
     }
 
-    private fun crearEstadoApi(tempCelsius: Int, emoji: String, weathercode: Int): WeatherState {
+    private fun crearEstadoApi(tempCelsius: Int, emoji: String, weathercode: Int, cityName: String): WeatherState {
         val (displayTemp, displayUnit) = convertirTemp(tempCelsius)
         val now = System.currentTimeMillis()
         return WeatherState(
@@ -505,7 +557,8 @@ class WeatherManager(
             fuenteCanbus = false,
             updatedAtMs = now,
             stale = false,
-            fromCache = false
+            fromCache = false,
+            cityName = cityName
         )
     }
 

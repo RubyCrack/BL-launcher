@@ -2,7 +2,6 @@ package com.ruben.launcherruby.ui.activities
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -14,10 +13,11 @@ import android.os.SystemClock
 import android.util.TypedValue
 import android.util.LruCache
 import android.view.View
-import android.view.ViewGroup
+import android.view.animation.LinearInterpolator
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.animation.ObjectAnimator
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -50,10 +50,8 @@ import com.ruben.launcherruby.core.prefs.*
 import com.ruben.launcherruby.core.events.*
 import com.ruben.launcherruby.core.common.*
 import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
 import com.ruben.launcherruby.features.music.*
 import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
 import com.ruben.launcherruby.features.theme.*
 import com.ruben.launcherruby.ui.views.AutoResizeTextView
 import com.ruben.launcherruby.ui.views.AngularTachoView
@@ -61,7 +59,6 @@ import com.ruben.launcherruby.ui.views.CircularGaugeView
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import java.util.Calendar
-import java.util.Locale
 
 /**
  * HomeActivity v5.1 — AC8257 Hardened Edition
@@ -247,7 +244,8 @@ class HomeActivity : AppCompatActivity() {
             lifecycleScope,
             isActivityDestroyed = { isDestroyed || isFinishing },
             updateSpeedText = { txtVelocidad?.text = it },
-            updateMapPosition = { mapManager?.actualizarPosicion(it) }
+            updateMapPosition = { mapManager?.actualizarPosicion(it) },
+            updateWeatherPosition = { viewModel.weatherManager.actualizarPosicionGps(it) }
         )
     }
     private val musicUiController by lazy { HomeMusicUiController() }
@@ -265,10 +263,14 @@ class HomeActivity : AppCompatActivity() {
 
     private var dashboardActual:   String? = null
     private var ultimoEstadoNoche: Boolean? = null
+    private var isNeedleSweepActive = false
+    private var hasPerformedSweep = false
+    private var cacheRealTelemetryState: TelemetryUiState? = null
     private var ultimoEstadoLuces: Boolean? = null
     private var ultimoEstado:      MusicManager.MusicState? = null
-    private var vinylAnimator:     android.animation.ObjectAnimator? = null
-    private var albumGlowAnimator: android.animation.ObjectAnimator? = null
+    private var vinylAnimator:     ObjectAnimator? = null
+    private var albumGlowAnimator: ObjectAnimator? = null
+    private var needleSweepAnimatorSet: android.animation.AnimatorSet? = null
     private var dynamicAlbumBackgroundCache: Boolean? = null
     private var cachedMusicProgressStyle: String? = null
     private var cachedWaveMode: String? = null
@@ -281,6 +283,7 @@ class HomeActivity : AppCompatActivity() {
     // FIX #8: lifecycleScope con mainImmediate.
     private var progressJob: Job? = null
     private var paletteJob: Job? = null
+    private var blurJob: Job? = null
     private var radioWaveStopJob: Job? = null
     private var velocidadEsKm = true
     private var velocimetroVisible = true
@@ -349,6 +352,7 @@ class HomeActivity : AppCompatActivity() {
         observarFlujosDeDatos()
         autoLaunchController.schedulePostStartup()
         startupHealthController.scheduleCheck()
+        startNeedleSweepAnimation()
     }
 
     /**
@@ -425,7 +429,20 @@ class HomeActivity : AppCompatActivity() {
             return
         }
 
-        mapManager = MapManager(this, mv) { d, c -> activarNavegacionUI(d, c) }.also {
+        mapManager = MapManager(
+            context = this,
+            mapView = mv,
+            onMapLoaded = {
+                val shield = bindingRoot.findViewById<View>(R.id.mapFlashbangShield)
+                val allowsMotion = MotionSettingsManager.allowsDecorativeMotion(cachedMotionMode ?: "normal")
+                if (allowsMotion) {
+                    shield?.animate()?.alpha(0f)?.setDuration(500)?.withEndAction { shield.visibility = View.GONE }
+                } else {
+                    shield?.visibility = View.GONE
+                }
+            },
+            onNavegacion = { d, c -> activarNavegacionUI(d, c) }
+        ).also {
             it.inicializar(savedInstanceState)
             it.setPreferenciaEstilo(
                 profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
@@ -530,8 +547,10 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        needleSweepAnimatorSet?.cancel()
         progressJob?.cancel()
         paletteJob?.cancel()
+        blurJob?.cancel()
         radioWaveStopJob?.cancel()
         detenerGPS()
         radioWaveView?.detener()
@@ -796,9 +815,14 @@ class HomeActivity : AppCompatActivity() {
             actualizarTemperaturaVisual(state.rawState)
         }
 
-        actualizarRpmVisual(state)
+        if (isNeedleSweepActive) {
+            cacheRealTelemetryState = state
+        } else {
+            actualizarRpmVisual(state)
+            actualizarWidgetsPerformance(state)
+        }
+
         actualizarLucesModoNoche(state.rawState)
-        actualizarWidgetsPerformance(state)
         actualizarIconosEstadoSiProcede()
         gestionarHmiPorVelocidad(state.speed)
     }
@@ -825,6 +849,76 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    private fun startNeedleSweepAnimation() {
+        if (hasPerformedSweep) return
+        hasPerformedSweep = true
+        isNeedleSweepActive = true
+
+        val maxRpm = 8000
+        val maxSpeed = 240 // WOW Factor: Startup de vehículo de rendimiento
+
+        val sweepUp = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 800
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            addUpdateListener { anim ->
+                val fraction = anim.animatedValue as Float
+                aplicarValoresSweep((maxRpm * fraction).toInt(), (maxSpeed * fraction).toInt())
+            }
+        }
+
+        val sweepDown = android.animation.ValueAnimator.ofFloat(1f, 0f).apply {
+            duration = 600
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val fraction = anim.animatedValue as Float
+                val realRpm = cacheRealTelemetryState?.rpm ?: 0
+                val realSpeed = cacheRealTelemetryState?.speed ?: 0
+                val currentRpm = (maxRpm * fraction).toInt().coerceAtLeast(realRpm)
+                val currentSpeed = (maxSpeed * fraction).toInt().coerceAtLeast(realSpeed)
+                aplicarValoresSweep(currentRpm, currentSpeed)
+            }
+        }
+
+        needleSweepAnimatorSet = android.animation.AnimatorSet().apply {
+            playSequentially(sweepUp, sweepDown)
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    isNeedleSweepActive = false
+                    
+                    // Forzar actualización de cache para que los valores reales se pinten
+                    cacheUltimaVelocidad = null
+                    cacheUltimasRpm = null
+                    
+                    cacheRealTelemetryState?.let { 
+                        actualizarRpmVisual(it)
+                        actualizarWidgetsPerformance(it)
+                    } ?: run {
+                        aplicarValoresSweep(0, 0)
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun aplicarValoresSweep(rpm: Int, speed: Int) {
+        val rpmText = rpm.toString()
+        val speedText = speed.toString()
+        
+        classicUi?.txtRpm?.text = rpmText
+        cardUi?.txtRpmCard?.text = rpmText
+        txtVelocidad?.text = speedText
+        
+        tachoViewCard?.setRpm(rpm)
+        performanceUi?.tachoViewPerformance?.setRpm(rpm)
+        
+        if (ui is Binding.Performance) {
+            val b = (ui as Binding.Performance).b
+            b.txtRpmPerf.text = rpmText
+            b.txtVelocidadPerf.text = speedText
+        }
+    }
+
     private fun actualizarWidgetsPerformance(state: TelemetryUiState) {
         if (ui !is Binding.Performance) return
         val b = (ui as Binding.Performance).b
@@ -842,13 +936,13 @@ class HomeActivity : AppCompatActivity() {
         }
 
         val s = state.rawState
-        gaugeTurbo?.setData(HomeTelemetryFormatter.floatValueOrZero(s.turboBoost), 0f, 2f, "TURBO", "BAR", "#4CAF50".toColorInt())
-        gaugeCoolant?.setData(HomeTelemetryFormatter.intValueOrZero(s.coolantTemp), 40f, 120f, "COOLANT", "°C", "#2196F3".toColorInt())
-        gaugeLoad?.setData(HomeTelemetryFormatter.floatValueOrZero(s.engineLoad), 0f, 100f, "LOAD", "%", "#FF9800".toColorInt())
+        gaugeTurbo?.setData(HomeTelemetryFormatter.floatValueOrZero(s.turboBoost), 0f, 2f, "TURBO", "BAR", COLOR_GAUGE_TURBO)
+        gaugeCoolant?.setData(HomeTelemetryFormatter.intValueOrZero(s.coolantTemp), 40f, 120f, "COOLANT", "°C", COLOR_GAUGE_COOLANT)
+        gaugeLoad?.setData(HomeTelemetryFormatter.floatValueOrZero(s.engineLoad), 0f, 100f, "LOAD", "%", COLOR_GAUGE_LOAD)
 
-        gaugeIntake?.setData(0f, 0f, 60f, "INTAKE", "°C", "#9C27B0".toColorInt())
-        gaugeVoltage?.setData(HomeTelemetryFormatter.floatValueOrZero(s.batteryVoltage), 10f, 15f, "VOLTAGE", "V", "#FFEB3B".toColorInt())
-        gaugeOil?.setData(0f, 40f, 150f, "OIL", "°C", "#F44336".toColorInt())
+        gaugeIntake?.setData(0f, 0f, 60f, "INTAKE", "°C", COLOR_GAUGE_INTAKE)
+        gaugeVoltage?.setData(HomeTelemetryFormatter.floatValueOrZero(s.batteryVoltage), 10f, 15f, "VOLTAGE", "V", COLOR_GAUGE_VOLTAGE)
+        gaugeOil?.setData(0f, 40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL)
     }
 
     private fun actualizarEstadoTelemetriaPerformance(status: LauncherEventBus.TelemetryStatus) {
@@ -862,7 +956,7 @@ class HomeActivity : AppCompatActivity() {
         if (texto == cacheUltimaTelemetria) return
         performanceUi?.txtTelemetryStatusPerf?.text = texto
         performanceUi?.txtTelemetryStatusPerf?.setTextColor(
-            if (status == LauncherEventBus.TelemetryStatus.TIMEOUT) "#FFFF7043".toColorInt() else "#88FFFFFF".toColorInt()
+            if (status == LauncherEventBus.TelemetryStatus.TIMEOUT) COLOR_TEXT_WARNING else COLOR_TEXT_NORMAL
         )
         cacheUltimaTelemetria = texto
     }
@@ -874,7 +968,7 @@ class HomeActivity : AppCompatActivity() {
         if (texto == cacheUltimoTermico) return
         performanceUi?.txtThermalStatusPerf?.text = texto
         performanceUi?.txtThermalStatusPerf?.setTextColor(
-            if (active) "#FFFF7043".toColorInt() else "#66FFFFFF".toColorInt()
+            if (active) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
         )
         txtThermalWarningGlobal?.visibility = if (active) View.VISIBLE else View.GONE
         txtThermalWarningGlobal?.text = if (active) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
@@ -932,6 +1026,7 @@ class HomeActivity : AppCompatActivity() {
             it.txtWeatherDesc.alpha = state.staleAlpha
             it.txtTempSourceLabel.text = state.sourceLabel
             it.txtTempSourceLabel.setTextColor(state.sourceColor)
+            it.txtWeatherCity.text = state.cityName
         }
 
         txtWeatherLabel?.text = state.labelStr
@@ -948,10 +1043,10 @@ class HomeActivity : AppCompatActivity() {
         // WOW Factor: Animaciones Reactivas (Glow)
         if (state.reproduciendo && !fmTunerModeActive && MotionSettingsManager.allowsDecorativeMotion(cachedMotionMode)) {
             if (albumGlowAnimator == null && albumGlowView != null) {
-                albumGlowAnimator = android.animation.ObjectAnimator.ofFloat(albumGlowView, "alpha", 0.1f, 0.4f).apply {
+                albumGlowAnimator = ObjectAnimator.ofFloat(albumGlowView, "alpha", 0.4f, 0.9f).apply {
                     duration = 1000
-                    repeatMode = android.animation.ObjectAnimator.REVERSE
-                    repeatCount = android.animation.ObjectAnimator.INFINITE
+                    repeatMode = ObjectAnimator.REVERSE
+                    repeatCount = ObjectAnimator.INFINITE
                 }
             }
             if (albumGlowView?.visibility != View.VISIBLE) {
@@ -973,10 +1068,10 @@ class HomeActivity : AppCompatActivity() {
             val radius = card.height.toFloat() / 2f
             if (radius > 0) card.radius = radius
             if (vinylAnimator == null) {
-                vinylAnimator = android.animation.ObjectAnimator.ofFloat(card, "rotation", 0f, 360f).apply {
+                vinylAnimator = ObjectAnimator.ofFloat(card, "rotation", 0f, 360f).apply {
                     duration = 18000
-                    repeatCount = android.animation.ObjectAnimator.INFINITE
-                    interpolator = android.view.animation.LinearInterpolator()
+                    repeatCount = ObjectAnimator.INFINITE
+                    interpolator = LinearInterpolator()
                 }
             }
             if (reproduciendo) {
@@ -1150,38 +1245,66 @@ class HomeActivity : AppCompatActivity() {
         val isNewSong = currentTitle != cacheUltimoTituloCaratula
         cacheUltimoTituloCaratula = currentTitle
 
-        val doSlide = isNewSong && musicManager.state.value.reproduciendo && !fmTunerModeActive && imgAlbum?.drawable != null
-        albumCard?.animate()?.cancel()
+        val doCrossfade = isNewSong && musicManager.state.value.reproduciendo && !fmTunerModeActive && imgAlbum?.drawable != null
 
-        if (doSlide) {
-            albumCard?.animate()?.translationX(-50f)?.alpha(0f)?.setDuration(150)?.withLayer()?.withEndAction {
-                procesarNuevaCaratula(bitmap)
-                albumCard?.translationX = 50f
-                albumCard?.animate()?.translationX(0f)?.alpha(1f)?.setDuration(200)?.withLayer()?.start()
-            }?.start()
+        if (doCrossfade && bitmap != null) {
+            val currentDrawable = imgAlbum?.drawable
+            val oldDrawable = if (currentDrawable is android.graphics.drawable.TransitionDrawable) {
+                currentDrawable.getDrawable(1).constantState?.newDrawable()?.mutate()
+            } else {
+                currentDrawable?.constantState?.newDrawable()?.mutate()
+            } ?: android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            val newDrawable = android.graphics.drawable.BitmapDrawable(resources, bitmap)
+            val transition = android.graphics.drawable.TransitionDrawable(arrayOf(oldDrawable, newDrawable))
+            transition.isCrossFadeEnabled = true
+            imgAlbum?.setImageDrawable(transition)
+            transition.startTransition(350)
+            procesarNuevaCaratula(bitmap, setBitmap = false)
         } else {
-            albumCard?.alpha = 1f
-            albumCard?.translationX = 0f
-            procesarNuevaCaratula(bitmap)
+            procesarNuevaCaratula(bitmap, setBitmap = true)
         }
         if (ui is Binding.Card) (btnPlayPause as? ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
     }
 
-    private fun procesarNuevaCaratula(bitmap: Bitmap?) {
+    private fun procesarNuevaCaratula(bitmap: Bitmap?, setBitmap: Boolean = true) {
         if (bitmap != null) {
-            imgAlbum?.setImageBitmap(bitmap)
+            if (setBitmap) imgAlbum?.setImageBitmap(bitmap)
             if (ultimoEstado?.esCaratulaParaPalette == true) {
                 aplicarFondoDinamico(bitmap)
             } else {
                 paletteJob?.cancel()
                 aplicarTemaSeleccionado()
             }
-        } else if (!musicManager.esRadioActiva()) {
-            paletteJob?.cancel()
-            imgAlbum?.setImageResource(R.drawable.ic_music_note)
-            aplicarTemaSeleccionado()
+            aplicarEfectoAura(bitmap)
+        } else {
+            manejarSinCaratula()
         }
         actualizarEfectoVinilo(ultimoEstado?.reproduciendo == true)
+    }
+
+    private fun aplicarEfectoAura(bitmap: Bitmap) {
+        val dynamicBg = dynamicAlbumBackgroundCache ?: profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND)
+        blurJob?.cancel()
+        if (dynamicBg && MotionSettingsManager.allowsDecorativeMotion(cachedMotionMode)) {
+            blurJob = lifecycleScope.launch(DispatcherProvider.default) {
+                val blurred = com.ruben.launcherruby.ui.views.BlurUtils.createGlassmorphismAura(applicationContext, bitmap)
+                withContext(DispatcherProvider.mainImmediate) {
+                    if (isActive) albumGlowView?.setImageBitmap(blurred)
+                }
+            }
+        } else {
+            albumGlowView?.setImageDrawable(null)
+        }
+    }
+
+    private fun manejarSinCaratula() {
+        if (!musicManager.esRadioActiva()) {
+            paletteJob?.cancel()
+            blurJob?.cancel()
+            imgAlbum?.setImageResource(R.drawable.ic_music_note)
+            aplicarTemaSeleccionado()
+            albumGlowView?.setImageDrawable(null)
+        }
     }
 
     private fun actualizarProgreso(state: MusicManager.MusicState) {
@@ -1293,13 +1416,15 @@ class HomeActivity : AppCompatActivity() {
         }
         ThemeManager.applyTheme(tema, animatedBackground, backgroundGradient, accent)
         aplicarPreferenciaMovimiento()
+        mapManager?.notificarCambioTemaLauncher()
     }
 
     private fun aplicarPreferenciaMovimiento() {
         val mode = cachedMotionMode ?: MotionSettingsManager.normalize(
             profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
         )
-        if (MotionSettingsManager.allowsDecorativeMotion(mode)) {
+        val allowsMotion = MotionSettingsManager.allowsDecorativeMotion(mode)
+        if (allowsMotion) {
             animatedBackground?.reanudarAnimador()
         } else {
             animatedBackground?.pausarAnimador()
@@ -1308,6 +1433,7 @@ class HomeActivity : AppCompatActivity() {
             albumGlowView?.visibility = View.GONE
             radioWaveView?.let(::ocultarVisualizador)
         }
+        mapManager?.setAnimacionesDecorativas(allowsMotion)
     }
 
     private fun colorAcentoActual(): Int {
@@ -1318,8 +1444,18 @@ class HomeActivity : AppCompatActivity() {
     private fun aplicarColorProgreso(color: Int) {
         val tint = android.content.res.ColorStateList.valueOf(color)
         musicProgress?.progressTintList = tint
+        
+        // WOW Factor: Sincronizar el "track" vacío con el mismo color al 20% de opacidad
+        // para que contraste siempre correctamente con fondos oscuros.
+        val trackColor = androidx.core.graphics.ColorUtils.setAlphaComponent(color, 51)
+        val trackTint = android.content.res.ColorStateList.valueOf(trackColor)
+        musicProgress?.progressBackgroundTintList = trackTint
+        
         musicProgressBlock?.setProgressColor(color)
+        musicProgressBlock?.setTrackColor(trackColor)
+        
         musicProgressRing?.setProgressColor(color)
+        musicProgressRing?.setTrackColor(trackColor)
     }
 
     private fun aplicarModoNocheAutomatico(luces: Boolean?) { aplicarTemaSeleccionadoManual(if (luces == true) "Dark" else profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)) }
@@ -1470,18 +1606,22 @@ class HomeActivity : AppCompatActivity() {
     }
 
     companion object {
-        private val COLOR_RPM_REDLINE = android.graphics.Color.parseColor("#FF1744")
-        private val COLOR_RPM_POWER   = android.graphics.Color.parseColor("#FF9100")
-        private val COLOR_RPM_NORMAL  = android.graphics.Color.parseColor("#33FFFFFF")
+        private val COLOR_GAUGE_TURBO   = "#4CAF50".toColorInt()
+        private val COLOR_GAUGE_COOLANT = "#2196F3".toColorInt()
+        private val COLOR_GAUGE_LOAD    = "#FF9800".toColorInt()
+        private val COLOR_GAUGE_INTAKE  = "#9C27B0".toColorInt()
+        private val COLOR_GAUGE_VOLTAGE = "#FFEB3B".toColorInt()
+        private val COLOR_GAUGE_OIL     = "#F44336".toColorInt()
+        
+        private val COLOR_TEXT_WARNING  = "#FFFF7043".toColorInt()
+        private val COLOR_TEXT_NORMAL   = "#88FFFFFF".toColorInt()
+        private val COLOR_TEXT_MUTED    = "#66FFFFFF".toColorInt()
 
         private const val REQ_RECORD_AUDIO = 1001
         private const val GATING_TACHO_MS = 25L
-        private const val FM_TEXT_SIZE_CLASSIC_SP = 52f
-        private const val FM_TEXT_SIZE_CARD_SP = 44f
         private const val FM_WAVE_HEIGHT_DP = 104f
         private const val RADIO_WAVE_STOP_GRACE_MS = 1_200L
         private const val REDUCE_MOTION_SPEED_THRESHOLD_KMH = 30
-        private const val WEATHER_STALE_ALPHA = 0.62f
 
 
         // Movido a métodos de instancia

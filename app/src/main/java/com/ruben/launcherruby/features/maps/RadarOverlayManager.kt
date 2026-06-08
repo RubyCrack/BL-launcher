@@ -87,6 +87,13 @@ class RadarOverlayManager {
 
     // @MainThread: leído en shouldRefresh() y escrito en aplicarDiffEnMain().
     private var lastAnchorLocation: Location? = null
+    
+    // Wow Factor: Radar Ripple
+    private var rippleCircle: Circle? = null
+    private var rippleAnimator: android.animation.ValueAnimator? = null
+    private var currentRippleRadarId: Long = -1L
+    
+    private var animacionesDecorativas: Boolean = true
 
     // FIX-DIST-ALLOC: pre-allocado para Location.distanceBetween en shouldRefresh.
     private val distBuffer = FloatArray(1)
@@ -214,6 +221,13 @@ class RadarOverlayManager {
         cancelarPendientes()
         for (marker in marcadores.values) marker.remove()
         marcadores.clear()
+        
+        rippleAnimator?.cancel()
+        rippleAnimator = null
+        rippleCircle?.remove()
+        rippleCircle = null
+        currentRippleRadarId = -1L
+        
         if (resetAnchor) lastAnchorLocation = null
     }
 
@@ -269,11 +283,83 @@ class RadarOverlayManager {
         icono = null
         bitmapIcono?.recycle()
         bitmapIcono = null
+        
+        rippleAnimator?.cancel()
+        rippleAnimator = null
+        rippleCircle = null
     }
 
     // ─────────────────────────────────────────────────────────────────────
     // HMI Visuals
     // ─────────────────────────────────────────────────────────────────────
+
+    fun setAnimacionesDecorativas(activas: Boolean) {
+        animacionesDecorativas = activas
+        if (!activas) {
+            rippleAnimator?.cancel()
+            rippleCircle?.remove()
+            rippleCircle = null
+            currentRippleRadarId = -1L
+        }
+    }
+
+    fun animarRadarCercano(map: GoogleMap, location: Location) {
+        if (liberado.get() || marcadores.isEmpty() || !animacionesDecorativas) return
+        
+        var radarMasCercano: Long = -1L
+        var minManhattanDeg = Double.MAX_VALUE
+        var posCercana: LatLng? = null
+
+        val lat = location.latitude
+        val lng = location.longitude
+
+        for ((id, marker) in marcadores) {
+            val pos = marker.position
+            val dLat = pos.latitude - lat
+            val dLng = pos.longitude - lng
+            val dist = (if (dLat < 0) -dLat else dLat) + (if (dLng < 0) -dLng else dLng)
+            // Aprox 1000m = ~0.009 grados
+            if (dist < 0.009 && dist < minManhattanDeg) {
+                minManhattanDeg = dist
+                radarMasCercano = id
+                posCercana = pos
+            }
+        }
+
+        if (radarMasCercano == -1L || posCercana == null) {
+            rippleAnimator?.cancel()
+            rippleCircle?.remove()
+            rippleCircle = null
+            currentRippleRadarId = -1L
+            return
+        }
+
+        if (currentRippleRadarId == radarMasCercano && rippleCircle != null) return
+
+        rippleAnimator?.cancel()
+        rippleCircle?.remove()
+
+        currentRippleRadarId = radarMasCercano
+        rippleCircle = map.addCircle(
+            CircleOptions()
+                .center(posCercana)
+                .radius(0.0)
+                .strokeWidth(0f)
+                .fillColor(0x66EE3B30) // Rojo transparente
+                .zIndex(9f)
+        )
+
+        rippleAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1500L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            addUpdateListener { anim ->
+                val fraction = anim.animatedFraction
+                rippleCircle?.radius = (fraction * 150.0) // Crece hasta 150 metros
+                rippleCircle?.fillColor = Color.argb(((1f - fraction) * 100).toInt(), 238, 59, 48)
+            }
+            start()
+        }
+    }
 
     private fun crearIcono(): BitmapDescriptor {
         val size = 36

@@ -155,11 +155,13 @@ class SettingsDisplayController(
             actualizarEstadoBoton(binding.btnMapStyleAuto, m == "auto")
             actualizarEstadoBoton(binding.btnMapStyleLight, m == "light")
             actualizarEstadoBoton(binding.btnMapStyleDark, m == "dark")
+            actualizarEstadoBoton(binding.btnMapStyleTheme, m == "theme")
         }
         selMapStyle(profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, "auto"), false)
         binding.btnMapStyleAuto.setOnClickListener { selMapStyle("auto", true) }
         binding.btnMapStyleLight.setOnClickListener { selMapStyle("light", true) }
         binding.btnMapStyleDark.setOnClickListener { selMapStyle("dark", true) }
+        binding.btnMapStyleTheme.setOnClickListener { selMapStyle("theme", true) }
 
         binding.switchRadares.isChecked = profilePrefs.getBoolean(Prefs.Key.RADAR_ON, true)
         binding.switchRadares.setOnCheckedChangeListener { _, c -> profilePrefs.putBoolean(Prefs.Key.RADAR_ON, c) }
