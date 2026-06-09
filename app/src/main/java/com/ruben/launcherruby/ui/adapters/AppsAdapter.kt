@@ -56,9 +56,9 @@ class AppsAdapter(
     private val onAppClick: (AppInfo) -> Unit
 ) : RecyclerView.Adapter<AppsAdapter.ViewHolder>() {
 
-    // 4 MB fijo conservador para HUs con RAM limitada.
+    // 8 MB fijo conservador para HUs con RAM limitada.
     // sizeOf devuelve KB: width * height * 4 bytes (ARGB_8888) / 1024
-    private val iconCache = object : LruCache<String, Drawable>(4 * 1024) {
+    private val iconCache = object : LruCache<String, Drawable>(8 * 1024) {
         override fun sizeOf(key: String, value: Drawable): Int {
             val w = value.intrinsicWidth.coerceAtLeast(1)
             val h = value.intrinsicHeight.coerceAtLeast(1)
@@ -114,13 +114,13 @@ class AppsAdapter(
                     .setInterpolator(touchInterpolator)
                     .withLayer()
                     .withEndAction {
+                        onAppClick(app)
                         itemView.animate()
                             .scaleX(1f)
                             .scaleY(1f)
                             .setDuration(APP_PRESS_UP_MS)
                             .setInterpolator(touchInterpolator)
                             .withLayer()
-                            .withEndAction { onAppClick(app) }
                             .start()
                     }
                     .start()

@@ -28,6 +28,11 @@ class HomeStartupHealthController(
     private val musicManager: MusicManager,
     private val carManager: CarTelemetryManager
 ) {
+    // FIX BUG 2: era companion object var → estado compartido entre instancias (JVM static).
+    // Si HomeActivity se recrea (cambio de dashboard → recreate()), healthToastShown
+    // permanecía true y el health check nunca volvía a ejecutarse en la nueva instancia.
+    // Movido a var de instancia: cada HomeActivity tiene su propio estado.
+    private var healthToastShown = false
 
     fun scheduleCheck() {
         if (healthToastShown) return
@@ -56,7 +61,7 @@ class HomeStartupHealthController(
             add("Torque no instalado")
             return
         }
-        if (state.obdTimedOut && state.lastObdEventMs == 0L) {
+        if (state.obdTimedOut && !state.everReceivedObd) {
             add("Torque sin datos")
         }
     }
@@ -64,6 +69,5 @@ class HomeStartupHealthController(
     private companion object {
         private const val STARTUP_HEALTH_DELAY_MS = 7_000L
         private const val MAX_VISIBLE_ISSUES = 3
-        private var healthToastShown = false
     }
 }

@@ -64,7 +64,13 @@ import kotlinx.coroutines.flow.asStateFlow
  *    inconsistencia de unidades de velocidad entre fabricantes de head unit.
  *  RECEIVER_EXPORTED en API 33+ (Android 13).
  */
-class CarTelemetryManager(context: Context) {
+class CarTelemetryManager(
+    context: Context,
+    // FIX-C3: ProfilePrefsManager recibido por constructor para compartir la misma
+    // instancia que HomeActivity/HomeViewModel. Sin esto, TELEMETRY_SOURCE podría
+    // leerse del perfil equivocado tras un cambio rápido de PAPA ↔ RUBEN.
+    private val profilePrefs: ProfilePrefsManager
+) {
 
     private val appContext: Context = context.applicationContext
 
@@ -86,11 +92,11 @@ class CarTelemetryManager(context: Context) {
         val obdTimedOut:         Boolean       = true,
         val torqueInstalled:     Boolean       = false,
         val lastObdPidName:      String        = "",
-        // Estos timestamps son para observabilidad externa (UI, dump).
-        // El watchdog de timeout usa los campos @Volatile lastCanEventMs
-        // y lastObdEventMs para evitar dos fuentes de verdad divergentes.
-        val lastCanEventMs:      Long          = 0L,
-        val lastObdEventMs:      Long          = 0L,
+        // Marcadores de "hemos recibido alguna vez datos de esta fuente".
+        // Una vez true, no vuelven a false. Se usan para distinguir
+        // TIMEOUT (tuvimos datos y los perdimos) de UNKNOWN (nunca hubo).
+        val everReceivedCan:     Boolean       = false,
+        val everReceivedObd:     Boolean       = false,
         val tempHvacConductor:   Float   = UNKNOWN_FLOAT,
         val timeout:             Boolean       = false,
 
@@ -103,7 +109,7 @@ class CarTelemetryManager(context: Context) {
 
     private val _state = MutableStateFlow(CarState())
     val state: StateFlow<CarState> = _state.asStateFlow()
-    private val profilePrefs = ProfilePrefsManager(appContext)
+    // FIX-C3: profilePrefs ahora es parámetro del constructor (ver firma de clase).
 
     private var scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
     private var receptorRegistrado = false
@@ -122,7 +128,10 @@ class CarTelemetryManager(context: Context) {
     // cruzada de hilos sin sincronización.
     @Volatile private var lastCanEventMs: Long = 0L
     @Volatile private var lastCanDriveEventMs: Long = 0L
-    @Volatile private var lastObdEventMs: Long = 0L
+    // Público para que HomeTelemetryFormatter pueda mostrar "hace Xs"
+    // sin inyectar timestamps en CarState (que romperían la igualdad).
+    @Volatile var lastObdEventMs: Long = 0L
+        private set
 
     // FIX-MODO-BUSQUEDA: activable en campo sin recompilar via:
     // adb shell setprop log.tag.BBird_Sniffer D
@@ -381,7 +390,7 @@ class CarTelemetryManager(context: Context) {
             lightMask          = old.lightMask,
             temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
             canTimedOut        = false,
-            lastCanEventMs     = now   // para observabilidad/dump
+            everReceivedCan    = true
         ))
         if (new != old) emitCoalesced(new)
     }
@@ -396,7 +405,7 @@ class CarTelemetryManager(context: Context) {
             temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
             tempHvacConductor   = extraerTempHvacConductor(intent, old.tempHvacConductor),
             canTimedOut         = false,
-            lastCanEventMs      = now
+            everReceivedCan     = true
         ))
         if (new != old) emitCoalesced(new)
     }
@@ -442,7 +451,7 @@ class CarTelemetryManager(context: Context) {
         val new = old.copy(
             torqueInstalled = true,
             obdTimedOut = false,
-            lastObdEventMs = now,
+            everReceivedObd = true,
             obdRpm = obdRpm,
             obdSpeed = obdSpeed,
             coolantTemp = coolantTemp,
@@ -554,7 +563,7 @@ class CarTelemetryManager(context: Context) {
             lightMask = buildAutoAiLightMask(nativeState, old.lightMask),
             coolantTemp = canCoolant,
             canTimedOut = false,
-            lastCanEventMs = now
+            everReceivedCan = true
         ))
 
         if (new != old) emitCoalesced(new)
@@ -600,7 +609,7 @@ class CarTelemetryManager(context: Context) {
             lucesEncendidas = carServiceState.headLightOn.toTelemetryInt(old.lucesEncendidas),
             lucesLargasActivas = old.lucesLargasActivas,
             canTimedOut = false,
-            lastCanEventMs = now
+            everReceivedCan = true
         ))
 
         if (new != old) emitCoalesced(new)

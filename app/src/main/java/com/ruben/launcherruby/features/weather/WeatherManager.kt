@@ -37,7 +37,32 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * WeatherManager v4.4 — Async-Init + Profile-Unit Edition
+ * WeatherManager v4.6 — Geocoder-Async Edition
+ *
+ * FIXES v4.6:
+ *
+ * FIX-GEOCODER-ASYNC: Geocoder.getFromLocation() reemplazado por coroutine con
+ *   withTimeoutOrNull(3_000L) en ioDispatcher. En el AC8257 con GMS parcheado
+ *   (head units chinas con GMS stub parcial), getFromLocation() puede bloquear
+ *   el hilo Binder del sistema indefinidamente — no 5s sino hasta el timeout
+ *   del Binder (~20s). Con un pool de IO limitado (4-8 hilos Kotlin), bloquear
+ *   un slot durante el Geocoder congela peticiones de red concurrentes. El
+ *   timeout de 3s acota el peor caso; ante stub que bloquea se usa "--" como
+ *   fallback sin penalizar la petición de temperatura.
+ *
+ *
+ * FIX-STALE-CONDITION: restaurada la condición `||` original en
+ *   marcarEstadoActualComoCacheSiViejo(). La versión anterior (&&) no hacía
+ *   early-return cuando current.stale==true e isTimestampStale==true, relanzando
+ *   scope.launch + publicarEstadoSiCambia en cada fallo de red aunque el estado
+ *   no cambiara. Redundante: coroutines innecesarias en hot-path de error de red.
+ *
+ * FIX-OFFLINE-PARSE: el rescate de caché offline reemplaza el parsing regex de
+ *   texto formateado ("25°C" → regex → 25) por lectura directa de KEY_CACHE_TEMP_C
+ *   (Int Celsius puro guardado por guardarEnCache()). El parsing era frágil con
+ *   Fahrenheit: "60°F" extraía 60 y lo pasaba como Celsius a convertirTemp(),
+ *   produciendo colores de fondo incorrectos en resolveBackgroundColor(). Con la
+ *   lectura directa + convertirTemp(), la conversión de unidad es siempre correcta.
  *
  * FIXES v4.4 sobre v4.3:
  *
@@ -219,7 +244,7 @@ class WeatherManager(
     fun actualizarPosicionGps(location: Location) {
         lastGpsLocation = location
         val prevFetch = lastFetchLocation ?: return
-        
+
         // Si nos hemos movido > 10km
         if (location.distanceTo(prevFetch) > 10_000f) {
             val ahora = System.currentTimeMillis()
@@ -268,7 +293,43 @@ class WeatherManager(
 
     private fun marcarEstadoActualComoCacheSiViejo() {
         val current = _state.value
-        if (current == WeatherState() || !isTimestampStale(ultimaConsultaOkMs) || current.stale) return
+
+        // Si arrancamos sin conexión (estado vacío), intentamos rescatar de disco.
+        // Leemos directamente KEY_CACHE_TEMP_C (valor Celsius raw guardado por guardarEnCache())
+        // en lugar de parsear el texto formateado: evita ambigüedad Fahrenheit/Celsius y es O(1).
+        if (current == WeatherState()) {
+            val p = prefs ?: return
+            if (p.contains(KEY_CACHE_TEMP_C)) {
+                val tempCelsius = p.getInt(KEY_CACHE_TEMP_C, 0)
+                val emoji       = p.getString(KEY_CACHE_EMOJI, "☁️") ?: "☁️"
+                val city        = p.getString(KEY_CACHE_CITY, "--") ?: "--"
+                val (displayTemp, displayUnit) = convertirTemp(tempCelsius)
+                val rescued = WeatherState(
+                    temperatura  = displayTemp,
+                    emoji        = emoji,
+                    textoCorto   = "Offline",
+                    unidad       = displayUnit,
+                    stale        = true,
+                    fromCache    = true,
+                    cityName     = city
+                )
+                scope.launch(mainDispatcher) {
+                    publicarEstadoSiCambia(rescued)
+                }
+            }
+            // Con o sin caché en disco, no hay nada más que marcar como stale.
+            return
+        }
+
+        // FIX-CONDITION: restaurar || original.
+        // Con &&, si current.stale==true e isTimestampStale==true, la condición
+        // no hace early-return y relanza scope.launch + publicarEstadoSiCambia
+        // en cada fallo de red, aunque publicarEstadoSiCambia tenga su propio
+        // guardia de igualdad — se lanzan coroutines redundantes innecesariamente.
+        // La condición original || es correcta: sale si no hay datos, si los datos
+        // son recientes, O si ya están marcados como stale (nada nuevo que hacer).
+        if (!isTimestampStale(ultimaConsultaOkMs) || current.stale) return
+
         val staleState = current.copy(stale = true, fromCache = true)
         scope.launch(mainDispatcher) {
             publicarEstadoSiCambia(staleState)
@@ -286,7 +347,7 @@ class WeatherManager(
             refrescarPreferenciasInterno()
             if (!isActive || !validarPeticion(ignorarThrottle)) return@launch
             registrarIntento()
-            
+
             val gps = lastGpsLocation
             if (gps != null) {
                 ejecutarPeticion(gps.latitude, gps.longitude)
@@ -342,15 +403,28 @@ class WeatherManager(
     }
 
     private suspend fun realizarConsultaOkHttp(client: OkHttpClient, lat: Double, lon: Double) {
-        // Resolvemos el nombre de la ciudad primero
+        // FIX-GEOCODER-ASYNC: Geocoder.getFromLocation() es bloqueante. En el AC8257 con GMS
+        // parcheado (frecuente en head units chinas), puede bloquear el hilo Binder indefinidamente
+        // — no 5s sino hasta el timeout del Binder del sistema (~20s). Con un pool de IO
+        // limitado (4-8 hilos Kotlin), un bloqueo aquí congela peticiones de red concurrentes.
+        // withTimeoutOrNull(3_000) acota el peor caso a 3s; ante stub GMS que bloquea,
+        // usamos "--" como fallback sin penalizar la petición de temperatura.
         var city = "--"
         try {
-            val geocoder = Geocoder(appContext, Locale.getDefault())
-            @Suppress("DEPRECATION")
-            val addresses: List<android.location.Address>? = geocoder.getFromLocation(lat, lon, 1)
-            if (!addresses.isNullOrEmpty()) {
-                val address = addresses[0]
-                city = address.locality ?: address.subAdminArea ?: address.adminArea ?: "--"
+            city = withTimeoutOrNull(3_000L) {
+                withContext(ioDispatcher) {
+                    val geocoder = Geocoder(appContext, Locale.getDefault())
+                    @Suppress("DEPRECATION")
+                    val addresses: List<android.location.Address>? =
+                        geocoder.getFromLocation(lat, lon, 1)
+                    if (!addresses.isNullOrEmpty()) {
+                        val address = addresses[0]
+                        address.locality ?: address.subAdminArea ?: address.adminArea ?: "--"
+                    } else "--"
+                }
+            } ?: run {
+                Log.w("WeatherManager", "Geocoder timeout (>3s) — usando ciudad vacía")
+                "--"
             }
         } catch (e: Exception) {
             Log.e("WeatherManager", "Geocoder failed: ${e.message}")

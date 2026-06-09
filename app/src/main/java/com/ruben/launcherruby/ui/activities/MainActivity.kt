@@ -176,14 +176,14 @@ class MainActivity : AppCompatActivity() {
         animando = false
         velocimetroVisible = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
         binding.txtVelocidad.visibility = if (velocimetroVisible) View.VISIBLE else View.GONE
-        
+
         if (esPrimerInicio) {
             esPrimerInicio = false
         } else {
             restaurarEstadoVisual()
             iniciarRespiracion()
         }
-        
+
         cargarDatos()
         actualizarSaludo()
         aplicarTemaGlobal()
@@ -309,7 +309,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         if (!::musicManager.isInitialized) {
-            musicManager   = MusicManager(this)
+            musicManager   = MusicManager(this, profilePrefs)
             weatherManager = WeatherManager(this)
             observarFlujosDeDatos()
         }
@@ -391,13 +391,13 @@ class MainActivity : AppCompatActivity() {
     private fun ejecutarAnimacionEntrada() {
         binding.btnPapa.translationX  = -300f; binding.btnPapa.alpha  = 0f
         binding.btnRuben.translationX =  300f; binding.btnRuben.alpha = 0f
-        
+
         binding.bloqueInfo.translationY = -50f; binding.bloqueInfo.alpha = 0f
         binding.widgetMusica.translationY = 50f; binding.widgetMusica.alpha = 0f
 
         binding.btnPapa.animate().translationX(0f).alpha(1f).setDuration(500).start()
         binding.btnRuben.animate().translationX(0f).alpha(1f).setDuration(500).setStartDelay(80).start()
-        
+
         binding.bloqueInfo.animate().translationY(0f).alpha(1f).setDuration(600).setStartDelay(200).start()
         binding.widgetMusica.animate().translationY(0f).alpha(1f).setDuration(600).setStartDelay(300).start()
 
@@ -467,6 +467,17 @@ class MainActivity : AppCompatActivity() {
             repeatCount = -1
             repeatMode = android.animation.ValueAnimator.REVERSE
             interpolator = android.view.animation.LinearInterpolator()
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationStart(animation: android.animation.Animator) {
+                    binding.contenedorPerfiles.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                }
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    binding.contenedorPerfiles.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    binding.contenedorPerfiles.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
+            })
             start()
         }
     }
@@ -542,20 +553,27 @@ class MainActivity : AppCompatActivity() {
             dialogBinding.txtDialogTitle.text = "App de perfil no encontrada"
             dialogBinding.rvAppList.layoutManager = LinearLayoutManager(this@MainActivity)
             dialogBinding.rvAppList.adapter = AppSelectionAdapter(apps, packageManager) { _, selectedPackage ->
-                prefs.edit { putString(keyPaquete, selectedPackage) }
-                dialog.dismiss()
-                if (selectedPackage == packageName) {
-                    lanzarHomeInterno()
-                } else {
-                    packageManager.getLaunchIntentForPackage(selectedPackage)?.let {
-                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                        startActivity(it)
-                        finish()
-                    } ?: lanzarHomeInterno()
-                }
+                onAppSeleccionada(keyPaquete, selectedPackage, dialog)
             }
             dialog.show()
             AppSelectionDialogStyler.prepareWindow(dialog.window)
+        }
+    }
+
+    private fun onAppSeleccionada(keyPaquete: String, selectedPackage: String, dialog: AlertDialog) {
+        prefs.edit { putString(keyPaquete, selectedPackage) }
+        dialog.dismiss()
+        if (selectedPackage == packageName) {
+            lanzarHomeInterno()
+            return
+        }
+        val launchIntent = packageManager.getLaunchIntentForPackage(selectedPackage)
+        if (launchIntent != null) {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            startActivity(launchIntent)
+            finish()
+        } else {
+            lanzarHomeInterno()
         }
     }
 
@@ -625,7 +643,7 @@ class MainActivity : AppCompatActivity() {
      * de presión GC por los allocations del bitmap.
      */
     private fun cargarFotoLocal(path: String?, imageView: ImageView, isPapa: Boolean) {
-        if (path == null || !File(path).exists()) {
+        if (path == null) {
             imageView.setImageResource(R.drawable.ic_sidebar_user)
             return
         }
@@ -638,6 +656,7 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val bmp = withContext(DispatcherProvider.io) {
+                if (!File(path).exists()) return@withContext null
                 val opts = android.graphics.BitmapFactory.Options().apply {
                     inJustDecodeBounds = true
                     android.graphics.BitmapFactory.decodeFile(path, this)
@@ -647,7 +666,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 android.graphics.BitmapFactory.decodeFile(path, opts)
             }
-            if (bmp == null) return@launch
+            if (bmp == null) {
+                if (!isDestroyed) imageView.setImageResource(R.drawable.ic_sidebar_user)
+                return@launch
+            }
             if (isDestroyed) { bmp.recycle(); return@launch }
 
             // Reciclar bitmap anterior antes de reemplazarlo

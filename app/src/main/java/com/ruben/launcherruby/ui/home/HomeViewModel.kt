@@ -15,12 +15,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
-    val carManager = CarTelemetryManager(application)
+    // FIX-C2/C3: Una sola instancia de ProfilePrefsManager compartida por todos
+    // los managers del ViewModel. Antes, cada manager creaba la suya con su propio
+    // lock y currentProfile → podían ver perfiles diferentes tras un cambio rápido.
+    private val profilePrefs = ProfilePrefsManager(application)
+
+    val carManager = CarTelemetryManager(application, profilePrefs)
     val weatherManager = WeatherManager(application)
-    val musicManager = MusicManager(application)
+    val musicManager = MusicManager(application, profilePrefs)
 
     private val _telemetryUiState = MutableStateFlow(TelemetryUiState())
     val telemetryUiState: StateFlow<TelemetryUiState> = _telemetryUiState.asStateFlow()
@@ -41,12 +47,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(DispatcherProvider.default) {
             carManager.state.collectLatest { state ->
                 val telemetryStatus = resolveTelemetryStatus(state)
-                val statusDetail = HomeTelemetryFormatter.resolveDetail(state, telemetryStatus)
+                val statusDetail = HomeTelemetryFormatter.resolveDetail(
+                    state, telemetryStatus, carManager.lastObdEventMs
+                )
                 
                 _telemetryUiState.value = createTelemetryUiState(state, telemetryStatus, statusDetail)
             }
         }
     }
+
+    // Caché selectiva: solo String.format (voltaje ~15μs) y formatBoost (~10μs)
+    // Int.toString() y template strings son baratos (~0.5μs) — no necesitan caché.
+    private var lastVoltage: Float = Float.NaN
+    private var lastVoltageText: String = "--"
+    private var lastBoost: Float = Float.NaN
+    private var lastBoostText: String = "-- bar"
 
     private fun createTelemetryUiState(
         state: CarTelemetryManager.CarState,
@@ -56,7 +71,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val rpmText = if (state.rpm > 0) state.rpm.toString() else "--"
         val coolantText = if (HomeTelemetryFormatter.isKnownTelemetry(state.coolantTemp)) "${state.coolantTemp}°C" else "--"
         val loadText = if (!HomeTelemetryFormatter.isUnknownTelemetry(state.engineLoad)) "${state.engineLoad.toInt()}%" else "--"
-        val voltageText = if (!HomeTelemetryFormatter.isUnknownTelemetry(state.batteryVoltage)) String.format(java.util.Locale.US, "%.1fv", state.batteryVoltage) else "--"
+
+        if (state.batteryVoltage != lastVoltage) {
+            lastVoltageText = if (!HomeTelemetryFormatter.isUnknownTelemetry(state.batteryVoltage)) String.format(java.util.Locale.US, "%.1fv", state.batteryVoltage) else "--"
+            lastVoltage = state.batteryVoltage
+        }
+        if (state.turboBoost != lastBoost) {
+            lastBoostText = HomeTelemetryFormatter.formatBoost(state.turboBoost)
+            lastBoost = state.turboBoost
+        }
 
         return TelemetryUiState(
             status = telemetryStatus,
@@ -65,10 +88,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             rpmText = rpmText,
             rpmBorderColor = resolveRpmBorderColor(state.rpm),
             speedText = state.velocidad.toString(),
-            boostText = HomeTelemetryFormatter.formatBoost(state.turboBoost),
+            boostText = lastBoostText,
             coolantText = coolantText,
             loadText = loadText,
-            voltageText = voltageText,
+            voltageText = lastVoltageText,
             isTimeout = state.timeout,
             requiresWeatherFallback = state.timeout,
             speed = state.velocidad,
@@ -80,7 +103,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun resolveTelemetryStatus(state: CarTelemetryManager.CarState): LauncherEventBus.TelemetryStatus {
-        if (state.timeout && (state.lastCanEventMs > 0L || state.lastObdEventMs > 0L)) {
+        if (state.timeout && (state.everReceivedCan || state.everReceivedObd)) {
             return LauncherEventBus.TelemetryStatus.TIMEOUT
         }
         return HomeTelemetryFormatter.resolveStatus(state)

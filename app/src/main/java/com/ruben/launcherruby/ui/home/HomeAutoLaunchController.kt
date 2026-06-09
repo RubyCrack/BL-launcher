@@ -51,7 +51,9 @@ class HomeAutoLaunchController(
 
             autoLaunchExecutedProfiles.add(activeProfile)
 
-            val returnMode = profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
+            // FIX BUG 1: antes se usaba literal "30s" como default, ignorando el valor guardado.
+            // Prefs.Default.AUTO_LAUNCH_RETURN es el String correcto ("never" | "30s" | "1m").
+            val returnMode = profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, Prefs.Default.AUTO_LAUNCH_RETURN)
             executeAutoLaunch(app1Package, app2Package, returnMode)
         }
     }
@@ -99,8 +101,9 @@ class HomeAutoLaunchController(
     private fun scheduleAutoReturn(mode: String) {
         val delayMs = when (mode) {
             "30s" -> AUTO_RETURN_30S_MS
-            "1m" -> AUTO_RETURN_1M_MS
-            else -> return
+            "1m"  -> AUTO_RETURN_1M_MS
+            // "never" y cualquier otro valor desconocido no programa retorno
+            else  -> return
         }
 
         cancelPendingReturn()
@@ -118,10 +121,15 @@ class HomeAutoLaunchController(
     }
 
     private companion object {
-        private const val AUTO_LAUNCH_INITIAL_DELAY_MS = 4_500L
+        private const val AUTO_LAUNCH_INITIAL_DELAY_MS      = 4_500L
         private const val AUTO_LAUNCH_BETWEEN_APPS_DELAY_MS = 1_000L
         private const val AUTO_RETURN_30S_MS = 30_000L
-        private const val AUTO_RETURN_1M_MS = 60_000L
-        private val autoLaunchExecutedProfiles = mutableSetOf<String>()
+        private const val AUTO_RETURN_1M_MS  = 60_000L
+        // FIX-A3: mutableSetOf no es thread-safe. schedulePostStartup().add()
+        // se ejecuta desde lifecycleScope.launch y clearProfile().remove()
+        // desde onDestroy() en Main Thread — race condition potencial.
+        // ConcurrentHashMap.newKeySet() es lock-free para reads y thread-safe para writes.
+        private val autoLaunchExecutedProfiles: MutableSet<String> =
+            java.util.concurrent.ConcurrentHashMap.newKeySet()
     }
 }

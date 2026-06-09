@@ -34,6 +34,7 @@ object JancarAppCatalog {
 
     private val frequentApps = listOf(
         Entry("Radio", "com.jancar.radio", listOf("com.jancar.radio.activity.RadioMainActivity")),
+        Entry("Radio v2", "com.jancar.radio_v2", listOf("com.jancar.radio.activity.RadioMainActivity")),
         Entry(
             "Bluetooth",
             "com.jancar.bluetooth",
@@ -42,11 +43,13 @@ object JancarAppCatalog {
         Entry("Música Bluetooth", "com.jancar.music", listOf("com.jancar.music.activity.BTMusicActivity", "com.jancar.music.activity.MainActivity")),
         Entry("AV-IN", "com.jancar.avin", listOf("com.jancar.avin.MainActivity", "com.jancar.avin.ui.activity.AVInputActivity")),
         Entry("CarPlay", "com.autochips.carplayapp", listOf("com.autochips.carplayapp.CarPlayActivity")),
-        Entry("Android Auto", "com.google.android.projection.sink", listOf("com.google.android.projection.sink.ui.AndroidAutoActivity"))
+        Entry("Android Auto", "com.google.android.projection.sink", listOf("com.google.android.projection.sink.ui.AndroidAutoActivity")),
+        Entry("Video", "com.jancar.video", listOf("com.jancar.video.ui.activity.VideoListActivity"))
     )
 
     private val nativeRadioPackages = listOf(
         "com.jancar.radio",
+        "com.jancar.radio_v2",
         "com.android.car.radio",
         "com.xyauto.radio",
         "com.radio.fmradio",

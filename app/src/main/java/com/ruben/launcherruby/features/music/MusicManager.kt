@@ -30,7 +30,33 @@ import kotlinx.coroutines.flow.*
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * MusicManager v4.1 — BlackBird Launcher
+ * MusicManager v4.3 — Thread-Safety Edition
+ *
+ * FIXES v4.3:
+ *
+ * FIX-SESSION-THREAD: OnActiveSessionsChangedListener se disparaba en cualquier
+ *   hilo del pool de Binder — AOSP no garantiza Main thread, y las ROMs chinas
+ *   AC8257 no lo hacen en absoluto. conectarSesion() escribe controladorActivo,
+ *   perfilCache, ultimoEstadoRadioValido y múltiples caches sin lock de hilo;
+ *   publicarEstado() los lee desde DispatcherProvider.default. El listener ahora
+ *   despacha mediante scope.launch(DispatcherProvider.main), garantizando que
+ *   todas las escrituras de sesión ocurran en Main thread.
+ *
+ * FIX-PKG-IO: getApplicationInfo() en publicarEstadoSinControlador() puede
+ *   bloquear el PackageManager 50-200ms en eMMC lento del AC8257. Se mueve a
+ *   DispatcherProvider.io; la publicación del estado resultante ocurre en Main.
+ *   Mismo patrón que precargarNombreApp() ya usaba.
+ *
+ *
+ * REVERT-WEAKREF: ultimaCaratulaRaw revertido de WeakReference<Bitmap> a referencia
+ * fuerte Bitmap?. El bitmap de MediaMetadata permanece vivo mientras la sesión esté
+ * activa — Android no lo recicla bajo nosotros. La WeakReference introducida en v4.1
+ * permitía al GC limpiar la referencia de identidad (src === raw) justo cuando se
+ * necesitaba como ancla de comparación, especialmente en álbumes donde varias canciones
+ * comparten la misma carátula: el título cambia (caché primaria por título no matchea),
+ * el fallback por identidad tiene la referencia recolectada, y se reprocesa el bitmap
+ * innecesariamente. La referencia fuerte no introduce riesgo de leak porque el bitmap
+ * pertenece a Android y se invalida con la sesión, no con nuestro código.
  *
  * FIXES v4.1:
  *
@@ -49,7 +75,15 @@ import java.util.concurrent.atomic.AtomicLong
  * FIX-PAINT: El Paint de escalado se precalcula una vez en companion en lugar de
  * crearse por cada carátula recibida.
  */
-class MusicManager(private val context: Context) {
+class MusicManager(
+    private val context: Context,
+    // FIX-C2: ProfilePrefsManager recibido por constructor en lugar de crear una
+    // instancia propia. Antes: MusicManager, HomeActivity, HomeMusicAppSelectorController
+    // y HomeAppFallbackController creían instancias separadas con locks y currentProfile
+    // independientes — podían ver perfiles diferentes tras un cambio rápido.
+    // Ahora la instancia única vive en HomeViewModel/HomeActivity y se comparte.
+    private val profilePrefs: ProfilePrefsManager
+) {
 
     data class AppProfile(
         val esRadio: Boolean = false,
@@ -140,6 +174,12 @@ class MusicManager(private val context: Context) {
 
     // ── Detección heurística de radio genérica ────────────────────────────
 
+    private var lastGenericaTitle: String? = null
+    private var lastGenericaArtist: String? = null
+    private var lastGenericaDuration: Long = -1L
+    private var lastGenericaState: Int = -1
+    private var lastGenericaResult: Boolean = false
+
     private val regexFrecuencia = Regex(
         """\b(\d{2,3}[.,]\d)\s*(FM|AM|MHz|KHz)?\b""",
         RegexOption.IGNORE_CASE
@@ -159,11 +199,24 @@ class MusicManager(private val context: Context) {
         val titulo  = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
         val artista = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
 
-        if (extraerFrecuenciaRadio(titulo) != null) return true
-        if (artista.contains(" - ") || titulo.contains(" - ")) return true
-        if (titulo.isEmpty() && artista.isEmpty() && duracion <= 0L) return true
+        if (titulo == lastGenericaTitle && artista == lastGenericaArtist &&
+            duracion == lastGenericaDuration && estado == lastGenericaState) {
+            return lastGenericaResult
+        }
 
-        return false
+        val result = when {
+            extraerFrecuenciaRadio(titulo) != null                       -> true
+            artista.contains(" - ") || titulo.contains(" - ")            -> true
+            titulo.isEmpty() && artista.isEmpty() && duracion <= 0L      -> true
+            else                                                          -> false
+        }
+
+        lastGenericaTitle = titulo
+        lastGenericaArtist = artista
+        lastGenericaDuration = duracion
+        lastGenericaState = estado
+        lastGenericaResult = result
+        return result
     }
 
     private var perfilCache: AppProfile? = null
@@ -214,7 +267,7 @@ class MusicManager(private val context: Context) {
     private var controladorActivo: MediaController? = null
     private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
     private var escuchaActiva = false
-    private val profilePrefs = ProfilePrefsManager(context)
+    // FIX-C2: profilePrefs ahora es parámetro del constructor (ver firma de clase).
     private val publicationLock = Any()
     private val lifecycleGeneration = AtomicLong(0L)
 
@@ -225,6 +278,14 @@ class MusicManager(private val context: Context) {
     private var ultimaCaratulaGeneration = -1
     private var ultimaCaratulaWidth = -1
     private var ultimaCaratulaHeight = -1
+
+    private var lastMetaTitle: String? = null
+    private var lastMetaArtist: String? = null
+    private var lastMetaAlbum: String? = null
+
+    private var lastRegexTitle: String? = null
+    private var lastRegexArtist: String? = null
+    private var lastRegexResult: Boolean = false
 
     private var paquetePreferidoCached: String? =
         profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
@@ -277,7 +338,15 @@ class MusicManager(private val context: Context) {
         mediaSessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
 
         val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-            conectarSesion(controllers ?: emptyList())
+            // FIX-SESSION-THREAD: OnActiveSessionsChangedListener puede dispararse en cualquier
+            // hilo del pool de Binder — AOSP no garantiza Main thread, y las ROMs chinas AC8257
+            // no lo hacen en absoluto. conectarSesion() escribe controladorActivo, perfilCache,
+            // ultimoEstadoRadioValido y múltiples caches sin lock de hilo. Forzar ejecución
+            // en Main thread garantiza coherencia con publicarEstado() (que lee esos campos
+            // desde DispatcherProvider.default vía updateSignal.sample.collect).
+            scope.launch(DispatcherProvider.main) {
+                conectarSesion(controllers ?: emptyList())
+            }
         }
         sessionListener = listener
 
@@ -287,7 +356,7 @@ class MusicManager(private val context: Context) {
                 NOTIFICATION_LISTENER_COMPONENT
             )
             val sessions = mediaSessionManager?.getActiveSessions(NOTIFICATION_LISTENER_COMPONENT) ?: emptyList()
-            
+
 
 
             conectarSesion(sessions)
@@ -322,6 +391,13 @@ class MusicManager(private val context: Context) {
             ultimaCaratulaRaw         = null
             ultimaCaratulaProcesada   = null
             perfilCache               = null
+            lastGenericaTitle         = null
+            lastGenericaArtist        = null
+            lastMetaTitle             = null
+            lastMetaArtist            = null
+            lastMetaAlbum             = null
+            lastRegexTitle            = null
+            lastRegexArtist           = null
         }
     }
 
@@ -447,11 +523,32 @@ class MusicManager(private val context: Context) {
      * SCALE_PAINT es companion (inmutable, sin riesgo de concurrencia).
      * RectF se construye inline con valores finales: una instancia local
      * por llamada, sin riesgo de corrupción entre hilos.
+     *
+     * REVERT-WEAKREF: ultimaCaratulaRaw vuelve a ser referencia fuerte.
+     * El bitmap de MediaMetadata permanece vivo mientras la sesión esté activa —
+     * Android no lo recicla bajo nosotros. Una WeakReference permitía al GC limpiar
+     * la referencia de identidad (src === raw) justo cuando se necesitaba como ancla
+     * de comparación, especialmente al cambiar de canción dentro del mismo álbum
+     * (misma carátula, título diferente → caché por título no matchea → fallback
+     * WeakReference ya recolectado → reprocesado innecesario).
      */
-    private fun scaleBitmapIfNeeded(src: Bitmap?): Bitmap? {
+    private fun scaleBitmapIfNeeded(src: Bitmap?, titulo: String, artista: String, album: String): Bitmap? {
         src ?: return null
+
+        // FIX-GC-CHURN: Si la canción es exactamente la misma, y ya tenemos la carátula procesada,
+        // abortamos antes de que Android intente comprobar el generationId del IPC Bitmap fantasma.
+        if (titulo.isNotEmpty() && titulo == lastMetaTitle &&
+            artista == lastMetaArtist &&
+            album == lastMetaAlbum &&
+            ultimaCaratulaProcesada != null) {
+            return ultimaCaratulaProcesada
+        }
+
         val max = MAX_CARATULA_PX
         val generation = src.generationId
+        // Referencia fuerte: el bitmap de MediaMetadata permanece vivo mientras la sesión está activa
+        // (Android no lo recicla bajo nosotros). Una WeakReference permitiría al GC limpiar la referencia
+        // justo cuando se necesita como ancla de comparación, derrotando el propósito de la caché.
         if (src === ultimaCaratulaRaw &&
             generation == ultimaCaratulaGeneration &&
             src.width == ultimaCaratulaWidth &&
@@ -479,23 +576,33 @@ class MusicManager(private val context: Context) {
         ultimaCaratulaGeneration = generation
         ultimaCaratulaWidth = src.width
         ultimaCaratulaHeight = src.height
+
+        lastMetaTitle = titulo
+        lastMetaArtist = artista
+        lastMetaAlbum = album
+
         return processed
     }
 
     private fun conectarSesion(controllers: List<MediaController>) {
         val nuevo = seleccionarSesionActiva(controllers)
 
-        controladorActivo?.unregisterCallback(mediaCallback)
-
         if (nuevo?.sessionToken == controladorActivo?.sessionToken) {
-            controladorActivo?.registerCallback(mediaCallback)
             return
         }
 
+        controladorActivo?.unregisterCallback(mediaCallback)
         controladorActivo          = nuevo
         perfilCache                = null
         ultimoEstadoRadioValido    = null
         ultimaCaratulaRadioValida  = null
+        lastGenericaTitle          = null
+        lastGenericaArtist         = null
+        lastMetaTitle              = null
+        lastMetaArtist             = null
+        lastMetaAlbum              = null
+        lastRegexTitle             = null
+        lastRegexArtist            = null
         controladorActivo?.registerCallback(mediaCallback)
 
         // FIX-PKG-PREF: si la nueva sesión activa es de una app distinta al paquete
@@ -579,24 +686,26 @@ class MusicManager(private val context: Context) {
     }
 
     private fun publicarEstadoSinControlador(generation: Long) {
-        synchronized(publicationLock) {
-            if (generation == lifecycleGeneration.get()) {
-                // FIX-PKG-GHOST: no emitir el paquete preferido si la app no está instalada.
-                // Sin este fix, publicarEstadoSinControlador() emitía paquetePreferido
-                // (p.ej. "com.spotify.music") aunque Spotify no estuviera instalado.
-                // HomeActivity.actualizarIconoApp() intentaba cargar su icono, fallaba
-                // silenciosamente, y cacheUltimoPaquete quedaba fijado a "com.spotify.music",
-                // bloqueando actualizaciones futuras cuando llegaba Deezer o RockFM.
-                val packageName = paquetePreferido?.takeIf { pkg ->
-                    pkg.isNotBlank() && runCatching {
-                        context.packageManager.getApplicationInfo(pkg, 0)
-                        true
-                    }.getOrDefault(false)
-                } ?: ""
-                _state.value = MusicState(
-                    paqueteApp = packageName,
-                    appName = packageName.takeIf { it.isNotBlank() }?.let(::obtenerNombreApp).orEmpty()
-                )
+        // FIX-PKG-IO: getApplicationInfo() puede bloquear el PackageManager 50-200ms en
+        // eMMC lento del AC8257. Se mueve a DispatcherProvider.io; la publicación del
+        // estado resultante ocurre en Main. Mismo patrón que precargarNombreApp().
+        scope.launch(DispatcherProvider.io) {
+            val packageName = paquetePreferido?.takeIf { pkg ->
+                pkg.isNotBlank() && runCatching {
+                    context.packageManager.getApplicationInfo(pkg, 0)
+                    true
+                }.getOrDefault(false)
+            } ?: ""
+            // Cambiar a Main para escribir en _state y publicar al UI
+            withContext(DispatcherProvider.main) {
+                synchronized(publicationLock) {
+                    if (generation == lifecycleGeneration.get()) {
+                        _state.value = MusicState(
+                            paqueteApp = packageName,
+                            appName = packageName.takeIf { it.isNotBlank() }?.let(::obtenerNombreApp).orEmpty()
+                        )
+                    }
+                }
             }
         }
     }
@@ -610,7 +719,9 @@ class MusicManager(private val context: Context) {
         reproduciendo: Boolean,
         caratulaRaw: Bitmap?
     ) {
-        val caratulaProcesada = scaleBitmapIfNeeded(caratulaRaw)
+        val titulo = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
+        val album = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
+        val caratulaProcesada = scaleBitmapIfNeeded(caratulaRaw, titulo, artista, album)
         val esRadio = perfil?.esRadio == true
         val tieneCancionReal = esRadio && artista.contains(" - ")
         val esRadioNativaSinCaratula =
@@ -664,11 +775,24 @@ class MusicManager(private val context: Context) {
     ): Boolean {
         if (perfil?.esRadio != true) return false
         val titulo = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
+
+        if (titulo == lastRegexTitle && artista == lastRegexArtist) {
+            return lastRegexResult
+        }
+
         val tieneCancionReal = artista.contains(" - ") || titulo.contains(" - ")
-        if (tieneCancionReal) return false
-        val tieneFrecuencia = extraerFrecuenciaRadio(titulo) != null ||
-                extraerFrecuenciaRadio(artista) != null
-        return tieneFrecuencia || perfil.esRadioNativa || perfilPara(packageName)?.esRadioNativa == true
+        val result = if (tieneCancionReal) {
+            false
+        } else {
+            val tieneFrecuencia = extraerFrecuenciaRadio(titulo) != null ||
+                    extraerFrecuenciaRadio(artista) != null
+            tieneFrecuencia || perfil.esRadioNativa || perfilPara(packageName)?.esRadioNativa == true
+        }
+
+        lastRegexTitle = titulo
+        lastRegexArtist = artista
+        lastRegexResult = result
+        return result
     }
 
     private fun obtenerNombreArtista(

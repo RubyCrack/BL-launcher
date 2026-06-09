@@ -105,7 +105,7 @@ object Prefs {
         const val RADIO_REAL_MODE    = "radio_real_mode"
         const val THERMAL_WATCHDOG_ON = "thermal_watchdog_enabled"
         const val SPEED_ADAPTIVE_HMI  = "speed_adaptive_hmi"
-        
+
         // ── Telemetría Avanzada v4.0 (OBD-II / Torque) ────────────────────
         const val TELEMETRY_SOURCE    = "telemetry_source"  // "auto" | "autoai" | "icar" | "torque"
     }
@@ -148,6 +148,12 @@ object Prefs {
         const val AUTO_LAUNCH_APPS   = false
         const val AUTO_LAUNCH_APP_1  = ""
         const val AUTO_LAUNCH_APP_2  = ""
+        // FIX 3: default faltante — modo de retorno tras auto-launch.
+        // Valores válidos: "30s" | "1m" | "never"
+        // El tipo es String (modo), no Boolean (la confusión anterior en Prefs venía
+        // de haberlo nombrado igual que el flag booleano AUTO_LAUNCH_APPS).
+        const val AUTO_LAUNCH_RETURN = "never"
+
         const val RADIO_VISUALIZER  = false
         const val AUTO_RESUME       = false
         const val SHOW_MUSIC_WIDGET = true
@@ -155,6 +161,14 @@ object Prefs {
         const val WAVE_MODE         = "simulated"
         const val DYNAMIC_ALBUM_BACKGROUND = false
         const val VINYL_EFFECT      = false
+
+        // FIX 3: defaults faltantes — PROFILE_KEYS sin constante de respaldo
+        const val WALLPAPER_PATH    = ""
+        const val SPLASH_PATH       = ""
+
+        // FIX 3: PKG_PAPA / PKG_RUBEN en Key sin default declarado
+        const val PKG_PAPA          = ""
+        const val PKG_RUBEN         = ""
 
         const val LED_MODE         = "dynamic"
         const val LED_STATIC_COLOR = 0xFFFF0000.toInt()

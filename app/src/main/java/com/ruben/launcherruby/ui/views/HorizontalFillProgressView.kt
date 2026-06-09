@@ -12,9 +12,10 @@ import com.ruben.launcherruby.features.theme.*
 import com.ruben.launcherruby.ui.views.*
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
 
@@ -46,6 +47,7 @@ class HorizontalFillProgressView @JvmOverloads constructor(
     private var maxValue = 100f
     private var progressValue = 0f
     private var radius = 0f
+    private var baseColor = DEFAULT_PROGRESS_COLOR
 
     var max: Int
         get() = maxValue.toInt()
@@ -67,8 +69,10 @@ class HorizontalFillProgressView @JvmOverloads constructor(
         }
 
     fun setProgressColor(color: Int) {
-        if (progressPaint.color == color) return
+        if (baseColor == color) return
+        baseColor = color
         progressPaint.color = color
+        rebuildShader()
         invalidate()
     }
 
@@ -83,6 +87,19 @@ class HorizontalFillProgressView @JvmOverloads constructor(
         val inset = resources.displayMetrics.density
         bounds.set(inset, inset, w - inset, h - inset)
         radius = bounds.height() / 2f
+        rebuildShader()
+    }
+
+    private fun rebuildShader() {
+        if (bounds.width() <= 0f) return
+        val dimColor = ThemeManager.dimColor(baseColor, 0.4f)
+        val shader = LinearGradient(
+            bounds.left, 0f, bounds.right, 0f,
+            intArrayOf(dimColor, baseColor),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        progressPaint.shader = shader
     }
 
     override fun onDraw(canvas: Canvas) {

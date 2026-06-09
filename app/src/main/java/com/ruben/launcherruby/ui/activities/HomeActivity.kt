@@ -206,6 +206,7 @@ class HomeActivity : AppCompatActivity() {
     private var songTextNormalSizePx = 0f
     private var artistTextNormalSizePx = 0f
     private var songTextNormalTypeface: Typeface? = null
+    private var fmTunerTypeface: Typeface? = null
     private var fmTunerModeActive = false
 
     // FIX: LruCache limitado por bytes en lugar de por conteo de entradas.
@@ -223,10 +224,12 @@ class HomeActivity : AppCompatActivity() {
         }
     }
     private val musicAppSelectorController by lazy {
-        HomeMusicAppSelectorController(this, lifecycleScope, musicManager)
+        // FIX BUG 4: profilePrefs compartido — evita 3 instancias de ProfilePrefsManager
+        HomeMusicAppSelectorController(this, lifecycleScope, musicManager, profilePrefs)
     }
     private val appFallbackController by lazy {
-        HomeAppFallbackController(this, lifecycleScope)
+        // FIX BUG 4: profilePrefs compartido
+        HomeAppFallbackController(this, lifecycleScope, profilePrefs)
     }
     private val hmiSafetyController by lazy {
         HomeHmiSafetyController(
@@ -278,6 +281,9 @@ class HomeActivity : AppCompatActivity() {
     private var cachedMotionMode: String? = null
     private var cachedReduceMotionWhileDriving: Boolean? = null
     private var cachedSpeedAdaptiveHmi: Boolean? = null
+    // FIX HOT-PATH: vinyl y formato hora leídos en rutas frecuentes → cacheados en onResume()
+    private var cachedVinylEffect: Boolean? = null
+    private var cachedFormatoHora: String? = null
     private var ultimoTimestamp    = 0L
 
     // FIX #8: lifecycleScope con mainImmediate.
@@ -505,6 +511,11 @@ class HomeActivity : AppCompatActivity() {
             Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
         )
         cachedSpeedAdaptiveHmi = prefs.getBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, Prefs.Default.SPEED_ADAPTIVE_HMI)
+        // FIX HOT-PATH: cachear aquí para evitar lecturas de prefs en actualizarEfectoVinilo()
+        // (llamada desde onMusicStateChanged, ruta frecuente) y actualizarRelojYCalendario()
+        // (cada 30 s en Main Thread dentro de repeatOnLifecycle).
+        cachedVinylEffect  = profilePrefs.getBoolean(Prefs.Key.VINYL_EFFECT, Prefs.Default.VINYL_EFFECT)
+        cachedFormatoHora  = profilePrefs.getString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA)
 
         velocidadEsKm = profilePrefs.getString(Prefs.Key.UNIDAD_VEL, Prefs.Default.UNIDAD_VEL) == "km"
         velocimetroVisible = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
@@ -533,6 +544,13 @@ class HomeActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         animatedBackground?.pausarAnimador()
+        // FIX-A4: Pausar/cancelar animators INFINITE para que no mantengan
+        // referencias fuertes a views de la Activity mientras está en background.
+        // Sin esto, el LMK del AC8257 no puede reclamar la Activity.
+        albumGlowAnimator?.cancel()
+        albumGlowView?.alpha = 0f
+        albumGlowView?.visibility = View.GONE
+        vinylAnimator?.let { if (it.isStarted) it.pause() }
         detenerGPS()
         radioWaveStopJob?.cancel()
         radioWaveStopJob = null
@@ -548,6 +566,11 @@ class HomeActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         needleSweepAnimatorSet?.cancel()
+        // FIX-A4+M1: Cancelar animators INFINITE para liberar referencias a views.
+        albumGlowAnimator?.cancel()
+        albumGlowAnimator = null
+        vinylAnimator?.cancel()
+        vinylAnimator = null
         progressJob?.cancel()
         paletteJob?.cancel()
         blurJob?.cancel()
@@ -730,7 +753,8 @@ class HomeActivity : AppCompatActivity() {
         (song as? AutoResizeTextView)?.autoResizeEnabled = !activar
         if (activar) {
             // WOW Factor: Tipografía gigante y gruesa para el modo FM
-            song.setTypeface(Typeface.create("sans-serif-black", Typeface.NORMAL))
+            if (fmTunerTypeface == null) fmTunerTypeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+            song.setTypeface(fmTunerTypeface)
             song.setTextSize(
                 TypedValue.COMPLEX_UNIT_SP,
                 if (ui is Binding.Card) 72f else 84f
@@ -884,12 +908,12 @@ class HomeActivity : AppCompatActivity() {
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     isNeedleSweepActive = false
-                    
+
                     // Forzar actualización de cache para que los valores reales se pinten
                     cacheUltimaVelocidad = null
                     cacheUltimasRpm = null
-                    
-                    cacheRealTelemetryState?.let { 
+
+                    cacheRealTelemetryState?.let {
                         actualizarRpmVisual(it)
                         actualizarWidgetsPerformance(it)
                     } ?: run {
@@ -904,14 +928,14 @@ class HomeActivity : AppCompatActivity() {
     private fun aplicarValoresSweep(rpm: Int, speed: Int) {
         val rpmText = rpm.toString()
         val speedText = speed.toString()
-        
+
         classicUi?.txtRpm?.text = rpmText
         cardUi?.txtRpmCard?.text = rpmText
         txtVelocidad?.text = speedText
-        
+
         tachoViewCard?.setRpm(rpm)
         performanceUi?.tachoViewPerformance?.setRpm(rpm)
-        
+
         if (ui is Binding.Performance) {
             val b = (ui as Binding.Performance).b
             b.txtRpmPerf.text = rpmText
@@ -924,12 +948,12 @@ class HomeActivity : AppCompatActivity() {
         val b = (ui as Binding.Performance).b
 
         b.txtRpmPerf.text = state.rpmText
-        
+
         if (state.speedText != cacheUltimaVelocidad) {
             b.txtVelocidadPerf.text = state.speedText
             cacheUltimaVelocidad = state.speedText
         }
-        
+
         if (state.boostText != cacheUltimoBoost) {
             b.txtBoostPerf.text = state.boostText
             cacheUltimoBoost = state.boostText
@@ -976,8 +1000,15 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun gestionarHmiPorVelocidad(velocidad: Int) {
-        hmiSafetyController.manageBySpeed(velocidad, cachedSpeedAdaptiveHmi)
-        if (cachedReduceMotionWhileDriving == true && velocidad > REDUCE_MOTION_SPEED_THRESHOLD_KMH) {
+        // FIX-M7: Si no hay telemtría CAN/OBD (velocidad==0), usar velocidad GPS
+        // como fallback para que el HMI adaptativo funcione sin telemétría externa.
+        // Sin esto, los controles de música nunca se ocultan a alta velocidad
+        // en vehículos sin CANbus/OBD conectado — contradice la prioridad HMI #2.
+        val speedForHmi = if (velocidad > 0) velocidad else {
+            LauncherEventBus.health.value.lastGpsSpeedKmh
+        }
+        hmiSafetyController.manageBySpeed(speedForHmi, cachedSpeedAdaptiveHmi)
+        if (cachedReduceMotionWhileDriving == true && speedForHmi > REDUCE_MOTION_SPEED_THRESHOLD_KMH) {
             animatedBackground?.pausarAnimador()
             radioWaveView?.let(::ocultarVisualizador)
             albumGlowAnimator?.cancel()
@@ -997,7 +1028,14 @@ class HomeActivity : AppCompatActivity() {
             viewModel.weatherManager.actualizarTemperaturaCanbus(temp)
             "$temp°"
         }
-        tempTexto?.let { txt -> classicUi?.txtMapTempCanbus?.text = txt; cardUi?.txtTiempoDock?.text = txt }
+        // FIX-M4: En Classic, CAN escribe a su propio TextView (txtMapTempCanbus).
+        // En Card, solo sobreescribimos txtTiempoDock si hay dato CAN real,
+        // para que el weather API no compita con CAN por el mismo widget.
+        tempTexto?.let { txt ->
+            classicUi?.txtMapTempCanbus?.text = txt
+            // Card: txtTiempoDock muestra CAN cuando disponible (CAN es más fiable)
+            cardUi?.txtTiempoDock?.text = txt
+        }
     }
 
     private fun actualizarLucesModoNoche(state: CarTelemetryManager.CarState) {
@@ -1044,9 +1082,20 @@ class HomeActivity : AppCompatActivity() {
         if (state.reproduciendo && !fmTunerModeActive && MotionSettingsManager.allowsDecorativeMotion(cachedMotionMode)) {
             if (albumGlowAnimator == null && albumGlowView != null) {
                 albumGlowAnimator = ObjectAnimator.ofFloat(albumGlowView, "alpha", 0.4f, 0.9f).apply {
-                    duration = 1000
+                    duration = 3000
                     repeatMode = ObjectAnimator.REVERSE
                     repeatCount = ObjectAnimator.INFINITE
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationStart(animation: android.animation.Animator) {
+                            albumGlowView?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                        }
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            albumGlowView?.setLayerType(View.LAYER_TYPE_NONE, null)
+                        }
+                        override fun onAnimationCancel(animation: android.animation.Animator) {
+                            albumGlowView?.setLayerType(View.LAYER_TYPE_NONE, null)
+                        }
+                    })
                 }
             }
             if (albumGlowView?.visibility != View.VISIBLE) {
@@ -1062,28 +1111,54 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun actualizarEfectoVinilo(reproduciendo: Boolean) {
-        val vinylEnabled = profilePrefs.getBoolean(Prefs.Key.VINYL_EFFECT, Prefs.Default.VINYL_EFFECT)
+        // FIX HOT-PATH: antes leía profilePrefs.getBoolean() en cada llamada desde
+        // onMusicStateChanged() — ruta frecuente. Ahora usa caché de onResume().
+        val vinylEnabled = cachedVinylEffect ?: profilePrefs.getBoolean(Prefs.Key.VINYL_EFFECT, Prefs.Default.VINYL_EFFECT)
         val card = albumCard as? com.google.android.material.card.MaterialCardView ?: return
         if (vinylEnabled) {
             val radius = card.height.toFloat() / 2f
             if (radius > 0) card.radius = radius
             if (vinylAnimator == null) {
-                vinylAnimator = ObjectAnimator.ofFloat(card, "rotation", 0f, 360f).apply {
-                    duration = 18000
-                    repeatCount = ObjectAnimator.INFINITE
-                    interpolator = LinearInterpolator()
-                }
+                vinylAnimator = crearVinylAnimator(card)
             }
-            if (reproduciendo) {
-                if (vinylAnimator?.isPaused == true) vinylAnimator?.resume()
-                else if (vinylAnimator?.isStarted != true) vinylAnimator?.start()
-            } else {
-                vinylAnimator?.pause()
-            }
+            controlarVinylPlayback(reproduciendo)
         } else {
             vinylAnimator?.cancel()
             card.rotation = 0f
             card.radius = 24f * resources.displayMetrics.density // ~24dp
+        }
+    }
+
+    private fun crearVinylAnimator(card: com.google.android.material.card.MaterialCardView): ObjectAnimator =
+        ObjectAnimator.ofFloat(card, "rotation", 0f, 360f).apply {
+            duration = 18000
+            repeatCount = ObjectAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationStart(animation: android.animation.Animator) {
+                    card.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                }
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    card.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    card.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
+                override fun onAnimationPause(animation: android.animation.Animator) {
+                    card.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
+                override fun onAnimationResume(animation: android.animation.Animator) {
+                    card.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                }
+            })
+        }
+
+    private fun controlarVinylPlayback(reproduciendo: Boolean) {
+        if (reproduciendo) {
+            if (vinylAnimator?.isPaused == true) vinylAnimator?.resume()
+            else if (vinylAnimator?.isStarted != true) vinylAnimator?.start()
+        } else {
+            if (vinylAnimator?.isStarted == true) vinylAnimator?.pause()
         }
     }
 
@@ -1336,7 +1411,12 @@ class HomeActivity : AppCompatActivity() {
                     }
                     txtTimeCurrent?.text = formatearTiempo(actual); txtTimeTotal?.text = formatearTiempo(s.duracion)
                 }
-                delay(1000L); s = ultimoEstado ?: break
+                delay(1000L)
+                // FIX-M8: Verificar que la Activity sigue viva tras el delay.
+                // Si onDestroy() se ejecutó durante el delay de 1s, acceder a vistas
+                // de una Activity destruida puede lanzar excepciones en ROMs modificadas.
+                if (isDestroyed || isFinishing) break
+                s = ultimoEstado ?: break
             }
         }
     }
@@ -1444,16 +1524,16 @@ class HomeActivity : AppCompatActivity() {
     private fun aplicarColorProgreso(color: Int) {
         val tint = android.content.res.ColorStateList.valueOf(color)
         musicProgress?.progressTintList = tint
-        
+
         // WOW Factor: Sincronizar el "track" vacío con el mismo color al 20% de opacidad
         // para que contraste siempre correctamente con fondos oscuros.
         val trackColor = androidx.core.graphics.ColorUtils.setAlphaComponent(color, 51)
         val trackTint = android.content.res.ColorStateList.valueOf(trackColor)
         musicProgress?.progressBackgroundTintList = trackTint
-        
+
         musicProgressBlock?.setProgressColor(color)
         musicProgressBlock?.setTrackColor(trackColor)
-        
+
         musicProgressRing?.setProgressColor(color)
         musicProgressRing?.setTrackColor(trackColor)
     }
@@ -1508,7 +1588,9 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun actualizarRelojYCalendario() {
-        val clock = clockFormatter.snapshot(profilePrefs.getString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA))
+        // FIX HOT-PATH: antes leía profilePrefs.getString() en Main Thread cada 30 s
+        // dentro de repeatOnLifecycle. Ahora usa caché de onResume().
+        val clock = clockFormatter.snapshot(cachedFormatoHora ?: profilePrefs.getString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA))
 
         if (clock.time != cacheUltimoReloj) {
             txtClock?.text = clock.time
@@ -1525,7 +1607,12 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun formatearTiempo(ms: Long): String { val t = ms / 1000; return "%d:%02d".format(t / 60, t % 60) }
+    private fun formatearTiempo(ms: Long): String {
+        val t = ms / 1000
+        val m = t / 60
+        val s = t % 60
+        return if (s < 10) "$m:0$s" else "$m:$s"
+    }
 
     fun activarNavegacionUI(d: String, c: String) {
         navInfoCard?.visibility = View.VISIBLE
@@ -1612,7 +1699,7 @@ class HomeActivity : AppCompatActivity() {
         private val COLOR_GAUGE_INTAKE  = "#9C27B0".toColorInt()
         private val COLOR_GAUGE_VOLTAGE = "#FFEB3B".toColorInt()
         private val COLOR_GAUGE_OIL     = "#F44336".toColorInt()
-        
+
         private val COLOR_TEXT_WARNING  = "#FFFF7043".toColorInt()
         private val COLOR_TEXT_NORMAL   = "#88FFFFFF".toColorInt()
         private val COLOR_TEXT_MUTED    = "#66FFFFFF".toColorInt()
