@@ -67,13 +67,14 @@ object HomeTelemetryFormatter {
 
     fun resolveDetail(
         state: CarTelemetryManager.CarState,
-        status: LauncherEventBus.TelemetryStatus
+        status: LauncherEventBus.TelemetryStatus,
+        lastObdEventMs: Long = 0L
     ): String =
         when (status) {
             LauncherEventBus.TelemetryStatus.TORQUE ->
-                "Torque OK ${torqueDataSummary(state)}"
+                "Torque OK ${torqueDataSummary(state, lastObdEventMs)}"
             LauncherEventBus.TelemetryStatus.HYBRID ->
-                "Hybrid OK ${torqueDataSummary(state)}"
+                "Hybrid OK ${torqueDataSummary(state, lastObdEventMs)}"
             LauncherEventBus.TelemetryStatus.CANBUS ->
                 if (state.torqueInstalled) "CANBus OK; Torque sin datos" else "CANBus OK; Torque no instalado"
             LauncherEventBus.TelemetryStatus.TIMEOUT ->
@@ -82,11 +83,11 @@ object HomeTelemetryFormatter {
                 if (state.torqueInstalled) "Torque instalado, esperando datos" else "Torque no instalado"
         }
 
-    private fun torqueDataSummary(state: CarTelemetryManager.CarState): String {
+    private fun torqueDataSummary(state: CarTelemetryManager.CarState, lastObdEventMs: Long): String {
         val pid = state.lastObdPidName.ifBlank { "DATA" }
         val rpm = state.obdRpm.takeIf(::isKnownTelemetry)?.let { "RPM $it" }
         val speed = state.obdSpeed.takeIf(::isKnownTelemetry)?.let { "${it}km/h" }
-        val age = state.lastObdEventMs.takeIf { it > 0L }?.let {
+        val age = lastObdEventMs.takeIf { it > 0L }?.let {
             "${((SystemClock.elapsedRealtime() - it) / 1000L).coerceAtLeast(0L)}s"
         }
         return listOfNotNull(pid, rpm, speed, age).joinToString(" · ")

@@ -35,9 +35,30 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
 /**
- * MapManager v6.1 — AC8257 Hardened Edition
+ * MapManager v6.3 — Prefs-Cleanup Edition
  *
- * FIXES v6.1 sobre v6.0:
+ * FIXES v6.3:
+ *
+ *  FIX-PREFS-GETPREFS  onMapReady() usaba getPrefs() para leer RADAR_ON,
+ *         abriendo un SharedPreferences adicional en el hilo principal.
+ *         Reemplazado por prefsManager.getBoolean() que usa el campo de
+ *         instancia ya inicializado. Consistente con FIX-PREFS-ALLOC de v6.2.
+ *
+ *
+ *  FIX-PREFS-ALLOC  resolverTemaDinamico() y onMapReady() instanciaban un
+ *         ProfilePrefsManager nuevo en cada llamada mediante constructor directo.
+ *         prefsManager ya es un campo de instancia inicializado en la declaración
+ *         de clase. Ambos sitios ahora usan ese campo compartido: cero instancias
+ *         redundantes en cada cambio de tema o tick de modo noche.
+ *
+ *  FIX-SYNC-INNECESARIO  ensureIoHandler() estaba anotado @Synchronized, que en
+ *         Kotlin adquiere el monitor sobre `this` (el MapManager entero). Todos sus
+ *         callers van por postIo(), que solo se invoca desde Main thread (onMapReady
+ *         → aplicarEstiloMapa y crearIconoCocheAsync). Sin concurrencia real, el
+ *         monitor lock era ruido puro en el hilo más saturado del head unit.
+ *         Reemplazado por @MainThread para documentar la invariante sin coste.
+ *
+ * FIXES heredados de v6.1:
  *
  *  FIX-GPS-SNAPSHOT  Los 6 campos @Volatile del buffer GPS (bufferLat,
  *         bufferLng, bufferTieneBearing, bufferBearingGps, bufferAhoraMs,
@@ -365,7 +386,10 @@ class MapManager(
         MapDiagnostics.markMapReady()
         googleMap = map
 
-        radaresActivos = getPrefs().getBoolean(Prefs.Key.RADAR_ON, true)
+        // FIX-PREFS-GETPREFS: usar prefsManager de instancia en lugar de getPrefs() que abría
+        // un SharedPreferences adicional. Consistente con el resto de lecturas de configuración
+        // en onMapReady() (FIX-PREFS-ALLOC heredado de v6.2).
+        radaresActivos = prefsManager.getBoolean(Prefs.Key.RADAR_ON, true)
 
         map.uiSettings.isCompassEnabled      = false
         map.uiSettings.isMapToolbarEnabled   = false
@@ -376,7 +400,8 @@ class MapManager(
         // WOW Factor: Smart Padding. Movemos el "centro" del mapa a la derecha
         // solo si el dashboard tiene el dock lateral gigante (classic o performance).
         // En "card", el padding arruina el centrado porque el widget flotante es muy pequeño.
-        val tipoDashboard = ProfilePrefsManager(context).getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
+        // FIX-PREFS-ALLOC: usa prefsManager de instancia, no un ProfilePrefsManager nuevo.
+        val tipoDashboard = prefsManager.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
         if (tipoDashboard != "card") {
             val leftPaddingPx = (300 * context.resources.displayMetrics.density).toInt()
             map.setPadding(leftPaddingPx, 0, 0, 0)
@@ -397,7 +422,7 @@ class MapManager(
         // FIX-CAMERA-INIT: centrar la cámara en la última posición conocida
         // si el GPS ya emitió antes de que el mapa estuviera listo.
         miUbicacion?.let(::centrarCamaraInicial) ?: centrarEnUbicacionConfigurada()
-        
+
         map.setOnMapLoadedCallback {
             if (liberado.get()) return@setOnMapLoadedCallback
             onMapLoaded?.invoke()
@@ -405,7 +430,11 @@ class MapManager(
     }
 
     // PERF: HandlerThread reutilizable para IO de mapa (estilo JSON + bitmap coche).
-    @Synchronized
+    // FIX-SYNC-INNECESARIO: @Synchronized eliminado. ensureIoHandler() solo se llama
+    // desde postIo(), y postIo() solo se invoca desde Main thread (onMapReady →
+    // aplicarEstiloMapa, crearIconoCocheAsync). El monitor lock sobre `this` era
+    // trabajo innecesario en el hilo más saturado del head unit.
+    @androidx.annotation.MainThread
     private fun ensureIoHandler(): Handler? {
         if (liberado.get()) return null
         ioHandler?.let { return it }
@@ -461,9 +490,9 @@ class MapManager(
     }
 
     private fun resolverTemaDinamico(): Int {
-        val theme = com.ruben.launcherruby.core.prefs.ProfilePrefsManager(context).getString(
-            com.ruben.launcherruby.core.prefs.Prefs.Key.UI_THEME, "Dark"
-        )
+        // FIX-PREFS-ALLOC: usa el prefsManager de instancia ya existente en lugar
+        // de crear un ProfilePrefsManager nuevo en cada cambio de tema o tick de noche.
+        val theme = prefsManager.getString(Prefs.Key.UI_THEME, "Dark")
         return when (theme) {
             "Sky Glass" -> R.raw.map_style_sky_glass
             "Rose Dusk" -> R.raw.map_style_rose_dusk
@@ -578,7 +607,7 @@ class MapManager(
         iniciarInterpolacionMarcador(nuevaPosicion)
 
         consultarRadaresSiProcede(location, nuevoLat, nuevoLng)
-        
+
         googleMap?.let { map ->
             radarOverlay.animarRadarCercano(map, location)
         }
@@ -743,8 +772,6 @@ class MapManager(
         }
     }
 
-    private fun getPrefs(): android.content.SharedPreferences =
-        context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
 
     /**
      * FIX-DISTBUFFER: FloatArray(1) pre-allocado — cero alloc por llamada.

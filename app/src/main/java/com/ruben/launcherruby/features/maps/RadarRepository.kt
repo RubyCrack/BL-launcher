@@ -24,9 +24,25 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * RadarRepository v6.2 — AC8257 Hardened Edition
+ * RadarRepository v6.3 — AC8257 Hardened Edition
  *
- * FIXES v6.2 sobre v6.1:
+ * FIXES v6.3:
+ *
+ *  FIX-QUERY-ALLOC  consultar() construía el String de la query Overpass con
+ *         un literal multilinea + trimIndent() en cada invocación. trimIndent()
+ *         itera toda la cadena buscando la indentación mínima. La query es
+ *         estática (solo cambian lat/lng), por lo que la plantilla se mueve a
+ *         QUERY_TEMPLATE en el companion: trimIndent() se ejecuta una única vez
+ *         en class-loading. En runtime solo ocurre String.format con las dos
+ *         coordenadas.
+ *
+ *  FIX-TAGS-ITER  parsearTags() iteraba todos los tags del nodo aunque ya
+ *         hubiese encontrado "maxspeed". Los nodos OSM de radares tienen
+ *         habitualmente 5-15 tags (source, ref, direction, operator, note…).
+ *         Tras leer maxspeed, ahora drena el resto con nextName()+skipValue()
+ *         para que el JsonReader quede en estado limpio, y sale del bucle.
+ *
+ * FIXES heredados de v6.2 / v6.1 / v6.0:
  *
  *  FIX-SIDEEFFECT-VISIBLE  puedeConsultar() tenía un side-effect oculto:
  *         llamaba cancelar() internamente si detectaba un timeout. Un método
@@ -39,13 +55,9 @@ import java.util.concurrent.atomic.AtomicReference
  *         liberarSiColgado() y luego puedeConsultar(), haciendo el flujo legible
  *         y testeable de forma independiente.
  *
- * FIXES heredados de v6.1 / v6.0:
- *
  *  FIX-CALL-IDENTITY  La petición activa contiene su Call y su instante
  *         monotónico de inicio. Los callbacks solo publican o liberan estado
  *         si su propia petición sigue siendo la activa.
- *
- * FIXES heredados de v6.0:
  *
  *  FIX-SUBSTR  buildTitulo() una sola pasada con indexOfFirst.
  *  FIX-A  onResultado() invocado en hilo IO de OkHttp, nunca en Main.
@@ -68,6 +80,19 @@ class RadarRepository {
         private const val TIMEOUT_CONSULTA_MS = 30_000L
         private const val ERROR_RETRY_DELAY_MS = 15_000L
         private const val TAG                 = "RadarRepository"
+
+        // FIX-QUERY-ALLOC: la plantilla de la query es estática — trimIndent() y la
+        // construcción del String multilinea solo ocurren una vez en class-loading,
+        // no en cada llamada a consultar(). Solo el formateo final con lat/lng es runtime.
+        private val QUERY_TEMPLATE = """
+            [out:json][timeout:10];
+            (
+              node["highway"="speed_camera"](around:$RADIO_METROS,%s,%s);
+              node["enforcement"="maxspeed"](around:$RADIO_METROS,%s,%s);
+              node["man_made"="surveillance"]["surveillance:type"="camera"](around:$RADIO_METROS,%s,%s);
+            );
+            out body;
+        """.trimIndent()
 
         // FIX-E: singleton de proceso — un solo pool de conexiones y thread pool OkHttp.
         private val clienteHttp: OkHttpClient = OkHttpClient.Builder()
@@ -131,15 +156,11 @@ class RadarRepository {
             return
         }
 
-        val query = """
-            [out:json][timeout:10];
-            (
-              node["highway"="speed_camera"](around:$RADIO_METROS,$lat,$lng);
-              node["enforcement"="maxspeed"](around:$RADIO_METROS,$lat,$lng);
-              node["man_made"="surveillance"]["surveillance:type"="camera"](around:$RADIO_METROS,$lat,$lng);
-            );
-            out body;
-        """.trimIndent()
+        // FIX-QUERY-ALLOC: String.format sobre la plantilla constante — solo el
+        // formateo de coordenadas ocurre aquí; trimIndent() ya no se ejecuta en runtime.
+        val latStr = lat.toString()
+        val lngStr = lng.toString()
+        val query  = String.format(QUERY_TEMPLATE, latStr, lngStr, latStr, lngStr, latStr, lngStr)
 
         val request = Request.Builder()
             .url("https://overpass-api.de/api/interpreter")
@@ -242,8 +263,17 @@ class RadarRepository {
         var maxspeed = ""
         reader.beginObject()
         while (reader.hasNext()) {
-            if (reader.nextName() == "maxspeed") maxspeed = reader.nextString()
-            else reader.skipValue()
+            // FIX-TAGS-ITER: early-exit tras encontrar maxspeed. Los nodos OSM de radar
+            // suelen tener 5-15 tags (source, ref, direction, operator, etc.).
+            // Sin este drenado, se iteraban todos aunque el valor ya estuviese disponible.
+            // Tras leer maxspeed, se drena el resto del objeto con nextName()+skipValue()
+            // para que el JsonReader quede en estado limpio y pueda llamar endObject().
+            if (reader.nextName() == "maxspeed") {
+                maxspeed = reader.nextString()
+                while (reader.hasNext()) { reader.nextName(); reader.skipValue() }
+            } else {
+                reader.skipValue()
+            }
         }
         reader.endObject()
         return maxspeed

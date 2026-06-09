@@ -430,6 +430,7 @@ class SettingsActivity : AppCompatActivity() {
                 .translationX(0f)
                 .setDuration(300)
                 .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
+                .withLayer()
                 .start()
         } else {
             host.animate().cancel()

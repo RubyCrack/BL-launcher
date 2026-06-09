@@ -25,10 +25,14 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// FIX BUG 4: profilePrefs recibido por constructor en lugar de crear una instancia propia.
+// Antes: ProfilePrefsManager(activity) aquí + en HomeMusicAppSelectorController + en HomeActivity
+// = 3 instancias separadas cargando SharedPreferences independientemente en eMMC lento.
+// Ahora: la única instancia vive en HomeActivity y se comparte.
 class HomeAppFallbackController(
     private val activity: AppCompatActivity,
     private val lifecycleScope: LifecycleCoroutineScope,
-    private val profilePrefs: ProfilePrefsManager = ProfilePrefsManager(activity)
+    private val profilePrefs: ProfilePrefsManager
 ) {
 
     fun launchOrSelect(
@@ -77,5 +81,4 @@ class HomeAppFallbackController(
         dialog.show()
         AppSelectionDialogStyler.prepareWindow(dialog.window)
     }
-
 }

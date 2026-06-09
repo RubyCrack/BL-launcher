@@ -134,7 +134,7 @@ class SettingsUiStyler(
             }
             is TextView -> {
                 if (view.isClickable && view.background != null) {
-                    view.minHeight = maxOf(view.minHeight, dp(42))
+                    view.minHeight = maxOf(view.minHeight, dp(64))
                     view.includeFontPadding = false
                     view.gravity = view.gravity or android.view.Gravity.CENTER_VERTICAL
                 }

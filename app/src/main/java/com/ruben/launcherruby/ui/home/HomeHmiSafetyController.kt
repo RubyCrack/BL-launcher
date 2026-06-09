@@ -144,6 +144,10 @@ class HomeHmiSafetyController(
         controlsLayout?.animate()?.alpha(1f)?.setDuration(HMI_ANIMATION_MS)?.withLayer()?.start()
         songTitle?.animate()?.cancel()
         songTitle?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(HMI_ANIMATION_MS)?.withLayer()?.start()
+        // FIX-A2: Reanudar animaciones decorativas que gestionarHmiPorVelocidad()
+        // detuvo (radioWaveView, animatedBackground, albumGlow). Sin esto, el
+        // visualizador de radio se queda oculto tras bajar de 80 km/h.
+        animatedBackground?.reanudarAnimador()
     }
 
     private fun enableThermalSaving(tempC: Int? = null) {

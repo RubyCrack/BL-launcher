@@ -47,6 +47,9 @@ object CanBusDiagnosticLogger {
 
     @Volatile
     private var acceptingEvents = false
+    
+    val isAcceptingEvents: Boolean get() = acceptingEvents
+
     private var appContext: Context? = null
     private var currentFile: File? = null
     private var writer: BufferedWriter? = null

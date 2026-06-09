@@ -92,8 +92,12 @@ class HomeLocationStatusController(
         try {
             locationListener?.let { locationManager?.removeUpdates(it) }
         } catch (_: Exception) {
-            // Ignorado.
+            // Ignorado — ROM china puede lanzar aquí.
         }
+        // FIX-A1: Siempre limpiar la referencia al listener, incluso si removeUpdates
+        // falla. Sin esto, startGps() → stopGps() → startGps() puede acumular dos
+        // listeners activos si removeUpdates lanzó excepción silenciosa.
+        locationListener = null
     }
 
     @SuppressLint("MissingPermission")

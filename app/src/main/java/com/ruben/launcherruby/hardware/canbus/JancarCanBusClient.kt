@@ -210,14 +210,19 @@ object JancarCanBusClient {
         binder: IBinder,
         name: String,
         code: Int,
-        reader: (Parcel) -> String
+        reader: (Parcel) -> Unit
     ) {
         runCatching {
             val reply = transact(binder, CAN_BUS_DESCRIPTOR, code) ?: return@runCatching
             try {
                 val present = reply.readInt()
-                val value = if (present != 0) reader(reply) else "null"
-                CanBusDiagnosticLogger.log("INITIAL_$name $value")
+                if (present != 0) {
+                    reader(reply)
+                } else {
+                    if (CanBusDiagnosticLogger.isAcceptingEvents) {
+                        CanBusDiagnosticLogger.log("INITIAL_$name null")
+                    }
+                }
             } finally {
                 reply.recycle()
             }
@@ -249,39 +254,62 @@ object JancarCanBusClient {
         }
     }
 
-    private fun logParcelable(name: String, data: Parcel, reader: (Parcel) -> String) {
+    private fun logParcelable(name: String, data: Parcel, reader: (Parcel) -> Unit) {
         val present = data.readInt()
-        val value = if (present != 0) reader(data) else "null"
-        CanBusDiagnosticLogger.log("CALLBACK_$name $value")
+        if (present != 0) {
+            reader(data)
+        } else {
+            if (CanBusDiagnosticLogger.isAcceptingEvents) {
+                CanBusDiagnosticLogger.log("CALLBACK_$name null")
+            }
+        }
     }
 
     private fun logUnsupportedCallback(name: String, data: Parcel) {
         CanBusDiagnosticLogger.log("CALLBACK_$name received bytes=${data.dataAvail()}")
     }
 
-    private fun readDashboard(parcel: Parcel): String {
-        val values = IntArray(7) { parcel.readInt() }
-        val floats = FloatArray(8) { parcel.readFloat() }
-        val pedals = IntArray(3) { parcel.readInt() }
-        publishDashboard(values, floats)
-        return "gear=${values[0]} odo=${values[1]} range=${values[2]} rpm=${values[3]} speed=${values[4]} " +
-            "runningTime=${values[5]} fuelTankage=${values[6]} fuel=${floats[0]} fuelPct=${floats[1]} " +
-            "avgFuel=${floats[2]} instFuel=${floats[3]} coolant=${floats[4]} oil=${floats[5]} " +
-            "inlet=${floats[6]} ambient=${floats[7]} accPedal=${pedals[0]} brakePedal=${pedals[1]} throttle=${pedals[2]}"
-    }
+    private fun readDashboard(parcel: Parcel) {
+        val gear = parcel.readInt()
+        val odo = parcel.readInt()
+        val range = parcel.readInt()
+        val rpm = parcel.readInt()
+        val speed = parcel.readInt()
+        val runningTime = parcel.readInt()
+        val fuelTankage = parcel.readInt()
 
-    private fun publishDashboard(values: IntArray, floats: FloatArray) {
+        val fuel = parcel.readFloat()
+        val fuelPct = parcel.readFloat()
+        val avgFuel = parcel.readFloat()
+        val instFuel = parcel.readFloat()
+        val coolant = parcel.readFloat()
+        val oil = parcel.readFloat()
+        val inlet = parcel.readFloat()
+        val ambient = parcel.readFloat()
+
+        val accPedal = parcel.readInt()
+        val brakePedal = parcel.readInt()
+        val throttle = parcel.readInt()
+
         val now = SystemClock.elapsedRealtime()
         _state.value = _state.value.copy(
             connected = true,
-            gear = values.getOrUnknown(DASHBOARD_GEAR_INDEX),
-            rpm = values.getOrUnknown(DASHBOARD_RPM_INDEX).takeIf { it >= 0 } ?: UNKNOWN_INT,
-            speed = values.getOrUnknown(DASHBOARD_SPEED_INDEX).takeIf { it >= 0 } ?: UNKNOWN_INT,
-            coolantTemp = floats.getOrUnknown(DASHBOARD_COOLANT_INDEX).toTelemetryInt(),
-            ambientTemp = floats.getOrUnknown(DASHBOARD_AMBIENT_INDEX).toTelemetryInt(),
+            gear = gear,
+            rpm = if (rpm >= 0) rpm else UNKNOWN_INT,
+            speed = if (speed >= 0) speed else UNKNOWN_INT,
+            coolantTemp = coolant.toTelemetryInt(),
+            ambientTemp = ambient.toTelemetryInt(),
             lastDashboardAtMs = now,
             lastEvent = "dashboard"
         )
+
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            val logStr = "gear=$gear odo=$odo range=$range rpm=$rpm speed=$speed " +
+                "runningTime=$runningTime fuelTankage=$fuelTankage fuel=$fuel fuelPct=$fuelPct " +
+                "avgFuel=$avgFuel instFuel=$instFuel coolant=$coolant oil=$oil " +
+                "inlet=$inlet ambient=$ambient accPedal=$accPedal brakePedal=$brakePedal throttle=$throttle"
+            CanBusDiagnosticLogger.log("CALLBACK_DASHBOARD $logStr")
+        }
     }
 
     private fun publishConnection(connected: Boolean, event: String) {
@@ -300,15 +328,22 @@ object JancarCanBusClient {
     private fun Float.toTelemetryInt(): Int =
         if (isFinite() && this > INVALID_TEMPERATURE_THRESHOLD) toInt() else UNKNOWN_INT
 
-    private fun readSteer(parcel: Parcel): String =
-        "eps=${parcel.readInt()} omega=${parcel.readInt()}"
+    private fun readSteer(parcel: Parcel) {
+        val eps = parcel.readInt()
+        val omega = parcel.readInt()
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            CanBusDiagnosticLogger.log("CALLBACK_STEER eps=$eps omega=$omega")
+        }
+    }
 
-    private fun readLight(parcel: Parcel): String {
+    private fun readLight(parcel: Parcel) {
         val left = parcel.readInt()
         val right = parcel.readInt()
         val emergency = parcel.readInt()
         publishLight(left, right, emergency)
-        return "left=$left right=$right emergency=$emergency"
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            CanBusDiagnosticLogger.log("CALLBACK_LIGHT left=$left right=$right emergency=$emergency")
+        }
     }
 
     private fun publishLight(left: Int, right: Int, emergency: Int) {
@@ -322,15 +357,23 @@ object JancarCanBusClient {
         )
     }
 
-    private fun readRadar(parcel: Parcel): String {
+    private fun readRadar(parcel: Parcel) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) {
+            // Avanzar el parcel descartando los datos
+            for (i in 0 until 28) parcel.readInt()
+            parcel.readFloat()
+            return
+        }
+
         val values = IntArray(28) { parcel.readInt() }
         val distanceValue = parcel.readFloat()
-        return "frontOn=${values[0]} rearOn=${values[1]} sideOn=${values[2]} unit=${values[3]} " +
+        val logStr = "frontOn=${values[0]} rearOn=${values[1]} sideOn=${values[2]} unit=${values[3]} " +
             "front=[${values[8]},${values[9]},${values[10]},${values[11]}] " +
             "rear=[${values[12]},${values[13]},${values[14]},${values[15]}] " +
             "left=[${values[16]},${values[17]},${values[18]},${values[19]}] " +
             "right=[${values[20]},${values[21]},${values[22]},${values[23]}] " +
             "show=${values[24]} volume=${values[27]} distance=$distanceValue"
+        CanBusDiagnosticLogger.log("CALLBACK_RADAR $logStr")
     }
 
     private const val CAN_PACKAGE = "com.can.activity"

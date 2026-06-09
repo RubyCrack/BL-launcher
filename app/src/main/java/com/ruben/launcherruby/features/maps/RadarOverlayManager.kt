@@ -26,9 +26,18 @@ import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * RadarOverlayManager v6.3 — AC8257 Hardened Edition
+ * RadarOverlayManager v6.4 — Liberar-Finally Edition
  *
- * FIXES v6.3 sobre v6.2:
+ * FIXES v6.4 sobre v6.3:
+ *
+ *  FIX-LIBERAR-FINALLY  liberar() tenía icono/bitmapIcono fuera de try-finally.
+ *         Si limpiar() lanzara una excepción (el check() de Main thread, o
+ *         cualquier otra causa futura), bitmapIcono nunca se reciclaba →
+ *         memory leak del bitmap del marcador radar. try-finally garantiza
+ *         recycle incluso ante fallo de limpiar(). Los dos bloques ripple
+ *         inline que existían tras limpiar() eran redundantes (limpiar() ya
+ *         cancela y nulifica ripple) y se han eliminado.
+ *
  *
  *  FIX-MAIN-IMMEDIATE  El diff se calcula fuera de Main y las mutaciones del
  *         mapa se entregan mediante DispatcherProvider.mainImmediate.
@@ -79,7 +88,8 @@ class RadarOverlayManager {
 
     // @MainThread-only.
     private val pendientes = mutableListOf<Runnable>()
-    private val marcadores = mutableMapOf<Long, Marker>()
+    private class InfoMarcador(val marker: Marker, val lat: Double, val lng: Double, val pos: LatLng)
+    private val marcadores = mutableMapOf<Long, InfoMarcador>()
     private var updateJob: Job? = null
 
     private var icono:       BitmapDescriptor? = null
@@ -87,12 +97,12 @@ class RadarOverlayManager {
 
     // @MainThread: leído en shouldRefresh() y escrito en aplicarDiffEnMain().
     private var lastAnchorLocation: Location? = null
-    
+
     // Wow Factor: Radar Ripple
     private var rippleCircle: Circle? = null
     private var rippleAnimator: android.animation.ValueAnimator? = null
     private var currentRippleRadarId: Long = -1L
-    
+
     private var animacionesDecorativas: Boolean = true
 
     // FIX-DIST-ALLOC: pre-allocado para Location.distanceBetween en shouldRefresh.
@@ -199,7 +209,7 @@ class RadarOverlayManager {
 
     private fun eliminarObsoletos(idsToRemove: List<Long>) {
         for (id in idsToRemove) {
-            marcadores.remove(id)?.remove()
+            marcadores.remove(id)?.marker?.remove()
         }
     }
 
@@ -219,15 +229,15 @@ class RadarOverlayManager {
         updateJob?.cancel()
         updateJob = null
         cancelarPendientes()
-        for (marker in marcadores.values) marker.remove()
+        for (info in marcadores.values) info.marker.remove()
         marcadores.clear()
-        
+
         rippleAnimator?.cancel()
         rippleAnimator = null
         rippleCircle?.remove()
         rippleCircle = null
         currentRippleRadarId = -1L
-        
+
         if (resetAnchor) lastAnchorLocation = null
     }
 
@@ -257,7 +267,7 @@ class RadarOverlayManager {
                         .anchor(0.5f, 0.5f)
                         .zIndex(10f)
                         .flat(false)
-                )?.let { marcadores[info.id] = it }
+                )?.let { marcadores[info.id] = InfoMarcador(it, info.posicion.latitude, info.posicion.longitude, info.posicion) }
             }
         }
         pendientes.add(task)
@@ -278,15 +288,19 @@ class RadarOverlayManager {
         updateJob?.cancel()
         scope.cancel()
 
-        limpiar(resetAnchor = true)
-
-        icono = null
-        bitmapIcono?.recycle()
-        bitmapIcono = null
-        
-        rippleAnimator?.cancel()
-        rippleAnimator = null
-        rippleCircle = null
+        // FIX-LIBERAR-FINALLY: try-finally garantiza que icono y bitmap se reciclan
+        // aunque limpiar() lance (p.ej. por el check() de Main thread en un futuro
+        // refactor, o por cualquier excepción interna). Sin finally, una excepción
+        // en limpiar() dejaba bitmapIcono vivo → memory leak del bitmap del marcador.
+        // limpiar() ya cancela y nulifica ripple internamente — los bloques ripple
+        // inline que había aquí eran redundantes y se han eliminado.
+        try {
+            limpiar(resetAnchor = true)
+        } finally {
+            icono = null
+            bitmapIcono?.recycle()
+            bitmapIcono = null
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -305,7 +319,7 @@ class RadarOverlayManager {
 
     fun animarRadarCercano(map: GoogleMap, location: Location) {
         if (liberado.get() || marcadores.isEmpty() || !animacionesDecorativas) return
-        
+
         var radarMasCercano: Long = -1L
         var minManhattanDeg = Double.MAX_VALUE
         var posCercana: LatLng? = null
@@ -313,16 +327,15 @@ class RadarOverlayManager {
         val lat = location.latitude
         val lng = location.longitude
 
-        for ((id, marker) in marcadores) {
-            val pos = marker.position
-            val dLat = pos.latitude - lat
-            val dLng = pos.longitude - lng
+        for ((id, info) in marcadores) {
+            val dLat = info.lat - lat
+            val dLng = info.lng - lng
             val dist = (if (dLat < 0) -dLat else dLat) + (if (dLng < 0) -dLng else dLng)
             // Aprox 1000m = ~0.009 grados
             if (dist < 0.009 && dist < minManhattanDeg) {
                 minManhattanDeg = dist
                 radarMasCercano = id
-                posCercana = pos
+                posCercana = info.pos
             }
         }
 

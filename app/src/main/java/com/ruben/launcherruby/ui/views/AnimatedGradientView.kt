@@ -10,12 +10,10 @@ import com.ruben.launcherruby.features.maps.*
 import com.ruben.launcherruby.features.weather.*
 import com.ruben.launcherruby.features.theme.*
 import com.ruben.launcherruby.ui.views.*
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
 import android.util.AttributeSet
 import android.view.View
-import android.view.animation.LinearInterpolator
 import com.ruben.launcherruby.features.theme.ThemeManager
 
 /**
@@ -45,6 +43,13 @@ import com.ruben.launcherruby.features.theme.ThemeManager
  *  FIX-L  (v5.2) Eliminada la transición de color que reconstruía shaders
  *         durante 600 ms. Los cambios de tema se aplican directamente para
  *         evitar trabajo GPU innecesario en la GE8300.
+ *
+ *  FIX-M  (v5.3) ValueAnimator eliminado. Animaba de 0 a 1 en 30s pero estaba
+ *         estrangulado (throttled) a 10 FPS manualmente. Esto causaba que el
+ *         Choreographer de Android despertase la CPU 60 veces por segundo solo
+ *         para que el UpdateListener retornase sin hacer nada. Ahora se usa un
+ *         Runnable puro con postDelayed, lo que permite a la CPU dormir entre
+ *         frames y ahorra batería/ciclos en el AC8257.
  *
  * Mantenidas todas las correcciones de v5.0 (FIX-A..I).
  */
@@ -87,13 +92,23 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     private lateinit var gradientColors: IntArray
     private val gradientPositions = floatArrayOf(0f, 0.65f, 1f)
-
-    // FIX-H (v5.0): LinearInterpolator como campo de clase, no recreado en iniciarAnimador()
-    private val linearInterpolator = LinearInterpolator()
-
-    private var animator: ValueAnimator? = null
     private var animadorActivo  = false
-    private var ultimoFrameTime = 0L
+
+    private val animRunnable: Runnable = Runnable {
+        if (!animadorActivo) return@Runnable
+
+        val ahora = android.os.SystemClock.uptimeMillis()
+        val fraccion = (ahora % DURACION_MS) / DURACION_MS.toFloat()
+        val nuevaIndice = (fraccion * (TABLE_SIZE - 1)).toInt()
+
+        if (nuevaIndice != indiceTabla) {
+            indiceTabla = nuevaIndice
+            matrizSucia = true
+            invalidate()
+        }
+
+        postDelayed(animRunnable, THROTTLE_MS)
+    }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -146,8 +161,6 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         setAnimadorActivo(false)
-        animator?.cancel()
-        animator = null
         paint.shader = null
         super.onDetachedFromWindow()
     }
@@ -184,12 +197,12 @@ class AnimatedGradientView @JvmOverloads constructor(
         }
 
         if (matrizSucia) {
-                val cx = cx0 + cosTable[indiceTabla] * oscX
-                val cy = cy0 + sinTable[indiceTabla] * oscY
-                shaderMatrix.setTranslate(cx, cy)
-                shader.setLocalMatrix(shaderMatrix)   // referencia directa, sin null-check inline
-                matrizSucia = false
-            }
+            val cx = cx0 + cosTable[indiceTabla] * oscX
+            val cy = cy0 + sinTable[indiceTabla] * oscY
+            shaderMatrix.setTranslate(cx, cy)
+            shader.setLocalMatrix(shaderMatrix)   // referencia directa, sin null-check inline
+            matrizSucia = false
+        }
 
         canvas.drawRect(0f, 0f, anchura, altura, paint)
     }
@@ -199,12 +212,11 @@ class AnimatedGradientView @JvmOverloads constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     private fun setAnimadorActivo(activo: Boolean) {
+        if (animadorActivo == activo) return
         animadorActivo = activo
-        if (!activo) {
-            animator?.cancel()
-            animator = null
-        } else if (animator == null) {
-            iniciarAnimador()
+        removeCallbacks(animRunnable)
+        if (activo) {
+            post(animRunnable)
         }
     }
 
@@ -220,29 +232,6 @@ class AnimatedGradientView @JvmOverloads constructor(
     }
 
     private fun iniciarAnimador() {
-        animator?.cancel()
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration     = DURACION_MS
-            repeatCount  = ValueAnimator.INFINITE
-            interpolator = linearInterpolator   // FIX-H (v5.0): campo de clase, no new instance
-            addUpdateListener { anim ->
-                if (!animadorActivo) return@addUpdateListener
-
-                val ahora = android.os.SystemClock.uptimeMillis()
-                if (ahora - ultimoFrameTime < THROTTLE_MS) return@addUpdateListener
-                ultimoFrameTime = ahora
-
-                // FIX-E (v5.0): sin variable fraccionAnimacion; índice calculado directamente
-                val nuevaIndice = ((anim.animatedValue as Float) * (TABLE_SIZE - 1)).toInt()
-                if (nuevaIndice != indiceTabla) {
-                    indiceTabla = nuevaIndice
-                    matrizSucia = true   // FIX-F (v5.0): solo marcar sucio si el índice cambió
-                }
-
-                postInvalidateOnAnimation()
-            }
-            start()
-        }
         setAnimadorActivo(true)
     }
 

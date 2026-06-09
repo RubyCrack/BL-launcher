@@ -35,7 +35,10 @@ object LauncherEventBus {
         val thermalTempC: Int? = null,
         val lastGpsFixAtMs: Long = 0L,
         val lastGpsAccuracyM: Float? = null,
-        val lastGpsProvider: String? = null
+        val lastGpsProvider: String? = null,
+        // FIX-M7: Velocidad GPS en km/h para fallback de HMI adaptativo
+        // cuando no hay telemétrica CAN/OBD.
+        val lastGpsSpeedKmh: Int = 0
     )
 
     private val _health = MutableStateFlow(HealthState())
@@ -82,17 +85,20 @@ object LauncherEventBus {
             // por cada fix GPS aunque la cabeza del usuario no se haya movido.
             val newAccuracy = location.takeIf { it.hasAccuracy() }?.accuracy
             val newProvider = location.provider
+            val newSpeedKmh = if (location.hasSpeed()) (location.speed * 3.6f).toInt() else previous.lastGpsSpeedKmh
             val elapsed = now - previous.lastGpsFixAtMs
 
             if (elapsed < GPS_THROTTLE_MS &&
                 newAccuracy == previous.lastGpsAccuracyM &&
-                newProvider == previous.lastGpsProvider
+                newProvider == previous.lastGpsProvider &&
+                newSpeedKmh == previous.lastGpsSpeedKmh
             ) return@update previous
 
             previous.copy(
                 lastGpsFixAtMs = now,
                 lastGpsAccuracyM = newAccuracy,
-                lastGpsProvider = newProvider
+                lastGpsProvider = newProvider,
+                lastGpsSpeedKmh = newSpeedKmh
             )
         }
     }

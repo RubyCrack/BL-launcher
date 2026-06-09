@@ -191,19 +191,21 @@ class AdminActivity : AppCompatActivity() {
         binding.btnGuardar.setOnClickListener { guardarCambios() }
         binding.btnVolver.setOnClickListener { finish() }
 
-        binding.editUbicacion.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
-                // No se requiere acción previa a la edición de ubicación.
-            }
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (binding.editUbicacion.isPerformingCompletion) return
-                val query = s.toString().trim()
-                if (query.length > 2) ejecutarBusquedaRemota(query)
-            }
-            override fun afterTextChanged(s: Editable?) {
-                // No se requiere acción posterior a la edición de ubicación.
-            }
-        })
+        binding.editUbicacion.addTextChangedListener(crearTextWatcherUbicacion())
+    }
+
+    private fun crearTextWatcherUbicacion() = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+            // No se requiere acción previa a la edición de ubicación.
+        }
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+            if (binding.editUbicacion.isPerformingCompletion) return
+            val query = s.toString().trim()
+            if (query.length > 2) ejecutarBusquedaRemota(query)
+        }
+        override fun afterTextChanged(s: Editable?) {
+            // No se requiere acción posterior a la edición de ubicación.
+        }
     }
 
     private fun seleccionarPerfilPorDefecto(valor: String) {
@@ -356,7 +358,7 @@ class AdminActivity : AppCompatActivity() {
             val results = buscarSugerenciasUbicacion(query)
             if (!isActive || isFinishing || isDestroyed) return@launch
             if (!isFinishing && results.isNotEmpty()) {
-                val adapter = ArrayAdapter(this@AdminActivity, android.R.layout.simple_dropdown_item_1line, results)
+                val adapter = ArrayAdapter(this@AdminActivity, R.layout.item_dropdown_hmi, results)
                 binding.editUbicacion.setAdapter(adapter)
                 if (binding.editUbicacion.hasFocus()) binding.editUbicacion.showDropDown()
             }
@@ -396,7 +398,7 @@ class AdminActivity : AppCompatActivity() {
      * El bitmap cacheado se recicla en onDestroy() para liberar memoria nativa.
      */
     private fun cargarFotoOptimizado(path: String?, imageView: android.widget.ImageView, isPapa: Boolean) {
-        if (path == null || !File(path).exists()) return
+        if (path == null) return
 
         val cached = if (isPapa) cachedBitmapPapa else cachedBitmapRuben
         if (cached != null && cached.first == path && !cached.second.isRecycled) {
@@ -406,6 +408,7 @@ class AdminActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val bmp = withContext(DispatcherProvider.io) {
+                if (!File(path).exists()) return@withContext null
                 val opts = BitmapFactory.Options().apply {
                     inJustDecodeBounds = true
                     BitmapFactory.decodeFile(path, this)

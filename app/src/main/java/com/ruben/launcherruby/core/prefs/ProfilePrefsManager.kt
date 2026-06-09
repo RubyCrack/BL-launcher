@@ -12,6 +12,7 @@ import com.ruben.launcherruby.features.theme.*
 import com.ruben.launcherruby.ui.views.*
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.annotation.GuardedBy
 import androidx.core.content.edit
 
 class ProfilePrefsManager(context: Context) {
@@ -26,9 +27,11 @@ class ProfilePrefsManager(context: Context) {
     private var activeProfilePrefs: SharedPreferences =
         appContext.getSharedPreferences(profilePrefsFile(currentProfile), Context.MODE_PRIVATE)
 
+    // FIX 1: refreshActiveProfileLocked() solo se llama aquí (acceso externo poco frecuente).
+    // Los getters internos usan currentProfile directamente — ya es correcto tras setActiveProfile().
     val activeProfile: String
         get() = synchronized(lock) {
-            refreshActiveProfileLocked()
+            syncFromDiskIfChangedLocked()
             currentProfile
         }
 
@@ -45,12 +48,12 @@ class ProfilePrefsManager(context: Context) {
         }
     }
 
+    // FIX 1: sin refreshActiveProfileLocked() — currentProfile es autoritativo.
     fun getString(key: String, default: String): String =
         if (!isProfileKey(key)) {
             globalPrefs.getSafeString(key, default)
         } else {
             synchronized(lock) {
-                refreshActiveProfileLocked()
                 if (activeProfilePrefs.contains(key)) {
                     activeProfilePrefs.getSafeString(key, default)
                 } else {
@@ -64,7 +67,6 @@ class ProfilePrefsManager(context: Context) {
             globalPrefs.getString(key, null)
         } else {
             synchronized(lock) {
-                refreshActiveProfileLocked()
                 if (activeProfilePrefs.contains(key)) {
                     activeProfilePrefs.getString(key, null)?.takeIf { it.isNotEmpty() }
                 } else {
@@ -78,7 +80,6 @@ class ProfilePrefsManager(context: Context) {
             globalPrefs.getBoolean(key, default)
         } else {
             synchronized(lock) {
-                refreshActiveProfileLocked()
                 if (activeProfilePrefs.contains(key)) {
                     activeProfilePrefs.getBoolean(key, default)
                 } else {
@@ -92,7 +93,6 @@ class ProfilePrefsManager(context: Context) {
             globalPrefs.getSafeCoordinate(floatKey, stringKey, default)
         } else {
             synchronized(lock) {
-                refreshActiveProfileLocked()
                 if (activeProfilePrefs.contains(stringKey) || activeProfilePrefs.contains(floatKey)) {
                     activeProfilePrefs.getSafeCoordinate(floatKey, stringKey, default)
                 } else {
@@ -105,7 +105,6 @@ class ProfilePrefsManager(context: Context) {
         if (!isProfileKey(key)) {
             globalPrefs.getInt(key, default)
         } else synchronized(lock) {
-            refreshActiveProfileLocked()
             if (activeProfilePrefs.contains(key)) activeProfilePrefs.getInt(key, default)
             else globalPrefs.getInt(key, default)
         }
@@ -114,7 +113,6 @@ class ProfilePrefsManager(context: Context) {
         if (!isProfileKey(key)) {
             globalPrefs.getLong(key, default)
         } else synchronized(lock) {
-            refreshActiveProfileLocked()
             if (activeProfilePrefs.contains(key)) activeProfilePrefs.getLong(key, default)
             else globalPrefs.getLong(key, default)
         }
@@ -138,7 +136,6 @@ class ProfilePrefsManager(context: Context) {
     fun putCoordinate(floatKey: String, stringKey: String, value: Double) {
         if (isProfileKey(floatKey) || isProfileKey(stringKey)) {
             synchronized(lock) {
-                refreshActiveProfileLocked()
                 activeProfilePrefs.edit { putCoordinate(floatKey, stringKey, value) }
             }
         } else {
@@ -146,16 +143,14 @@ class ProfilePrefsManager(context: Context) {
         }
     }
 
-    // FIX: remove() ahora elimina la clave real en lugar de escribir un string vacío.
-    // El bug anterior: putString(key, "") dejaba contains(key) == true en activeProfilePrefs,
-    // lo que hacía que el fallback a globalPrefs nunca se ejecutara tras un "borrado".
-    // Para claves de perfil se elimina del prefs del perfil activo, no del global,
-    // para que el fallback al global funcione correctamente después.
+    // FIX: remove() elimina clave real en lugar de escribir string vacío.
+    // Bug anterior: putString(key, "") dejaba contains(key)==true → fallback a globalPrefs nunca ejecutaba.
     fun remove(key: String) {
         prefsForKey(key).edit { remove(key) }
     }
 
     fun clearAllProfiles() {
+        // FIX 2: PROFILES es List inmutable — for-each funciona igual
         for (profileId in PROFILES) {
             appContext.getSharedPreferences(profilePrefsFile(profileId), Context.MODE_PRIVATE)
                 .edit(commit = true) { clear() }
@@ -164,15 +159,15 @@ class ProfilePrefsManager(context: Context) {
 
     private fun prefsForKey(key: String): SharedPreferences =
         if (isProfileKey(key)) {
-            synchronized(lock) {
-                refreshActiveProfileLocked()
-                activeProfilePrefs
-            }
+            synchronized(lock) { activeProfilePrefs }
         } else {
             globalPrefs
         }
 
-    private fun refreshActiveProfileLocked() {
+    // FIX 1: solo llamada desde activeProfile getter (ruta fría).
+    // Detecta cambios externos al manager (edge case real: proceso externo modifica globalPrefs).
+    @GuardedBy("lock")
+    private fun syncFromDiskIfChangedLocked() {
         val normalized = normalizeProfile(globalPrefs.getString(Prefs.Key.PERFIL_ACTIVO, null))
         if (normalized == currentProfile) return
         currentProfile = normalized
@@ -180,9 +175,11 @@ class ProfilePrefsManager(context: Context) {
     }
 
     companion object {
-        const val PROFILE_PAPA = "PAPA"
+        const val PROFILE_PAPA  = "PAPA"
         const val PROFILE_RUBEN = "RUBEN"
-        val PROFILES = arrayOf(PROFILE_PAPA, PROFILE_RUBEN)
+
+        // FIX 2: array mutable → List inmutable. Antes: PROFILES[0] = "X" era posible.
+        val PROFILES: List<String> = listOf(PROFILE_PAPA, PROFILE_RUBEN)
     }
 }
 

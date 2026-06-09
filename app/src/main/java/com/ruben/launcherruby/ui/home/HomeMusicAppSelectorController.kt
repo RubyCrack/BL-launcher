@@ -28,11 +28,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+// FIX BUG 4: profilePrefs recibido por constructor en lugar de crear una instancia propia.
+// La instancia única vive en HomeActivity y se comparte con todos los controllers.
 class HomeMusicAppSelectorController(
     private val activity: Activity,
     private val lifecycleScope: LifecycleCoroutineScope,
     private val musicManager: MusicManager,
-    private val profilePrefs: ProfilePrefsManager = ProfilePrefsManager(activity)
+    private val profilePrefs: ProfilePrefsManager
 ) {
     private var musicAppsCache: List<Pair<String, String>>? = null
     private var selectorDialog: AlertDialog? = null
@@ -117,7 +119,7 @@ class HomeMusicAppSelectorController(
         private val MUSIC_APP_FALLBACKS = listOf(
             "com.spotify.music", "deezer.android.app", "fm.rockfm.radio", "com.google.android.music",
             "com.android.car.radio", "com.ivoox.app.android", "es.cope.android", "com.onda.android",
-            "es.cadenaser.android", "com.mytuner.radio", "com.radio.fmradio", "com.jancar.radio",
+            "es.cadenaser.android", "com.mytuner.radio", "com.radio.fmradio", "com.jancar.radio", "com.jancar.radio_v2",
             "com.xyauto.radio", "com.android.fmradio", "com.jancar.bluetooth", "com.jancar.music"
         )
     }

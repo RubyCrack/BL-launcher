@@ -12,10 +12,12 @@ import com.ruben.launcherruby.features.theme.*
 import com.ruben.launcherruby.ui.views.*
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.RectF
+import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
 
@@ -39,12 +41,16 @@ class PillProgressView @JvmOverloads constructor(
 
     private var _max = 100f
     private var _progress = 0f
+    private var pathDirty = true
+    private var baseColor = DEFAULT_PROGRESS_COLOR
+
     var progress: Int
         get() = _progress.toInt()
         set(value) {
             val next = value.toFloat().coerceIn(0f, _max)
             if (_progress == next) return
             _progress = next
+            pathDirty = true
             invalidate()
         }
 
@@ -55,6 +61,7 @@ class PillProgressView @JvmOverloads constructor(
             if (_max == next) return
             _max = next
             _progress = _progress.coerceIn(0f, _max)
+            pathDirty = true
             invalidate()
         }
 
@@ -70,8 +77,10 @@ class PillProgressView @JvmOverloads constructor(
     }
 
     fun setProgressColor(color: Int) {
-        if (progressPaint.color == color) return
+        if (baseColor == color) return
+        baseColor = color
         progressPaint.color = color
+        rebuildShader()
         invalidate()
     }
 
@@ -90,21 +99,45 @@ class PillProgressView @JvmOverloads constructor(
         val radius = bounds.height() / 2f
         pathTrack.addRoundRect(bounds, radius, radius, Path.Direction.CW)
         pathMeasure.setPath(pathTrack, true)
+        pathDirty = true
+        rebuildShader()
+    }
+
+    private fun rebuildShader() {
+        if (bounds.width() <= 0f) return
+        val dimColor = ThemeManager.dimColor(baseColor, 0.4f)
+        val shader = LinearGradient(
+            bounds.left, 0f, bounds.right, 0f,
+            intArrayOf(dimColor, baseColor),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        progressPaint.shader = shader
+    }
+
+    private fun rebuildProgressPath() {
+        drawPath.reset()
+        val fraction = if (_max > 0f) (_progress / _max).coerceIn(0f, 1f) else 0f
+        if (fraction > 0f) {
+            pathMeasure.getSegment(0f, pathMeasure.length * fraction, drawPath, true)
+        }
+        pathDirty = false
     }
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawPath(pathTrack, trackPaint)
 
-        val fraction = if (_max > 0f) (_progress / _max).coerceIn(0f, 1f) else 0f
-        if (fraction <= 0f) return
+        if (pathDirty) {
+            rebuildProgressPath()
+        }
 
-        drawPath.reset()
-        pathMeasure.getSegment(0f, pathMeasure.length * fraction, drawPath, true)
-        canvas.drawPath(drawPath, progressPaint)
+        if (_progress > 0f) {
+            canvas.drawPath(drawPath, progressPaint)
+        }
     }
 
     companion object {
-        private const val DEFAULT_STROKE_WIDTH_DP = 3.5f
+        private const val DEFAULT_STROKE_WIDTH_DP = 6.5f
         private const val TRACK_COLOR = 0x33FFFFFF
         private const val DEFAULT_PROGRESS_COLOR = 0xFF4CAF50.toInt()
     }
