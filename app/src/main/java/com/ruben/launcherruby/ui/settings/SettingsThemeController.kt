@@ -16,7 +16,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabFeaturesDashboardBinding
 import com.ruben.launcherruby.databinding.TabFeaturesSplashBinding
 import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
-import com.ruben.launcherruby.features.theme.ThemeManager
+import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.settings.SettingsUiStyler
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import java.io.File

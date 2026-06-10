@@ -1,15 +1,11 @@
 package com.ruben.launcherruby.ui.activities
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
+import com.ruben.launcherruby.core.common.ocultarBarrasSistema
+import com.ruben.launcherruby.core.common.putCoordinate
+import com.ruben.launcherruby.ui.settings.SettingsDisplayController
+import com.ruben.launcherruby.ui.settings.SettingsFeaturesController
+import com.ruben.launcherruby.ui.settings.SettingsGeneralController
+import com.ruben.launcherruby.ui.settings.SettingsThemeController
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -76,10 +72,10 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.features.maps.MapManager
-import com.ruben.launcherruby.features.theme.MotionSettingsManager
+import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.features.theme.ThemeManager
+import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.settings.SettingsAppSelectorController
 import com.ruben.launcherruby.ui.settings.SettingsCanLogController
 import com.ruben.launcherruby.ui.settings.SettingsHealthStatusController

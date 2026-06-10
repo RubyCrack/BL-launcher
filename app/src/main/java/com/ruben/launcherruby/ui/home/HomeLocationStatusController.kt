@@ -1,15 +1,6 @@
 package com.ruben.launcherruby.ui.home
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
+import com.ruben.launcherruby.core.common.getSafeFloat
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -72,7 +63,7 @@ class HomeLocationStatusController(
             manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
             else -> return
         }
-        val listener = SafeLocationListener(speedInKm, speedVisible)
+        val listener = SafeLocationListener(this, speedInKm, speedVisible)
         locationListener = listener
         try {
             val interval = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, Prefs.Default.GPS_INTERVALO)
@@ -153,24 +144,28 @@ class HomeLocationStatusController(
                     adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED)
         }.getOrDefault(false)
 
-    private inner class SafeLocationListener(
+    private class SafeLocationListener(
+        controller: HomeLocationStatusController,
         private val speedInKm: Boolean,
         private val speedVisible: Boolean
     ) : LocationListener {
+        private val controllerRef = java.lang.ref.WeakReference(controller)
+
         override fun onLocationChanged(location: Location) {
-            if (isActivityDestroyed()) return
+            val controller = controllerRef.get() ?: return
+            if (controller.isActivityDestroyed()) return
 
             LauncherEventBus.updateGps(location)
 
             val speed = if (speedInKm) (location.speed * KMH_MULTIPLIER).toInt() else (location.speed * MPH_MULTIPLIER).toInt()
             val speedText = speed.toString()
 
-            if (speedVisible && speedText != lastSpeedText) {
-                updateSpeedText(speedText)
-                lastSpeedText = speedText
+            if (speedVisible && speedText != controller.lastSpeedText) {
+                controller.updateSpeedText(speedText)
+                controller.lastSpeedText = speedText
             }
-            updateMapPosition(location)
-            updateWeatherPosition(location)
+            controller.updateMapPosition(location)
+            controller.updateWeatherPosition(location)
         }
 
         @Suppress("OVERRIDE_DEPRECATION")
@@ -183,7 +178,7 @@ class HomeLocationStatusController(
         }
 
         override fun onProviderDisabled(provider: String) {
-            updateSpeedText("--")
+            controllerRef.get()?.updateSpeedText("--")
         }
     }
 

@@ -1,16 +1,7 @@
-package com.ruben.launcherruby.features.maps
+package com.ruben.launcherruby.features.maps.render
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.features.maps.data.RadarRepository
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -103,7 +94,11 @@ class RadarOverlayManager {
     private var rippleAnimator: android.animation.ValueAnimator? = null
     private var currentRippleRadarId: Long = -1L
 
-    private var animacionesDecorativas: Boolean = true
+    // FIX-RIPPLE-HMI: default seguro (off). El ripple solo se enciende cuando
+    // HomeActivity aplica explícitamente la preferencia de movimiento vía
+    // setAnimacionesDecorativas(allowsMotion); así no hay pulso decorativo en la
+    // ventana previa a esa aplicación (§6.3 conducción).
+    private var animacionesDecorativas: Boolean = false
 
     // FIX-DIST-ALLOC: pre-allocado para Location.distanceBetween en shouldRefresh.
     private val distBuffer = FloatArray(1)
@@ -219,7 +214,7 @@ class RadarOverlayManager {
     }
 
     /**
-     * Elimina todos los marcadores sin destruir el manager.
+     * Elimina los marcadores sin destruir el manager.
      * resetAnchor fuerza una consulta nueva en la siguiente ubicación válida.
      */
     fun limpiar(resetAnchor: Boolean) {

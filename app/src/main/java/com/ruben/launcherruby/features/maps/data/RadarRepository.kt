@@ -1,15 +1,5 @@
-package com.ruben.launcherruby.features.maps
+package com.ruben.launcherruby.features.maps.data
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
 import android.util.JsonReader
 import android.util.Log
 import android.os.SystemClock
@@ -36,7 +26,7 @@ import java.util.concurrent.atomic.AtomicReference
  *         en class-loading. En runtime solo ocurre String.format con las dos
  *         coordenadas.
  *
- *  FIX-TAGS-ITER  parsearTags() iteraba todos los tags del nodo aunque ya
+ *  FIX-TAGS-ITER  parsearTags() iteraba la totalidad de los tags del nodo aunque ya
  *         hubiese encontrado "maxspeed". Los nodos OSM de radares tienen
  *         habitualmente 5-15 tags (source, ref, direction, operator, note…).
  *         Tras leer maxspeed, ahora drena el resto con nextName()+skipValue()
@@ -45,13 +35,13 @@ import java.util.concurrent.atomic.AtomicReference
  * FIXES heredados de v6.2 / v6.1 / v6.0:
  *
  *  FIX-SIDEEFFECT-VISIBLE  puedeConsultar() tenía un side-effect oculto:
- *         llamaba cancelar() internamente si detectaba un timeout. Un método
- *         llamado puedeConsultar() no debe mutar estado — viola el principio
+ *         llamaba cancelar() internamente si detectaba un timeout. Una función
+ *         llamada puedeConsultar() no debe mutar estado — viola el principio
  *         de menor sorpresa y dificulta el razonamiento del caller.
  *         Solución: puedeConsultar() se mantiene como query pura (sin efectos).
  *         El side-effect de liberación se eleva explícitamente al caller
  *         (MapManager.consultarRadaresSiProcede) mediante liberarSiColgado(),
- *         un método con nombre que comunica su efecto. El caller llama primero
+ *         una función con nombre que comunica su efecto. El caller invoca primero
  *         liberarSiColgado() y luego puedeConsultar(), haciendo el flujo legible
  *         y testeable de forma independiente.
  *
@@ -265,7 +255,7 @@ class RadarRepository {
         while (reader.hasNext()) {
             // FIX-TAGS-ITER: early-exit tras encontrar maxspeed. Los nodos OSM de radar
             // suelen tener 5-15 tags (source, ref, direction, operator, etc.).
-            // Sin este drenado, se iteraban todos aunque el valor ya estuviese disponible.
+            // Sin este drenado, se iteraban íntegramente aunque el valor ya estuviese disponible.
             // Tras leer maxspeed, se drena el resto del objeto con nextName()+skipValue()
             // para que el JsonReader quede en estado limpio y pueda llamar endObject().
             if (reader.nextName() == "maxspeed") {

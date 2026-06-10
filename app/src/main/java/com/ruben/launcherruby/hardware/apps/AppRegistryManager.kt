@@ -1,15 +1,5 @@
 package com.ruben.launcherruby.hardware.apps
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -20,7 +10,9 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.models.AppInfo
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,12 +38,24 @@ object AppRegistryManager {
     @Volatile
     private var receiverRegistered = false
 
+    // FIX-RESCAN-DEBOUNCE: en hardware lento (eMMC AC8257), un PACKAGE_REPLACED en
+    // ráfaga (p.ej. el Play Store actualizando varias apps) disparaba un scanInstalledApps
+    // completo por cada broadcast. Coalescemos la ráfaga: cada broadcast marca dirty y
+    // reprograma un único rescan retrasado, cancelando el anterior pendiente.
+    @Volatile
+    private var rescanJob: Job? = null
+
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
             if (action !in PACKAGE_ACTIONS) return
             markDirty()
-            context?.applicationContext?.let { prewarm(it) }
+            val appContext = context?.applicationContext ?: return
+            rescanJob?.cancel()
+            rescanJob = scope.launch {
+                delay(RESCAN_DEBOUNCE_MS)
+                runCatching { loadApps(appContext) }
+            }
         }
     }
 
@@ -138,6 +142,8 @@ object AppRegistryManager {
             .distinctBy { it.packageName }
             .sortedBy { it.label.lowercase() }
     }
+
+    private const val RESCAN_DEBOUNCE_MS = 1_500L
 
     private val PACKAGE_ACTIONS = setOf(
         Intent.ACTION_PACKAGE_ADDED,

@@ -1,15 +1,5 @@
-package com.ruben.launcherruby.features.theme
+package com.ruben.launcherruby.core.theme
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -27,7 +17,9 @@ import kotlinx.coroutines.launch
 
 object ThemeManager {
 
-    data class ThemeColors(val primary: Int, val secondary: Int, val accent: Int)
+    data class ThemeColors(val primary: Int, val secondary: Int, val accent: Int) {
+        val accentStateList: ColorStateList = ColorStateList.valueOf(accent)
+    }
 
     private const val TAG = "ThemeManager"
     private const val DEFAULT_THEME = "Dark"
@@ -107,7 +99,7 @@ object ThemeManager {
         // El cast check inline es la solución correcta para una lista pequeña
         // de vistas (2-5 elementos típicos). filterIsInstance crearía una lista
         // temporal en el heap — más coste, no menos.
-        val accentTint = ColorStateList.valueOf(colors.accent)
+        val accentTint = colors.accentStateList
         val accentTextColor = if (themeName == "Light" && luminance(colors.accent) > LUMINANCE_THRESHOLD_LIGHT) {
             Color.BLACK
         } else {

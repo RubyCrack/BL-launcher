@@ -22,15 +22,14 @@ import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityAdminBinding
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
+import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.common.FileUtils
+import com.ruben.launcherruby.core.common.ocultarBarrasSistema
+import com.ruben.launcherruby.core.common.putCoordinate
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.theme.ThemeManager
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -397,40 +396,49 @@ class AdminActivity : AppCompatActivity() {
      *
      * El bitmap cacheado se recicla en onDestroy() para liberar memoria nativa.
      */
+    private fun getCachedBitmap(isPapa: Boolean): Pair<String, Bitmap>? =
+        if (isPapa) cachedBitmapPapa else cachedBitmapRuben
+
+    private fun setCachedBitmap(isPapa: Boolean, pair: Pair<String, Bitmap>) {
+        if (isPapa) cachedBitmapPapa = pair else cachedBitmapRuben = pair
+    }
+
+    private fun recycleOldBitmap(isPapa: Boolean, newBmp: Bitmap) {
+        val prev = getCachedBitmap(isPapa)
+        prev?.second?.takeIf { !it.isRecycled && it !== newBmp }?.recycle()
+    }
+
     private fun cargarFotoOptimizado(path: String?, imageView: android.widget.ImageView, isPapa: Boolean) {
         if (path == null) return
 
-        val cached = if (isPapa) cachedBitmapPapa else cachedBitmapRuben
+        val cached = getCachedBitmap(isPapa)
         if (cached != null && cached.first == path && !cached.second.isRecycled) {
             imageView.setImageBitmap(cached.second)
             return
         }
 
         lifecycleScope.launch {
-            val bmp = withContext(DispatcherProvider.io) {
-                if (!File(path).exists()) return@withContext null
-                val opts = BitmapFactory.Options().apply {
-                    inJustDecodeBounds = true
-                    BitmapFactory.decodeFile(path, this)
-                    // Sampling agresivo: limitamos a ~200px (suficiente para perfil de admin)
-                    inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 200)
-                    inJustDecodeBounds = false
-                    inPreferredConfig = Bitmap.Config.RGB_565
-                }
-                BitmapFactory.decodeFile(path, opts)
-            }
+            val bmp = decodificarBitmapAsync(path)
             if (bmp == null) return@launch
             if (isDestroyed) { bmp.recycle(); return@launch }
 
-            // Reciclar bitmap anterior antes de reemplazarlo
-            val prev = if (isPapa) cachedBitmapPapa else cachedBitmapRuben
-            prev?.second?.takeIf { !it.isRecycled && it !== bmp }?.recycle()
-
-            if (isPapa) cachedBitmapPapa = path to bmp
-            else        cachedBitmapRuben = path to bmp
-
+            recycleOldBitmap(isPapa, bmp)
+            setCachedBitmap(isPapa, path to bmp)
             imageView.setImageBitmap(bmp)
         }
+    }
+
+    private suspend fun decodificarBitmapAsync(path: String): Bitmap? = withContext(DispatcherProvider.io) {
+        if (!File(path).exists()) return@withContext null
+        val opts = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+            BitmapFactory.decodeFile(path, this)
+            // Sampling agresivo: limitamos a ~200px (suficiente para perfil de admin)
+            inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 200)
+            inJustDecodeBounds = false
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        BitmapFactory.decodeFile(path, opts)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

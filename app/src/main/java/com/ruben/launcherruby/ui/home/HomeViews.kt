@@ -1,0 +1,108 @@
+package com.ruben.launcherruby.ui.home
+
+import android.view.View
+import android.view.ViewStub
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import com.google.android.material.card.MaterialCardView
+import com.ruben.launcherruby.ui.views.AngularTachoView
+import com.ruben.launcherruby.ui.views.AnimatedGradientView
+import com.ruben.launcherruby.ui.views.CircularGaugeView
+import com.ruben.launcherruby.ui.views.HorizontalFillProgressView
+import com.ruben.launcherruby.ui.views.PillProgressView
+import com.ruben.launcherruby.ui.views.RadioWaveView
+
+/**
+ * HomeViews — contenedor de las vistas resueltas de HomeActivity.
+ *
+ * Paso 1 del troceado de HomeActivity: las ~65 referencias de vista que vivían como
+ * campos sueltos en la Activity se trasladan aquí, y la resolución (findViewById /
+ * binding por dashboard) pasará a HomeDashboardBinder. La migración es incremental,
+ * grupo por grupo, compilando entre cada uno.
+ *
+ * Sin nueva superficie de leak: el holder lo posee la Activity (campo de instancia) y
+ * muere con ella, igual que los campos previos. Solo guarda referencias de vista
+ * nulables; no captura Context ni nada de vida más larga.
+ *
+ * Grupos migrados hasta ahora:
+ *  - Performance gauges (dashboard "performance").
+ *  - Cards (RPM / weather / music) y slots modulares (dashboard "card").
+ */
+class HomeViews {
+    // ── Performance Dashboard Gauges ──────────────────────────────────────
+    var gaugeTurbo:   CircularGaugeView? = null
+    var gaugeCoolant: CircularGaugeView? = null
+    var gaugeLoad:    CircularGaugeView? = null
+    var gaugeIntake:  CircularGaugeView? = null
+    var gaugeVoltage: CircularGaugeView? = null
+    var gaugeOil:     CircularGaugeView? = null
+
+    // ── Cards (v3.5.0, dashboard "card") ──────────────────────────────────
+    var cardRpm:     MaterialCardView? = null
+    var cardWeather: MaterialCardView? = null
+    var cardMusic:   MaterialCardView? = null
+
+    // ── Slots modulares (dashboard "card") ────────────────────────────────
+    var slotCardA: FrameLayout? = null
+    var slotCardB: FrameLayout? = null
+
+    // ── Mapa / navegación / iconos de estado ──────────────────────────────
+    var stubMapView:    ViewStub? = null
+    var iconGps:        ImageView? = null
+    var iconBluetooth:  ImageView? = null
+    var mapOverlayNoche: View? = null
+    var mapFallbackText: TextView? = null
+    var navInfoCard:    View? = null
+    var navProgressBar: ProgressBar? = null
+    var txtNavDist:     TextView? = null
+    var txtNavStreet:   TextView? = null
+    var btnZoomInCard:  View? = null
+    var btnZoomOutCard: View? = null
+    var btnVolume:      View? = null
+    var btnCompass:     View? = null
+
+    // ── Widget de música ──────────────────────────────────────────────────
+    var txtSongName:        TextView? = null
+    var txtArtistAndAlbum:  TextView? = null
+    var imgAppActual:       ImageView? = null
+    var btnPlayPause:       View? = null
+    var imgAlbum:           ImageView? = null
+    var albumCard:          View? = null
+    var albumGlowView:      ImageView? = null
+    var musicWidget:        View? = null
+    var btnSelectorMusica:  View? = null
+    var musicProgress:      ProgressBar? = null
+    var musicProgressBlock: HorizontalFillProgressView? = null
+    var musicProgressRing:  PillProgressView? = null
+
+    // ── Textos (reloj, velocidad, tiempo, clima, térmico, progreso de pista) ──
+    var txtClock:               TextView? = null
+    var txtVelocidad:           TextView? = null
+    var txtTiempoDock:          TextView? = null
+    var txtThermalWarningGlobal: TextView? = null
+    var txtTimeCurrent:         TextView? = null
+    var txtTimeTotal:           TextView? = null
+    var txtWeatherLabel:        TextView? = null
+    var txtKmh:                 View? = null
+
+    // ── Fondos / visualizador / tacho / controles ─────────────────────────
+    var radioWaveView:      RadioWaveView? = null
+    var animatedBackground: AnimatedGradientView? = null
+    var backgroundGradient: ImageView? = null
+    var controlsLayout:     View? = null
+    var tachoViewCard:      AngularTachoView? = null
+    var btnNext:            View? = null
+    var btnPrev:            View? = null
+    var btnModoNoche:       View? = null
+
+    // ── Dock inferior (siempre presente en los 3 dashboards) ──────────────
+    lateinit var btnHome:     View
+    lateinit var btnPhone:    View
+    lateinit var btnApps:     View
+    lateinit var btnMusic:    ImageView
+    lateinit var btnNav:      View
+    lateinit var btnWeb:      View
+    lateinit var btnSettings: View
+}

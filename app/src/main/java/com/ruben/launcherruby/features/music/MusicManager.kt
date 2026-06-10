@@ -1,23 +1,13 @@
 package com.ruben.launcherruby.features.music
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -76,7 +66,7 @@ import java.util.concurrent.atomic.AtomicLong
  * crearse por cada carátula recibida.
  */
 class MusicManager(
-    private val context: Context,
+    context: Context,
     // FIX-C2: ProfilePrefsManager recibido por constructor en lugar de crear una
     // instancia propia. Antes: MusicManager, HomeActivity, HomeMusicAppSelectorController
     // y HomeAppFallbackController creían instancias separadas con locks y currentProfile
@@ -84,6 +74,17 @@ class MusicManager(
     // Ahora la instancia única vive en HomeViewModel/HomeActivity y se comparte.
     private val profilePrefs: ProfilePrefsManager
 ) {
+
+    // FIX-CTX-LEAK: NUNCA retener el Context entrante tal cual. MainActivity construía
+    // MusicManager(this, …) pasando la Activity. iniciar() registra un listener en el
+    // MediaSessionManager (servicio de proceso): ese listener captura MusicManager → context.
+    // Si el context era la Activity, el servicio de proceso pinneaba la Activity (window,
+    // ViewBinding, jerarquía de vistas, bitmaps) mientras estuviese parada o si liberar()
+    // no llegaba a ejecutarse en onDestroy (excepción previa en una ROM AC8257).
+    // applicationContext vive lo que vive el proceso y no puede leakear una Activity.
+    // Todos los usos (getSystemService, sendBroadcast, contentResolver, packageManager,
+    // JancarAppCatalog.launch con FLAG_ACTIVITY_NEW_TASK) son válidos con app context.
+    private val context: Context = context.applicationContext
 
     data class AppProfile(
         val esRadio: Boolean = false,
@@ -111,7 +112,6 @@ class MusicManager(
     companion object {
         private const val APP_PACKAGE = "com.ruben.launcherruby"
         private const val NOTIFICATION_RECEIVER_CLASS = "com.ruben.launcherruby.core.common.NotificationReceiver"
-        private const val MAX_CARATULA_PX = 256
         // Deuda técnica V4: sesión 0 captura audio global en Android 9/10,
         // pero Android 11+ lo restringe. Mantener fallback futuro por sesión real.
 
@@ -120,15 +120,7 @@ class MusicManager(
             NOTIFICATION_RECEIVER_CLASS
         )
 
-        // FIX-BITMAP: Paint precalculado una vez — cero allocations en scaleBitmapIfNeeded().
-        // FILTER_BITMAP_FLAG activa el filtro bilineal durante el escalado,
-        // equivalente al `filter = true` de createScaledBitmap pero sin la
-        // copia intermedia ARGB_8888.
-        // FIX-RECT: SCALE_DST_RECT eliminado del companion. RectF es mutable —
-        // si scaleBitmapIfNeeded() se llamara desde dos hilos simultáneos,
-        // el .set() de uno corrompería el rect del otro silenciosamente.
-        // Se construye inline con los valores finales: coste mínimo, sin riesgo.
-        private val SCALE_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
+        // FIX-BITMAP: escalado/caché de carátula extraído a AlbumArtProcessor.
 
         private val RADIO_STATES = setOf(
             PlaybackState.STATE_PLAYING,
@@ -173,51 +165,9 @@ class MusicManager(
     private fun perfilPara(packageName: String): AppProfile? = PERFILES_FALLBACK[packageName]
 
     // ── Detección heurística de radio genérica ────────────────────────────
-
-    private var lastGenericaTitle: String? = null
-    private var lastGenericaArtist: String? = null
-    private var lastGenericaDuration: Long = -1L
-    private var lastGenericaState: Int = -1
-    private var lastGenericaResult: Boolean = false
-
-    private val regexFrecuencia = Regex(
-        """\b(\d{2,3}[.,]\d)\s*(FM|AM|MHz|KHz)?\b""",
-        RegexOption.IGNORE_CASE
-    )
-
-    private fun extraerFrecuenciaRadio(texto: String): String? =
-        regexFrecuencia.find(texto)?.groups?.get(1)?.value?.replace(',', '.')
-
-    private fun esRadioGenerica(meta: MediaMetadata?, playbackState: PlaybackState?): Boolean {
-        val duracion = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: -1L
-        if (duracion > 0L) return false
-
-        val estado = playbackState?.state ?: return false
-        if (estado != PlaybackState.STATE_PLAYING &&
-            estado != PlaybackState.STATE_BUFFERING) return false
-
-        val titulo  = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
-        val artista = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
-
-        if (titulo == lastGenericaTitle && artista == lastGenericaArtist &&
-            duracion == lastGenericaDuration && estado == lastGenericaState) {
-            return lastGenericaResult
-        }
-
-        val result = when {
-            extraerFrecuenciaRadio(titulo) != null                       -> true
-            artista.contains(" - ") || titulo.contains(" - ")            -> true
-            titulo.isEmpty() && artista.isEmpty() && duracion <= 0L      -> true
-            else                                                          -> false
-        }
-
-        lastGenericaTitle = titulo
-        lastGenericaArtist = artista
-        lastGenericaDuration = duracion
-        lastGenericaState = estado
-        lastGenericaResult = result
-        return result
-    }
+    // Extraída de este God-manager a RadioMetadataDetector (regex de frecuencia +
+    // heurística esRadioGenerica + su caché). Pura, sin Context ni sesión.
+    private val radioDetector = RadioMetadataDetector()
 
     private var perfilCache: AppProfile? = null
 
@@ -227,7 +177,7 @@ class MusicManager(
         playbackState: PlaybackState?
     ): AppProfile? {
         perfilPara(packageName)?.let { return it }
-        return if (esRadioGenerica(meta, playbackState)) {
+        return if (radioDetector.esRadioGenerica(meta, playbackState)) {
             GENERIC_RADIO_PROFILE
         } else null
     }
@@ -273,15 +223,9 @@ class MusicManager(
 
     private var ultimoEstadoRadioValido: MusicState? = null
     private var ultimaCaratulaRadioValida: Bitmap? = null
-    private var ultimaCaratulaRaw: Bitmap? = null
-    private var ultimaCaratulaProcesada: Bitmap? = null
-    private var ultimaCaratulaGeneration = -1
-    private var ultimaCaratulaWidth = -1
-    private var ultimaCaratulaHeight = -1
 
-    private var lastMetaTitle: String? = null
-    private var lastMetaArtist: String? = null
-    private var lastMetaAlbum: String? = null
+    // FIX-BITMAP: escalado/caché de carátula extraído de este God-manager.
+    private val albumArt = AlbumArtProcessor()
 
     private var lastRegexTitle: String? = null
     private var lastRegexArtist: String? = null
@@ -388,14 +332,9 @@ class MusicManager(
             _caratula.value = null
             ultimoEstadoRadioValido   = null
             ultimaCaratulaRadioValida = null
-            ultimaCaratulaRaw         = null
-            ultimaCaratulaProcesada   = null
+            albumArt.reset()
             perfilCache               = null
-            lastGenericaTitle         = null
-            lastGenericaArtist        = null
-            lastMetaTitle             = null
-            lastMetaArtist            = null
-            lastMetaAlbum             = null
+            radioDetector.reset()
             lastRegexTitle            = null
             lastRegexArtist           = null
         }
@@ -506,84 +445,6 @@ class MusicManager(
 
     private fun requestUpdate() { updateSignal.tryEmit(Unit) }
 
-    /**
-     * FIX-BITMAP v4.1: de 3 bitmaps intermedios a 1.
-     *
-     * Versión anterior cuando src no cabía en MAX_CARATULA_PX:
-     *   1. createScaledBitmap(src) → `scaled` en ARGB_8888  (~256KB)
-     *   2. createBitmap(scaled)    → copia intermedia (~256KB)
-     *   3. .copy(RGB_565)          → bitmap final (~128KB)
-     *   = 3 bitmaps vivos antes del primer GC
-     *
-     * Versión actual:
-     *   1. createBitmap(w, h, RGB_565) → bitmap final (~128KB) directo
-     *   2. Canvas.drawBitmap con FILTER_BITMAP_FLAG → escala con filtro bilineal
-     *   = 0 bitmaps intermedios, mismo resultado visual
-     *
-     * SCALE_PAINT es companion (inmutable, sin riesgo de concurrencia).
-     * RectF se construye inline con valores finales: una instancia local
-     * por llamada, sin riesgo de corrupción entre hilos.
-     *
-     * REVERT-WEAKREF: ultimaCaratulaRaw vuelve a ser referencia fuerte.
-     * El bitmap de MediaMetadata permanece vivo mientras la sesión esté activa —
-     * Android no lo recicla bajo nosotros. Una WeakReference permitía al GC limpiar
-     * la referencia de identidad (src === raw) justo cuando se necesitaba como ancla
-     * de comparación, especialmente al cambiar de canción dentro del mismo álbum
-     * (misma carátula, título diferente → caché por título no matchea → fallback
-     * WeakReference ya recolectado → reprocesado innecesario).
-     */
-    private fun scaleBitmapIfNeeded(src: Bitmap?, titulo: String, artista: String, album: String): Bitmap? {
-        src ?: return null
-
-        // FIX-GC-CHURN: Si la canción es exactamente la misma, y ya tenemos la carátula procesada,
-        // abortamos antes de que Android intente comprobar el generationId del IPC Bitmap fantasma.
-        if (titulo.isNotEmpty() && titulo == lastMetaTitle &&
-            artista == lastMetaArtist &&
-            album == lastMetaAlbum &&
-            ultimaCaratulaProcesada != null) {
-            return ultimaCaratulaProcesada
-        }
-
-        val max = MAX_CARATULA_PX
-        val generation = src.generationId
-        // Referencia fuerte: el bitmap de MediaMetadata permanece vivo mientras la sesión está activa
-        // (Android no lo recicla bajo nosotros). Una WeakReference permitiría al GC limpiar la referencia
-        // justo cuando se necesita como ancla de comparación, derrotando el propósito de la caché.
-        if (src === ultimaCaratulaRaw &&
-            generation == ultimaCaratulaGeneration &&
-            src.width == ultimaCaratulaWidth &&
-            src.height == ultimaCaratulaHeight
-        ) {
-            return ultimaCaratulaProcesada
-        }
-
-        val processed = if (src.width > max || src.height > max) {
-            val ratio = max.toFloat() / maxOf(src.width, src.height)
-            val w = (src.width  * ratio).toInt().coerceAtLeast(1)
-            val h = (src.height * ratio).toInt().coerceAtLeast(1)
-
-            val dst = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
-            Canvas(dst).drawBitmap(src, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), SCALE_PAINT)
-            dst
-        } else {
-            // Copia defensiva en RGB_565: no devolvemos la referencia original
-            // porque el sistema puede reciclar el bitmap de MediaMetadata entre callbacks.
-            src.copy(Bitmap.Config.RGB_565, false)
-        }
-
-        ultimaCaratulaRaw = src
-        ultimaCaratulaProcesada = processed
-        ultimaCaratulaGeneration = generation
-        ultimaCaratulaWidth = src.width
-        ultimaCaratulaHeight = src.height
-
-        lastMetaTitle = titulo
-        lastMetaArtist = artista
-        lastMetaAlbum = album
-
-        return processed
-    }
-
     private fun conectarSesion(controllers: List<MediaController>) {
         val nuevo = seleccionarSesionActiva(controllers)
 
@@ -596,11 +457,8 @@ class MusicManager(
         perfilCache                = null
         ultimoEstadoRadioValido    = null
         ultimaCaratulaRadioValida  = null
-        lastGenericaTitle          = null
-        lastGenericaArtist         = null
-        lastMetaTitle              = null
-        lastMetaArtist             = null
-        lastMetaAlbum              = null
+        radioDetector.reset()
+        albumArt.invalidateTitleKey()
         lastRegexTitle             = null
         lastRegexArtist            = null
         controladorActivo?.registerCallback(mediaCallback)
@@ -721,7 +579,7 @@ class MusicManager(
     ) {
         val titulo = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
         val album = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
-        val caratulaProcesada = scaleBitmapIfNeeded(caratulaRaw, titulo, artista, album)
+        val caratulaProcesada = albumArt.scale(caratulaRaw, titulo, artista, album)
         val esRadio = perfil?.esRadio == true
         val tieneCancionReal = esRadio && artista.contains(" - ")
         val esRadioNativaSinCaratula =
@@ -784,8 +642,8 @@ class MusicManager(
         val result = if (tieneCancionReal) {
             false
         } else {
-            val tieneFrecuencia = extraerFrecuenciaRadio(titulo) != null ||
-                    extraerFrecuenciaRadio(artista) != null
+            val tieneFrecuencia = radioDetector.extraerFrecuencia(titulo) != null ||
+                    radioDetector.extraerFrecuencia(artista) != null
             tieneFrecuencia || perfil.esRadioNativa || perfilPara(packageName)?.esRadioNativa == true
         }
 
@@ -853,8 +711,8 @@ class MusicManager(
     ) {
         if (esRadioNativaSinCaratula) {
             val titulo = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
-            val frecuencia = extraerFrecuenciaRadio(titulo)
-                ?: extraerFrecuenciaRadio(artista)
+            val frecuencia = radioDetector.extraerFrecuencia(titulo)
+                ?: radioDetector.extraerFrecuencia(artista)
                 ?: ""
             val textoPrincipal = frecuencia.ifBlank {
                 titulo.ifBlank { perfil.nombreMostrable ?: "FM" }

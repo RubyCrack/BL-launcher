@@ -1,15 +1,8 @@
 package com.ruben.launcherruby.core.prefs
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
+import com.ruben.launcherruby.core.common.getSafeCoordinate
+import com.ruben.launcherruby.core.common.getSafeString
+import com.ruben.launcherruby.core.common.putCoordinate
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.GuardedBy
