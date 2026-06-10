@@ -1,20 +1,10 @@
 package com.ruben.launcherruby.ui.views
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
 import android.content.Context
 import android.graphics.*
 import android.util.AttributeSet
 import android.view.View
-import com.ruben.launcherruby.features.theme.ThemeManager
+import com.ruben.launcherruby.core.theme.ThemeManager
 
 /**
  * AnimatedGradientView v5.2 — No-Shader-OnDraw + Low-GPU Edition

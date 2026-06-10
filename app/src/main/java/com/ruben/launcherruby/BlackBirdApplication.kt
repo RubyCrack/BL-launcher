@@ -1,15 +1,8 @@
 package com.ruben.launcherruby
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
+import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import android.app.Application
 import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient

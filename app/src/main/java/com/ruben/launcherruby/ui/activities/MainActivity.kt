@@ -27,15 +27,15 @@ import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.ActivityMainBinding
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
+import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.common.getSafeFloat
+import com.ruben.launcherruby.core.common.ocultarBarrasSistema
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.features.weather.WeatherManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -309,7 +309,9 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         if (!::musicManager.isInitialized) {
-            musicManager   = MusicManager(this, profilePrefs)
+            // FIX-CTX-LEAK: applicationContext, no `this`. MusicManager registra un listener
+            // en el MediaSessionManager de proceso; pasar la Activity la pinnearía.
+            musicManager   = MusicManager(applicationContext, profilePrefs)
             weatherManager = WeatherManager(this)
             observarFlujosDeDatos()
         }
@@ -642,45 +644,54 @@ class MainActivity : AppCompatActivity() {
      * onResume() supone ~20-50ms de IO bloqueante en el dispatcher IO además
      * de presión GC por los allocations del bitmap.
      */
+    private fun getCachedBitmap(isPapa: Boolean): Pair<String, android.graphics.Bitmap>? =
+        if (isPapa) cachedBitmapPapa else cachedBitmapRuben
+
+    private fun setCachedBitmap(isPapa: Boolean, pair: Pair<String, android.graphics.Bitmap>) {
+        if (isPapa) cachedBitmapPapa = pair else cachedBitmapRuben = pair
+    }
+
+    private fun recycleOldBitmap(isPapa: Boolean, newBmp: android.graphics.Bitmap) {
+        val prev = getCachedBitmap(isPapa)
+        prev?.second?.takeIf { !it.isRecycled && it !== newBmp }?.recycle()
+    }
+
     private fun cargarFotoLocal(path: String?, imageView: ImageView, isPapa: Boolean) {
         if (path == null) {
             imageView.setImageResource(R.drawable.ic_sidebar_user)
             return
         }
 
-        val cached = if (isPapa) cachedBitmapPapa else cachedBitmapRuben
+        val cached = getCachedBitmap(isPapa)
         if (cached != null && cached.first == path && !cached.second.isRecycled) {
             imageView.setImageBitmap(cached.second)
             return
         }
 
         lifecycleScope.launch {
-            val bmp = withContext(DispatcherProvider.io) {
-                if (!File(path).exists()) return@withContext null
-                val opts = android.graphics.BitmapFactory.Options().apply {
-                    inJustDecodeBounds = true
-                    android.graphics.BitmapFactory.decodeFile(path, this)
-                    inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 256)
-                    inJustDecodeBounds = false
-                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-                }
-                android.graphics.BitmapFactory.decodeFile(path, opts)
-            }
+            val bmp = decodificarBitmapAsync(path)
             if (bmp == null) {
                 if (!isDestroyed) imageView.setImageResource(R.drawable.ic_sidebar_user)
                 return@launch
             }
             if (isDestroyed) { bmp.recycle(); return@launch }
 
-            // Reciclar bitmap anterior antes de reemplazarlo
-            val prev = if (isPapa) cachedBitmapPapa else cachedBitmapRuben
-            prev?.second?.takeIf { !it.isRecycled && it !== bmp }?.recycle()
-
-            if (isPapa) cachedBitmapPapa  = path to bmp
-            else        cachedBitmapRuben = path to bmp
-
+            recycleOldBitmap(isPapa, bmp)
+            setCachedBitmap(isPapa, path to bmp)
             imageView.setImageBitmap(bmp)
         }
+    }
+
+    private suspend fun decodificarBitmapAsync(path: String): android.graphics.Bitmap? = withContext(DispatcherProvider.io) {
+        if (!File(path).exists()) return@withContext null
+        val opts = android.graphics.BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+            android.graphics.BitmapFactory.decodeFile(path, this)
+            inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 256)
+            inJustDecodeBounds = false
+            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        }
+        android.graphics.BitmapFactory.decodeFile(path, opts)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) window.ocultarBarrasSistema() }

@@ -1,15 +1,9 @@
 package com.ruben.launcherruby.features.maps
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.features.maps.data.RadarRepository
+import com.ruben.launcherruby.features.maps.render.RadarOverlayManager
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent

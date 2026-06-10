@@ -7,8 +7,9 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.databinding.*
-import com.ruben.launcherruby.features.theme.MotionSettingsManager
 import android.graphics.Color
 import com.ruben.launcherruby.core.common.AlertUtils
 import androidx.core.widget.addTextChangedListener
@@ -256,7 +257,7 @@ class SettingsDisplayController(
         fun guardarYEnviar() {
             val c = Color.rgb(binding.seekLedR.progress, binding.seekLedG.progress, binding.seekLedB.progress)
             profilePrefs.putInt(Prefs.Key.LED_STATIC_COLOR, c)
-            com.ruben.launcherruby.features.theme.ThemeManager.updatePhysicalButtonsColor(activity, c)
+            com.ruben.launcherruby.core.theme.ThemeManager.updatePhysicalButtonsColor(activity, c)
         }
 
         val listen = object : SeekBar.OnSeekBarChangeListener {

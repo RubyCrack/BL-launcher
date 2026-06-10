@@ -1,15 +1,5 @@
 package com.ruben.launcherruby.core.common
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
 import android.content.Context
 import java.io.File
 import java.text.SimpleDateFormat
@@ -27,9 +17,10 @@ class OfflineCrashReporter private constructor(context: Context) : Thread.Uncaug
             if (!logDir.exists()) logDir.mkdirs()
             pruneOldLogs(logDir)
 
-            val timestamp = DATE_FORMAT.format(Date())
+            val dateFormat = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
+            val timestamp = dateFormat.format(Date())
             val logFile = File(logDir, "crash_$timestamp.txt")
-            logFile.writeText(buildCrashLog(thread, throwable))
+            logFile.writeText(buildCrashLog(thread, throwable, timestamp))
         }
 
         defaultHandler?.uncaughtException(thread, throwable)
@@ -45,12 +36,12 @@ class OfflineCrashReporter private constructor(context: Context) : Thread.Uncaug
         }
     }
 
-    private fun buildCrashLog(thread: Thread, throwable: Throwable): String =
+    private fun buildCrashLog(thread: Thread, throwable: Throwable, timestamp: String): String =
         buildString {
             appendLine("Thread: ${thread.name}")
             appendLine("Exception: ${throwable::class.java.name}")
             appendLine("Message: ${throwable.message ?: ""}")
-            appendLine("Time: ${DATE_FORMAT.format(Date())}")
+            appendLine("Time: $timestamp")
             appendLine()
             append(throwable.stackTraceToString())
         }
@@ -58,7 +49,6 @@ class OfflineCrashReporter private constructor(context: Context) : Thread.Uncaug
     companion object {
         private const val CRASH_LOG_DIR = "CrashLogs"
         private const val MAX_LOG_FILES = 10
-        private val DATE_FORMAT = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
 
         fun install(context: Context) {
             if (Thread.getDefaultUncaughtExceptionHandler() !is OfflineCrashReporter) {

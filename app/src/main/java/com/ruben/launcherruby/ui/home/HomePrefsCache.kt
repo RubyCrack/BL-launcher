@@ -1,0 +1,76 @@
+package com.ruben.launcherruby.ui.home
+
+import android.content.SharedPreferences
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.theme.MotionSettingsManager
+
+/**
+ * HomePrefsCache — snapshot de las preferencias que HomeActivity consulta en hot-paths
+ * (onMusicStateChanged, render de telemetría, reloj cada 30 s, etc.).
+ *
+ * Antes vivían como ~11 campos `cached*` dispersos en HomeActivity, leídos en onResume()
+ * y consultados con fallback `?: profilePrefs.get(...)`. Centralizar el snapshot:
+ *  - mantiene las lecturas de disco fuera del Main Thread en rutas frecuentes (§10.1/§12.1),
+ *  - saca estado de configuración fuera de la Activity (paso 2 del troceado de HomeActivity).
+ *
+ * Comportamiento preservado: los campos se rellenan en el constructor (mismo valor que
+ * leería el antiguo fallback, porque las prefs no cambian entre onCreate y el primer
+ * onResume) y se re-leen con refresh() en cada onResume(). Al quedar siempre poblados,
+ * los call-sites ya no necesitan el `?:` defensivo.
+ *
+ * Nota: speedAdaptiveHmi y velocimetroVisible salen de `prefs` (global), el resto de
+ * `profilePrefs` (perfilado) — igual que en el código original.
+ */
+class HomePrefsCache(
+    private val profilePrefs: ProfilePrefsManager,
+    private val prefs: SharedPreferences
+) {
+    var dynamicAlbumBackground = Prefs.Default.DYNAMIC_ALBUM_BACKGROUND
+        private set
+    var musicProgressStyle = Prefs.Default.MUSIC_PROGRESS_STYLE
+        private set
+    var waveMode = Prefs.Default.WAVE_MODE
+        private set
+    var uiTheme = Prefs.Default.UI_THEME
+        private set
+    var motionMode = MotionSettingsManager.normalize(Prefs.Default.MOTION_MODE)
+        private set
+    var reduceMotionWhileDriving = Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
+        private set
+    var speedAdaptiveHmi = Prefs.Default.SPEED_ADAPTIVE_HMI
+        private set
+    var vinylEffect = Prefs.Default.VINYL_EFFECT
+        private set
+    var formatoHora = Prefs.Default.FORMATO_HORA
+        private set
+    var velocidadEsKm = true
+        private set
+    var velocimetroVisible = true
+        private set
+
+    init { refresh() }
+
+    /** Re-lee el snapshot completo. Llamar desde onResume(). */
+    fun refresh() {
+        dynamicAlbumBackground = profilePrefs.getBoolean(
+            Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND
+        )
+        musicProgressStyle = profilePrefs.getString(
+            Prefs.Key.MUSIC_PROGRESS_STYLE, Prefs.Default.MUSIC_PROGRESS_STYLE
+        )
+        waveMode = profilePrefs.getString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE)
+        uiTheme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        motionMode = MotionSettingsManager.normalize(
+            profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
+        )
+        reduceMotionWhileDriving = profilePrefs.getBoolean(
+            Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
+        )
+        speedAdaptiveHmi = prefs.getBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, Prefs.Default.SPEED_ADAPTIVE_HMI)
+        vinylEffect = profilePrefs.getBoolean(Prefs.Key.VINYL_EFFECT, Prefs.Default.VINYL_EFFECT)
+        formatoHora = profilePrefs.getString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA)
+        velocidadEsKm = profilePrefs.getString(Prefs.Key.UNIDAD_VEL, Prefs.Default.UNIDAD_VEL) == "km"
+        velocimetroVisible = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
+    }
+}

@@ -1,15 +1,5 @@
 package com.ruben.launcherruby.core.common
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.content.Context
 import android.net.Uri
@@ -47,7 +37,12 @@ object FileUtils {
                 val file = File(context.filesDir, fileName)
                 inputStream.use { input ->
                     FileOutputStream(file).use { output ->
-                        input.copyTo(output)
+                        val buffer = ByteArray(8192)
+                        var bytesRead: Int
+                        while (input.read(buffer).also { bytesRead = it } >= 0) {
+                            kotlinx.coroutines.yield()
+                            output.write(buffer, 0, bytesRead)
+                        }
                     }
                 }
                 file.absolutePath

@@ -1,15 +1,7 @@
 package com.ruben.launcherruby.hardware.canbus
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -161,10 +153,20 @@ class CarTelemetryManager(
     private val EMIT_FRAME_MS       = 40L
     private val SOURCE_TIMEOUT_MS   = 10_000L
 
+    @Volatile private var cachedTelemetrySource: String = SOURCE_AUTO
+    @Volatile private var cachedTelemetrySourceTimeMs: Long = 0L
+
     private val telemetrySource: String
-        get() = normalizeTelemetrySource(
-            profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE)
-        )
+        get() {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - cachedTelemetrySourceTimeMs > 2000L) {
+                cachedTelemetrySource = normalizeTelemetrySource(
+                    profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE)
+                )
+                cachedTelemetrySourceTimeMs = now
+            }
+            return cachedTelemetrySource
+        }
 
     private fun currentState(): CarState =
         synchronized(stateLock) { pendingState ?: _state.value }
@@ -188,7 +190,7 @@ class CarTelemetryManager(
             val action = intent?.action ?: return
             if (MODO_BUSQUEDA) snifferDump(action, intent.extras)
             when {
-                action.contains("hvac", ignoreCase = true) -> procesarHvac(intent)
+                action.endsWith("hvacinfo") -> procesarHvac(intent)
                 else -> procesarCarinfo(intent)
             }
         }
@@ -431,21 +433,20 @@ class CarTelemetryManager(
         var lastPidName = old.lastObdPidName
 
         for (i in 0 until count) {
-            val key = keys[i].lowercase()
+            val key = keys[i]
             val v   = values[i]
             if (!v.isFinite()) continue
-            var recognized = true
-            when (key) {
-                TORQUE_PID_RPM -> obdRpm = v.toInt()
-                TORQUE_PID_SPEED -> obdSpeed = v.toInt()
-                TORQUE_PID_COOLANT -> coolantTemp = v.toInt()
-                TORQUE_PID_LOAD -> engineLoad = v
-                TORQUE_PID_BOOST -> turboBoost = v
-                TORQUE_PID_VOLTAGE -> batteryVoltage = v
-                else -> recognized = false
+            var matchedName: String? = null
+            when {
+                key.equals(TORQUE_PID_RPM, ignoreCase = true) -> { obdRpm = v.toInt(); matchedName = "RPM" }
+                key.equals(TORQUE_PID_SPEED, ignoreCase = true) -> { obdSpeed = v.toInt(); matchedName = "SPEED" }
+                key.equals(TORQUE_PID_COOLANT, ignoreCase = true) -> { coolantTemp = v.toInt(); matchedName = "COOLANT" }
+                key.equals(TORQUE_PID_LOAD, ignoreCase = true) -> { engineLoad = v; matchedName = "LOAD" }
+                key.equals(TORQUE_PID_BOOST, ignoreCase = true) -> { turboBoost = v; matchedName = "BOOST" }
+                key.equals(TORQUE_PID_VOLTAGE, ignoreCase = true) -> { batteryVoltage = v; matchedName = "VOLTAGE" }
             }
-            if (recognized) {
-                lastPidName = torquePidName(key)
+            if (matchedName != null) {
+                lastPidName = matchedName
             }
         }
         val new = old.copy(
@@ -487,16 +488,7 @@ class CarTelemetryManager(
     private fun isTorqueInstalled(): Boolean =
         appContext.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE) != null
 
-    private fun torquePidName(pid: String): String =
-        when (pid) {
-            TORQUE_PID_RPM -> "RPM"
-            TORQUE_PID_SPEED -> "SPEED"
-            TORQUE_PID_COOLANT -> "COOLANT"
-            TORQUE_PID_LOAD -> "LOAD"
-            TORQUE_PID_BOOST -> "BOOST"
-            TORQUE_PID_VOLTAGE -> "VOLTAGE"
-            else -> pid
-        }
+
 
     fun desregistrar() {
         synchronized(receiverLock) {

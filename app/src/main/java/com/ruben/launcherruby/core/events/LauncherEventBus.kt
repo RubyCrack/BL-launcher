@@ -1,15 +1,5 @@
 package com.ruben.launcherruby.core.events
 
-import com.ruben.launcherruby.core.prefs.*
-import com.ruben.launcherruby.core.events.*
-import com.ruben.launcherruby.core.common.*
-import com.ruben.launcherruby.hardware.canbus.*
-import com.ruben.launcherruby.hardware.apps.*
-import com.ruben.launcherruby.features.music.*
-import com.ruben.launcherruby.features.maps.*
-import com.ruben.launcherruby.features.weather.*
-import com.ruben.launcherruby.features.theme.*
-import com.ruben.launcherruby.ui.views.*
 import android.location.Location
 import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,8 +35,8 @@ object LauncherEventBus {
     val health: StateFlow<HealthState> = _health.asStateFlow()
 
     fun updateTelemetry(status: TelemetryStatus, detail: String = "--") {
-        val now = SystemClock.elapsedRealtime()
         _health.update { previous ->
+            val now = SystemClock.elapsedRealtime()
             val statusChanged = previous.telemetryStatus != status
             val detailChanged = previous.telemetryDetail != detail
             val shouldRefreshTimestamp =
@@ -76,8 +66,8 @@ object LauncherEventBus {
     }
 
     fun updateGps(location: Location) {
-        val now = SystemClock.elapsedRealtime()
         _health.update { previous ->
+            val now = SystemClock.elapsedRealtime()
             // FIX: throttle GPS en el bus. GPS a 1Hz en Dispatchers.IO puede emitir aunque
             // ningún dato útil haya cambiado para la UI. Si el último fix fue hace menos de
             // GPS_THROTTLE_MS y accuracy+provider no cambiaron, se descarta la actualización.
