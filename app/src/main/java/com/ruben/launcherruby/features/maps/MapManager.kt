@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.animation.LinearInterpolator
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -122,6 +123,7 @@ class MapManager(
         private const val COCHE_ANCHO_PX             = 48
         private const val COCHE_ALTO_PX              = 80
         private const val LOCATION_ACCURACY_MAX_M    = 80f
+        private const val AUTO_CENTER_PAUSE_MS        = 15_000L
 
         private const val TAG                        = "MapManager"
 
@@ -187,6 +189,7 @@ class MapManager(
 
     private var ultimaCamaraPosicion: LatLng? = null
     private var ultimoCamaraBearing:  Float   = -1f
+    private var autoCenterPausedUntilMs: Long = 0L
 
     // FIX-DISTBUFFER: pre-allocado para Location.distanceBetween en moverCamaraSiNecesario.
     private val distBuffer = FloatArray(1)
@@ -391,6 +394,11 @@ class MapManager(
         map.isTrafficEnabled                 = false
         map.isBuildingsEnabled               = false
         map.isIndoorEnabled                  = false
+        map.setOnCameraMoveStartedListener { reason ->
+            if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
+                autoCenterPausedUntilMs = SystemClock.elapsedRealtime() + AUTO_CENTER_PAUSE_MS
+            }
+        }
         // WOW Factor: Smart Padding. Movemos el "centro" del mapa a la derecha
         // solo si el dashboard tiene el dock lateral gigante (classic o performance).
         // En "card", el padding arruina el centrado porque el widget flotante es muy pequeño.
@@ -681,6 +689,8 @@ class MapManager(
     }
 
     private fun moverCamaraSiNecesario(posicion: LatLng, bearing: Float) {
+        if (isAutoCenterPaused()) return
+
         val posicionCambioSuficiente = ultimaCamaraPosicion == null ||
                 distanciaLatLng(posicion, ultimaCamaraPosicion!!) >= UMBRAL_CAM_MOVIMIENTO_M
 
@@ -702,6 +712,8 @@ class MapManager(
         // FIX-DICTATORIAL-ZOOM: Respetar el zoom manual del usuario.
         // Si forzamos ZOOM_NORMAL en cada tick, el usuario no puede hacer
         // pinch-to-zoom (el mapa volvería violentamente a 17f cada 5 metros).
+        if (isAutoCenterPaused()) return
+
         val currentZoom = googleMap?.cameraPosition?.zoom ?: 0f
         val zoomAplicar = if (currentZoom > 10f) currentZoom else ZOOM_NORMAL
 
@@ -714,11 +726,16 @@ class MapManager(
         googleMap?.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
     }
 
+    private fun isAutoCenterPaused(): Boolean =
+        SystemClock.elapsedRealtime() < autoCenterPausedUntilMs
+
     private fun centrarCamaraInicial(posicion: LatLng) {
+        autoCenterPausedUntilMs = 0L
         actualizarCamaraEnVivo(posicion, ultimoBearing)
     }
 
     private fun centrarEnUbicacionConfigurada() {
+        autoCenterPausedUntilMs = 0L
         val lat = prefsManager.getCoordinate(
             Prefs.Key.LAT_DEFAULT,
             Prefs.Key.LAT_DEFAULT_STR,
@@ -744,6 +761,7 @@ class MapManager(
         miUbicacion?.let { pos ->
             uiHandler.post {
                 if (liberado.get()) return@post
+                autoCenterPausedUntilMs = 0L
                 actualizarCamaraEnVivo(pos, ultimoBearing)
             }
         }
@@ -770,6 +788,7 @@ class MapManager(
         miUbicacion?.let { pos ->
             uiHandler.post {
                 if (liberado.get()) return@post
+                autoCenterPausedUntilMs = 0L
                 actualizarCamaraEnVivo(pos, ultimoBearing)
             }
         }
