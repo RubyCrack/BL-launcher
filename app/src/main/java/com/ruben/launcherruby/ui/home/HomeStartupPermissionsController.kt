@@ -15,6 +15,15 @@ class HomeStartupPermissionsController(
     private val onRuntimePermissionsHandled: () -> Unit
 ) {
 
+    // FIX-AUDIT-4: diálogo de arranque rastreado para cerrarlo en onDestroy (WindowLeaked).
+    private var activeDialog: AlertDialog? = null
+
+    /** Cierra el diálogo de permisos si está abierto. Llamar desde HomeActivity.onDestroy. */
+    fun dismissDialogs() {
+        activeDialog?.dismiss()
+        activeDialog = null
+    }
+
     fun requestIfNeeded(): Boolean {
         if (prefs.getBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, false)) return false
 
@@ -24,7 +33,7 @@ class HomeStartupPermissionsController(
             return false
         }
 
-        AlertDialog.Builder(activity)
+        val dialog = AlertDialog.Builder(activity)
             .setTitle("Permisos iniciales")
             .setMessage(
                 "BL-LAUNCHER necesita ubicación para mapa y velocidad, " +
@@ -42,7 +51,10 @@ class HomeStartupPermissionsController(
                 prefs.edit { putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true) }
                 onRuntimePermissionsHandled()
             }
-            .show()
+            .create()
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
+        dialog.show()
         return true
     }
 

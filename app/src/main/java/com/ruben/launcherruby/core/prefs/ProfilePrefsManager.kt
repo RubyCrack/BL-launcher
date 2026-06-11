@@ -217,5 +217,16 @@ private val PROFILE_KEYS = setOf(
     Prefs.Key.AUTO_LAUNCH_APP_1,
     Prefs.Key.AUTO_LAUNCH_APP_2,
     Prefs.Key.AUTO_LAUNCH_RETURN,
-    Prefs.Key.MUSIC_PROGRESS_STYLE
+    Prefs.Key.MUSIC_PROGRESS_STYLE,
+    // Fusión GPS+CAN: comportamiento de mapa/conducción por perfil, como MAP_STYLE_MODE.
+    // El sub-flag de steering acompaña al principal para evitar la misma trampa
+    // global/perfilado cuando P2-G6 lo consuma.
+    Prefs.Key.MAP_FUSION_ON,
+    Prefs.Key.MAP_FUSION_STEERING_ON,
+    // Glow WOW perfilado (audit Codex #5): se escribía con profilePrefs pero se
+    // leía desde el store global en HomeActivity. Al perfilarlo, ambos lados
+    // deben pasar por profilePrefs o reaparece la trampa global/perfilado.
+    Prefs.Key.NEON_GLOW_ON,
+    Prefs.Key.THERMAL_GLOW_ON,
+    Prefs.Key.METAL_GLOW_ON
 )

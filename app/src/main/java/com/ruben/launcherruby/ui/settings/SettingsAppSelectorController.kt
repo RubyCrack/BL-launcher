@@ -26,6 +26,8 @@ class SettingsAppSelectorController(
     private val ioDispatcher: CoroutineDispatcher
 ) {
 
+    private var activeDialog: AlertDialog? = null
+
     fun bindFeatureGeneralApps(binding: TabFeautresGeneralBinding) {
         lifecycleScope.launch {
             val apps = withContext(ioDispatcher) { loadLauncherApps() }
@@ -114,15 +116,24 @@ class SettingsAppSelectorController(
                 return
             }
 
+            // FIX-AUDIT-3: si el paquete guardado no está instalado, NO caer a la
+            // primera app de la lista (mostraba otra app como si fuese la elegida).
+            // Mostrar "No encontrada" con icono genérico tenue y conservar el valor
+            // guardado intacto hasta que el usuario elija otra app.
+            val app = config.apps.find { it.second == packageName }
+            if (app == null) {
+                config.views.text.text = STR_NOT_FOUND
+                config.views.image.setImageResource(android.R.drawable.sym_def_app_icon)
+                config.views.image.alpha = EMPTY_APP_ICON_ALPHA
+                return
+            }
+
             config.views.image.alpha = 1f
-            val app = config.apps.find { it.second == packageName } ?: config.apps.firstOrNull()
-            config.views.text.text = app?.first ?: STR_NOT_FOUND
-            app?.let {
-                runCatching {
-                    config.views.image.setImageDrawable(activity.packageManager.getApplicationIcon(it.second))
-                }.onFailure { e ->
-                    android.util.Log.e("Settings", "Icon fail: ${e.message}")
-                }
+            config.views.text.text = app.first
+            runCatching {
+                config.views.image.setImageDrawable(activity.packageManager.getApplicationIcon(app.second))
+            }.onFailure { e ->
+                android.util.Log.e("Settings", "Icon fail: ${e.message}")
             }
         }
 
@@ -154,8 +165,18 @@ class SettingsAppSelectorController(
             onSelect(label, packageName)
             dialog.dismiss()
         }
+        // FIX-AUDIT-4: rastrear el diálogo modal para cerrarlo en onDestroy
+        // (evita WindowLeaked si la Activity muere/recrea con el selector abierto).
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
         dialog.show()
         AppSelectionDialogStyler.prepareWindow(dialog.window)
+    }
+
+    /** Cierra cualquier diálogo abierto. Llamar desde la Activity en onDestroy. */
+    fun dismissDialogs() {
+        activeDialog?.dismiss()
+        activeDialog = null
     }
 
     private data class AppSelectorViews(

@@ -48,6 +48,8 @@ class HomePrefsCache(
         private set
     var velocimetroVisible = true
         private set
+    var mapFusionOn = Prefs.Default.MAP_FUSION_ON
+        private set
 
     init { refresh() }
 
@@ -72,5 +74,9 @@ class HomePrefsCache(
         formatoHora = profilePrefs.getString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA)
         velocidadEsKm = profilePrefs.getString(Prefs.Key.UNIDAD_VEL, Prefs.Default.UNIDAD_VEL) == "km"
         velocimetroVisible = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
+        // FIX-AUDIT-1: clave perfilada (PROFILE_KEYS) → leer por profilePrefs, igual
+        // que se escribe en Settings. Antes se leía de `prefs` global y solo
+        // funcionaba por coincidencia (la clave aún no era perfilada).
+        mapFusionOn = profilePrefs.getBoolean(Prefs.Key.MAP_FUSION_ON, Prefs.Default.MAP_FUSION_ON)
     }
 }

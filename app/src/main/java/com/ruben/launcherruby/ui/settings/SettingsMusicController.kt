@@ -18,6 +18,15 @@ class SettingsMusicController(
     private val updateButtonState: (TextView?, Boolean) -> Unit
 ) {
 
+    // FIX-AUDIT-4: diálogo modal rastreado para cerrarlo en onDestroy y evitar WindowLeaked.
+    private var activeDialog: AlertDialog? = null
+
+    /** Cierra cualquier diálogo abierto. Llamar desde la Activity en onDestroy. */
+    fun dismissDialogs() {
+        activeDialog?.dismiss()
+        activeDialog = null
+    }
+
     fun bind(binding: TabFeaturesMusicBinding) {
         configureToggle(binding.btnResumeOff, binding.btnResumeOn, Prefs.Key.AUTO_RESUME, false)
         configureToggle(binding.btnMusicWidgetOff, binding.btnMusicWidgetOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)
@@ -177,6 +186,8 @@ class SettingsMusicController(
             onCancel()
             dialog.dismiss()
         }
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
 
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.show()
@@ -198,6 +209,8 @@ class SettingsMusicController(
             onAccept()
             dialog.dismiss()
         }
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
 
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.show()

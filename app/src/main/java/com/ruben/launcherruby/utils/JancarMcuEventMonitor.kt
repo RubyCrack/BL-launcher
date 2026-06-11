@@ -46,15 +46,7 @@ object JancarMcuEventMonitor {
             if (intent == null) return
             val action = intent.action ?: return
 
-            // Dump extras safely
-            @Suppress("DEPRECATION")
-            val extrasDump = try {
-                intent.extras?.keySet()?.joinToString(", ") { key ->
-                    "$key=${intent.extras?.get(key)}"
-                } ?: "no_extras"
-            } catch (e: Exception) {
-                "error_reading_extras"
-            }
+            val extrasDump = dumpExtrasSafely(intent)
 
             val logLine = "[${System.currentTimeMillis()}] $action | extras: $extrasDump"
             Log.d(TAG, logLine)
@@ -66,31 +58,63 @@ object JancarMcuEventMonitor {
             }
 
             _state.update { current ->
-                when (action) {
-                    ACTION_BACKCAR_STARTED -> current.copy(reverseActive = true)
-                    ACTION_BACKCAR_FINISH -> current.copy(reverseActive = false)
-                    ACTION_ACC -> {
-                        // Normally ACC is an int or boolean, we just log it for now but we can try to guess
-                        val accState = intent.getIntExtra("acc", -1)
-                        val isAccOn = if (accState != -1) accState == 1 else intent.getBooleanExtra("acc", true)
-                        current.copy(accActive = isAccOn)
-                    }
-                    ACTION_BRAKE -> {
-                        val brakeState = intent.getIntExtra("brake", -1)
-                        val isBrakeOn = if (brakeState != -1) brakeState == 1 else intent.getBooleanExtra("brake", false)
-                        current.copy(brakeActive = isBrakeOn)
-                    }
-                    ACTION_KEY_EVENT -> {
-                        val type = intent.getIntExtra("key_event_type", -1)
-                        val code = intent.getIntExtra("key_event_id", -1)
-                        current.copy(lastKeyEventType = type, lastKeyEventCode = code)
-                    }
-                    ACTION_ZLINK_POWER_ON -> current.copy(zlinkPowerOn = true)
-                    ACTION_ZLINK_POWER_OFF -> current.copy(zlinkPowerOn = false)
-                    else -> current
-                }
+                handleStateUpdate(current, action, intent)
             }
         }
+    }
+
+    private fun dumpExtrasSafely(intent: Intent): String {
+        @Suppress("DEPRECATION")
+        return try {
+            intent.extras?.keySet()?.joinToString(", ") { key ->
+                "$key=${intent.extras?.get(key)}"
+            } ?: "no_extras"
+        } catch (e: Exception) {
+            "error_reading_extras"
+        }
+    }
+
+    private fun handleStateUpdate(current: McuState, action: String, intent: Intent): McuState {
+        return when (action) {
+            ACTION_BACKCAR_STARTED -> current.copy(reverseActive = true)
+            ACTION_BACKCAR_FINISH -> current.copy(reverseActive = false)
+            ACTION_ACC -> current.copy(accActive = getAccState(intent))
+            ACTION_BRAKE -> current.copy(brakeActive = getBrakeState(intent))
+            ACTION_KEY_EVENT -> handleKeyEvent(current, intent)
+            ACTION_ZLINK_POWER_ON -> current.copy(zlinkPowerOn = true)
+            ACTION_ZLINK_POWER_OFF -> current.copy(zlinkPowerOn = false)
+            else -> current
+        }
+    }
+
+    private fun getAccState(intent: Intent): Boolean {
+        // Normally ACC is an int or boolean, we just log it for now but we can try to guess
+        val accState = intent.getIntExtra("acc", -1)
+        return if (accState != -1) accState == 1 else intent.getBooleanExtra("acc", true)
+    }
+
+    private fun getBrakeState(intent: Intent): Boolean {
+        val brakeState = intent.getIntExtra("brake", -1)
+        return if (brakeState != -1) brakeState == 1 else intent.getBooleanExtra("brake", false)
+    }
+
+    private fun handleKeyEvent(current: McuState, intent: Intent): McuState {
+        // FIX-AUDIT-2: la extracción real de la radio usa `keycode`;
+        // `key_event_id` es solo una variante. Sin el fallback,
+        // lastKeyEventCode quedaba siempre en -1 y se perdían los
+        // botones del volante/físicos. Sigue siendo diagnóstico pasivo:
+        // se capturan los códigos, no se asignan acciones todavía.
+        val type = if (intent.hasExtra("key_event_type")) {
+            intent.getIntExtra("key_event_type", -1)
+        } else {
+            intent.getIntExtra("keytype", -1)
+        }
+        val code = if (intent.hasExtra("keycode")) {
+            intent.getIntExtra("keycode", -1)
+        } else {
+            intent.getIntExtra("key_event_id", -1)
+        }
+        return current.copy(lastKeyEventType = type, lastKeyEventCode = code)
     }
 
     fun start(context: Context) {

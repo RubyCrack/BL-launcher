@@ -36,7 +36,9 @@ import androidx.core.content.edit
 import androidx.core.graphics.toColorInt
 import androidx.core.view.children
 import androidx.core.widget.NestedScrollView
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
 import com.ruben.launcherruby.databinding.SectionConnectionsBinding
@@ -209,6 +211,9 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
     private var pendingStopCanLogAfterPermission = false
+    // FIX-DIALOG-LEAK: diálogo modal vivo (setCancelable(false)) debe cerrarse en
+    // onDestroy o Android lanza WindowLeaked si la Activity muere con él abierto.
+    private var dialogoActivo: AlertDialog? = null
 
     companion object {
         private val COLOR_INACTIVO = "#BBFFFFFF".toColorInt()
@@ -308,6 +313,10 @@ class SettingsActivity : AppCompatActivity() {
             "display"     -> mostrarSeccionDisplay(tab)
             "general"     -> mostrarSeccionGeneral(tab)
             "connections" -> mostrarSeccionConnections()
+            // FIX-AUDIT-6: features/user faltaban → tras recreación (LMK/rotación)
+            // estas secciones caían al theme por defecto perdiendo el contexto.
+            "features"    -> mostrarSeccionFeatures(tab)
+            "user"        -> mostrarSeccionUser()
             "theme"       -> mostrarSeccionTheme(tab)
             else          -> mostrarSeccionTheme("dashboard")
         }
@@ -330,6 +339,12 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        dialogoActivo?.dismiss()
+        dialogoActivo = null
+        // FIX-AUDIT-4: cerrar diálogos modales que viven en controllers para no
+        // filtrar ventanas si la Activity se destruye/recrea con uno abierto.
+        settingsMusicController.dismissDialogs()
+        settingsAppSelectorController.dismissDialogs()
         settingsWifiController.destroy()
         viewCache.clear()
         tabHostCache.clear()
@@ -392,7 +407,17 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun mostrarTab(contenedor: FrameLayout, cacheKey: String, layoutRes: Int, init: (View) -> Unit) {
+    private fun mostrarTab(
+        contenedor: FrameLayout,
+        cacheKey: String,
+        layoutRes: Int,
+        // FIX-AUDIT-1: onShow corre en CADA entrada (también cache hit), después de
+        // cancelar el sectionStateJob anterior. Las tabs con collectors (Health) los
+        // relanzan aquí; antes solo se levantaban en `init`, que no corre al reusar
+        // la vista cacheada → Health/CAN Log quedaba congelado al volver.
+        onShow: (View) -> Unit = {},
+        init: (View) -> Unit
+    ) {
         // Cancelar jobs reactivos del tab anterior para evitar fugas de memoria
         sectionStateJob?.cancel()
         sectionStateJob = null
@@ -406,6 +431,7 @@ class SettingsActivity : AppCompatActivity() {
             viewCache[cacheKey] = java.lang.ref.SoftReference(vista)
             tabHostCache.remove(cacheKey)
         }
+        onShow(vista)
         val host = tabHostCache[cacheKey]?.get() ?: crearTabHost(cacheKey, vista)
         if (host.parent === contenedor) return
         (host.parent as? ViewGroup)?.removeView(host)
@@ -438,21 +464,43 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun crearTabHost(cacheKey: String, contenido: View): View {
-        val host = NestedScrollView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-            isFillViewport = true
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            setPadding(0, 0, 0, dpSettings(28))
-            addView(
-                contenido,
-                ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
+        // FIX-AUDIT-2: casi todas las tabs ya son ScrollView en su XML. Envolverlas
+        // en otro NestedScrollView creaba doble contenedor de scroll vertical
+        // (gestos/rebotes raros, contenido que parece cortado según densidad).
+        // Si la tab ya hace scroll vertical, se usa tal cual como host; solo las
+        // tabs planas (p. ej. tab_general_health = LinearLayout) se envuelven.
+        val host: View = if (contenido is ScrollView || contenido is NestedScrollView) {
+            (contenido as? ScrollView)?.isFillViewport = true
+            (contenido as? NestedScrollView)?.isFillViewport = true
+            contenido.apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
                 )
-            )
+                (this as ViewGroup).clipToPadding = false
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                // Padding inferior común (absoluto, no acumulativo: crearTabHost puede
+                // re-ejecutarse sobre la misma vista si el host cacheado fue liberado
+                // por el SoftReference mientras la vista sobrevivía).
+                setPadding(paddingLeft, paddingTop, paddingRight, dpSettings(28))
+            }
+        } else {
+            NestedScrollView(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+                isFillViewport = true
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                setPadding(0, 0, 0, dpSettings(28))
+                addView(
+                    contenido,
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                )
+            }
         }
         tabHostCache[cacheKey] = java.lang.ref.SoftReference(host)
         return host
@@ -675,7 +723,8 @@ class SettingsActivity : AppCompatActivity() {
             tabBinding.tarjetaIntervalo,
             tabBinding.tarjetaCoordenadas,
             tabBinding.tarjetaModoMapa,
-            tabBinding.tarjetaRadares
+            tabBinding.tarjetaRadares,
+            tabBinding.tarjetaMapFusion
         )
 
         fun aplicarEstadoMaster(activo: Boolean) {
@@ -705,6 +754,13 @@ class SettingsActivity : AppCompatActivity() {
         tabBinding.switchRadares.setOnCheckedChangeListener { _, activo ->
             profilePrefs.putBoolean(Prefs.Key.RADAR_ON, activo)
             MapManager.getInstancia()?.setRadaresActivos(activo)
+        }
+
+        // Fusión GPS+CAN (clave global; HomeActivity la relee vía HomePrefsCache en onResume)
+        tabBinding.switchMapFusion.isChecked =
+            profilePrefs.getBoolean(Prefs.Key.MAP_FUSION_ON, Prefs.Default.MAP_FUSION_ON)
+        tabBinding.switchMapFusion.setOnCheckedChangeListener { _, activo ->
+            profilePrefs.putBoolean(Prefs.Key.MAP_FUSION_ON, activo)
         }
     }
 
@@ -886,27 +942,36 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    @android.annotation.SuppressLint("RepeatOnLifecycleWrongUsage")
     private fun configurarShowHealth(c: FrameLayout) {
-        mostrarTab(c, "gen_health", R.layout.tab_general_health) { v ->
-            val tabBinding = TabGeneralHealthBinding.bind(v)
+        // FIX-AUDIT-1: el bind + los collectors van en onShow (corre en cada entrada,
+        // también al reusar la vista cacheada), no en init. Antes, al volver a Health
+        // desde otra tab, la vista se reusaba, init NO corría y los collectors —ya
+        // cancelados por mostrarTab— no se relanzaban → estado congelado.
+        mostrarTab(
+            c, "gen_health", R.layout.tab_general_health,
+            onShow = { v ->
+                val tabBinding = TabGeneralHealthBinding.bind(v)
+                settingsHealthStatusController.bind(tabBinding, LauncherEventBus.health.value)
+                settingsCanLogController.bind(tabBinding)
 
-            settingsHealthStatusController.bind(tabBinding, LauncherEventBus.health.value)
-            settingsCanLogController.bind(tabBinding)
-
-            sectionStateJob?.cancel()
-            sectionStateJob = lifecycleScope.launch {
-                launch {
-                    LauncherEventBus.health.collectLatest { health ->
-                        settingsHealthStatusController.bind(tabBinding, health)
-                    }
-                }
-                launch {
-                    CanBusDiagnosticLogger.state.collectLatest { state ->
-                        settingsCanLogController.updateCanLogState(tabBinding, state)
+                // FIX-HEALTH-BG: repeatOnLifecycle para no colectar en background (§10.2).
+                sectionStateJob = lifecycleScope.launch {
+                    repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        launch {
+                            LauncherEventBus.health.collectLatest { health ->
+                                settingsHealthStatusController.bind(tabBinding, health)
+                            }
+                        }
+                        launch {
+                            CanBusDiagnosticLogger.state.collectLatest { state ->
+                                settingsCanLogController.updateCanLogState(tabBinding, state)
+                            }
+                        }
                     }
                 }
             }
-        }
+        ) { /* init: estilo estático aplicado en mostrarTab; bind dinámico en onShow */ }
     }
 
     private fun detenerRegistroCanConPermiso() {
@@ -1054,6 +1119,8 @@ class SettingsActivity : AppCompatActivity() {
             onCancel()
             dialog.dismiss()
         }
+        dialog.setOnDismissListener { if (dialogoActivo === dialog) dialogoActivo = null }
+        dialogoActivo = dialog
 
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.show()

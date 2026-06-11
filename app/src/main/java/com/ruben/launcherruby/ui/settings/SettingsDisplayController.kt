@@ -11,8 +11,6 @@ import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.databinding.*
 import android.graphics.Color
-import com.ruben.launcherruby.core.common.AlertUtils
-import androidx.core.widget.addTextChangedListener
 
 class SettingsDisplayController(
     private val activity: AppCompatActivity,
@@ -118,79 +116,12 @@ class SettingsDisplayController(
         binding.btnBrilloAuto.setOnClickListener { selB(false, true) }
     }
 
-    fun bindUnit(binding: TabDisplayUnitBinding) {
-        fun sH(fmt: String, persist: Boolean) {
-            if (persist) profilePrefs.putString(Prefs.Key.FORMATO_HORA, fmt)
-            actualizarEstadoBoton(binding.btn12h, fmt == "12")
-            actualizarEstadoBoton(binding.btn24h, fmt == "24")
-        }
-        sH(profilePrefs.getString(Prefs.Key.FORMATO_HORA, "24"), false)
-        binding.btn12h.setOnClickListener { sH("12", true) }
-        binding.btn24h.setOnClickListener { sH("24", true) }
-
-        fun sD(uni: String, persist: Boolean) {
-            if (persist) profilePrefs.putString(Prefs.Key.UNIDAD_VEL, uni)
-            actualizarEstadoBoton(binding.btnKm, uni == "km")
-            actualizarEstadoBoton(binding.btnMile, uni == "mi")
-        }
-        sD(profilePrefs.getString(Prefs.Key.UNIDAD_VEL, "km"), false)
-        binding.btnKm.setOnClickListener { sD("km", true) }
-        binding.btnMile.setOnClickListener { sD("mi", true) }
-
-        fun sT(uni: String, persist: Boolean) {
-            if (persist) profilePrefs.putString(Prefs.Key.UNIDAD_TEMP, uni)
-            actualizarEstadoBoton(binding.btnCelsius, uni == "C")
-            actualizarEstadoBoton(binding.btnFahrenheit, uni == "F")
-        }
-        sT(profilePrefs.getString(Prefs.Key.UNIDAD_TEMP, "C"), false)
-        binding.btnCelsius.setOnClickListener { sT("C", true) }
-        binding.btnFahrenheit.setOnClickListener { sT("F", true) }
-    }
-
-    fun bindGps(binding: TabDisplayGpsBinding) {
-        binding.switchGpsMaster.isChecked = profilePrefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
-        binding.switchGpsMaster.setOnCheckedChangeListener { _, c -> profilePrefs.putBoolean(Prefs.Key.GPS_ACTIVADO, c) }
-
-        fun selMapStyle(m: String, persist: Boolean) {
-            if (persist) profilePrefs.putString(Prefs.Key.MAP_STYLE_MODE, m)
-            actualizarEstadoBoton(binding.btnMapStyleAuto, m == "auto")
-            actualizarEstadoBoton(binding.btnMapStyleLight, m == "light")
-            actualizarEstadoBoton(binding.btnMapStyleDark, m == "dark")
-            actualizarEstadoBoton(binding.btnMapStyleTheme, m == "theme")
-        }
-        selMapStyle(profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, "auto"), false)
-        binding.btnMapStyleAuto.setOnClickListener { selMapStyle("auto", true) }
-        binding.btnMapStyleLight.setOnClickListener { selMapStyle("light", true) }
-        binding.btnMapStyleDark.setOnClickListener { selMapStyle("dark", true) }
-        binding.btnMapStyleTheme.setOnClickListener { selMapStyle("theme", true) }
-
-        binding.switchRadares.isChecked = profilePrefs.getBoolean(Prefs.Key.RADAR_ON, true)
-        binding.switchRadares.setOnCheckedChangeListener { _, c -> profilePrefs.putBoolean(Prefs.Key.RADAR_ON, c) }
-
-        binding.switchVelocimetro.isChecked = profilePrefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
-        binding.switchVelocimetro.setOnCheckedChangeListener { _, c -> profilePrefs.putBoolean(Prefs.Key.VELOCIMETRO_ON, c) }
-
-        val initInt = (profilePrefs.getLong(Prefs.Key.GPS_INTERVALO_MS, 2000L) / 1000L).toInt()
-        binding.seekGpsIntervalo.max = 10
-        binding.seekGpsIntervalo.progress = initInt
-        binding.txtGpsIntervaloValor.text = "${initInt}s"
-        binding.seekGpsIntervalo.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, f: Boolean) { binding.txtGpsIntervaloValor.text = "${p}s" }
-            override fun onStartTrackingTouch(sb: SeekBar?) { /* No-op */ }
-            override fun onStopTrackingTouch(sb: SeekBar?) { profilePrefs.putLong(Prefs.Key.GPS_INTERVALO_MS, (sb?.progress ?: 2) * 1000L) }
-        })
-
-        binding.etLatDefault.setText(profilePrefs.getString(Prefs.Key.LAT_DEFAULT_STR, "40.965"))
-        binding.etLonDefault.setText(profilePrefs.getString(Prefs.Key.LON_DEFAULT_STR, "-5.664"))
-        binding.btnGuardarCoordenadas.setOnClickListener {
-            profilePrefs.putString(Prefs.Key.LAT_DEFAULT_STR, binding.etLatDefault.text.toString())
-            profilePrefs.putString(Prefs.Key.LON_DEFAULT_STR, binding.etLonDefault.text.toString())
-            AlertUtils.show(activity, "Coordenadas guardadas")
-        }
-        binding.btnObtenerActuales.setOnClickListener {
-            AlertUtils.show(activity, "Obteniendo...")
-        }
-    }
+    // FIX-DEADCODE: bindUnit() y bindGps() eliminados — nunca se llamaban.
+    // SettingsActivity hace su propio cableado (configurarShowUnit / setupGpsSwitches),
+    // y la copia muerta de bindGps era una versión vieja y divergente: sin grey-out
+    // del master, sin hook a MapManager.setRadaresActivos, sin validación de
+    // coordenadas, sin la tarjeta de fusión GPS+CAN y con un botón "Obteniendo..."
+    // falso. Mantenerla era una trampa de regresión si alguien la recableaba.
 
     fun bindNoche(binding: TabDisplayNocheBinding) {
         val btns = mapOf(

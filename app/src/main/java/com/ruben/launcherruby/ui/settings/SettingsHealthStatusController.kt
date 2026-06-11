@@ -298,9 +298,9 @@ class SettingsHealthStatusController(
             JancarAppCatalog.preferredNativeRadioPackage(activity)?.let { radioPackage ->
                 profilePrefs.putString(Prefs.Key.MUSICA_PKG_PREF, radioPackage)
             }
-            profilePrefs.putBoolean("neon_glow_enabled", false)
-            profilePrefs.putBoolean("metal_glow_enabled", false)
-            profilePrefs.putBoolean("thermal_glow_enabled", false)
+            profilePrefs.putBoolean(Prefs.Key.NEON_GLOW_ON, false)
+            profilePrefs.putBoolean(Prefs.Key.METAL_GLOW_ON, false)
+            profilePrefs.putBoolean(Prefs.Key.THERMAL_GLOW_ON, false)
             binding.rowRadioModeValue.text = "ON"
             binding.btnApplyRadioMode.text = "MODO RADIO ACTIVO"
             AlertUtils.show(activity, "Modo radio real aplicado")

@@ -12,6 +12,8 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
@@ -220,6 +222,12 @@ class MusicManager(
     // FIX-C2: profilePrefs ahora es parámetro del constructor (ver firma de clase).
     private val publicationLock = Any()
     private val lifecycleGeneration = AtomicLong(0L)
+
+    // AUDIT Codex música #1: registrar mediaCallback con un Handler de Main.
+    // Sin Handler, MediaController.Callback puede llegar por Binder/otro hilo en
+    // ROMs chinas AC8257, y onMetadataChanged/onPlaybackStateChanged escriben
+    // perfilCache (documentado Main-thread). Mismo criterio que FIX-SESSION-THREAD.
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var ultimoEstadoRadioValido: MusicState? = null
     private var ultimaCaratulaRadioValida: Bitmap? = null
@@ -461,7 +469,7 @@ class MusicManager(
         albumArt.invalidateTitleKey()
         lastRegexTitle             = null
         lastRegexArtist            = null
-        controladorActivo?.registerCallback(mediaCallback)
+        controladorActivo?.registerCallback(mediaCallback, mainHandler)
 
         // FIX-PKG-PREF: si la nueva sesión activa es de una app distinta al paquete
         // preferido Y está reproduciendo/buffering activamente, actualizamos el preferido.

@@ -80,6 +80,11 @@ class HomeLocationStatusController(
     }
 
     fun stopGps() {
+        // AUDIT Codex mapas #4: marcar el listener inerte ANTES de removeUpdates().
+        // Si la ROM lanza y no desregistra de verdad, el listener viejo podría seguir
+        // recibiendo fixes (duplicando callbacks hasta que muera la WeakReference).
+        // Con active=false, onLocationChanged() retorna de inmediato aunque siga vivo.
+        locationListener?.active = false
         try {
             locationListener?.let { locationManager?.removeUpdates(it) }
         } catch (_: Exception) {
@@ -151,7 +156,12 @@ class HomeLocationStatusController(
     ) : LocationListener {
         private val controllerRef = java.lang.ref.WeakReference(controller)
 
+        // AUDIT Codex mapas #4: flag de inercia. stopGps() lo pone a false antes
+        // de removeUpdates(); aunque la ROM no desregistre, este listener no actúa.
+        @Volatile var active = true
+
         override fun onLocationChanged(location: Location) {
+            if (!active) return
             val controller = controllerRef.get() ?: return
             if (controller.isActivityDestroyed()) return
 
