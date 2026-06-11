@@ -145,6 +145,7 @@ class HomeActivity : AppCompatActivity() {
     private var cachePaletteKey:      Long = -1L
     private var cachePaletteResult:   HomePaletteExtractor.Result? = null
     private var paletteSolicitadaKey: Long = -1L
+    private var dynamicMusicPaletteApplied = false
     private var radioWaveDefaultHeight = 0
     private var songTextNormalSizePx = 0f
     private var artistTextNormalSizePx = 0f
@@ -210,7 +211,7 @@ class HomeActivity : AppCompatActivity() {
                     locationFusionAdapter.reset()
                     loc
                 }
-                mapManager?.actualizarPosicion(fused)
+                fused?.let { mapManager?.actualizarPosicion(it) }
             },
             updateWeatherPosition = { viewModel.weatherManager.actualizarPosicionGps(it) }
         )
@@ -522,6 +523,7 @@ class HomeActivity : AppCompatActivity() {
             iconCache.evictAll()
             cachePaletteResult = null
             cachePaletteKey = -1L
+            dynamicMusicPaletteApplied = false
         }
     }
 
@@ -1081,6 +1083,8 @@ class HomeActivity : AppCompatActivity() {
         actualizarIconoApp(state)
         actualizarProgreso(state)
         // WOW Factor: Animaciones Reactivas (Glow)
+        // Canvas controla el fondo animado especial; el aura de carátula conserva
+        // el comportamiento previo para no apagar efectos en perfiles existentes.
         if (state.reproduciendo && !fmTunerModeActive && MotionSettingsManager.allowsDecorativeMotion(prefsCache.motionMode)) {
             if (albumGlowAnimator == null && views.albumGlowView != null) {
                 albumGlowAnimator = ObjectAnimator.ofFloat(views.albumGlowView, "alpha", 0.4f, 0.9f).apply {
@@ -1356,6 +1360,7 @@ class HomeActivity : AppCompatActivity() {
                 aplicarFondoDinamico(bitmap)
             } else {
                 paletteJob?.cancel()
+                dynamicMusicPaletteApplied = false
                 aplicarTemaSeleccionado()
             }
             aplicarEfectoAura(bitmap)
@@ -1384,6 +1389,7 @@ class HomeActivity : AppCompatActivity() {
         if (!musicManager.esRadioActiva()) {
             paletteJob?.cancel()
             blurJob?.cancel()
+            dynamicMusicPaletteApplied = false
             views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
             aplicarTemaSeleccionado()
             views.albumGlowView?.setImageDrawable(null)
@@ -1473,12 +1479,15 @@ class HomeActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         val dynamicBg = prefsCache.dynamicAlbumBackground
         if (dynamicBg) {
+            dynamicMusicPaletteApplied = true
+            aplicarModoCanvasMusical()
             views.animatedBackground?.setColores(result.vibrant, result.dimmed)
             views.backgroundGradient?.setColorFilter(result.dimmed, android.graphics.PorterDuff.Mode.MULTIPLY)
             aplicarColorProgreso(result.vibrant)
             views.radioWaveView?.setColor(result.vibrant)
             sincronizarLedsFisicos(result.led)
         } else {
+            dynamicMusicPaletteApplied = false
             aplicarTemaSeleccionado()
             val themeColor = colorAcentoActual()
             aplicarColorProgreso(themeColor)
@@ -1502,6 +1511,8 @@ class HomeActivity : AppCompatActivity() {
             views.txtKmh?.let { add(it) }
         }
         ThemeManager.applyTheme(tema, views.animatedBackground, views.backgroundGradient, accent)
+        dynamicMusicPaletteApplied = false
+        aplicarModoCanvasMusical()
         aplicarPreferenciaMovimiento()
         mapManager?.notificarCambioTemaLauncher()
     }
@@ -1509,6 +1520,7 @@ class HomeActivity : AppCompatActivity() {
     private fun aplicarPreferenciaMovimiento() {
         val mode = prefsCache.motionMode
         val allowsMotion = MotionSettingsManager.allowsDecorativeMotion(mode)
+        aplicarModoCanvasMusical()
         if (allowsMotion) {
             views.animatedBackground?.reanudarAnimador()
         } else {
@@ -1520,6 +1532,20 @@ class HomeActivity : AppCompatActivity() {
         }
         mapManager?.setAnimacionesDecorativas(allowsMotion)
     }
+
+    private fun aplicarModoCanvasMusical() {
+        views.animatedBackground?.let { background ->
+            background.setCanvasIntensity(prefsCache.musicCanvasIntensity)
+            background.setCanvasMode(isMusicCanvasActivo())
+        }
+    }
+
+    private fun isMusicCanvasActivo(): Boolean =
+        prefsCache.dynamicAlbumBackground &&
+                prefsCache.musicCanvasBackground &&
+                ultimoEstado?.esCaratulaParaPalette == true &&
+                dynamicMusicPaletteApplied &&
+                MotionSettingsManager.allowsDecorativeMotion(prefsCache.motionMode)
 
     private fun colorAcentoActual(): Int {
         val themeName = prefsCache.uiTheme
