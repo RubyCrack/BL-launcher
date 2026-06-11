@@ -38,19 +38,19 @@ class SettingsThemeController(
         configurarDashboardCards(binding)
         configurarModularSlots(binding)
 
-        binding.switchNeonGlow.isChecked = profilePrefs.getBoolean("neon_glow_enabled", true)
+        binding.switchNeonGlow.isChecked = profilePrefs.getBoolean(Prefs.Key.NEON_GLOW_ON, Prefs.Default.NEON_GLOW_ON)
         binding.switchNeonGlow.setOnCheckedChangeListener { _, isChecked ->
-            profilePrefs.putBoolean("neon_glow_enabled", isChecked)
+            profilePrefs.putBoolean(Prefs.Key.NEON_GLOW_ON, isChecked)
         }
 
-        binding.switchMetalGlow.isChecked = profilePrefs.getBoolean("metal_glow_enabled", true)
+        binding.switchMetalGlow.isChecked = profilePrefs.getBoolean(Prefs.Key.METAL_GLOW_ON, Prefs.Default.METAL_GLOW_ON)
         binding.switchMetalGlow.setOnCheckedChangeListener { _, isChecked ->
-            profilePrefs.putBoolean("metal_glow_enabled", isChecked)
+            profilePrefs.putBoolean(Prefs.Key.METAL_GLOW_ON, isChecked)
         }
 
-        binding.switchThermalGlow.isChecked = profilePrefs.getBoolean("thermal_glow_enabled", true)
+        binding.switchThermalGlow.isChecked = profilePrefs.getBoolean(Prefs.Key.THERMAL_GLOW_ON, Prefs.Default.THERMAL_GLOW_ON)
         binding.switchThermalGlow.setOnCheckedChangeListener { _, isChecked ->
-            profilePrefs.putBoolean("thermal_glow_enabled", isChecked)
+            profilePrefs.putBoolean(Prefs.Key.THERMAL_GLOW_ON, isChecked)
         }
     }
 

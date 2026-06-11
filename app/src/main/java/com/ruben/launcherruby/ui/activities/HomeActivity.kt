@@ -54,6 +54,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.features.maps.LocationFusionAdapter
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.features.music.MusicManager
@@ -137,6 +138,7 @@ class HomeActivity : AppCompatActivity() {
     private var cacheUltimoBoost:     String? = null
     private var cacheUltimaTelemetria:String? = null
     private var cacheUltimoTermico:   String? = null
+    private var cacheUltimaTempCan:   String? = null
     private var cacheUltimoReloj:     String? = null
     private var cacheUltimoTitulo:    String? = null
     private var cacheUltimoPaquete:   String? = null
@@ -181,6 +183,17 @@ class HomeActivity : AppCompatActivity() {
             updateThermalPerformance = ::actualizarEstadoTermicoPerformance
         )
     }
+    // Fusión GPS+CAN (claude_proposal.md, P1): veto de fixes imposibles + filtro
+    // complementario usando la velocidad real del vehículo. El flag se relee de
+    // prefsCache (refresh en onResume) → el toggle de Settings aplica sin reiniciar.
+    // Flag OFF (default) ⇒ passthrough exacto al comportamiento anterior, revertible (A5).
+    private val locationFusionAdapter by lazy {
+        LocationFusionAdapter(vehicleSpeedKmh = {
+            val s = viewModel.carManager.state.value
+            // velocidad = CAN/OBD ya resuelta (km/h); inválida si ambas fuentes en timeout.
+            if (s.canTimedOut && s.obdTimedOut) null else s.velocidad
+        })
+    }
     private val locationStatusController by lazy {
         HomeLocationStatusController(
             this,
@@ -188,7 +201,17 @@ class HomeActivity : AppCompatActivity() {
             lifecycleScope,
             isActivityDestroyed = { isDestroyed || isFinishing },
             updateSpeedText = { views.txtVelocidad?.text = it },
-            updateMapPosition = { mapManager?.actualizarPosicion(it) },
+            updateMapPosition = { loc ->
+                val fused = if (prefsCache.mapFusionOn) {
+                    locationFusionAdapter.fuse(loc)
+                } else {
+                    // OFF: olvida el estado para que un re-ON arranque limpio,
+                    // sin vetar el primer fix contra una posición antigua.
+                    locationFusionAdapter.reset()
+                    loc
+                }
+                mapManager?.actualizarPosicion(fused)
+            },
             updateWeatherPosition = { viewModel.weatherManager.actualizarPosicionGps(it) }
         )
     }
@@ -207,6 +230,9 @@ class HomeActivity : AppCompatActivity() {
 
     private var dashboardActual:   String? = null
     private var ultimoEstadoNoche: Boolean? = null
+    // FIX-MCU-TRANSITION: solo reaccionar a transiciones de marcha atrás,
+    // no a cada emisión de McuState (freno/ACC/keys).
+    private var ultimoReverseActive: Boolean? = null
     private var isNeedleSweepActive = false
     private var hasPerformedSweep = false
     private var cacheRealTelemetryState: TelemetryUiState? = null
@@ -427,6 +453,12 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        // FIX-PROGRESS-BG: el loop de progreso (1 Hz) vivía en lifecycleScope y
+        // seguía despertando el Main Thread con la Activity invisible (música en
+        // otra app encima). Se cancela aquí; al volver, repeatOnLifecycle re-colecta
+        // musicManager.state → onMusicStateChanged → actualizarProgreso lo relanza.
+        progressJob?.cancel()
+        progressJob = null
         viewModel.desregistrarTelemetria()
         mapManager?.detener()
         super.onStop()
@@ -482,6 +514,15 @@ class HomeActivity : AppCompatActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         mapManager?.bajaMemoria()
+        // FIX-TRIM-CACHES: con UI oculta y el LMK del AC8257 presionando, soltar
+        // las cachés regenerables: iconos (hasta 512 KB de Drawables) y el último
+        // resultado de Palette. Se regeneran solas al volver (decode IO / re-extract).
+        // No se toca cacheUltimoPaquete: la view sigue reteniendo el icono visible.
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            iconCache.evictAll()
+            cachePaletteResult = null
+            cachePaletteKey = -1L
+        }
     }
 
     override fun onDestroy() {
@@ -503,6 +544,10 @@ class HomeActivity : AppCompatActivity() {
         // FIX: cerrar selector de música para que coroutines pendientes no
         // accedan a un PopupWindow ya dismissed.
         musicAppSelectorController.dismiss()
+        // FIX-AUDIT-4: cerrar diálogos modales de los controllers para no filtrar
+        // ventanas si la Activity se destruye/recrea con uno abierto.
+        appFallbackController.dismissDialogs()
+        startupPermissionsController.dismissDialogs()
         // FIX: limpiar el perfil activo del controlador de auto-launch.
         // Si HomeActivity se recrea (p.ej. cambio de dashboard), el auto-launch
         // puede volver a dispararse para ese perfil sin afectar a otros perfiles.
@@ -619,9 +664,11 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun aplicarWowModeEfectos() {
-        val neon = prefs.getBoolean("neon_glow_enabled", true)
-        val thermal = prefs.getBoolean("thermal_glow_enabled", true)
-        val metal = prefs.getBoolean("metal_glow_enabled", true)
+        // AUDIT Codex #5: glow ahora perfilado (PROFILE_KEYS). Debe leerse por
+        // profilePrefs, no por el store global, o reaparece el split-store de MAP_FUSION.
+        val neon = profilePrefs.getBoolean(Prefs.Key.NEON_GLOW_ON, Prefs.Default.NEON_GLOW_ON)
+        val thermal = profilePrefs.getBoolean(Prefs.Key.THERMAL_GLOW_ON, Prefs.Default.THERMAL_GLOW_ON)
+        val metal = profilePrefs.getBoolean(Prefs.Key.METAL_GLOW_ON, Prefs.Default.METAL_GLOW_ON)
 
         views.tachoViewCard?.isNeonGlowEnabled = neon
         views.radioWaveView?.setThermalGlow(thermal)
@@ -736,18 +783,32 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun onMcuStateChanged(state: com.ruben.launcherruby.utils.McuState) {
+    private fun onMcuStateChanged(state: McuState) {
+        // FIX-MCU-TRANSITION: McuState también emite por freno, ACC y key events —
+        // sin esta guardia, cada pisada de freno re-ejecutaba mapView.onResume(),
+        // gestionarVisualizador() y aplicarPreferenciaMovimiento() en Main Thread.
+        // Solo nos interesa la TRANSICIÓN de marcha atrás.
+        if (state.reverseActive == ultimoReverseActive) return
+        ultimoReverseActive = state.reverseActive
+
         if (state.reverseActive) {
             views.animatedBackground?.pausarAnimador()
             albumGlowAnimator?.cancel()
             views.albumGlowView?.alpha = 0f
-            views.albumGlowView?.visibility = android.view.View.GONE
+            views.albumGlowView?.visibility = View.GONE
             views.radioWaveView?.let(::ocultarVisualizador)
             mapManager?.pausar()
         } else {
             aplicarPreferenciaMovimiento()
             gestionarVisualizador(musicManager.state.value)
-            mapManager?.reanudar()
+            // FIX-MCU-LIFECYCLE: el collector sigue vivo entre onPause y onStop
+            // (repeatOnLifecycle STARTED). Sin esta guardia podíamos hacer
+            // mapView.onResume() con la Activity pausada — violación de ciclo de
+            // vida del MapView (contexto GL) en el GE8300. onResume() de la
+            // Activity ya llama a mapManager.reanudar() cuando toca.
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                mapManager?.reanudar()
+            }
         }
     }
 
@@ -958,11 +1019,20 @@ class HomeActivity : AppCompatActivity() {
         // FIX-M4: En Classic, CAN escribe a su propio TextView (txtMapTempCanbus).
         // En Card, solo sobreescribimos txtTiempoDock si hay dato CAN real,
         // para que el weather API no compita con CAN por el mismo widget.
-        tempTexto?.let { txt ->
-            classicUi?.txtMapTempCanbus?.text = txt
-            // Card: txtTiempoDock muestra CAN cuando disponible (CAN es más fiable)
-            cardUi?.txtTiempoDock?.text = txt
+        // FIX-TEMP-DIRTYCHECK: este método corre por cada tick de telemetría
+        // (ráfagas CAN coalescidas a ~40 ms). setText sin dirty-check fuerza
+        // relayout del TextView aunque el valor no cambie — era el único path
+        // de telemetría sin caché. cacheUltimaTempCan también informa a
+        // onWeatherUiStateChanged de quién es el dueño del dock (CAN > weather).
+        if (tempTexto == null) {
+            cacheUltimaTempCan = null   // sin CAN: weather recupera el dock
+            return
         }
+        if (tempTexto == cacheUltimaTempCan) return
+        cacheUltimaTempCan = tempTexto
+        classicUi?.txtMapTempCanbus?.text = tempTexto
+        // Card: txtTiempoDock muestra CAN cuando disponible (CAN es más fiable)
+        cardUi?.txtTiempoDock?.text = tempTexto
     }
 
     private fun actualizarLucesModoNoche(state: CarTelemetryManager.CarState) {
@@ -985,8 +1055,13 @@ class HomeActivity : AppCompatActivity() {
             it.txtMapEmoji.alpha = state.staleAlpha
         }
         cardUi?.let {
-            views.txtTiempoDock?.text = state.textoCorto
-            it.txtTiempoDock.alpha = state.staleAlpha
+            // FIX-TEMP-DIRTYCHECK: si CAN posee el dock (cacheUltimaTempCan != null),
+            // weather no lo pisa ni le aplica su alpha de staleness — antes cada
+            // refresh de weather sobreescribía el dato CAN hasta el siguiente tick.
+            if (cacheUltimaTempCan == null) {
+                views.txtTiempoDock?.text = state.textoCorto
+                it.txtTiempoDock.alpha = state.staleAlpha
+            }
             it.txtWeatherDesc.text = state.weatherDesc
             it.txtWeatherDesc.alpha = state.staleAlpha
             it.txtTempSourceLabel.text = state.sourceLabel
@@ -1272,7 +1347,12 @@ class HomeActivity : AppCompatActivity() {
     private fun procesarNuevaCaratula(bitmap: Bitmap?, setBitmap: Boolean = true) {
         if (bitmap != null) {
             if (setBitmap) views.imgAlbum?.setImageBitmap(bitmap)
-            if (ultimoEstado?.esCaratulaParaPalette == true) {
+            // FIX-AUDIT-5: solo extraer Palette si el fondo dinámico está activo.
+            // Antes se llamaba a aplicarFondoDinamico() para toda carátula real
+            // aunque DYNAMIC_ALBUM_BACKGROUND estuviese OFF: HomePaletteExtractor.extract
+            // corría y su resultado se descartaba en aplicarPaletteResult → CPU/GPU
+            // desperdiciada y microtirones al cambiar de canción en radios lentas (§7/§13).
+            if (ultimoEstado?.esCaratulaParaPalette == true && prefsCache.dynamicAlbumBackground) {
                 aplicarFondoDinamico(bitmap)
             } else {
                 paletteJob?.cancel()
@@ -1545,7 +1625,16 @@ class HomeActivity : AppCompatActivity() {
         views.txtNavDist?.text = d
         views.txtNavStreet?.text = c
     }
-    private fun solicitarPermisoSiNecesario() { if (!musicManager.tienePermisoNotificaciones()) runCatching { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) } }
+    // FIX-AUDIT-8: antes lanzaba los ajustes del sistema en CADA arranque sin el
+    // permiso de notification listener — invasivo. Ahora se auto-abre una sola vez;
+    // después el usuario lo concede desde Settings → General → Permisos (que abre
+    // el mismo ACTION_NOTIFICATION_LISTENER_SETTINGS). No bloquea Home.
+    private fun solicitarPermisoSiNecesario() {
+        if (musicManager.tienePermisoNotificaciones()) return
+        if (prefs.getBoolean(Prefs.Key.NOTIF_LISTENER_PROMPTED, false)) return
+        prefs.edit { putBoolean(Prefs.Key.NOTIF_LISTENER_PROMPTED, true) }
+        runCatching { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
+    }
 
     private fun View.setBounceClickListener(action: (View) -> Unit) {
         setOnClickListener { v ->
@@ -1599,10 +1688,10 @@ class HomeActivity : AppCompatActivity() {
             b.btnBuscar.setOnClickListener { val q = b.editBusqueda.text.toString(); if (q.isNotBlank()) mapManager?.buscar(q) }
         }
         cardUi?.let { b ->
-            views.btnZoomInCard?.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) }
-            views.btnZoomOutCard?.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) }
-            views.btnVolume?.setOnClickListener { (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_SAME, android.media.AudioManager.FLAG_SHOW_UI) }
-            views.btnCompass?.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
+            // FIX-DEAD-LISTENERS: los listeners de zoom/volumen/brújula vivían aquí
+            // duplicados, pero en card configurarBotones() corre ANTES de
+            // inflarComponentesPesados() → views.btnZoomInCard etc. eran null y las
+            // 4 líneas eran no-ops. El cableado real es configurarBotonesMapaCard().
             b.weatherWidget.setOnClickListener { viewModel.weatherManager.pedirConPrefs(true) }
         }
     }

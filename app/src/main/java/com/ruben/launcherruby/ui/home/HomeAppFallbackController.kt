@@ -25,6 +25,15 @@ class HomeAppFallbackController(
     private val profilePrefs: ProfilePrefsManager
 ) {
 
+    // FIX-AUDIT-4: diálogo modal rastreado para cerrarlo en onDestroy (WindowLeaked).
+    private var activeDialog: AlertDialog? = null
+
+    /** Cierra el selector si está abierto. Llamar desde HomeActivity.onDestroy. */
+    fun dismissDialogs() {
+        activeDialog?.dismiss()
+        activeDialog = null
+    }
+
     fun launchOrSelect(
         title: String,
         currentPackage: String,
@@ -68,6 +77,8 @@ class HomeAppFallbackController(
             onSelect(packageName)
             dialog.dismiss()
         }
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
         dialog.show()
         AppSelectionDialogStyler.prepareWindow(dialog.window)
     }

@@ -55,6 +55,9 @@ object Prefs {
         const val LON_TRABAJO        = "lon_trabajo"
         const val MAP_STYLE_MODE     = "map_style_mode"
         const val RADAR_ON           = "radar_enabled"
+        // Fusión GPS+CAN (LocationFusionEngine). Sub-flag steering: OFF hasta calibrar (Q6).
+        const val MAP_FUSION_ON          = "map_fusion_enabled"
+        const val MAP_FUSION_STEERING_ON = "map_fusion_steering_enabled"
 
         // ── Modo nocturno ─────────────────────────────────────────────────
         const val MODO_NOCHE         = "modo_noche"
@@ -80,12 +83,20 @@ object Prefs {
         const val MUSICA_PKG_PREF       = "musica_paquete_preferido"
         const val RADIO_VISUALIZER      = "radio_visualizer"
         const val MUSICA_PERMISO_PEDIDO = "permiso_musica_pedido"
+        const val NOTIF_LISTENER_PROMPTED = "notif_listener_prompted"
         const val AUTO_RESUME           = "auto_resume"
         const val SHOW_MUSIC_WIDGET     = "show_music_widget"
         const val MUSIC_PROGRESS_STYLE  = "music_progress_style"
         const val WAVE_MODE             = "wave_mode"
         const val DYNAMIC_ALBUM_BACKGROUND = "dynamic_album_background"
         const val VINYL_EFFECT          = "vinyl_effect"
+
+        // ── Efectos visuales WOW (antes claves literales, audit Codex #5) ─────
+        // Perfilados, como tema/movimiento/fondo dinámico: el glow es estética
+        // de perfil, no global.
+        const val NEON_GLOW_ON          = "neon_glow_enabled"
+        const val THERMAL_GLOW_ON       = "thermal_glow_enabled"
+        const val METAL_GLOW_ON         = "metal_glow_enabled"
 
         // ── Slots modulares ───────────────────────────────────────────────
         const val SLOT_CARD_A = "slot_card_a"
@@ -123,6 +134,9 @@ object Prefs {
         const val GPS_DISTANCIA   = 10f
         const val MAP_STYLE_MODE  = "auto"
         const val RADAR_ON        = true
+        // OFF hasta validar en la unidad real (A/B revertible, proposal Q1)
+        const val MAP_FUSION_ON          = false
+        const val MAP_FUSION_STEERING_ON = false
 
         const val MODO_NOCHE      = "auto"
         const val NOCHE_HORA_INI  = 21
@@ -151,6 +165,11 @@ object Prefs {
         const val WAVE_MODE         = "simulated"
         const val DYNAMIC_ALBUM_BACKGROUND = false
         const val VINYL_EFFECT      = false
+
+        // Glow ON por defecto (comportamiento histórico de las claves literales).
+        const val NEON_GLOW_ON      = true
+        const val THERMAL_GLOW_ON   = true
+        const val METAL_GLOW_ON     = true
 
         // FIX 3: defaults faltantes — PROFILE_KEYS sin constante de respaldo
         const val WALLPAPER_PATH    = ""

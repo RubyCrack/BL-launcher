@@ -1,0 +1,226 @@
+package com.ruben.launcherruby.features.maps
+
+import com.ruben.launcherruby.features.maps.LocationFusionEngine.Source
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+/**
+ * Tests T1–T12 de claude_proposal.md §6 — primer banco de tests JVM del proyecto.
+ * El motor es puro (sin Android), así que corren sin Robolectric.
+ */
+class LocationFusionEngineTest {
+
+    private val baseLat = 40.0
+    private val baseLng = -3.7
+
+    /** Motor con estado inicial: primer fix GPS en (baseLat, baseLng), rumbo Norte. */
+    private fun engineWithFirstFix(
+        cfg: LocationFusionEngine.Config = LocationFusionEngine.Config(),
+        nowMs: Long = 1_000L,
+        bearing: Float? = 0f
+    ): LocationFusionEngine {
+        val e = LocationFusionEngine(cfg)
+        e.onVehicleSpeed(13.89f, valid = true, nowMs = nowMs) // ~50 km/h, "moving"
+        val fix = e.onGpsFix(baseLat, baseLng, 5f, bearing, bearing != null, nowMs)
+        assertNotNull(fix)
+        assertEquals(Source.GPS_RAW, fix!!.source)
+        return e
+    }
+
+    // T1. Dead reckoning recto: 50 km/h al Norte durante 2 s → delta lat esperado.
+    @Test
+    fun t1_straightLineDeadReckoning() {
+        val e = engineWithFirstFix()
+        val speed = 13.89f // 50 km/h
+        val fix = e.predict(speed, null, 0L, reverse = false, nowMs = 3_000L)!!
+        assertEquals(Source.DEAD_RECKONED, fix.source)
+        val expectedDLat = (speed * 2.0) / 111_320.0 // hacia el Norte: todo a lat
+        assertEquals(baseLat + expectedDLat, fix.lat, 1e-6)
+        assertEquals(baseLng, fix.lng, 1e-7) // sin movimiento Este
+    }
+
+    // T2. Veto: salto de 300 m mientras CAN dice 40 km/h se atenúa fuerte; el punto no teleporta.
+    @Test
+    fun t2_impossibleJumpIsVetoed() {
+        val e = engineWithFirstFix()
+        e.onVehicleSpeed(11.1f, valid = true, nowMs = 1_500L) // 40 km/h
+        // 300 m al Norte ≈ 0.002695° lat, 1 s después. Plausible ≈ 11.1*1.5 + 5 + 8 ≈ 30 m.
+        val jumpLat = baseLat + 300.0 / 111_320.0
+        val fix = e.onGpsFix(jumpLat, baseLng, 5f, null, false, 2_000L)!!
+        val movedM = LocationFusionEngine.distanceM(baseLat, baseLng, fix.lat, fix.lng)
+        assertTrue("vetoed fix moved $movedM m; should be far less than 300", movedM < 100.0)
+    }
+
+    // T3. Mezcla complementaria: un fix de mala accuracy (45 m) mueve menos que uno bueno (5 m).
+    @Test
+    fun t3_complementaryBlendByAccuracy() {
+        val targetLat = baseLat + 20.0 / 111_320.0 // 20 m al Norte, plausible
+
+        val good = engineWithFirstFix()
+        val goodFix = good.onGpsFix(targetLat, baseLng, 5f, null, false, 2_000L)!!
+        val goodMove = LocationFusionEngine.distanceM(baseLat, baseLng, goodFix.lat, goodFix.lng)
+
+        val poor = engineWithFirstFix()
+        val poorFix = poor.onGpsFix(targetLat, baseLng, 45f, null, false, 2_000L)!!
+        val poorMove = LocationFusionEngine.distanceM(baseLat, baseLng, poorFix.lat, poorFix.lng)
+
+        assertTrue("good=$goodMove poor=$poorMove", goodMove > poorMove)
+    }
+
+    // T4. Hueco y re-enganche: GPS en silencio 8 s con CAN válido → DEAD_RECKONED; buen fix → GPS_CORRECTED.
+    @Test
+    fun t4_gapThenRelock() {
+        val e = engineWithFirstFix()
+        var now = 1_000L
+        var last: LocationFusionEngine.Fix? = null
+        repeat(32) { // 8 s a 4 Hz
+            now += 250L
+            last = e.predict(13.89f, null, 0L, reverse = false, nowMs = now)
+        }
+        assertEquals(Source.DEAD_RECKONED, last!!.source)
+        val relock = e.onGpsFix(last!!.lat, last!!.lng, 5f, 0f, true, now + 250L)!!
+        assertEquals(Source.GPS_CORRECTED, relock.source)
+    }
+
+    // T5. Ventana acotada: GPS en silencio > maxDeadReckonMs → HOLD (sin punto fugitivo).
+    @Test
+    fun t5_boundedWindowHold() {
+        val e = engineWithFirstFix()
+        val fix = e.predict(13.89f, null, 0L, reverse = false, nowMs = 1_000L + 12_001L)!!
+        assertEquals(Source.HOLD, fix.source)
+        assertEquals(baseLat, fix.lat, 1e-9)
+        assertEquals(baseLng, fix.lng, 1e-9)
+    }
+
+    // T6. Marcha atrás: reverseActive → HOLD (posición congelada, sin dead-reckon).
+    @Test
+    fun t6_reverseIsHold() {
+        val e = engineWithFirstFix()
+        val fix = e.predict(5f, 30f, 0L, reverse = true, nowMs = 2_000L)!!
+        assertEquals(Source.HOLD, fix.source)
+        assertEquals(baseLat, fix.lat, 1e-9)
+        assertEquals(baseLng, fix.lng, 1e-9)
+    }
+
+    // T7. Vehículo parado (speed 0) → posición mantenida, sin deriva.
+    @Test
+    fun t7_stoppedVehicleNoDrift() {
+        val e = engineWithFirstFix()
+        var now = 1_000L
+        repeat(10) {
+            now += 250L
+            val fix = e.predict(0f, null, 0L, reverse = false, nowMs = now)!!
+            assertEquals(Source.HOLD, fix.source)
+            assertEquals(baseLat, fix.lat, 1e-9)
+            assertEquals(baseLng, fix.lng, 1e-9)
+        }
+    }
+
+    // T8. Yaw por volante (G6): velocidad y volante constantes N segundos → el rumbo cambia
+    //     según el modelo bicicleta; signos opuestos producen deltas opuestos.
+    @Test
+    fun t8_steeringYawBicycleModel() {
+        val cfg = LocationFusionEngine.Config()
+        val speed = 13.89f
+        val steering = 13f // → roadWheel ≈ 2.5°: yawRate ≈ 13.2°/s, por debajo del clamp (16.2°/s a 50 km/h)
+        // Delta esperado por tick de 0.25 s:
+        val roadWheel = steering / cfg.steeringToRoadWheelRatio
+        val yawRate = (speed / cfg.wheelbaseM) * kotlin.math.tan(Math.toRadians(roadWheel.toDouble()))
+        val expectedPerTick = Math.toDegrees(yawRate * 0.25)
+
+        val right = engineWithFirstFix(cfg)
+        var now = 1_000L
+        var headingR = 0f
+        repeat(8) { // 2 s
+            now += 250L
+            headingR = right.predict(speed, steering, 0L, false, now)!!.headingDeg
+        }
+        val expectedTotal = expectedPerTick * 8
+        assertEquals(expectedTotal, headingR.toDouble(), expectedTotal * 0.05 + 0.1)
+
+        val left = engineWithFirstFix(cfg)
+        now = 1_000L
+        var headingL = 0f
+        repeat(8) {
+            now += 250L
+            headingL = left.predict(speed, -steering, 0L, false, now)!!.headingDeg
+        }
+        // headingL envuelto a [0,360): el giro a izquierda acaba cerca de 360 - expectedTotal
+        val deltaL = if (headingL > 180f) headingL - 360f else headingL
+        assertEquals(-expectedTotal, deltaL.toDouble(), expectedTotal * 0.05 + 0.1)
+    }
+
+    // T9. Fallback de steering: steeringAngleDeg = null → idéntico a mantener el último rumbo.
+    @Test
+    fun t9_nullSteeringHoldsHeading() {
+        val e = engineWithFirstFix(bearing = 45f)
+        val fix = e.predict(13.89f, null, 0L, reverse = false, nowMs = 2_000L)!!
+        assertEquals(45f, fix.headingDeg, 1e-4f)
+    }
+
+    // T10. Reloj monotónico: salto de nowMs hacia atrás (y hacia adelante duplicado) → cero desplazamiento sintético.
+    @Test
+    fun t10_clockJumpZeroDisplacement() {
+        val e = engineWithFirstFix()
+        // Salto hacia atrás
+        val back = e.predict(13.89f, null, 0L, reverse = false, nowMs = 500L)!!
+        assertEquals(Source.HOLD, back.source)
+        assertEquals(baseLat, back.lat, 1e-9)
+        // Tick duplicado (dt = 0)
+        val dup = e.predict(13.89f, null, 0L, reverse = false, nowMs = 500L)!!
+        assertEquals(baseLat, dup.lat, 1e-9)
+        assertEquals(baseLng, dup.lng, 1e-9)
+    }
+
+    // T11. Steering stale: steeringSampleAgeMs > steeringMaxAgeMs → yaw NO integrado; rumbo mantenido (ruta T9).
+    @Test
+    fun t11_staleSteeringNotIntegrated() {
+        val e = engineWithFirstFix(bearing = 90f)
+        val fix = e.predict(13.89f, 200f, steeringSampleAgeMs = 800L, reverse = false, nowMs = 2_000L)!!
+        assertEquals(90f, fix.headingDeg, 1e-4f)
+    }
+
+    // T12. Clamp de yaw: volantazo a alta velocidad → el cambio de rumbo por tick queda
+    //      limitado por yawRateMax derivado de maxLateralAccelG, nunca un giro desbocado.
+    @Test
+    fun t12_yawRateClamp() {
+        val cfg = LocationFusionEngine.Config()
+        val e = engineWithFirstFix(cfg)
+        val speed = 33.3f // 120 km/h
+        val dt = 0.5
+        val fix = e.predict(speed, 200f, 0L, reverse = false, nowMs = 1_500L)!!
+        val yawRateMax = (cfg.maxLateralAccelG * 9.81) / speed
+        val maxDeltaDeg = Math.toDegrees(yawRateMax.toDouble() * dt)
+        val delta = abs(fix.headingDeg.toDouble())
+        assertTrue("delta=$delta should be <= $maxDeltaDeg", delta <= maxDeltaDeg + 1e-3)
+        // Y sin clamp habría sido mucho mayor:
+        val unclamped = Math.toDegrees(
+            (speed / cfg.wheelbaseM) *
+                kotlin.math.tan(Math.toRadians((200f / cfg.steeringToRoadWheelRatio).toDouble())) * dt
+        )
+        assertTrue(unclamped > maxDeltaDeg * 2)
+    }
+
+    // T13. Primer fix de mala precisión (> accuracyTrustCeilM) NO ancla estado:
+    //      onGpsFix devuelve null y predict() sigue sin estado hasta un fix bueno.
+    @Test
+    fun t13_badFirstFixIsNotAnchored() {
+        val cfg = LocationFusionEngine.Config()
+        val e = LocationFusionEngine(cfg)
+        e.onVehicleSpeed(13.89f, valid = true, nowMs = 1_000L)
+
+        // accuracy 80 m > techo 50 m → rechazado, sin estado.
+        val bad = e.onGpsFix(baseLat, baseLng, 80f, 0f, true, 1_000L)
+        org.junit.Assert.assertNull(bad)
+        org.junit.Assert.assertNull(e.predict(13.89f, null, 0L, reverse = false, nowMs = 1_250L))
+
+        // Llega un fix bueno → ahora sí ancla (GPS_RAW) y predict empieza a moverse.
+        val good = e.onGpsFix(baseLat, baseLng, 5f, 0f, true, 1_500L)
+        assertNotNull(good)
+        assertEquals(Source.GPS_RAW, good!!.source)
+        assertEquals(Source.DEAD_RECKONED, e.predict(13.89f, null, 0L, reverse = false, nowMs = 1_750L)!!.source)
+    }
+}

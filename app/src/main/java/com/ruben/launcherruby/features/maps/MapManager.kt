@@ -608,7 +608,11 @@ class MapManager(
     }
 
     private fun debeAceptarUbicacion(location: Location): Boolean {
-        if (miUbicacion == null) return true
+        // AUDIT Codex mapas #2: el primer fix ya NO se acepta incondicionalmente.
+        // Antes `if (miUbicacion == null) return true` colaba un primer fix de
+        // accuracy pésima (p.ej. fix de red a varios km) → cámara saltando lejos.
+        // Ahora el primer fix pasa el mismo filtro de precisión; mientras tanto se
+        // mantiene la ubicación configurada (centrarEnUbicacionConfigurada).
         return !location.hasAccuracy() || location.accuracy <= LOCATION_ACCURACY_MAX_M
     }
 
@@ -632,8 +636,13 @@ class MapManager(
         if (!radarRepo.puedeConsultar()) return
 
         radarRepo.consultar(lat, lng) { radares ->
-            if (liberado.get() || !radaresActivos) return@consultar
-            radarOverlay.actualizar(map, radares, location)
+            // AUDIT Codex mapas #3: RadarRepository invoca este callback en el hilo
+            // IO de OkHttp. radarOverlay.actualizar() muta estado de mapa (Main).
+            // No dependemos de que sea thread-safe por accidente: posteamos a Main.
+            uiHandler.post {
+                if (liberado.get() || !radaresActivos) return@post
+                radarOverlay.actualizar(map, radares, location)
+            }
         }
     }
 

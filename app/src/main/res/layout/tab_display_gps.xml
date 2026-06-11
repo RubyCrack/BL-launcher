@@ -190,6 +190,46 @@
                 android:trackTint="#40FFFFFF"/>
         </LinearLayout>
 
+        <!-- Tarjeta Fusión GPS+CAN (LocationFusionEngine, claude_proposal.md P1) -->
+        <LinearLayout
+            android:id="@+id/tarjetaMapFusion"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_settings_card"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:padding="20dp"
+            android:layout_marginBottom="20dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="GPS+CAN Fusion (Beta)"
+                    android:textColor="#FFFFFF"
+                    android:textStyle="bold"
+                    android:textSize="18sp"/>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Filter GPS jumps using real vehicle speed"
+                    android:textColor="#AAFFFFFF"
+                    android:textSize="14sp"
+                    android:layout_marginTop="4dp"/>
+            </LinearLayout>
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchMapFusion"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:thumbTint="#FFFFFF"
+                android:trackTint="#40FFFFFF"/>
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/tarjetaVelocimetro"
             android:layout_width="match_parent"
