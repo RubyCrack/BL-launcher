@@ -89,6 +89,8 @@ object Prefs {
         const val MUSIC_PROGRESS_STYLE  = "music_progress_style"
         const val WAVE_MODE             = "wave_mode"
         const val DYNAMIC_ALBUM_BACKGROUND = "dynamic_album_background"
+        const val MUSIC_CANVAS_BACKGROUND = "music_canvas_background"
+        const val MUSIC_CANVAS_INTENSITY = "music_canvas_intensity"
         const val VINYL_EFFECT          = "vinyl_effect"
 
         // ── Efectos visuales WOW (antes claves literales, audit Codex #5) ─────
@@ -164,6 +166,8 @@ object Prefs {
         const val MUSIC_PROGRESS_STYLE = "line"
         const val WAVE_MODE         = "simulated"
         const val DYNAMIC_ALBUM_BACKGROUND = false
+        const val MUSIC_CANVAS_BACKGROUND = false
+        const val MUSIC_CANVAS_INTENSITY = "medium"
         const val VINYL_EFFECT      = false
 
         // Glow ON por defecto (comportamiento histórico de las claves literales).
