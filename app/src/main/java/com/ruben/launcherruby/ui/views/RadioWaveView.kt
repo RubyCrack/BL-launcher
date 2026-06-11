@@ -364,6 +364,7 @@ class RadioWaveView @JvmOverloads constructor(
 
         if (mode == Mode.VISUALIZER && now - lastDrawTime < FPS_LIMIT_MS) {
             scheduleNextVisualizerFrame(now)
+            drawBars(canvas) // CRITICAL FIX: Draw current state even if skipping FFT update!
             return
         }
 

@@ -28,6 +28,10 @@ class HomePrefsCache(
 ) {
     var dynamicAlbumBackground = Prefs.Default.DYNAMIC_ALBUM_BACKGROUND
         private set
+    var musicCanvasBackground = Prefs.Default.MUSIC_CANVAS_BACKGROUND
+        private set
+    var musicCanvasIntensity = Prefs.Default.MUSIC_CANVAS_INTENSITY
+        private set
     var musicProgressStyle = Prefs.Default.MUSIC_PROGRESS_STYLE
         private set
     var waveMode = Prefs.Default.WAVE_MODE
@@ -57,6 +61,12 @@ class HomePrefsCache(
     fun refresh() {
         dynamicAlbumBackground = profilePrefs.getBoolean(
             Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND
+        )
+        musicCanvasBackground = profilePrefs.getBoolean(
+            Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND
+        )
+        musicCanvasIntensity = profilePrefs.getString(
+            Prefs.Key.MUSIC_CANVAS_INTENSITY, Prefs.Default.MUSIC_CANVAS_INTENSITY
         )
         musicProgressStyle = profilePrefs.getString(
             Prefs.Key.MUSIC_PROGRESS_STYLE, Prefs.Default.MUSIC_PROGRESS_STYLE
