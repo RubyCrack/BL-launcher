@@ -25,9 +25,10 @@ class LocationFusionAdapter(
 
     /**
      * Pasa un fix GPS crudo por el motor y devuelve el Location fusionado.
-     * Si el motor no puede producir fix (sin estado), devuelve el original tal cual.
+     * Si el motor no puede producir fix, devuelve null para que el mapa no se
+     * mueva con un primer fix de mala precisión cuando la fusión está activa.
      */
-    fun fuse(location: Location): Location {
+    fun fuse(location: Location): Location? {
         val nowMs = SystemClock.elapsedRealtime()
 
         val kmh = vehicleSpeedKmh()
@@ -40,7 +41,7 @@ class LocationFusionAdapter(
             bearingDeg = if (location.hasBearing()) location.bearing else null,
             hasBearing = location.hasBearing(),
             nowMs = nowMs
-        ) ?: return location
+        ) ?: return null
 
         // Copia del original (provider/time/accuracy/speed/bearing intactos);
         // solo la posición es fusionada. MapManager sigue siendo el sink sin cambios.

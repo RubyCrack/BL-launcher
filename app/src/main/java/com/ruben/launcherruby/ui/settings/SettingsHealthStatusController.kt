@@ -6,6 +6,7 @@ import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
@@ -15,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
 import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
+import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -23,18 +25,27 @@ import com.ruben.launcherruby.features.weather.WeatherManager
 
 class SettingsHealthStatusController(
     private val activity: AppCompatActivity,
+    private val prefs: SharedPreferences,
     private val profilePrefs: ProfilePrefsManager
 ) {
 
     fun bind(binding: TabGeneralHealthBinding, health: LauncherEventBus.HealthState) {
-        binding.rowProfileValue.text = profilePrefs.activeProfile
+        val diagnostics = LauncherDiagnostics.collect(activity, prefs, profilePrefs, health)
+        binding.rowProfileValue.text = diagnostics.profile
+        binding.rowAppValue.text = diagnostics.appSummary
+        binding.rowSystemValue.text = diagnostics.systemSummary
+        binding.rowStorageValue.text = diagnostics.storageSummary
+        binding.rowPermissionsValue.text = diagnostics.permissionsSummary
+        binding.rowAlertsValue.text = diagnostics.alertSummary
         binding.rowTelemetryValue.text = withTelemetryAge(
             health.telemetryDetail.takeIf { it != "--" } ?: resolveTelemetryLabel(health.telemetryStatus),
             health
         )
-        binding.rowMapsValue.text = MapDiagnostics.compactStatus(activity)
+        binding.rowMapsValue.text = MapDiagnostics.compactStatus(diagnostics.maps)
         binding.rowTorqueValue.text = withTelemetryAge(resolveTorqueState(health), health)
         configureTelemetrySource(binding)
+        binding.rowMcuValue.text = resolveMcuState(diagnostics)
+        binding.rowVehicleSourcesValue.text = resolveVehicleSources(diagnostics)
         binding.rowAutoAiCanValue.text = resolveAutoAiCanState()
         binding.rowJancarIcarValue.text = resolveJancarIcarState()
         configureTorqueButton(binding.btnOpenTorque)
@@ -47,8 +58,9 @@ class SettingsHealthStatusController(
         binding.rowGpsValue.text = resolveGpsState(health)
         binding.rowWeatherValue.text = resolveWeatherState()
         binding.rowBluetoothValue.text = resolveBluetoothState()
-        binding.rowMemoryValue.text = resolveRuntimeMemory()
-        binding.rowAppsValue.text = resolveAppsState()
+        binding.rowMemoryValue.text = diagnostics.memorySummary
+        binding.rowAppsValue.text = resolveAppsState(diagnostics)
+        configureAlertsButton(binding.btnShowDiagnosticAlerts, diagnostics)
         configureRadioMode(binding)
     }
 
@@ -111,6 +123,43 @@ class SettingsHealthStatusController(
             (state.lastDashboardAtMs > 0L || state.lastLightAtMs > 0L) && data.isNotBlank() -> "OK $data$age"
             state.connected -> "CONECTADO ${state.lastEvent.uppercase()}"
             else -> "OFF ${state.lastEvent.uppercase()}"
+        }
+    }
+
+    private fun resolveMcuState(diagnostics: LauncherDiagnostics.Snapshot): String {
+        val state = diagnostics.mcu
+        val key = if (state.lastKeyEventCode >= 0) {
+            "K${state.lastKeyEventCode}/${state.lastKeyEventType}"
+        } else {
+            "K--"
+        }
+        return listOf(
+            if (state.accActive) "ACC ON" else "ACC OFF",
+            if (state.reverseActive) "REV ON" else "REV OFF",
+            if (state.brakeActive) "BRK ON" else "BRK OFF",
+            if (state.zlinkPowerOn) "ZL ON" else "ZL OFF",
+            key
+        ).joinToString(" · ")
+    }
+
+    private fun resolveVehicleSources(diagnostics: LauncherDiagnostics.Snapshot): String {
+        val nativeCan = diagnostics.nativeCan
+        val icar = diagnostics.jancarCar
+        val parts = buildList {
+            nativeCan.speed.asKnownOrNull()?.let { speed ->
+                add("CAN ${speed}km/h")
+            }
+            icar.speed.asKnownOrNull()?.let { speed ->
+                add("ICar ${speed}km/h")
+            }
+            val rpm = nativeCan.rpm.asKnownOrNull() ?: icar.rpm.asKnownOrNull()
+            rpm?.let { add("RPM $it") }
+        }
+        if (parts.isNotEmpty()) return parts.joinToString(" · ")
+
+        return when {
+            nativeCan.connected || icar.connected -> "CONECTADO SIN MUESTRAS"
+            else -> "SIN DATOS"
         }
     }
 
@@ -260,29 +309,26 @@ class SettingsHealthStatusController(
         return if (adapter.isEnabled) "ON" else "OFF"
     }
 
-    private fun resolveRuntimeMemory(): String {
-        val runtime = Runtime.getRuntime()
-        val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
-        val maxMb = runtime.maxMemory() / (1024 * 1024)
-        return "${usedMb}/${maxMb} MB"
-    }
-
-    private fun resolveAppsState(): String {
-        val missing = buildList {
-            addIfBroken("PAPA", appPackage(Prefs.Key.PKG_PAPA, activity.packageName))
-            addIfBroken("RUBEN", appPackage(Prefs.Key.PKG_RUBEN, activity.packageName))
-            addIfBroken("NAV", profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV))
-        }
+    private fun resolveAppsState(diagnostics: LauncherDiagnostics.Snapshot): String {
+        val missing = diagnostics.appStates
+            .filter { it.packageName != "--" && it.packageName != activity.packageName && !it.launchable }
+            .map { it.label.uppercase() }
         return if (missing.isEmpty()) "OK" else missing.joinToString(", ")
     }
 
-    private fun MutableList<String>.addIfBroken(label: String, packageName: String) {
-        if (packageName == activity.packageName) return
-        if (!JancarAppCatalog.isLaunchable(activity, packageName)) add(label)
+    private fun configureAlertsButton(
+        button: TextView,
+        diagnostics: LauncherDiagnostics.Snapshot
+    ) {
+        button.alpha = if (diagnostics.alertDetails.isEmpty()) 0.55f else 1f
+        button.text = if (diagnostics.alertDetails.isEmpty()) "SIN AVISOS" else "VER AVISOS"
+        button.setOnClickListener {
+            val message = diagnostics.alertDetails
+                .ifEmpty { listOf("Todo correcto en el diagnostico rapido.") }
+                .joinToString("\n")
+            AlertUtils.show(activity, message)
+        }
     }
-
-    private fun appPackage(key: String, fallback: String): String =
-        activity.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).getString(key, fallback) ?: fallback
 
     private fun configureRadioMode(binding: TabGeneralHealthBinding) {
         val active = profilePrefs.getBoolean(Prefs.Key.RADIO_REAL_MODE, Prefs.Default.RADIO_REAL_MODE)

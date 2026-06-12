@@ -42,6 +42,14 @@ object Prefs {
         const val UNIDAD_VEL         = "unidad_velocidad"
         const val UNIDAD_TEMP        = "unidad_temperatura"
         const val MOTION_MODE        = "motion_mode"
+        // Interruptores por-efecto del modo CUSTOM (se usan solo si MOTION_MODE == "custom").
+        const val MOTION_CUSTOM_TOUCH       = "motion_custom_touch"
+        const val MOTION_CUSTOM_TRANSITIONS = "motion_custom_transitions"
+        const val MOTION_CUSTOM_AMBIENT     = "motion_custom_ambient"
+        const val MOTION_CUSTOM_GLOW        = "motion_custom_glow"
+        const val MOTION_CUSTOM_FFT         = "motion_custom_fft"
+        const val MOTION_CUSTOM_CANVAS      = "motion_custom_canvas"
+        const val MOTION_CUSTOM_MAP         = "motion_custom_map"
         const val REDUCE_MOTION_WHILE_DRIVING = "reduce_motion_while_driving"
 
         // ── GPS ───────────────────────────────────────────────────────────
@@ -89,6 +97,8 @@ object Prefs {
         const val MUSIC_PROGRESS_STYLE  = "music_progress_style"
         const val WAVE_MODE             = "wave_mode"
         const val DYNAMIC_ALBUM_BACKGROUND = "dynamic_album_background"
+        const val MUSIC_CANVAS_BACKGROUND = "music_canvas_background"
+        const val MUSIC_CANVAS_INTENSITY = "music_canvas_intensity"
         const val VINYL_EFFECT          = "vinyl_effect"
 
         // ── Efectos visuales WOW (antes claves literales, audit Codex #5) ─────
@@ -121,7 +131,15 @@ object Prefs {
         const val FORMATO_HORA    = "24"
         const val UNIDAD_VEL      = "km"
         const val UNIDAD_TEMP     = "C"
-        const val MOTION_MODE     = "normal"
+        const val MOTION_MODE     = "medium"
+        // Seed por defecto del CUSTOM = valores de MEDIUM (touch+transitions+ambient).
+        const val MOTION_CUSTOM_TOUCH       = true
+        const val MOTION_CUSTOM_TRANSITIONS = true
+        const val MOTION_CUSTOM_AMBIENT     = true
+        const val MOTION_CUSTOM_GLOW        = false
+        const val MOTION_CUSTOM_FFT         = false
+        const val MOTION_CUSTOM_CANVAS      = false
+        const val MOTION_CUSTOM_MAP         = false
         const val REDUCE_MOTION_WHILE_DRIVING = false
 
         const val LAT_DEFAULT     = 40.4168f
@@ -164,6 +182,8 @@ object Prefs {
         const val MUSIC_PROGRESS_STYLE = "line"
         const val WAVE_MODE         = "simulated"
         const val DYNAMIC_ALBUM_BACKGROUND = false
+        const val MUSIC_CANVAS_BACKGROUND = false
+        const val MUSIC_CANVAS_INTENSITY = "medium"
         const val VINYL_EFFECT      = false
 
         // Glow ON por defecto (comportamiento histórico de las claves literales).

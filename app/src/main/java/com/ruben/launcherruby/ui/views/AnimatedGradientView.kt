@@ -65,8 +65,9 @@ class AnimatedGradientView @JvmOverloads constructor(
     // FIX-D (v5.0): TABLE_SIZE como const val en companion → inlineado por el compilador.
     companion object {
         private const val TABLE_SIZE   = 360
-        private const val THROTTLE_MS  = 100L      // ~10 FPS: fondo decorativo, menor carga GPU
-        private const val DURACION_MS  = 30_000L
+        private const val NORMAL_THROTTLE_MS = 100L      // ~10 FPS: fondo decorativo, menor carga GPU
+        private const val NORMAL_DURACION_MS = 30_000L
+        private const val NORMAL_MID_STOP = 0.65f
     }
 
     private val sinTable = FloatArray(TABLE_SIZE)
@@ -83,21 +84,35 @@ class AnimatedGradientView @JvmOverloads constructor(
     private lateinit var gradientColors: IntArray
     private val gradientPositions = floatArrayOf(0f, 0.65f, 1f)
     private var animadorActivo  = false
+    private var canvasMode = false
+    private var canvasPulse = 0f
+    private var canvasThrottleMs = 66L
+    private var canvasDurationMs = 12_000L
+    private var canvasMidStop = 0.32f
+    private var canvasDimFactor = 0.55f
+    private var canvasAmpBase = 0.72f
+    private var canvasAmpRange = 0.28f
 
     private val animRunnable: Runnable = Runnable {
         if (!animadorActivo) return@Runnable
 
         val ahora = android.os.SystemClock.uptimeMillis()
-        val fraccion = (ahora % DURACION_MS) / DURACION_MS.toFloat()
+        val durationMs = if (canvasMode) canvasDurationMs else NORMAL_DURACION_MS
+        val fraccion = (ahora % durationMs) / durationMs.toFloat()
         val nuevaIndice = (fraccion * (TABLE_SIZE - 1)).toInt()
 
         if (nuevaIndice != indiceTabla) {
             indiceTabla = nuevaIndice
+            canvasPulse = if (canvasMode) {
+                (sinTable[nuevaIndice] + 1f) * 0.5f
+            } else {
+                0f
+            }
             matrizSucia = true
             invalidate()
         }
 
-        postDelayed(animRunnable, THROTTLE_MS)
+        postDelayed(animRunnable, if (canvasMode) canvasThrottleMs else NORMAL_THROTTLE_MS)
     }
 
     init {
@@ -131,9 +146,69 @@ class AnimatedGradientView @JvmOverloads constructor(
         colorFondo     = colorOscuro
         gradientColors[0] = colorPrincipal
         gradientColors[1] = colorFondo
-        gradientColors[2] = ThemeManager.dimColor(colorOscuro, 0.2f)
+        gradientColors[2] = ThemeManager.dimColor(colorOscuro, if (canvasMode) canvasDimFactor else 0.2f)
         buildShader()
         postInvalidateOnAnimation()
+    }
+
+    fun setCanvasMode(enabled: Boolean) {
+        if (canvasMode == enabled) return
+        canvasMode = enabled
+        gradientPositions[1] = if (enabled) canvasMidStop else NORMAL_MID_STOP
+        canvasPulse = 0f
+        gradientColors[2] = ThemeManager.dimColor(colorFondo, if (enabled) canvasDimFactor else 0.2f)
+        actualizarOscilacion()
+        buildShader()
+        postInvalidateOnAnimation()
+        if (enabled && animadorActivo) {
+            removeCallbacks(animRunnable)
+            post(animRunnable)
+        }
+    }
+
+    fun setCanvasIntensity(mode: String) {
+        val normalized = when (mode.lowercase()) {
+            "soft" -> "soft"
+            "high" -> "high"
+            else -> "medium"
+        }
+        val oldThrottle = canvasThrottleMs
+        when (normalized) {
+            "soft" -> {
+                canvasThrottleMs = 90L
+                canvasDurationMs = 16_000L
+                canvasMidStop = 0.44f
+                canvasDimFactor = 0.42f
+                canvasAmpBase = 0.84f
+                canvasAmpRange = 0.16f
+            }
+            "high" -> {
+                canvasThrottleMs = 50L
+                canvasDurationMs = 9_000L
+                canvasMidStop = 0.24f
+                canvasDimFactor = 0.68f
+                canvasAmpBase = 0.62f
+                canvasAmpRange = 0.38f
+            }
+            else -> {
+                canvasThrottleMs = 66L
+                canvasDurationMs = 12_000L
+                canvasMidStop = 0.32f
+                canvasDimFactor = 0.55f
+                canvasAmpBase = 0.72f
+                canvasAmpRange = 0.28f
+            }
+        }
+        if (!canvasMode) return
+        gradientPositions[1] = canvasMidStop
+        gradientColors[2] = ThemeManager.dimColor(colorFondo, canvasDimFactor)
+        actualizarOscilacion()
+        buildShader()
+        postInvalidateOnAnimation()
+        if (animadorActivo && oldThrottle != canvasThrottleMs) {
+            removeCallbacks(animRunnable)
+            post(animRunnable)
+        }
     }
 
     fun reanudarAnimador() = setAnimadorActivo(true)
@@ -168,8 +243,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         radio   = maxOf(anchura, altura) * 1.5f
         cx0     = anchura / 2f
         cy0     = altura  / 2f
-        oscX    = anchura / 2.2f
-        oscY    = altura  / 2.5f
+        actualizarOscilacion()
         matrizSucia = true   // FIX-F (v5.0): geometría nueva → matriz inválida
         buildShader()
     }
@@ -187,8 +261,9 @@ class AnimatedGradientView @JvmOverloads constructor(
         }
 
         if (matrizSucia) {
-            val cx = cx0 + cosTable[indiceTabla] * oscX
-            val cy = cy0 + sinTable[indiceTabla] * oscY
+            val amp = if (canvasMode) canvasAmpBase + canvasPulse * canvasAmpRange else 1f
+            val cx = cx0 + cosTable[indiceTabla] * oscX * amp
+            val cy = cy0 + sinTable[indiceTabla] * oscY * amp
             shaderMatrix.setTranslate(cx, cy)
             shader.setLocalMatrix(shaderMatrix)   // referencia directa, sin null-check inline
             matrizSucia = false
@@ -223,6 +298,12 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     private fun iniciarAnimador() {
         setAnimadorActivo(true)
+    }
+
+    private fun actualizarOscilacion() {
+        oscX = anchura / if (canvasMode) 1.45f else 2.2f
+        oscY = altura  / if (canvasMode) 1.55f else 2.5f
+        matrizSucia = true
     }
 
 }

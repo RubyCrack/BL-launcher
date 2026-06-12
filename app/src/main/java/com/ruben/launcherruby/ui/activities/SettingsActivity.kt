@@ -72,6 +72,7 @@ import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
+import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
@@ -137,7 +138,7 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
     private val settingsHealthStatusController by lazy {
-        SettingsHealthStatusController(this, profilePrefs)
+        SettingsHealthStatusController(this, prefs, profilePrefs)
     }
     private val settingsPermissionsController by lazy {
         SettingsPermissionsController(this)
@@ -440,10 +441,7 @@ class SettingsActivity : AppCompatActivity() {
         contenedor.removeAllViews()
         contenedor.addView(host)
         
-        if (MotionSettingsManager.allowsScreenTransitions(
-                profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
-            )
-        ) {
+        if (MotionSettingsManager.config(profilePrefs).transitions) {
             // WoW Factor: Transición fluida estilo iOS/MBUX
             host.alpha = 0f
             host.translationX = 80f
@@ -640,8 +638,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun aplicarModoMovimientoSettings() {
-        val mode = profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
-        if (MotionSettingsManager.allowsDecorativeMotion(mode)) {
+        if (MotionSettingsManager.config(profilePrefs).ambient) {
             binding.animatedBackground.reanudarAnimador()
         } else {
             binding.animatedBackground.pausarAnimador()
@@ -756,7 +753,7 @@ class SettingsActivity : AppCompatActivity() {
             MapManager.getInstancia()?.setRadaresActivos(activo)
         }
 
-        // Fusión GPS+CAN (clave global; HomeActivity la relee vía HomePrefsCache en onResume)
+        // Fusión GPS+CAN (clave por perfil vía ProfilePrefsManager; HomeActivity la relee vía HomePrefsCache en onResume)
         tabBinding.switchMapFusion.isChecked =
             profilePrefs.getBoolean(Prefs.Key.MAP_FUSION_ON, Prefs.Default.MAP_FUSION_ON)
         tabBinding.switchMapFusion.setOnCheckedChangeListener { _, activo ->
@@ -952,6 +949,9 @@ class SettingsActivity : AppCompatActivity() {
             c, "gen_health", R.layout.tab_general_health,
             onShow = { v ->
                 val tabBinding = TabGeneralHealthBinding.bind(v)
+                // Re-escaneo completo al entrar; las emisiones posteriores de health
+                // reutilizan la caché estática (~4s) en vez de machacar el main thread.
+                LauncherDiagnostics.invalidateStaticCache()
                 settingsHealthStatusController.bind(tabBinding, LauncherEventBus.health.value)
                 settingsCanLogController.bind(tabBinding)
 
