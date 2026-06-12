@@ -57,23 +57,87 @@ class SettingsDisplayController(
     }
 
     private fun setupMotionButtons(binding: TabDisplayDarkmodeBinding) {
-        val btns = mapOf(
-            MotionSettingsManager.MODE_NORMAL to binding.btnMotionNormal,
-            MotionSettingsManager.MODE_REDUCED to binding.btnMotionReduced,
-            MotionSettingsManager.MODE_OFF to binding.btnMotionOff
+        val presetButtons = mapOf(
+            MotionSettingsManager.MODE_OFF to binding.btnMotionOff,
+            MotionSettingsManager.MODE_LOW to binding.btnMotionLow,
+            MotionSettingsManager.MODE_MEDIUM to binding.btnMotionMedium,
+            MotionSettingsManager.MODE_HIGH to binding.btnMotionHigh,
+            MotionSettingsManager.MODE_CUSTOM to binding.btnMotionCustom
         )
 
-        fun select(mode: String, persist: Boolean) {
+        // true mientras pintamos los switches en código, para no disparar el
+        // listener (que convertiría un render en un "tweak" → custom).
+        var suppress = false
+
+        fun renderSwitches(cfg: MotionSettingsManager.MotionConfig) {
+            suppress = true
+            binding.switchMotionTouch.isChecked = cfg.touch
+            binding.switchMotionTransitions.isChecked = cfg.transitions
+            binding.switchMotionAmbient.isChecked = cfg.ambient
+            binding.switchMotionGlow.isChecked = cfg.glow
+            binding.switchMotionFft.isChecked = cfg.fft
+            binding.switchMotionCanvas.isChecked = cfg.canvas
+            binding.switchMotionMap.isChecked = cfg.map
+            suppress = false
+        }
+
+        fun highlight(mode: String) {
+            presetButtons.forEach { (key, button) -> actualizarEstadoBoton(button, key == mode) }
+        }
+
+        fun selectMode(mode: String, persist: Boolean) {
             val normalized = MotionSettingsManager.normalize(mode)
             if (persist) profilePrefs.putString(Prefs.Key.MOTION_MODE, normalized)
-            btns.forEach { (key, button) -> actualizarEstadoBoton(button, key == normalized) }
+            highlight(normalized)
+            renderSwitches(MotionSettingsManager.config(profilePrefs))
             aplicarModoMovimientoSettings()
         }
 
-        select(profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE), false)
-        btns.forEach { (mode, button) ->
-            button.setOnClickListener { select(mode, true) }
+        fun onSwitchToggled(key: String, checked: Boolean) {
+            val current = MotionSettingsManager.normalize(
+                profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
+            )
+            if (current != MotionSettingsManager.MODE_CUSTOM) {
+                // Sembrar los 7 switches con la config efectiva del preset actual,
+                // para que cambiar uno no resetee los demás. Luego pasamos a custom.
+                val seed = MotionSettingsManager.config(profilePrefs)
+                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_TOUCH, seed.touch)
+                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_TRANSITIONS, seed.transitions)
+                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_AMBIENT, seed.ambient)
+                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_GLOW, seed.glow)
+                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_FFT, seed.fft)
+                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_CANVAS, seed.canvas)
+                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_MAP, seed.map)
+            }
+            profilePrefs.putBoolean(key, checked)
+            profilePrefs.putString(Prefs.Key.MOTION_MODE, MotionSettingsManager.MODE_CUSTOM)
+            highlight(MotionSettingsManager.MODE_CUSTOM)
+            aplicarModoMovimientoSettings()
         }
+
+        binding.layoutMotionCustom.visibility = View.VISIBLE
+        presetButtons.forEach { (mode, button) ->
+            button.setOnClickListener { selectMode(mode, true) }
+        }
+        listOf(
+            binding.switchMotionTouch to Prefs.Key.MOTION_CUSTOM_TOUCH,
+            binding.switchMotionTransitions to Prefs.Key.MOTION_CUSTOM_TRANSITIONS,
+            binding.switchMotionAmbient to Prefs.Key.MOTION_CUSTOM_AMBIENT,
+            binding.switchMotionGlow to Prefs.Key.MOTION_CUSTOM_GLOW,
+            binding.switchMotionFft to Prefs.Key.MOTION_CUSTOM_FFT,
+            binding.switchMotionCanvas to Prefs.Key.MOTION_CUSTOM_CANVAS,
+            binding.switchMotionMap to Prefs.Key.MOTION_CUSTOM_MAP
+        ).forEach { (sw, key) ->
+            sw.setOnCheckedChangeListener { _, isChecked -> if (!suppress) onSwitchToggled(key, isChecked) }
+        }
+
+        // Estado inicial sin persistir.
+        highlight(
+            MotionSettingsManager.normalize(
+                profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
+            )
+        )
+        renderSwitches(MotionSettingsManager.config(profilePrefs))
 
         binding.switchReduceMotionDriving.isChecked = profilePrefs.getBoolean(
             Prefs.Key.REDUCE_MOTION_WHILE_DRIVING,
