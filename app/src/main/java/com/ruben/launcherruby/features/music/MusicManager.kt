@@ -4,6 +4,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
+import com.ruben.launcherruby.hardware.canbus.JancarMediaSourceClient
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -124,6 +125,8 @@ class MusicManager(
 
         // FIX-BITMAP: escalado/caché de carátula extraído a AlbumArtProcessor.
 
+        private const val NOMBRE_FUENTE_RADIO = "Radio"
+
         private val RADIO_STATES = setOf(
             PlaybackState.STATE_PLAYING,
             PlaybackState.STATE_BUFFERING
@@ -135,6 +138,17 @@ class MusicManager(
             ignorarDuracion      = true,
             estadosReproduciendo = RADIO_STATES,
             usaSkipParaEmisora   = true
+        )
+
+        // Radio nativa surfaceada por un proxy OEM: se controla por broadcast FM_SEEK (como la app
+        // de radio real), no por skipToNext sobre la sesión proxy. esRadioNativa => sin carátula.
+        private val GENERIC_NATIVE_RADIO_PROFILE = AppProfile(
+            esRadio              = true,
+            nombreMostrable      = NOMBRE_FUENTE_RADIO,
+            ignorarDuracion      = true,
+            estadosReproduciendo = RADIO_STATES,
+            usaSkipParaEmisora   = false,
+            esRadioNativa        = true
         )
 
         private fun radioApp(nombre: String, usaSkip: Boolean = true, nativa: Boolean = false) = AppProfile(
@@ -178,11 +192,40 @@ class MusicManager(
         meta: MediaMetadata?,
         playbackState: PlaybackState?
     ): AppProfile? {
+        // Señal determinista: si el head unit reporta la radio nativa como fuente activa y la
+        // sesión la publica un paquete proxy del OEM (services/bluetooth/music), es radio aunque
+        // su metadata no parezca frecuencia. Evita mostrarla como "Bluetooth"/"JANCAR IVI Services".
+        if (fuenteEsRadioNativa(packageName)) {
+            return perfilPara(packageName) ?: GENERIC_NATIVE_RADIO_PROFILE
+        }
         perfilPara(packageName)?.let { return it }
         return if (radioDetector.esRadioGenerica(meta, playbackState)) {
             GENERIC_RADIO_PROFILE
         } else null
     }
+
+    /** La fuente de audio nativa activa es la radio y la sesión la publica radio/proxy OEM. */
+    private fun fuenteEsRadioNativa(packageName: String?): Boolean =
+        JancarMediaSourceClient.isRadioActive &&
+            (JancarAppCatalog.isNativeRadioPackage(packageName) ||
+                JancarAppCatalog.isOemProxySourcePackage(packageName))
+
+    /** Nombre de fuente a mostrar: "Radio" cuando la fuente real es la radio nativa. */
+    private fun nombreFuente(packageName: String): String =
+        if (fuenteEsRadioNativa(packageName)) NOMBRE_FUENTE_RADIO else obtenerNombreApp(packageName)
+
+    /**
+     * Paquete a persistir como preferido para una sesión. Si la sesión es un proxy OEM pero la
+     * fuente real es la radio nativa, normaliza al paquete de radio (no a "Bluetooth"/"services").
+     * Para fuentes reales (BT music, apps de terceros) devuelve el paquete tal cual.
+     */
+    private fun paquetePersistibleParaSesion(ctrlPackage: String): String? =
+        if (fuenteEsRadioNativa(ctrlPackage)) {
+            paquetePreferido?.takeIf { JancarAppCatalog.isNativeRadioPackage(it) }
+                ?: JancarAppCatalog.preferredNativeRadioPackage(context)
+        } else {
+            ctrlPackage
+        }
 
     private fun perfilActual(): AppProfile? =
         perfilCache ?: controladorActivo?.let { ctrl ->
@@ -314,6 +357,7 @@ class MusicManager(
             conectarSesion(sessions)
             escuchaActiva = true
             iniciarDebounce(generation)
+            observarFuenteNativa(generation)
         } catch (e: SecurityException) {
             Log.e("MusicManager", "Sin permiso: ${e.message}")
         }
@@ -363,25 +407,28 @@ class MusicManager(
     // ── Controles de emisora ──────────────────────────────────────────────
 
     fun siguienteEmisora() {
-        val ctrl   = controladorActivo ?: return
-        val perfil = perfilActual()
-        if (perfil?.usaSkipParaEmisora == true) {
+        val ctrl = controladorActivo
+        if (ctrl != null && perfilActual()?.usaSkipParaEmisora == true) {
             ctrl.transportControls.skipToNext()
-        } else {
-            val intent = Intent("android.intent.action.FM_SEEK").putExtra("direction", 1)
-            context.sendBroadcast(intent, "android.permission.MODIFY_AUDIO_SETTINGS")
+        } else if (ctrl != null || JancarMediaSourceClient.isRadioActive) {
+            // Sin MediaController (la radio nativa puede no exponer sesión) todavía podemos
+            // cambiar de emisora por broadcast si la fuente activa es la radio.
+            enviarFmSeek(1)
         }
     }
 
     fun emisoraAnterior() {
-        val ctrl   = controladorActivo ?: return
-        val perfil = perfilActual()
-        if (perfil?.usaSkipParaEmisora == true) {
+        val ctrl = controladorActivo
+        if (ctrl != null && perfilActual()?.usaSkipParaEmisora == true) {
             ctrl.transportControls.skipToPrevious()
-        } else {
-            val intent = Intent("android.intent.action.FM_SEEK").putExtra("direction", -1)
-            context.sendBroadcast(intent, "android.permission.MODIFY_AUDIO_SETTINGS")
+        } else if (ctrl != null || JancarMediaSourceClient.isRadioActive) {
+            enviarFmSeek(-1)
         }
+    }
+
+    private fun enviarFmSeek(direction: Int) {
+        val intent = Intent("android.intent.action.FM_SEEK").putExtra("direction", direction)
+        context.sendBroadcast(intent, "android.permission.MODIFY_AUDIO_SETTINGS")
     }
 
     fun siguiente() {
@@ -406,6 +453,12 @@ class MusicManager(
         ) {
             return preferred
         }
+        // Radio nativa surfaceada por un proxy OEM: el tile/dock debe resolver a la app de radio.
+        if (fuenteEsRadioNativa(active)) {
+            return preferred?.takeIf { JancarAppCatalog.isNativeRadioPackage(it) }
+                ?: JancarAppCatalog.preferredNativeRadioPackage(context)
+                ?: active ?: preferred
+        }
         return active ?: preferred
     }
 
@@ -423,6 +476,7 @@ class MusicManager(
         ) {
             return true
         }
+        if (fuenteEsRadioNativa(controladorActivo?.packageName)) return true
         controladorActivo ?: return false
         return perfilActual()?.esRadio == true
     }
@@ -453,6 +507,18 @@ class MusicManager(
 
     private fun requestUpdate() { updateSignal.tryEmit(Unit) }
 
+    // La fuente de audio nativa (radio/BT) puede cambiar sin que cambie la sesión proxy de
+    // MediaSession. Reaccionamos a IMedia.getActiveMedia() para reetiquetar el widget en caliente.
+    private fun observarFuenteNativa(generation: Long) {
+        scope.launch(DispatcherProvider.main) {
+            JancarMediaSourceClient.source.collect {
+                if (generation != lifecycleGeneration.get()) return@collect
+                perfilCache = null
+                requestUpdate()
+            }
+        }
+    }
+
     private fun conectarSesion(controllers: List<MediaController>) {
         val nuevo = seleccionarSesionActiva(controllers)
 
@@ -480,12 +546,17 @@ class MusicManager(
             val estado = ctrl.playbackState?.state
             val activo = estado == PlaybackState.STATE_PLAYING ||
                     estado == PlaybackState.STATE_BUFFERING
-            if (activo && ctrl.packageName != paquetePreferido) {
-                paquetePreferido = ctrl.packageName
+            if (activo) {
+                // No persistir un paquete proxy del OEM como preferido cuando lo que suena es la
+                // radio nativa: si no, al parar la radio el dock/estado mostraría "Bluetooth".
+                paquetePersistibleParaSesion(ctrl.packageName)?.let { persistible ->
+                    if (persistible != paquetePreferido) paquetePreferido = persistible
+                }
             }
         }
 
         nuevo?.packageName?.let { precargarNombreApp(it) }
+        JancarMediaSourceClient.captureSnapshot()
         requestUpdate()
     }
 
@@ -514,7 +585,11 @@ class MusicManager(
 
     private fun seleccionarSesionActiva(controllers: List<MediaController>): MediaController? {
         val paqueteObjetivo = paquetePreferido
-        val protegerRadioNativa = JancarAppCatalog.isNativeRadioPackage(paqueteObjetivo)
+        // Cuando la radio nativa es la fuente real, su sesión la publica un proxy OEM: NO la
+        // filtramos (la queremos seleccionar y reetiquetar como "Radio"). El filtrado solo aplica
+        // al caso clásico (preferido=radio pero suena BT) para no mostrar BT como radio.
+        val protegerRadioNativa = JancarAppCatalog.isNativeRadioPackage(paqueteObjetivo) &&
+            !JancarMediaSourceClient.isRadioActive
 
         val selectables = controllers.filterNot {
             protegerRadioNativa && JancarAppCatalog.isNativeBluetoothSourcePackage(it.packageName)
@@ -699,7 +774,7 @@ class MusicManager(
             album                 = p.meta?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "",
             reproduciendo         = p.reproduciendo,
             paqueteApp            = p.packageName,
-            appName               = obtenerNombreApp(p.packageName),
+            appName               = nombreFuente(p.packageName),
             duracion              = if (p.perfil?.ignorarDuracion == true) 0L
             else p.meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
             posicion              = p.playbackState?.position ?: 0L,
@@ -730,7 +805,7 @@ class MusicManager(
                 artista = "",
                 reproduciendo = reproduciendo,
                 paqueteApp = packageName,
-                appName = obtenerNombreApp(packageName),
+                appName = nombreFuente(packageName),
                 esCaratulaParaPalette = false,
                 esRadioNativaSinCaratula = true,
                 frecuenciaRadio = frecuencia
@@ -746,7 +821,7 @@ class MusicManager(
                 artista               = artista.substringBefore(" - ").trim(),
                 reproduciendo         = reproduciendo,
                 paqueteApp            = packageName,
-                appName               = obtenerNombreApp(packageName),
+                appName               = nombreFuente(packageName),
                 esCaratulaParaPalette = !esGenerica
             ).also { ultimoEstadoRadioValido = it }
         } else {
@@ -755,7 +830,7 @@ class MusicManager(
                     titulo                = perfil.nombreMostrable ?: "",
                     reproduciendo         = reproduciendo,
                     paqueteApp            = packageName,
-                    appName               = obtenerNombreApp(packageName),
+                    appName               = nombreFuente(packageName),
                     esCaratulaParaPalette = false
                 )
         }

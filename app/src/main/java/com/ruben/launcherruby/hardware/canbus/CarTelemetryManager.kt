@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.roundToInt
 
 /**
  * CarTelemetryManager v4.1 — BlackBird Launcher
@@ -330,7 +331,7 @@ class CarTelemetryManager(
             intent.hasExtra("exterior_temp") -> intent.safeFloatExtra("exterior_temp")
             else                             -> null
         }
-        return if (raw == null || raw <= -500f) fallback else raw.toInt()
+        return raw?.toInt()?.takeIf(::isValidExteriorTempC) ?: fallback
     }
 
     private fun extraerTempHvacConductor(intent: Intent, fallback: Float): Float {
@@ -545,11 +546,12 @@ class CarTelemetryManager(
         val canCoolant = nativeState.coolantTemp
             .takeIf { old.obdTimedOut && it != UNKNOWN_INT }
             ?: old.coolantTemp
+        val nativeAmbient = nativeState.ambientTemp.takeIf(::isValidExteriorTempC)
 
         val new = resolverPrioridades(old.copy(
             canRpm = nativeState.rpm.takeIf { it != UNKNOWN_INT } ?: old.canRpm,
             canSpeed = nativeState.speed.takeIf { it != UNKNOWN_INT } ?: old.canSpeed,
-            temperaturaExterior = nativeState.ambientTemp.takeIf { it != UNKNOWN_INT } ?: old.temperaturaExterior,
+            temperaturaExterior = nativeAmbient ?: old.temperaturaExterior,
             lucesEncendidas = anyActive(nativeState.leftTurn, nativeState.rightTurn, nativeState.hazard)
                 .toTelemetryInt(old.lucesEncendidas),
             lightMask = buildAutoAiLightMask(nativeState, old.lightMask),
@@ -583,16 +585,19 @@ class CarTelemetryManager(
             hasDriveData ||
                 carServiceState.doorMask != UNKNOWN_INT ||
                 carServiceState.lightMask != UNKNOWN_INT ||
-                carServiceState.headLightOn != null
+                carServiceState.headLightOn != null ||
+                decodeJancarOutsideTempC(carServiceState.outsideTempRaw) != null
 
         if (!hasAnyData) return
 
         lastCanEventMs = now
         if (hasDriveData) lastCanDriveEventMs = now
+        val jancarOutsideTemp = decodeJancarOutsideTempC(carServiceState.outsideTempRaw)
 
         val new = resolverPrioridades(old.copy(
             canRpm = carServiceState.rpm.takeIf { it != UNKNOWN_INT } ?: old.canRpm,
             canSpeed = carServiceState.speed.takeIf { it != UNKNOWN_INT } ?: old.canSpeed,
+            temperaturaExterior = jancarOutsideTemp ?: old.temperaturaExterior,
             puertaAbierta = carServiceState.doorMask.takeIf { it != UNKNOWN_INT && it != 0 }?.let { 1 }
                 ?: carServiceState.doorMask.takeIf { it == 0 }
                 ?: old.puertaAbierta,
@@ -741,6 +746,30 @@ class CarTelemetryManager(
         return mask
     }
 
+    private fun isValidExteriorTempC(value: Int): Boolean =
+        value in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C
+
+    private fun decodeJancarOutsideTempC(rawValue: Int): Int? {
+        if (rawValue == UNKNOWN_INT || rawValue == JANCAR_OUTSIDE_TEMP_UNKNOWN) return null
+
+        val high = (rawValue and JANCAR_TEMP_HIGH_MASK) shr JANCAR_TEMP_HIGH_SHIFT
+        val low = rawValue and JANCAR_TEMP_LOW_MASK
+        val dotType = (low and JANCAR_TEMP_DOT_MASK) shr JANCAR_TEMP_DOT_SHIFT
+        val celsiusRaw = if ((low and JANCAR_TEMP_UNIT_F_FLAG) == 0) {
+            high - JANCAR_TEMP_SIGN_BASE_C.toFloat()
+        } else {
+            val fahrenheit = high - JANCAR_TEMP_SIGN_BASE_F.toFloat()
+            (fahrenheit - FAHRENHEIT_FREEZING_POINT) * CELSIUS_NUMERATOR / CELSIUS_DENOMINATOR
+        }
+        val offset = if (dotType == JANCAR_TEMP_HALF_DOT) {
+            if (celsiusRaw < 0f) -JANCAR_TEMP_HALF_OFFSET else JANCAR_TEMP_HALF_OFFSET
+        } else {
+            0f
+        }
+        val rounded = (celsiusRaw + offset).roundToInt()
+        return rounded.takeIf(::isValidExteriorTempC)
+    }
+
     private fun normalizeTelemetrySource(value: String): String =
         when (value.lowercase()) {
             SOURCE_AUTOAI -> SOURCE_AUTOAI
@@ -759,5 +788,21 @@ class CarTelemetryManager(
         const val LIGHT_MASK_LEFT = 1
         const val LIGHT_MASK_RIGHT = 1 shl 1
         const val LIGHT_MASK_HAZARD = 1 shl 2
+        private const val EXTERIOR_TEMP_MIN_C = -45
+        private const val EXTERIOR_TEMP_MAX_C = 65
+        private const val JANCAR_OUTSIDE_TEMP_UNKNOWN = 255
+        private const val JANCAR_TEMP_HIGH_MASK = 0xFF00
+        private const val JANCAR_TEMP_HIGH_SHIFT = 8
+        private const val JANCAR_TEMP_LOW_MASK = 0xFF
+        private const val JANCAR_TEMP_DOT_MASK = 0x40
+        private const val JANCAR_TEMP_DOT_SHIFT = 6
+        private const val JANCAR_TEMP_HALF_DOT = 2
+        private const val JANCAR_TEMP_UNIT_F_FLAG = 1
+        private const val JANCAR_TEMP_SIGN_BASE_C = 100
+        private const val JANCAR_TEMP_SIGN_BASE_F = 60
+        private const val JANCAR_TEMP_HALF_OFFSET = 0.5f
+        private const val FAHRENHEIT_FREEZING_POINT = 32f
+        private const val CELSIUS_NUMERATOR = 5f
+        private const val CELSIUS_DENOMINATOR = 9f
     }
 }

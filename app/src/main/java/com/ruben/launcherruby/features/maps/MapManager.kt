@@ -98,7 +98,7 @@ class MapManager(
 ) : OnMapReadyCallback {
 
     companion object {
-        private const val ZOOM_NORMAL                = 17f
+        private const val ZOOM_NORMAL                = 17.5f
         // TILT=0 OBLIGATORIO para PowerVR GE8300:
         // Con perspectiva (tilt>0) Maps rasteriza superficie 2-3x mayor
         // → fill-rate limitado causa drops de frame sostenidos.
