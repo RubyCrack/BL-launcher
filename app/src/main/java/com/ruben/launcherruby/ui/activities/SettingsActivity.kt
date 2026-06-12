@@ -441,10 +441,7 @@ class SettingsActivity : AppCompatActivity() {
         contenedor.removeAllViews()
         contenedor.addView(host)
         
-        if (MotionSettingsManager.allowsScreenTransitions(
-                profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
-            )
-        ) {
+        if (MotionSettingsManager.config(profilePrefs).transitions) {
             // WoW Factor: Transición fluida estilo iOS/MBUX
             host.alpha = 0f
             host.translationX = 80f
@@ -641,8 +638,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun aplicarModoMovimientoSettings() {
-        val mode = profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
-        if (MotionSettingsManager.allowsDecorativeMotion(mode)) {
+        if (MotionSettingsManager.config(profilePrefs).ambient) {
             binding.animatedBackground.reanudarAnimador()
         } else {
             binding.animatedBackground.pausarAnimador()

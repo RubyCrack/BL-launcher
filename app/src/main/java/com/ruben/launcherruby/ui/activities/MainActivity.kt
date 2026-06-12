@@ -34,6 +34,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.features.weather.WeatherManager
 import androidx.lifecycle.Lifecycle
@@ -341,7 +342,15 @@ class MainActivity : AppCompatActivity() {
     private fun aplicarTemaGlobal() {
         val tema = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         ThemeManager.applyTheme(tema, binding.animatedBgMain, binding.backgroundGradient, listOf(binding.txtVelocidad, binding.txtTiempo))
+        if (motionConfig().ambient) {
+            binding.animatedBgMain.reanudarAnimador()
+        } else {
+            binding.animatedBgMain.pausarAnimador()
+        }
     }
+
+    private fun motionConfig(): MotionSettingsManager.MotionConfig =
+        MotionSettingsManager.config(profilePrefs)
 
     private fun configurarUI() {
         val redondeo = object : ViewOutlineProvider() {
@@ -391,6 +400,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ejecutarAnimacionEntrada() {
+        if (!motionConfig().transitions) {
+            binding.btnPapa.translationX = 0f; binding.btnPapa.alpha = 1f
+            binding.btnRuben.translationX = 0f; binding.btnRuben.alpha = 1f
+            binding.bloqueInfo.translationY = 0f; binding.bloqueInfo.alpha = 1f
+            binding.widgetMusica.translationY = 0f; binding.widgetMusica.alpha = 1f
+            iniciarCuentaAtrasAutoLaunch()
+            return
+        }
         binding.btnPapa.translationX  = -300f; binding.btnPapa.alpha  = 0f
         binding.btnRuben.translationX =  300f; binding.btnRuben.alpha = 0f
 
@@ -458,6 +475,10 @@ class MainActivity : AppCompatActivity() {
      * mantiene de forma perceptualmente equivalente.
      */
     private fun iniciarRespiracion() {
+        if (!motionConfig().ambient) {
+            pararRespiracion()
+            return
+        }
         if (isDestroyed || isFinishing || respirandoActivo) return
         respirandoActivo = true
         animadorRespiracion = android.animation.ObjectAnimator.ofFloat(
@@ -496,6 +517,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun animarSeleccion(vElegida: View, vOculta: View, glow: ImageView, perfil: String) {
         animando = true; pararRespiracion()
+        if (!motionConfig().transitions) {
+            // Sin transiciones: fijamos el estado final de forma instantánea (no es
+            // movimiento) para que el toque tenga confirmación visual, no solo TTS.
+            // El glow es VISIBLE@alpha0 por defecto (layout); solo tocamos alpha,
+            // igual que restaurarEstadoVisual() — no se cambia visibility nunca.
+            glow.alpha = 0.8f
+            vOculta.alpha = 0f
+            vElegida.scaleX = 1.15f
+            vElegida.scaleY = 1.15f
+            hablar(if (perfil == "PAPA") getString(R.string.hola_papa) else getString(R.string.hola_ruben))
+            binding.root.postDelayed({ ejecutarLanzamiento(perfil) }, TTS_EXIT_GRACE_MS)
+            return
+        }
         glow.animate().alpha(0.8f).setDuration(300).start()
         vOculta.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(400).start()
         vElegida.animate().scaleX(1.15f).scaleY(1.15f).setDuration(500).withEndAction {

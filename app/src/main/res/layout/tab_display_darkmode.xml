@@ -176,26 +176,27 @@
                 android:background="@drawable/bg_segmented_control">
 
                 <TextView
-                    android:id="@+id/btnMotionNormal"
-                    android:layout_width="100dp"
+                    android:id="@+id/btnMotionOff"
+                    android:layout_width="62dp"
                     android:layout_height="match_parent"
                     android:gravity="center"
-                    android:text="Normal"
+                    android:text="OFF"
                     android:textColor="#FFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
                     android:background="@drawable/bg_segment_item_left"
+                    android:alpha="0.5"
                     android:clickable="true"
                     android:focusable="true" />
 
                 <TextView
-                    android:id="@+id/btnMotionReduced"
-                    android:layout_width="100dp"
+                    android:id="@+id/btnMotionLow"
+                    android:layout_width="62dp"
                     android:layout_height="match_parent"
                     android:gravity="center"
-                    android:text="Reducido"
+                    android:text="LOW"
                     android:textColor="#FFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
                     android:background="@drawable/bg_segment_item"
                     android:alpha="0.5"
@@ -203,19 +204,206 @@
                     android:focusable="true" />
 
                 <TextView
-                    android:id="@+id/btnMotionOff"
-                    android:layout_width="100dp"
+                    android:id="@+id/btnMotionMedium"
+                    android:layout_width="62dp"
                     android:layout_height="match_parent"
                     android:gravity="center"
-                    android:text="OFF"
+                    android:text="MED"
                     android:textColor="#FFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="14sp"
+                    android:fontFamily="@font/montserrat"
+                    android:background="@drawable/bg_segment_item"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btnMotionHigh"
+                    android:layout_width="62dp"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="HIGH"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:fontFamily="@font/montserrat"
+                    android:background="@drawable/bg_segment_item"
+                    android:alpha="0.5"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btnMotionCustom"
+                    android:layout_width="62dp"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="CUST"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
                     android:background="@drawable/bg_segment_item_right"
                     android:alpha="0.5"
                     android:clickable="true"
                     android:focusable="true" />
             </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/layoutMotionCustom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="6dp"
+            android:layout_marginBottom="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Feedback táctil"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat" />
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchMotionTouch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:theme="@style/Theme.AppCompat" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Transiciones de pantalla"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat" />
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchMotionTransitions"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:theme="@style/Theme.AppCompat" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Fondo animado"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat" />
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchMotionAmbient"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:theme="@style/Theme.AppCompat" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Aura de carátula"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat" />
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchMotionGlow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:theme="@style/Theme.AppCompat" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Espectro FFT"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat" />
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchMotionFft"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:theme="@style/Theme.AppCompat" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Canvas de carátula"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat" />
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchMotionCanvas"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:theme="@style/Theme.AppCompat" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Animaciones de mapa"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat" />
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchMotionMap"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:theme="@style/Theme.AppCompat" />
+            </LinearLayout>
+
         </LinearLayout>
 
         <LinearLayout
