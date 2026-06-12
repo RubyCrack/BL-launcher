@@ -40,6 +40,8 @@ class HomePrefsCache(
         private set
     var motionMode = MotionSettingsManager.normalize(Prefs.Default.MOTION_MODE)
         private set
+    var motion = MotionSettingsManager.presetConfig(Prefs.Default.MOTION_MODE)
+        private set
     var reduceMotionWhileDriving = Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
         private set
     var speedAdaptiveHmi = Prefs.Default.SPEED_ADAPTIVE_HMI
@@ -76,6 +78,7 @@ class HomePrefsCache(
         motionMode = MotionSettingsManager.normalize(
             profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
         )
+        motion = MotionSettingsManager.config(profilePrefs)
         reduceMotionWhileDriving = profilePrefs.getBoolean(
             Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
         )
