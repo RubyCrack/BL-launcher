@@ -9,6 +9,9 @@ import android.content.pm.PackageManager
 
 object JancarAppCatalog {
 
+    private const val PKG_BLUETOOTH = "com.jancar.bluetooth"
+    private const val PKG_MUSIC = "com.jancar.music"
+
     data class Entry(
         val label: String,
         val packageName: String,
@@ -29,10 +32,10 @@ object JancarAppCatalog {
         Entry("Radio v2", "com.jancar.radio_v2", listOf("com.jancar.radio.activity.RadioMainActivity")),
         Entry(
             "Bluetooth",
-            "com.jancar.bluetooth",
+            PKG_BLUETOOTH,
             listOf("com.jancar.bt.ui.MainActivity", "com.jancar.bluetooth.ui.MainActivity", "com.jancar.bluetooth.ui.activity.BtMainActivity")
         ),
-        Entry("Música Bluetooth", "com.jancar.music", listOf("com.jancar.music.activity.BTMusicActivity", "com.jancar.music.activity.MainActivity")),
+        Entry("Música Bluetooth", PKG_MUSIC, listOf("com.jancar.music.activity.BTMusicActivity", "com.jancar.music.activity.MainActivity")),
         Entry("AV-IN", "com.jancar.avin", listOf("com.jancar.avin.MainActivity", "com.jancar.avin.ui.activity.AVInputActivity")),
         Entry("CarPlay", "com.autochips.carplayapp", listOf("com.autochips.carplayapp.CarPlayActivity")),
         Entry("Android Auto", "com.google.android.projection.sink", listOf("com.google.android.projection.sink.ui.AndroidAutoActivity")),
@@ -49,8 +52,20 @@ object JancarAppCatalog {
     )
 
     private val nativeBluetoothSourcePackages = setOf(
-        "com.jancar.bluetooth",
-        "com.jancar.music"
+        PKG_BLUETOOTH,
+        PKG_MUSIC
+    )
+
+    // Paquetes que publican la MediaSession "proxy" del head unit cuando suena una fuente
+    // de audio nativa (radio/BT/AVIN). La radio FM (com.jancar.radio) NO publica sesión propia:
+    // el audio se surfacea por el IVI MediaService (com.jancar.services, tag
+    // "SecondaryJanCarMediaSession") o por com.jancar.bluetooth / com.jancar.music. Por eso el
+    // widget mostraba "JANCAR IVI Services" o "Bluetooth" en vez de "Radio". El discriminador
+    // determinista de qué suena realmente es IMedia.getActiveMedia() (JancarMediaSourceClient).
+    private val oemProxySourcePackages = setOf(
+        "com.jancar.services",
+        PKG_BLUETOOTH,
+        PKG_MUSIC
     )
 
     fun availableRadioSettings(context: Context): List<Entry> =
@@ -74,6 +89,9 @@ object JancarAppCatalog {
 
     fun isNativeBluetoothSourcePackage(packageName: String?): Boolean =
         packageName in nativeBluetoothSourcePackages
+
+    fun isOemProxySourcePackage(packageName: String?): Boolean =
+        packageName in oemProxySourcePackages
 
     fun preferredNativeRadioPackage(context: Context): String? =
         nativeRadioPackages.firstOrNull { isLaunchable(context, it) }
