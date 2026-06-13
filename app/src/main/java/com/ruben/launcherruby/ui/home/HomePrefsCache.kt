@@ -28,6 +28,10 @@ class HomePrefsCache(
 ) {
     var dynamicAlbumBackground = Prefs.Default.DYNAMIC_ALBUM_BACKGROUND
         private set
+    var musicCanvasBackground = Prefs.Default.MUSIC_CANVAS_BACKGROUND
+        private set
+    var musicCanvasIntensity = Prefs.Default.MUSIC_CANVAS_INTENSITY
+        private set
     var musicProgressStyle = Prefs.Default.MUSIC_PROGRESS_STYLE
         private set
     var waveMode = Prefs.Default.WAVE_MODE
@@ -35,6 +39,8 @@ class HomePrefsCache(
     var uiTheme = Prefs.Default.UI_THEME
         private set
     var motionMode = MotionSettingsManager.normalize(Prefs.Default.MOTION_MODE)
+        private set
+    var motion = MotionSettingsManager.presetConfig(Prefs.Default.MOTION_MODE)
         private set
     var reduceMotionWhileDriving = Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
         private set
@@ -58,6 +64,12 @@ class HomePrefsCache(
         dynamicAlbumBackground = profilePrefs.getBoolean(
             Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND
         )
+        musicCanvasBackground = profilePrefs.getBoolean(
+            Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND
+        )
+        musicCanvasIntensity = profilePrefs.getString(
+            Prefs.Key.MUSIC_CANVAS_INTENSITY, Prefs.Default.MUSIC_CANVAS_INTENSITY
+        )
         musicProgressStyle = profilePrefs.getString(
             Prefs.Key.MUSIC_PROGRESS_STYLE, Prefs.Default.MUSIC_PROGRESS_STYLE
         )
@@ -66,6 +78,7 @@ class HomePrefsCache(
         motionMode = MotionSettingsManager.normalize(
             profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
         )
+        motion = MotionSettingsManager.config(profilePrefs)
         reduceMotionWhileDriving = profilePrefs.getBoolean(
             Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
         )

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 
 object JancarAppCatalog {
 
+    private const val PKG_SERVICES = "com.jancar.services"
     private const val PKG_BLUETOOTH = "com.jancar.bluetooth"
     private const val PKG_MUSIC = "com.jancar.music"
 
@@ -63,7 +64,7 @@ object JancarAppCatalog {
     // widget mostraba "JANCAR IVI Services" o "Bluetooth" en vez de "Radio". El discriminador
     // determinista de qué suena realmente es IMedia.getActiveMedia() (JancarMediaSourceClient).
     private val oemProxySourcePackages = setOf(
-        "com.jancar.services",
+        PKG_SERVICES,
         PKG_BLUETOOTH,
         PKG_MUSIC
     )

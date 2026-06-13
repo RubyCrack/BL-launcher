@@ -2,6 +2,8 @@ package com.ruben.launcherruby.ui.settings
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -31,6 +33,8 @@ class SettingsMusicController(
         configureToggle(binding.btnResumeOff, binding.btnResumeOn, Prefs.Key.AUTO_RESUME, false)
         configureToggle(binding.btnMusicWidgetOff, binding.btnMusicWidgetOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)
         configureDynamicAlbumBackground(binding)
+        configureCanvasBackground(binding)
+        configureCanvasIntensity(binding)
         configureVinylEffect(binding)
         configureWave(binding)
         configureMusicProgressStyle(binding)
@@ -54,32 +58,125 @@ class SettingsMusicController(
     }
 
     private fun configureDynamicAlbumBackground(binding: TabFeaturesMusicBinding) {
-        val buttonOff = binding.btnAlbumBackgroundOff
-        val buttonOn = binding.btnAlbumBackgroundOn
-
-        fun update(on: Boolean) {
-            updateButtonState(buttonOff, !on)
-            updateButtonState(buttonOn, on)
-        }
-
-        update(profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND))
-        buttonOff.setOnClickListener {
+        updateAlbumBackgroundSelection(binding, profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND))
+        binding.btnAlbumBackgroundOff.setOnClickListener {
             profilePrefs.putBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, false)
-            update(false)
+            profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, false)
+            updateAlbumBackgroundSelection(binding, false)
+            updateCanvasBackgroundSelection(binding, false)
+            updateCanvasAvailability(binding)
         }
-        buttonOn.setOnClickListener {
+        binding.btnAlbumBackgroundOn.setOnClickListener {
             if (profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND)) {
                 return@setOnClickListener
             }
             showDynamicAlbumPopup(
                 onAccept = {
                     profilePrefs.putBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, true)
-                    update(true)
+                    updateAlbumBackgroundSelection(binding, true)
+                    updateCanvasAvailability(binding)
                 },
-                onCancel = { update(false) }
+                onCancel = { updateAlbumBackgroundSelection(binding, false) }
             )
         }
     }
+
+    private fun configureCanvasBackground(binding: TabFeaturesMusicBinding) {
+        val dynamicOn = profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND)
+        val storedCanvasOn = profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND)
+        if (!dynamicOn && storedCanvasOn) {
+            profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, false)
+        }
+        updateCanvasBackgroundSelection(
+            binding,
+            dynamicOn && storedCanvasOn
+        )
+        updateCanvasAvailability(binding)
+
+        binding.btnMusicCanvasOff.setOnClickListener {
+            profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, false)
+            updateCanvasBackgroundSelection(binding, false)
+            updateCanvasAvailability(binding)
+        }
+        binding.btnMusicCanvasOn.setOnClickListener {
+            if (!profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND)) {
+                profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, false)
+                updateCanvasBackgroundSelection(binding, false)
+                updateCanvasAvailability(binding)
+                AlertUtils.show(activity, "Activa primero Fondo Dinámico")
+                return@setOnClickListener
+            }
+            if (profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND)) {
+                return@setOnClickListener
+            }
+            showMusicCanvasPopup(
+                onAccept = {
+                    profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, true)
+                    updateCanvasBackgroundSelection(binding, true)
+                    updateCanvasAvailability(binding)
+                },
+                onCancel = {
+                    updateCanvasBackgroundSelection(binding, false)
+                    updateCanvasAvailability(binding)
+                }
+            )
+        }
+    }
+
+    private fun configureCanvasIntensity(binding: TabFeaturesMusicBinding) {
+        fun update(mode: String) {
+            updateButtonState(binding.btnCanvasSoft, mode == CANVAS_SOFT)
+            updateButtonState(binding.btnCanvasMedium, mode == CANVAS_MEDIUM)
+            updateButtonState(binding.btnCanvasHigh, mode == CANVAS_HIGH)
+        }
+
+        update(normalizeCanvasIntensity(profilePrefs.getString(Prefs.Key.MUSIC_CANVAS_INTENSITY, Prefs.Default.MUSIC_CANVAS_INTENSITY)))
+
+        binding.btnCanvasSoft.setOnClickListener {
+            profilePrefs.putString(Prefs.Key.MUSIC_CANVAS_INTENSITY, CANVAS_SOFT)
+            update(CANVAS_SOFT)
+        }
+        binding.btnCanvasMedium.setOnClickListener {
+            profilePrefs.putString(Prefs.Key.MUSIC_CANVAS_INTENSITY, CANVAS_MEDIUM)
+            update(CANVAS_MEDIUM)
+        }
+        binding.btnCanvasHigh.setOnClickListener {
+            profilePrefs.putString(Prefs.Key.MUSIC_CANVAS_INTENSITY, CANVAS_HIGH)
+            update(CANVAS_HIGH)
+        }
+        updateCanvasAvailability(binding)
+    }
+
+    private fun updateAlbumBackgroundSelection(binding: TabFeaturesMusicBinding, on: Boolean) {
+        updateButtonState(binding.btnAlbumBackgroundOff, !on)
+        updateButtonState(binding.btnAlbumBackgroundOn, on)
+    }
+
+    private fun updateCanvasBackgroundSelection(binding: TabFeaturesMusicBinding, on: Boolean) {
+        updateButtonState(binding.btnMusicCanvasOff, !on)
+        updateButtonState(binding.btnMusicCanvasOn, on)
+    }
+
+    private fun updateCanvasAvailability(binding: TabFeaturesMusicBinding) {
+        val active = profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND) &&
+            profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND)
+        setEnabledRecursive(binding.rowMusicCanvasIntensity, active)
+        binding.rowMusicCanvasIntensity.alpha = if (active) 1f else 0.42f
+    }
+
+    private fun setEnabledRecursive(view: View, enabled: Boolean) {
+        view.isEnabled = enabled
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) setEnabledRecursive(view.getChildAt(i), enabled)
+        }
+    }
+
+    private fun normalizeCanvasIntensity(value: String): String =
+        when (value.lowercase()) {
+            CANVAS_SOFT -> CANVAS_SOFT
+            CANVAS_HIGH -> CANVAS_HIGH
+            else -> CANVAS_MEDIUM
+        }
 
     private fun configureVinylEffect(binding: TabFeaturesMusicBinding) {
         val buttonOff = binding.btnVinylOff
@@ -216,6 +313,34 @@ class SettingsMusicController(
         dialog.show()
     }
 
+    private fun showMusicCanvasPopup(onAccept: () -> Unit, onCancel: () -> Unit) {
+        val view = activity.layoutInflater.inflate(R.layout.dialog_warning, null)
+        val dialog = AlertDialog.Builder(activity)
+            .setView(view)
+            .setCancelable(false)
+            .create()
+
+        view.findViewById<android.widget.TextView>(R.id.txtTitle).text = "Canvas de Canción"
+        view.findViewById<android.widget.TextView>(R.id.txtMessage).text =
+            "El fondo usará la carátula para crear un movimiento tipo Canvas.\n\n" +
+                    "Es opcional y se pausará con el modo de animaciones reducidas, pero puede aumentar ligeramente el uso de GPU.\n\n" +
+                    "Requiere Fondo Dinámico activo."
+
+        view.findViewById<android.widget.Button>(R.id.btnAccept).setOnClickListener {
+            onAccept()
+            dialog.dismiss()
+        }
+        view.findViewById<android.widget.Button>(R.id.btnCancel).setOnClickListener {
+            onCancel()
+            dialog.dismiss()
+        }
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
+
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+    }
+
     companion object {
         const val REQ_RECORD_AUDIO = 1001
         private const val PROGRESS_LINE = "line"
@@ -224,5 +349,8 @@ class SettingsMusicController(
         private const val WAVE_OFF = "off"
         private const val WAVE_SIMULATED = "simulated"
         private const val WAVE_REACTIVE = "reactive"
+        private const val CANVAS_SOFT = "soft"
+        private const val CANVAS_MEDIUM = "medium"
+        private const val CANVAS_HIGH = "high"
     }
 }

@@ -34,6 +34,7 @@ class ProfilePrefsManager(context: Context) {
             if (normalized != currentProfile) {
                 currentProfile = normalized
                 activeProfilePrefs = appContext.getSharedPreferences(profilePrefsFile(normalized), Context.MODE_PRIVATE)
+                com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics.invalidateStaticCache()
             }
         }
         globalPrefs.edit(commit = true) {
@@ -194,6 +195,13 @@ private val PROFILE_KEYS = setOf(
     Prefs.Key.UNIDAD_VEL,
     Prefs.Key.UNIDAD_TEMP,
     Prefs.Key.MOTION_MODE,
+    Prefs.Key.MOTION_CUSTOM_TOUCH,
+    Prefs.Key.MOTION_CUSTOM_TRANSITIONS,
+    Prefs.Key.MOTION_CUSTOM_AMBIENT,
+    Prefs.Key.MOTION_CUSTOM_GLOW,
+    Prefs.Key.MOTION_CUSTOM_FFT,
+    Prefs.Key.MOTION_CUSTOM_CANVAS,
+    Prefs.Key.MOTION_CUSTOM_MAP,
     Prefs.Key.REDUCE_MOTION_WHILE_DRIVING,
     Prefs.Key.MODO_NOCHE,
     Prefs.Key.MAP_STYLE_MODE,
@@ -203,6 +211,8 @@ private val PROFILE_KEYS = setOf(
     Prefs.Key.SHOW_MUSIC_WIDGET,
     Prefs.Key.WAVE_MODE,
     Prefs.Key.DYNAMIC_ALBUM_BACKGROUND,
+    Prefs.Key.MUSIC_CANVAS_BACKGROUND,
+    Prefs.Key.MUSIC_CANVAS_INTENSITY,
     Prefs.Key.VINYL_EFFECT,
     Prefs.Key.SLOT_CARD_A,
     Prefs.Key.SLOT_CARD_B,
