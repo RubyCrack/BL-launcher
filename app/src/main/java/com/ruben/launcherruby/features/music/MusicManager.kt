@@ -140,14 +140,17 @@ class MusicManager(
             usaSkipParaEmisora   = true
         )
 
-        // Radio nativa surfaceada por un proxy OEM: se controla por broadcast FM_SEEK (como la app
-        // de radio real), no por skipToNext sobre la sesión proxy. esRadioNativa => sin carátula.
-        private val GENERIC_NATIVE_RADIO_PROFILE = AppProfile(
+        // Radio FM nativa surfaceada por un proxy OEM (com.jancar.services / bluetooth / music).
+        // El cambio de emisora se hace por skipToNext()/skipToPrevious() sobre la sesión proxy:
+        // JancarMediaSession ("SecondaryJanCarMediaSession") enruta onSkipToNext → RadioService.next(),
+        // que es lo que realmente sintoniza. (Verificado en las APKs NUEVOS: FmService NO escucha
+        // android.intent.action.FM_SEEK, solo fmradio.seek.next/previous → por eso NO usamos FM_SEEK.)
+        private val PROXY_RADIO_PROFILE = AppProfile(
             esRadio              = true,
             nombreMostrable      = NOMBRE_FUENTE_RADIO,
             ignorarDuracion      = true,
             estadosReproduciendo = RADIO_STATES,
-            usaSkipParaEmisora   = false,
+            usaSkipParaEmisora   = true,
             esRadioNativa        = true
         )
 
@@ -196,7 +199,7 @@ class MusicManager(
         // sesión la publica un paquete proxy del OEM (services/bluetooth/music), es radio aunque
         // su metadata no parezca frecuencia. Evita mostrarla como "Bluetooth"/"JANCAR IVI Services".
         if (fuenteEsRadioNativa(packageName)) {
-            return perfilPara(packageName) ?: GENERIC_NATIVE_RADIO_PROFILE
+            return PROXY_RADIO_PROFILE
         }
         perfilPara(packageName)?.let { return it }
         return if (radioDetector.esRadioGenerica(meta, playbackState)) {
@@ -407,28 +410,25 @@ class MusicManager(
     // ── Controles de emisora ──────────────────────────────────────────────
 
     fun siguienteEmisora() {
-        val ctrl = controladorActivo
-        if (ctrl != null && perfilActual()?.usaSkipParaEmisora == true) {
+        val ctrl   = controladorActivo ?: return
+        val perfil = perfilActual()
+        if (perfil?.usaSkipParaEmisora == true) {
             ctrl.transportControls.skipToNext()
-        } else if (ctrl != null || JancarMediaSourceClient.isRadioActive) {
-            // Sin MediaController (la radio nativa puede no exponer sesión) todavía podemos
-            // cambiar de emisora por broadcast si la fuente activa es la radio.
-            enviarFmSeek(1)
+        } else {
+            val intent = Intent("android.intent.action.FM_SEEK").putExtra("direction", 1)
+            context.sendBroadcast(intent, "android.permission.MODIFY_AUDIO_SETTINGS")
         }
     }
 
     fun emisoraAnterior() {
-        val ctrl = controladorActivo
-        if (ctrl != null && perfilActual()?.usaSkipParaEmisora == true) {
+        val ctrl   = controladorActivo ?: return
+        val perfil = perfilActual()
+        if (perfil?.usaSkipParaEmisora == true) {
             ctrl.transportControls.skipToPrevious()
-        } else if (ctrl != null || JancarMediaSourceClient.isRadioActive) {
-            enviarFmSeek(-1)
+        } else {
+            val intent = Intent("android.intent.action.FM_SEEK").putExtra("direction", -1)
+            context.sendBroadcast(intent, "android.permission.MODIFY_AUDIO_SETTINGS")
         }
-    }
-
-    private fun enviarFmSeek(direction: Int) {
-        val intent = Intent("android.intent.action.FM_SEEK").putExtra("direction", direction)
-        context.sendBroadcast(intent, "android.permission.MODIFY_AUDIO_SETTINGS")
     }
 
     fun siguiente() {

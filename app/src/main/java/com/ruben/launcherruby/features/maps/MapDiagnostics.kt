@@ -48,8 +48,9 @@ object MapDiagnostics {
         )
     }
 
-    fun compactStatus(context: Context): String {
-        val state = inspect(context)
+    fun compactStatus(context: Context): String = compactStatus(inspect(context))
+
+    fun compactStatus(state: State): String {
         val issues = buildList {
             if (!state.apiKeyPresent) add("KEY")
             if (!state.playServicesOk) add("PLAY")
