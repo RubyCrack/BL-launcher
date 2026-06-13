@@ -288,7 +288,7 @@ object JancarCanBusClient {
             rpm = if (rpm >= 0) rpm else UNKNOWN_INT,
             speed = if (speed >= 0) speed else UNKNOWN_INT,
             coolantTemp = coolant.toTelemetryInt(),
-            ambientTemp = ambient.toTelemetryInt(),
+            ambientTemp = ambient.toExteriorTemperatureInt(),
             lastDashboardAtMs = now,
             lastEvent = "dashboard"
         )
@@ -317,6 +317,16 @@ object JancarCanBusClient {
 
     private fun Float.toTelemetryInt(): Int =
         if (isFinite() && this > INVALID_TEMPERATURE_THRESHOLD) toInt() else UNKNOWN_INT
+
+    // El canbox AutoAI transmite ambient = (°C real + 40), con °C real clamp ∈ [-85,175]
+    // ⇒ valor almacenado ∈ [-45,215]. Ref OEM: DashBoardInfo.setAmbientTemp() { ambientTemp = f + 40 }.
+    // Decodificar restando el offset y luego validar una banda exterior realista (no descartar el crudo).
+    private fun Float.toExteriorTemperatureInt(): Int {
+        val stored = toTelemetryInt()
+        if (stored !in AMBIENT_STORED_MIN..AMBIENT_STORED_MAX) return UNKNOWN_INT
+        val celsius = stored - AMBIENT_TEMP_OFFSET_C
+        return celsius.takeIf { it in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C } ?: UNKNOWN_INT
+    }
 
     private fun readSteer(parcel: Parcel) {
         val eps = parcel.readInt()
@@ -403,6 +413,11 @@ object JancarCanBusClient {
     private const val DASHBOARD_COOLANT_INDEX = 4
     private const val DASHBOARD_AMBIENT_INDEX = 7
     private const val INVALID_TEMPERATURE_THRESHOLD = -500f
+    private const val EXTERIOR_TEMP_MIN_C = -45
+    private const val EXTERIOR_TEMP_MAX_C = 65
+    private const val AMBIENT_TEMP_OFFSET_C = 40
+    private const val AMBIENT_STORED_MIN = -45
+    private const val AMBIENT_STORED_MAX = 215
     private const val UNKNOWN_INT = Int.MIN_VALUE
     private val UNKNOWN_FLOAT = Float.NaN
 }
