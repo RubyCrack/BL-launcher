@@ -148,8 +148,13 @@ object Prefs {
         const val LON_DEFAULT_STR_VALUE = "-3.7038"
         const val UBICACION_NOM   = "Madrid, ES"
 
-        const val GPS_INTERVALO   = 2_000L
-        const val GPS_DISTANCIA   = 10f
+        // GPS a 1 Hz sin filtro de distancia: el chip GNSS emite NMEA a 1 Hz y el motor de fusión
+        // + interpolación del marcador están diseñados para consumir fixes rápidos (ver
+        // MapManager FIX-INTERPOLATOR-LAG). El antiguo 2000ms/10m (0.5 Hz) forzaba al
+        // dead-reckoning a extrapolar huecos de 2s. El servicio de fábrica del OEM pide 5ms/1m;
+        // 1 Hz es el punto seguro en el AC8257. Ver docs/reverse_engineering/gps_findings.md.
+        const val GPS_INTERVALO   = 1_000L
+        const val GPS_DISTANCIA   = 0f
         const val MAP_STYLE_MODE  = "auto"
         const val RADAR_ON        = true
         // OFF hasta validar en la unidad real (A/B revertible, proposal Q1)

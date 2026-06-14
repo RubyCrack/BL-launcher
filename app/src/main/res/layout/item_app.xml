@@ -16,9 +16,9 @@
     -->
     <ImageView
         android:id="@+id/imgAppIcon"
-        android:layout_width="72dp"
-        android:layout_height="72dp"
-        android:padding="10dp"
+        android:layout_width="96dp"
+        android:layout_height="96dp"
+        android:padding="12dp"
         android:background="@drawable/bg_app_icon"
         android:scaleType="fitCenter" />
 
@@ -29,7 +29,7 @@
         android:layout_marginTop="8dp"
         android:gravity="center"
         android:textColor="#DDFFFFFF"
-        android:textSize="16sp"
+        android:textSize="17sp"
         android:fontFamily="sans-serif-medium"
         android:letterSpacing="0.02"
         android:maxLines="1"

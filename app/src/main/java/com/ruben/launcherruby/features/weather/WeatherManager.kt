@@ -76,14 +76,12 @@ import kotlin.coroutines.resumeWithException
  */
 class WeatherManager(
     context: Context,
-    private val listener: WeatherListener? = null,
     private val ioDispatcher: CoroutineDispatcher   = DispatcherProvider.io,
     private val mainDispatcher: CoroutineDispatcher = DispatcherProvider.main
 ) {
 
-    fun interface WeatherListener {
-        fun onWeatherChanged(state: WeatherState)
-    }
+    // El estado se publica EXCLUSIVAMENTE por [state] (StateFlow). El antiguo WeatherListener era
+    // un segundo canal que ningún consumidor llegó a cablear (todos colectan el flow) → eliminado.
 
     data class WeatherState(
         val temperatura: Int     = 0,
@@ -95,7 +93,11 @@ class WeatherManager(
         val updatedAtMs: Long     = 0L,
         val stale: Boolean        = false,
         val fromCache: Boolean    = false,
-        val cityName: String      = "--"
+        val cityName: String      = "--",
+        // Temperatura canónica en Celsius, independiente de la unidad de display. La UI debe
+        // usar ESTO (no `temperatura`) para lógica por umbrales: `temperatura` puede venir en °F
+        // y romper comparaciones pensadas en °C (p.ej. el color de fondo del widget).
+        val tempCelsius: Int      = 0
     )
 
     private val appContext: Context        = context.applicationContext
@@ -160,17 +162,8 @@ class WeatherManager(
             .retryOnConnectionFailure(true)
             .build()
 
-        fun emojiDeWeathercode(code: Int): String = when (code) {
-            0            -> "☀️"
-            1, 2, 3      -> "🌤️"
-            45, 48       -> "🌫️"
-            51, 53, 55   -> "🌦️"
-            61, 63, 65   -> "🌧️"
-            71, 73, 75   -> "❄️"
-            80, 81, 82   -> "🌦️"
-            95, 96, 99   -> "⛈️"
-            else         -> "☁️"
-        }
+        // Delegado a WeatherFormat (pura/testeable); se mantiene aquí por compatibilidad de API.
+        fun emojiDeWeathercode(code: Int): String = WeatherFormat.emojiDeWeathercode(code)
 
         fun cachedSnapshot(context: Context): WeatherSnapshot {
             val prefs = context.applicationContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
@@ -196,14 +189,13 @@ class WeatherManager(
         }
 
         private fun isWeatherTimestampStale(timestampMs: Long): Boolean =
-            timestampMs <= 0L || System.currentTimeMillis() - timestampMs > STALE_AFTER_MS
+            WeatherPolicy.isStale(System.currentTimeMillis(), timestampMs, STALE_AFTER_MS)
     }
 
     private data class CachedWeather(val tempCelsius: Int, val state: WeatherState)
 
-    private fun convertirTemp(celsius: Int): Pair<Int, String> {
-        return if (usarFahrenheit) Pair((celsius * 9 / 5) + 32, "°F") else Pair(celsius, "°C")
-    }
+    private fun convertirTemp(celsius: Int): Pair<Int, String> =
+        WeatherFormat.aDisplay(celsius, usarFahrenheit)
 
     fun actualizarTemperaturaCanbus(tempCanbus: Int?) {
         if (liberado.get()) return
@@ -213,7 +205,6 @@ class WeatherManager(
             if (_state.value != fallback) {
                 scope.launch(mainDispatcher) {
                     _state.value = fallback
-                    listener?.onWeatherChanged(fallback)
                 }
             }
             return
@@ -229,7 +220,6 @@ class WeatherManager(
 
         scope.launch(mainDispatcher) {
             _state.value = nuevo
-            listener?.onWeatherChanged(nuevo)
         }
     }
 
@@ -275,9 +265,9 @@ class WeatherManager(
 
     private fun validarPeticion(ignorarThrottle: Boolean): Boolean {
         val ahora = System.currentTimeMillis()
-        val ultimaActividad = maxOf(ultimaConsultaOkMs, ultimoIntentoMs)
-
-        if (!ignorarThrottle && (ahora - ultimaActividad < THROTTLE_MS)) return false
+        // Decisión temporal pura en WeatherPolicy; el CAS de "consulta en curso" (concurrencia)
+        // se queda aquí porque es estado, no política.
+        if (!WeatherPolicy.puedePedir(ahora, ultimaConsultaOkMs, ultimoIntentoMs, THROTTLE_MS, ignorarThrottle)) return false
         if (!consultaEnCurso.compareAndSet(false, true)) return false
 
         return true
@@ -303,7 +293,8 @@ class WeatherManager(
                     unidad       = displayUnit,
                     stale        = true,
                     fromCache    = true,
-                    cityName     = city
+                    cityName     = city,
+                    tempCelsius  = tempCelsius
                 )
                 scope.launch(mainDispatcher) {
                     publicarEstadoSiCambia(rescued)
@@ -505,13 +496,11 @@ class WeatherManager(
 
         if (!_state.value.fuenteCanbus) {
             _state.value = newState
-            listener?.onWeatherChanged(newState)
         } else {
             val actual     = _state.value
             val actualizado = actual.copy(emoji = newState.emoji, weathercode = newState.weathercode, cityName = newState.cityName)
             if (actualizado != actual) {
                 _state.value = actualizado
-                listener?.onWeatherChanged(actualizado)
             }
         }
     }
@@ -582,7 +571,7 @@ class WeatherManager(
         } else {
             val oldTemp = p.getInt(KEY_CACHE_TEMP, 0)
             val oldUnit = p.getString(KEY_CACHE_UNIT, "°C")
-            if (oldUnit == "°F") ((oldTemp - 32) * 5 / 9) else oldTemp
+            if (oldUnit == "°F") WeatherFormat.fahrenheitACelsius(oldTemp) else oldTemp
         }
         val (displayTemp, displayUnit) = convertirTemp(tempCelsius)
         val state = WeatherState(
@@ -595,7 +584,8 @@ class WeatherManager(
             updatedAtMs  = ultimaConsultaOkMs,
             stale        = isTimestampStale(ultimaConsultaOkMs),
             fromCache    = true,
-            cityName     = p.getString(KEY_CACHE_CITY, "--") ?: "--"
+            cityName     = p.getString(KEY_CACHE_CITY, "--") ?: "--",
+            tempCelsius  = tempCelsius
         )
         return CachedWeather(tempCelsius, state)
     }
@@ -624,7 +614,8 @@ class WeatherManager(
             updatedAtMs = now,
             stale = false,
             fromCache = false,
-            cityName = cityName
+            cityName = cityName,
+            tempCelsius = tempCelsius
         )
     }
 
@@ -640,7 +631,8 @@ class WeatherManager(
             fuenteCanbus = true,
             updatedAtMs = base.updatedAtMs,
             stale = base.stale,
-            fromCache = base.fromCache
+            fromCache = base.fromCache,
+            tempCelsius = tempCelsius
         )
     }
 
@@ -650,6 +642,5 @@ class WeatherManager(
     private fun publicarEstadoSiCambia(newState: WeatherState?) {
         if (newState == null || _state.value == newState) return
         _state.value = newState
-        listener?.onWeatherChanged(newState)
     }
 }

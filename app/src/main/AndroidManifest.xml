@@ -93,7 +93,7 @@
             android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustPan"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
-            android:theme="@style/Theme.LauncherRuby"
+            android:theme="@style/Theme.LauncherRuby.Home"
             tools:ignore="LockedOrientationActivity" />
 
         <activity

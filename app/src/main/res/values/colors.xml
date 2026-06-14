@@ -6,6 +6,10 @@
 
     <color name="black">#000000</color>
     <color name="white">#FFFFFF</color>
+    <!-- Fondo de ventana SOLO durante el arranque de HomeActivity (igual tono que el splash) para
+         evitar la ventana en blanco mientras onCreate infla el mapa GMS. Se limpia tras el primer
+         frame. Ver docs/reverse_engineering/home_startup_findings.md. -->
+    <color name="home_launch_bg">#1A1A1A</color>
     <color name="overlay_noche">#66000000</color>
     <color name="vibrant_default">#1A1A2E</color>
     <color name="vibrant_dimmed">#0A0A12</color>

@@ -584,21 +584,24 @@ class MusicManager(
     }
 
     private fun seleccionarSesionActiva(controllers: List<MediaController>): MediaController? {
-        val paqueteObjetivo = paquetePreferido
-        // Cuando la radio nativa es la fuente real, su sesión la publica un proxy OEM: NO la
-        // filtramos (la queremos seleccionar y reetiquetar como "Radio"). El filtrado solo aplica
-        // al caso clásico (preferido=radio pero suena BT) para no mostrar BT como radio.
-        val protegerRadioNativa = JancarAppCatalog.isNativeRadioPackage(paqueteObjetivo) &&
-            !JancarMediaSourceClient.isRadioActive
-
-        val selectables = controllers.filterNot {
-            protegerRadioNativa && JancarAppCatalog.isNativeBluetoothSourcePackage(it.packageName)
+        // Política extraída a SessionSelector (pura, testeable). Aquí solo clasificamos cada
+        // MediaController con lo que sabe MusicManager (Android + catálogo OEM + IMedia).
+        val candidatos = controllers.map { ctrl ->
+            SessionSelector.Candidate(
+                payload = ctrl,
+                packageName = ctrl.packageName,
+                isActive = isSesionActiva(ctrl),
+                isNativeBluetoothSource = JancarAppCatalog.isNativeBluetoothSourcePackage(ctrl.packageName),
+                isOemProxySource = JancarAppCatalog.isOemProxySourcePackage(ctrl.packageName),
+                isNativeRadioSource = JancarAppCatalog.isNativeRadioPackage(ctrl.packageName)
+            )
         }
-
-        return selectables.firstOrNull { it.packageName == paqueteObjetivo && isSesionActiva(it) }
-            ?: selectables.firstOrNull { isSesionActiva(it) }
-            ?: selectables.firstOrNull { it.packageName == paqueteObjetivo }
-            ?: selectables.firstOrNull()
+        return SessionSelector.select(
+            candidates = candidatos,
+            preferredPackage = paquetePreferido,
+            preferredIsNativeRadio = JancarAppCatalog.isNativeRadioPackage(paquetePreferido),
+            radioActiveNative = JancarMediaSourceClient.isRadioActive
+        )
     }
 
     private fun publicarEstado(generation: Long) {

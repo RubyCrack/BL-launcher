@@ -93,7 +93,7 @@ import kotlin.math.abs
  */
 class MapManager(
     context: Context,
-    private val mapView: MapView,
+    mapView: MapView,
     private val onMapLoaded: (() -> Unit)? = null,
     private val onNavegacion: ((distancia: String, calle: String) -> Unit)? = null
 ) : OnMapReadyCallback {
@@ -149,6 +149,14 @@ class MapManager(
 
     private val context: Context = context.applicationContext
     private val prefsManager = ProfilePrefsManager(this.context)
+
+    // FIX-MAPVIEW-LEAK: mapView pasa de `val` de constructor a `var` nullable para poder
+    // anularlo en liberar(). El MapView de GMS retiene la Activity vía View.mContext; mientras
+    // MapManager mantuviese el `val`, cualquier cosa que mantuviese vivo el MapManager (p.ej. un
+    // callback de radar en vuelo sobre el pool de OkHttp) pinneaba la HomeActivity destruida.
+    // Detectado por LeakCanary: clienteHttp(static) → AsyncCall → onResultado → MapManager →
+    // mapView → HomeActivity(mDestroyed=true).
+    private var mapView: MapView? = mapView
 
     var googleMap: GoogleMap? = null
         private set
@@ -291,19 +299,19 @@ class MapManager(
         // FIX-INSTANCIA-RACE: AtomicReference.set() es thread-safe.
         instanciaActiva.set(WeakReference(this))
         runCatching {
-            mapView.onCreate(savedInstanceState)
-            mapView.getMapAsync(this)
+            mapView?.onCreate(savedInstanceState)
+            mapView?.getMapAsync(this)
         }.onFailure { error ->
             MapDiagnostics.markError("MapView init: ${error.message ?: error.javaClass.simpleName}")
             Log.e(TAG, "No se pudo inicializar MapView: $error")
         }
     }
 
-    fun iniciar()  { mapView.onStart() }
-    fun reanudar() { mapView.onResume() }
-    fun pausar()   { mapView.onPause() }
-    fun detener()  { mapView.onStop() }
-    fun bajaMemoria() { mapView.onLowMemory() }
+    fun iniciar()  { mapView?.onStart() }
+    fun reanudar() { mapView?.onResume() }
+    fun pausar()   { mapView?.onPause() }
+    fun detener()  { mapView?.onStop() }
+    fun bajaMemoria() { mapView?.onLowMemory() }
 
     /**
      * FIX-SAVESTATE: MapView requiere onSaveInstanceState para persistir su
@@ -311,7 +319,7 @@ class MapManager(
      * desde su propio onSaveInstanceState.
      */
     fun guardarEstado(outState: Bundle) {
-        if (!liberado.get()) mapView.onSaveInstanceState(outState)
+        if (!liberado.get()) mapView?.onSaveInstanceState(outState)
     }
 
     fun setModoNoche(activo: Boolean) {
@@ -364,7 +372,13 @@ class MapManager(
         ioThread = null
         if (thread?.isAlive == true) thread.quitSafely()
 
-        mapView.onDestroy()
+        mapView?.onDestroy()
+        // FIX-MAPVIEW-LEAK: soltar el MapView (y el GoogleMap que cuelga de él) tras onDestroy.
+        // Sin esto, MapManager retenía el MapView → View.mContext → HomeActivity destruida si algo
+        // mantenía vivo el manager (callback de radar en vuelo). Romper la referencia aquí libera la
+        // Activity aunque el manager sobreviva unos ms a un callback de OkHttp en curso.
+        mapView = null
+        googleMap = null
 
         // Orden correcto: anular descriptor antes de reciclar el bitmap.
         // FIX-BITMAP-RACE: bitmapCoche solo se toca en Main → recycle seguro.
@@ -643,14 +657,25 @@ class MapManager(
         radarRepo.liberarSiColgado()
         if (!radarRepo.puedeConsultar()) return
 
+        // FIX-RADAR-CB-LEAK: el callback corre en el pool de OkHttp (cliente estático de
+        // proceso). Si capturaba `this` fuerte, una consulta en vuelo durante onDestroy mantenía
+        // vivo el MapManager —y con él mapView→Activity— hasta que la respuesta terminara (hasta
+        // ~25s con [timeout:10] + readTimeout 15s). Con WeakReference el GC puede reclamar el
+        // manager destruido de inmediato; si sigue vivo, entrega en Main con los guards habituales.
+        // Tampoco capturamos `map`: se resuelve desde googleMap dentro de entregarRadares.
+        val self = WeakReference(this)
         radarRepo.consultar(lat, lng) { radares ->
-            // AUDIT Codex mapas #3: RadarRepository invoca este callback en el hilo
-            // IO de OkHttp. radarOverlay.actualizar() muta estado de mapa (Main).
-            // No dependemos de que sea thread-safe por accidente: posteamos a Main.
-            uiHandler.post {
-                if (liberado.get() || !radaresActivos) return@post
-                radarOverlay.actualizar(map, radares, location)
-            }
+            self.get()?.entregarRadares(radares, location)
+        }
+    }
+
+    // AUDIT Codex mapas #3: RadarRepository invoca el callback en el hilo IO de OkHttp.
+    // radarOverlay.actualizar() muta estado de mapa (Main): posteamos a Main.
+    private fun entregarRadares(radares: List<RadarRepository.RadarInfo>, location: Location) {
+        uiHandler.post {
+            if (liberado.get() || !radaresActivos) return@post
+            val map = googleMap ?: return@post
+            radarOverlay.actualizar(map, radares, location)
         }
     }
 

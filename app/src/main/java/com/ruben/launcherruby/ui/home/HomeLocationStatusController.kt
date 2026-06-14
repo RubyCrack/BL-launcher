@@ -71,11 +71,29 @@ class HomeLocationStatusController(
             val distance = prefs.getSafeFloat(Prefs.Key.GPS_DISTANCIA_M, Prefs.Default.GPS_DISTANCIA)
                 .coerceIn(GPS_DISTANCE_MIN_M, GPS_DISTANCE_MAX_M)
             manager.requestLocationUpdates(provider, interval, distance, listener)
+            inyectarAyudaAGpsSiArranqueFrio(manager, provider)
             manager.getLastKnownLocation(provider)?.takeIf { isLastKnownLocationValid(it) }?.let { location ->
                 listener.onLocationChanged(location)
             }
         } catch (_: Exception) {
             // Ignorado.
+        }
+    }
+
+    /**
+     * A-GPS warm start: inyecta XTRA (efemérides predichas) + tiempo para acelerar el primer fix,
+     * igual que el servicio de fábrica del OEM (com.jan.autotest GpsOperation). Solo en arranque
+     * frío (sin fix aún esta sesión) para no repetir la inyección en cada onResume. Si el HAL no
+     * soporta una clave, sendExtraCommand devuelve false sin efecto. Estas claves las usa el propio
+     * OEM en este mismo GNSS HAL. Ver docs/reverse_engineering/gps_findings.md (WIN 2).
+     */
+    @SuppressLint("MissingPermission")
+    private fun inyectarAyudaAGpsSiArranqueFrio(manager: LocationManager, provider: String) {
+        if (provider != LocationManager.GPS_PROVIDER) return
+        if (LauncherEventBus.health.value.lastGpsFixAtMs != 0L) return
+        runCatching {
+            manager.sendExtraCommand(LocationManager.GPS_PROVIDER, "force_xtra_injection", null)
+            manager.sendExtraCommand(LocationManager.GPS_PROVIDER, "force_time_injection", null)
         }
     }
 
@@ -195,7 +213,9 @@ class HomeLocationStatusController(
     private companion object {
         private const val KMH_MULTIPLIER = 3.6f
         private const val MPH_MULTIPLIER = 2.237f
-        private const val GPS_INTERVAL_MIN_MS = 2_000L
+        // Suelo bajado de 2000→1000 ms (1 Hz). Si se mantuviera en 2000, coerceIn volvería a
+        // clampar el nuevo default de 1000 ms a 2000. Ver docs/reverse_engineering/gps_findings.md.
+        private const val GPS_INTERVAL_MIN_MS = 1_000L
         private const val GPS_INTERVAL_MAX_MS = 10_000L
         private const val GPS_DISTANCE_MIN_M = 0f
         private const val GPS_DISTANCE_MAX_M = 50f

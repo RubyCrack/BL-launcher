@@ -186,57 +186,8 @@ private fun normalizeProfile(profileId: String?): String =
 private fun profilePrefsFile(profileId: String): String =
     "${Prefs.FILE}_profile_${profileId.lowercase()}"
 
-private fun isProfileKey(key: String): Boolean =
-    key in PROFILE_KEYS
-
-private val PROFILE_KEYS = setOf(
-    Prefs.Key.UI_THEME,
-    Prefs.Key.FORMATO_HORA,
-    Prefs.Key.UNIDAD_VEL,
-    Prefs.Key.UNIDAD_TEMP,
-    Prefs.Key.MOTION_MODE,
-    Prefs.Key.MOTION_CUSTOM_TOUCH,
-    Prefs.Key.MOTION_CUSTOM_TRANSITIONS,
-    Prefs.Key.MOTION_CUSTOM_AMBIENT,
-    Prefs.Key.MOTION_CUSTOM_GLOW,
-    Prefs.Key.MOTION_CUSTOM_FFT,
-    Prefs.Key.MOTION_CUSTOM_CANVAS,
-    Prefs.Key.MOTION_CUSTOM_MAP,
-    Prefs.Key.REDUCE_MOTION_WHILE_DRIVING,
-    Prefs.Key.MODO_NOCHE,
-    Prefs.Key.MAP_STYLE_MODE,
-    Prefs.Key.DASHBOARD_TIPO,
-    Prefs.Key.WALLPAPER_PATH,
-    Prefs.Key.SPLASH_PATH,
-    Prefs.Key.SHOW_MUSIC_WIDGET,
-    Prefs.Key.WAVE_MODE,
-    Prefs.Key.DYNAMIC_ALBUM_BACKGROUND,
-    Prefs.Key.MUSIC_CANVAS_BACKGROUND,
-    Prefs.Key.MUSIC_CANVAS_INTENSITY,
-    Prefs.Key.VINYL_EFFECT,
-    Prefs.Key.SLOT_CARD_A,
-    Prefs.Key.SLOT_CARD_B,
-    Prefs.Key.LAT_DEFAULT,
-    Prefs.Key.LON_DEFAULT,
-    Prefs.Key.LAT_DEFAULT_STR,
-    Prefs.Key.LON_DEFAULT_STR,
-    Prefs.Key.PKG_NAV,
-    Prefs.Key.MUSICA_PKG_PREF,
-    Prefs.Key.TELEMETRY_SOURCE,
-    Prefs.Key.AUTO_LAUNCH_APPS,
-    Prefs.Key.AUTO_LAUNCH_APP_1,
-    Prefs.Key.AUTO_LAUNCH_APP_2,
-    Prefs.Key.AUTO_LAUNCH_RETURN,
-    Prefs.Key.MUSIC_PROGRESS_STYLE,
-    // Fusión GPS+CAN: comportamiento de mapa/conducción por perfil, como MAP_STYLE_MODE.
-    // El sub-flag de steering acompaña al principal para evitar la misma trampa
-    // global/perfilado cuando P2-G6 lo consuma.
-    Prefs.Key.MAP_FUSION_ON,
-    Prefs.Key.MAP_FUSION_STEERING_ON,
-    // Glow WOW perfilado (audit Codex #5): se escribía con profilePrefs pero se
-    // leía desde el store global en HomeActivity. Al perfilarlo, ambos lados
-    // deben pasar por profilePrefs o reaparece la trampa global/perfilado.
-    Prefs.Key.NEON_GLOW_ON,
-    Prefs.Key.THERMAL_GLOW_ON,
-    Prefs.Key.METAL_GLOW_ON
-)
+// El ámbito (perfilado vs global) vive ahora en PrefsScope como fuente única de verdad,
+// verificada por reflexión en PrefsScopeTest. Antes era un Set local desconectado de la
+// declaración de la clave: cada clave perfilada nueva que se olvidaba registrar reabría la
+// "trampa global/perfilado" (se escribía con profilePrefs pero se leía del store global).
+private fun isProfileKey(key: String): Boolean = PrefsScope.isProfile(key)

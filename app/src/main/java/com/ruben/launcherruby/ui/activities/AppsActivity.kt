@@ -40,7 +40,9 @@ class AppsActivity : AppCompatActivity() {
         window.ocultarBarrasSistema()
 
         binding.rvApps.apply {
-            layoutManager = GridLayoutManager(this@AppsActivity, 5)
+            // 4 columnas (antes 5): en la pantalla táctil del coche cada celda es más ancha →
+            // icono e área de toque más grandes, más fáciles de pulsar conduciendo.
+            layoutManager = GridLayoutManager(this@AppsActivity, 4)
             setHasFixedSize(true)
             // FIX: 10 → 3. En hardware limitado (1 GB RAM) cachear 10 ítems retiene
             // ~10 bitmaps de iconos fuera del RecycledViewPool sin beneficio real
