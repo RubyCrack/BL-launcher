@@ -8,6 +8,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.features.weather.WeatherManager
+import com.ruben.launcherruby.features.weather.WeatherFormat
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.R
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -129,8 +130,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     weatherDesc = resolveWeatherDesc(state.weathercode, state.stale),
                     sourceLabel = resolveSourceLabel(state),
                     sourceColor = resolveSourceColor(state),
-                    labelStr = "WEATHER ${state.emoji}",
-                    backgroundColor = resolveBackgroundColor(state.temperatura),
+                    backgroundColor = resolveBackgroundColor(state.tempCelsius),
                     cityName = state.cityName
                 )
             }
@@ -138,16 +138,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun resolveWeatherDesc(weathercode: Int, stale: Boolean): String {
-        val desc = when (weathercode) {
-            0 -> "Soleado"
-            1, 2, 3 -> "Nubes"
-            45, 48 -> "Niebla"
-            51, 53, 55, 80, 81, 82 -> "Lluvia ligera"
-            61, 63, 65 -> "Lluvia"
-            71, 73, 75 -> "Nieve"
-            95, 96, 99 -> "Tormenta"
-            else -> "Tiempo"
-        }
+        // Fuente única de verdad del mapeo weathercode→descripción (compartida con el emoji).
+        val desc = WeatherFormat.condicionDeWeathercode(weathercode).descripcion
         return if (stale) "$desc · cache" else desc
     }
 
@@ -168,10 +160,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun resolveBackgroundColor(temperatura: Int): Int {
+    // Umbrales en CELSIUS. Recibe la temperatura canónica en °C (no la de display, que puede
+    // venir en °F y dejaba el fondo siempre en "caliente" para usuarios en Fahrenheit).
+    private fun resolveBackgroundColor(celsius: Int): Int {
         return when {
-            temperatura < 15 -> COLOR_WEATHER_BG_COLD
-            temperatura > 25 -> COLOR_WEATHER_BG_HOT
+            celsius < 15 -> COLOR_WEATHER_BG_COLD
+            celsius > 25 -> COLOR_WEATHER_BG_HOT
             else -> COLOR_WEATHER_BG_NORMAL
         }
     }

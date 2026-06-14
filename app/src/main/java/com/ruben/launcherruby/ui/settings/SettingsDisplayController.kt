@@ -17,7 +17,8 @@ class SettingsDisplayController(
     private val profilePrefs: ProfilePrefsManager,
     private val actualizarEstadoBoton: (TextView?, Boolean) -> Unit,
     private val aplicarModoMovimientoSettings: () -> Unit,
-    private val aplicarBrillo: (Float) -> Unit
+    private val aplicarBrillo: (Float) -> Unit,
+    private val mostrarInfo: (titulo: String, mensaje: String) -> Unit
 ) {
 
     companion object {
@@ -145,6 +146,75 @@ class SettingsDisplayController(
         )
         binding.switchReduceMotionDriving.setOnCheckedChangeListener { _, isChecked ->
             profilePrefs.putBoolean(Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, isChecked)
+        }
+
+        wireMotionInfoButtons(binding)
+    }
+
+    /**
+     * Cada botón "ⓘ" explica en lenguaje claro qué hace ese efecto y su coste, para que el
+     * usuario decida con criterio en el modo Custom (importante en una radio de 1 GB de RAM).
+     */
+    private fun wireMotionInfoButtons(binding: TabDisplayDarkmodeBinding) {
+        binding.infoMotionPresets.setOnClickListener {
+            mostrarInfo(
+                "Niveles de movimiento",
+                "Elige cuánta animación quieres en todo el launcher:\n\n" +
+                    "• OFF — Sin animaciones. Máxima fluidez y mínimo consumo.\n" +
+                    "• LOW — Solo lo esencial: feedback al tocar y transiciones de pantalla.\n" +
+                    "• MED — Equilibrado: añade el fondo animado del panel. (Recomendado)\n" +
+                    "• HIGH — Todos los efectos activos. El más vistoso, el que más CPU/GPU usa.\n" +
+                    "• CUST — Tú eliges efecto por efecto en la lista de abajo."
+            )
+        }
+        binding.infoMotionTouch.setOnClickListener {
+            mostrarInfo(
+                "Feedback táctil",
+                "Pequeña animación de respuesta al pulsar botones e iconos (efecto de onda y " +
+                    "escala). Hace que la interfaz se sienta más reactiva. Coste muy bajo."
+            )
+        }
+        binding.infoMotionTransitions.setOnClickListener {
+            mostrarInfo(
+                "Transiciones de pantalla",
+                "Animación al cambiar entre pantallas y secciones (deslizamientos y fundidos) " +
+                    "en lugar de saltos secos. Coste bajo."
+            )
+        }
+        binding.infoMotionAmbient.setOnClickListener {
+            mostrarInfo(
+                "Fondo animado",
+                "El degradado del panel principal se mueve suavemente de forma continua, dando " +
+                    "sensación de fondo \"vivo\". Coste medio: se dibuja sin parar mientras está visible."
+            )
+        }
+        binding.infoMotionGlow.setOnClickListener {
+            mostrarInfo(
+                "Aura de carátula",
+                "Un halo de luz alrededor de la carátula del álbum, con los colores dominantes de " +
+                    "la propia portada. Efecto decorativo del reproductor. Coste medio."
+            )
+        }
+        binding.infoMotionFft.setOnClickListener {
+            mostrarInfo(
+                "Espectro FFT",
+                "Barras y ondas que reaccionan a la música en tiempo real, analizando el audio que " +
+                    "suena. Es el efecto más pesado: úsalo solo si la radio va holgada de recursos."
+            )
+        }
+        binding.infoMotionCanvas.setOnClickListener {
+            mostrarInfo(
+                "Canvas de carátula",
+                "Movimiento tipo \"Canvas\": usa la carátula del álbum como fondo animado del " +
+                    "reproductor. Requiere el fondo dinámico activo. Coste medio-alto."
+            )
+        }
+        binding.infoMotionMap.setOnClickListener {
+            mostrarInfo(
+                "Animaciones de mapa",
+                "Animaciones de la cámara del mapa (acercamientos y centrado suave) y de los " +
+                    "marcadores. Si lo desactivas, el mapa se mueve de forma instantánea. Coste medio."
+            )
         }
     }
 

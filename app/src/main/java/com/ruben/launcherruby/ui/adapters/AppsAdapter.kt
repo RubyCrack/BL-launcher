@@ -1,44 +1,32 @@
 package com.ruben.launcherruby.ui.adapters
 
-import android.graphics.drawable.Drawable
-import android.util.LruCache
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.appcompat.content.res.AppCompatResources
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.models.AppInfo
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.hardware.apps.AppIconCache
 import kotlinx.coroutines.*
 
 /**
- * AppsAdapter v3.1 — bindingAdapterPosition + Bidirectional-Preload + DefaultIcon-Safe
+ * AppsAdapter v4.0 — caché de iconos a nivel de proceso ([AppIconCache]).
  *
- * FIXES v3.1 sobre v3.0:
+ * v4.0 simplifica drásticamente v3.1: la LruCache, los dos jobs de preload prev/next, el
+ * double-checked locking del icono por defecto y el fetch/cache propios se sustituyen por
+ * [AppIconCache], que sobrevive a la recreación de la Activity (reabrir el cajón ya no
+ * re-pide los iconos) y los carga a densidad alta (nítidos en la radio real). El adapter
+ * vuelve a su único trabajo: enlazar datos y disparar la carga asíncrona por celda.
  *
- * FIX-ADAPTER-POS: adapterPosition deprecated desde RecyclerView 1.2.
- *   Puede devolver posiciones incorrectas durante animaciones de cambio de lista.
- *   Reemplazado por bindingAdapterPosition en ViewHolder init y en onBindViewHolder.
+ * Se retira el preload manual de vecinos: en un grid de 5 columnas position±1 casi siempre
+ * ya está en pantalla, y RecyclerView ya prefetch-ea filas fuera de vista. Con la caché de
+ * proceso caliente, el read-ahead manual solo añadía churn de corrutinas.
  *
- * FIX-PRELOAD-BIDIRECTIONAL: precargarSiguiente() solo precargaba position+1.
- *   En scroll hacia atrás el read-ahead no ayudaba. Ahora precargarVecinos()
- *   precarga position-1 y position+1 en jobs independientes, ambos cancelables.
- *   preloadJobNext / preloadJobPrev sustituyen al único preloadJob anterior.
- *
- * FIX-DEFAULT-ICON-VOLATILE: ensureDefaultIcon() podía escribir defaultIcon
- *   sin sincronización si el flujo de llamada cambiaba. Marcado @Volatile y
- *   la escritura protegida con double-checked locking ligero. En la práctica
- *   siempre se llama desde main thread (onCreateViewHolder / withContext(main)),
- *   pero el @Volatile garantiza visibilidad si eso cambia.
- *
- * FIX-ITEM-ID-OVERFLOW: packageName.hashCode() devuelve Int → colisiones posibles
- *   al extender a Long con .toLong() directo. Ahora se usa and 0xFFFFFFFFL para
- *   garantizar que los 32 bits del hash ocupen el rango positivo del Long sin
- *   sign-extension, eliminando colisiones artificiales entre hashes negativos.
+ * FIX-ADAPTER-POS / FIX-ITEM-ID-OVERFLOW se conservan (ver onBindViewHolder / getItemId).
  */
 class AppsAdapter(
     private var apps: List<AppInfo>,
@@ -46,36 +34,10 @@ class AppsAdapter(
     private val onAppClick: (AppInfo) -> Unit
 ) : RecyclerView.Adapter<AppsAdapter.ViewHolder>() {
 
-    // 8 MB fijo conservador para HUs con RAM limitada.
-    // sizeOf devuelve KB: width * height * 4 bytes (ARGB_8888) / 1024
-    private val iconCache = object : LruCache<String, Drawable>(8 * 1024) {
-        override fun sizeOf(key: String, value: Drawable): Int {
-            val w = value.intrinsicWidth.coerceAtLeast(1)
-            val h = value.intrinsicHeight.coerceAtLeast(1)
-            return (w * h * 4) / 1024
-        }
-    }
-
-    private val iconCacheLock = Any()
-    private val preloadLock = Any()
-
-    // FIX-PRELOAD-BIDIRECTIONAL: dos jobs independientes para prev/next.
-    private var preloadJobNext: Job? = null
-    private var preloadJobPrev: Job? = null
-
-    // FIX-DEFAULT-ICON-VOLATILE: visibilidad garantizada entre hilos.
-    @Volatile private var defaultIcon: Drawable? = null
-
     private val touchInterpolator = DecelerateInterpolator()
 
     /** Llamar desde Activity.onTrimMemory() para liberar bajo presión de RAM. */
-    fun trimCache() {
-        synchronized(iconCacheLock) { iconCache.evictAll() }
-        synchronized(preloadLock) {
-            preloadJobNext?.cancel(); preloadJobNext = null
-            preloadJobPrev?.cancel(); preloadJobPrev = null
-        }
-    }
+    fun trimCache() = AppIconCache.trim()
 
     fun actualizarLista(newApps: List<AppInfo>) {
         this.apps = newApps
@@ -123,7 +85,6 @@ class AppsAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val view = LayoutInflater.from(parent.context)
             .inflate(R.layout.item_app, parent, false)
-        ensureDefaultIcon(parent.context.applicationContext)
         return ViewHolder(view)
     }
 
@@ -137,17 +98,18 @@ class AppsAdapter(
         holder.itemView.scaleY = 1f
         holder.name.text = app.label
 
-        val cached = getCachedIcon(app.packageName)
+        // Camino rápido: caché de proceso caliente → icono nítido al instante, sin IO ni corrutina.
+        val cached = AppIconCache.get(app.packageName)
         if (cached != null) {
             holder.icon.setImageDrawable(cached)
-            precargarVecinos(position, holder.itemView.context.applicationContext)
             return
         }
 
         holder.icon.setImageResource(android.R.drawable.sym_def_app_icon)
 
+        val appContext = holder.itemView.context.applicationContext
         holder.loadJob = scope.launch(DispatcherProvider.io) {
-            val drawable = fetchAndCacheIcon(app, holder.itemView.context.applicationContext)
+            val drawable = AppIconCache.load(appContext, app.packageName)
 
             if (!isActive) return@launch
             withContext(DispatcherProvider.main) {
@@ -159,69 +121,10 @@ class AppsAdapter(
                     apps.getOrNull(currentPos)?.packageName != app.packageName
                 ) return@withContext
 
-                holder.icon.setImageDrawable(
-                    drawable ?: ensureDefaultIcon(holder.itemView.context.applicationContext)
-                )
-                precargarVecinos(position, holder.itemView.context.applicationContext)
+                if (drawable != null) holder.icon.setImageDrawable(drawable)
+                else holder.icon.setImageResource(android.R.drawable.sym_def_app_icon)
             }
         }
-    }
-
-    /**
-     * FIX-PRELOAD-BIDIRECTIONAL: precarga position-1 y position+1 en paralelo.
-     * Jobs independientes para que cancelar uno no afecte al otro.
-     * preloadLock protege ambas referencias de escritura concurrente.
-     */
-    private fun precargarVecinos(currentPos: Int, context: android.content.Context) {
-        synchronized(preloadLock) {
-            val nextPos = currentPos + 1
-            if (nextPos < apps.size) {
-                val nextApp = apps[nextPos]
-                if (getCachedIcon(nextApp.packageName) == null) {
-                    preloadJobNext?.cancel()
-                    preloadJobNext = scope.launch(DispatcherProvider.io) {
-                        fetchAndCacheIcon(nextApp, context)
-                    }
-                }
-            }
-            val prevPos = currentPos - 1
-            if (prevPos >= 0) {
-                val prevApp = apps[prevPos]
-                if (getCachedIcon(prevApp.packageName) == null) {
-                    preloadJobPrev?.cancel()
-                    preloadJobPrev = scope.launch(DispatcherProvider.io) {
-                        fetchAndCacheIcon(prevApp, context)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun fetchAndCacheIcon(app: AppInfo, context: android.content.Context): Drawable? {
-        return try {
-            val cached = getCachedIcon(app.packageName)
-            if (cached != null) return cached
-            context.packageManager.getApplicationIcon(app.packageName).also { d ->
-                putCachedIcon(app.packageName, d)
-            }
-        } catch (_: Exception) { null }
-    }
-
-    private fun getCachedIcon(packageName: String): Drawable? =
-        synchronized(iconCacheLock) { iconCache[packageName] }
-
-    private fun putCachedIcon(packageName: String, drawable: Drawable) =
-        synchronized(iconCacheLock) { iconCache.put(packageName, drawable) }
-
-    /**
-     * FIX-DEFAULT-ICON-VOLATILE: double-checked sobre @Volatile.
-     * Siempre se llama desde main thread en la práctica, pero @Volatile
-     * garantiza visibilidad si el flujo cambia en el futuro.
-     */
-    private fun ensureDefaultIcon(context: android.content.Context): Drawable? {
-        defaultIcon?.let { return it }
-        return AppCompatResources.getDrawable(context, android.R.drawable.sym_def_app_icon)
-            .also { defaultIcon = it }
     }
 
     override fun onViewRecycled(holder: ViewHolder) {
@@ -233,14 +136,6 @@ class AppsAdapter(
         holder.loadJob?.cancel()
         holder.loadJob = null
         holder.icon.setImageDrawable(null)
-    }
-
-    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
-        super.onDetachedFromRecyclerView(recyclerView)
-        synchronized(preloadLock) {
-            preloadJobNext?.cancel(); preloadJobNext = null
-            preloadJobPrev?.cancel(); preloadJobPrev = null
-        }
     }
 
     override fun getItemCount(): Int = apps.size

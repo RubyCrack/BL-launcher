@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.util.TypedValue
 import android.util.LruCache
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.animation.LinearInterpolator
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -48,6 +49,7 @@ import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.HomeStartupPermissionsController
 import com.ruben.launcherruby.ui.home.HomeStartupHealthController
 import com.ruben.launcherruby.ui.home.HomeTelemetryFormatter
+import com.ruben.launcherruby.core.common.LauncherBackgrounds
 import com.ruben.launcherruby.core.common.getSafeString
 import com.ruben.launcherruby.core.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -203,15 +205,16 @@ class HomeActivity : AppCompatActivity() {
             isActivityDestroyed = { isDestroyed || isFinishing },
             updateSpeedText = { views.txtVelocidad?.text = it },
             updateMapPosition = { loc ->
-                val fused = if (prefsCache.mapFusionOn) {
-                    locationFusionAdapter.fuse(loc)
+                if (prefsCache.mapFusionOn) {
+                    locationFusionAdapter.fuse(loc)?.let { fused ->
+                        mapManager?.actualizarPosicion(fused)
+                    }
                 } else {
                     // OFF: olvida el estado para que un re-ON arranque limpio,
                     // sin vetar el primer fix contra una posición antigua.
                     locationFusionAdapter.reset()
-                    loc
+                    mapManager?.actualizarPosicion(loc)
                 }
-                fused?.let { mapManager?.actualizarPosicion(it) }
             },
             updateWeatherPosition = { viewModel.weatherManager.actualizarPosicionGps(it) }
         )
@@ -325,6 +328,24 @@ class HomeActivity : AppCompatActivity() {
         autoLaunchController.schedulePostStartup()
         startupHealthController.scheduleCheck()
         startNeedleSweepAnimation()
+        limpiarFondoArranqueTrasPrimerFrame()
+    }
+
+    /**
+     * El tema Theme.LauncherRuby.Home pinta un fondo opaco durante el arranque para evitar la
+     * ventana en blanco mientras onCreate infla el mapa GMS (síntoma "no aparece, de repente salta").
+     * Una vez dibujado el primer frame —el dashboard/mapa ya cubre la ventana— soltamos ese fondo
+     * para no pagar fill-rate de más, conservando la optimización windowBackground=@null del base.
+     */
+    private fun limpiarFondoArranqueTrasPrimerFrame() {
+        val decor = window.decorView
+        lateinit var preDrawListener: ViewTreeObserver.OnPreDrawListener
+        preDrawListener = ViewTreeObserver.OnPreDrawListener {
+            decor.viewTreeObserver.removeOnPreDrawListener(preDrawListener)
+            window.setBackgroundDrawable(null)
+            true
+        }
+        decor.viewTreeObserver.addOnPreDrawListener(preDrawListener)
     }
 
     /**
@@ -592,7 +613,6 @@ class HomeActivity : AppCompatActivity() {
                 views.radioWaveView = b.radioWaveView; views.controlsLayout = b.controlsLayout; views.btnModoNoche = null
                 views.btnNext = b.btnNext; views.btnPrev = b.btnPrev
                 views.txtKmh = b.root.findViewById(R.id.txtKmh)
-                views.txtWeatherLabel = b.root.findViewById(R.id.txtWeatherLabel)
             }
             is Binding.Card -> {
                 val b = u.b
@@ -611,7 +631,6 @@ class HomeActivity : AppCompatActivity() {
                 views.radioWaveView = b.radioWaveView; views.controlsLayout = b.controlsLayout
                 views.txtTimeCurrent = null; views.txtTimeTotal = null; views.tachoViewCard = b.tachoViewCard
                 views.btnNext = b.btnNext; views.btnPrev = b.btnPrev; views.slotCardA = b.slotCardA; views.slotCardB = b.slotCardB
-                views.txtWeatherLabel = b.root.findViewById(R.id.txtWeatherLabel)
                 views.txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
 
                 // FIX-STUB-MAP: asignación descomentada. Sin esta línea,
@@ -639,7 +658,6 @@ class HomeActivity : AppCompatActivity() {
                 views.gaugeTurbo = b.gaugeTurbo; views.gaugeCoolant = b.gaugeCoolant; views.gaugeLoad = b.gaugeLoad
                 views.gaugeIntake = b.gaugeIntake; views.gaugeVoltage = b.gaugeVoltage; views.gaugeOil = b.gaugeOil
 
-                views.txtWeatherLabel = b.root.findViewById(R.id.txtWeatherLabel)
                 views.txtKmh = b.root.findViewById(R.id.txtKmh)
             }
         }
@@ -1071,7 +1089,6 @@ class HomeActivity : AppCompatActivity() {
             it.txtWeatherCity.text = state.cityName
         }
 
-        views.txtWeatherLabel?.text = state.labelStr
         views.cardWeather?.setCardBackgroundColor(state.backgroundColor)
     }
 
@@ -1482,7 +1499,11 @@ class HomeActivity : AppCompatActivity() {
             dynamicMusicPaletteApplied = true
             aplicarModoCanvasMusical()
             views.animatedBackground?.setColores(result.vibrant, result.dimmed)
-            views.backgroundGradient?.setColorFilter(result.dimmed, android.graphics.PorterDuff.Mode.MULTIPLY)
+            // Con wallpaper activo, no tintamos backgroundGradient con el color del álbum: mantenemos
+            // la foto + scrim. El gradiente animado del panel musical sí refleja el álbum.
+            if (!LauncherBackgrounds.isWallpaperActive(profilePrefs)) {
+                views.backgroundGradient?.setColorFilter(result.dimmed, android.graphics.PorterDuff.Mode.MULTIPLY)
+            }
             aplicarColorProgreso(result.vibrant)
             views.radioWaveView?.setColor(result.vibrant)
             sincronizarLedsFisicos(result.led)
@@ -1510,7 +1531,20 @@ class HomeActivity : AppCompatActivity() {
             views.txtTiempoDock?.let { add(it) }
             views.txtKmh?.let { add(it) }
         }
-        ThemeManager.applyTheme(tema, views.animatedBackground, views.backgroundGradient, accent)
+        // Wallpaper personalizado: si está activo, lo pintamos sobre backgroundGradient (con scrim)
+        // y NO dejamos que el tema lo tinte (filterImg=null). render() va ANTES de applyTheme para
+        // que el caso "sin wallpaper" restaure el degradado + limpie el scrim previo, y el tema
+        // reaplique su tint. Ver core/common/LauncherBackgrounds.
+        val wallpaperActivo = LauncherBackgrounds.isWallpaperActive(profilePrefs)
+        LauncherBackgrounds.renderWallpaper(
+            lifecycleScope, views.backgroundGradient, profilePrefs, R.drawable.bg_map_gradient
+        ) { !isFinishing && !isDestroyed }
+        ThemeManager.applyTheme(
+            tema,
+            views.animatedBackground,
+            if (wallpaperActivo) null else views.backgroundGradient,
+            accent
+        )
         dynamicMusicPaletteApplied = false
         aplicarModoCanvasMusical()
         aplicarPreferenciaMovimiento()

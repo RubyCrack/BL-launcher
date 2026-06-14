@@ -178,7 +178,8 @@ class SettingsActivity : AppCompatActivity() {
             profilePrefs,
             ::actualizarEstadoBoton,
             ::aplicarModoMovimientoSettings,
-            ::aplicarBrillo
+            ::aplicarBrillo,
+            ::mostrarPopupInfo
         )
     }
     private val settingsThemeController by lazy {
@@ -219,7 +220,10 @@ class SettingsActivity : AppCompatActivity() {
     companion object {
         private val COLOR_INACTIVO = "#BBFFFFFF".toColorInt()
         private const val TIME_FORMAT    = "%02d:00"
-        private const val GPS_INTERVALO_MIN_S   = 2
+        // 1s mínimo: coherente con Prefs.Default.GPS_INTERVALO=1000ms. Antes era 2, lo que hacía
+        // que abrir el ajuste y tocar el seekbar reescribiera un mínimo de 2s y deshiciera la mejora
+        // a 1 Hz. Ver docs/reverse_engineering/gps_findings.md (WIN 1).
+        private const val GPS_INTERVALO_MIN_S   = 1
         private const val GPS_INTERVALO_MAX_S   = 10
         private const val GPS_UBICACION_MAX_AGE = 5 * 60 * 1000L
 
@@ -1094,6 +1098,36 @@ class SettingsActivity : AppCompatActivity() {
         mostrarTab(contenido, "feat_aut", R.layout.tab_features_automation) { v ->
             settingsFeaturesController.bindAutomation(TabFeaturesAutomationBinding.bind(v))
         }
+    }
+
+    /**
+     * Popup informativo de solo lectura (botón "ENTENDIDO"). Reutiliza dialog_warning
+     * pero con icono de información y sin acción destructiva. Se registra en dialogoActivo
+     * para que onDestroy lo cierre y no salte WindowLeaked.
+     */
+    private fun mostrarPopupInfo(titulo: String, mensaje: String) {
+        val view = layoutInflater.inflate(R.layout.dialog_warning, null)
+        val dialog = AlertDialog.Builder(this)
+            .setView(view)
+            .setCancelable(true)
+            .create()
+
+        view.findViewById<android.widget.ImageView>(R.id.imgIcon).apply {
+            setImageResource(R.drawable.ic_info_outline)
+            setColorFilter(android.graphics.Color.parseColor("#64B5F6"))
+        }
+        view.findViewById<android.widget.TextView>(R.id.txtTitle).text = titulo
+        view.findViewById<android.widget.TextView>(R.id.txtMessage).text = mensaje
+        view.findViewById<android.widget.Button>(R.id.btnCancel).visibility = View.GONE
+        view.findViewById<android.widget.Button>(R.id.btnAccept).apply {
+            text = "ENTENDIDO"
+            setOnClickListener { dialog.dismiss() }
+        }
+
+        dialog.setOnDismissListener { if (dialogoActivo === dialog) dialogoActivo = null }
+        dialogoActivo = dialog
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
     }
 
     private fun mostrarPopupThermal(onAccept: () -> Unit, onCancel: () -> Unit) {

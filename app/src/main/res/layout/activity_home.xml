@@ -457,7 +457,6 @@
                     <!-- Widgets ocultos para compatibilidad -->
                     <TextView android:id="@+id/txtMapDiaSemana" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
                     <TextView android:id="@+id/txtMapDia" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
-                    <TextView android:id="@+id/txtWeatherLabel" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
 
                     <!-- WOW Factor: Status / Widgets flotantes -->
                     <com.google.android.material.card.MaterialCardView

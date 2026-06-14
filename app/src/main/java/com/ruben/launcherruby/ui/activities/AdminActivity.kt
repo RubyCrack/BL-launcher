@@ -4,7 +4,6 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Outline
 import android.location.Geocoder
 import android.net.Uri
@@ -24,6 +23,7 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityAdminBinding
 import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.core.common.FileUtils
+import com.ruben.launcherruby.core.common.ImageDecode
 import com.ruben.launcherruby.core.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.common.putCoordinate
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -417,8 +417,14 @@ class AdminActivity : AppCompatActivity() {
             return
         }
 
+        // Foto de 160dp → decodificar al px real de pantalla (no a un fijo que se pixela en
+        // densidades altas). cargarDatos() corre en onCreate, antes del layout, así que la
+        // vista aún no está medida y se usa el fallback de 160dp.
+        val reqPx = ImageDecode.anchoObjetivo(imageView, fallbackDp = AVATAR_FALLBACK_DP)
         lifecycleScope.launch {
-            val bmp = decodificarBitmapAsync(path)
+            val bmp = withContext(DispatcherProvider.io) {
+                if (File(path).exists()) ImageDecode.decodeForDisplay(path, reqPx) else null
+            }
             if (bmp == null) return@launch
             if (isDestroyed) { bmp.recycle(); return@launch }
 
@@ -426,19 +432,6 @@ class AdminActivity : AppCompatActivity() {
             setCachedBitmap(isPapa, path to bmp)
             imageView.setImageBitmap(bmp)
         }
-    }
-
-    private suspend fun decodificarBitmapAsync(path: String): Bitmap? = withContext(DispatcherProvider.io) {
-        if (!File(path).exists()) return@withContext null
-        val opts = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-            BitmapFactory.decodeFile(path, this)
-            // Sampling agresivo: limitamos a ~200px (suficiente para perfil de admin)
-            inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 200)
-            inJustDecodeBounds = false
-            inPreferredConfig = Bitmap.Config.RGB_565
-        }
-        BitmapFactory.decodeFile(path, opts)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -456,6 +449,8 @@ class AdminActivity : AppCompatActivity() {
 
     private companion object {
         private const val AUTO_PROFILE_NONE = "NONE"
+        // Foto de perfil = contenedor de 160dp en activity_admin.xml.
+        private const val AVATAR_FALLBACK_DP = 160
 
         /**
          * FIX-HTTP-SINGLETON: cliente OkHttp a nivel de proceso.

@@ -84,7 +84,6 @@ class HomeViews {
     var txtThermalWarningGlobal: TextView? = null
     var txtTimeCurrent:         TextView? = null
     var txtTimeTotal:           TextView? = null
-    var txtWeatherLabel:        TextView? = null
     var txtKmh:                 View? = null
 
     // ── Fondos / visualizador / tacho / controles ─────────────────────────

@@ -169,6 +169,20 @@
                 android:fontFamily="@font/montserrat"
                 android:textStyle="bold" />
 
+            <ImageView
+                android:id="@+id/infoMotionPresets"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="10dp"
+                android:layout_marginEnd="6dp"
+                android:src="@drawable/ic_info_outline"
+                android:alpha="0.55"
+                android:scaleType="fitCenter"
+                android:contentDescription="Información"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
+
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="50dp"
@@ -271,6 +285,19 @@
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/montserrat" />
+                <ImageView
+                    android:id="@+id/infoMotionTouch"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:padding="9dp"
+                    android:layout_marginEnd="4dp"
+                    android:src="@drawable/ic_info_outline"
+                    android:alpha="0.55"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Información"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?android:attr/selectableItemBackgroundBorderless" />
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchMotionTouch"
                     android:layout_width="wrap_content"
@@ -292,6 +319,19 @@
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/montserrat" />
+                <ImageView
+                    android:id="@+id/infoMotionTransitions"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:padding="9dp"
+                    android:layout_marginEnd="4dp"
+                    android:src="@drawable/ic_info_outline"
+                    android:alpha="0.55"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Información"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?android:attr/selectableItemBackgroundBorderless" />
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchMotionTransitions"
                     android:layout_width="wrap_content"
@@ -313,6 +353,19 @@
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/montserrat" />
+                <ImageView
+                    android:id="@+id/infoMotionAmbient"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:padding="9dp"
+                    android:layout_marginEnd="4dp"
+                    android:src="@drawable/ic_info_outline"
+                    android:alpha="0.55"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Información"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?android:attr/selectableItemBackgroundBorderless" />
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchMotionAmbient"
                     android:layout_width="wrap_content"
@@ -334,6 +387,19 @@
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/montserrat" />
+                <ImageView
+                    android:id="@+id/infoMotionGlow"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:padding="9dp"
+                    android:layout_marginEnd="4dp"
+                    android:src="@drawable/ic_info_outline"
+                    android:alpha="0.55"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Información"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?android:attr/selectableItemBackgroundBorderless" />
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchMotionGlow"
                     android:layout_width="wrap_content"
@@ -355,6 +421,19 @@
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/montserrat" />
+                <ImageView
+                    android:id="@+id/infoMotionFft"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:padding="9dp"
+                    android:layout_marginEnd="4dp"
+                    android:src="@drawable/ic_info_outline"
+                    android:alpha="0.55"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Información"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?android:attr/selectableItemBackgroundBorderless" />
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchMotionFft"
                     android:layout_width="wrap_content"
@@ -376,6 +455,19 @@
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/montserrat" />
+                <ImageView
+                    android:id="@+id/infoMotionCanvas"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:padding="9dp"
+                    android:layout_marginEnd="4dp"
+                    android:src="@drawable/ic_info_outline"
+                    android:alpha="0.55"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Información"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?android:attr/selectableItemBackgroundBorderless" />
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchMotionCanvas"
                     android:layout_width="wrap_content"
@@ -397,6 +489,19 @@
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/montserrat" />
+                <ImageView
+                    android:id="@+id/infoMotionMap"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:padding="9dp"
+                    android:layout_marginEnd="4dp"
+                    android:src="@drawable/ic_info_outline"
+                    android:alpha="0.55"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Información"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?android:attr/selectableItemBackgroundBorderless" />
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchMotionMap"
                     android:layout_width="wrap_content"

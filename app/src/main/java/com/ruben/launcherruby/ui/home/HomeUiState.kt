@@ -32,7 +32,6 @@ data class WeatherUiState(
     val weatherDesc: String = "Tiempo",
     val sourceLabel: String = "API",
     val sourceColor: Int = android.graphics.Color.parseColor("#66FFFFFF"),
-    val labelStr: String = "WEATHER ❓",
     val backgroundColor: Int = android.graphics.Color.parseColor("#CC121212"),
     val cityName: String = "--"
 )

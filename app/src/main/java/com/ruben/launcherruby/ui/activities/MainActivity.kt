@@ -28,6 +28,8 @@ import com.ruben.launcherruby.databinding.ActivityMainBinding
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.common.ImageDecode
+import com.ruben.launcherruby.core.common.LauncherBackgrounds
 import com.ruben.launcherruby.core.common.getSafeFloat
 import com.ruben.launcherruby.core.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -120,6 +122,9 @@ class MainActivity : AppCompatActivity() {
         setTheme(R.style.Theme_LauncherRuby)
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Splash personalizado: setTheme(Theme_LauncherRuby) deja windowBackground=@null, así que sin
+        // esto el splash del usuario nunca se vería. Solo decodifica si hay SPLASH_PATH (opt-in).
+        LauncherBackgrounds.applyCustomSplash(this, window, profilePrefs)
 
         prefs = getSharedPreferences(Prefs.FILE, MODE_PRIVATE)
         locationListener = SafeLocationListener(this)
@@ -341,7 +346,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun aplicarTemaGlobal() {
         val tema = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        ThemeManager.applyTheme(tema, binding.animatedBgMain, binding.backgroundGradient, listOf(binding.txtVelocidad, binding.txtTiempo))
+        // Wallpaper personalizado sobre backgroundGradient (con scrim); si está activo no lo tinta el
+        // tema. Mismo contrato de orden que HomeActivity. Ver core/common/LauncherBackgrounds.
+        val wallpaperActivo = LauncherBackgrounds.isWallpaperActive(profilePrefs)
+        LauncherBackgrounds.renderWallpaper(
+            lifecycleScope, binding.backgroundGradient, profilePrefs, R.drawable.bg_map_gradient
+        ) { !isDestroyed && !isFinishing }
+        ThemeManager.applyTheme(
+            tema,
+            binding.animatedBgMain,
+            if (wallpaperActivo) null else binding.backgroundGradient,
+            listOf(binding.txtVelocidad, binding.txtTiempo)
+        )
         if (motionConfig().ambient) {
             binding.animatedBgMain.reanudarAnimador()
         } else {
@@ -642,8 +658,11 @@ class MainActivity : AppCompatActivity() {
         if (prov != null) {
             // Llamada desde Main Thread — onLocationChanged llegará en Main Thread.
             // SafeLocationListener no necesita runOnUiThread internamente.
+            // Piso 1000ms para honrar el default de 1 Hz (GPS_INTERVALO). El 2000ms anterior
+            // forzaba 0.5 Hz aquí aunque el usuario pidiera 1 Hz (misma trampa que el clamp de
+            // SettingsActivity que cazó Codex).
             val intervalo = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, Prefs.Default.GPS_INTERVALO)
-                .coerceIn(2_000L, 10_000L)
+                .coerceIn(1_000L, 10_000L)
             val distancia = prefs.getSafeFloat(Prefs.Key.GPS_DISTANCIA_M, Prefs.Default.GPS_DISTANCIA)
                 .coerceIn(0f, 50f)
             locationListener?.let { lm.removeUpdates(it); lm.requestLocationUpdates(prov, intervalo, distancia, it) }
@@ -702,8 +721,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        // Tamaño real de la vista (avatar 180dp) → decodificar a px de pantalla, no a un fijo
+        // que se pixela en densidades altas. Se calcula en Main antes de saltar a IO.
+        val reqPx = ImageDecode.anchoObjetivo(imageView, fallbackDp = AVATAR_FALLBACK_DP)
         lifecycleScope.launch {
-            val bmp = decodificarBitmapAsync(path)
+            val bmp = withContext(DispatcherProvider.io) {
+                if (File(path).exists()) ImageDecode.decodeForDisplay(path, reqPx) else null
+            }
             if (bmp == null) {
                 if (!isDestroyed) imageView.setImageResource(R.drawable.ic_sidebar_user)
                 return@launch
@@ -716,22 +740,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun decodificarBitmapAsync(path: String): android.graphics.Bitmap? = withContext(DispatcherProvider.io) {
-        if (!File(path).exists()) return@withContext null
-        val opts = android.graphics.BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-            android.graphics.BitmapFactory.decodeFile(path, this)
-            inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 256)
-            inJustDecodeBounds = false
-            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-        }
-        android.graphics.BitmapFactory.decodeFile(path, opts)
-    }
-
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) window.ocultarBarrasSistema() }
 
     private companion object {
         private const val AUTO_PROFILE_NONE = "NONE"
+        // Avatares de perfil = 180dp en activity_main.xml. Fallback si la vista aún no está medida.
+        private const val AVATAR_FALLBACK_DP = 180
         private const val AUTO_LAUNCH_SECONDS = 5
         private const val TTS_EXIT_GRACE_MS = 350L
         private const val TTS_SPEECH_RATE = 1.12f
