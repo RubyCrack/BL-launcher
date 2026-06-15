@@ -101,6 +101,16 @@ object JancarMediaSourceClient {
         scope.launch { readSource() }
     }
 
+    fun sourceName(source: Int): String = when (source) {
+        SOURCE_NONE -> "NONE"
+        SOURCE_MUSIC -> "MUSIC"
+        SOURCE_RADIO -> "RADIO"
+        SOURCE_DVD -> "DVD"
+        SOURCE_AUX -> "AUX"
+        SOURCE_BT_MUSIC -> "BT_MUSIC"
+        else -> "UNKNOWN"
+    }
+
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
@@ -123,7 +133,7 @@ object JancarMediaSourceClient {
             if (_source.value != next) {
                 _source.value = next
                 if (CanBusDiagnosticLogger.state.value.active) {
-                    CanBusDiagnosticLogger.log("IMEDIA_ACTIVE_SOURCE source=$next")
+                    CanBusDiagnosticLogger.log("IMEDIA_ACTIVE_SOURCE source=$next name=${sourceName(next)}")
                 }
             }
         } catch (error: Exception) {
@@ -143,7 +153,11 @@ object JancarMediaSourceClient {
 
     // IVIMedia.Source (com.jancar.services.media)
     private const val SOURCE_NONE = -1
+    private const val SOURCE_MUSIC = 0
     private const val SOURCE_RADIO = 1
+    private const val SOURCE_DVD = 2
+    private const val SOURCE_AUX = 5
+    private const val SOURCE_BT_MUSIC = 7
 
     private const val POLL_INTERVAL_MS = 1_000L
 }

@@ -125,6 +125,18 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toStartOf="@id/guidelinePerformance" />
 
+    <com.ruben.launcherruby.ui.views.SafeRouteView
+        android:id="@+id/safeRouteViewPerformance"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="12dp"
+        android:background="@drawable/bg_card_tacho"
+        android:visibility="gone"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toStartOf="@id/guidelinePerformance" />
+
     <!--
         FIX-3 + FIX-4: TextView RPM — tamaño fijo, constraint directa sobre
         tachoViewPerformance. Eliminado el LinearLayout wrapper.

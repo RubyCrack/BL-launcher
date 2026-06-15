@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.features.maps.data
 
 import android.util.JsonReader
+import android.util.JsonToken
 import android.util.Log
 import android.os.SystemClock
 import com.google.android.gms.maps.model.LatLng
@@ -69,6 +70,8 @@ class RadarRepository {
         private const val RADIO_METROS        = 10_000
         private const val TIMEOUT_CONSULTA_MS = 30_000L
         private const val ERROR_RETRY_DELAY_MS = 15_000L
+        private const val WAY_ID_OFFSET       = 1_000_000_000_000L
+        private const val RELATION_ID_OFFSET  = 2_000_000_000_000L
         private const val TAG                 = "RadarRepository"
 
         // FIX-QUERY-ALLOC: la plantilla de la query es estática — trimIndent() y la
@@ -77,11 +80,11 @@ class RadarRepository {
         private val QUERY_TEMPLATE = """
             [out:json][timeout:10];
             (
-              node["highway"="speed_camera"](around:$RADIO_METROS,%s,%s);
-              node["enforcement"="maxspeed"](around:$RADIO_METROS,%s,%s);
-              node["man_made"="surveillance"]["surveillance:type"="camera"](around:$RADIO_METROS,%s,%s);
+              nwr["highway"="speed_camera"](around:$RADIO_METROS,%s,%s);
+              nwr["enforcement"="maxspeed"](around:$RADIO_METROS,%s,%s);
+              nwr["man_made"="surveillance"]["surveillance:type"="camera"](around:$RADIO_METROS,%s,%s);
             );
-            out body;
+            out center tags;
         """.trimIndent()
 
         // FIX-E: singleton de proceso — un solo pool de conexiones y thread pool OkHttp.
@@ -140,7 +143,12 @@ class RadarRepository {
      * FIX-A: onResultado se invoca en el hilo IO de OkHttp, nunca en Main.
      * El caller debe hacer withContext(Dispatchers.Main) antes de tocar vistas.
      */
-    fun consultar(lat: Double, lng: Double, onResultado: (List<RadarInfo>) -> Unit) {
+    fun consultar(
+        lat: Double,
+        lng: Double,
+        onResultado: (List<RadarInfo>) -> Unit,
+        onError: (String) -> Unit = {}
+    ) {
         if (!puedeConsultar()) {
             Log.d(TAG, "consultar() ignorada: consulta activa o backoff")
             return
@@ -167,7 +175,10 @@ class RadarRepository {
 
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                if (!call.isCanceled()) Log.e(TAG, "Error de red: $e")
+                if (!call.isCanceled()) {
+                    Log.e(TAG, "Error de red: $e")
+                    onError("network_${e.javaClass.simpleName}")
+                }
                 finalizarConError(activeRequest)
             }
 
@@ -176,11 +187,13 @@ class RadarRepository {
                     response.use { resp ->
                         if (!resp.isSuccessful) {
                             Log.w(TAG, "Respuesta HTTP ${resp.code} de Overpass")
+                            onError("http_${resp.code}")
                             finalizarConError(activeRequest)
                             return
                         }
                         val body = resp.body
                         if (body == null) {
+                            onError("empty_body")
                             finalizarConError(activeRequest)
                             return
                         }
@@ -196,6 +209,7 @@ class RadarRepository {
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Error procesando respuesta: $e")
+                    onError("parse_${e.javaClass.simpleName}")
                     finalizarConError(activeRequest)
                 }
             }
@@ -218,7 +232,9 @@ class RadarRepository {
             if (reader.nextName() == "elements") {
                 reader.beginArray()
                 while (reader.hasNext()) {
-                    parsearRadar(reader)?.let { lista.add(it) }
+                    runCatching { parsearRadar(reader) }
+                        .onSuccess { radar -> radar?.let { lista.add(it) } }
+                        .onFailure { error -> Log.w(TAG, "Radar ignorado por parseo: $error") }
                 }
                 reader.endArray()
             } else {
@@ -233,20 +249,60 @@ class RadarRepository {
         var lat      = 0.0
         var lon      = 0.0
         var maxspeed = ""
+        var tipo     = "node"
+        var hasLatLon = false
 
         reader.beginObject()
         while (reader.hasNext()) {
             when (reader.nextName()) {
-                "id"   -> id       = reader.nextLong()
-                "lat"  -> lat      = reader.nextDouble()
-                "lon"  -> lon      = reader.nextDouble()
-                "tags" -> maxspeed = parsearTags(reader)
-                else   -> reader.skipValue()
+                "type"   -> tipo = reader.nextString()
+                "id"     -> id = reader.nextLong()
+                "lat"    -> {
+                    lat = reader.nextDouble()
+                    hasLatLon = true
+                }
+                "lon"    -> {
+                    lon = reader.nextDouble()
+                    hasLatLon = true
+                }
+                "center" -> {
+                    parsearCenter(reader)?.let { center ->
+                        lat = center.first
+                        lon = center.second
+                        hasLatLon = true
+                    }
+                }
+                "tags"   -> maxspeed = parsearTags(reader)
+                else     -> reader.skipValue()
             }
         }
         reader.endObject()
 
-        return if (id != 0L) RadarInfo(id, LatLng(lat, lon), buildTitulo(maxspeed)) else null
+        if (id == 0L || !hasLatLon) return null
+        return RadarInfo(buildStableId(tipo, id), LatLng(lat, lon), buildTitulo(maxspeed))
+    }
+
+    private fun parsearCenter(reader: JsonReader): Pair<Double, Double>? {
+        var lat = 0.0
+        var lon = 0.0
+        var hasLat = false
+        var hasLon = false
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "lat" -> {
+                    lat = reader.nextDouble()
+                    hasLat = true
+                }
+                "lon" -> {
+                    lon = reader.nextDouble()
+                    hasLon = true
+                }
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        return if (hasLat && hasLon) lat to lon else null
     }
 
     private fun parsearTags(reader: JsonReader): String {
@@ -259,7 +315,12 @@ class RadarRepository {
             // Tras leer maxspeed, se drena el resto del objeto con nextName()+skipValue()
             // para que el JsonReader quede en estado limpio y pueda llamar endObject().
             if (reader.nextName() == "maxspeed") {
-                maxspeed = reader.nextString()
+                maxspeed = if (reader.peek() == JsonToken.NULL) {
+                    reader.nextNull()
+                    ""
+                } else {
+                    reader.nextString()
+                }
                 while (reader.hasNext()) { reader.nextName(); reader.skipValue() }
             } else {
                 reader.skipValue()
@@ -267,6 +328,12 @@ class RadarRepository {
         }
         reader.endObject()
         return maxspeed
+    }
+
+    private fun buildStableId(type: String, id: Long): Long = when (type) {
+        "way" -> id + WAY_ID_OFFSET
+        "relation" -> id + RELATION_ID_OFFSET
+        else -> id
     }
 
     fun cancelar() {

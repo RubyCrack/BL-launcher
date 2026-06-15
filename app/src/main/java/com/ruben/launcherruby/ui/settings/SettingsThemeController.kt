@@ -36,6 +36,7 @@ class SettingsThemeController(
     fun bindDashboard(binding: TabFeaturesDashboardBinding) {
         configurarThemesList(binding.themeContainer)
         configurarDashboardCards(binding)
+        configurarPerformanceTachoMode(binding)
         configurarModularSlots(binding)
 
         binding.switchNeonGlow.isChecked = profilePrefs.getBoolean(Prefs.Key.NEON_GLOW_ON, Prefs.Default.NEON_GLOW_ON)
@@ -116,6 +117,24 @@ class SettingsThemeController(
         }
     }
 
+    private fun configurarPerformanceTachoMode(binding: TabFeaturesDashboardBinding) {
+        val opciones = mapOf(
+            binding.optPerformanceTacho to "tacho",
+            binding.optPerformanceSafety to "safety"
+        )
+        actualizarVisualOpcion(
+            profilePrefs.getString(Prefs.Key.PERFORMANCE_TACHO_WIDGET, Prefs.Default.PERFORMANCE_TACHO_WIDGET),
+            opciones
+        )
+        opciones.forEach { (view, valor) ->
+            view.setOnClickListener {
+                profilePrefs.putString(Prefs.Key.PERFORMANCE_TACHO_WIDGET, valor)
+                actualizarVisualOpcion(valor, opciones)
+                AlertUtils.show(activity, if (valor == "safety") "Ruta segura activada" else "Tacómetro activado")
+            }
+        }
+    }
+
     private fun configurarModularSlots(binding: TabFeaturesDashboardBinding) {
         val mapA = mapOf(
             binding.optSlotASiguiente to "shuffle_repeat",
@@ -143,6 +162,10 @@ class SettingsThemeController(
 
     private fun actualizarVisualSlot(prefKey: String, opcIdMap: Map<TextView, String>) {
         val actual = profilePrefs.getString(prefKey, "")
+        actualizarVisualOpcion(actual, opcIdMap)
+    }
+
+    private fun actualizarVisualOpcion(actual: String, opcIdMap: Map<TextView, String>) {
         opcIdMap.forEach { (tv, valor) ->
             val sel = valor == actual
             tv.setTextColor(if (sel) Color.WHITE else colorSidebarInactivo)

@@ -24,7 +24,9 @@ import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.OnMapReadyCallback
 import com.google.android.gms.maps.model.*
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import java.lang.ref.WeakReference
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
@@ -106,19 +108,23 @@ class MapManager(
         private const val TILT                       = 0f
 
         private const val UMBRAL_ROTACION_GRADOS     = 2.0f
-        private const val UMBRAL_MOVIMIENTO_M        = 0.3f
 
         // FIX-LATLNG-ALLOC: umbral en grados para comparación Manhattan.
         // 0.3m / 111_000 m/grado ≈ 2.7e-6 grados. Se usa abs(dLat)+abs(dLng)
         // como métrica Manhattan — válida y suficiente para 0.3m.
         private const val UMBRAL_MOVIMIENTO_DEG      = 2.7e-6
 
-        // PERF: 5m reduce llamadas a moveCamera() respecto al anterior 2m.
+        // PERF: fallback conservador cuando el coche está casi parado.
         private const val UMBRAL_CAM_MOVIMIENTO_M    = 5.0f
         private const val UMBRAL_CAM_ROTACION_GRADOS = 5.0f
+        private const val CAMERA_FOLLOW_MIN_FRAME_MS = 50L
+        private const val CAMERA_SMOOTH_MIN_SPEED_MPS = 1.0f
 
         private const val DURACION_INTERP_MS         = 950L
         private const val DELTA_FRACTION_MIN         = 0.04f
+        private const val GPS_DIAGNOSTIC_MIN_INTERVAL_MS = 1_000L
+        private const val RADAR_DIAGNOSTIC_MIN_INTERVAL_MS = 5_000L
+        private const val MPS_TO_KMH                 = 3.6f
 
         private const val COCHE_ANCHO_PX             = 48
         private const val COCHE_ALTO_PX              = 80
@@ -198,6 +204,11 @@ class MapManager(
     private var ultimaCamaraPosicion: LatLng? = null
     private var ultimoCamaraBearing:  Float   = -1f
     private var autoCenterPausedUntilMs: Long = 0L
+    private var ultimoCameraFollowFrameMs: Long = 0L
+    private var ultimaVelocidadMps: Float = 0f
+    private var ultimoGpsDiagnosticLogMs: Long = 0L
+    private var ultimoRadarDiagnosticLogMs: Long = 0L
+    private var ultimaFirmaRadarDiagnostic: String = ""
 
     // FIX-DISTBUFFER: pre-allocado para Location.distanceBetween en moverCamaraSiNecesario.
     private val distBuffer = FloatArray(1)
@@ -219,6 +230,16 @@ class MapManager(
             val lat = desde.latitude  + (destino.latitude  - desde.latitude)  * fraction
             val lng = desde.longitude + (destino.longitude - desde.longitude) * fraction
 
+            var delta = bearingFinAnim - bearingDesde
+            if (delta > 180f)  delta -= 360f
+            if (delta < -180f) delta += 360f
+            val rotationActual = bearingDesde + delta * fraction
+
+            if (abs(rotationActual - ultimoBearingJNI) >= UMBRAL_ROTACION_GRADOS) {
+                marker.rotation  = rotationActual
+                ultimoBearingJNI = rotationActual
+            }
+
             // FIX-LATLNG-ALLOC: comparación Manhattan en grados — cero alloc,
             // cero Haversine. Suficiente para umbral de 0.3m.
             val dLat = lat - ultimaPosAnimLat
@@ -229,23 +250,14 @@ class MapManager(
             if (movido) {
                 // Esta alloc de LatLng sigue siendo necesaria para marker.position.
                 // Solo ocurre cuando el marcador realmente se mueve, no en cada frame.
-                marker.position    = LatLng(lat, lng)
+                val posicionActual = LatLng(lat, lng)
+                marker.position    = posicionActual
                 ultimaPosAnimLat   = lat
                 ultimaPosAnimLng   = lng
 
                 if (marcadorDestino == null) {
-                    moverCamaraSiNecesario(marker.position, marker.rotation)
+                    moverCamaraSiNecesario(posicionActual, rotationActual)
                 }
-            }
-
-            var delta = bearingFinAnim - bearingDesde
-            if (delta > 180f)  delta -= 360f
-            if (delta < -180f) delta += 360f
-            val rotationActual = bearingDesde + delta * fraction
-
-            if (abs(rotationActual - ultimoBearingJNI) >= UMBRAL_ROTACION_GRADOS) {
-                marker.rotation  = rotationActual
-                ultimoBearingJNI = rotationActual
             }
         }
 
@@ -390,6 +402,11 @@ class MapManager(
 
         ultimaCamaraPosicion = null
         ultimoCamaraBearing  = -1f
+        ultimoCameraFollowFrameMs = 0L
+        ultimaVelocidadMps = 0f
+        ultimoGpsDiagnosticLogMs = 0L
+        ultimoRadarDiagnosticLogMs = 0L
+        ultimaFirmaRadarDiagnostic = ""
     }
 
     override fun onMapReady(map: GoogleMap) {
@@ -607,6 +624,9 @@ class MapManager(
         bearingGps: Float,
         ahoraMs: Long
     ) {
+        ultimaVelocidadMps = if (location.hasSpeed()) location.speed else 0f
+        registrarMuestraGpsDiagnostic(location, nuevoLat, nuevoLng, tieneBearing, bearingGps, ahoraMs)
+
         if (ultimoTickGpsTime > 0L) {
             // FIX-INTERPOLATOR-LAG: Permitir tiempos de interpolación bajos (hasta 100ms).
             // Forzar un mínimo de 700ms causaba que en radios con GPS a 5Hz o 10Hz
@@ -623,10 +643,22 @@ class MapManager(
         iniciarInterpolacionMarcador(nuevaPosicion)
 
         consultarRadaresSiProcede(location, nuevoLat, nuevoLng)
+        actualizarSafetyState(location, tieneBearing, bearingGps)
 
         googleMap?.let { map ->
             radarOverlay.animarRadarCercano(map, location)
         }
+    }
+
+    private fun actualizarSafetyState(location: Location, tieneBearing: Boolean, bearingGps: Float) {
+        val bearing = if (tieneBearing) bearingGps else null
+        val radar = radarOverlay.radarRelevante(location, bearing)
+        MapSafetyState.update(
+            headingDegrees = bearing,
+            hasHeading = tieneBearing,
+            radar = radar
+        )
+        registrarRadarDiagnostic(location, bearing, radar)
     }
 
     private fun debeAceptarUbicacion(location: Location): Boolean {
@@ -651,11 +683,18 @@ class MapManager(
         if (!radaresActivos) return
         val map = googleMap ?: return          // FIX-RADAR-NULL-MAP
         val zoom = map.cameraPosition.zoom
-        if (!radarOverlay.shouldRefresh(location, zoom)) return
+        if (!radarOverlay.shouldRefresh(location, zoom)) {
+            registrarRadarQuerySkipped("no_refresh_zoom_or_distance", location, zoom)
+            return
+        }
 
         // Libera primero si hay una consulta colgada, luego comprueba si podemos lanzar.
         radarRepo.liberarSiColgado()
-        if (!radarRepo.puedeConsultar()) return
+        if (!radarRepo.puedeConsultar()) {
+            registrarRadarQuerySkipped("repo_busy_or_backoff", location, zoom)
+            return
+        }
+        registrarRadarQueryStart(location, zoom)
 
         // FIX-RADAR-CB-LEAK: el callback corre en el pool de OkHttp (cliente estático de
         // proceso). Si capturaba `this` fuerte, una consulta en vuelo durante onDestroy mantenía
@@ -664,9 +703,16 @@ class MapManager(
         // manager destruido de inmediato; si sigue vivo, entrega en Main con los guards habituales.
         // Tampoco capturamos `map`: se resuelve desde googleMap dentro de entregarRadares.
         val self = WeakReference(this)
-        radarRepo.consultar(lat, lng) { radares ->
-            self.get()?.entregarRadares(radares, location)
-        }
+        radarRepo.consultar(
+            lat = lat,
+            lng = lng,
+            onResultado = { radares ->
+                self.get()?.entregarRadares(radares, location)
+            },
+            onError = { reason ->
+                self.get()?.registrarRadarQueryError(reason, location)
+            }
+        )
     }
 
     // AUDIT Codex mapas #3: RadarRepository invoca el callback en el hilo IO de OkHttp.
@@ -675,6 +721,7 @@ class MapManager(
         uiHandler.post {
             if (liberado.get() || !radaresActivos) return@post
             val map = googleMap ?: return@post
+            registrarRadarQueryResult(radares, location)
             radarOverlay.actualizar(map, radares, location)
         }
     }
@@ -716,6 +763,11 @@ class MapManager(
     private fun moverCamaraSiNecesario(posicion: LatLng, bearing: Float) {
         if (isAutoCenterPaused()) return
 
+        if (ultimaVelocidadMps >= CAMERA_SMOOTH_MIN_SPEED_MPS) {
+            seguirCamaraSuave(posicion, bearing)
+            return
+        }
+
         val posicionCambioSuficiente = ultimaCamaraPosicion == null ||
                 distanciaLatLng(posicion, ultimaCamaraPosicion!!) >= UMBRAL_CAM_MOVIMIENTO_M
 
@@ -724,6 +776,20 @@ class MapManager(
 
         if (!posicionCambioSuficiente && !bearingCambioSuficiente) return
 
+        ultimaCamaraPosicion = posicion
+        ultimoCamaraBearing  = bearing
+        actualizarCamaraEnVivo(posicion, bearing)
+    }
+
+    private fun seguirCamaraSuave(posicion: LatLng, bearing: Float) {
+        val now = SystemClock.elapsedRealtime()
+        if (ultimaCamaraPosicion != null &&
+            now - ultimoCameraFollowFrameMs < CAMERA_FOLLOW_MIN_FRAME_MS
+        ) {
+            return
+        }
+
+        ultimoCameraFollowFrameMs = now
         ultimaCamaraPosicion = posicion
         ultimoCamaraBearing  = bearing
         actualizarCamaraEnVivo(posicion, bearing)
@@ -750,6 +816,118 @@ class MapManager(
             .build()
         googleMap?.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
     }
+
+    private fun registrarMuestraGpsDiagnostic(
+        location: Location,
+        lat: Double,
+        lng: Double,
+        tieneBearing: Boolean,
+        bearingGps: Float,
+        ahoraMs: Long
+    ) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        if (ahoraMs - ultimoGpsDiagnosticLogMs < GPS_DIAGNOSTIC_MIN_INTERVAL_MS) return
+
+        ultimoGpsDiagnosticLogMs = ahoraMs
+        val speedKmh = if (location.hasSpeed()) location.speed * MPS_TO_KMH else null
+        val accuracy = if (location.hasAccuracy()) formatFloat(location.accuracy) else "--"
+        val bearing = if (tieneBearing) formatFloat(bearingGps) else "--"
+        CanBusDiagnosticLogger.log(
+            "GPS_SAMPLE lat=${formatDouble(lat)} lng=${formatDouble(lng)} " +
+                "speedKmh=${speedKmh?.let(::formatFloat) ?: "--"} " +
+                "bearing=$bearing accuracyM=$accuracy provider=${location.provider ?: "--"}"
+            )
+    }
+
+    private fun registrarRadarQueryResult(radares: List<RadarRepository.RadarInfo>, location: Location) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        val firstTitle = radares.firstOrNull()?.titulo?.let(::sanitizeLogValue) ?: "--"
+        CanBusDiagnosticLogger.log(
+            "RADAR_QUERY_RESULT detected=${radares.isNotEmpty()} count=${radares.size} " +
+                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)} " +
+                "firstTitle=$firstTitle"
+        )
+    }
+
+    private fun registrarRadarQueryStart(location: Location, zoom: Float) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        CanBusDiagnosticLogger.log(
+            "RADAR_QUERY_START zoom=${formatFloat(zoom)} activeMarkers=${radarOverlay.activeRadarCount()} " +
+                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+        )
+    }
+
+    private fun registrarRadarQuerySkipped(reason: String, location: Location, zoom: Float) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        val signature = "skip:$reason:${radarOverlay.activeRadarCount()}"
+        val now = SystemClock.elapsedRealtime()
+        if (signature == ultimaFirmaRadarDiagnostic &&
+            now - ultimoRadarDiagnosticLogMs < RADAR_DIAGNOSTIC_MIN_INTERVAL_MS
+        ) {
+            return
+        }
+        ultimaFirmaRadarDiagnostic = signature
+        ultimoRadarDiagnosticLogMs = now
+        CanBusDiagnosticLogger.log(
+            "RADAR_QUERY_SKIPPED reason=$reason zoom=${formatFloat(zoom)} " +
+                "activeMarkers=${radarOverlay.activeRadarCount()} " +
+                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+        )
+    }
+
+    private fun registrarRadarQueryError(reason: String, location: Location) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        CanBusDiagnosticLogger.log(
+            "RADAR_QUERY_ERROR reason=${sanitizeLogValue(reason)} " +
+                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+        )
+    }
+
+    private fun registrarRadarDiagnostic(
+        location: Location,
+        bearing: Float?,
+        radar: MapSafetyState.RadarInfo?
+    ) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+
+        val activeMarkers = radarOverlay.activeRadarCount()
+        val reason = when {
+            radar != null -> "selected"
+            activeMarkers == 0 -> "none_loaded"
+            else -> "none_nearby_or_direction"
+        }
+        val signature = if (radar != null) {
+            "hit:${radar.title}:${radar.distanceText}:${radar.ahead}"
+        } else {
+            "miss:$reason:$activeMarkers"
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        if (signature == ultimaFirmaRadarDiagnostic &&
+            now - ultimoRadarDiagnosticLogMs < RADAR_DIAGNOSTIC_MIN_INTERVAL_MS
+        ) {
+            return
+        }
+
+        ultimaFirmaRadarDiagnostic = signature
+        ultimoRadarDiagnosticLogMs = now
+        CanBusDiagnosticLogger.log(
+            "RADAR_RELEVANT detected=${radar != null} reason=$reason activeMarkers=$activeMarkers " +
+                "title=${radar?.title?.let(::sanitizeLogValue) ?: "--"} " +
+                "distance=${radar?.distanceText?.let(::sanitizeLogValue) ?: "--"} " +
+                "ahead=${radar?.ahead ?: false} bearing=${bearing?.let(::formatFloat) ?: "--"} " +
+                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+        )
+    }
+
+    private fun formatFloat(value: Float): String =
+        String.format(Locale.US, "%.1f", value)
+
+    private fun formatDouble(value: Double): String =
+        String.format(Locale.US, "%.6f", value)
+
+    private fun sanitizeLogValue(value: String): String =
+        value.replace(' ', '_').replace('\n', '_').replace('\r', '_')
 
     private fun isAutoCenterPaused(): Boolean =
         SystemClock.elapsedRealtime() < autoCenterPausedUntilMs

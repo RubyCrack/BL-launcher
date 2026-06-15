@@ -13,6 +13,7 @@ import com.ruben.launcherruby.ui.views.CircularGaugeView
 import com.ruben.launcherruby.ui.views.HorizontalFillProgressView
 import com.ruben.launcherruby.ui.views.PillProgressView
 import com.ruben.launcherruby.ui.views.RadioWaveView
+import com.ruben.launcherruby.ui.views.SafeRouteView
 
 /**
  * HomeViews — contenedor de las vistas resueltas de HomeActivity.
@@ -92,6 +93,8 @@ class HomeViews {
     var backgroundGradient: ImageView? = null
     var controlsLayout:     View? = null
     var tachoViewCard:      AngularTachoView? = null
+    var safeRouteViewCard:  SafeRouteView? = null
+    var safeRouteViewPerformance: SafeRouteView? = null
     var btnNext:            View? = null
     var btnPrev:            View? = null
     var btnModoNoche:       View? = null

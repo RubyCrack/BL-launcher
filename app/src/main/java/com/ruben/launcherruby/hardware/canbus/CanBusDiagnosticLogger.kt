@@ -62,6 +62,11 @@ object CanBusDiagnosticLogger {
             writer = file.bufferedWriter()
             _state.value = SessionState(active = true, fileName = file.name)
             writeLine("SESSION_START")
+            writeLine("SESSION_MODE passive_read_only=true rawCanWrite=false rawUartAccess=false")
+            writeSessionContext(contextApp)
+            JancarCanBusClient.captureSnapshot()
+            JancarCarServiceClient.captureSnapshot()
+            JancarMediaSourceClient.captureSnapshot()
         }
     }
 
@@ -148,6 +153,31 @@ object CanBusDiagnosticLogger {
             currentWriter.appendLine()
             currentWriter.flush()
         }
+    }
+
+    private fun writeSessionContext(context: Context) {
+        val packageInfo = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }.getOrNull()
+        val versionName = packageInfo?.versionName ?: "--"
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            packageInfo?.longVersionCode?.toString()
+        } else {
+            @Suppress("DEPRECATION")
+            packageInfo?.versionCode?.toString()
+        } ?: "--"
+
+        writeLine(
+            "SESSION_CONTEXT package=${context.packageName} versionName=$versionName " +
+                "versionCode=$versionCode sdk=${Build.VERSION.SDK_INT} " +
+                "manufacturer=${Build.MANUFACTURER} model=${Build.MODEL} device=${Build.DEVICE}"
+        )
+        writeLine(
+            "SESSION_JANCAR canConnected=${JancarCanBusClient.state.value.connected} " +
+                "icarConnected=${JancarCarServiceClient.state.value.connected} " +
+                "mediaSource=${JancarMediaSourceClient.source.value} " +
+                "mediaSourceName=${JancarMediaSourceClient.sourceName(JancarMediaSourceClient.source.value)}"
+        )
     }
 
     private fun closeWriter() {

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.util.Log
+import android.view.KeyEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +41,7 @@ object JancarMcuEventMonitor {
     private const val ACTION_KEY_EVENT = "com.jancar.services.action.key.event"
     private const val ACTION_ZLINK_POWER_ON = "com.zjinnova.zlink.action.POWER_ON"
     private const val ACTION_ZLINK_POWER_OFF = "com.zjinnova.zlink.action.POWER_OFF"
+    private const val ACTION_AUTOCHIPS_CAN = "com.percherry.roundadas.LOOK_AROUND_360_CAN"
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -51,6 +53,8 @@ object JancarMcuEventMonitor {
             val logLine = "[${System.currentTimeMillis()}] $action | extras: $extrasDump"
             Log.d(TAG, logLine)
             com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.log(logLine)
+            logStructuredMcuEvent(action, intent)
+            logAutochipsCanIfPresent(action, intent)
 
             synchronized(logLines) {
                 logLines.addLast(logLine)
@@ -117,6 +121,32 @@ object JancarMcuEventMonitor {
         return current.copy(lastKeyEventType = type, lastKeyEventCode = code)
     }
 
+    private fun logStructuredMcuEvent(action: String, intent: Intent) {
+        when (action) {
+            ACTION_BACKCAR_STARTED -> logDiagnostic("MCU_REVERSE active=true")
+            ACTION_BACKCAR_FINISH -> logDiagnostic("MCU_REVERSE active=false")
+            ACTION_ACC -> logDiagnostic("MCU_ACC active=${getAccState(intent)}")
+            ACTION_BRAKE -> logDiagnostic("MCU_BRAKE active=${getBrakeState(intent)}")
+            ACTION_KEY_EVENT -> logKeyEvent(intent)
+            ACTION_ZLINK_POWER_ON -> logDiagnostic("MCU_ZLINK_POWER active=true")
+            ACTION_ZLINK_POWER_OFF -> logDiagnostic("MCU_ZLINK_POWER active=false")
+        }
+    }
+
+    private fun logKeyEvent(intent: Intent) {
+        val type = if (intent.hasExtra("key_event_type")) {
+            intent.getIntExtra("key_event_type", -1)
+        } else {
+            intent.getIntExtra("keytype", -1)
+        }
+        val code = if (intent.hasExtra("keycode")) {
+            intent.getIntExtra("keycode", -1)
+        } else {
+            intent.getIntExtra("key_event_id", -1)
+        }
+        logDiagnostic("MCU_KEY type=$type code=$code name=${keyName(code)}")
+    }
+
     fun start(context: Context) {
         if (initialized) return
         initialized = true
@@ -129,6 +159,7 @@ object JancarMcuEventMonitor {
             addAction(ACTION_KEY_EVENT)
             addAction(ACTION_ZLINK_POWER_ON)
             addAction(ACTION_ZLINK_POWER_OFF)
+            addAction(ACTION_AUTOCHIPS_CAN)
         }
 
         try {
@@ -143,4 +174,33 @@ object JancarMcuEventMonitor {
             Log.e(TAG, "Error registering JancarMcuEventMonitor", e)
         }
     }
+
+    private fun logAutochipsCanIfPresent(action: String, intent: Intent) {
+        if (action != ACTION_AUTOCHIPS_CAN) return
+        val power = intent.getStringExtra(EXTRA_POWER).orEmpty()
+        val gearBox = intent.getStringExtra(EXTRA_GEAR_BOX).orEmpty()
+        val light = intent.getStringExtra(EXTRA_LIGHT).orEmpty()
+        val speed = intent.getStringExtra(EXTRA_SPEED).orEmpty()
+        val steering = intent.getStringExtra(EXTRA_STEERING_WHEEL).orEmpty()
+        com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.log(
+            "CEM_CAN power=${power.ifBlank { "--" }} " +
+                "gearBox=${gearBox.ifBlank { "--" }} " +
+                "light=${light.ifBlank { "--" }} " +
+                "speed=${speed.ifBlank { "--" }} " +
+                "steering=${steering.ifBlank { "--" }}"
+        )
+    }
+
+    private fun keyName(code: Int): String =
+        if (code >= 0) KeyEvent.keyCodeToString(code).ifBlank { "KEYCODE_$code" } else "--"
+
+    private fun logDiagnostic(message: String) {
+        com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.log(message)
+    }
+
+    private const val EXTRA_POWER = "power"
+    private const val EXTRA_GEAR_BOX = "gear_box"
+    private const val EXTRA_LIGHT = "light"
+    private const val EXTRA_SPEED = "speed"
+    private const val EXTRA_STEERING_WHEEL = "steering_wheel"
 }
