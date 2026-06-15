@@ -9,7 +9,7 @@ import android.util.LruCache
  * Caché de iconos de aplicaciones a nivel de PROCESO.
  *
  * Antes la LruCache vivía dentro de AppsAdapter, que se recrea cada vez que se abre el cajón
- * de apps (y se anula en onDestroy). Resultado: al reabrir el cajón se re-pedían TODOS los
+     * de apps (y se anula en onDestroy). Resultado: al reabrir el cajón se re-pedía cada icono
  * iconos vía PackageManager (un binder IPC + decode de recurso desde eMMC por icono) → el
  * típico "los iconos aparecen uno a uno". El listado de apps ya se cachea a nivel de proceso
  * en [AppRegistryManager]; esto hace lo mismo con los iconos, así que reabrir es instantáneo.
@@ -32,7 +32,7 @@ object AppIconCache {
     private val lock = Any()
 
     /** Icono ya cacheado o null. Síncrono — camino rápido para [onBindViewHolder]. */
-    fun get(packageName: String): Drawable? = synchronized(lock) { cache[packageName] }
+    operator fun get(packageName: String): Drawable? = synchronized(lock) { cache[packageName] }
 
     /**
      * Devuelve el icono de [packageName], cargándolo y cacheándolo si hace falta. Hace IO

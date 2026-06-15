@@ -11,7 +11,6 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.TypedValue
-import android.util.LruCache
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.animation.LinearInterpolator
@@ -64,6 +63,7 @@ import com.ruben.launcherruby.features.maps.NavigationState
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.views.BlurUtils
@@ -163,20 +163,6 @@ class HomeActivity : AppCompatActivity() {
     private var canLogActiveForSafety = false
     private var latestMapSafetyState = MapSafetyState.State()
 
-    // FIX: LruCache limitado por bytes en lugar de por conteo de entradas.
-    // Un Drawable de icono puede ocupar 30-150 KB según densidad de pantalla.
-    // Con límite de 20 entradas se podía retener hasta ~3 MB sin control real.
-    // Límite de 512 KB: cubre ~10-15 iconos típicos sin presionar la RAM de 1 GB.
-    // sizeOf() estima el tamaño en KB del Drawable a partir de sus dimensiones
-    // intrínsecas. Para Drawables sin tamaño intrínseco se asume 4 KB (icono pequeño).
-    private val iconCache = object : LruCache<String, android.graphics.drawable.Drawable>(512) {
-        override fun sizeOf(key: String, value: android.graphics.drawable.Drawable): Int {
-            val w = value.intrinsicWidth.takeIf { it > 0 } ?: 48
-            val h = value.intrinsicHeight.takeIf { it > 0 } ?: 48
-            // ARGB_8888: 4 bytes per pixel → /1024 para KB
-            return (w * h * 4).coerceAtLeast(1024) / 1024
-        }
-    }
     private val musicAppSelectorController by lazy {
         // FIX BUG 4: profilePrefs compartido — evita 3 instancias de ProfilePrefsManager
         HomeMusicAppSelectorController(this, lifecycleScope, musicManager, profilePrefs)
@@ -564,7 +550,7 @@ class HomeActivity : AppCompatActivity() {
         // No se toca cacheUltimoPaquete: la view sigue reteniendo el icono visible.
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
             com.ruben.launcherruby.ui.views.BlurUtils.release()
-            iconCache.evictAll()
+            AppIconCache.trim()
             cachePaletteResult = null
             cachePaletteKey = -1L
             dynamicMusicPaletteApplied = false
@@ -657,6 +643,7 @@ class HomeActivity : AppCompatActivity() {
                 views.txtTimeCurrent = null; views.txtTimeTotal = null; views.tachoViewCard = b.tachoViewCard
                 views.safeRouteViewCard = b.safeRouteViewCard
                 views.btnNext = b.btnNext; views.btnPrev = b.btnPrev; views.slotCardA = b.slotCardA; views.slotCardB = b.slotCardB
+                views.btnShuffle = b.btnShuffle; views.btnRepeat = b.btnRepeat
                 views.txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
 
                 // FIX-STUB-MAP: asignación descomentada. Sin esta línea,
@@ -786,7 +773,7 @@ class HomeActivity : AppCompatActivity() {
     /** Carga el icono de la app de radio en el hueco de la carátula (radio sin artwork real). */
     private fun mostrarIconoRadioEnCaratula(paquete: String) {
         val img = views.imgAlbum ?: return
-        iconCache[paquete]?.let { img.setImageDrawable(it); return }
+        AppIconCache[paquete]?.let { img.setImageDrawable(it); return }
         if (paquete.isEmpty()) {
             img.setImageResource(R.drawable.ic_music_note)
             return
@@ -794,11 +781,10 @@ class HomeActivity : AppCompatActivity() {
         radioArtJob?.cancel()
         radioArtJob = lifecycleScope.launch {
             val icon = withContext(DispatcherProvider.io) {
-                runCatching { packageManager.getApplicationIcon(paquete) }.getOrNull()
+                AppIconCache.load(applicationContext, paquete)
             }
             if (isDestroyed || !musicManager.esRadioActiva()) return@launch
             if (icon != null) {
-                iconCache.put(paquete, icon)
                 img.setImageDrawable(icon)
             } else {
                 img.setImageResource(R.drawable.ic_music_note)
@@ -1197,6 +1183,7 @@ class HomeActivity : AppCompatActivity() {
         actualizarIconoApp(state)
         actualizarProgreso(state)
         actualizarAnimadorFondoMusical()
+        actualizarShuffleRepeat(state)
         // WOW Factor: Animaciones Reactivas (Glow)
         // Canvas controla el fondo animado especial; el aura de carátula conserva
         // el comportamiento previo para no apagar efectos en perfiles existentes.
@@ -1410,7 +1397,7 @@ class HomeActivity : AppCompatActivity() {
             return
         }
 
-        val cached = iconCache[state.paqueteApp]
+        val cached = AppIconCache[state.paqueteApp]
         if (cached != null) {
             views.imgAppActual?.setImageDrawable(cached)
             views.btnMusic.setImageDrawable(cached)
@@ -1421,10 +1408,9 @@ class HomeActivity : AppCompatActivity() {
         iconJob?.cancel()
         iconJob = lifecycleScope.launch {
             val icon = withContext(DispatcherProvider.io) {
-                runCatching { packageManager.getApplicationIcon(state.paqueteApp) }.getOrNull()
+                AppIconCache.load(applicationContext, state.paqueteApp)
             }
             if (!isDestroyed && state.paqueteApp == cacheUltimoPaquete && icon != null) {
-                iconCache.put(state.paqueteApp, icon)
                 views.imgAppActual?.setImageDrawable(icon)
                 views.btnMusic.setImageDrawable(icon)
                 views.btnMusic.imageTintList = null
@@ -1666,7 +1652,7 @@ class HomeActivity : AppCompatActivity() {
             views.albumGlowView?.visibility = View.GONE
         }
         // La onda es exclusiva de radio y se rige por waveMode (no por motion.fft):
-        // dejamos que gestionarVisualizador decida en todos los casos.
+        // dejamos que gestionarVisualizador decida en cada caso.
         gestionarVisualizador(musicManager.state.value)
         mapManager?.setAnimacionesDecorativas(m.map)
     }
@@ -1701,6 +1687,39 @@ class HomeActivity : AppCompatActivity() {
                 ultimoEstado?.esCaratulaParaPalette == true &&
                 dynamicMusicPaletteApplied &&
                 prefsCache.motion.canvas
+
+    /**
+     * Refleja shuffle/repeat en sus botones: tinta acento cuando están activos, blanco tenue
+     * cuando no, y alterna el icono de repeat (todas las pistas ↔ una pista). Solo visibles para música
+     * que soporta esos modos (Spotify sí); ocultos en radio o si la sesión no los expone.
+     */
+    private fun actualizarShuffleRepeat(state: MusicManager.MusicState) {
+        val esRadio = musicManager.esRadioActiva()
+        val accent = colorAcentoActual()
+        val tenue = 0x80FFFFFF.toInt()
+        views.btnShuffle?.let { b ->
+            b.visibility = if (!esRadio && state.soportaShuffle) View.VISIBLE else View.GONE
+            b.imageTintList = android.content.res.ColorStateList.valueOf(if (state.shuffleOn) accent else tenue)
+        }
+        views.btnRepeat?.let { b ->
+            b.visibility = if (!esRadio && state.soportaRepeat) View.VISIBLE else View.GONE
+            when (state.repeatMode) {
+                android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ONE -> {
+                    b.setImageResource(R.drawable.ic_repeat_one)
+                    b.imageTintList = android.content.res.ColorStateList.valueOf(accent)
+                }
+                android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL,
+                android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_GROUP -> {
+                    b.setImageResource(R.drawable.ic_repeat)
+                    b.imageTintList = android.content.res.ColorStateList.valueOf(accent)
+                }
+                else -> {
+                    b.setImageResource(R.drawable.ic_repeat)
+                    b.imageTintList = android.content.res.ColorStateList.valueOf(tenue)
+                }
+            }
+        }
+    }
 
     private fun colorAcentoActual(): Int {
         val themeName = prefsCache.uiTheme
@@ -1900,6 +1919,8 @@ class HomeActivity : AppCompatActivity() {
         views.btnSelectorMusica?.setOnClickListener { musicAppSelectorController.showSelector(it) }
         views.btnPlayPause?.setOnClickListener { musicManager.togglePlayPause() }
         views.btnNext?.setOnClickListener { musicManager.siguiente() }; views.btnPrev?.setOnClickListener { musicManager.anterior() }
+        views.btnShuffle?.setOnClickListener { musicManager.toggleShuffle() }
+        views.btnRepeat?.setOnClickListener { musicManager.cicloRepeat() }
         views.musicWidget?.setOnClickListener { if (musicManager.esRadioActiva()) musicManager.togglePlayPause() }
         classicUi?.let { b ->
             views.btnModoNoche?.setOnClickListener { modoNocheForzado = if (_modoNocheForzado == "auto") "on" else if (_modoNocheForzado == "on") "off" else "auto"; aplicarModoNoche() }
@@ -1946,6 +1967,6 @@ class HomeActivity : AppCompatActivity() {
         private const val REDUCE_MOTION_SPEED_THRESHOLD_KMH = 30
 
 
-        // Movido a métodos de instancia
+        // Movido a funciones de instancia
     }
 }

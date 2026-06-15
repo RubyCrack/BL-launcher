@@ -921,6 +921,38 @@
 
                     </androidx.constraintlayout.widget.ConstraintLayout>
 
+                    <!-- Shuffle (aleatorio) — flanquea los controles, estilo Spotify -->
+                    <ImageButton
+                        android:id="@+id/btnShuffle"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:src="@drawable/ic_shuffle"
+                        android:scaleType="fitCenter"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:padding="10dp"
+                        android:visibility="gone"
+                        android:layout_marginStart="6dp"
+                        app:tint="#80FFFFFF"
+                        app:layout_constraintTop_toTopOf="@id/controlsLayout"
+                        app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
+                        app:layout_constraintStart_toStartOf="parent"/>
+
+                    <!-- Repeat (off → todas las pistas → una pista) -->
+                    <ImageButton
+                        android:id="@+id/btnRepeat"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:src="@drawable/ic_repeat"
+                        android:scaleType="fitCenter"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:padding="10dp"
+                        android:visibility="gone"
+                        android:layout_marginEnd="6dp"
+                        app:tint="#80FFFFFF"
+                        app:layout_constraintTop_toTopOf="@id/controlsLayout"
+                        app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
+                        app:layout_constraintEnd_toEndOf="parent"/>
+
                 </androidx.constraintlayout.widget.ConstraintLayout>
             </FrameLayout>
         </com.google.android.material.card.MaterialCardView>
