@@ -154,7 +154,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun resolveSourceColor(state: WeatherManager.WeatherState): Int {
         return when {
-            state.stale -> COLOR_WEATHER_STALE
+            state.stale || state.fromCache -> COLOR_WEATHER_STALE
             state.fuenteCanbus -> COLOR_WEATHER_CANBUS
             else -> COLOR_WEATHER_NORMAL
         }

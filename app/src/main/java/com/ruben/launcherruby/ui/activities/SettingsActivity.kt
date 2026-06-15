@@ -39,6 +39,7 @@ import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
 import com.ruben.launcherruby.databinding.SectionConnectionsBinding
@@ -89,8 +90,10 @@ import com.ruben.launcherruby.ui.settings.SettingsUiStyler
 import com.ruben.launcherruby.ui.settings.SettingsUserController
 import com.ruben.launcherruby.ui.settings.SettingsWifiController
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 import java.io.File
 import java.lang.ref.WeakReference
@@ -239,6 +242,10 @@ class SettingsActivity : AppCompatActivity() {
         private const val LED_PRESET_MARGIN_PX        = 8
         private const val SIDEBAR_OVERSHOOT           = 0.7f
         private const val REQ_CAN_LOG_WRITE_STORAGE   = 2010
+        // Tope de re-bind del tab Health: el bind hace ~25 setText + resolve* en Main y health
+        // emite ~1Hz por telemetría → sin esto se repintaba la pestaña entera cada segundo mientras el tab
+        // está abierto. La primera carga sigue siendo inmediata (bind explícito al entrar).
+        private const val HEALTH_BIND_THROTTLE_MS     = 1000L
     }
 
     private val colorSidebarInactivo = COLOR_INACTIVO
@@ -469,9 +476,9 @@ class SettingsActivity : AppCompatActivity() {
         // FIX-AUDIT-2: casi todas las tabs ya son ScrollView en su XML. Envolverlas
         // en otro NestedScrollView creaba doble contenedor de scroll vertical
         // (gestos/rebotes raros, contenido que parece cortado según densidad).
-        // Si la tab ya hace scroll vertical, se usa tal cual como host; solo las
-        // tabs planas (p. ej. tab_general_health = LinearLayout) se envuelven.
-        val host: View = if (contenido is ScrollView || contenido is NestedScrollView) {
+        // Si la tab ya hace scroll vertical o contiene una lista que gestiona su
+        // propio scroll, se usa tal cual como host; solo las tabs planas se envuelven.
+        val host: View = if (contenido.isSelfScrollingSettingsTab()) {
             (contenido as? ScrollView)?.isFillViewport = true
             (contenido as? NestedScrollView)?.isFillViewport = true
             contenido.apply {
@@ -479,12 +486,14 @@ class SettingsActivity : AppCompatActivity() {
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT
                 )
-                (this as ViewGroup).clipToPadding = false
+                (this as? ViewGroup)?.clipToPadding = false
                 overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
                 // Padding inferior común (absoluto, no acumulativo: crearTabHost puede
                 // re-ejecutarse sobre la misma vista si el host cacheado fue liberado
                 // por el SoftReference mientras la vista sobrevivía).
-                setPadding(paddingLeft, paddingTop, paddingRight, dpSettings(28))
+                if (this is ScrollView || this is NestedScrollView) {
+                    setPadding(paddingLeft, paddingTop, paddingRight, dpSettings(28))
+                }
             }
         } else {
             NestedScrollView(this).apply {
@@ -506,6 +515,18 @@ class SettingsActivity : AppCompatActivity() {
         }
         tabHostCache[cacheKey] = java.lang.ref.SoftReference(host)
         return host
+    }
+
+    private fun View.isSelfScrollingSettingsTab(): Boolean =
+        this is ScrollView || this is NestedScrollView || containsRecyclerView()
+
+    private fun View.containsRecyclerView(): Boolean {
+        if (this is RecyclerView) return true
+        val group = this as? ViewGroup ?: return false
+        for (i in 0 until group.childCount) {
+            if (group.getChildAt(i).containsRecyclerView()) return true
+        }
+        return false
     }
 
     private fun dpSettings(value: Int): Int =
@@ -943,6 +964,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    @OptIn(FlowPreview::class)
     @android.annotation.SuppressLint("RepeatOnLifecycleWrongUsage")
     private fun configurarShowHealth(c: FrameLayout) {
         // FIX-AUDIT-1: el bind + los collectors van en onShow (corre en cada entrada,
@@ -963,7 +985,9 @@ class SettingsActivity : AppCompatActivity() {
                 sectionStateJob = lifecycleScope.launch {
                     repeatOnLifecycle(Lifecycle.State.STARTED) {
                         launch {
-                            LauncherEventBus.health.collectLatest { health ->
+                            // FIX-HEALTH-THROTTLE: acota el re-bind a 1×/s como mucho (coalesce
+                            // de ráfagas de telemetría). La carga inicial ya se hizo arriba.
+                            LauncherEventBus.health.sample(HEALTH_BIND_THROTTLE_MS).collect { health ->
                                 settingsHealthStatusController.bind(tabBinding, health)
                             }
                         }
@@ -975,7 +999,11 @@ class SettingsActivity : AppCompatActivity() {
                     }
                 }
             }
-        ) { /* init: estilo estático aplicado en mostrarTab; bind dinámico en onShow */ }
+        ) { v ->
+            // Secciones colapsables: agrupa las ~20 filas en bloques desplegables (por defecto
+            // colapsados) para poder navegar y llegar al final sin scroll infinito.
+            settingsHealthStatusController.setupCollapsibleSections(v, TabGeneralHealthBinding.bind(v))
+        }
     }
 
     private fun detenerRegistroCanConPermiso() {

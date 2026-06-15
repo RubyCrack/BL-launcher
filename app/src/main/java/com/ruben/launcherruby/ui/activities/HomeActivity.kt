@@ -60,6 +60,7 @@ import com.ruben.launcherruby.features.maps.LocationFusionAdapter
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.features.maps.MapSafetyState
+import com.ruben.launcherruby.features.maps.NavigationState
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
@@ -157,7 +158,6 @@ class HomeActivity : AppCompatActivity() {
     private var songTextNormalSizePx = 0f
     private var artistTextNormalSizePx = 0f
     private var songTextNormalTypeface: Typeface? = null
-    private var fmTunerTypeface: Typeface? = null
     private var fmTunerModeActive = false
     private var performanceSafetyWidgetActive = false
     private var canLogActiveForSafety = false
@@ -270,6 +270,7 @@ class HomeActivity : AppCompatActivity() {
     // radio que cambia de paquete en ráfaga se acumulaban varios decodes simultáneos aunque
     // solo el último se usara. Job único: se cancela el anterior antes de lanzar el nuevo.
     private var iconJob: Job? = null
+    private var radioArtJob: Job? = null
 
     // FIX v3.4.5: Gating de Telemetría.
     private var ultimoUpdateVisualTacho = 0L
@@ -301,6 +302,12 @@ class HomeActivity : AppCompatActivity() {
             "performance" -> Binding.Performance(ActivityHomePerformanceBinding.inflate(layoutInflater).also { setContentView(it.root) })
             else -> Binding.Classic(ActivityHomeBinding.inflate(layoutInflater).also { setContentView(it.root) })
         }
+
+        // PERF: el windowBackground (@color/home_launch_bg) solo sirve para evitar
+        // el flash blanco durante el arranque en frío. Una vez inflado el contenido
+        // (raíz opaca a pantalla completa) queda tapado al 100%, así que dibujarlo
+        // por frame es overdraw puro. Lo limpiamos para quitar una capa global.
+        window.setBackgroundDrawable(null)
 
         initViews()
         aplicarPerformanceTachoWidget()
@@ -397,6 +404,8 @@ class HomeActivity : AppCompatActivity() {
         views.navProgressBar = root.findViewById(R.id.navProgressBar)
         views.txtNavDist     = root.findViewById(R.id.txtNavDist)
         views.txtNavStreet   = root.findViewById(R.id.txtNavStreet)
+        views.imgNavTurn     = root.findViewById(R.id.imgNavTurn)
+        views.txtNavEta      = root.findViewById(R.id.txtNavEta)
 
         views.btnZoomInCard  = root.findViewById(R.id.btnZoomInCard)
         views.btnZoomOutCard = root.findViewById(R.id.btnZoomOutCard)
@@ -547,11 +556,14 @@ class HomeActivity : AppCompatActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         mapManager?.bajaMemoria()
-        // FIX-TRIM-CACHES: con UI oculta y el LMK del AC8257 presionando, soltar
-        // las cachés regenerables: iconos (hasta 512 KB de Drawables) y el último
-        // resultado de Palette. Se regeneran solas al volver (decode IO / re-extract).
+        // FIX-TRIM-CACHES: con UI oculta y el LMK del AC8257 presionando, soltar recursos
+        // regenerables: el contexto RenderScript del aura (memoria nativa + worker thread),
+        // iconos (hasta 512 KB de Drawables) y el último resultado de Palette. Se regeneran
+        // solos al volver. La presión severa en primer plano la cubre onLowMemory().
+        // TRIM_MEMORY_UI_HIDDEN es el único nivel no obsoleto en API 34 (los RUNNING_* lo están).
         // No se toca cacheUltimoPaquete: la view sigue reteniendo el icono visible.
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            com.ruben.launcherruby.ui.views.BlurUtils.release()
             iconCache.evictAll()
             cachePaletteResult = null
             cachePaletteKey = -1L
@@ -572,6 +584,7 @@ class HomeActivity : AppCompatActivity() {
         blurJob?.cancel()
         radioWaveStopJob?.cancel()
         iconJob?.cancel()
+        radioArtJob?.cancel()
         detenerGPS()
         views.radioWaveView?.detener()
         mapManager?.liberar()
@@ -592,6 +605,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onLowMemory() {
         super.onLowMemory()
         mapManager?.bajaMemoria()
+        com.ruben.launcherruby.ui.views.BlurUtils.release()
     }
 
     private fun initViews() {
@@ -733,41 +747,61 @@ class HomeActivity : AppCompatActivity() {
         if (activar == fmTunerModeActive) return
         fmTunerModeActive = activar
 
-        // WOW Factor: Crossfade Animations
-        if (activar) {
-            views.albumCard?.animate()?.alpha(0f)?.setDuration(300)?.withEndAction { views.albumCard?.visibility = View.GONE }
-            views.imgAlbum?.animate()?.alpha(0f)?.setDuration(300)?.withEndAction { views.imgAlbum?.visibility = View.GONE }
-            views.txtArtistAndAlbum?.animate()?.alpha(0f)?.setDuration(300)?.withEndAction { views.txtArtistAndAlbum?.visibility = View.GONE }
-            views.albumGlowView?.animate()?.alpha(0f)?.setDuration(300)?.withEndAction { views.albumGlowView?.visibility = View.GONE }
-        } else {
-            views.albumCard?.apply { visibility = View.VISIBLE; alpha = 0f; animate().alpha(1f).setDuration(300).withEndAction(null) }
-            views.imgAlbum?.apply { visibility = View.VISIBLE; alpha = 0f; animate().alpha(1f).setDuration(300).withEndAction(null) }
-            views.txtArtistAndAlbum?.apply { visibility = View.VISIBLE; alpha = 0f; animate().alpha(1f).setDuration(300).withEndAction(null) }
-            views.albumGlowView?.apply { visibility = View.VISIBLE; alpha = 0f }
+        // La radio nativa sin carátula se muestra como una pista normal: el icono de la app
+        // de radio ocupa el hueco de la carátula (lo carga mostrarIconoRadioEnCaratula /
+        // manejarSinCaratula), con el nombre de emisora como título, su onda y los controles
+        // de emisora. La línea de "artista" se oculta porque la radio no la tiene. (Antes este
+        // modo ocultaba la carátula y mostraba texto gigante de sintonizador.)
+        views.albumCard?.apply { animate().cancel(); visibility = View.VISIBLE; alpha = 1f }
+        views.imgAlbum?.apply { animate().cancel(); visibility = View.VISIBLE; alpha = 1f }
+        views.txtArtistAndAlbum?.apply {
+            animate().cancel()
+            visibility = if (activar) View.GONE else View.VISIBLE
+            alpha = 1f
+        }
+        views.albumGlowView?.apply {
+            animate().cancel()
+            visibility = if (activar) View.GONE else View.VISIBLE
+            alpha = 0f
         }
 
-        configurarTextoSintonizador(activar)
+        restablecerTextoCancion()
         configurarRadioWaveSintonizador(activar)
+        if (activar) mostrarIconoRadioEnCaratula(state.paqueteApp)
     }
 
-    private fun configurarTextoSintonizador(activar: Boolean) {
+    /** Restaura tipografía/tamaño normales del título y artista (sin modo tuner gigante). */
+    private fun restablecerTextoCancion() {
         val song = views.txtSongName ?: return
-        (song as? AutoResizeTextView)?.autoResizeEnabled = !activar
-        if (activar) {
-            // WOW Factor: Tipografía gigante y gruesa para el modo FM
-            if (fmTunerTypeface == null) fmTunerTypeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
-            song.setTypeface(fmTunerTypeface)
-            song.setTextSize(
-                TypedValue.COMPLEX_UNIT_SP,
-                if (ui is Binding.Card) 72f else 84f
-            )
-        } else {
-            song.setTypeface(songTextNormalTypeface, Typeface.BOLD)
-            if (songTextNormalSizePx > 0f) {
-                song.setTextSize(TypedValue.COMPLEX_UNIT_PX, songTextNormalSizePx)
+        (song as? AutoResizeTextView)?.autoResizeEnabled = true
+        song.setTypeface(songTextNormalTypeface, Typeface.BOLD)
+        if (songTextNormalSizePx > 0f) {
+            song.setTextSize(TypedValue.COMPLEX_UNIT_PX, songTextNormalSizePx)
+        }
+        if (artistTextNormalSizePx > 0f) {
+            views.txtArtistAndAlbum?.setTextSize(TypedValue.COMPLEX_UNIT_PX, artistTextNormalSizePx)
+        }
+    }
+
+    /** Carga el icono de la app de radio en el hueco de la carátula (radio sin artwork real). */
+    private fun mostrarIconoRadioEnCaratula(paquete: String) {
+        val img = views.imgAlbum ?: return
+        iconCache[paquete]?.let { img.setImageDrawable(it); return }
+        if (paquete.isEmpty()) {
+            img.setImageResource(R.drawable.ic_music_note)
+            return
+        }
+        radioArtJob?.cancel()
+        radioArtJob = lifecycleScope.launch {
+            val icon = withContext(DispatcherProvider.io) {
+                runCatching { packageManager.getApplicationIcon(paquete) }.getOrNull()
             }
-            if (artistTextNormalSizePx > 0f) {
-                views.txtArtistAndAlbum?.setTextSize(TypedValue.COMPLEX_UNIT_PX, artistTextNormalSizePx)
+            if (isDestroyed || !musicManager.esRadioActiva()) return@launch
+            if (icon != null) {
+                iconCache.put(paquete, icon)
+                img.setImageDrawable(icon)
+            } else {
+                img.setImageResource(R.drawable.ic_music_note)
             }
         }
     }
@@ -813,6 +847,7 @@ class HomeActivity : AppCompatActivity() {
                 launch { musicManager.caratulaFlow.collectLatest { actualizarCaratula(it) } }
                 launch { com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }
                 launch { MapSafetyState.state.collectLatest { onMapSafetyStateChanged(it) } }
+                launch { NavigationState.state.collectLatest { onNavigationStateChanged(it) } }
                 launch { CanBusDiagnosticLogger.state.collectLatest { onCanBusLoggerStateChanged(it) } }
             }
         }
@@ -933,9 +968,6 @@ class HomeActivity : AppCompatActivity() {
         val radar = latestMapSafetyState.radar
         fun apply(view: com.ruben.launcherruby.ui.views.SafeRouteView) {
             view.setData(
-                headingLabel = latestMapSafetyState.headingLabel,
-                headingDegrees = latestMapSafetyState.headingDegrees,
-                hasHeading = latestMapSafetyState.hasHeading,
                 radarTitle = radar?.title,
                 radarDistance = radar?.distanceText,
                 radarAhead = radar?.ahead == true,
@@ -1164,6 +1196,7 @@ class HomeActivity : AppCompatActivity() {
         gestionarVisualizador(state)
         actualizarIconoApp(state)
         actualizarProgreso(state)
+        actualizarAnimadorFondoMusical()
         // WOW Factor: Animaciones Reactivas (Glow)
         // Canvas controla el fondo animado especial; el aura de carátula conserva
         // el comportamiento previo para no apagar efectos en perfiles existentes.
@@ -1255,7 +1288,11 @@ class HomeActivity : AppCompatActivity() {
         val esRadio = musicManager.esRadioActiva()
         val modo = prefsCache.waveMode
 
-        if (!esRadio || modo == "off" || !prefsCache.motion.fft) {
+        // La onda solo aparece en radio (es su único indicador "vivo": no hay carátula ni
+        // barra de progreso). Por eso se desacopla del toggle de rendimiento motion.fft —
+        // que apaga los decorativos de música— y se rige solo por waveMode (off = sin onda).
+        // El modo simulado por defecto es barato (LUT senoidal, sin Visualizer ni micro).
+        if (!esRadio || modo == "off") {
             ocultarVisualizador(wv)
             return
         }
@@ -1468,14 +1505,17 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun manejarSinCaratula() {
-        if (!musicManager.esRadioActiva()) {
-            paletteJob?.cancel()
-            blurJob?.cancel()
-            dynamicMusicPaletteApplied = false
-            views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
-            aplicarTemaSeleccionado()
-            views.albumGlowView?.setImageDrawable(null)
+        if (musicManager.esRadioActiva()) {
+            // Radio sin carátula real: el icono de la app de radio ocupa el hueco.
+            mostrarIconoRadioEnCaratula(musicManager.state.value.paqueteApp)
+            return
         }
+        paletteJob?.cancel()
+        blurJob?.cancel()
+        dynamicMusicPaletteApplied = false
+        views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
+        aplicarTemaSeleccionado()
+        views.albumGlowView?.setImageDrawable(null)
     }
 
     private fun actualizarProgreso(state: MusicManager.MusicState) {
@@ -1619,23 +1659,15 @@ class HomeActivity : AppCompatActivity() {
     private fun aplicarPreferenciaMovimiento() {
         val m = prefsCache.motion
         aplicarModoCanvasMusical()
-        if (m.ambient) {
-            views.animatedBackground?.reanudarAnimador()
-        } else {
-            views.animatedBackground?.pausarAnimador()
-        }
+        actualizarAnimadorFondoMusical()
         if (!m.glow) {
             albumGlowAnimator?.cancel()
             views.albumGlowView?.alpha = 0f
             views.albumGlowView?.visibility = View.GONE
         }
-        // El espectro FFT es independiente del glow en modo CUSTOM: si está
-        // permitido dejamos que gestionarVisualizador decida; si no, se oculta.
-        if (m.fft) {
-            gestionarVisualizador(musicManager.state.value)
-        } else {
-            views.radioWaveView?.let(::ocultarVisualizador)
-        }
+        // La onda es exclusiva de radio y se rige por waveMode (no por motion.fft):
+        // dejamos que gestionarVisualizador decida en todos los casos.
+        gestionarVisualizador(musicManager.state.value)
         mapManager?.setAnimacionesDecorativas(m.map)
     }
 
@@ -1643,6 +1675,23 @@ class HomeActivity : AppCompatActivity() {
         views.animatedBackground?.let { background ->
             background.setCanvasIntensity(prefsCache.musicCanvasIntensity)
             background.setCanvasMode(isMusicCanvasActivo())
+        }
+    }
+
+    /**
+     * Gobierna el animador del fondo de la card de música.
+     *
+     * Solo se mueve si el movimiento ambiental está permitido (motion.ambient) Y hay
+     * música sonando. Con la música parada el gradiente queda estático: nada que
+     * acompañar, y se evita despertar la CPU cada ~100ms en idle (GE8300).
+     * La propia view ya se pausa también al ocultarse la ventana.
+     */
+    private fun actualizarAnimadorFondoMusical() {
+        val debeAnimar = prefsCache.motion.ambient && musicManager.estaReproduciendo()
+        if (debeAnimar) {
+            views.animatedBackground?.reanudarAnimador()
+        } else {
+            views.animatedBackground?.pausarAnimador()
         }
     }
 
@@ -1761,6 +1810,42 @@ class HomeActivity : AppCompatActivity() {
         views.txtNavDist?.text = d
         views.txtNavStreet?.text = c
     }
+
+    /**
+     * Banner de navegación tipo Google Maps, alimentado por la notificación en vivo de Maps
+     * (NavigationState ← NotificationReceiver). Solo visible mientras hay navegación activa.
+     */
+    private fun onNavigationStateChanged(s: NavigationState.State) {
+        val card = views.navInfoCard ?: return
+        if (!s.active) {
+            card.visibility = View.GONE
+            views.navProgressBar?.visibility = View.GONE
+            return
+        }
+        views.imgNavTurn?.setImageResource(iconoManiobra(s.maneuver))
+        views.txtNavDist?.text = s.distance.ifBlank { "—" }
+        views.txtNavStreet?.text = s.instruction
+        views.txtNavEta?.let { eta ->
+            if (s.eta.isBlank()) {
+                eta.visibility = View.GONE
+            } else {
+                eta.text = s.eta
+                eta.visibility = View.VISIBLE
+            }
+        }
+        views.navProgressBar?.visibility = View.GONE
+        card.visibility = View.VISIBLE
+    }
+
+    private fun iconoManiobra(m: NavigationState.Maneuver): Int = when (m) {
+        NavigationState.Maneuver.TURN_LEFT   -> R.drawable.ic_nav_turn_left
+        NavigationState.Maneuver.TURN_RIGHT  -> R.drawable.ic_nav_turn_right
+        NavigationState.Maneuver.UTURN       -> R.drawable.ic_nav_uturn
+        NavigationState.Maneuver.ROUNDABOUT  -> R.drawable.ic_nav_roundabout
+        NavigationState.Maneuver.DESTINATION -> R.drawable.ic_nav_destination
+        else                                 -> R.drawable.ic_nav_straight
+    }
+
     // FIX-AUDIT-8: antes lanzaba los ajustes del sistema en CADA arranque sin el
     // permiso de notification listener — invasivo. Ahora se auto-abre una sola vez;
     // después el usuario lo concede desde Settings → General → Permisos (que abre

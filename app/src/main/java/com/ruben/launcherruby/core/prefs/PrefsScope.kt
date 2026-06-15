@@ -124,7 +124,8 @@ object PrefsScope {
         // Optimización / sistema
         Prefs.Key.RADIO_REAL_MODE,
         Prefs.Key.THERMAL_WATCHDOG_ON,
-        Prefs.Key.SPEED_ADAPTIVE_HMI
+        Prefs.Key.SPEED_ADAPTIVE_HMI,
+        Prefs.Key.AUTO_START_CAN_LOG
     )
 
     /** ¿La clave guarda un valor distinto por perfil? Equivale al antiguo `key in PROFILE_KEYS`. */

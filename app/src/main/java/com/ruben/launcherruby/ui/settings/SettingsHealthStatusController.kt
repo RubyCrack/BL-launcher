@@ -10,6 +10,9 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -62,6 +65,80 @@ class SettingsHealthStatusController(
         binding.rowAppsValue.text = resolveAppsState(diagnostics)
         configureAlertsButton(binding.btnShowDiagnosticAlerts, diagnostics)
         configureRadioMode(binding)
+    }
+
+    /**
+     * Agrupa las ~20 filas del tab Health en secciones desplegables (colapsadas por defecto)
+     * para poder navegar y llegar al final sin scroll interminable.
+     *
+     * Es puramente programático — no toca el XML. Cada sección se define por su fila "ancla":
+     * los hijos directos del contenedor entre una ancla y la siguiente forman el grupo. Se
+     * captura la lista de miembros por referencia ANTES de insertar las cabeceras, así los
+     * inserts no invalidan los grupos. Se ejecuta una sola vez por inflación (desde init).
+     */
+    fun setupCollapsibleSections(root: View, b: TabGeneralHealthBinding) {
+        val container = root as? ViewGroup ?: return
+
+        data class Seccion(val titulo: String, val ancla: View)
+        val secciones = listOf(
+            Seccion("Sistema y permisos", b.rowProfileValue),
+            Seccion("Telemetría y vehículo", b.btnOpenTorque),
+            Seccion("Servicios y mapa", b.rowWeatherValue),
+            Seccion("Radio y registro CAN", b.rowRadioModeValue)
+        )
+
+        // Índice del hijo directo de `container` que contiene cada ancla.
+        val indices = secciones.map { sec ->
+            var v: View = sec.ancla
+            while (v.parent !== container) {
+                v = v.parent as? View ?: return  // ancla fuera del contenedor → layout cambiado
+            }
+            container.indexOfChild(v)
+        }
+        if (indices.any { it < 0 } || indices != indices.sorted()) return
+
+        // Capturar miembros por referencia antes de insertar cabeceras.
+        val grupos = secciones.mapIndexed { i, sec ->
+            val desde = indices[i]
+            val hasta = if (i + 1 < indices.size) indices[i + 1] else container.childCount
+            sec to (desde until hasta).map { container.getChildAt(it) }
+        }
+
+        for ((sec, miembros) in grupos) {
+            if (miembros.isEmpty()) continue
+            val header = crearHeaderColapsable(container, sec.titulo)
+            container.addView(header, container.indexOfChild(miembros.first()))
+            var abierto = false
+            fun render() {
+                header.text = (if (abierto) "▾  " else "▸  ") + sec.titulo
+                val vis = if (abierto) View.VISIBLE else View.GONE
+                miembros.forEach { it.visibility = vis }
+            }
+            render()
+            header.setOnClickListener {
+                abierto = !abierto
+                render()
+            }
+        }
+    }
+
+    private fun crearHeaderColapsable(container: ViewGroup, titulo: String): TextView {
+        val d = container.resources.displayMetrics.density
+        return TextView(container.context).apply {
+            text = "▸  $titulo"
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            val pad = (12 * d).toInt()
+            setPadding(pad, pad, pad, pad)
+            isClickable = true
+            isFocusable = true
+            setBackgroundColor(0x14FFFFFF)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (10 * d).toInt() }
+        }
     }
 
     private fun resolveTelemetryLabel(status: LauncherEventBus.TelemetryStatus): String =

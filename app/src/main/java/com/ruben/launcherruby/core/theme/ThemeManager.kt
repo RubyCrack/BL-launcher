@@ -3,7 +3,7 @@ package com.ruben.launcherruby.core.theme
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.PorterDuff
+import android.graphics.drawable.GradientDrawable
 import android.os.Looper
 import android.util.Log
 import android.view.View
@@ -23,10 +23,11 @@ object ThemeManager {
 
     private const val TAG = "ThemeManager"
     private const val DEFAULT_THEME = "Dark"
-    
-    private const val LIGHT_THEME_ALPHA = 0.02f
-    private const val DARK_THEME_ALPHA = 0.15f
+
     private const val LUMINANCE_THRESHOLD_LIGHT = 0.6
+    // Factores de oscurecimiento del accent para el fondo de temas claros (ver buildHomeBackground)
+    private const val ACCENT_BG_TOP_DIM = 0.30f
+    private const val ACCENT_BG_BOTTOM_DIM = 0.10f
     private const val HEX_STRING_CAPACITY = 6
     private const val HEX_SHIFT = 4
     private const val HEX_MASK = 0xF
@@ -91,9 +92,15 @@ object ThemeManager {
 
         animatedBg?.setColores(primarySoft, colors.secondary)
 
+        // El fondo del Home se construye desde la paleta del tema en vez de tintar una
+        // base teal fija con MULTIPLY (que solo oscurecía y hacía que todos los temas se
+        // vieran casi negros). Ahora cada tema "tiñe" los huecos entre widgets y las cards
+        // transparentes (RPM/Clima) con su propio color. setImageDrawable solo corre en
+        // cambio de tema, nunca por frame.
         filterImg?.apply {
-            setColorFilter(colors.secondary, PorterDuff.Mode.MULTIPLY)
-            alpha = if (themeName == "Light") LIGHT_THEME_ALPHA else DARK_THEME_ALPHA
+            clearColorFilter()
+            setImageDrawable(buildHomeBackground(colors))
+            alpha = 1f
         }
 
         // El cast check inline es la solución correcta para una lista pequeña
@@ -118,6 +125,26 @@ object ThemeManager {
                 view.setTextColor(accentTextColor)
             }
         }
+    }
+
+    /**
+     * Construye el degradado de fondo del Home a partir de la paleta del tema.
+     *
+     * Las cards de la derecha (RPM/Clima) son transparentes y su texto es blanco fijo,
+     * así que el fondo debe quedar siempre oscuro para conservar contraste. Para temas
+     * oscuros/coloreados (Dark, Rose Dusk, Sky Glass…) primary→secondary ya cumple y
+     * aporta el tinte del tema. Para temas claros (p. ej. "Light"), cuya paleta es
+     * brillante, derivamos un fondo oscuro tintado con el accent: mantiene el "toque"
+     * del color elegido sin volver ilegible el texto blanco.
+     */
+    private fun buildHomeBackground(colors: ThemeColors): GradientDrawable {
+        val light = luminance(colors.primary) > LUMINANCE_THRESHOLD_LIGHT
+        val top = if (light) dimColor(colors.accent, ACCENT_BG_TOP_DIM) else colors.primary
+        val bottom = if (light) dimColor(colors.accent, ACCENT_BG_BOTTOM_DIM) else colors.secondary
+        return GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(top, bottom)
+        )
     }
 
     // Tabla de dígitos hex: evita toString(16) + padStart → cero Strings intermedios.
@@ -167,9 +194,15 @@ object ThemeManager {
                 )
             }
             runCatching {
-                android.provider.Settings.System.putString(
-                    appContext.contentResolver, "lamp_color", hex
-                )
+                // Solo escribir en Settings.System si tenemos WRITE_SETTINGS: sin el guard,
+                // putString lanza SecurityException (la traga runCatching, pero es ruido).
+                // (Incorporado desde feature/health-diagnostics-batch para que esa rama no
+                // conflicte con los cambios de hoy en ThemeManager.)
+                if (android.provider.Settings.System.canWrite(appContext)) {
+                    android.provider.Settings.System.putString(
+                        appContext.contentResolver, "lamp_color", hex
+                    )
+                }
             }
             if (Log.isLoggable(TAG, Log.DEBUG)) {
                 Log.d(TAG, "LED color enviado: #$hex")

@@ -77,6 +77,14 @@ class AnimatedGradientView @JvmOverloads constructor(
     private var indiceTabla  = 0
     private var matrizSucia  = true   // FIX-F (v5.0): dirty-flag para setLocalMatrix
 
+    // FIX-RESUME (v5.4): fase acumulada que SOLO avanza mientras la animación está activa.
+    // Antes la fase se derivaba del reloj absoluto (uptime % duración), que seguía corriendo
+    // durante la pausa → al reanudar daba un salto a la posición "actual" en vez de continuar
+    // desde donde se quedó. Ahora acumulamos delta-time real y al reanudar el primer tick no
+    // cuenta el hueco de la pausa (ultimoTickMs == 0L), así continúa suave.
+    private var faseMs       = 0f
+    private var ultimoTickMs = 0L
+
     private val paint        = Paint()
 
     private val shaderMatrix = Matrix()
@@ -98,7 +106,11 @@ class AnimatedGradientView @JvmOverloads constructor(
 
         val ahora = android.os.SystemClock.uptimeMillis()
         val durationMs = if (canvasMode) canvasDurationMs else NORMAL_DURACION_MS
-        val fraccion = (ahora % durationMs) / durationMs.toFloat()
+        // dt = 0 en el primer tick tras (re)anudar → no se "salta" el tiempo de pausa.
+        val dt = if (ultimoTickMs == 0L) 0L else ahora - ultimoTickMs
+        ultimoTickMs = ahora
+        faseMs = (faseMs + dt) % durationMs
+        val fraccion = faseMs / durationMs
         val nuevaIndice = (fraccion * (TABLE_SIZE - 1)).toInt()
 
         if (nuevaIndice != indiceTabla) {
@@ -211,8 +223,15 @@ class AnimatedGradientView @JvmOverloads constructor(
         }
     }
 
-    fun reanudarAnimador() = setAnimadorActivo(true)
-    fun pausarAnimador()   = setAnimadorActivo(false)
+    // Intención del controlador (Activity): si quiere que se anime (p. ej. música sonando).
+    // La visibilidad/adjunto solo GATEAN la ejecución real, no la deciden. Antes
+    // onWindowVisibilityChanged/onAttachedToWindow forzaban activo = visible, lo que
+    // "resucitaba" la animación tras una pausa del controlador (música parada) en cuanto
+    // cambiaba la visibilidad. Ahora una pausa es persistente: ahorra GPU de verdad.
+    private var animadorDeseado = true
+
+    fun reanudarAnimador() { animadorDeseado = true;  recomputarAnimador() }
+    fun pausarAnimador()   { animadorDeseado = false; recomputarAnimador() }
 
     // ─────────────────────────────────────────────────────────────────────
     // Ciclo de vida
@@ -221,7 +240,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         buildShader()
-        iniciarAnimador()
+        recomputarAnimador()
     }
 
     override fun onDetachedFromWindow() {
@@ -232,8 +251,7 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        val visible = visibility == VISIBLE
-        setAnimadorActivo(visible)
+        recomputarAnimador()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -276,11 +294,17 @@ class AnimatedGradientView @JvmOverloads constructor(
     // Helpers privados
     // ─────────────────────────────────────────────────────────────────────
 
+    /** Estado efectivo = intención del controlador ∧ realmente visible y adjunto. */
+    private fun recomputarAnimador() {
+        setAnimadorActivo(animadorDeseado && isAttachedToWindow && windowVisibility == VISIBLE)
+    }
+
     private fun setAnimadorActivo(activo: Boolean) {
         if (animadorActivo == activo) return
         animadorActivo = activo
         removeCallbacks(animRunnable)
         if (activo) {
+            ultimoTickMs = 0L   // primer tick sin salto: la fase continúa desde donde se pausó
             post(animRunnable)
         }
     }
@@ -294,10 +318,6 @@ class AnimatedGradientView @JvmOverloads constructor(
         )
         paint.shader = newShader
         matrizSucia  = true   // shader nuevo → matriz debe reaplicarse
-    }
-
-    private fun iniciarAnimador() {
-        setAnimadorActivo(true)
     }
 
     private fun actualizarOscilacion() {

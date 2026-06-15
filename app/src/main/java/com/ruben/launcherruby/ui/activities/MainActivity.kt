@@ -73,6 +73,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var weatherManager: WeatherManager
     private var velocimetroVisible = true
     private var autoLaunchJob: Job? = null
+    private var delayedProfileLaunchJob: Job? = null
     private var ultimoPaqueteIconoMusica: String? = null
 
     // FIX-PHOTO-CACHE: caché en memoria de bitmaps de perfil por path.
@@ -163,7 +164,7 @@ class MainActivity : AppCompatActivity() {
                 !intent.hasCategory(Intent.CATEGORY_HOME)
 
     private fun cerrarSesionDesdeLauncher(showToast: Boolean) {
-        cancelarAutoLaunchCountdown()
+        cancelarNavegacionPendiente()
         detenerGPS()
         prefs.edit {
             remove(Prefs.Key.SESION_ACTIVA)
@@ -200,8 +201,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onPause() { super.onPause(); cancelarAutoLaunchCountdown(); detenerGPS() }
-    override fun onStop()  { super.onStop(); cancelarAutoLaunchCountdown(); detenerGPS() }
+    override fun onPause() { super.onPause(); cancelarNavegacionPendiente(); detenerGPS() }
+    override fun onStop()  { super.onStop(); cancelarNavegacionPendiente(); detenerGPS() }
 
     private fun detenerGPS() {
         try {
@@ -223,6 +224,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        cancelarNavegacionPendiente()
         if (::binding.isInitialized) {
             pararRespiracion()
         } else {
@@ -375,22 +377,22 @@ class MainActivity : AppCompatActivity() {
         binding.imgPerfilPapa.outlineProvider = redondeo; binding.imgPerfilPapa.clipToOutline = true
         binding.imgPerfilRuben.outlineProvider = redondeo; binding.imgPerfilRuben.clipToOutline = true
         binding.btnPapa.setOnClickListener {
-            cancelarAutoLaunchCountdown()
+            cancelarNavegacionPendiente()
             if (!animando) animarSeleccion(it, binding.btnRuben, binding.glowPapa, "PAPA")
         }
         binding.btnRuben.setOnClickListener {
-            cancelarAutoLaunchCountdown()
+            cancelarNavegacionPendiente()
             if (!animando) animarSeleccion(it, binding.btnPapa, binding.glowRuben, "RUBEN")
         }
         binding.iconoMusica.setOnClickListener { musicManager.togglePlayPause() }
         binding.btnMusicaAnterior.setOnClickListener { musicManager.anterior() }
         binding.btnMusicaSiguiente.setOnClickListener { musicManager.siguiente() }
         binding.adminPerfiles.setOnClickListener {
-            cancelarAutoLaunchCountdown()
+            cancelarNavegacionPendiente()
             startActivity(Intent(this, AdminActivity::class.java))
         }
         binding.btnConfiguracion.setOnClickListener {
-            cancelarAutoLaunchCountdown()
+            cancelarNavegacionPendiente()
             startActivity(Intent(this, SettingsActivity::class.java))
         }
         ejecutarAnimacionEntrada()
@@ -470,6 +472,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun cancelarLanzamientoPerfilPendiente() {
+        delayedProfileLaunchJob?.cancel()
+        delayedProfileLaunchJob = null
+    }
+
+    private fun cancelarNavegacionPendiente() {
+        cancelarAutoLaunchCountdown()
+        cancelarLanzamientoPerfilPendiente()
+    }
+
+    private fun programarLanzamientoPerfil(perfil: String) {
+        cancelarLanzamientoPerfilPendiente()
+        delayedProfileLaunchJob = lifecycleScope.launch {
+            delay(TTS_EXIT_GRACE_MS)
+            if (isActive && !isFinishing && !isDestroyed && animando) {
+                delayedProfileLaunchJob = null
+                ejecutarLanzamiento(perfil)
+            }
+        }
+    }
+
     private fun resolverPerfilPorDefectoAutoLaunch(): String =
         when (prefs.getString(Prefs.Key.PERFIL_POR_DEFECTO, Prefs.Default.PERFIL_POR_DEFECTO)) {
             ProfilePrefsManager.PROFILE_PAPA -> ProfilePrefsManager.PROFILE_PAPA
@@ -543,13 +566,13 @@ class MainActivity : AppCompatActivity() {
             vElegida.scaleX = 1.15f
             vElegida.scaleY = 1.15f
             hablar(if (perfil == "PAPA") getString(R.string.hola_papa) else getString(R.string.hola_ruben))
-            binding.root.postDelayed({ ejecutarLanzamiento(perfil) }, TTS_EXIT_GRACE_MS)
+            programarLanzamientoPerfil(perfil)
             return
         }
         glow.animate().alpha(0.8f).setDuration(300).start()
         vOculta.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(400).start()
         vElegida.animate().scaleX(1.15f).scaleY(1.15f).setDuration(500).withEndAction {
-            binding.root.postDelayed({ ejecutarLanzamiento(perfil) }, TTS_EXIT_GRACE_MS)
+            programarLanzamientoPerfil(perfil)
         }.start()
         hablar(if (perfil == "PAPA") getString(R.string.hola_papa) else getString(R.string.hola_ruben))
     }
@@ -577,6 +600,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun manejarAppNoEncontrada(keyPaquete: String, paquete: String) {
         prefs.edit {
+            remove(Prefs.Key.SESION_ACTIVA)
             remove(Prefs.Key.SESION_CONFIRMADA)
         }
         if (!::binding.isInitialized) inflarUI()
@@ -704,13 +728,27 @@ class MainActivity : AppCompatActivity() {
         if (isPapa) cachedBitmapPapa = pair else cachedBitmapRuben = pair
     }
 
+    private fun clearCachedBitmap(isPapa: Boolean) {
+        val cached = getCachedBitmap(isPapa)
+        cached?.second?.takeIf { !it.isRecycled }?.recycle()
+        if (isPapa) cachedBitmapPapa = null else cachedBitmapRuben = null
+    }
+
     private fun recycleOldBitmap(isPapa: Boolean, newBmp: android.graphics.Bitmap) {
         val prev = getCachedBitmap(isPapa)
         prev?.second?.takeIf { !it.isRecycled && it !== newBmp }?.recycle()
     }
 
+    private fun isCurrentProfileImageView(imageView: ImageView, isPapa: Boolean): Boolean =
+        ::binding.isInitialized &&
+                imageView === if (isPapa) binding.imgPerfilPapa else binding.imgPerfilRuben
+
+    private fun currentProfilePhotoPath(isPapa: Boolean): String? =
+        prefs.getString(if (isPapa) Prefs.Key.FOTO_PAPA else Prefs.Key.FOTO_RUBEN, null)
+
     private fun cargarFotoLocal(path: String?, imageView: ImageView, isPapa: Boolean) {
         if (path == null) {
+            clearCachedBitmap(isPapa)
             imageView.setImageResource(R.drawable.ic_sidebar_user)
             return
         }
@@ -729,10 +767,20 @@ class MainActivity : AppCompatActivity() {
                 if (File(path).exists()) ImageDecode.decodeForDisplay(path, reqPx) else null
             }
             if (bmp == null) {
-                if (!isDestroyed) imageView.setImageResource(R.drawable.ic_sidebar_user)
+                if (!isFinishing && !isDestroyed && isCurrentProfileImageView(imageView, isPapa)) {
+                    imageView.setImageResource(R.drawable.ic_sidebar_user)
+                }
                 return@launch
             }
-            if (isDestroyed) { bmp.recycle(); return@launch }
+            if (
+                isFinishing ||
+                isDestroyed ||
+                !isCurrentProfileImageView(imageView, isPapa) ||
+                currentProfilePhotoPath(isPapa) != path
+            ) {
+                bmp.recycle()
+                return@launch
+            }
 
             recycleOldBitmap(isPapa, bmp)
             setCachedBitmap(isPapa, path to bmp)

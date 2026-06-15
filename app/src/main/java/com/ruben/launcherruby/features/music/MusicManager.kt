@@ -127,6 +127,16 @@ class MusicManager(
 
         private const val NOMBRE_FUENTE_RADIO = "Radio"
 
+        // Cambio de emisora de la radio FM nativa OEM. Verificado en las APKs decompiladas
+        // (com.jancar.radio.FmService.onStartCommand): el servicio es exported y solo reconoce
+        // estas dos actions vía startService → seekStationAsync(freqActual, forward). NO escucha
+        // el broadcast android.intent.action.FM_SEEK. La sesión MediaSession proxy tampoco enruta
+        // skipToNext a la radio de forma fiable, por eso vamos directos al servicio.
+        private const val PKG_RADIO_JANCAR = "com.jancar.radio"
+        private const val FQN_FM_SERVICE_JANCAR = "com.jancar.radio.FmService"
+        private const val ACTION_FM_SEEK_NEXT = "fmradio.seek.next"
+        private const val ACTION_FM_SEEK_PREVIOUS = "fmradio.seek.previous"
+
         private val RADIO_STATES = setOf(
             PlaybackState.STATE_PLAYING,
             PlaybackState.STATE_BUFFERING
@@ -409,25 +419,50 @@ class MusicManager(
 
     // ── Controles de emisora ──────────────────────────────────────────────
 
+    /**
+     * Distingue la radio FM NATIVA del head unit chino del resto.
+     *
+     * - `true`  → radio FM nativa OEM (com.jancar.radio / com.xyauto.radio / car.radio, o la
+     *   fuente RADIO surfaceada por el proxy del IVI). NO es una app MediaSession normal: el
+     *   cambio de emisora va por `startService` a su `FmService` (ver [seekRadioNativa]).
+     * - `false` → radios/podcasts de terceros (RockFM, Podofo, iVoox, COPE, myTuner…) y cualquier
+     *   app de música: son apps MediaSession corrientes y cambian de emisora/pista con el skip
+     *   estándar. Aquí NUNCA se toca el FmService de la china.
+     */
+    private fun esRadioFmNativaOem(): Boolean = perfilActual()?.esRadioNativa == true
+
     fun siguienteEmisora() {
-        val ctrl   = controladorActivo ?: return
-        val perfil = perfilActual()
-        if (perfil?.usaSkipParaEmisora == true) {
-            ctrl.transportControls.skipToNext()
-        } else {
-            val intent = Intent("android.intent.action.FM_SEEK").putExtra("direction", 1)
-            context.sendBroadcast(intent, "android.permission.MODIFY_AUDIO_SETTINGS")
+        when {
+            esRadioFmNativaOem() -> seekRadioNativa(siguiente = true)
+            perfilActual()?.usaSkipParaEmisora == true ->
+                controladorActivo?.transportControls?.skipToNext()
         }
     }
 
     fun emisoraAnterior() {
-        val ctrl   = controladorActivo ?: return
-        val perfil = perfilActual()
-        if (perfil?.usaSkipParaEmisora == true) {
-            ctrl.transportControls.skipToPrevious()
-        } else {
-            val intent = Intent("android.intent.action.FM_SEEK").putExtra("direction", -1)
-            context.sendBroadcast(intent, "android.permission.MODIFY_AUDIO_SETTINGS")
+        when {
+            esRadioFmNativaOem() -> seekRadioNativa(siguiente = false)
+            perfilActual()?.usaSkipParaEmisora == true ->
+                controladorActivo?.transportControls?.skipToPrevious()
+        }
+    }
+
+    /**
+     * Busca la emisora siguiente/anterior en la radio FM nativa OEM.
+     *
+     * Vía confirmada en las APKs decompiladas (com.jancar.radio.FmService): arranca el servicio
+     * de radio —ya en ejecución mientras suena— con la action de seek. El servicio usa su propia
+     * frecuencia actual y sintoniza la siguiente/anterior emisora válida. Si la radio jancar no
+     * está instalada (otro OEM), recurre al skip de la sesión proxy como último recurso.
+     */
+    private fun seekRadioNativa(siguiente: Boolean) {
+        val action = if (siguiente) ACTION_FM_SEEK_NEXT else ACTION_FM_SEEK_PREVIOUS
+        val intent = Intent(action).setClassName(PKG_RADIO_JANCAR, FQN_FM_SERVICE_JANCAR)
+        val lanzado = runCatching { context.startService(intent) != null }.getOrDefault(false)
+        if (!lanzado) {
+            controladorActivo?.transportControls?.apply {
+                if (siguiente) skipToNext() else skipToPrevious()
+            }
         }
     }
 
@@ -498,7 +533,13 @@ class MusicManager(
     @OptIn(FlowPreview::class)
     private fun iniciarDebounce(generation: Long) {
         debounceJob?.cancel() // FIX-DOUBLE-INIT: evita job huérfano si iniciar() se llama dos veces
-        debounceJob = scope.launch {
+        // FIX-THREAD-CONFINEMENT: publicarEstado() se ejecuta en Main, igual que conectarSesion(),
+        // mediaCallback y los getters que invoca la UI. Así el estado mutable compartido entero
+        // (controladorActivo, perfilCache, ultimo*Radio*, lastRegex*, albumArt, radioDetector)
+        // se toca desde un único hilo → se elimina la carrera de datos que existía cuando esto
+        // corría en Default. El escalado de bitmap es CPU barata y está cache-gated (identidad
+        // del bitmap), así que no produce jank perceptible en el AC8257.
+        debounceJob = scope.launch(DispatcherProvider.main) {
             // FIX-DEBOUNCE-FREEZE: sample(100L) asegura actualización fluida bajo bombardeo RDS.
             // SharedFlow no se cierra nunca, evitando bugs de reconexión.
             updateSignal.sample(100L).collect { publicarEstado(generation) }
@@ -620,14 +661,31 @@ class MusicManager(
         val reproduciendo = perfil?.estadosReproduciendo?.contains(estadoInt)
             ?: (estadoInt == PlaybackState.STATE_PLAYING)
 
-        val artista = obtenerNombreArtista(ctrl, meta, perfil)
+        // OPT: leer los strings de MediaMetadata una sola vez. Antes TITLE se releía hasta 4×
+        // y ARTIST 2× por publicación, repartidos entre los helpers — cada getString es un
+        // lookup de Bundle. Se leen aquí y se pasan hacia abajo.
+        val tituloRaw      = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
+        val albumRaw       = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
+        val artistRaw      = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+        val albumArtistRaw = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+
+        val artista = obtenerNombreArtista(ctrl.packageName, artistRaw, albumArtistRaw, perfil)
+        val textos = Textos(tituloRaw, albumRaw, artistRaw, artista)
         val caratulaRaw = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
         synchronized(publicationLock) {
             if (generation != lifecycleGeneration.get()) return
-            publicarEstadoControlador(ctrl, meta, playbackState, perfil, artista, reproduciendo, caratulaRaw)
+            publicarEstadoControlador(ctrl, meta, playbackState, perfil, textos, reproduciendo, caratulaRaw)
         }
     }
+
+    /** Textos de MediaMetadata leídos una sola vez por publicación (ver publicarEstado). */
+    private data class Textos(
+        val titulo: String,
+        val album: String,
+        val artistRaw: String?,
+        val artista: String
+    )
 
     private fun publicarEstadoSinControlador(generation: Long) {
         // FIX-PKG-IO: getApplicationInfo() puede bloquear el PackageManager 50-200ms en
@@ -659,17 +717,15 @@ class MusicManager(
         meta: MediaMetadata?,
         playbackState: PlaybackState?,
         perfil: AppProfile?,
-        artista: String,
+        textos: Textos,
         reproduciendo: Boolean,
         caratulaRaw: Bitmap?
     ) {
-        val titulo = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
-        val album = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
-        val caratulaProcesada = albumArt.scale(caratulaRaw, titulo, artista, album)
+        val caratulaProcesada = albumArt.scale(caratulaRaw, textos.titulo, textos.artista, textos.album)
         val esRadio = perfil?.esRadio == true
-        val tieneCancionReal = esRadio && artista.contains(" - ")
+        val tieneCancionReal = esRadio && textos.artista.contains(" - ")
         val esRadioNativaSinCaratula =
-            esRadioNativaSinCaratula(ctrl.packageName, meta, perfil, artista)
+            esRadioNativaSinCaratula(ctrl.packageName, textos.titulo, perfil, textos.artista)
 
         if (tieneCancionReal) {
             ultimaCaratulaRadioValida = caratulaProcesada
@@ -682,11 +738,11 @@ class MusicManager(
             esRadioNativaSinCaratula
         )
 
-        val esGenerica = esCaratulaGenerica(meta, perfil)
+        val esGenerica = esCaratulaGenerica(textos.artistRaw, perfil)
         if (perfil != null && perfil.esRadio) {
             publicarEstadoRadio(
-                meta,
-                artista,
+                textos.titulo,
+                textos.artista,
                 reproduciendo,
                 ctrl.packageName,
                 perfil,
@@ -694,7 +750,7 @@ class MusicManager(
                 esRadioNativaSinCaratula
             )
         } else {
-            val params = MusicaParams(meta, artista, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica)
+            val params = MusicaParams(textos.titulo, textos.album, textos.artista, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica, meta)
             publicarEstadoMusica(params)
         }
     }
@@ -713,12 +769,11 @@ class MusicManager(
 
     private fun esRadioNativaSinCaratula(
         packageName: String,
-        meta: MediaMetadata?,
+        titulo: String,
         perfil: AppProfile?,
         artista: String
     ): Boolean {
         if (perfil?.esRadio != true) return false
-        val titulo = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
 
         if (titulo == lastRegexTitle && artista == lastRegexArtist) {
             return lastRegexResult
@@ -740,17 +795,16 @@ class MusicManager(
     }
 
     private fun obtenerNombreArtista(
-        ctrl: MediaController,
-        meta: MediaMetadata?,
+        packageName: String,
+        artistRaw: String?,
+        albumArtistRaw: String?,
         perfil: AppProfile?
     ): String {
-        var artista = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-            ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-            ?: ""
+        var artista = artistRaw ?: albumArtistRaw ?: ""
         if (artista.isEmpty()) {
             artista = perfil?.nombreMostrable ?: run {
                 if (perfil?.esRadio == true) {
-                    obtenerNombreApp(ctrl.packageName)
+                    obtenerNombreApp(packageName)
                 } else ""
             }
         }
@@ -761,20 +815,22 @@ class MusicManager(
         synchronized(appLabelCache) { appLabelCache[packageName] } ?: packageName
 
     private data class MusicaParams(
-        val meta: MediaMetadata?,
+        val titulo: String,
+        val album: String,
         val artista: String,
         val reproduciendo: Boolean,
         val packageName: String,
         val perfil: AppProfile?,
         val playbackState: PlaybackState?,
-        val esGenerica: Boolean
+        val esGenerica: Boolean,
+        val meta: MediaMetadata?   // solo para METADATA_KEY_DURATION
     )
 
     private fun publicarEstadoMusica(p: MusicaParams) {
         val nuevo = MusicState(
-            titulo                = p.meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "",
+            titulo                = p.titulo,
             artista               = p.artista,
-            album                 = p.meta?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "",
+            album                 = p.album,
             reproduciendo         = p.reproduciendo,
             paqueteApp            = p.packageName,
             appName               = nombreFuente(p.packageName),
@@ -787,7 +843,7 @@ class MusicManager(
     }
 
     private fun publicarEstadoRadio(
-        meta: MediaMetadata?,
+        titulo: String,
         artista: String,
         reproduciendo: Boolean,
         packageName: String,
@@ -796,7 +852,6 @@ class MusicManager(
         esRadioNativaSinCaratula: Boolean
     ) {
         if (esRadioNativaSinCaratula) {
-            val titulo = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
             val frecuencia = radioDetector.extraerFrecuencia(titulo)
                 ?: radioDetector.extraerFrecuencia(artista)
                 ?: ""
@@ -841,10 +896,10 @@ class MusicManager(
     }
 
     private fun esCaratulaGenerica(
-        meta: MediaMetadata?,
+        artistRaw: String?,
         perfil: AppProfile?
     ): Boolean {
         if (perfil?.esRadio != true) return false
-        return !(meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "").contains(" - ")
+        return !(artistRaw ?: "").contains(" - ")
     }
 }

@@ -29,6 +29,32 @@ object BlurUtils {
     private var outputIndex = 0
     private var outputBitmaps: Array<Bitmap>? = null
 
+    /**
+     * Libera el contexto RenderScript (memoria nativa + worker thread) y suelta los bitmaps
+     * cacheados. Pensado para llamarse bajo presión de memoria (onTrimMemory) o cuando se
+     * desactiva el fondo dinámico: el único consumidor. Se reconstruye perezosamente en la
+     * próxima llamada a createGlassmorphismAura().
+     *
+     * NO recicla los outputBitmaps: uno puede estar mostrándose en un ImageView (reciclarlo
+     * provocaría "trying to use a recycled bitmap"). Soltamos la referencia y deja que el GC
+     * lo libere cuando el view deje de usarlo.
+     */
+    fun release() {
+        synchronized(lock) {
+            runCatching { allocIn?.destroy() }
+            runCatching { allocOut?.destroy() }
+            runCatching { scriptBlur?.destroy() }
+            runCatching { rs?.destroy() }
+            allocIn = null
+            allocOut = null
+            scriptBlur = null
+            rs = null
+            cachedDownscaled = null
+            outputBitmaps = null
+            outputIndex = 0
+        }
+    }
+
     fun createGlassmorphismAura(context: Context, original: Bitmap): Bitmap? {
         if (original.width == 0 || original.height == 0) return null
 
