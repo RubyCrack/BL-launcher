@@ -99,6 +99,8 @@ class HomeViews {
     var safeRouteViewPerformance: SafeRouteView? = null
     var btnNext:            View? = null
     var btnPrev:            View? = null
+    var btnShuffle:         android.widget.ImageButton? = null
+    var btnRepeat:          android.widget.ImageButton? = null
     var btnModoNoche:       View? = null
 
     // ── Dock inferior (siempre presente en los 3 dashboards) ──────────────

@@ -109,7 +109,12 @@ class MusicManager(
         val posicion: Long = 0L,
         val esCaratulaParaPalette: Boolean = true,
         val esRadioNativaSinCaratula: Boolean = false,
-        val frecuenciaRadio: String = ""
+        val frecuenciaRadio: String = "",
+        // Shuffle/Repeat (vía MediaSession; Spotify los soporta). soporta* = la sesión los expone.
+        val shuffleOn: Boolean = false,
+        val repeatMode: Int = android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE,
+        val soportaShuffle: Boolean = false,
+        val soportaRepeat: Boolean = false
     )
 
     companion object {
@@ -321,6 +326,16 @@ class MusicManager(
         }
     }
 
+    // Shuffle/Repeat solo existen en la capa Compat (la API nativa MediaController no los expone).
+    // Envolvemos el token nativo en un MediaControllerCompat para leer/escribir esos modos y
+    // reaccionar a sus cambios. Si la sesión real (p. ej. Spotify) no los soporta, las acciones
+    // no aparecen en playbackState.actions y los botones quedan ocultos (degradado limpio).
+    private var compatController: android.support.v4.media.session.MediaControllerCompat? = null
+    private val compatCallback = object : android.support.v4.media.session.MediaControllerCompat.Callback() {
+        override fun onShuffleModeChanged(shuffleMode: Int) { requestUpdate() }
+        override fun onRepeatModeChanged(repeatMode: Int) { requestUpdate() }
+    }
+
     /**
      * FIX-SCOPE v4.1: Antes creaba un CoroutineScope nuevo en cada llamada
      * (cada onMetadataChanged). En radio con metadatos frecuentes acumulaba
@@ -384,6 +399,8 @@ class MusicManager(
         debounceJob = null
 
         controladorActivo?.unregisterCallback(mediaCallback)
+        compatController?.unregisterCallback(compatCallback)
+        compatController = null
         sessionListener?.let { mediaSessionManager?.removeOnActiveSessionsChangedListener(it) }
         escuchaActiva = false
 
@@ -415,6 +432,31 @@ class MusicManager(
                 JancarAppCatalog.launch(context, pkg, Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         }
+    }
+
+    /** Alterna shuffle on/off vía MediaControllerCompat. El estado real lo confirma el callback. */
+    fun toggleShuffle() {
+        val c = compatController ?: return
+        val activado = c.shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL ||
+                c.shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_GROUP
+        c.transportControls.setShuffleMode(
+            if (activado) android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_NONE
+            else android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL
+        )
+    }
+
+    /** Cicla repeat: ninguno → todas las pistas → una pista → ninguno. Confirmado por el callback. */
+    fun cicloRepeat() {
+        val c = compatController ?: return
+        val siguiente = when (c.repeatMode) {
+            android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE ->
+                android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL
+            android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL,
+            android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_GROUP ->
+                android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ONE
+            else -> android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE
+        }
+        c.transportControls.setRepeatMode(siguiente)
     }
 
     // ── Controles de emisora ──────────────────────────────────────────────
@@ -577,6 +619,17 @@ class MusicManager(
         lastRegexTitle             = null
         lastRegexArtist            = null
         controladorActivo?.registerCallback(mediaCallback, mainHandler)
+
+        // Reconstruir el MediaControllerCompat (shuffle/repeat) para la nueva sesión.
+        compatController?.unregisterCallback(compatCallback)
+        compatController = nuevo?.sessionToken?.let { token ->
+            runCatching {
+                android.support.v4.media.session.MediaControllerCompat(
+                    context,
+                    android.support.v4.media.session.MediaSessionCompat.Token.fromToken(token)
+                )
+            }.getOrNull()
+        }?.also { it.registerCallback(compatCallback, mainHandler) }
 
         // FIX-PKG-PREF: si la nueva sesión activa es de una app distinta al paquete
         // preferido Y está reproduciendo/buffering activamente, actualizamos el preferido.
@@ -827,6 +880,10 @@ class MusicManager(
     )
 
     private fun publicarEstadoMusica(p: MusicaParams) {
+        // shuffle/repeat solo existen en la capa Compat. El publish está confinado a Main, donde
+        // compatController es estable. soporta* sale de las acciones que anuncia la sesión.
+        val c = compatController
+        val acciones = c?.playbackState?.actions ?: 0L
         val nuevo = MusicState(
             titulo                = p.titulo,
             artista               = p.artista,
@@ -837,7 +894,12 @@ class MusicManager(
             duracion              = if (p.perfil?.ignorarDuracion == true) 0L
             else p.meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
             posicion              = p.playbackState?.position ?: 0L,
-            esCaratulaParaPalette = !p.esGenerica
+            esCaratulaParaPalette = !p.esGenerica,
+            shuffleOn             = c?.shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL ||
+                    c?.shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_GROUP,
+            repeatMode            = c?.repeatMode ?: android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE,
+            soportaShuffle        = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE != 0L,
+            soportaRepeat         = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SET_REPEAT_MODE != 0L
         )
         _state.value = nuevo
     }

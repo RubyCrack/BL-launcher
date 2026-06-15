@@ -38,8 +38,7 @@ class NotificationReceiver : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        weakInstance?.clear()
-        weakInstance = null
+        limpiarEstadoServicio()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -82,8 +81,14 @@ class NotificationReceiver : NotificationListenerService() {
             // Silencioso: el canal ya puede estar cerrado
         }
 
+        limpiarEstadoServicio()
+        super.onDestroy()
+    }
+
+    private fun limpiarEstadoServicio() {
+        navKey = null
+        NavigationState.clear()
         weakInstance?.clear()
         weakInstance = null
-        super.onDestroy()
     }
 }
