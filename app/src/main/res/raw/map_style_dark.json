@@ -1,71 +1,169 @@
 [
   {
     "elementType": "geometry",
-    "stylers": [{ "color": "#12121A" }]
+    "stylers": [
+      {
+        "color": "#242f3e"
+      }
+    ]
   },
   {
     "elementType": "labels.icon",
-    "stylers": [{ "visibility": "off" }]
+    "stylers": [
+      {
+        "visibility": "off"
+      }
+    ]
   },
   {
     "elementType": "labels.text.fill",
-    "stylers": [{ "color": "#808080" }]
+    "stylers": [
+      {
+        "color": "#746855"
+      }
+    ]
   },
   {
     "elementType": "labels.text.stroke",
-    "stylers": [{ "color": "#12121A" }]
-  },
-  {
-    "featureType": "administrative",
-    "elementType": "geometry",
-    "stylers": [{ "visibility": "off" }]
+    "stylers": [
+      {
+        "color": "#242f3e"
+      }
+    ]
   },
   {
     "featureType": "administrative.locality",
     "elementType": "labels.text.fill",
-    "stylers": [{ "color": "#FFFFFF" }]
-  },
-  {
-    "featureType": "landscape.man_made",
-    "elementType": "geometry",
-    "stylers": [{ "color": "#1A1A24" }]
+    "stylers": [
+      {
+        "color": "#d59563"
+      }
+    ]
   },
   {
     "featureType": "poi",
-    "stylers": [{ "visibility": "off" }]
+    "elementType": "labels.text.fill",
+    "stylers": [
+      {
+        "color": "#d59563"
+      }
+    ]
+  },
+  {
+    "featureType": "poi.park",
+    "elementType": "geometry",
+    "stylers": [
+      {
+        "color": "#263c3f"
+      }
+    ]
+  },
+  {
+    "featureType": "poi.park",
+    "elementType": "labels.text.fill",
+    "stylers": [
+      {
+        "color": "#6b9a76"
+      }
+    ]
   },
   {
     "featureType": "road",
     "elementType": "geometry",
-    "stylers": [{ "color": "#282830" }]
+    "stylers": [
+      {
+        "color": "#38414e"
+      }
+    ]
   },
   {
-    "featureType": "road.arterial",
-    "elementType": "geometry",
-    "stylers": [{ "color": "#3A3A4A" }]
+    "featureType": "road",
+    "elementType": "geometry.stroke",
+    "stylers": [
+      {
+        "color": "#212a37"
+      }
+    ]
+  },
+  {
+    "featureType": "road",
+    "elementType": "labels.text.fill",
+    "stylers": [
+      {
+        "color": "#9ca5b3"
+      }
+    ]
   },
   {
     "featureType": "road.highway",
     "elementType": "geometry",
-    "stylers": [{ "color": "#4A4A5A" }]
+    "stylers": [
+      {
+        "color": "#746855"
+      }
+    ]
   },
   {
-    "featureType": "road.highway.controlled_access",
-    "elementType": "geometry",
-    "stylers": [{ "color": "#5A5A70" }]
+    "featureType": "road.highway",
+    "elementType": "geometry.stroke",
+    "stylers": [
+      {
+        "color": "#1f2835"
+      }
+    ]
   },
   {
-    "featureType": "road.local",
-    "elementType": "labels",
-    "stylers": [{ "visibility": "off" }]
+    "featureType": "road.highway",
+    "elementType": "labels.text.fill",
+    "stylers": [
+      {
+        "color": "#f3d19c"
+      }
+    ]
   },
   {
     "featureType": "transit",
-    "stylers": [{ "visibility": "off" }]
+    "elementType": "geometry",
+    "stylers": [
+      {
+        "color": "#2f3948"
+      }
+    ]
+  },
+  {
+    "featureType": "transit.station",
+    "elementType": "labels.text.fill",
+    "stylers": [
+      {
+        "color": "#d59563"
+      }
+    ]
   },
   {
     "featureType": "water",
     "elementType": "geometry",
-    "stylers": [{ "color": "#05050A" }]
+    "stylers": [
+      {
+        "color": "#17263c"
+      }
+    ]
+  },
+  {
+    "featureType": "water",
+    "elementType": "labels.text.fill",
+    "stylers": [
+      {
+        "color": "#515c6d"
+      }
+    ]
+  },
+  {
+    "featureType": "water",
+    "elementType": "labels.text.stroke",
+    "stylers": [
+      {
+        "color": "#17263c"
+      }
+    ]
   }
 ]

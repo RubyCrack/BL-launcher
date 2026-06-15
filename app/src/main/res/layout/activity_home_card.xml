@@ -369,6 +369,12 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent" />
 
+                <com.ruben.launcherruby.ui.views.SafeRouteView
+                    android:id="@+id/safeRouteViewCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:visibility="gone" />
+
                 <TextView
                     android:id="@+id/txtRpmCard"
                     android:layout_width="wrap_content"

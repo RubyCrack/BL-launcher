@@ -38,6 +38,7 @@ object PrefsScope {
         Prefs.Key.MODO_NOCHE,
         Prefs.Key.MAP_STYLE_MODE,
         Prefs.Key.DASHBOARD_TIPO,
+        Prefs.Key.PERFORMANCE_TACHO_WIDGET,
         Prefs.Key.WALLPAPER_PATH,
         Prefs.Key.SPLASH_PATH,
         Prefs.Key.SHOW_MUSIC_WIDGET,

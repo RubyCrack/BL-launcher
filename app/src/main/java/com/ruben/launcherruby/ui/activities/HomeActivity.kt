@@ -59,10 +59,12 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.maps.LocationFusionAdapter
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapManager
+import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
+import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.views.BlurUtils
 import com.ruben.launcherruby.ui.views.RadioWaveView
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
@@ -140,7 +142,10 @@ class HomeActivity : AppCompatActivity() {
     private var cacheUltimoBoost:     String? = null
     private var cacheUltimaTelemetria:String? = null
     private var cacheUltimoTermico:   String? = null
-    private var cacheUltimaTempCan:   String? = null
+    // Dirty-check del TextView CAN dedicado de Classic (txtMapTempCanbus) para no forzar
+    // relayout en cada tick (~40 ms). Ya NO arbitra quién posee el dock de Card: ese widget
+    // sigue exclusivamente al estado de WeatherManager (fuenteCanbus) en onWeatherUiStateChanged.
+    private var cacheClassicCanTemp:  String? = null
     private var cacheUltimoReloj:     String? = null
     private var cacheUltimoTitulo:    String? = null
     private var cacheUltimoPaquete:   String? = null
@@ -154,6 +159,9 @@ class HomeActivity : AppCompatActivity() {
     private var songTextNormalTypeface: Typeface? = null
     private var fmTunerTypeface: Typeface? = null
     private var fmTunerModeActive = false
+    private var performanceSafetyWidgetActive = false
+    private var canLogActiveForSafety = false
+    private var latestMapSafetyState = MapSafetyState.State()
 
     // FIX: LruCache limitado por bytes en lugar de por conteo de entradas.
     // Un Drawable de icono puede ocupar 30-150 KB según densidad de pantalla.
@@ -295,6 +303,7 @@ class HomeActivity : AppCompatActivity() {
         }
 
         initViews()
+        aplicarPerformanceTachoWidget()
         window.ocultarBarrasSistema()
         configurarBotones()
         if (!startupPermissionsController.requestIfNeeded()) {
@@ -494,8 +503,10 @@ class HomeActivity : AppCompatActivity() {
         // Cachear preferencias para evitar lectura en Main Thread en paths calientes
         // FIX-PREFSCACHE: snapshot único de las prefs de hot-path (antes ~11 asignaciones cached*).
         prefsCache.refresh()
-        views.txtVelocidad?.visibility = if (prefsCache.velocimetroVisible) View.VISIBLE else View.GONE
-        views.txtKmh?.visibility = if (prefsCache.velocimetroVisible) View.VISIBLE else View.GONE
+        aplicarPerformanceTachoWidget()
+        val showSpeed = prefsCache.velocimetroVisible && !(performanceUi != null && performanceSafetyWidgetActive)
+        views.txtVelocidad?.visibility = if (showSpeed) View.VISIBLE else View.GONE
+        views.txtKmh?.visibility = if (showSpeed) View.VISIBLE else View.GONE
         _modoNocheForzado = profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
         window.ocultarBarrasSistema()
         aplicarPreferenciaMovimiento()
@@ -630,6 +641,7 @@ class HomeActivity : AppCompatActivity() {
                 views.animatedBackground = b.musicAnimatedBackground; views.backgroundGradient = b.backgroundGradient
                 views.radioWaveView = b.radioWaveView; views.controlsLayout = b.controlsLayout
                 views.txtTimeCurrent = null; views.txtTimeTotal = null; views.tachoViewCard = b.tachoViewCard
+                views.safeRouteViewCard = b.safeRouteViewCard
                 views.btnNext = b.btnNext; views.btnPrev = b.btnPrev; views.slotCardA = b.slotCardA; views.slotCardB = b.slotCardB
                 views.txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
 
@@ -657,6 +669,7 @@ class HomeActivity : AppCompatActivity() {
 
                 views.gaugeTurbo = b.gaugeTurbo; views.gaugeCoolant = b.gaugeCoolant; views.gaugeLoad = b.gaugeLoad
                 views.gaugeIntake = b.gaugeIntake; views.gaugeVoltage = b.gaugeVoltage; views.gaugeOil = b.gaugeOil
+                views.safeRouteViewPerformance = b.safeRouteViewPerformance
 
                 views.txtKmh = b.root.findViewById(R.id.txtKmh)
             }
@@ -799,8 +812,20 @@ class HomeActivity : AppCompatActivity() {
                 launch { viewModel.telemetryUiState.collectLatest { onTelemetryUiStateChanged(it) } }
                 launch { musicManager.caratulaFlow.collectLatest { actualizarCaratula(it) } }
                 launch { com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }
+                launch { MapSafetyState.state.collectLatest { onMapSafetyStateChanged(it) } }
+                launch { CanBusDiagnosticLogger.state.collectLatest { onCanBusLoggerStateChanged(it) } }
             }
         }
+    }
+
+    private fun onMapSafetyStateChanged(state: MapSafetyState.State) {
+        latestMapSafetyState = state
+        actualizarPerformanceSafetyWidget()
+    }
+
+    private fun onCanBusLoggerStateChanged(state: CanBusDiagnosticLogger.SessionState) {
+        canLogActiveForSafety = state.active
+        actualizarPerformanceSafetyWidget()
     }
 
     private fun onMcuStateChanged(state: McuState) {
@@ -876,7 +901,53 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    private fun aplicarPerformanceTachoWidget() {
+        val safety = profilePrefs.getString(
+            Prefs.Key.PERFORMANCE_TACHO_WIDGET,
+            Prefs.Default.PERFORMANCE_TACHO_WIDGET
+        ) == "safety"
+        performanceSafetyWidgetActive = safety
+        views.tachoViewCard?.visibility = if (safety) View.GONE else View.VISIBLE
+        views.safeRouteViewCard?.visibility = if (safety) View.VISIBLE else View.GONE
+        cardUi?.txtRpmCard?.visibility = if (safety) View.GONE else View.VISIBLE
+
+        performanceUi?.let { b ->
+            b.tachoViewPerformance.visibility = if (safety) View.GONE else View.VISIBLE
+            views.safeRouteViewPerformance?.visibility = if (safety) View.VISIBLE else View.GONE
+            val telemetriaVisibility = if (safety) View.GONE else View.VISIBLE
+            b.txtRpmPerf.visibility = telemetriaVisibility
+            b.txtRpmLabel.visibility = telemetriaVisibility
+            b.txtBoostPerf.visibility = telemetriaVisibility
+            b.txtBoostLabel.visibility = telemetriaVisibility
+            b.txtTelemetryStatusPerf.visibility = telemetriaVisibility
+            b.txtThermalStatusPerf.visibility = telemetriaVisibility
+            b.txtVelocidadPerf.visibility = telemetriaVisibility
+            views.txtKmh?.visibility = if (!safety && prefsCache.velocimetroVisible) View.VISIBLE else View.GONE
+        }
+
+        actualizarPerformanceSafetyWidget()
+    }
+
+    private fun actualizarPerformanceSafetyWidget() {
+        if (!performanceSafetyWidgetActive) return
+        val radar = latestMapSafetyState.radar
+        fun apply(view: com.ruben.launcherruby.ui.views.SafeRouteView) {
+            view.setData(
+                headingLabel = latestMapSafetyState.headingLabel,
+                headingDegrees = latestMapSafetyState.headingDegrees,
+                hasHeading = latestMapSafetyState.hasHeading,
+                radarTitle = radar?.title,
+                radarDistance = radar?.distanceText,
+                radarAhead = radar?.ahead == true,
+                canLogActive = canLogActiveForSafety
+            )
+        }
+        views.safeRouteViewCard?.let(::apply)
+        views.safeRouteViewPerformance?.let(::apply)
+    }
+
     private fun startNeedleSweepAnimation() {
+        if (performanceSafetyWidgetActive) return
         if (hasPerformedSweep) return
         hasPerformedSweep = true
         isNeedleSweepActive = true
@@ -1032,27 +1103,23 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun actualizarTemperaturaVisual(state: CarTelemetryManager.CarState) {
-        val tempTexto = state.temperaturaExterior.takeIf { HomeTelemetryFormatter.isKnownTelemetry(it) }?.let { temp ->
-            viewModel.weatherManager.actualizarTemperaturaCanbus(temp)
-            "$temp°"
-        }
-        // FIX-M4: En Classic, CAN escribe a su propio TextView (txtMapTempCanbus).
-        // En Card, solo sobreescribimos txtTiempoDock si hay dato CAN real,
-        // para que el weather API no compita con CAN por el mismo widget.
-        // FIX-TEMP-DIRTYCHECK: este método corre por cada tick de telemetría
-        // (ráfagas CAN coalescidas a ~40 ms). setText sin dirty-check fuerza
-        // relayout del TextView aunque el valor no cambie — era el único path
-        // de telemetría sin caché. cacheUltimaTempCan también informa a
-        // onWeatherUiStateChanged de quién es el dueño del dock (CAN > weather).
-        if (tempTexto == null) {
-            cacheUltimaTempCan = null   // sin CAN: weather recupera el dock
-            return
-        }
-        if (tempTexto == cacheUltimaTempCan) return
-        cacheUltimaTempCan = tempTexto
-        classicUi?.txtMapTempCanbus?.text = tempTexto
-        // Card: txtTiempoDock muestra CAN cuando disponible (CAN es más fiable)
-        cardUi?.txtTiempoDock?.text = tempTexto
+        val tempCan = state.temperaturaExterior.takeIf { HomeTelemetryFormatter.isKnownTelemetry(it) }
+        // Fuente única de verdad del dock de Card: alimentamos SIEMPRE a WeatherManager.
+        // Con dato CAN válido emite un estado fuenteCanbus (temperatura ya convertida a la
+        // unidad del usuario, °C/°F); con null revierte a la última lectura de API. El dock
+        // (txtTiempoDock) se pinta SOLO en onWeatherUiStateChanged, que ya distingue CAN vs
+        // API por state.fuenteCanbus. Así se elimina el doble dueño del mismo widget (y el
+        // bug de que el path CAN directo escribía "$temp°" en Celsius ignorando °F).
+        // actualizarTemperaturaCanbus() ya hace dirty-check, así que llamarlo por tick es barato.
+        viewModel.weatherManager.actualizarTemperaturaCanbus(tempCan)
+
+        // Classic tiene un TextView CAN dedicado, independiente del weather. Solo se actualiza
+        // con dato CAN real (igual que antes) y con dirty-check para no forzar relayout cada tick.
+        if (tempCan == null) return
+        val canTexto = "$tempCan°"
+        if (canTexto == cacheClassicCanTemp) return
+        cacheClassicCanTemp = canTexto
+        classicUi?.txtMapTempCanbus?.text = canTexto
     }
 
     private fun actualizarLucesModoNoche(state: CarTelemetryManager.CarState) {
@@ -1075,13 +1142,11 @@ class HomeActivity : AppCompatActivity() {
             it.txtMapEmoji.alpha = state.staleAlpha
         }
         cardUi?.let {
-            // FIX-TEMP-DIRTYCHECK: si CAN posee el dock (cacheUltimaTempCan != null),
-            // weather no lo pisa ni le aplica su alpha de staleness — antes cada
-            // refresh de weather sobreescribía el dato CAN hasta el siguiente tick.
-            if (cacheUltimaTempCan == null) {
-                views.txtTiempoDock?.text = state.textoCorto
-                it.txtTiempoDock.alpha = state.staleAlpha
-            }
+            // El dock sigue exclusivamente al estado de WeatherManager: state.textoCorto ya
+            // contiene la temperatura CAN (convertida) cuando fuenteCanbus, o la de API si no.
+            // Sin el viejo guard cacheUltimaTempCan, no hay dos escritores compitiendo por él.
+            views.txtTiempoDock?.text = state.textoCorto
+            it.txtTiempoDock.alpha = state.staleAlpha
             it.txtWeatherDesc.text = state.weatherDesc
             it.txtWeatherDesc.alpha = state.staleAlpha
             it.txtTempSourceLabel.text = state.sourceLabel
@@ -1619,7 +1684,11 @@ class HomeActivity : AppCompatActivity() {
         // El setter es seguro — si es null simplemente no aplica el overlay,
         // pero el estado quedará registrado y se aplicará cuando
         // reaplicarModoNochePostInflate() lo llame tras el inflate.
-        views.mapOverlayNoche?.visibility = if (n) View.VISIBLE else View.GONE
+        // El estilo del mapa (claro de día / oscuro por tema de noche) ya define la apariencia,
+        // igual que Google Maps: NO superponemos un velo negro encima. El overlay #66000000
+        // apagaba el mapa claro de noche y enturbiaba los mapas oscuros, restando contraste a
+        // las carreteras. La conmutación día/noche la sigue haciendo mapManager.setModoNoche().
+        views.mapOverlayNoche?.visibility = View.GONE
         mapManager?.setModoNoche(n)
         views.btnModoNoche?.alpha = if (_modoNocheForzado == "on") 1f else if (_modoNocheForzado == "off") 0.4f else 0.75f
     }

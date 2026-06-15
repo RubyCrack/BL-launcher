@@ -35,6 +35,11 @@ object JancarCarServiceClient {
         val lightMask: Int = UNKNOWN_INT,
         val headLightOn: Boolean? = null,
         val outsideTempRaw: Int = UNKNOWN_INT,
+        val carId: Int = UNKNOWN_INT,
+        val carModelConfig: Int = UNKNOWN_INT,
+        val powerStatus: Int = UNKNOWN_INT,
+        val protocolMcuVersion: String = "",
+        val protocolCanVersion: String = "",
         val vin: String = "",
         val lastSampleAtMs: Long = 0L,
         val lastEvent: String = "idle"
@@ -50,6 +55,7 @@ object JancarCarServiceClient {
     private var binder: IBinder? = null
     private var appContext: Context? = null
     private var pollJob: Job? = null
+    private var lastLoggedCanBoxInfo: String = ""
 
     private val deathRecipient = IBinder.DeathRecipient {
         CanBusDiagnosticLogger.log("ICAR_BINDER_DIED")
@@ -126,13 +132,29 @@ object JancarCarServiceClient {
         val lightMask = readInt(currentBinder, TRANSACTION_GET_LIGHT_STATUS_MASK)
         val headLight = readBoolean(currentBinder, TRANSACTION_GET_HEAD_LIGHT_STATUS)
         val outsideTemp = readInt(currentBinder, TRANSACTION_GET_OUTSIDE_TEMP_RAW_VALUE)
-        val vin = _state.value.vin.ifBlank { readString(currentBinder, TRANSACTION_GET_CAR_VIN).orEmpty() }
+        val previous = _state.value
+        val carId = readInt(currentBinder, TRANSACTION_GET_CAR_ID)
+        val carModelConfig = readInt(currentBinder, TRANSACTION_GET_CAR_MODEL_CONFIG)
+        val powerStatus = readInt(currentBinder, TRANSACTION_GET_POWER_STATUS)
+        val protocolMcuVersion = previous.protocolMcuVersion.ifBlank {
+            readString(currentBinder, TRANSACTION_GET_PROTOCOL_MCU_VERSION).orEmpty()
+        }
+        val protocolCanVersion = previous.protocolCanVersion.ifBlank {
+            readString(currentBinder, TRANSACTION_GET_PROTOCOL_CAN_VERSION).orEmpty()
+        }
+        val vin = previous.vin.ifBlank { readString(currentBinder, TRANSACTION_GET_CAR_VIN).orEmpty() }
 
         val hasData = rpm != UNKNOWN_INT ||
             speed != UNKNOWN_INT ||
             doorMask != UNKNOWN_INT ||
             lightMask != UNKNOWN_INT ||
-            outsideTemp != UNKNOWN_INT
+            outsideTemp != UNKNOWN_INT ||
+            carId != UNKNOWN_INT ||
+            carModelConfig != UNKNOWN_INT ||
+            powerStatus != UNKNOWN_INT ||
+            protocolMcuVersion.isNotBlank() ||
+            protocolCanVersion.isNotBlank() ||
+            vin.isNotBlank()
         if (!hasData) return
 
         val next = CarServiceState(
@@ -144,18 +166,37 @@ object JancarCarServiceClient {
             lightMask = lightMask,
             headLightOn = headLight,
             outsideTempRaw = outsideTemp,
+            carId = carId,
+            carModelConfig = carModelConfig,
+            powerStatus = powerStatus,
+            protocolMcuVersion = protocolMcuVersion,
+            protocolCanVersion = protocolCanVersion,
             vin = vin,
             lastSampleAtMs = SystemClock.elapsedRealtime(),
             lastEvent = "sample"
         )
         if (_state.value != next) _state.value = next
         if (CanBusDiagnosticLogger.state.value.active) {
+            logCanBoxInfoIfChanged(next)
             CanBusDiagnosticLogger.log(
                 "ICAR_SAMPLE rpm=${rpm.asLogValue()} speed=${speed.asLogValue()} " +
                     "steer=${steer.asLogValue()} doorMask=${doorMask.asLogValue()} " +
-                    "lightMask=${lightMask.asLogValue()} outsideTempRaw=${outsideTemp.asLogValue()}"
+                    "lightMask=${lightMask.asLogValue()} outsideTempRaw=${outsideTemp.asLogValue()} " +
+                    "powerStatus=${powerStatus.asLogValue()}"
             )
         }
+    }
+
+    private fun logCanBoxInfoIfChanged(state: CarServiceState) {
+        val info = "carId=${state.carId.asLogValue()} " +
+            "carModelConfig=${state.carModelConfig.asLogValue()} " +
+            "powerStatus=${state.powerStatus.asLogValue()} " +
+            "protocolMcu=${state.protocolMcuVersion.ifBlank { "--" }} " +
+            "protocolCan=${state.protocolCanVersion.ifBlank { "--" }} " +
+            "vin=${state.vin.ifBlank { "--" }}"
+        if (info == lastLoggedCanBoxInfo) return
+        lastLoggedCanBoxInfo = info
+        CanBusDiagnosticLogger.log("ICAR_CANBOX_INFO $info")
     }
 
     private fun readRealTimeInfo(service: IBinder, id: Int): Float? {
@@ -240,12 +281,17 @@ object JancarCarServiceClient {
     private const val SERVICE_ACTION = "com.jancar.services.action.car"
     private const val CAR_DESCRIPTOR = "com.jancar.services.car.ICar"
 
+    private const val TRANSACTION_GET_PROTOCOL_MCU_VERSION = 1
+    private const val TRANSACTION_GET_CAR_ID = 2
     private const val TRANSACTION_GET_REAL_TIME_INFO = 9
     private const val TRANSACTION_GET_DOOR_STATUS_MASK = 12
     private const val TRANSACTION_GET_LIGHT_STATUS_MASK = 13
     private const val TRANSACTION_GET_HEAD_LIGHT_STATUS = 14
     private const val TRANSACTION_GET_OUTSIDE_TEMP_RAW_VALUE = 24
     private const val TRANSACTION_GET_CAR_VIN = 40
+    private const val TRANSACTION_GET_CAR_MODEL_CONFIG = 62
+    private const val TRANSACTION_GET_POWER_STATUS = 65
+    private const val TRANSACTION_GET_PROTOCOL_CAN_VERSION = 66
 
     private const val REALTIME_SPEED = 1
     private const val REALTIME_RPM = 3

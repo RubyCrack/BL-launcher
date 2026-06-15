@@ -74,6 +74,7 @@ object Prefs {
 
         // ── Features ──────────────────────────────────────────────────────
         const val DASHBOARD_TIPO     = "dashboard_tipo"
+        const val PERFORMANCE_TACHO_WIDGET = "performance_tacho_widget"
         const val WALLPAPER_PATH     = "wallpaper_path"
         const val SPLASH_PATH        = "splash_path"
         const val AUTO_LAUNCH_APPS   = "auto_launch_apps"
@@ -166,6 +167,7 @@ object Prefs {
         const val NOCHE_HORA_FIN  = 7
 
         const val DASHBOARD_TIPO  = "classic"
+        const val PERFORMANCE_TACHO_WIDGET = "tacho"
         const val PKG_NAV         = "com.google.android.apps.maps"
         const val PKG_PHONE       = "com.android.dialer"
         const val PKG_SEARCH      = "com.android.chrome"

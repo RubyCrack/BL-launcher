@@ -34,10 +34,78 @@ object JancarCanBusClient {
         val leftTurn: Int = UNKNOWN_INT,
         val rightTurn: Int = UNKNOWN_INT,
         val hazard: Int = UNKNOWN_INT,
+        val cabin: CabinSnapshot = CabinSnapshot(),
         val lastDashboardAtMs: Long = 0L,
         val lastLightAtMs: Long = 0L,
+        val lastCabinAtMs: Long = 0L,
         val lastEvent: String = "idle"
     )
+
+    data class CabinSnapshot(
+        val bonnet: Int = UNKNOWN_INT,
+        val frontLeftDoor: Int = UNKNOWN_INT,
+        val frontRightDoor: Int = UNKNOWN_INT,
+        val rearLeftDoor: Int = UNKNOWN_INT,
+        val rearRightDoor: Int = UNKNOWN_INT,
+        val trunk: Int = UNKNOWN_INT,
+        val electricTrunk: Int = UNKNOWN_INT,
+        val electricTrunkDirection: Int = UNKNOWN_INT,
+        val leftSafetyBelt: Int = UNKNOWN_INT,
+        val rightSafetyBelt: Int = UNKNOWN_INT,
+        val sunroof: Int = UNKNOWN_INT,
+        val sunroofSunshade: Int = UNKNOWN_INT,
+        val frontLeftWindow: Int = UNKNOWN_INT,
+        val frontRightWindow: Int = UNKNOWN_INT,
+        val rearLeftWindow: Int = UNKNOWN_INT,
+        val rearRightWindow: Int = UNKNOWN_INT,
+        val lockStatus: Int = UNKNOWN_INT,
+        val seatUpDownMove: Int = UNKNOWN_INT,
+        val seatFrontRearMove: Int = UNKNOWN_INT,
+        val seatHighLowMove: Int = UNKNOWN_INT,
+        val seatBackUpDownMove: Int = UNKNOWN_INT,
+        val seatBackFrontRearMove: Int = UNKNOWN_INT
+    ) {
+        // (nombre, bit de máscara, valor) de cada apertura conocida. Fuente única para
+        // hasKnownOpening/simpleDoorMask/openParts → evita repetir 8 ifs en cada método
+        // (reduce la complejidad cognitiva que marcaba SonarQube S3776).
+        private fun aperturas(): List<Triple<String, Int, Int>> = listOf(
+            Triple("frontLeftDoor", DOOR_FRONT_LEFT, frontLeftDoor),
+            Triple("frontRightDoor", DOOR_FRONT_RIGHT, frontRightDoor),
+            Triple("rearLeftDoor", DOOR_REAR_LEFT, rearLeftDoor),
+            Triple("rearRightDoor", DOOR_REAR_RIGHT, rearRightDoor),
+            Triple("trunk", DOOR_TRUNK, trunk),
+            Triple("bonnet", DOOR_BONNET, bonnet),
+            Triple("sunroof", DOOR_SUNROOF, sunroof),
+            Triple("electricTrunk", DOOR_ELECTRIC_TRUNK, electricTrunk)
+        )
+
+        fun hasKnownOpening(): Boolean = aperturas().any { it.third != UNKNOWN_INT }
+
+        fun simpleDoorMask(): Int {
+            if (!hasKnownOpening()) return UNKNOWN_INT
+            return aperturas().filter { it.third == STATUS_OPEN }
+                .fold(0) { mask, apertura -> mask or apertura.second }
+        }
+
+        fun openParts(): String {
+            if (!hasKnownOpening()) return "--"
+            return aperturas().filter { it.third == STATUS_OPEN }
+                .joinToString("+") { it.first }
+                .ifBlank { "none" }
+        }
+
+        fun toLogString(): String =
+            "bonnet=${bonnet.asLogValue()} flDoor=${frontLeftDoor.asLogValue()} " +
+                "frDoor=${frontRightDoor.asLogValue()} rlDoor=${rearLeftDoor.asLogValue()} " +
+                "rrDoor=${rearRightDoor.asLogValue()} trunk=${trunk.asLogValue()} " +
+                "electricTrunk=${electricTrunk.asLogValue()} " +
+                "electricTrunkDirection=${electricTrunkDirection.asLogValue()} " +
+                "leftBelt=${leftSafetyBelt.asLogValue()} rightBelt=${rightSafetyBelt.asLogValue()} " +
+                "sunroof=${sunroof.asLogValue()} sunshade=${sunroofSunshade.asLogValue()} " +
+                "flWindow=${frontLeftWindow.asLogValue()} frWindow=${frontRightWindow.asLogValue()} " +
+                "rlWindow=${rearLeftWindow.asLogValue()} rrWindow=${rearRightWindow.asLogValue()} " +
+                "lock=${lockStatus.asLogValue()}"
+    }
 
     // Scope process-scoped, diseñado para vivir con la aplicación y manejar reconexiones.
     // Solo lanza coroutines de corta duración (captureSnapshot), por lo que no hay riesgo de leak.
@@ -65,7 +133,7 @@ object JancarCanBusClient {
                 data.enforceInterface(CAN_LISTENER_DESCRIPTOR)
                 when (code) {
                     CALLBACK_HVAC -> logUnsupportedCallback("HVAC", data)
-                    CALLBACK_CABIN -> logUnsupportedCallback("CABIN", data)
+                    CALLBACK_CABIN -> logParcelable("CABIN", data, ::readCabin)
                     CALLBACK_RADAR -> logParcelable("RADAR", data, ::readRadar)
                     CALLBACK_STEER -> logParcelable("STEER", data, ::readSteer)
                     CALLBACK_LIGHT -> logParcelable("LIGHT", data, ::readLight)
@@ -190,6 +258,7 @@ object JancarCanBusClient {
     }
 
     private fun readInitialState(binder: IBinder) {
+        readGetter(binder, "CABIN", TRANSACTION_GET_CABIN, ::readCabin)
         readGetter(binder, "RADAR", TRANSACTION_GET_RADAR, ::readRadar)
         readGetter(binder, "STEER", TRANSACTION_GET_STEER, ::readSteer)
         readGetter(binder, "LIGHT", TRANSACTION_GET_LIGHT, ::readLight)
@@ -256,7 +325,25 @@ object JancarCanBusClient {
     }
 
     private fun logUnsupportedCallback(name: String, data: Parcel) {
-        CanBusDiagnosticLogger.log("CALLBACK_$name received bytes=${data.dataAvail()}")
+        CanBusDiagnosticLogger.log(
+            "CALLBACK_$name received bytes=${data.dataAvail()} hex=${parcelHexPreview(data)}"
+        )
+    }
+
+    private fun parcelHexPreview(parcel: Parcel): String {
+        val bytes = runCatching { parcel.marshall() }.getOrNull() ?: return "unavailable"
+        val start = parcel.dataPosition().coerceIn(0, bytes.size)
+        val end = minOf(bytes.size, start + HEX_PREVIEW_BYTES)
+        if (start >= end) return "empty"
+
+        val builder = StringBuilder((end - start) * HEX_CHARS_PER_BYTE)
+        for (i in start until end) {
+            if (i > start) builder.append(' ')
+            val value = bytes[i].toInt() and BYTE_MASK
+            builder.append(HEX_CHARS[value ushr HEX_SHIFT])
+            builder.append(HEX_CHARS[value and HEX_MASK])
+        }
+        return builder.toString()
     }
 
     private fun readDashboard(parcel: Parcel) {
@@ -301,6 +388,51 @@ object JancarCanBusClient {
             CanBusDiagnosticLogger.log("CALLBACK_DASHBOARD $logStr")
         }
     }
+
+    private fun readCabin(parcel: Parcel) {
+        val cabin = readCabinSnapshot(parcel)
+        _state.value = _state.value.copy(
+            connected = true,
+            cabin = cabin,
+            lastCabinAtMs = SystemClock.elapsedRealtime(),
+            lastEvent = "cabin"
+        )
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            CanBusDiagnosticLogger.log(
+                "CALLBACK_CABIN ${cabin.toLogString()} " +
+                    "open=${cabin.openParts()} simpleDoorMask=${cabin.simpleDoorMask().asLogValue()}"
+            )
+        }
+    }
+
+    private fun readCabinSnapshot(parcel: Parcel): CabinSnapshot =
+        // Orden verificado en CabinInfo.writeToParcel() de la APK OEM.
+        // Algunas builds descompiladas muestran CREATORs inconsistentes; leer
+        // de forma tolerante evita descartar el evento entero si faltan campos finales.
+        CabinSnapshot(
+            bonnet = parcel.readOptionalInt(),
+            frontLeftDoor = parcel.readOptionalInt(),
+            frontRightDoor = parcel.readOptionalInt(),
+            rearLeftDoor = parcel.readOptionalInt(),
+            rearRightDoor = parcel.readOptionalInt(),
+            trunk = parcel.readOptionalInt(),
+            electricTrunk = parcel.readOptionalInt(),
+            electricTrunkDirection = parcel.readOptionalInt(),
+            leftSafetyBelt = parcel.readOptionalInt(),
+            rightSafetyBelt = parcel.readOptionalInt(),
+            sunroof = parcel.readOptionalInt(),
+            sunroofSunshade = parcel.readOptionalInt(),
+            frontLeftWindow = parcel.readOptionalInt(),
+            frontRightWindow = parcel.readOptionalInt(),
+            rearLeftWindow = parcel.readOptionalInt(),
+            rearRightWindow = parcel.readOptionalInt(),
+            lockStatus = parcel.readOptionalInt(),
+            seatUpDownMove = parcel.readOptionalInt(),
+            seatFrontRearMove = parcel.readOptionalInt(),
+            seatHighLowMove = parcel.readOptionalInt(),
+            seatBackUpDownMove = parcel.readOptionalInt(),
+            seatBackFrontRearMove = parcel.readOptionalInt()
+        )
 
     private fun publishConnection(connected: Boolean, event: String) {
         _state.value = _state.value.copy(
@@ -384,6 +516,7 @@ object JancarCanBusClient {
 
     private const val TRANSACTION_GET_CAN_SERVICE = 1
     private const val TRANSACTION_REGISTER_LISTENER = 1
+    private const val TRANSACTION_GET_CABIN = 14
     private const val TRANSACTION_GET_RADAR = 15
     private const val TRANSACTION_GET_STEER = 16
     private const val TRANSACTION_GET_LIGHT = 17
@@ -407,6 +540,16 @@ object JancarCanBusClient {
     private const val CALLBACK_ALARM = 16
     private const val CALLBACK_CAR_PROPERTIES = 17
 
+    private const val STATUS_OPEN = 1
+    private const val DOOR_FRONT_LEFT = 1
+    private const val DOOR_FRONT_RIGHT = 1 shl 1
+    private const val DOOR_REAR_LEFT = 1 shl 2
+    private const val DOOR_REAR_RIGHT = 1 shl 3
+    private const val DOOR_TRUNK = 1 shl 4
+    private const val DOOR_BONNET = 1 shl 5
+    private const val DOOR_SUNROOF = 1 shl 6
+    private const val DOOR_ELECTRIC_TRUNK = 1 shl 7
+
     private const val DASHBOARD_GEAR_INDEX = 0
     private const val DASHBOARD_RPM_INDEX = 3
     private const val DASHBOARD_SPEED_INDEX = 4
@@ -418,6 +561,18 @@ object JancarCanBusClient {
     private const val AMBIENT_TEMP_OFFSET_C = 40
     private const val AMBIENT_STORED_MIN = -45
     private const val AMBIENT_STORED_MAX = 215
+    private const val HEX_PREVIEW_BYTES = 64
+    private const val HEX_CHARS_PER_BYTE = 3
+    private const val BYTE_MASK = 0xFF
+    private const val HEX_SHIFT = 4
+    private const val HEX_MASK = 0x0F
     private const val UNKNOWN_INT = Int.MIN_VALUE
     private val UNKNOWN_FLOAT = Float.NaN
+    private val HEX_CHARS = "0123456789ABCDEF".toCharArray()
 }
+
+private fun Int.asLogValue(): String =
+    if (this == Int.MIN_VALUE) "--" else toString()
+
+private fun Parcel.readOptionalInt(): Int =
+    if (dataAvail() >= Int.SIZE_BYTES) readInt() else Int.MIN_VALUE
