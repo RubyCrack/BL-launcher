@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
 import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient
@@ -43,10 +44,13 @@ class SettingsCanLogController(
             exportDiagnostics()
         }
 
-        val autoStartEnabled = prefs.getBoolean("auto_start_can_log", true)
+        val autoStartEnabled = prefs.getBoolean(
+            Prefs.Key.AUTO_START_CAN_LOG,
+            Prefs.Default.AUTO_START_CAN_LOG
+        )
         tabBinding.switchAutoStartCanLog.isChecked = autoStartEnabled
         tabBinding.switchAutoStartCanLog.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean("auto_start_can_log", isChecked).apply()
+            prefs.edit().putBoolean(Prefs.Key.AUTO_START_CAN_LOG, isChecked).apply()
         }
 
         updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)

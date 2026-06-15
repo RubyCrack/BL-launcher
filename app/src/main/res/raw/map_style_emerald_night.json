@@ -1,251 +1,103 @@
 [
   {
     "elementType": "geometry",
-    "stylers": [
-      {
-        "color": "#051C17"
-      }
-    ]
+    "stylers": [{ "color": "#071713" }]
+  },
+  {
+    "elementType": "labels.icon",
+    "stylers": [{ "visibility": "off" }]
   },
   {
     "elementType": "labels.text.fill",
-    "stylers": [
-      {
-        "color": "#69F0AE"
-      }
-    ]
+    "stylers": [{ "color": "#B4C7C0" }]
   },
   {
     "elementType": "labels.text.stroke",
-    "stylers": [
-      {
-        "color": "#1a3646"
-      }
-    ]
+    "stylers": [{ "color": "#03100D" }]
   },
   {
-    "featureType": "administrative.country",
+    "featureType": "administrative",
     "elementType": "geometry.stroke",
-    "stylers": [
-      {
-        "color": "#4b6878"
-      }
-    ]
-  },
-  {
-    "featureType": "administrative.land_parcel",
-    "elementType": "labels.text.fill",
-    "stylers": [
-      {
-        "color": "#64779e"
-      }
-    ]
-  },
-  {
-    "featureType": "administrative.province",
-    "elementType": "geometry.stroke",
-    "stylers": [
-      {
-        "color": "#4b6878"
-      }
-    ]
-  },
-  {
-    "featureType": "landscape.man_made",
-    "elementType": "geometry.stroke",
-    "stylers": [
-      {
-        "color": "#334e87"
-      }
-    ]
+    "stylers": [{ "color": "#254139" }]
   },
   {
     "featureType": "landscape.natural",
     "elementType": "geometry",
-    "stylers": [
-      {
-        "color": "#030F0C"
-      }
-    ]
+    "stylers": [{ "color": "#04110E" }]
   },
   {
     "featureType": "poi",
     "elementType": "geometry",
-    "stylers": [
-      {
-        "color": "#283d6a"
-      }
-    ]
+    "stylers": [{ "color": "#12231E" }]
   },
   {
     "featureType": "poi",
     "elementType": "labels.text.fill",
-    "stylers": [
-      {
-        "color": "#6f9ba5"
-      }
-    ]
+    "stylers": [{ "color": "#778D84" }]
   },
   {
-    "featureType": "poi",
-    "elementType": "labels.text.stroke",
-    "stylers": [
-      {
-        "color": "#051C17"
-      }
-    ]
+    "featureType": "poi.business",
+    "elementType": "labels",
+    "stylers": [{ "visibility": "off" }]
   },
   {
     "featureType": "poi.park",
-    "elementType": "geometry.fill",
-    "stylers": [
-      {
-        "color": "#083023"
-      }
-    ]
+    "elementType": "geometry",
+    "stylers": [{ "color": "#0A2A20" }]
   },
   {
     "featureType": "poi.park",
     "elementType": "labels.text.fill",
-    "stylers": [
-      {
-        "color": "#3C7680"
-      }
-    ]
+    "stylers": [{ "color": "#72A58B" }]
   },
   {
     "featureType": "road",
     "elementType": "geometry.fill",
-    "stylers": [
-      {
-        "color": "#1E6B58"
-      }
-    ]
+    "stylers": [{ "color": "#2F473F" }]
   },
   {
     "featureType": "road",
     "elementType": "geometry.stroke",
-    "stylers": [
-      {
-        "color": "#0A3329"
-      }
-    ]
+    "stylers": [{ "color": "#10251F" }]
   },
   {
     "featureType": "road.arterial",
     "elementType": "geometry.fill",
-    "stylers": [
-      {
-        "color": "#2A8870"
-      }
-    ]
+    "stylers": [{ "color": "#3E5A50" }]
   },
   {
     "featureType": "road.highway",
     "elementType": "geometry.fill",
-    "stylers": [
-      {
-        "color": "#36A588"
-      }
-    ]
+    "stylers": [{ "color": "#577064" }]
   },
   {
     "featureType": "road.highway",
     "elementType": "geometry.stroke",
-    "stylers": [
-      {
-        "color": "#255763"
-      }
-    ]
+    "stylers": [{ "color": "#1D3A31" }]
   },
   {
     "featureType": "road",
     "elementType": "labels.text.fill",
-    "stylers": [
-      {
-        "color": "#98a5be"
-      }
-    ]
-  },
-  {
-    "featureType": "road",
-    "elementType": "labels.text.stroke",
-    "stylers": [
-      {
-        "color": "#051C17"
-      }
-    ]
+    "stylers": [{ "color": "#C7D8D0" }]
   },
   {
     "featureType": "road.highway",
     "elementType": "labels.text.fill",
-    "stylers": [
-      {
-        "color": "#69F0AE"
-      }
-    ]
-  },
-  {
-    "featureType": "road.highway",
-    "elementType": "labels.text.stroke",
-    "stylers": [
-      {
-        "color": "#083023"
-      }
-    ]
+    "stylers": [{ "color": "#69F0AE" }]
   },
   {
     "featureType": "transit",
-    "elementType": "labels.text.fill",
-    "stylers": [
-      {
-        "color": "#98a5be"
-      }
-    ]
-  },
-  {
-    "featureType": "transit",
-    "elementType": "labels.text.stroke",
-    "stylers": [
-      {
-        "color": "#051C17"
-      }
-    ]
-  },
-  {
-    "featureType": "transit.line",
-    "elementType": "geometry.fill",
-    "stylers": [
-      {
-        "color": "#283d6a"
-      }
-    ]
-  },
-  {
-    "featureType": "transit.station",
     "elementType": "geometry",
-    "stylers": [
-      {
-        "color": "#3a4762"
-      }
-    ]
+    "stylers": [{ "color": "#173026" }]
   },
   {
     "featureType": "water",
     "elementType": "geometry",
-    "stylers": [
-      {
-        "color": "#0e1626"
-      }
-    ]
+    "stylers": [{ "color": "#06151A" }]
   },
   {
     "featureType": "water",
     "elementType": "labels.text.fill",
-    "stylers": [
-      {
-        "color": "#4e6d70"
-      }
-    ]
+    "stylers": [{ "color": "#46666E" }]
   }
 ]

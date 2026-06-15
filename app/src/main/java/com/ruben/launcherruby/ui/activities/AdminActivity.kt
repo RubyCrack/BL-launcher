@@ -137,12 +137,13 @@ class AdminActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         searchJob?.cancel()
+        searchJob = null
         // FIX-HTTP-SINGLETON: el cliente ya no es instancia local → no cerrar aquí.
         // El companion object gestiona su propio ciclo de vida a nivel de proceso.
         // Liberar bitmaps cacheados para no retener memoria si el proceso sigue vivo.
-        cachedBitmapPapa?.second?.recycle()
+        cachedBitmapPapa?.second?.takeIf { !it.isRecycled }?.recycle()
         cachedBitmapPapa = null
-        cachedBitmapRuben?.second?.recycle()
+        cachedBitmapRuben?.second?.takeIf { !it.isRecycled }?.recycle()
         cachedBitmapRuben = null
         super.onDestroy()
     }
@@ -218,18 +219,24 @@ class AdminActivity : AppCompatActivity() {
      * Optimización v4.7: Corre en hilo de fondo para no bloquear el inicio.
      */
     private suspend fun escanearLaunchersHome() {
-        val intentHome = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
-        val launchers = packageManager.queryIntentActivities(intentHome, PackageManager.MATCH_DEFAULT_ONLY).toList()
+        val tempLista = withContext(DispatcherProvider.io) {
+            val intentHome = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
+            val launchers = packageManager
+                .queryIntentActivities(intentHome, PackageManager.MATCH_DEFAULT_ONLY)
+                .toList()
 
-        val tempLista = launchers.map { info ->
-            val pkg = info.activityInfo.packageName
-            val nombre = if (pkg == packageName) "BLACKBIRD" else info.loadLabel(packageManager).toString().uppercase()
-            nombre to pkg
-        }.sortedWith(compareBy({ it.first != "BLACKBIRD" }, { it.first }))
-
-        withContext(DispatcherProvider.main) {
-            opcionesLauncher = tempLista
+            launchers.map { info ->
+                val pkg = info.activityInfo.packageName
+                val nombre = if (pkg == packageName) {
+                    "BLACKBIRD"
+                } else {
+                    info.loadLabel(packageManager).toString().uppercase()
+                }
+                nombre to pkg
+            }.sortedWith(compareBy({ it.first != "BLACKBIRD" }, { it.first }))
         }
+
+        opcionesLauncher = tempLista
     }
 
     private fun cargarDatos() {
@@ -408,6 +415,13 @@ class AdminActivity : AppCompatActivity() {
         prev?.second?.takeIf { !it.isRecycled && it !== newBmp }?.recycle()
     }
 
+    private fun isCurrentProfileImageView(imageView: android.widget.ImageView, isPapa: Boolean): Boolean =
+        ::binding.isInitialized &&
+                imageView === if (isPapa) binding.imgPapaAdminPhoto else binding.imgRubenAdminPhoto
+
+    private fun currentProfilePhotoPath(isPapa: Boolean): String? =
+        prefs.getString(if (isPapa) Prefs.Key.FOTO_PAPA else Prefs.Key.FOTO_RUBEN, null)
+
     private fun cargarFotoOptimizado(path: String?, imageView: android.widget.ImageView, isPapa: Boolean) {
         if (path == null) return
 
@@ -426,7 +440,15 @@ class AdminActivity : AppCompatActivity() {
                 if (File(path).exists()) ImageDecode.decodeForDisplay(path, reqPx) else null
             }
             if (bmp == null) return@launch
-            if (isDestroyed) { bmp.recycle(); return@launch }
+            if (
+                isFinishing ||
+                isDestroyed ||
+                !isCurrentProfileImageView(imageView, isPapa) ||
+                currentProfilePhotoPath(isPapa) != path
+            ) {
+                bmp.recycle()
+                return@launch
+            }
 
             recycleOldBitmap(isPapa, bmp)
             setCachedBitmap(isPapa, path to bmp)

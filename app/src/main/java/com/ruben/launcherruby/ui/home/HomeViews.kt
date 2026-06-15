@@ -59,6 +59,8 @@ class HomeViews {
     var navProgressBar: ProgressBar? = null
     var txtNavDist:     TextView? = null
     var txtNavStreet:   TextView? = null
+    var imgNavTurn:     ImageView? = null
+    var txtNavEta:      TextView? = null
     var btnZoomInCard:  View? = null
     var btnZoomOutCard: View? = null
     var btnVolume:      View? = null

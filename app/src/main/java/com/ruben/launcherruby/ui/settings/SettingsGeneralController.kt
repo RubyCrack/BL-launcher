@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.toColorInt
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.databinding.TabGeneralAboutBinding
@@ -32,18 +33,16 @@ class SettingsGeneralController(
 
         binding.radioSettingsContainer.removeAllViews()
         entries.forEach { entry ->
-            val button = TextView(activity).apply {
+            val row = LinearLayout(activity).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(54)
+                    LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(10) }
-                background = ContextCompat.getDrawable(activity, R.drawable.perfil_borde)
-                typeface = activity.resources.getFont(R.font.montserrat)
+                minimumHeight = dp(68)
+                orientation = LinearLayout.VERTICAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(dp(20), 0, dp(20), 0)
-                text = entry.label
-                setTextColor(Color.WHITE)
-                textSize = 15f
+                background = ContextCompat.getDrawable(activity, R.drawable.bg_settings_card)
+                setPadding(dp(18), dp(12), dp(18), dp(12))
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
@@ -52,7 +51,27 @@ class SettingsGeneralController(
                     }
                 }
             }
-            binding.radioSettingsContainer.addView(button)
+            row.addView(TextView(activity).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                typeface = activity.resources.getFont(R.font.montserrat)
+                text = entry.label
+                setTextColor(Color.WHITE)
+                textSize = 16f
+            })
+            row.addView(TextView(activity).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+                typeface = activity.resources.getFont(R.font.montserrat)
+                text = entry.packageName
+                setTextColor("#99FFFFFF".toColorInt())
+                textSize = 13f
+            })
+            binding.radioSettingsContainer.addView(row)
         }
     }
 
