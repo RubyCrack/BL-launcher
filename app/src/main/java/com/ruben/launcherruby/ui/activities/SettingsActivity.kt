@@ -175,6 +175,9 @@ class SettingsActivity : AppCompatActivity() {
     private val settingsUiStyler by lazy {
         SettingsUiStyler(this, profilePrefs)
     }
+    private val settingsUserController by lazy {
+        SettingsUserController(this, prefs, profilePrefs, ::cargarImagenAsync, ::dpSettings)
+    }
     private val settingsDisplayController by lazy {
         com.ruben.launcherruby.ui.settings.SettingsDisplayController(
             this,
@@ -231,15 +234,12 @@ class SettingsActivity : AppCompatActivity() {
         private const val GPS_UBICACION_MAX_AGE = 5 * 60 * 1000L
 
         // UI constants — extracted to avoid magic numbers (detekt MagicNumber)
-        private const val SLOT_STROKE_ACTIVE_WIDTH    = 3
         private const val BRILLO_MIN                  = 10
         private const val BRILLO_MAX                  = 100
         private const val BRILLO_OFFSET               = 10
         private const val BRILLO_DEFAULT              = 70
         private const val BRILLO_DIVISOR              = 100f
         private const val BRILLO_SEEK_DEFAULT         = 60
-        private const val LED_PRESET_SIZE_PX          = 40
-        private const val LED_PRESET_MARGIN_PX        = 8
         private const val SIDEBAR_OVERSHOOT           = 0.7f
         private const val REQ_CAN_LOG_WRITE_STORAGE   = 2010
         // Tope de re-bind del tab Health: el bind hace ~25 setText + resolve* en Main y health
@@ -539,13 +539,7 @@ class SettingsActivity : AppCompatActivity() {
         ultimaSeccion = "user"
         marcarSidebarActivo(binding.btnMenuUser)
         mostrarTab(binding.contenidoSettings, "user_profile", R.layout.tab_user_profile) { view ->
-            SettingsUserController(
-                this,
-                prefs,
-                profilePrefs,
-                ::cargarImagenAsync,
-                ::dpSettings
-            ).bind(TabUserProfileBinding.bind(view))
+            settingsUserController.bind(TabUserProfileBinding.bind(view))
         }
     }
 
@@ -749,14 +743,18 @@ class SettingsActivity : AppCompatActivity() {
             tabBinding.tarjetaMapFusion
         )
 
+        fun setEnabledRecursive(view: View, enabled: Boolean) {
+            view.isEnabled = enabled
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) setEnabledRecursive(view.getChildAt(i), enabled)
+            }
+        }
+
         fun aplicarEstadoMaster(activo: Boolean) {
             val alpha = if (activo) 1f else 0.4f
             tarjetasDependientes.forEach { tarjeta ->
-                tarjeta.isEnabled = activo
                 tarjeta.alpha = alpha
-                (tarjeta as? ViewGroup)?.let { vg ->
-                    for (i in 0 until vg.childCount) vg.getChildAt(i).isEnabled = activo
-                }
+                setEnabledRecursive(tarjeta, activo)
             }
         }
 

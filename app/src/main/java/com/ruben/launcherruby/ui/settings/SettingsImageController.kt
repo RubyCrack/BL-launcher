@@ -29,7 +29,7 @@ class SettingsImageController(
 
     fun processSelectedImage(uri: Uri, name: String, prefKey: String, isWallpaper: Boolean) {
         lifecycleScope.launch {
-            val path = FileUtils.guardarImagenLocal(context, uri, name)
+            val path = withContext(ioDispatcher) { FileUtils.guardarImagenLocal(context, uri, name) }
             if (path != null) {
                 profilePrefs.putString(prefKey, path)
                 if (isWallpaper) {
@@ -47,8 +47,11 @@ class SettingsImageController(
     fun loadImageAsync(path: String, imageView: ImageView?) {
         lifecycleScope.launch {
             val bitmap = decodeSampledBitmap(path)
-            if (!isActivityDestroyed() && imageView != null) imageView.setImageBitmap(bitmap)
-            else bitmap?.recycle()
+            if (!isActivityDestroyed() && imageView != null && imageView.isAttachedToWindow) {
+                imageView.setImageBitmap(bitmap)
+            } else {
+                bitmap?.recycle()
+            }
         }
     }
 
