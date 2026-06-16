@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.hardware.apps
 
 import com.ruben.launcherruby.models.AppInfo
-import com.ruben.launcherruby.ui.activities.MainActivity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -137,11 +136,11 @@ object JancarAppCatalog {
             pm.getActivityInfo(component, 0).exported
         }.getOrDefault(false)
 
-    fun getHiddenJancarApps(context: Context): List<com.ruben.launcherruby.models.AppInfo> {
+    fun getHiddenJancarApps(context: Context): List<AppInfo> {
         val allHidden = frequentApps + radioSettings
         return allHidden.mapNotNull { entry ->
             resolveComponent(context, entry)?.let { component ->
-                com.ruben.launcherruby.models.AppInfo(
+                AppInfo(
                     label = entry.label,
                     packageName = component.packageName,
                     activityName = component.className

@@ -78,7 +78,7 @@ class AdminActivity : AppCompatActivity() {
     private val pickFotoPapa = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
             lifecycleScope.launch {
-                val path = FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_papa_perfil.jpg")
+                val path = withContext(DispatcherProvider.io) { FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_papa_perfil.jpg") }
                 if (path != null) {
                     prefs.edit { putString(Prefs.Key.FOTO_PAPA, path) }
                     cachedBitmapPapa = null  // invalidar caché al cambiar foto
@@ -91,7 +91,7 @@ class AdminActivity : AppCompatActivity() {
     private val pickFotoRuben = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
             lifecycleScope.launch {
-                val path = FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_ruben_perfil.jpg")
+                val path = withContext(DispatcherProvider.io) { FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_ruben_perfil.jpg") }
                 if (path != null) {
                     prefs.edit { putString(Prefs.Key.FOTO_RUBEN, path) }
                     cachedBitmapRuben = null  // invalidar caché al cambiar foto
@@ -181,7 +181,7 @@ class AdminActivity : AppCompatActivity() {
         binding.imgRubenAdmin.setOnClickListener { pickFotoRuben.launch(arrayOf("image/*")) }
         binding.radioPapaDefault.setOnClickListener { seleccionarPerfilPorDefecto(ProfilePrefsManager.PROFILE_PAPA) }
         binding.radioRubenDefault.setOnClickListener { seleccionarPerfilPorDefecto(ProfilePrefsManager.PROFILE_RUBEN) }
-        binding.radioNoneDefault.setOnClickListener { seleccionarPerfilPorDefecto(AUTO_PROFILE_NONE) }
+        binding.radioNoneDefault.setOnClickListener { seleccionarPerfilPorDefecto(ProfilePrefsManager.PROFILE_NONE) }
 
         binding.btnSelectorManual.setOnClickListener {
             val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
@@ -212,7 +212,7 @@ class AdminActivity : AppCompatActivity() {
         perfilPorDefectoSeleccionado = resolverPerfilPorDefecto(valor)
         binding.radioPapaDefault.isChecked = perfilPorDefectoSeleccionado == ProfilePrefsManager.PROFILE_PAPA
         binding.radioRubenDefault.isChecked = perfilPorDefectoSeleccionado == ProfilePrefsManager.PROFILE_RUBEN
-        binding.radioNoneDefault.isChecked = perfilPorDefectoSeleccionado == AUTO_PROFILE_NONE
+        binding.radioNoneDefault.isChecked = perfilPorDefectoSeleccionado == ProfilePrefsManager.PROFILE_NONE
     }
 
     /**
@@ -465,12 +465,11 @@ class AdminActivity : AppCompatActivity() {
         when (valor) {
             ProfilePrefsManager.PROFILE_PAPA -> ProfilePrefsManager.PROFILE_PAPA
             ProfilePrefsManager.PROFILE_RUBEN -> ProfilePrefsManager.PROFILE_RUBEN
-            AUTO_PROFILE_NONE -> AUTO_PROFILE_NONE
-            else -> AUTO_PROFILE_NONE
+            ProfilePrefsManager.PROFILE_NONE -> ProfilePrefsManager.PROFILE_NONE
+            else -> ProfilePrefsManager.PROFILE_NONE
         }
 
     private companion object {
-        private const val AUTO_PROFILE_NONE = "NONE"
         // Foto de perfil = contenedor de 160dp en activity_admin.xml.
         private const val AVATAR_FALLBACK_DP = 160
 

@@ -131,7 +131,7 @@ class AppsActivity : AppCompatActivity() {
             val diffResult = withContextSync { calcularDiff(oldList, apps) }
             appsMostradas = apps
             existingAdapter.actualizarLista(apps)
-            diffResult?.dispatchUpdatesTo(existingAdapter)
+            diffResult?.dispatchUpdatesTo(existingAdapter) ?: existingAdapter.notifyDataSetChanged()
         } else {
             // Primera vez: crear adapter.
             appsMostradas = apps

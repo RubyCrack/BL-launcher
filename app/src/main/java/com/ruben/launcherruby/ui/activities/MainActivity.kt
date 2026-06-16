@@ -75,6 +75,8 @@ class MainActivity : AppCompatActivity() {
     private var autoLaunchJob: Job? = null
     private var delayedProfileLaunchJob: Job? = null
     private var ultimoPaqueteIconoMusica: String? = null
+    private var iconJob: Job? = null
+    private var profileSelectorDialog: AlertDialog? = null
 
     // FIX-PHOTO-CACHE: caché en memoria de bitmaps de perfil por path.
     // cargarDatos() se llama en cada onResume(), que antes decodificaba siempre
@@ -183,6 +185,7 @@ class MainActivity : AppCompatActivity() {
         animando = false
         velocimetroVisible = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
         binding.txtVelocidad.visibility = if (velocimetroVisible) View.VISIBLE else View.GONE
+        iniciarGPSSiTienePermiso()
 
         if (esPrimerInicio) {
             esPrimerInicio = false
@@ -202,7 +205,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() { super.onPause(); cancelarNavegacionPendiente(); detenerGPS() }
-    override fun onStop()  { super.onStop(); cancelarNavegacionPendiente(); detenerGPS() }
+    override fun onStop()  { super.onStop(); cancelarNavegacionPendiente() }
 
     private fun detenerGPS() {
         try {
@@ -234,6 +237,8 @@ class MainActivity : AppCompatActivity() {
         }
         if (::musicManager.isInitialized)   musicManager.liberar()
         if (::weatherManager.isInitialized) weatherManager.liberar()
+        profileSelectorDialog?.takeIf { it.isShowing }?.dismiss()
+        profileSelectorDialog = null
         detenerGPS()
         locationListener = null
         locationManager = null
@@ -271,6 +276,7 @@ class MainActivity : AppCompatActivity() {
     private fun actualizarIconoMusica(paqueteApp: String) {
         if (paqueteApp == ultimoPaqueteIconoMusica) return
         ultimoPaqueteIconoMusica = paqueteApp
+        iconJob?.cancel()
         when {
             paqueteApp.contains("deezer") -> {
                 binding.iconoMusica.setImageResource(R.drawable.ic_deezer)
@@ -281,7 +287,7 @@ class MainActivity : AppCompatActivity() {
                 binding.iconoMusica.imageTintList = null
             }
             paqueteApp.isNotEmpty() -> {
-                lifecycleScope.launch {
+                iconJob = lifecycleScope.launch {
                     val paquete = paqueteApp
                     val icono = withContext(DispatcherProvider.io) {
                         runCatching { packageManager.getApplicationIcon(paquete) }.getOrNull()
@@ -444,7 +450,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun iniciarCuentaAtrasAutoLaunch() {
         val perfilPredeterminado = resolverPerfilPorDefectoAutoLaunch()
-        if (perfilPredeterminado == AUTO_PROFILE_NONE) {
+        if (perfilPredeterminado == ProfilePrefsManager.PROFILE_NONE) {
             cancelarAutoLaunchCountdown()
             return
         }
@@ -497,7 +503,7 @@ class MainActivity : AppCompatActivity() {
         when (prefs.getString(Prefs.Key.PERFIL_POR_DEFECTO, Prefs.Default.PERFIL_POR_DEFECTO)) {
             ProfilePrefsManager.PROFILE_PAPA -> ProfilePrefsManager.PROFILE_PAPA
             ProfilePrefsManager.PROFILE_RUBEN -> ProfilePrefsManager.PROFILE_RUBEN
-            else -> AUTO_PROFILE_NONE
+            else -> ProfilePrefsManager.PROFILE_NONE
         }
 
     /**
@@ -621,6 +627,8 @@ class MainActivity : AppCompatActivity() {
                     lanzarHomeInterno()
                 }
                 .create()
+            profileSelectorDialog = dialog
+            dialog.setOnDismissListener { profileSelectorDialog = null }
 
             AppSelectionDialogStyler.apply(
                 dialogBinding,
@@ -791,7 +799,6 @@ class MainActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) window.ocultarBarrasSistema() }
 
     private companion object {
-        private const val AUTO_PROFILE_NONE = "NONE"
         // Avatares de perfil = 180dp en activity_main.xml. Fallback si la vista aún no está medida.
         private const val AVATAR_FALLBACK_DP = 180
         private const val AUTO_LAUNCH_SECONDS = 5

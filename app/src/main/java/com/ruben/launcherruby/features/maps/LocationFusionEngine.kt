@@ -56,16 +56,10 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
 
     // Velocidad de vehículo más reciente (m/s); null = sin fuente válida.
     private var vehicleSpeedMps: Float? = null
-    private var vehicleSpeedAtMs = 0L
 
     /** Notifica velocidad de vehículo más reciente (CAN/OBD resuelta), m/s. */
     fun onVehicleSpeed(speedMps: Float?, valid: Boolean, nowMs: Long) {
-        if (valid && speedMps != null && speedMps >= 0f) {
-            vehicleSpeedMps = speedMps
-            vehicleSpeedAtMs = nowMs
-        } else {
-            vehicleSpeedMps = null
-        }
+        vehicleSpeedMps = if (valid && speedMps != null && speedMps >= 0f) speedMps else null
     }
 
     /**
@@ -79,7 +73,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         val dtS = deltaSeconds(nowMs)
         lastNowMs = nowMs
 
-        val gpsSpeed = vehicleSpeedMps // mejor estimación de velocidad real disponible
+        val canSpeed = vehicleSpeedMps // velocidad CAN: mejor estimación real de movimiento
 
         if (!hasState) {
             // AUDIT Codex mapas #2: no anclar el dead-reckoning a un primer fix de
@@ -94,7 +88,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
             if (hasBearing && bearingDeg != null) headingDeg = wrap360(bearingDeg)
             hasState = true
             lastGoodGpsMs = nowMs
-            return Fix(this.lat, this.lng, headingDeg, gpsSpeed ?: 0f, nowMs, Source.GPS_RAW)
+            return Fix(this.lat, this.lng, headingDeg, canSpeed ?: 0f, nowMs, Source.GPS_RAW)
         }
 
         // ── Veto C: ¿salto físicamente imposible vs velocidad CAN? ──────────
@@ -120,13 +114,13 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
 
         // Rumbo: el bearing GPS es verdad absoluta cuando el coche se mueve
         // (mismo umbral 0.5 m/s que MapManager).
-        val moving = (gpsSpeed ?: 0f) > 0.5f || jumpM / max(dtS, 0.001) > 0.5
+        val moving = (canSpeed ?: 0f) > 0.5f || jumpM / max(dtS, 0.001) > 0.5
         if (hasBearing && bearingDeg != null && moving) {
             headingDeg = wrap360(bearingDeg)
         }
 
         lastGoodGpsMs = nowMs
-        return Fix(this.lat, this.lng, headingDeg, gpsSpeed ?: 0f, nowMs, Source.GPS_CORRECTED)
+        return Fix(this.lat, this.lng, headingDeg, canSpeed ?: 0f, nowMs, Source.GPS_CORRECTED)
     }
 
     /**
@@ -137,7 +131,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
      * reverse == true ⇒ política HOLD (congela), nunca dead-reckon (review-2).
      */
     fun predict(
-        vehicleSpeedMps: Float?, steeringAngleDeg: Float?, steeringSampleAgeMs: Long,
+        inputSpeedMps: Float?, steeringAngleDeg: Float?, steeringSampleAgeMs: Long,
         reverse: Boolean, nowMs: Long
     ): Fix? {
         if (!hasState) return null
@@ -157,7 +151,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
             return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD)
         }
 
-        val speed = vehicleSpeedMps
+        val speed = inputSpeedMps
         if (speed == null || speed <= 0f) {
             // Sin velocidad válida (o parado) → posición congelada, sin deriva (T7).
             return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD)
@@ -193,7 +187,6 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         lastNowMs = 0L
         lastGoodGpsMs = 0L
         vehicleSpeedMps = null
-        vehicleSpeedAtMs = 0L
     }
 
     // ── Helpers puros ────────────────────────────────────────────────────────
