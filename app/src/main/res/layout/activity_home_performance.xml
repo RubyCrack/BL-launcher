@@ -360,7 +360,7 @@
         android:id="@+id/bottomDock"
         layout="@layout/layout_bottom_dock"
         android:layout_width="match_parent"
-        android:layout_height="80dp"
+        android:layout_height="88dp"
         app:layout_constraintBottom_toBottomOf="parent" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

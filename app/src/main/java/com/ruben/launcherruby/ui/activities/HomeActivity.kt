@@ -13,7 +13,6 @@ import android.os.SystemClock
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewTreeObserver
-import android.view.animation.LinearInterpolator
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -74,6 +73,7 @@ import com.ruben.launcherruby.ui.views.AutoResizeTextView
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import java.util.Calendar
+import kotlin.math.exp
 
 /**
  * HomeActivity v5.1 — AC8257 Hardened Edition
@@ -236,7 +236,7 @@ class HomeActivity : AppCompatActivity() {
     private var cacheRealTelemetryState: TelemetryUiState? = null
     private var ultimoEstadoLuces: Boolean? = null
     private var ultimoEstado:      MusicManager.MusicState? = null
-    private var vinylAnimator:     ObjectAnimator? = null
+    private var vinylSpinJob:      Job? = null
     private var albumGlowAnimator: ObjectAnimator? = null
     private var needleSweepAnimatorSet: android.animation.AnimatorSet? = null
     // FIX-PREFSCACHE: los ~11 campos cached* (tema, motion, wave, vinyl, formato hora,
@@ -250,6 +250,8 @@ class HomeActivity : AppCompatActivity() {
     private var progressJob: Job? = null
     private var paletteJob: Job? = null
     private var blurJob: Job? = null
+    private var albumFallbackJob: Job? = null
+    private var vinylEaseBackJob: Job? = null
     private var radioWaveStopJob: Job? = null
     // FIX-ICON-JOB: la carga de icono hacía PackageManager.getApplicationIcon (decode en
     // eMMC lento del AC8257) en un launch fire-and-forget no cancelable. Con una fuente de
@@ -257,6 +259,13 @@ class HomeActivity : AppCompatActivity() {
     // solo el último se usara. Job único: se cancela el anterior antes de lanzar el nuevo.
     private var iconJob: Job? = null
     private var radioArtJob: Job? = null
+    private var hasRealAlbumArt = false
+    private var lastVinylSpinUpMs = 0L
+    private var vinylSpeedHoldUntilMs = 0L
+    private var vinylEndHoldUntilMs = 0L
+    private var vinylCurrentSpeed = VINYL_NORMAL_SPEED
+    private var vinylTargetSpeed = VINYL_NORMAL_SPEED
+    private var vinylLastFrameMs = 0L
 
     // FIX v3.4.5: Gating de Telemetría.
     private var ultimoUpdateVisualTacho = 0L
@@ -531,7 +540,7 @@ class HomeActivity : AppCompatActivity() {
         albumGlowAnimator?.cancel()
         views.albumGlowView?.alpha = 0f
         views.albumGlowView?.visibility = View.GONE
-        vinylAnimator?.let { if (it.isStarted) it.pause() }
+        pausarVinylSpin(views.albumCard as? com.google.android.material.card.MaterialCardView)
         detenerGPS()
         radioWaveStopJob?.cancel()
         radioWaveStopJob = null
@@ -563,11 +572,15 @@ class HomeActivity : AppCompatActivity() {
         // FIX-A4+M1: Cancelar animators INFINITE para liberar referencias a views.
         albumGlowAnimator?.cancel()
         albumGlowAnimator = null
-        vinylAnimator?.cancel()
-        vinylAnimator = null
+        vinylSpinJob?.cancel()
+        vinylSpinJob = null
         progressJob?.cancel()
         paletteJob?.cancel()
         blurJob?.cancel()
+        albumFallbackJob?.cancel()
+        albumFallbackJob = null
+        vinylEaseBackJob?.cancel()
+        vinylEaseBackJob = null
         radioWaveStopJob?.cancel()
         iconJob?.cancel()
         radioArtJob?.cancel()
@@ -1215,7 +1228,8 @@ class HomeActivity : AppCompatActivity() {
             views.albumGlowView?.alpha = 0f
             views.albumGlowView?.visibility = View.GONE
         }
-        actualizarEfectoVinilo(state.reproduciendo)
+        extenderHoldViniloTrasPausa(state)
+        actualizarEfectoVinilo(debeGirarVinilo(state))
     }
 
     private fun actualizarEfectoVinilo(reproduciendo: Boolean) {
@@ -1226,47 +1240,134 @@ class HomeActivity : AppCompatActivity() {
         if (vinylEnabled) {
             val radius = card.height.toFloat() / 2f
             if (radius > 0) card.radius = radius
-            if (vinylAnimator == null) {
-                vinylAnimator = crearVinylAnimator(card)
-            }
-            controlarVinylPlayback(reproduciendo)
+            if (reproduciendo) iniciarVinylSpin(card) else pausarVinylSpin(card)
         } else {
-            vinylAnimator?.cancel()
-            card.rotation = 0f
+            detenerVinylSpin(card, resetRotation = true)
             card.radius = 24f * resources.displayMetrics.density // ~24dp
         }
     }
 
-    private fun crearVinylAnimator(card: com.google.android.material.card.MaterialCardView): ObjectAnimator =
-        ObjectAnimator.ofFloat(card, "rotation", 0f, 360f).apply {
-            duration = 18000
-            repeatCount = ObjectAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationStart(animation: android.animation.Animator) {
-                    card.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                }
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    card.setLayerType(View.LAYER_TYPE_NONE, null)
-                }
-                override fun onAnimationCancel(animation: android.animation.Animator) {
-                    card.setLayerType(View.LAYER_TYPE_NONE, null)
-                }
-                override fun onAnimationPause(animation: android.animation.Animator) {
-                    card.setLayerType(View.LAYER_TYPE_NONE, null)
-                }
-                override fun onAnimationResume(animation: android.animation.Animator) {
-                    card.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                }
-            })
-        }
+    private fun iniciarVinylSpin(card: com.google.android.material.card.MaterialCardView) {
+        if (vinylSpinJob?.isActive == true) return
+        card.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        vinylLastFrameMs = SystemClock.uptimeMillis()
+        vinylSpinJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+            try {
+                while (isActive) {
+                    val state = ultimoEstado
+                    if (state != null) {
+                        extenderHoldViniloTrasPausa(state)
+                        if (!debeGirarVinilo(state)) break
+                    }
+                    actualizarVelocidadViniloDesdeEstadoActual()
 
-    private fun controlarVinylPlayback(reproduciendo: Boolean) {
-        if (reproduciendo) {
-            if (vinylAnimator?.isPaused == true) vinylAnimator?.resume()
-            else if (vinylAnimator?.isStarted != true) vinylAnimator?.start()
+                    val now = SystemClock.uptimeMillis()
+                    val deltaMs = (now - vinylLastFrameMs).coerceIn(0L, VINYL_FRAME_DELTA_MAX_MS)
+                    vinylLastFrameMs = now
+                    vinylCurrentSpeed += (vinylTargetSpeed - vinylCurrentSpeed) * VINYL_SPEED_SMOOTHING
+                    card.rotation = (card.rotation + VINYL_BASE_DEGREES_PER_MS * vinylCurrentSpeed * deltaMs) % 360f
+                    delay(VINYL_FRAME_DELAY_MS)
+                }
+            } finally {
+                card.setLayerType(View.LAYER_TYPE_NONE, null)
+                vinylSpinJob = null
+            }
+        }
+    }
+
+    private fun pausarVinylSpin(card: com.google.android.material.card.MaterialCardView?) {
+        vinylSpinJob?.cancel()
+        vinylSpinJob = null
+        card?.setLayerType(View.LAYER_TYPE_NONE, null)
+    }
+
+    private fun detenerVinylSpin(card: com.google.android.material.card.MaterialCardView?, resetRotation: Boolean) {
+        pausarVinylSpin(card)
+        vinylTargetSpeed = VINYL_NORMAL_SPEED
+        vinylCurrentSpeed = VINYL_NORMAL_SPEED
+        vinylSpeedHoldUntilMs = 0L
+        vinylEndHoldUntilMs = 0L
+        if (resetRotation) card?.rotation = 0f
+    }
+
+    private fun debeGirarVinilo(state: MusicManager.MusicState): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        return state.reproduciendo || now < vinylEndHoldUntilMs || now < vinylSpeedHoldUntilMs
+    }
+
+    private fun extenderHoldViniloTrasPausa(state: MusicManager.MusicState) {
+        if (state.reproduciendo) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastVinylSpinUpMs > VINYL_END_RECENT_SPIN_MS) return
+        val holdUntil = now + VINYL_END_HOLD_MS
+        vinylEndHoldUntilMs = maxOf(vinylEndHoldUntilMs, holdUntil)
+        vinylSpeedHoldUntilMs = maxOf(vinylSpeedHoldUntilMs, holdUntil)
+        ajustarVelocidadObjetivoVinilo(vinylTargetSpeed.coerceAtLeast(VINYL_HANDOFF_SPEED))
+    }
+
+    private fun actualizarVelocidadViniloDesdeEstadoActual() {
+        val state = ultimoEstado ?: return
+        if (state.duracion <= 0L) {
+            actualizarVelocidadVinilo(state, posicionActual = 0L)
+            return
+        }
+        actualizarVelocidadVinilo(state, calcularPosicionMusicaActual(state))
+    }
+
+    private fun calcularPosicionMusicaActual(state: MusicManager.MusicState): Long =
+        (state.posicion + (SystemClock.elapsedRealtime() - ultimoTimestamp))
+            .coerceAtMost(state.duracion)
+            .coerceAtLeast(0L)
+
+    private fun actualizarVelocidadVinilo(state: MusicManager.MusicState, posicionActual: Long) {
+        val now = SystemClock.elapsedRealtime()
+        if (!prefsCache.vinylEffect || !state.reproduciendo || state.duracion <= 0L) {
+            if (now >= vinylSpeedHoldUntilMs && now >= vinylEndHoldUntilMs) {
+                ajustarVelocidadObjetivoVinilo(VINYL_NORMAL_SPEED)
+            }
+            return
+        }
+        val restante = (state.duracion - posicionActual).coerceAtLeast(0L)
+        val velocidadObjetivo = if (restante <= VINYL_SPIN_UP_WINDOW_MS) {
+            lastVinylSpinUpMs = now
+            if (restante <= VINYL_END_HOLD_ARM_MS) {
+                val holdUntil = now + VINYL_END_HOLD_MS
+                vinylEndHoldUntilMs = maxOf(vinylEndHoldUntilMs, holdUntil)
+                vinylSpeedHoldUntilMs = maxOf(vinylSpeedHoldUntilMs, holdUntil)
+            }
+            val avance = 1.0 - (restante.toDouble() / VINYL_SPIN_UP_WINDOW_MS.toDouble())
+            VINYL_NORMAL_SPEED + ((VINYL_MAX_SPEED - VINYL_NORMAL_SPEED) * curvaExponencialVinilo(avance)).toFloat()
+        } else if (now < vinylSpeedHoldUntilMs) {
+            return
         } else {
-            if (vinylAnimator?.isStarted == true) vinylAnimator?.pause()
+            VINYL_NORMAL_SPEED
+        }
+        ajustarVelocidadObjetivoVinilo(velocidadObjetivo)
+    }
+
+    private fun curvaExponencialVinilo(avance: Double): Double {
+        val t = avance.coerceIn(0.0, 1.0)
+        return (1.0 - exp(-VINYL_EXPONENTIAL_STRENGTH * t)) / (1.0 - exp(-VINYL_EXPONENTIAL_STRENGTH))
+    }
+
+    private fun ajustarVelocidadObjetivoVinilo(speed: Float) {
+        vinylTargetSpeed = speed.coerceIn(VINYL_NORMAL_SPEED, VINYL_MAX_SPEED)
+    }
+
+    private fun mantenerImpulsoViniloSiHayTransicion() {
+        val now = SystemClock.elapsedRealtime()
+        val viniloActivo = vinylSpinJob?.isActive == true || now < vinylEndHoldUntilMs
+        if (!prefsCache.vinylEffect || !viniloActivo || now - lastVinylSpinUpMs > VINYL_HANDOFF_RECENT_MS) return
+
+        vinylSpeedHoldUntilMs = now + VINYL_HANDOFF_HOLD_MS
+        ajustarVelocidadObjetivoVinilo(vinylTargetSpeed.coerceAtLeast(VINYL_HANDOFF_SPEED))
+        vinylEaseBackJob?.cancel()
+        vinylEaseBackJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+            delay(VINYL_HANDOFF_HOLD_MS)
+            if (isActive && !isDestroyed && !isFinishing) {
+                vinylSpeedHoldUntilMs = 0L
+                ajustarVelocidadObjetivoVinilo(VINYL_NORMAL_SPEED)
+            }
         }
     }
 
@@ -1432,7 +1533,7 @@ class HomeActivity : AppCompatActivity() {
         val isNewSong = currentTitle != cacheUltimoTituloCaratula
         cacheUltimoTituloCaratula = currentTitle
 
-        val doCrossfade = isNewSong && musicManager.state.value.reproduciendo && !fmTunerModeActive && views.imgAlbum?.drawable != null
+        val doCrossfade = isNewSong && ultimoEstado?.reproduciendo == true && !fmTunerModeActive && views.imgAlbum?.drawable != null
 
         if (doCrossfade && bitmap != null) {
             val currentDrawable = views.imgAlbum?.drawable
@@ -1455,6 +1556,9 @@ class HomeActivity : AppCompatActivity() {
 
     private fun procesarNuevaCaratula(bitmap: Bitmap?, setBitmap: Boolean = true) {
         if (bitmap != null) {
+            albumFallbackJob?.cancel()
+            hasRealAlbumArt = true
+            mantenerImpulsoViniloSiHayTransicion()
             if (setBitmap) views.imgAlbum?.setImageBitmap(bitmap)
             // FIX-AUDIT-5: solo extraer Palette si el fondo dinámico está activo.
             // Antes se llamaba a aplicarFondoDinamico() para toda carátula real
@@ -1472,7 +1576,8 @@ class HomeActivity : AppCompatActivity() {
         } else {
             manejarSinCaratula()
         }
-        actualizarEfectoVinilo(ultimoEstado?.reproduciendo == true)
+        ultimoEstado?.let(::extenderHoldViniloTrasPausa)
+        actualizarEfectoVinilo(ultimoEstado?.let(::debeGirarVinilo) == true)
     }
 
     private fun aplicarEfectoAura(bitmap: Bitmap) {
@@ -1493,9 +1598,37 @@ class HomeActivity : AppCompatActivity() {
     private fun manejarSinCaratula() {
         if (musicManager.esRadioActiva()) {
             // Radio sin carátula real: el icono de la app de radio ocupa el hueco.
+            albumFallbackJob?.cancel()
+            hasRealAlbumArt = false
             mostrarIconoRadioEnCaratula(musicManager.state.value.paqueteApp)
             return
         }
+        if (debeMantenerCaratulaDuranteTransicion()) {
+            programarFallbackCaratula()
+            return
+        }
+        aplicarPlaceholderMusica()
+    }
+
+    private fun debeMantenerCaratulaDuranteTransicion(): Boolean =
+        ultimoEstado?.reproduciendo == true &&
+            hasRealAlbumArt &&
+            !fmTunerModeActive &&
+            views.imgAlbum?.drawable != null
+
+    private fun programarFallbackCaratula() {
+        albumFallbackJob?.cancel()
+        albumFallbackJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+            delay(ALBUM_ART_HANDOFF_TIMEOUT_MS)
+            if (isActive && !isDestroyed && !isFinishing && debeMantenerCaratulaDuranteTransicion()) {
+                aplicarPlaceholderMusica()
+            }
+        }
+    }
+
+    private fun aplicarPlaceholderMusica() {
+        albumFallbackJob?.cancel()
+        hasRealAlbumArt = false
         paletteJob?.cancel()
         blurJob?.cancel()
         dynamicMusicPaletteApplied = false
@@ -1965,6 +2098,21 @@ class HomeActivity : AppCompatActivity() {
         private const val FM_WAVE_HEIGHT_DP = 104f
         private const val RADIO_WAVE_STOP_GRACE_MS = 1_200L
         private const val REDUCE_MOTION_SPEED_THRESHOLD_KMH = 30
+        private const val VINYL_BASE_DEGREES_PER_MS = 360f / 18_000f
+        private const val VINYL_NORMAL_SPEED = 1f
+        private const val VINYL_MAX_SPEED = 3.5f
+        private const val VINYL_HANDOFF_SPEED = 2.75f
+        private const val VINYL_SPEED_SMOOTHING = 0.18f
+        private const val VINYL_EXPONENTIAL_STRENGTH = 2.4
+        private const val VINYL_SPIN_UP_WINDOW_MS = 10_000L
+        private const val VINYL_HANDOFF_HOLD_MS = 3_000L
+        private const val VINYL_HANDOFF_RECENT_MS = 7_000L
+        private const val VINYL_END_HOLD_ARM_MS = 1_500L
+        private const val VINYL_END_HOLD_MS = 6_000L
+        private const val VINYL_END_RECENT_SPIN_MS = 7_000L
+        private const val VINYL_FRAME_DELAY_MS = 16L
+        private const val VINYL_FRAME_DELTA_MAX_MS = 50L
+        private const val ALBUM_ART_HANDOFF_TIMEOUT_MS = 3_500L
 
 
         // Movido a funciones de instancia
