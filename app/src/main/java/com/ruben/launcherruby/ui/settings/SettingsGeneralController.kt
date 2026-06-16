@@ -47,7 +47,7 @@ class SettingsGeneralController(
                 isFocusable = true
                 setOnClickListener {
                     if (!JancarAppCatalog.launch(activity, entry)) {
-                        AlertUtils.show(activity, "No se pudo abrir \${entry.label}")
+                        AlertUtils.show(activity, "No se pudo abrir ${entry.label}")
                     }
                 }
             }
@@ -77,17 +77,17 @@ class SettingsGeneralController(
 
     fun bindAbout(binding: TabGeneralAboutBinding) {
         binding.rowDeviceNameValue.text = Build.MODEL
-        binding.rowAndroidValue.text    = "Android \${Build.VERSION.RELEASE}"
+        binding.rowAndroidValue.text    = "Android ${Build.VERSION.RELEASE}"
         binding.rowSoftwareValue.text   = versionName
     }
 
     fun bindUpdate(binding: TabGeneralUpdateBinding) {
-        binding.txtVersionInstalada.text = "V: \$versionName"
+        binding.txtVersionInstalada.text = "V: $versionName"
         binding.btnCheckUpdate.setOnClickListener {
             try {
                 activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RubyCrack/BL-launcher/releases")))
             } catch (e: Exception) {
-                android.util.Log.e("Settings", "Update fail: \${e.message}")
+                android.util.Log.e("Settings", "Update fail: ${e.message}")
             }
         }
     }

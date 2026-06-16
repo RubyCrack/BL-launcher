@@ -349,11 +349,14 @@ class SettingsDisplayController(
     }
 
     private fun configurarPresetsLed(l: android.widget.LinearLayout, sR: SeekBar, sG: SeekBar, sB: SeekBar, onSync: () -> Unit) {
+        val density = activity.resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density + 0.5f).toInt()
+        val size = dp(40); val margin = dp(8)
         listOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW, Color.CYAN, Color.MAGENTA, Color.WHITE).forEach { c ->
             val v = View(activity).apply {
                 background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(c) }
-                layoutParams = android.widget.LinearLayout.LayoutParams(40, 40).apply {
-                    setMargins(8, 8, 8, 8)
+                layoutParams = android.widget.LinearLayout.LayoutParams(size, size).apply {
+                    setMargins(margin, margin, margin, margin)
                 }
                 setOnClickListener {
                     sR.progress = Color.red(c)

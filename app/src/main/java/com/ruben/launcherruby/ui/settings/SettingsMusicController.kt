@@ -23,6 +23,10 @@ class SettingsMusicController(
     // FIX-AUDIT-4: diálogo modal rastreado para cerrarlo en onDestroy y evitar WindowLeaked.
     private var activeDialog: AlertDialog? = null
 
+    // Referencia débil al binding activo. Se usa en onRecordAudioPermissionGranted (callback
+    // asíncrono) para actualizar los botones de onda solo si el tab sigue visible.
+    private var waveBinding: java.lang.ref.WeakReference<TabFeaturesMusicBinding>? = null
+
     /** Cierra cualquier diálogo abierto. Llamar desde la Activity en onDestroy. */
     fun dismissDialogs() {
         activeDialog?.dismiss()
@@ -30,6 +34,7 @@ class SettingsMusicController(
     }
 
     fun bind(binding: TabFeaturesMusicBinding) {
+        waveBinding = java.lang.ref.WeakReference(binding)
         configureToggle(binding.btnResumeOff, binding.btnResumeOn, Prefs.Key.AUTO_RESUME, false)
         configureToggle(binding.btnMusicWidgetOff, binding.btnMusicWidgetOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)
         configureDynamicAlbumBackground(binding)
@@ -257,9 +262,11 @@ class SettingsMusicController(
     }
 
     private fun updateWaveSelection(mode: String) {
-        updateButtonState(activity.findViewById(R.id.btnWaveOff), mode == WAVE_OFF)
-        updateButtonState(activity.findViewById(R.id.btnWaveSimulated), mode == WAVE_SIMULATED)
-        updateButtonState(activity.findViewById(R.id.btnWaveReactive), mode == WAVE_REACTIVE)
+        val b = waveBinding?.get() ?: return
+        if (!b.root.isAttachedToWindow) return
+        updateButtonState(b.btnWaveOff, mode == WAVE_OFF)
+        updateButtonState(b.btnWaveSimulated, mode == WAVE_SIMULATED)
+        updateButtonState(b.btnWaveReactive, mode == WAVE_REACTIVE)
     }
 
     private fun showDynamicAlbumPopup(onAccept: () -> Unit, onCancel: () -> Unit) {

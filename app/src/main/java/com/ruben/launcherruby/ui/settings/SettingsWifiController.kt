@@ -26,14 +26,6 @@ class SettingsWifiController(
     private var wifiScanReceiver: BroadcastReceiver? = null
     private var wifiAdapter: WifiAdapter? = null
 
-    init {
-        activity.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
-            override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) {
-                destroy()
-            }
-        })
-    }
-
     @Suppress("DEPRECATION")
     fun bind(binding: TabConnectionsWifiBinding) {
         ensureThread()

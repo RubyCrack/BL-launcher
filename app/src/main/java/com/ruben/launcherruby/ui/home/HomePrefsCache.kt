@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home
 
 import android.content.SharedPreferences
+import com.ruben.launcherruby.core.common.getSafeString
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
@@ -56,6 +57,20 @@ class HomePrefsCache(
         private set
     var mapFusionOn = Prefs.Default.MAP_FUSION_ON
         private set
+    var ledMode = Prefs.Default.LED_MODE
+        private set
+    var ledStaticColor = Prefs.Default.LED_STATIC_COLOR
+        private set
+    var neonGlowOn = Prefs.Default.NEON_GLOW_ON
+        private set
+    var thermalGlowOn = Prefs.Default.THERMAL_GLOW_ON
+        private set
+    var metalGlowOn = Prefs.Default.METAL_GLOW_ON
+        private set
+    var thermalWatchdogOn = Prefs.Default.THERMAL_WATCHDOG_ON
+        private set
+    var performanceTachoWidget = Prefs.Default.PERFORMANCE_TACHO_WIDGET
+        private set
 
     init { refresh() }
 
@@ -86,10 +101,17 @@ class HomePrefsCache(
         vinylEffect = profilePrefs.getBoolean(Prefs.Key.VINYL_EFFECT, Prefs.Default.VINYL_EFFECT)
         formatoHora = profilePrefs.getString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA)
         velocidadEsKm = profilePrefs.getString(Prefs.Key.UNIDAD_VEL, Prefs.Default.UNIDAD_VEL) == "km"
-        velocimetroVisible = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
-        // FIX-AUDIT-1: clave perfilada (PROFILE_KEYS) → leer por profilePrefs, igual
-        // que se escribe en Settings. Antes se leía de `prefs` global y solo
-        // funcionaba por coincidencia (la clave aún no era perfilada).
+        // FIX-AUDIT-1b: clave perfilada → leer por profilePrefs, igual que se escribe en Settings.
+        // Mismo bug que MAP_FUSION_ON (FIX-AUDIT-1): se leía de `prefs` global y el toggle de
+        // velocímetro en Settings no tenía efecto en HomeActivity.
+        velocimetroVisible = profilePrefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
         mapFusionOn = profilePrefs.getBoolean(Prefs.Key.MAP_FUSION_ON, Prefs.Default.MAP_FUSION_ON)
+        ledMode = prefs.getSafeString(Prefs.Key.LED_MODE, Prefs.Default.LED_MODE)
+        ledStaticColor = prefs.getInt(Prefs.Key.LED_STATIC_COLOR, Prefs.Default.LED_STATIC_COLOR)
+        neonGlowOn = profilePrefs.getBoolean(Prefs.Key.NEON_GLOW_ON, Prefs.Default.NEON_GLOW_ON)
+        thermalGlowOn = profilePrefs.getBoolean(Prefs.Key.THERMAL_GLOW_ON, Prefs.Default.THERMAL_GLOW_ON)
+        metalGlowOn = profilePrefs.getBoolean(Prefs.Key.METAL_GLOW_ON, Prefs.Default.METAL_GLOW_ON)
+        thermalWatchdogOn = prefs.getBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, Prefs.Default.THERMAL_WATCHDOG_ON)
+        performanceTachoWidget = profilePrefs.getString(Prefs.Key.PERFORMANCE_TACHO_WIDGET, Prefs.Default.PERFORMANCE_TACHO_WIDGET)
     }
 }
