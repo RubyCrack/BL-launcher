@@ -79,6 +79,7 @@ class HomeViews {
     var musicProgress:      ProgressBar? = null
     var musicProgressBlock: HorizontalFillProgressView? = null
     var musicProgressRing:  PillProgressView? = null
+    var musicProgressTouch: View? = null
 
     // ── Textos (reloj, velocidad, tiempo, clima, térmico, progreso de pista) ──
     var txtClock:               TextView? = null

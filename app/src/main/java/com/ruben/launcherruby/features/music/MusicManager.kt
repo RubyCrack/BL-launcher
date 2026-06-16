@@ -114,7 +114,8 @@ class MusicManager(
         val shuffleOn: Boolean = false,
         val repeatMode: Int = android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE,
         val soportaShuffle: Boolean = false,
-        val soportaRepeat: Boolean = false
+        val soportaRepeat: Boolean = false,
+        val soportaSeek: Boolean = false
     )
 
     companion object {
@@ -457,6 +458,20 @@ class MusicManager(
             else -> android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE
         }
         c.transportControls.setRepeatMode(siguiente)
+    }
+
+    /** Avanza/retrocede dentro de la pista si la sesión anuncia ACTION_SEEK_TO. */
+    fun seekTo(positionMs: Long): Boolean {
+        val c = compatController ?: return false
+        val acciones = c.playbackState?.actions ?: 0L
+        if (acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SEEK_TO == 0L) return false
+
+        val duracion = _state.value.duracion
+        if (duracion <= 0L || perfilActual()?.ignorarDuracion == true) return false
+
+        c.transportControls.seekTo(positionMs.coerceIn(0L, duracion))
+        requestUpdate()
+        return true
     }
 
     // ── Controles de emisora ──────────────────────────────────────────────
@@ -899,7 +914,8 @@ class MusicManager(
                     c?.shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_GROUP,
             repeatMode            = c?.repeatMode ?: android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE,
             soportaShuffle        = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE != 0L,
-            soportaRepeat         = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SET_REPEAT_MODE != 0L
+            soportaRepeat         = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SET_REPEAT_MODE != 0L,
+            soportaSeek           = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SEEK_TO != 0L
         )
         _state.value = nuevo
     }
