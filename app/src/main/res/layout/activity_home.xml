@@ -36,7 +36,10 @@
         android:id="@+id/mapContainer"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_margin="8dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginBottom="14dp"
         app:cardCornerRadius="24dp"
         app:strokeWidth="1.5dp"
         app:strokeColor="#26FFFFFF"
@@ -508,7 +511,10 @@
         android:id="@+id/musicWidget"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_margin="8dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginBottom="14dp"
         app:cardBackgroundColor="#00000000"
         app:cardCornerRadius="24dp"
         app:cardElevation="0dp"
@@ -890,7 +896,7 @@
         android:id="@+id/bottomDock"
         layout="@layout/layout_bottom_dock"
         android:layout_width="match_parent"
-        android:layout_height="80dp"
+        android:layout_height="88dp"
         app:layout_constraintBottom_toBottomOf="parent"/>
 
 </androidx.constraintlayout.widget.ConstraintLayout>
