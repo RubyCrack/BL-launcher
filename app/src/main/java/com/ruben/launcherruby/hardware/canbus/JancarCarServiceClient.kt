@@ -55,7 +55,7 @@ object JancarCarServiceClient {
     private var binder: IBinder? = null
     private var appContext: Context? = null
     private var pollJob: Job? = null
-    private var lastLoggedCanBoxInfo: String = ""
+    @Volatile private var lastLoggedCanBoxInfo: String = ""
 
     private val deathRecipient = IBinder.DeathRecipient {
         CanBusDiagnosticLogger.log("ICAR_BINDER_DIED")

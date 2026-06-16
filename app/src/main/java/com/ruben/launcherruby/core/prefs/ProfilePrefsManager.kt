@@ -171,6 +171,7 @@ class ProfilePrefsManager(context: Context) {
     companion object {
         const val PROFILE_PAPA  = "PAPA"
         const val PROFILE_RUBEN = "RUBEN"
+        const val PROFILE_NONE  = "NONE"
 
         // FIX 2: array mutable → List inmutable. Antes: PROFILES[0] = "X" era posible.
         val PROFILES: List<String> = listOf(PROFILE_PAPA, PROFILE_RUBEN)

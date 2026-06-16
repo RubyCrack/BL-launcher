@@ -191,7 +191,7 @@ object CanBusDiagnosticLogger {
             file.isFile && file.name.startsWith("canbus_") && file.name.endsWith(".txt")
         }?.sortedByDescending { it.lastModified() } ?: return
 
-        logs.drop(MAX_LOG_FILES - 1).forEach { file ->
+        logs.drop(MAX_LOG_FILES).forEach { file ->
             runCatching { file.delete() }
         }
     }

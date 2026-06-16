@@ -36,6 +36,10 @@ class AppsAdapter(
 
     private val touchInterpolator = DecelerateInterpolator()
 
+    init {
+        setHasStableIds(true)
+    }
+
     /** Llamar desde Activity.onTrimMemory() para liberar bajo presión de RAM. */
     fun trimCache() = AppIconCache.trim()
 
@@ -99,7 +103,7 @@ class AppsAdapter(
         holder.name.text = app.label
 
         // Camino rápido: caché de proceso caliente → icono nítido al instante, sin IO ni corrutina.
-        val cached = AppIconCache.get(app.packageName)
+        val cached = AppIconCache[app.packageName]
         if (cached != null) {
             holder.icon.setImageDrawable(cached)
             return

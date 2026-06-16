@@ -10,11 +10,12 @@ object AppSelectionDialogStyler {
 
     fun apply(binding: DialogAppSelectionBinding, themeName: String?) {
         val colors = ThemeManager.getThemeColors(themeName)
+        val dimmedPrimary = ThemeManager.dimColor(colors.primary, CARD_DIM_FACTOR)
         val cardColor = Color.argb(
             CARD_ALPHA,
-            Color.red(ThemeManager.dimColor(colors.primary, CARD_DIM_FACTOR)),
-            Color.green(ThemeManager.dimColor(colors.primary, CARD_DIM_FACTOR)),
-            Color.blue(ThemeManager.dimColor(colors.primary, CARD_DIM_FACTOR))
+            Color.red(dimmedPrimary),
+            Color.green(dimmedPrimary),
+            Color.blue(dimmedPrimary)
         )
         val strokeColor = Color.argb(
             STROKE_ALPHA,

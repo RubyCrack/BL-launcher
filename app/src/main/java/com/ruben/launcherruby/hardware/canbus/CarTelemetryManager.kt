@@ -690,7 +690,8 @@ class CarTelemetryManager(
     }
 
     private fun checkCanDriveTimeout(now: Long, old: CarState, current: CarState): CarState {
-        if (now - lastCanDriveEventMs >= SOURCE_TIMEOUT_MS &&
+        if (!old.canTimedOut &&
+            now - lastCanDriveEventMs >= SOURCE_TIMEOUT_MS &&
             (old.canRpm != UNKNOWN_INT || old.canSpeed != UNKNOWN_INT)
         ) {
             return current.copy(

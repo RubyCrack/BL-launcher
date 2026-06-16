@@ -60,7 +60,7 @@ class RadioMetadataDetector {
         val result = when {
             extraerFrecuencia(titulo) != null                       -> true
             artista.contains(" - ") || titulo.contains(" - ")       -> true
-            titulo.isEmpty() && artista.isEmpty() && duracion <= 0L  -> true
+            titulo.isEmpty() && artista.isEmpty()                     -> true
             else                                                     -> false
         }
 

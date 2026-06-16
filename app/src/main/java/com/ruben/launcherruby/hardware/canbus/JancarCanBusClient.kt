@@ -325,6 +325,7 @@ object JancarCanBusClient {
     }
 
     private fun logUnsupportedCallback(name: String, data: Parcel) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         CanBusDiagnosticLogger.log(
             "CALLBACK_$name received bytes=${data.dataAvail()} hex=${parcelHexPreview(data)}"
         )
@@ -550,11 +551,6 @@ object JancarCanBusClient {
     private const val DOOR_SUNROOF = 1 shl 6
     private const val DOOR_ELECTRIC_TRUNK = 1 shl 7
 
-    private const val DASHBOARD_GEAR_INDEX = 0
-    private const val DASHBOARD_RPM_INDEX = 3
-    private const val DASHBOARD_SPEED_INDEX = 4
-    private const val DASHBOARD_COOLANT_INDEX = 4
-    private const val DASHBOARD_AMBIENT_INDEX = 7
     private const val INVALID_TEMPERATURE_THRESHOLD = -500f
     private const val EXTERIOR_TEMP_MIN_C = -45
     private const val EXTERIOR_TEMP_MAX_C = 65
