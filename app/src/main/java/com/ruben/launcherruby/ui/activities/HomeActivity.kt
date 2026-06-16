@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.TypedValue
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ImageView
@@ -275,6 +276,7 @@ class HomeActivity : AppCompatActivity() {
     // FIX #8: lifecycleScope con mainImmediate.
     private var progressJob: Job? = null
     private var radioWaveStopJob: Job? = null
+    private var progressSeekingByUser = false
     // FIX-ICON-JOB: la carga de icono hacía PackageManager.getApplicationIcon (decode en
     // eMMC lento del AC8257) en un launch fire-and-forget no cancelable. Con una fuente de
     // radio que cambia de paquete en ráfaga se acumulaban varios decodes simultáneos aunque
@@ -510,6 +512,7 @@ class HomeActivity : AppCompatActivity() {
         // musicManager.state → onMusicStateChanged → actualizarProgreso lo relanza.
         progressJob?.cancel()
         progressJob = null
+        progressSeekingByUser = false
         viewModel.desregistrarTelemetria()
         mapManager?.detener()
         super.onStop()
@@ -539,7 +542,10 @@ class HomeActivity : AppCompatActivity() {
         aplicarTemaSeleccionado()
         albumArtController.reaplicarFondoMusicalActual()
         aplicarWowModeEfectos()
-        actualizarVisibilidadControles(ultimoEstado ?: musicManager.state.value)
+        val musicState = ultimoEstado ?: musicManager.state.value
+        actualizarVisibilidadControles(musicState)
+        actualizarSeekProgreso(musicState)
+        vinylController.onPreferenceChanged()
 
         views.navInfoCard?.visibility = View.GONE
         views.navProgressBar?.visibility = View.GONE
@@ -627,6 +633,7 @@ class HomeActivity : AppCompatActivity() {
                 views.musicProgress = b.musicProgress; views.btnSelectorMusica = b.btnSelectorMusica
                 views.musicProgressBlock = b.musicProgressBlock
                 views.musicProgressRing = b.musicProgressRing
+                views.musicProgressTouch = b.musicProgressTouch
 
                 // FIX-CLASSIC-STUB-ASSIGN: stubMapView debe asignarse aquí.
                 // En classic, iconGps, iconBluetooth y mapOverlayNoche viven en
@@ -657,6 +664,7 @@ class HomeActivity : AppCompatActivity() {
                 views.musicProgress = b.musicProgress; views.btnSelectorMusica = b.btnSelectorMusica
                 views.musicProgressBlock = b.musicProgressBlock
                 views.musicProgressRing = b.musicProgressRing
+                views.musicProgressTouch = b.musicProgressTouch
 
                 views.btnHome = b.bottomDock.btnHome; views.btnPhone = b.bottomDock.btnPhone; views.btnApps = b.bottomDock.btnApps; views.btnMusic = b.bottomDock.btnMusic
                 views.btnNav = b.bottomDock.btnNav; views.btnWeb = b.bottomDock.btnWeb; views.btnSettings = b.bottomDock.btnSettings
@@ -680,6 +688,7 @@ class HomeActivity : AppCompatActivity() {
                 views.btnPlayPause = null; views.imgAlbum = null; views.albumCard = null; views.musicWidget = null
                 views.albumGlowView = null
                 views.musicProgress = null; views.musicProgressBlock = null; views.musicProgressRing = null; views.btnSelectorMusica = null
+                views.musicProgressTouch = null
 
                 views.iconGps = b.root.findViewById(R.id.iconGps)
                 views.iconBluetooth = b.root.findViewById(R.id.iconBluetooth)
@@ -1413,6 +1422,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun actualizarProgreso(state: MusicManager.MusicState) {
+        actualizarSeekProgreso(state)
         if (state.reproduciendo) {
             iniciarProgresoCoroutine(state)
         } else {
@@ -1438,6 +1448,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun actualizarBarrasProgreso(s: MusicManager.MusicState, lastMaxDuration: Long): Long {
+        if (progressSeekingByUser) return lastMaxDuration
         if (s.duracion <= 0) return lastMaxDuration
         val duracionInt = s.duracion.toInt()
         if (s.duracion != lastMaxDuration) {
@@ -1455,6 +1466,92 @@ class HomeActivity : AppCompatActivity() {
         views.txtTimeCurrent?.text = formatearTiempo(actual)
         views.txtTimeTotal?.text = formatearTiempo(s.duracion)
         return s.duracion
+    }
+
+    private fun actualizarSeekProgreso(state: MusicManager.MusicState) {
+        val style = prefsCache.musicProgressStyle
+        val soportado = state.soportaSeek &&
+                state.duracion > 0L &&
+                !musicManager.esRadioActiva() &&
+                (style == MUSIC_PROGRESS_STYLE_LINE || style == MUSIC_PROGRESS_STYLE_BLOCK)
+        views.musicProgressTouch?.visibility = if (soportado) View.VISIBLE else View.GONE
+        views.musicProgressTouch?.isEnabled = soportado
+        if (!soportado) progressSeekingByUser = false
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun configurarSeekProgreso() {
+        views.musicProgressTouch?.setOnTouchListener { view, event ->
+            manejarTouchSeekProgreso(view, event)
+        }
+    }
+
+    private fun manejarTouchSeekProgreso(view: View, event: MotionEvent): Boolean {
+        val state = ultimoEstado ?: return false
+        if (!isSeekProgresoActivo(state)) return false
+        val targetMs = calcularSeekDesdeTouch(event.x, view.width, state.duracion)
+
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                progressSeekingByUser = true
+                view.parent?.requestDisallowInterceptTouchEvent(true)
+                mostrarPreviewSeek(targetMs, state.duracion)
+                true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                mostrarPreviewSeek(targetMs, state.duracion)
+                true
+            }
+            MotionEvent.ACTION_UP -> {
+                mostrarPreviewSeek(targetMs, state.duracion)
+                progressSeekingByUser = false
+                view.parent?.requestDisallowInterceptTouchEvent(false)
+                view.performClick()
+                if (musicManager.seekTo(targetMs)) {
+                    val now = SystemClock.elapsedRealtime()
+                    val updated = state.copy(posicion = targetMs)
+                    ultimoEstado = updated
+                    ultimoTimestamp = now
+                    actualizarBarrasProgreso(updated, -1L)
+                }
+                true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                progressSeekingByUser = false
+                view.parent?.requestDisallowInterceptTouchEvent(false)
+                actualizarBarrasProgreso(state, -1L)
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun isSeekProgresoActivo(state: MusicManager.MusicState): Boolean {
+        val style = prefsCache.musicProgressStyle
+        return state.soportaSeek &&
+                state.duracion > 0L &&
+                !musicManager.esRadioActiva() &&
+                (style == MUSIC_PROGRESS_STYLE_LINE || style == MUSIC_PROGRESS_STYLE_BLOCK)
+    }
+
+    private fun calcularSeekDesdeTouch(x: Float, width: Int, duracion: Long): Long {
+        if (width <= 0 || duracion <= 0L) return 0L
+        val fraction = (x / width.toFloat()).coerceIn(0f, 1f)
+        return (duracion * fraction).toLong().coerceIn(0L, duracion)
+    }
+
+    private fun mostrarPreviewSeek(positionMs: Long, durationMs: Long) {
+        if (durationMs <= 0L) return
+        val max = durationMs.toInt()
+        val progress = positionMs.coerceIn(0L, durationMs).toInt()
+        views.musicProgress?.max = max
+        views.musicProgressBlock?.max = max
+        views.musicProgressRing?.max = max
+        views.musicProgress?.progress = progress
+        views.musicProgressBlock?.progress = progress
+        views.musicProgressRing?.progress = progress
+        views.txtTimeCurrent?.text = formatearTiempo(positionMs)
+        views.txtTimeTotal?.text = formatearTiempo(durationMs)
     }
 
     private fun aplicarTemaSeleccionado() { aplicarTemaSeleccionadoManual(prefsCache.uiTheme) }
@@ -1754,6 +1851,7 @@ class HomeActivity : AppCompatActivity() {
         views.btnNext?.setOnClickListener { musicManager.siguiente() }; views.btnPrev?.setOnClickListener { musicManager.anterior() }
         views.btnShuffle?.setOnClickListener { musicManager.toggleShuffle() }
         views.btnRepeat?.setOnClickListener { musicManager.cicloRepeat() }
+        configurarSeekProgreso()
         views.musicWidget?.setOnClickListener { if (musicManager.esRadioActiva()) musicManager.togglePlayPause() }
         classicUi?.let { b ->
             views.btnModoNoche?.setOnClickListener { modoNocheForzado = if (_modoNocheForzado == "auto") "on" else if (_modoNocheForzado == "on") "off" else "auto"; aplicarModoNoche() }
@@ -1798,6 +1896,8 @@ class HomeActivity : AppCompatActivity() {
         private const val FM_WAVE_HEIGHT_DP = 104f
         private const val RADIO_WAVE_STOP_GRACE_MS = 1_200L
         private const val REDUCE_MOTION_SPEED_THRESHOLD_KMH = 30
+        private const val MUSIC_PROGRESS_STYLE_LINE = "line"
+        private const val MUSIC_PROGRESS_STYLE_BLOCK = "block"
 
 
         // Movido a funciones de instancia

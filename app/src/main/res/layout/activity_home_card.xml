@@ -805,12 +805,12 @@
                         style="@style/Widget.AppCompat.ProgressBar.Horizontal"
                         android:layout_width="0dp"
                         android:layout_height="8dp"
-                        android:layout_marginBottom="8dp"
+                        android:layout_marginBottom="12dp"
                         android:layout_marginHorizontal="6dp"
                         android:progress="40"
                         android:progressTint="#4CAF50"
                         android:progressBackgroundTint="#44FFFFFF"
-                        app:layout_constraintBottom_toTopOf="@id/txtTimeCurrent"
+                        app:layout_constraintBottom_toTopOf="@id/controlsLayout"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"/>
 
@@ -819,10 +819,23 @@
                         android:id="@+id/musicProgressBlock"
                         android:layout_width="0dp"
                         android:layout_height="20dp"
-                        android:layout_marginBottom="2dp"
+                        android:layout_marginBottom="6dp"
                         android:layout_marginHorizontal="6dp"
                         android:visibility="gone"
-                        app:layout_constraintBottom_toTopOf="@id/txtTimeCurrent"
+                        app:layout_constraintBottom_toTopOf="@id/controlsLayout"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"/>
+
+                    <View
+                        android:id="@+id/musicProgressTouch"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginHorizontal="6dp"
+                        android:background="@android:color/transparent"
+                        android:clickable="true"
+                        android:focusable="false"
+                        android:visibility="gone"
+                        app:layout_constraintBottom_toTopOf="@id/controlsLayout"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"/>
 
@@ -830,6 +843,7 @@
                         android:id="@+id/txtTimeCurrent"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:visibility="gone"
                         android:textColor="#BBFFFFFF"
                         android:textSize="10sp"
                         android:textStyle="bold"
@@ -841,6 +855,7 @@
                         android:id="@+id/txtTimeTotal"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:visibility="gone"
                         android:textColor="#BBFFFFFF"
                         android:textSize="10sp"
                         android:textStyle="bold"
@@ -862,8 +877,8 @@
                     <androidx.constraintlayout.widget.ConstraintLayout
                         android:id="@+id/controlsLayout"
                         android:layout_width="280dp"
-                        android:layout_height="64dp"
-                        android:layout_marginBottom="18dp"
+                        android:layout_height="76dp"
+                        android:layout_marginBottom="8dp"
                         android:background="@drawable/bg_controles_musica"
                         app:layout_constraintBottom_toBottomOf="parent"
                         app:layout_constraintStart_toStartOf="parent"

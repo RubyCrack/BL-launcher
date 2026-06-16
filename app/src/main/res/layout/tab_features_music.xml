@@ -31,6 +31,20 @@
                 android:fontFamily="@font/montserrat"
                 android:textStyle="bold" />
 
+            <ImageView
+                android:id="@+id/btnResumeInfo"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="10dp"
+                android:layout_marginEnd="6dp"
+                android:src="@drawable/ic_info_outline"
+                android:alpha="0.55"
+                android:scaleType="fitCenter"
+                android:contentDescription="Información"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
+
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="50dp"
@@ -85,6 +99,20 @@
                 android:textSize="18sp"
                 android:fontFamily="@font/montserrat"
                 android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/btnAlbumBackgroundInfo"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="10dp"
+                android:layout_marginEnd="6dp"
+                android:src="@drawable/ic_info_outline"
+                android:alpha="0.55"
+                android:scaleType="fitCenter"
+                android:contentDescription="Información"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -141,6 +169,20 @@
                 android:fontFamily="@font/montserrat"
                 android:textStyle="bold" />
 
+            <ImageView
+                android:id="@+id/btnMusicCanvasInfo"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="10dp"
+                android:layout_marginEnd="6dp"
+                android:src="@drawable/ic_info_outline"
+                android:alpha="0.55"
+                android:scaleType="fitCenter"
+                android:contentDescription="Información"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
+
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="50dp"
@@ -196,6 +238,20 @@
                 android:textSize="18sp"
                 android:fontFamily="@font/montserrat"
                 android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/btnCanvasIntensityInfo"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="10dp"
+                android:layout_marginEnd="6dp"
+                android:src="@drawable/ic_info_outline"
+                android:alpha="0.55"
+                android:scaleType="fitCenter"
+                android:contentDescription="Información"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -265,6 +321,20 @@
                 android:fontFamily="@font/montserrat"
                 android:textStyle="bold" />
 
+            <ImageView
+                android:id="@+id/btnVinylInfo"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="10dp"
+                android:layout_marginEnd="6dp"
+                android:src="@drawable/ic_info_outline"
+                android:alpha="0.55"
+                android:scaleType="fitCenter"
+                android:contentDescription="Información"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
+
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="50dp"
@@ -319,6 +389,20 @@
                 android:textSize="18sp"
                 android:fontFamily="@font/montserrat"
                 android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/btnMusicWidgetInfo"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="10dp"
+                android:layout_marginEnd="6dp"
+                android:src="@drawable/ic_info_outline"
+                android:alpha="0.55"
+                android:scaleType="fitCenter"
+                android:contentDescription="Información"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -381,6 +465,20 @@
                     android:fontFamily="@font/montserrat"
                     android:textStyle="bold" />
 
+                <ImageView
+                    android:id="@+id/btnWaveInfo"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="10dp"
+                    android:layout_marginEnd="6dp"
+                    android:src="@drawable/ic_info_outline"
+                    android:alpha="0.55"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Información"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?android:attr/selectableItemBackgroundBorderless" />
+
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="50dp"
@@ -426,19 +524,6 @@
                         android:clickable="true"
                         android:focusable="true" />
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/btnWaveInfo"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:layout_marginStart="12dp"
-                    android:gravity="center"
-                    android:text="ⓘ"
-                    android:textColor="#AAFFFFFF"
-                    android:textSize="22sp"
-                    android:visibility="gone"
-                    android:clickable="true"
-                    android:focusable="true" />
             </LinearLayout>
 
             <TextView
@@ -471,6 +556,20 @@
                 android:textSize="18sp"
                 android:fontFamily="@font/montserrat"
                 android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/btnProgressInfo"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="10dp"
+                android:layout_marginEnd="6dp"
+                android:src="@drawable/ic_info_outline"
+                android:alpha="0.55"
+                android:scaleType="fitCenter"
+                android:contentDescription="Información"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
 
             <LinearLayout
                 android:layout_width="wrap_content"

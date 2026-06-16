@@ -150,7 +150,7 @@ class SettingsActivity : AppCompatActivity() {
         SettingsAppSelectorController(this, profilePrefs, lifecycleScope, ioDispatcher)
     }
     private val settingsMusicController by lazy {
-        SettingsMusicController(this, profilePrefs, ::actualizarEstadoBoton)
+        SettingsMusicController(this, profilePrefs, ::actualizarEstadoBoton, ::mostrarPopupInfo)
     }
     private val settingsWifiController by lazy {
         SettingsWifiController(this, ::actualizarEstadoBoton)

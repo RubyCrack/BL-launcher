@@ -21,6 +21,7 @@ import kotlin.math.exp
  * Entrada:
  *   - [onMusicStateChanged]: llamar en cada nuevo MusicState para actualizar velocidad y hold.
  *   - [onNewAlbumArt]: llamar cuando llega (o desaparece) una nueva carátula.
+ *   - [onPreferenceChanged]: llamar tras refrescar prefs para aplicar vinilo/cuadrado al instante.
  *   - [onPause] / [onDestroy]: delegar los callbacks de ciclo de vida de la Activity.
  *
  * Sin dependencias de Context ni de View directas salvo la card recibida via [cardProvider].
@@ -60,6 +61,11 @@ class HomeVinylController(
         if (hasBitmap) mantenerImpulsoViniloSiHayTransicion()
         val state = stateProvider()
         state?.let(::extenderHoldViniloTrasPausa)
+        actualizarEfectoVinilo(state?.let(::debeGirarVinilo) == true)
+    }
+
+    fun onPreferenceChanged() {
+        val state = stateProvider()
         actualizarEfectoVinilo(state?.let(::debeGirarVinilo) == true)
     }
 
