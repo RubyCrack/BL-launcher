@@ -29,6 +29,7 @@ object JancarCanBusClient {
         val rpm: Int = UNKNOWN_INT,
         val speed: Int = UNKNOWN_INT,
         val gear: Int = UNKNOWN_INT,
+        val rangeKm: Int = UNKNOWN_INT,
         val coolantTemp: Int = UNKNOWN_INT,
         val ambientTemp: Int = UNKNOWN_INT,
         val leftTurn: Int = UNKNOWN_INT,
@@ -373,6 +374,7 @@ object JancarCanBusClient {
         _state.value = _state.value.copy(
             connected = true,
             gear = gear,
+            rangeKm = if (range >= 0) range else UNKNOWN_INT,
             rpm = if (rpm >= 0) rpm else UNKNOWN_INT,
             speed = if (speed >= 0) speed else UNKNOWN_INT,
             coolantTemp = coolant.toTelemetryInt(),

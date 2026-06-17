@@ -19,6 +19,9 @@ class SafeRouteView @JvmOverloads constructor(
     private var radarAhead = false
     private var hasRadar = false
     private var canLogActive = false
+    private var rangeKm = UNKNOWN_RANGE_KM
+    private var rangeText = ""
+    private var rangeTextWidth = 0f
     private var compact = false
 
     private var density = resources.displayMetrics.density
@@ -44,19 +47,49 @@ class SafeRouteView @JvmOverloads constructor(
     private val paintBadge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
+    private val paintRangeStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.4f * density
+        color = COLOR_SUB_DIM
+    }
+    private val paintRangeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = COLOR_RANGE
+    }
+
+    init {
+        isClickable = true
+        isFocusable = true
+    }
 
     fun setData(
         radarTitle: String?,
         radarDistance: String?,
         radarAhead: Boolean,
-        canLogActive: Boolean
+        canLogActive: Boolean,
+        rangeKm: Int = UNKNOWN_RANGE_KM
     ) {
         this.hasRadar = radarDistance != null
         this.radarTitle = radarTitle ?: "Sin radares"
         this.radarDistance = radarDistance ?: "--"
         this.radarAhead = radarAhead
         this.canLogActive = canLogActive
+        this.rangeKm = rangeKm
+        updateRangeText()
+        updateContentDescription()
         invalidate()
+    }
+
+    private fun updateRangeText() {
+        rangeText = if (hasValidRange()) "$rangeKm km" else ""
+        rangeTextWidth = if (rangeText.isNotEmpty()) paintSub.measureText(rangeText) else 0f
+    }
+
+    private fun updateContentDescription() {
+        val canState = if (canLogActive) "activo" else "apagado"
+        val canAction = if (canLogActive) "detener" else "iniciar"
+        val rangeText = if (hasValidRange()) " Autonomía $rangeKm kilómetros." else ""
+        contentDescription = "Ruta segura.$rangeText CAN LOG $canState. Toca para $canAction el registro CAN."
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -66,6 +99,8 @@ class SafeRouteView @JvmOverloads constructor(
         paintTitle.textSize = if (compact) 11f * density else 14f * density
         paintValue.textSize = if (compact) 30f * density else 46f * density
         paintSub.textSize = if (compact) 11f * density else 14f * density
+        paintRangeStroke.strokeWidth = if (compact) 1.2f * density else 1.4f * density
+        updateRangeText()
         badgeHalfWidth = if (compact) 50f * density else 64f * density
         badgeHalfHeight = if (compact) 13f * density else 15f * density
         badgeRadius = if (compact) 13f * density else 15f * density
@@ -101,6 +136,7 @@ class SafeRouteView @JvmOverloads constructor(
         }
 
         drawBadge(canvas, w * 0.80f, centerY - 2f * d)
+        drawRange(canvas, w * 0.80f, centerY + 28f * d)
     }
 
     private fun drawLarge(canvas: Canvas) {
@@ -126,7 +162,53 @@ class SafeRouteView @JvmOverloads constructor(
             paintValue.color = Color.WHITE
         }
 
+        drawRange(canvas, cx, h - 64f * d)
         drawBadge(canvas, cx, h - 28f * d)
+    }
+
+    private fun drawRange(canvas: Canvas, centerX: Float, centerY: Float) {
+        if (!hasValidRange()) return
+        val d = density
+        val batteryWidth = if (compact) 28f * d else 34f * d
+        val batteryHeight = if (compact) 13f * d else 15f * d
+        val capWidth = 3f * d
+        val gap = 7f * d
+        val totalWidth = batteryWidth + capWidth + gap + rangeTextWidth
+        val left = centerX - totalWidth / 2f
+        val top = centerY - batteryHeight / 2f
+        val right = left + batteryWidth
+        val bottom = top + batteryHeight
+        val fillInset = 3f * d
+        val fillLevel = (rangeKm / RANGE_VISUAL_FULL_KM).coerceIn(RANGE_VISUAL_MIN_FILL, 1f)
+
+        paintRangeStroke.color = COLOR_SUB_DIM
+        canvas.drawRoundRect(left, top, right, bottom, 4f * d, 4f * d, paintRangeStroke)
+        canvas.drawRoundRect(
+            right + 1f * d,
+            centerY - 4f * d,
+            right + capWidth,
+            centerY + 4f * d,
+            2f * d,
+            2f * d,
+            paintRangeStroke
+        )
+
+        paintRangeFill.color = when {
+            rangeKm <= RANGE_WARNING_KM -> COLOR_IDLE
+            else -> COLOR_RANGE
+        }
+        canvas.drawRoundRect(
+            left + fillInset,
+            top + fillInset,
+            left + fillInset + (batteryWidth - fillInset * 2f) * fillLevel,
+            bottom - fillInset,
+            2f * d,
+            2f * d,
+            paintRangeFill
+        )
+
+        paintSub.color = Color.WHITE
+        canvas.drawText(rangeText, right + capWidth + gap + rangeTextWidth / 2f, centerY + 5f * d, paintSub)
     }
 
     private fun drawBadge(canvas: Canvas, centerX: Float, centerY: Float) {
@@ -146,6 +228,9 @@ class SafeRouteView @JvmOverloads constructor(
         canvas.drawText(text, centerX, centerY + 5f * d, paintSub)
     }
 
+    private fun hasValidRange(): Boolean =
+        rangeKm in RANGE_MIN_KM..RANGE_MAX_KM
+
     /** Elipsis manual a ancho disponible: evita que un nombre largo se corte en seco. */
     private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
         if (paint.measureText(text) <= maxWidth) return text
@@ -162,5 +247,12 @@ class SafeRouteView @JvmOverloads constructor(
         private const val COLOR_ACTIVE = 0xFF4CAF50.toInt()
         private const val COLOR_IDLE = 0xFFFF7043.toInt()
         private const val COLOR_AHEAD = 0xFFFFA726.toInt()    // ámbar: radar en tu camino
+        private const val COLOR_RANGE = 0xFF64D2FF.toInt()
+        private const val UNKNOWN_RANGE_KM = Int.MIN_VALUE
+        private const val RANGE_MIN_KM = 0
+        private const val RANGE_MAX_KM = 2_000
+        private const val RANGE_WARNING_KM = 80
+        private const val RANGE_VISUAL_FULL_KM = 1_000f
+        private const val RANGE_VISUAL_MIN_FILL = 0.08f
     }
 }

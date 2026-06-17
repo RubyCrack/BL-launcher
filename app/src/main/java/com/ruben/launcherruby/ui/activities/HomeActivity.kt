@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
+import android.location.Location
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.TypedValue
@@ -49,7 +50,9 @@ import com.ruben.launcherruby.ui.home.HomeVinylController
 import com.ruben.launcherruby.ui.home.HomeStartupPermissionsController
 import com.ruben.launcherruby.ui.home.HomeStartupHealthController
 import com.ruben.launcherruby.ui.home.HomeTelemetryFormatter
+import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.core.common.LauncherBackgrounds
+import com.ruben.launcherruby.core.common.SolarDaylightCalculator
 import com.ruben.launcherruby.core.common.getSafeString
 import com.ruben.launcherruby.core.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -157,7 +160,10 @@ class HomeActivity : AppCompatActivity() {
     private var fmTunerModeActive = false
     private var performanceSafetyWidgetActive = false
     private var canLogActiveForSafety = false
+    private var pendingStopCanLogAfterPermission = false
+    private var latestRangeKmForSafety = CarTelemetryManager.UNKNOWN_INT
     private var latestMapSafetyState = MapSafetyState.State()
+    private var ultimaUbicacionModoNoche: Location? = null
 
     private val musicAppSelectorController by lazy {
         // FIX BUG 4: profilePrefs compartido — evita 3 instancias de ProfilePrefsManager
@@ -197,12 +203,14 @@ class HomeActivity : AppCompatActivity() {
             updateMapPosition = { loc ->
                 if (prefsCache.mapFusionOn) {
                     locationFusionAdapter.fuse(loc)?.let { fused ->
+                        actualizarUbicacionModoNoche(fused)
                         mapManager?.actualizarPosicion(fused)
                     }
                 } else {
                     // OFF: olvida el estado para que un re-ON arranque limpio,
                     // sin vetar el primer fix contra una posición antigua.
                     locationFusionAdapter.reset()
+                    actualizarUbicacionModoNoche(loc)
                     mapManager?.actualizarPosicion(loc)
                 }
             },
@@ -928,6 +936,10 @@ class HomeActivity : AppCompatActivity() {
     private fun onTelemetryUiStateChanged(state: TelemetryUiState) {
         LauncherEventBus.updateTelemetry(state.status, state.statusDetail)
         actualizarEstadoTelemetriaPerformance(state.status)
+        if (state.rangeKm != latestRangeKmForSafety) {
+            latestRangeKmForSafety = state.rangeKm
+            actualizarPerformanceSafetyWidget()
+        }
 
         if (state.requiresWeatherFallback) {
             viewModel.weatherManager.actualizarTemperaturaCanbus(null)
@@ -1001,7 +1013,8 @@ class HomeActivity : AppCompatActivity() {
                 radarTitle = radar?.title,
                 radarDistance = radar?.distanceText,
                 radarAhead = radar?.ahead == true,
-                canLogActive = canLogActiveForSafety
+                canLogActive = canLogActiveForSafety,
+                rangeKm = latestRangeKmForSafety
             )
         }
         views.safeRouteViewCard?.let(::apply)
@@ -1333,10 +1346,23 @@ class HomeActivity : AppCompatActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (startupPermissionsController.onRequestPermissionsResult(requestCode)) return
-        if (requestCode != REQ_RECORD_AUDIO) return
-        val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            gestionarVisualizador(musicManager.state.value)
+        when (requestCode) {
+            REQ_RECORD_AUDIO -> {
+                val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    gestionarVisualizador(musicManager.state.value)
+                }
+            }
+            REQ_CAN_LOG_WRITE_STORAGE -> {
+                val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+                if (granted && pendingStopCanLogAfterPermission) {
+                    pendingStopCanLogAfterPermission = false
+                    CanBusDiagnosticLogger.stopSession()
+                } else {
+                    pendingStopCanLogAfterPermission = false
+                    AlertUtils.show(this, "Permiso denegado. Usa Elegir carpeta para guardar el log.")
+                }
+            }
         }
     }
 
@@ -1702,9 +1728,26 @@ class HomeActivity : AppCompatActivity() {
         aplicarModoNoche()
     }
 
+    private fun actualizarUbicacionModoNoche(location: Location) {
+        val anterior = ultimaUbicacionModoNoche
+        if (anterior != null && location.distanceTo(anterior) < SOLAR_LOCATION_REFRESH_DISTANCE_M) return
+        ultimaUbicacionModoNoche = Location(location)
+        if (_modoNocheForzado == "auto") aplicarModoNoche()
+    }
+
     private fun esHoraNocturna(): Boolean {
+        ultimaUbicacionModoNoche?.let { location ->
+            SolarDaylightCalculator.isNight(location.latitude, location.longitude)?.let { return it }
+        }
         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return h !in 7..19
+        val inicio = profilePrefs.getInt(Prefs.Key.NOCHE_HORA_INI, 21).coerceIn(0, 23)
+        val fin = profilePrefs.getInt(Prefs.Key.NOCHE_HORA_FIN, 7).coerceIn(0, 23)
+        if (inicio == fin) return true
+        return if (inicio < fin) {
+            h in inicio until fin
+        } else {
+            h >= inicio || h < fin
+        }
     }
     private fun comprobarModoNocheAutomatico() { if (_modoNocheForzado == "auto") aplicarModoNoche() }
 
@@ -1852,6 +1895,7 @@ class HomeActivity : AppCompatActivity() {
         views.btnShuffle?.setOnClickListener { musicManager.toggleShuffle() }
         views.btnRepeat?.setOnClickListener { musicManager.cicloRepeat() }
         configurarSeekProgreso()
+        configurarCanBusLogToggle()
         views.musicWidget?.setOnClickListener { if (musicManager.esRadioActiva()) musicManager.togglePlayPause() }
         classicUi?.let { b ->
             views.btnModoNoche?.setOnClickListener { modoNocheForzado = if (_modoNocheForzado == "auto") "on" else if (_modoNocheForzado == "on") "off" else "auto"; aplicarModoNoche() }
@@ -1867,6 +1911,29 @@ class HomeActivity : AppCompatActivity() {
             // 4 líneas eran no-ops. El cableado real es configurarBotonesMapaCard().
             b.weatherWidget.setOnClickListener { viewModel.weatherManager.pedirConPrefs(true) }
         }
+    }
+
+    private fun configurarCanBusLogToggle() {
+        views.safeRouteViewCard?.setOnClickListener { alternarRegistroCanBusDesdeHome() }
+        views.safeRouteViewPerformance?.setOnClickListener { alternarRegistroCanBusDesdeHome() }
+    }
+
+    private fun alternarRegistroCanBusDesdeHome() {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) {
+            CanBusDiagnosticLogger.startSession(this)
+            return
+        }
+
+        if (!CanBusDiagnosticLogger.requiresLegacyWritePermission(applicationContext)) {
+            CanBusDiagnosticLogger.stopSession()
+            return
+        }
+
+        pendingStopCanLogAfterPermission = true
+        requestPermissions(
+            arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+            REQ_CAN_LOG_WRITE_STORAGE
+        )
     }
 
     private fun sincronizarLedsFisicos(c: Int?) {
@@ -1892,10 +1959,12 @@ class HomeActivity : AppCompatActivity() {
         private val COLOR_TEXT_MUTED    = "#66FFFFFF".toColorInt()
 
         private const val REQ_RECORD_AUDIO = 1001
+        private const val REQ_CAN_LOG_WRITE_STORAGE = 1002
         private const val GATING_TACHO_MS = 25L
         private const val FM_WAVE_HEIGHT_DP = 104f
         private const val RADIO_WAVE_STOP_GRACE_MS = 1_200L
         private const val REDUCE_MOTION_SPEED_THRESHOLD_KMH = 30
+        private const val SOLAR_LOCATION_REFRESH_DISTANCE_M = 10_000f
         private const val MUSIC_PROGRESS_STYLE_LINE = "line"
         private const val MUSIC_PROGRESS_STYLE_BLOCK = "block"
 

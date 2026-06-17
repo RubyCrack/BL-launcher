@@ -75,6 +75,7 @@ class CarTelemetryManager(
         val puertaAbierta:       Int     = UNKNOWN_INT,
         val doorMask:            Int     = UNKNOWN_INT,
         val lightMask:           Int     = UNKNOWN_INT,
+        val rangeKm:             Int     = UNKNOWN_INT,
         val rpm:                 Int           = 0,
         val velocidad:           Int           = 0,
         val canRpm:              Int     = UNKNOWN_INT,
@@ -535,6 +536,7 @@ class CarTelemetryManager(
                 nativeState.speed != UNKNOWN_INT
         val hasAnyData =
             hasDriveData ||
+                nativeState.rangeKm != UNKNOWN_INT ||
                 nativeState.ambientTemp != UNKNOWN_INT ||
                 nativeState.coolantTemp != UNKNOWN_INT
 
@@ -551,6 +553,7 @@ class CarTelemetryManager(
         val new = resolverPrioridades(old.copy(
             canRpm = nativeState.rpm.takeIf { it != UNKNOWN_INT } ?: old.canRpm,
             canSpeed = nativeState.speed.takeIf { it != UNKNOWN_INT } ?: old.canSpeed,
+            rangeKm = nativeState.rangeKm.takeIf(::isValidRangeKm) ?: old.rangeKm,
             temperaturaExterior = nativeAmbient ?: old.temperaturaExterior,
             lucesEncendidas = anyActive(nativeState.leftTurn, nativeState.rightTurn, nativeState.hazard)
                 .toTelemetryInt(old.lucesEncendidas),
@@ -680,6 +683,7 @@ class CarTelemetryManager(
                 frenoActivo         = UNKNOWN_INT,
                 temperaturaExterior = UNKNOWN_INT,
                 puertaAbierta       = UNKNOWN_INT,
+                rangeKm             = UNKNOWN_INT,
                 tempHvacConductor   = UNKNOWN_FLOAT,
                 canRpm              = UNKNOWN_INT,
                 canSpeed            = UNKNOWN_INT,
@@ -750,6 +754,9 @@ class CarTelemetryManager(
     private fun isValidExteriorTempC(value: Int): Boolean =
         value in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C
 
+    private fun isValidRangeKm(value: Int): Boolean =
+        value in RANGE_KM_MIN..RANGE_KM_MAX
+
     private fun decodeJancarOutsideTempC(rawValue: Int): Int? {
         if (rawValue == UNKNOWN_INT || rawValue == JANCAR_OUTSIDE_TEMP_UNKNOWN) return null
 
@@ -791,6 +798,8 @@ class CarTelemetryManager(
         const val LIGHT_MASK_HAZARD = 1 shl 2
         private const val EXTERIOR_TEMP_MIN_C = -45
         private const val EXTERIOR_TEMP_MAX_C = 65
+        private const val RANGE_KM_MIN = 0
+        private const val RANGE_KM_MAX = 2_000
         private const val JANCAR_OUTSIDE_TEMP_UNKNOWN = 255
         private const val JANCAR_TEMP_HIGH_MASK = 0xFF00
         private const val JANCAR_TEMP_HIGH_SHIFT = 8

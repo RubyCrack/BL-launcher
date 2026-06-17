@@ -101,7 +101,7 @@ class MapManager(
 ) : OnMapReadyCallback {
 
     companion object {
-        private const val ZOOM_NORMAL                = 17.5f
+        private const val ZOOM_NORMAL                = 17.0f
         // TILT=0 OBLIGATORIO para PowerVR GE8300:
         // Con perspectiva (tilt>0) Maps rasteriza superficie 2-3x mayor
         // → fill-rate limitado causa drops de frame sostenidos.
@@ -115,7 +115,7 @@ class MapManager(
         private const val UMBRAL_MOVIMIENTO_DEG      = 2.7e-6
 
         // PERF: fallback conservador cuando el coche está casi parado.
-        private const val UMBRAL_CAM_MOVIMIENTO_M    = 5.0f
+        private const val UMBRAL_CAM_MOVIMIENTO_M    = 2.0f
         private const val UMBRAL_CAM_ROTACION_GRADOS = 5.0f
         private const val CAMERA_FOLLOW_MIN_FRAME_MS = 50L
         private const val CAMERA_SMOOTH_MIN_SPEED_MPS = 1.0f
@@ -624,7 +624,9 @@ class MapManager(
         bearingGps: Float,
         ahoraMs: Long
     ) {
-        ultimaVelocidadMps = if (location.hasSpeed()) location.speed else 0f
+        val velocidadGps = if (location.hasSpeed()) location.speed else 0f
+        val velocidadInferida = calcularVelocidadInferida(nuevoLat, nuevoLng, ahoraMs)
+        ultimaVelocidadMps = maxOf(velocidadGps, velocidadInferida)
         registrarMuestraGpsDiagnostic(location, nuevoLat, nuevoLng, tieneBearing, bearingGps, ahoraMs)
 
         if (ultimoTickGpsTime > 0L) {
@@ -648,6 +650,22 @@ class MapManager(
         googleMap?.let { map ->
             radarOverlay.animarRadarCercano(map, location)
         }
+    }
+
+    private fun calcularVelocidadInferida(nuevoLat: Double, nuevoLng: Double, ahoraMs: Long): Float {
+        val posicionAnterior = miUbicacion ?: return 0f
+        val deltaMs = ahoraMs - ultimoTickGpsTime
+        if (deltaMs <= 0L) return 0f
+
+        Location.distanceBetween(
+            posicionAnterior.latitude,
+            posicionAnterior.longitude,
+            nuevoLat,
+            nuevoLng,
+            distBuffer
+        )
+        val distanciaM = distBuffer[0]
+        return distanciaM / (deltaMs / 1_000f)
     }
 
     private fun actualizarSafetyState(location: Location, tieneBearing: Boolean, bearingGps: Float) {
@@ -1001,7 +1019,7 @@ class MapManager(
     /**
      * FIX-DISTBUFFER: FloatArray(1) pre-allocado — cero alloc por llamada.
      * Solo usado en moverCamaraSiNecesario donde la precisión Haversine
-     * es necesaria para el umbral métrico de 5m.
+     * es necesaria para el umbral métrico de cámara.
      */
     private fun distanciaLatLng(p1: LatLng, p2: LatLng): Float {
         Location.distanceBetween(
