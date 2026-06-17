@@ -8,8 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -124,16 +127,27 @@ class SettingsHealthStatusController(
 
     private fun crearHeaderColapsable(container: ViewGroup, titulo: String): TextView {
         val d = container.resources.displayMetrics.density
+        val lightTheme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) == "Light"
         return TextView(container.context).apply {
             text = "▸  $titulo"
-            setTextColor(0xFFFFFFFF.toInt())
-            textSize = 14f
+            setTextColor(if (lightTheme) LIGHT_HEADER_TEXT else Color.WHITE)
+            textSize = 16f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             val pad = (12 * d).toInt()
             setPadding(pad, pad, pad, pad)
+            minHeight = (HEADER_MIN_HEIGHT_DP * d).toInt()
+            gravity = Gravity.CENTER_VERTICAL
+            includeFontPadding = false
             isClickable = true
             isFocusable = true
-            setBackgroundColor(0x14FFFFFF)
+            background = GradientDrawable().apply {
+                setColor(if (lightTheme) LIGHT_HEADER_BACKGROUND else DARK_HEADER_BACKGROUND)
+                cornerRadius = HEADER_CORNER_RADIUS_DP * d
+                setStroke(
+                    (HEADER_STROKE_WIDTH_DP * d).toInt().coerceAtLeast(1),
+                    if (lightTheme) LIGHT_HEADER_STROKE else DARK_HEADER_STROKE
+                )
+            }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -431,6 +445,14 @@ class SettingsHealthStatusController(
     }
 
     private companion object {
+        private const val HEADER_MIN_HEIGHT_DP = 56
+        private const val HEADER_CORNER_RADIUS_DP = 12f
+        private const val HEADER_STROKE_WIDTH_DP = 1
+        private const val LIGHT_HEADER_TEXT = 0xFF252936.toInt()
+        private const val LIGHT_HEADER_BACKGROUND = 0xFFF3F5F8.toInt()
+        private const val LIGHT_HEADER_STROKE = 0x22000000
+        private const val DARK_HEADER_BACKGROUND = 0x14FFFFFF
+        private const val DARK_HEADER_STROKE = 0x22FFFFFF
         private const val TORQUE_PACKAGE = "org.prowl.torque"
         private const val AGE_MINUTE_SECONDS = 60L
         private const val DOOR_DRIVER = 1
