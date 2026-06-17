@@ -21,6 +21,7 @@ data class TelemetryUiState(
     val ambientTemp: Int = -1,
     val lightsMask: Int = -1,
     val doorsMask: Int = -1,
+    val rangeKm: Int = CarTelemetryManager.UNKNOWN_INT,
     val rawState: CarTelemetryManager.CarState = CarTelemetryManager.CarState()
 )
 

@@ -246,6 +246,13 @@ class MusicManager(
             ctrlPackage
         }
 
+    /**
+     * Paquete que debe ver la UI. La radio FM puede llegar por MediaSession de
+     * com.jancar.services/bluetooth/music, pero visualmente debe comportarse como la app Radio.
+     */
+    private fun paqueteVisualParaSesion(ctrlPackage: String): String =
+        paquetePersistibleParaSesion(ctrlPackage) ?: ctrlPackage
+
     private fun perfilActual(): AppProfile? =
         perfilCache ?: controladorActivo?.let { ctrl ->
             perfilEfectivo(ctrl.packageName, ctrl.metadata, ctrl.playbackState)
@@ -575,7 +582,7 @@ class MusicManager(
 
     fun radioUsaSkip(): Boolean {
         controladorActivo ?: return false
-        return perfilActual()?.usaSkipParaEmisora == true
+        return esRadioFmNativaOem() || perfilActual()?.usaSkipParaEmisora == true
     }
 
     fun tienePermisoNotificaciones(): Boolean =
@@ -664,7 +671,10 @@ class MusicManager(
             }
         }
 
-        nuevo?.packageName?.let { precargarNombreApp(it) }
+        nuevo?.packageName?.let {
+            precargarNombreApp(it)
+            precargarNombreApp(paqueteVisualParaSesion(it))
+        }
         JancarMediaSourceClient.captureSnapshot()
         requestUpdate()
     }
@@ -726,8 +736,12 @@ class MusicManager(
         val perfil        = perfilActual()
         val estadoInt     = playbackState?.state ?: PlaybackState.STATE_NONE
 
-        val reproduciendo = perfil?.estadosReproduciendo?.contains(estadoInt)
-            ?: (estadoInt == PlaybackState.STATE_PLAYING)
+        val reproduciendo = if (fuenteEsRadioNativa(ctrl.packageName)) {
+            true
+        } else {
+            perfil?.estadosReproduciendo?.contains(estadoInt)
+                ?: (estadoInt == PlaybackState.STATE_PLAYING)
+        }
 
         // OPT: leer los strings de MediaMetadata una sola vez. Antes TITLE se releía hasta 4×
         // y ARTIST 2× por publicación, repartidos entre los helpers — cada getString es un
@@ -899,12 +913,13 @@ class MusicManager(
         // compatController es estable. soporta* sale de las acciones que anuncia la sesión.
         val c = compatController
         val acciones = c?.playbackState?.actions ?: 0L
+        val paqueteVisual = paqueteVisualParaSesion(p.packageName)
         val nuevo = MusicState(
             titulo                = p.titulo,
             artista               = p.artista,
             album                 = p.album,
             reproduciendo         = p.reproduciendo,
-            paqueteApp            = p.packageName,
+            paqueteApp            = paqueteVisual,
             appName               = nombreFuente(p.packageName),
             duracion              = if (p.perfil?.ignorarDuracion == true) 0L
             else p.meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
@@ -929,6 +944,7 @@ class MusicManager(
         esGenerica: Boolean,
         esRadioNativaSinCaratula: Boolean
     ) {
+        val paqueteVisual = paqueteVisualParaSesion(packageName)
         if (esRadioNativaSinCaratula) {
             val frecuencia = radioDetector.extraerFrecuencia(titulo)
                 ?: radioDetector.extraerFrecuencia(artista)
@@ -940,7 +956,7 @@ class MusicManager(
                 titulo = textoPrincipal,
                 artista = "",
                 reproduciendo = reproduciendo,
-                paqueteApp = packageName,
+                paqueteApp = paqueteVisual,
                 appName = nombreFuente(packageName),
                 esCaratulaParaPalette = false,
                 esRadioNativaSinCaratula = true,
@@ -956,7 +972,7 @@ class MusicManager(
                 titulo                = artista.substringAfter(" - ").trim(),
                 artista               = artista.substringBefore(" - ").trim(),
                 reproduciendo         = reproduciendo,
-                paqueteApp            = packageName,
+                paqueteApp            = paqueteVisual,
                 appName               = nombreFuente(packageName),
                 esCaratulaParaPalette = !esGenerica
             ).also { ultimoEstadoRadioValido = it }
@@ -965,7 +981,7 @@ class MusicManager(
                 ?: MusicState(
                     titulo                = perfil.nombreMostrable ?: "",
                     reproduciendo         = reproduciendo,
-                    paqueteApp            = packageName,
+                    paqueteApp            = paqueteVisual,
                     appName               = nombreFuente(packageName),
                     esCaratulaParaPalette = false
                 )

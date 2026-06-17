@@ -99,6 +99,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             ambientTemp = state.temperaturaExterior,
             lightsMask = state.lucesEncendidas,
             doorsMask = state.puertaAbierta,
+            rangeKm = state.rangeKm,
             rawState = state
         )
     }
