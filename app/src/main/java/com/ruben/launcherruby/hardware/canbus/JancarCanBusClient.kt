@@ -309,6 +309,12 @@ object JancarCanBusClient {
                 reply.readException()
                 reply
             }
+        } catch (t: Throwable) {
+            // En ruta de excepción (binder muerto, RemoteException, readException()) el
+            // reply NUNCA llega al caller, así que el caller no puede reciclarlo. Sin esto
+            // se fuga un Parcel del pool por cada transacción fallida → reciclar aquí.
+            reply.recycle()
+            throw t
         } finally {
             data.recycle()
         }

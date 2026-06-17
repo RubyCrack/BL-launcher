@@ -603,7 +603,13 @@ class MapManager(
             lng          = location.longitude,
             tieneBearing = location.hasBearing() && location.speed > 0.5f,
             bearingGps   = location.bearing,
-            ahoraMs      = System.currentTimeMillis()
+            // CONTRATO DE RELOJ: ahoraMs solo se usa para restas de tiempo
+            // (velocidad inferida, duración de animación, throttle de log). Debe ser
+            // monotónico — SystemClock.elapsedRealtime(), NUNCA System.currentTimeMillis():
+            // en la head unit el reloj de pared salta al recibir hora por GPS/CAN tras el
+            // boot; un salto atrás dejaría deltaMs<=0 (velocidad inferida clavada en 0) y
+            // uno adelante inflaría el dt. Mismo contrato que LocationFusionEngine.
+            ahoraMs      = SystemClock.elapsedRealtime()
         )
 
         if (gpsUpdatePending.compareAndSet(false, true)) {

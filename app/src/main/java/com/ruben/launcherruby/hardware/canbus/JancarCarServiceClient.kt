@@ -117,7 +117,17 @@ object JancarCarServiceClient {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
             while (isActive) {
-                readSnapshot()
+                // Una excepción no atrapada en readSnapshot (p.ej. reply mal formado) mataría
+                // este coroutine; con SupervisorJob a nivel de scope NO se reinicia, y el rebind
+                // solo se dispara ante binder death — no ante un crash del loop. Resultado: la
+                // telemetría ICar (rpm/velocidad/puertas/temp) se detendría en silencio para
+                // siempre. Atrapar aquí mantiene el poll vivo ante una muestra mala puntual.
+                // Mismo criterio que JancarMediaSourceClient.readSource().
+                try {
+                    readSnapshot()
+                } catch (error: Exception) {
+                    CanBusDiagnosticLogger.log("ICAR_POLL_ERROR ${error.javaClass.simpleName}:${error.message}")
+                }
                 delay(POLL_INTERVAL_MS)
             }
         }
