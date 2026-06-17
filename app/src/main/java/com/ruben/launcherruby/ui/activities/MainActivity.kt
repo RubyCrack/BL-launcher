@@ -326,7 +326,7 @@ class MainActivity : AppCompatActivity() {
             // FIX-CTX-LEAK: applicationContext, no `this`. MusicManager registra un listener
             // en el MediaSessionManager de proceso; pasar la Activity la pinnearía.
             musicManager   = MusicManager(applicationContext, profilePrefs)
-            weatherManager = WeatherManager(this)
+            weatherManager = WeatherManager(applicationContext, profilePrefs)
             observarFlujosDeDatos()
         }
         binding.root.post { if (!isDestroyed) iniciarTTS() }

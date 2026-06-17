@@ -76,6 +76,12 @@ import kotlin.coroutines.resumeWithException
  */
 class WeatherManager(
     context: Context,
+    // FIX-C2/C3 (completado): ProfilePrefsManager recibido por constructor para compartir
+    // la MISMA instancia que CarTelemetryManager/MusicManager (HomeViewModel/MainActivity).
+    // Antes WeatherManager creaba la suya con ProfilePrefsManager(appContext): tras un
+    // setActiveProfile() en la instancia compartida, la suya quedaba con el perfil viejo
+    // y leía UNIDAD_TEMP/LAT_DEFAULT/LON_DEFAULT (claves perfiladas) del perfil equivocado.
+    private val profilePrefs: ProfilePrefsManager,
     private val ioDispatcher: CoroutineDispatcher   = DispatcherProvider.io,
     private val mainDispatcher: CoroutineDispatcher = DispatcherProvider.main
 ) {
@@ -102,7 +108,6 @@ class WeatherManager(
 
     private val appContext: Context        = context.applicationContext
     private val prefs: SharedPreferences? = appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-    private val profilePrefs = ProfilePrefsManager(appContext)
 
     private var scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val _state = MutableStateFlow(WeatherState())

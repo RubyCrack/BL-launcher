@@ -26,7 +26,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val profilePrefs = ProfilePrefsManager(application)
 
     val carManager = CarTelemetryManager(application, profilePrefs)
-    val weatherManager = WeatherManager(application)
+    val weatherManager = WeatherManager(application, profilePrefs)
     val musicManager = MusicManager(application, profilePrefs)
 
     private val _telemetryUiState = MutableStateFlow(TelemetryUiState())
