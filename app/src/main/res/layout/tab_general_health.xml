@@ -10,7 +10,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="System Health"
+        android:text="Estado del sistema"
         android:textColor="#FFFFFF"
         android:textSize="18sp"
         android:fontFamily="@font/montserrat"
@@ -206,7 +206,7 @@
     <TextView
         android:id="@+id/btnShowDiagnosticAlerts"
         android:layout_width="190dp"
-        android:layout_height="42dp"
+        android:layout_height="48dp"
         android:layout_gravity="end"
         android:layout_marginTop="8dp"
         android:layout_marginBottom="8dp"
@@ -217,13 +217,13 @@
         android:gravity="center"
         android:text="VER AVISOS"
         android:textColor="#FFFFFF"
-        android:textSize="12sp"
+        android:textSize="14sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/btnOpenTorque"
         android:layout_width="190dp"
-        android:layout_height="42dp"
+        android:layout_height="48dp"
         android:layout_gravity="end"
         android:layout_marginTop="8dp"
         android:layout_marginBottom="8dp"
@@ -234,7 +234,7 @@
         android:gravity="center"
         android:text="ABRIR TORQUE"
         android:textColor="#FFFFFF"
-        android:textSize="12sp"
+        android:textSize="14sp"
         android:textStyle="bold" />
 
         <LinearLayout
@@ -270,7 +270,7 @@
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
-        android:layout_height="42dp"
+        android:layout_height="48dp"
         android:layout_marginBottom="8dp">
 
         <TextView
@@ -284,7 +284,7 @@
             android:gravity="center"
             android:text="AUTO"
             android:textColor="#FFFFFF"
-            android:textSize="11sp"
+            android:textSize="14sp"
             android:textStyle="bold"
             app:layout_constraintEnd_toStartOf="@id/btnTelemetryAutoAi"
             app:layout_constraintHorizontal_chainStyle="spread_inside"
@@ -303,7 +303,7 @@
             android:gravity="center"
             android:text="AUTOAI"
             android:textColor="#FFFFFF"
-            android:textSize="11sp"
+            android:textSize="14sp"
             android:textStyle="bold"
             app:layout_constraintEnd_toStartOf="@id/btnTelemetryIcar"
             app:layout_constraintStart_toEndOf="@id/btnTelemetryAuto"
@@ -321,7 +321,7 @@
             android:gravity="center"
             android:text="ICAR"
             android:textColor="#FFFFFF"
-            android:textSize="11sp"
+            android:textSize="14sp"
             android:textStyle="bold"
             app:layout_constraintEnd_toStartOf="@id/btnTelemetryTorque"
             app:layout_constraintStart_toEndOf="@id/btnTelemetryAutoAi"
@@ -339,7 +339,7 @@
             android:gravity="center"
             android:text="TORQUE"
             android:textColor="#FFFFFF"
-            android:textSize="11sp"
+            android:textSize="14sp"
             android:textStyle="bold"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toEndOf="@id/btnTelemetryIcar"
@@ -536,7 +536,7 @@
     <TextView
         android:id="@+id/btnTestMap"
         android:layout_width="190dp"
-        android:layout_height="42dp"
+        android:layout_height="48dp"
         android:layout_gravity="end"
         android:layout_marginTop="8dp"
         android:layout_marginBottom="8dp"
@@ -547,7 +547,7 @@
         android:gravity="center"
         android:text="PROBAR MAPA"
         android:textColor="#FFFFFF"
-        android:textSize="12sp"
+        android:textSize="14sp"
         android:textStyle="bold" />
 
         <LinearLayout
@@ -801,7 +801,7 @@
     <TextView
         android:id="@+id/btnApplyRadioMode"
         android:layout_width="220dp"
-        android:layout_height="42dp"
+        android:layout_height="48dp"
         android:layout_gravity="end"
         android:layout_marginTop="8dp"
         android:layout_marginBottom="8dp"
@@ -812,7 +812,7 @@
         android:gravity="center"
         android:text="APLICAR MODO RADIO"
         android:textColor="#FFFFFF"
-        android:textSize="12sp"
+        android:textSize="14sp"
         android:textStyle="bold" />
 
         <LinearLayout
@@ -838,7 +838,7 @@
             android:fontFamily="@font/montserrat"
             android:text="Destino: Descargas/BlackBird/CanBusLogs"
             android:textColor="#88FFFFFF"
-            android:textSize="13sp" />
+            android:textSize="14sp" />
 
         <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/switchAutoStartCanLog"
@@ -867,7 +867,7 @@
                 android:gravity="center"
                 android:text="INICIAR REGISTRO CAN"
                 android:textColor="#FFFFFF"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:textStyle="bold"
                 app:layout_constraintEnd_toStartOf="@id/btnStopCanLog"
                 app:layout_constraintHorizontal_chainStyle="spread_inside"
@@ -886,7 +886,7 @@
                 android:gravity="center"
                 android:text="DETENER Y GUARDAR"
                 android:textColor="#FFFFFF"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:textStyle="bold"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toEndOf="@id/btnStartCanLog"
@@ -896,7 +896,7 @@
 
         <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_marginTop="10dp">
 
             <TextView
@@ -910,7 +910,7 @@
                 android:gravity="center"
                 android:text="ELEGIR CARPETA"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="14sp"
                 android:textStyle="bold"
                 app:layout_constraintEnd_toStartOf="@id/btnDefaultCanLogFolder"
                 app:layout_constraintHorizontal_chainStyle="spread_inside"
@@ -929,7 +929,7 @@
                 android:gravity="center"
                 android:text="USAR PREDETERMINADA"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="14sp"
                 android:textStyle="bold"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toEndOf="@id/btnChooseCanLogFolder"
@@ -940,7 +940,7 @@
         <TextView
             android:id="@+id/btnExportDiagnostics"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="56dp"
             android:layout_marginTop="10dp"
             android:background="@drawable/perfil_borde"
             android:clickable="true"
@@ -949,7 +949,7 @@
             android:gravity="center"
             android:text="EXPORTAR DIAGNÓSTICO COMPLETO"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textSize="14sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>
