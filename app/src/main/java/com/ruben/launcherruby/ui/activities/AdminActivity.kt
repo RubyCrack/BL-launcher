@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.Outline
 import android.location.Geocoder
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -35,7 +34,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import java.io.File
-import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /**
@@ -312,11 +310,23 @@ class AdminActivity : AppCompatActivity() {
     }
 
     private suspend fun resolverCoordenadas(ubicacion: String): Pair<Double, Double>? {
-        obtenerDireccionGeocoder(ubicacion)?.let { address ->
+        geocoderConTimeout(ubicacion)?.let { address ->
             return address.latitude to address.longitude
         }
         return fallbackCoordenadasNominatim(ubicacion)
     }
+
+    /**
+     * El Geocoder nativo es bloqueante; en el AC8257 con GMS parcheado puede colgarse ~20s y dejar
+     * el guardado de ubicación congelado (botón deshabilitado, sin finish y sin llegar al fallback).
+     * Lo acotamos a 3s sobre un hilo de IO (pool multi-hilo → el temporizador puede dispararse aunque
+     * la llamada nativa siga bloqueada) y caemos a Nominatim. Mismo patrón que WeatherManager
+     * (FIX-GEOCODER-ASYNC).
+     */
+    private suspend fun geocoderConTimeout(ubicacion: String): android.location.Address? =
+        withTimeoutOrNull(GEOCODER_TIMEOUT_MS) {
+            withContext(DispatcherProvider.io) { obtenerDireccionGeocoder(ubicacion) }
+        }
 
     private fun obtenerDireccionGeocoder(ubicacion: String): android.location.Address? {
         return try {
@@ -472,6 +482,9 @@ class AdminActivity : AppCompatActivity() {
     private companion object {
         // Foto de perfil = contenedor de 160dp en activity_admin.xml.
         private const val AVATAR_FALLBACK_DP = 160
+
+        // Tope del Geocoder nativo bloqueante (ver geocoderConTimeout).
+        private const val GEOCODER_TIMEOUT_MS = 3_000L
 
         /**
          * FIX-HTTP-SINGLETON: cliente OkHttp a nivel de proceso.

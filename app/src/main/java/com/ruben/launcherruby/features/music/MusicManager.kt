@@ -204,6 +204,9 @@ class MusicManager(
     // heurística esRadioGenerica + su caché). Pura, sin Context ni sesión.
     private val radioDetector = RadioMetadataDetector()
 
+    // Resolución del estado/carátula extraída a un núcleo puro (comparte radioDetector).
+    private val stateBuilder = MusicStateBuilder(radioDetector)
+
     private var perfilCache: AppProfile? = null
 
     private fun perfilEfectivo(
@@ -291,6 +294,7 @@ class MusicManager(
     // FIX-C2: profilePrefs ahora es parámetro del constructor (ver firma de clase).
     private val publicationLock = Any()
     private val lifecycleGeneration = AtomicLong(0L)
+    // Continuidad de radio y caché de regex viven ahora en stateBuilder.
 
     // AUDIT Codex música #1: registrar mediaCallback con un Handler de Main.
     // Sin Handler, MediaController.Callback puede llegar por Binder/otro hilo en
@@ -298,15 +302,8 @@ class MusicManager(
     // perfilCache (documentado Main-thread). Mismo criterio que FIX-SESSION-THREAD.
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private var ultimoEstadoRadioValido: MusicState? = null
-    private var ultimaCaratulaRadioValida: Bitmap? = null
-
     // FIX-BITMAP: escalado/caché de carátula extraído de este God-manager.
     private val albumArt = AlbumArtProcessor()
-
-    private var lastRegexTitle: String? = null
-    private var lastRegexArtist: String? = null
-    private var lastRegexResult: Boolean = false
 
     private var paquetePreferidoCached: String? =
         profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
@@ -420,13 +417,10 @@ class MusicManager(
         synchronized(publicationLock) {
             _state.value    = MusicState()
             _caratula.value = null
-            ultimoEstadoRadioValido   = null
-            ultimaCaratulaRadioValida = null
+            stateBuilder.reset()
             albumArt.reset()
             perfilCache               = null
             radioDetector.reset()
-            lastRegexTitle            = null
-            lastRegexArtist           = null
         }
     }
 
@@ -634,12 +628,9 @@ class MusicManager(
         controladorActivo?.unregisterCallback(mediaCallback)
         controladorActivo          = nuevo
         perfilCache                = null
-        ultimoEstadoRadioValido    = null
-        ultimaCaratulaRadioValida  = null
+        stateBuilder.reset()
         radioDetector.reset()
         albumArt.invalidateTitleKey()
-        lastRegexTitle             = null
-        lastRegexArtist            = null
         controladorActivo?.registerCallback(mediaCallback, mainHandler)
 
         // Reconstruir el MediaControllerCompat (shuffle/repeat) para la nueva sesión.
@@ -803,77 +794,40 @@ class MusicManager(
         reproduciendo: Boolean,
         caratulaRaw: Bitmap?
     ) {
+        // Datos dependientes de Android/OEM resueltos aquí; la combinación pura la hace stateBuilder.
         val caratulaProcesada = albumArt.scale(caratulaRaw, textos.titulo, textos.artista, textos.album)
-        val esRadio = perfil?.esRadio == true
-        val tieneCancionReal = esRadio && textos.artista.contains(" - ")
-        val esRadioNativaSinCaratula =
-            esRadioNativaSinCaratula(ctrl.packageName, textos.titulo, perfil, textos.artista)
+        val pkg = ctrl.packageName
+        val c = compatController
+        val acciones = c?.playbackState?.actions ?: 0L
+        val shuffleMode = c?.shuffleMode
 
-        if (tieneCancionReal) {
-            ultimaCaratulaRadioValida = caratulaProcesada
-        }
-
-        _caratula.value = resolverCaratulaFinal(
-            caratulaProcesada,
-            esRadio,
-            tieneCancionReal,
-            esRadioNativaSinCaratula
+        val result = stateBuilder.build(
+            MusicStateBuilder.Inputs(
+                titulo = textos.titulo,
+                album = textos.album,
+                artistRaw = textos.artistRaw,
+                artista = textos.artista,
+                perfil = perfil,
+                packageName = pkg,
+                reproduciendo = reproduciendo,
+                caratulaProcesada = caratulaProcesada,
+                appName = nombreFuente(pkg),
+                paqueteVisual = paqueteVisualParaSesion(pkg),
+                duracionRaw = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
+                posicion = playbackState?.position ?: 0L,
+                perfilFallbackEsRadioNativa = perfilPara(pkg)?.esRadioNativa == true,
+                shuffleOn = shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL ||
+                    shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_GROUP,
+                repeatMode = c?.repeatMode ?: android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE,
+                soportaShuffle = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE != 0L,
+                soportaRepeat = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SET_REPEAT_MODE != 0L,
+                soportaSeek = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SEEK_TO != 0L
+            )
         )
 
-        val esGenerica = esCaratulaGenerica(textos.artistRaw, perfil)
-        if (perfil != null && perfil.esRadio) {
-            publicarEstadoRadio(
-                textos.titulo,
-                textos.artista,
-                reproduciendo,
-                ctrl.packageName,
-                perfil,
-                esGenerica,
-                esRadioNativaSinCaratula
-            )
-        } else {
-            val params = MusicaParams(textos.titulo, textos.album, textos.artista, reproduciendo, ctrl.packageName, perfil, playbackState, esGenerica, meta)
-            publicarEstadoMusica(params)
-        }
-    }
-
-    private fun resolverCaratulaFinal(
-        caratulaProcesada: Bitmap?,
-        esRadio: Boolean,
-        tieneCancionReal: Boolean,
-        esRadioNativaSinCaratula: Boolean
-    ): Bitmap? = when {
-        esRadioNativaSinCaratula -> null
-        esRadio && !tieneCancionReal && ultimoEstadoRadioValido != null ->
-            ultimaCaratulaRadioValida ?: caratulaProcesada
-        else -> caratulaProcesada
-    }
-
-    private fun esRadioNativaSinCaratula(
-        packageName: String,
-        titulo: String,
-        perfil: AppProfile?,
-        artista: String
-    ): Boolean {
-        if (perfil?.esRadio != true) return false
-
-        if (titulo == lastRegexTitle && artista == lastRegexArtist) {
-            return lastRegexResult
-        }
-
-        val tieneCancionReal = artista.contains(" - ") || titulo.contains(" - ")
-        val result = if (tieneCancionReal) {
-            false
-        } else {
-            val tieneFrecuencia = radioDetector.extraerFrecuencia(titulo) != null ||
-                    radioDetector.extraerFrecuencia(artista) != null
-            tieneFrecuencia || perfil.esRadioNativa || perfilPara(packageName)?.esRadioNativa == true
-        }
-
-        lastRegexTitle = titulo
-        lastRegexArtist = artista
-        lastRegexResult = result
-        return result
+        // StateFlow deduplica por equals: asignar siempre equivale al guardia previo "if != ".
+        _caratula.value = result.caratula
+        _state.value = result.state
     }
 
     private fun obtenerNombreArtista(
@@ -895,105 +849,4 @@ class MusicManager(
 
     private fun obtenerNombreApp(packageName: String): String =
         synchronized(appLabelCache) { appLabelCache[packageName] } ?: packageName
-
-    private data class MusicaParams(
-        val titulo: String,
-        val album: String,
-        val artista: String,
-        val reproduciendo: Boolean,
-        val packageName: String,
-        val perfil: AppProfile?,
-        val playbackState: PlaybackState?,
-        val esGenerica: Boolean,
-        val meta: MediaMetadata?   // solo para METADATA_KEY_DURATION
-    )
-
-    private fun publicarEstadoMusica(p: MusicaParams) {
-        // shuffle/repeat solo existen en la capa Compat. El publish está confinado a Main, donde
-        // compatController es estable. soporta* sale de las acciones que anuncia la sesión.
-        val c = compatController
-        val acciones = c?.playbackState?.actions ?: 0L
-        val paqueteVisual = paqueteVisualParaSesion(p.packageName)
-        val nuevo = MusicState(
-            titulo                = p.titulo,
-            artista               = p.artista,
-            album                 = p.album,
-            reproduciendo         = p.reproduciendo,
-            paqueteApp            = paqueteVisual,
-            appName               = nombreFuente(p.packageName),
-            duracion              = if (p.perfil?.ignorarDuracion == true) 0L
-            else p.meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
-            posicion              = p.playbackState?.position ?: 0L,
-            esCaratulaParaPalette = !p.esGenerica,
-            shuffleOn             = c?.shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL ||
-                    c?.shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_GROUP,
-            repeatMode            = c?.repeatMode ?: android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE,
-            soportaShuffle        = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE != 0L,
-            soportaRepeat         = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SET_REPEAT_MODE != 0L,
-            soportaSeek           = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SEEK_TO != 0L
-        )
-        _state.value = nuevo
-    }
-
-    private fun publicarEstadoRadio(
-        titulo: String,
-        artista: String,
-        reproduciendo: Boolean,
-        packageName: String,
-        perfil: AppProfile,
-        esGenerica: Boolean,
-        esRadioNativaSinCaratula: Boolean
-    ) {
-        val paqueteVisual = paqueteVisualParaSesion(packageName)
-        if (esRadioNativaSinCaratula) {
-            val frecuencia = radioDetector.extraerFrecuencia(titulo)
-                ?: radioDetector.extraerFrecuencia(artista)
-                ?: ""
-            val textoPrincipal = frecuencia.ifBlank {
-                titulo.ifBlank { perfil.nombreMostrable ?: "FM" }
-            }
-            val nuevo = MusicState(
-                titulo = textoPrincipal,
-                artista = "",
-                reproduciendo = reproduciendo,
-                paqueteApp = paqueteVisual,
-                appName = nombreFuente(packageName),
-                esCaratulaParaPalette = false,
-                esRadioNativaSinCaratula = true,
-                frecuenciaRadio = frecuencia
-            )
-            if (_state.value != nuevo) _state.value = nuevo
-            return
-        }
-
-        val tieneCancionReal = artista.contains(" - ")
-        val nuevo = if (tieneCancionReal) {
-            MusicState(
-                titulo                = artista.substringAfter(" - ").trim(),
-                artista               = artista.substringBefore(" - ").trim(),
-                reproduciendo         = reproduciendo,
-                paqueteApp            = paqueteVisual,
-                appName               = nombreFuente(packageName),
-                esCaratulaParaPalette = !esGenerica
-            ).also { ultimoEstadoRadioValido = it }
-        } else {
-            ultimoEstadoRadioValido?.copy(reproduciendo = reproduciendo)
-                ?: MusicState(
-                    titulo                = perfil.nombreMostrable ?: "",
-                    reproduciendo         = reproduciendo,
-                    paqueteApp            = paqueteVisual,
-                    appName               = nombreFuente(packageName),
-                    esCaratulaParaPalette = false
-                )
-        }
-        if (_state.value != nuevo) _state.value = nuevo
-    }
-
-    private fun esCaratulaGenerica(
-        artistRaw: String?,
-        perfil: AppProfile?
-    ): Boolean {
-        if (perfil?.esRadio != true) return false
-        return !(artistRaw ?: "").contains(" - ")
-    }
 }

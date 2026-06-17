@@ -1419,22 +1419,24 @@ class HomeActivity : AppCompatActivity() {
             return
         }
 
-        val cached = AppIconCache[state.paqueteApp]
-        if (cached != null) {
-            views.imgAppActual?.setImageDrawable(cached)
-            views.btnMusic.setImageDrawable(cached)
+        // Dos ImageView (widget + dock): cada una recibe su PROPIA copia del icono.
+        // AppIconCache entrega copias independientes (newDrawable().mutate()), así que pedir
+        // por vista evita compartir una instancia mutable entre imgAppActual y btnMusic.
+        if (AppIconCache[state.paqueteApp] != null) {
+            views.imgAppActual?.setImageDrawable(AppIconCache[state.paqueteApp])
+            views.btnMusic.setImageDrawable(AppIconCache[state.paqueteApp])
             views.btnMusic.imageTintList = null
             return
         }
 
         iconJob?.cancel()
         iconJob = lifecycleScope.launch {
-            val icon = withContext(DispatcherProvider.io) {
-                AppIconCache.load(applicationContext, state.paqueteApp)
+            val cargado = withContext(DispatcherProvider.io) {
+                AppIconCache.load(applicationContext, state.paqueteApp) != null
             }
-            if (!isDestroyed && state.paqueteApp == cacheUltimoPaquete && icon != null) {
-                views.imgAppActual?.setImageDrawable(icon)
-                views.btnMusic.setImageDrawable(icon)
+            if (!isDestroyed && state.paqueteApp == cacheUltimoPaquete && cargado) {
+                views.imgAppActual?.setImageDrawable(AppIconCache[state.paqueteApp])
+                views.btnMusic.setImageDrawable(AppIconCache[state.paqueteApp])
                 views.btnMusic.imageTintList = null
             } else if (!isDestroyed && state.paqueteApp == cacheUltimoPaquete) {
                 // FIX-ICON-CACHE: la app no está instalada → limpiar cacheUltimoPaquete
