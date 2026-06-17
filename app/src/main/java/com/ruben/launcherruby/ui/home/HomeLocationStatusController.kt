@@ -22,6 +22,8 @@ import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -178,10 +180,20 @@ class HomeLocationStatusController(
         // de removeUpdates(); aunque la ROM no desregistre, este listener no actúa.
         @Volatile var active = true
 
+        // GPS smoother — Fase 0: medición de frecuencia GPS real (ver gps_smoother_proposal.md §10).
+        // Estado por sesión: se reinicia solo porque startGps() crea un SafeLocationListener nuevo.
+        private var lastCallbackElapsedMs = 0L
+        private var lastFixNanos = 0L
+
         override fun onLocationChanged(location: Location) {
             if (!active) return
             val controller = controllerRef.get() ?: return
             if (controller.isActivityDestroyed()) return
+
+            // Fase 0: este es el callback crudo de Android, ANTES del coalescing
+            // (gpsUpdatePending) y del filtro de accuracy de MapManager → mide todas
+            // las entregas. Gateado por la captura CAN: coste cero en operación normal.
+            registrarFrecuenciaGps(location)
 
             LauncherEventBus.updateGps(location)
 
@@ -195,6 +207,37 @@ class HomeLocationStatusController(
             controller.updateMapPosition(location)
             controller.updateWeatherPosition(location)
         }
+
+        /**
+         * GPS smoother — Fase 0. Registra dos frecuencias distintas con reloj monotónico:
+         *  - dtCallbackMs: cada cuánto nos llama Android (puede agrupar callbacks → batching).
+         *  - dtFixMs: cada cuánto cambia el timestamp real del fix (location.elapsedRealtimeNanos,
+         *    API 17+, siempre presente en Android 9) → la frecuencia REAL del chip, inmune a batching.
+         * Sin throttle: queremos ver la cadencia real. Solo emite durante una captura CAN.
+         */
+        private fun registrarFrecuenciaGps(location: Location) {
+            if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+            val nowElapsedMs = SystemClock.elapsedRealtime()
+            val fixNanos = location.elapsedRealtimeNanos
+
+            val dtCallbackMs = if (lastCallbackElapsedMs == 0L) -1L else nowElapsedMs - lastCallbackElapsedMs
+            val dtFixMs = if (lastFixNanos == 0L) -1L else (fixNanos - lastFixNanos) / 1_000_000L
+            lastCallbackElapsedMs = nowElapsedMs
+            lastFixNanos = fixNanos
+
+            val speedMps = if (location.hasSpeed()) String.format(Locale.US, "%.1f", location.speed) else "--"
+            val bearing = if (location.hasBearing()) String.format(Locale.US, "%.1f", location.bearing) else "--"
+            val accuracyM = if (location.hasAccuracy()) String.format(Locale.US, "%.1f", location.accuracy) else "--"
+            CanBusDiagnosticLogger.log(
+                "GPS_RATE_SAMPLE provider=${location.provider ?: "--"} " +
+                    "dtCallbackMs=$dtCallbackMs dtFixMs=$dtFixMs " +
+                    "hzCallback=${hz(dtCallbackMs)} hzFix=${hz(dtFixMs)} " +
+                    "accuracyM=$accuracyM speedMps=$speedMps bearing=$bearing"
+            )
+        }
+
+        private fun hz(dtMs: Long): String =
+            if (dtMs <= 0L) "--" else String.format(Locale.US, "%.2f", 1000.0 / dtMs)
 
         @Suppress("OVERRIDE_DEPRECATION")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {

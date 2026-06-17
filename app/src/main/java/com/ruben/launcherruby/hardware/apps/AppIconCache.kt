@@ -31,18 +31,35 @@ object AppIconCache {
     }
     private val lock = Any()
 
-    /** Icono ya cacheado o null. Síncrono — camino rápido para [onBindViewHolder]. */
-    operator fun get(packageName: String): Drawable? = synchronized(lock) { cache[packageName] }
+    /** Instancia canónica cacheada (sin copiar). Uso interno: comprobaciones y carga. */
+    private fun peek(packageName: String): Drawable? = synchronized(lock) { cache[packageName] }
 
     /**
-     * Devuelve el icono de [packageName], cargándolo y cacheándolo si hace falta. Hace IO
-     * (PackageManager + recursos de la otra app), así que llamar desde un dispatcher de IO.
+     * Copia independiente para entregar a una View. `newDrawable()` comparte el ConstantState
+     * (los píxeles del bitmap) → barato, sin re-decode ni re-IPC; `mutate()` le da estado mutable
+     * propio (alpha/colorFilter/level/bounds) para que NO sangre entre las distintas ImageView que
+     * muestran el mismo paquete (p.ej. el dock pinta imgAppActual y btnMusic, y el AppsAdapter
+     * recicla vistas). Sin ConstantState (raro), se devuelve la instancia tal cual.
+     */
+    private fun copia(drawable: Drawable): Drawable =
+        drawable.constantState?.newDrawable()?.mutate() ?: drawable
+
+    /**
+     * Icono ya cacheado o null, como copia independiente lista para una View. Síncrono —
+     * camino rápido para [onBindViewHolder]. Cada llamada entrega su propia copia.
+     */
+    operator fun get(packageName: String): Drawable? = peek(packageName)?.let(::copia)
+
+    /**
+     * Devuelve el icono de [packageName] (copia independiente), cargándolo y cacheándolo si hace
+     * falta. Hace IO (PackageManager + recursos de la otra app), así que llamar desde un dispatcher
+     * de IO. La instancia canónica vive en la caché; al caller siempre se le entrega una copia.
      */
     fun load(context: Context, packageName: String): Drawable? {
-        get(packageName)?.let { return it }
+        peek(packageName)?.let { return copia(it) }
         val drawable = decodeIcon(context.applicationContext, packageName) ?: return null
         synchronized(lock) { cache.put(packageName, drawable) }
-        return drawable
+        return copia(drawable)
     }
 
     /** Vaciar bajo presión de memoria (Activity.onTrimMemory). */

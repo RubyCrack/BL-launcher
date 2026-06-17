@@ -224,8 +224,16 @@ class SettingsDisplayController(
             actualizarEstadoBoton(binding.btnBrilloManual, manual)
             actualizarEstadoBoton(binding.btnBrilloAuto, !manual)
             binding.layoutSeekBrillo.visibility = if (manual) View.VISIBLE else View.GONE
-            if (!manual) activity.window.attributes = activity.window.attributes.apply {
-                screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            if (manual) {
+                // Aplicar de inmediato el brillo manual guardado. Antes solo se aplicaba al mover
+                // el slider (o en el siguiente onResume), así que tocar "Manual" no cambiaba la
+                // pantalla hasta tocar la barra.
+                val valor = profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, 70).coerceIn(10, 100)
+                aplicarBrillo(valor / 100f)
+            } else {
+                activity.window.attributes = activity.window.attributes.apply {
+                    screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                }
             }
         }
 

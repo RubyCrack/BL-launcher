@@ -1,0 +1,209 @@
+package com.ruben.launcherruby.features.music
+
+import android.graphics.Bitmap
+
+/**
+ * MusicStateBuilder — combina los datos ya resueltos de una sesión en el [MusicManager.MusicState]
+ * final y decide qué carátula publicar.
+ *
+ * NÚCLEO PURO: sin Context, sin MediaController, sin acceso a sistema. Toda dependencia de
+ * Android/OEM (nombre de app, paquete visual, acciones de shuffle/repeat, escalado de carátula,
+ * duración/posición) la resuelve el caller (MusicManager) y la pasa ya hecha en [Inputs].
+ *
+ * Extraído de MusicManager (God-manager) para aislar la lógica que históricamente ha dado bugs:
+ * etiquetado radio vs música, "canción real" en RDS y continuidad de carátula de radio.
+ *
+ * ESTADO: mantiene la continuidad de la emisión de radio entre publicaciones
+ * (`ultimoEstadoRadioValido` / `ultimaCaratulaRadioValida`) y la caché de la última evaluación de
+ * `esRadioNativaSinCaratula`. Mismo contrato de hilo que antes: el caller invoca [build] confinado
+ * a Main (FIX-THREAD-CONFINEMENT), por lo que este objeto no añade locks.
+ *
+ * El [RadioMetadataDetector] se comparte con MusicManager (es puro y su caché de
+ * `esRadioGenerica` es independiente de `extraerFrecuencia`, que es stateless).
+ */
+class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
+
+    // Continuidad de la emisión de radio entre publicaciones (antes en MusicManager).
+    private var ultimoEstadoRadioValido: MusicManager.MusicState? = null
+    private var ultimaCaratulaRadioValida: Bitmap? = null
+
+    // Caché de la última evaluación de esRadioNativaSinCaratula.
+    private var lastRegexTitle: String? = null
+    private var lastRegexArtist: String? = null
+    private var lastRegexResult: Boolean = false
+
+    /** Todo resuelto por el caller; el builder no toca Android ni el sistema. */
+    data class Inputs(
+        val titulo: String,
+        val album: String,
+        val artistRaw: String?,
+        val artista: String,
+        val perfil: MusicManager.AppProfile?,
+        val packageName: String,
+        val reproduciendo: Boolean,
+        val caratulaProcesada: Bitmap?,
+        /** Nombre a mostrar, ya resuelto (MusicManager.nombreFuente). */
+        val appName: String,
+        /** Paquete que debe ver la UI, ya resuelto (MusicManager.paqueteVisualParaSesion). */
+        val paqueteVisual: String,
+        /** Duración cruda de la metadata; el builder aplica perfil.ignorarDuracion. */
+        val duracionRaw: Long,
+        val posicion: Long,
+        /** perfilPara(packageName)?.esRadioNativa == true, resuelto por el caller. */
+        val perfilFallbackEsRadioNativa: Boolean,
+        val shuffleOn: Boolean,
+        val repeatMode: Int,
+        val soportaShuffle: Boolean,
+        val soportaRepeat: Boolean,
+        val soportaSeek: Boolean
+    )
+
+    /** Estado + carátula resueltos. El caller los publica en sus StateFlow. */
+    data class Result(
+        val state: MusicManager.MusicState,
+        val caratula: Bitmap?
+    )
+
+    fun build(inp: Inputs): Result {
+        val esRadio = inp.perfil?.esRadio == true
+        val tieneCancionReal = esRadio && inp.artista.contains(" - ")
+        val esRadioNativaSinCaratula =
+            esRadioNativaSinCaratula(inp.titulo, inp.artista, inp.perfil, inp.perfilFallbackEsRadioNativa)
+
+        if (tieneCancionReal) {
+            ultimaCaratulaRadioValida = inp.caratulaProcesada
+        }
+
+        // Orden conservado: resolverCaratulaFinal lee el ultimoEstadoRadioValido ANTERIOR,
+        // antes de que construirEstadoRadio lo actualice.
+        val caratula = resolverCaratulaFinal(
+            inp.caratulaProcesada, esRadio, tieneCancionReal, esRadioNativaSinCaratula
+        )
+
+        val esGenerica = esCaratulaGenerica(inp.artistRaw, inp.perfil)
+
+        val state = if (inp.perfil != null && inp.perfil.esRadio) {
+            construirEstadoRadio(inp, esGenerica, esRadioNativaSinCaratula)
+        } else {
+            construirEstadoMusica(inp, esGenerica)
+        }
+        return Result(state, caratula)
+    }
+
+    /** Limpieza total. Llamar al cambiar de sesión y al liberar. */
+    fun reset() {
+        ultimoEstadoRadioValido = null
+        ultimaCaratulaRadioValida = null
+        lastRegexTitle = null
+        lastRegexArtist = null
+        lastRegexResult = false
+    }
+
+    private fun resolverCaratulaFinal(
+        caratulaProcesada: Bitmap?,
+        esRadio: Boolean,
+        tieneCancionReal: Boolean,
+        esRadioNativaSinCaratula: Boolean
+    ): Bitmap? = when {
+        esRadioNativaSinCaratula -> null
+        esRadio && !tieneCancionReal && ultimoEstadoRadioValido != null ->
+            ultimaCaratulaRadioValida ?: caratulaProcesada
+        else -> caratulaProcesada
+    }
+
+    private fun esRadioNativaSinCaratula(
+        titulo: String,
+        artista: String,
+        perfil: MusicManager.AppProfile?,
+        perfilFallbackEsRadioNativa: Boolean
+    ): Boolean {
+        if (perfil?.esRadio != true) return false
+
+        if (titulo == lastRegexTitle && artista == lastRegexArtist) {
+            return lastRegexResult
+        }
+
+        val tieneCancionReal = artista.contains(" - ") || titulo.contains(" - ")
+        val result = if (tieneCancionReal) {
+            false
+        } else {
+            val tieneFrecuencia = radioDetector.extraerFrecuencia(titulo) != null ||
+                radioDetector.extraerFrecuencia(artista) != null
+            tieneFrecuencia || perfil.esRadioNativa || perfilFallbackEsRadioNativa
+        }
+
+        lastRegexTitle = titulo
+        lastRegexArtist = artista
+        lastRegexResult = result
+        return result
+    }
+
+    private fun esCaratulaGenerica(artistRaw: String?, perfil: MusicManager.AppProfile?): Boolean {
+        if (perfil?.esRadio != true) return false
+        return !(artistRaw ?: "").contains(" - ")
+    }
+
+    private fun construirEstadoRadio(
+        inp: Inputs,
+        esGenerica: Boolean,
+        esRadioNativaSinCaratula: Boolean
+    ): MusicManager.MusicState {
+        if (esRadioNativaSinCaratula) {
+            val frecuencia = radioDetector.extraerFrecuencia(inp.titulo)
+                ?: radioDetector.extraerFrecuencia(inp.artista)
+                ?: ""
+            val textoPrincipal = frecuencia.ifBlank {
+                inp.titulo.ifBlank { inp.perfil?.nombreMostrable ?: "FM" }
+            }
+            return MusicManager.MusicState(
+                titulo = textoPrincipal,
+                artista = "",
+                reproduciendo = inp.reproduciendo,
+                paqueteApp = inp.paqueteVisual,
+                appName = inp.appName,
+                esCaratulaParaPalette = false,
+                esRadioNativaSinCaratula = true,
+                frecuenciaRadio = frecuencia
+            )
+        }
+
+        val tieneCancionReal = inp.artista.contains(" - ")
+        return if (tieneCancionReal) {
+            MusicManager.MusicState(
+                titulo = inp.artista.substringAfter(" - ").trim(),
+                artista = inp.artista.substringBefore(" - ").trim(),
+                reproduciendo = inp.reproduciendo,
+                paqueteApp = inp.paqueteVisual,
+                appName = inp.appName,
+                esCaratulaParaPalette = !esGenerica
+            ).also { ultimoEstadoRadioValido = it }
+        } else {
+            ultimoEstadoRadioValido?.copy(reproduciendo = inp.reproduciendo)
+                ?: MusicManager.MusicState(
+                    titulo = inp.perfil?.nombreMostrable ?: "",
+                    reproduciendo = inp.reproduciendo,
+                    paqueteApp = inp.paqueteVisual,
+                    appName = inp.appName,
+                    esCaratulaParaPalette = false
+                )
+        }
+    }
+
+    private fun construirEstadoMusica(inp: Inputs, esGenerica: Boolean): MusicManager.MusicState =
+        MusicManager.MusicState(
+            titulo = inp.titulo,
+            artista = inp.artista,
+            album = inp.album,
+            reproduciendo = inp.reproduciendo,
+            paqueteApp = inp.paqueteVisual,
+            appName = inp.appName,
+            duracion = if (inp.perfil?.ignorarDuracion == true) 0L else inp.duracionRaw,
+            posicion = inp.posicion,
+            esCaratulaParaPalette = !esGenerica,
+            shuffleOn = inp.shuffleOn,
+            repeatMode = inp.repeatMode,
+            soportaShuffle = inp.soportaShuffle,
+            soportaRepeat = inp.soportaRepeat,
+            soportaSeek = inp.soportaSeek
+        )
+}

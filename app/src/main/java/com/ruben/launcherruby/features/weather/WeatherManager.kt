@@ -126,6 +126,14 @@ class WeatherManager(
     @Volatile private var lastGpsLocation: Location? = null
     @Volatile private var lastFetchLocation: Location? = null
 
+    // Caché de ciudad por celda gruesa (~1 km). El geocoder es el eslabón lento y propenso a
+    // colgarse del AC8257 (FIX-GEOCODER-ASYNC); con esto solo se invoca al cambiar de celda, y
+    // si falla se reutiliza la última ciudad buena en lugar de borrarla a "--". Solo se toca dentro
+    // de la consulta en curso, serializada por consultaEnCurso → sin concurrencia real.
+    private var cachedCityName: String? = null
+    private var cachedCityLatKey = Double.NaN
+    private var cachedCityLngKey = Double.NaN
+
     // Flag para bloquear reconstrucción del scope tras liberar() definitivo.
     private val liberado = AtomicBoolean(false)
 
@@ -391,51 +399,78 @@ class WeatherManager(
     }
 
     private suspend fun realizarConsultaOkHttp(client: OkHttpClient, lat: Double, lon: Double) {
-        // FIX-GEOCODER-ASYNC: Geocoder.getFromLocation() es bloqueante. En el AC8257 con GMS
-        // parcheado (frecuente en head units chinas), puede bloquear el hilo Binder indefinidamente
-        // — no 5s sino hasta el timeout del Binder del sistema (~20s). Con un pool de IO
-        // limitado (4-8 hilos Kotlin), un bloqueo aquí congela peticiones de red concurrentes.
-        // withTimeoutOrNull(3_000) acota el peor caso a 3s; ante stub GMS que bloquea,
-        // usamos "--" como fallback sin penalizar la petición de temperatura.
-        var city = "--"
+        // La temperatura es el dato primario: se pide PRIMERO y no espera al geocoder (lento y
+        // propenso a colgarse). Si la red falla, ni siquiera geocodificamos (antes se geocodificaba
+        // y se descartaba el resultado en ese caso).
+        val url     = String.format(java.util.Locale.US, URL_TEMPLATE, lat, lon)
+        val request = Request.Builder().url(url).build()
+        val rawData = ejecutarConsultaAsync(client, request) ?: return
+        if (!scope.isActive) return
+
+        val city = resolverCiudad(lat, lon)
+        val newState = crearEstadoApi(
+            tempCelsius = rawData.first,
+            emoji = emojiDeWeathercode(rawData.second),
+            weathercode = rawData.second,
+            cityName = city
+        )
+
+        guardarEnCache(rawData.first, newState)
+        withContext(mainDispatcher) {
+            aplicarNuevoEstadoApi(rawData.first, newState)
+        }
+    }
+
+    /**
+     * Ciudad para unas coordenadas. Cachea por celda gruesa (~1 km): si no se ha cambiado de celda
+     * y ya hay una ciudad buena, NO se invoca el geocoder. Si el geocoder falla/expira, se reutiliza
+     * la última ciudad conocida en lugar de borrarla a "--".
+     */
+    private suspend fun resolverCiudad(lat: Double, lon: Double): String {
+        val latKey = redondear2(lat)
+        val lonKey = redondear2(lon)
+        val cached = cachedCityName
+        if (cached != null && latKey == cachedCityLatKey && lonKey == cachedCityLngKey) {
+            return cached
+        }
+
+        val resolved = geocodificarCiudad(lat, lon)
+        if (resolved != null) {
+            cachedCityName = resolved
+            cachedCityLatKey = latKey
+            cachedCityLngKey = lonKey
+            return resolved
+        }
+        // Geocoder caído: mantener la última ciudad buena; "--" solo si nunca tuvimos una.
+        return cached ?: "--"
+    }
+
+    /**
+     * FIX-GEOCODER-ASYNC: Geocoder.getFromLocation() es bloqueante. En el AC8257 con GMS parcheado
+     * puede bloquear el hilo Binder hasta el timeout del sistema (~20s) y, con el pool de IO limitado,
+     * congelar peticiones concurrentes. withTimeoutOrNull(3s) acota el peor caso. Devuelve null
+     * (no "--") ante timeout/fallo/vacío para que resolverCiudad pueda caer a la última conocida.
+     */
+    private suspend fun geocodificarCiudad(lat: Double, lon: Double): String? =
         try {
-            city = withTimeoutOrNull(3_000L) {
+            withTimeoutOrNull(3_000L) {
                 withContext(ioDispatcher) {
                     val geocoder = Geocoder(appContext, Locale.getDefault())
                     @Suppress("DEPRECATION")
                     val addresses: List<android.location.Address>? =
                         geocoder.getFromLocation(lat, lon, 1)
-                    if (!addresses.isNullOrEmpty()) {
-                        val address = addresses[0]
-                        address.locality ?: address.subAdminArea ?: address.adminArea ?: "--"
-                    } else "--"
+                    addresses?.firstOrNull()?.let { it.locality ?: it.subAdminArea ?: it.adminArea }
                 }
             } ?: run {
-                Log.w("WeatherManager", "Geocoder timeout (>3s) — usando ciudad vacía")
-                "--"
+                Log.w("WeatherManager", "Geocoder timeout (>3s) — manteniendo última ciudad")
+                null
             }
         } catch (e: Exception) {
             Log.e("WeatherManager", "Geocoder failed: ${e.message}")
+            null
         }
 
-        val url     = String.format(java.util.Locale.US, URL_TEMPLATE, lat, lon)
-        val request = Request.Builder().url(url).build()
-        val rawData = ejecutarConsultaAsync(client, request)
-
-        if (rawData != null && scope.isActive) {
-            val newState = crearEstadoApi(
-                tempCelsius = rawData.first,
-                emoji = emojiDeWeathercode(rawData.second),
-                weathercode = rawData.second,
-                cityName = city
-            )
-
-            guardarEnCache(rawData.first, newState)
-            withContext(mainDispatcher) {
-                aplicarNuevoEstadoApi(rawData.first, newState)
-            }
-        }
-    }
+    private fun redondear2(v: Double): Double = Math.round(v * 100.0) / 100.0
 
     private suspend fun ejecutarConsultaAsync(client: OkHttpClient, request: Request): Pair<Int, Int>? =
         suspendCancellableCoroutine { continuation ->
