@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Widget.BL.Settings.Row" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">@dimen/settings_card_min_height</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:background">@drawable/bg_toggle_container</item>
+        <item name="android:paddingStart">@dimen/settings_space_md</item>
+        <item name="android:paddingEnd">@dimen/settings_space_md</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:layout_marginBottom">@dimen/settings_space_md</item>
+    </style>
+
+    <style name="Text.BL.Settings.RowTitle" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:fontFamily">@font/montserrat</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">@dimen/settings_row_title_text_size</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <style name="Widget.BL.Settings.InfoButton" parent="">
+        <item name="android:layout_width">@dimen/settings_info_touch_size</item>
+        <item name="android:layout_height">@dimen/settings_info_touch_size</item>
+        <item name="android:layout_marginEnd">@dimen/settings_space_sm</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:src">@drawable/ic_info_outline</item>
+        <item name="android:alpha">0.65</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:contentDescription">Información</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+    </style>
+
+    <style name="Widget.BL.Settings.SegmentedControl" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">@dimen/settings_segment_height</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:background">@drawable/bg_segmented_control</item>
+    </style>
+
+    <style name="Widget.BL.Settings.SegmentOption" parent="">
+        <item name="android:layout_width">@dimen/settings_segment_option_width</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:gravity">center</item>
+        <item name="android:fontFamily">@font/montserrat</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">@dimen/settings_option_text_size</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:background">@drawable/bg_segment_item</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+</resources>
