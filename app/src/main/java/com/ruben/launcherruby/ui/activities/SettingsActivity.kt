@@ -20,25 +20,20 @@ import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
-import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.graphics.toColorInt
 import androidx.core.view.children
 import androidx.core.widget.NestedScrollView
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
@@ -90,11 +85,7 @@ import com.ruben.launcherruby.ui.settings.SettingsUiStyler
 import com.ruben.launcherruby.ui.settings.SettingsUserController
 import com.ruben.launcherruby.ui.settings.SettingsWifiController
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.sample
-import kotlinx.coroutines.launch
 import java.io.File
 import java.lang.ref.WeakReference
 
@@ -188,6 +179,13 @@ class SettingsActivity : AppCompatActivity() {
             ::mostrarPopupInfo
         )
     }
+    private val settingsGpsController by lazy {
+        com.ruben.launcherruby.ui.settings.SettingsGpsController(
+            this,
+            profilePrefs,
+            ::actualizarEstadoBoton
+        )
+    }
     private val settingsThemeController by lazy {
         com.ruben.launcherruby.ui.settings.SettingsThemeController(
             this,
@@ -229,9 +227,6 @@ class SettingsActivity : AppCompatActivity() {
         // 1s mínimo: coherente con Prefs.Default.GPS_INTERVALO=1000ms. Antes era 2, lo que hacía
         // que abrir el ajuste y tocar el seekbar reescribiera un mínimo de 2s y deshiciera la mejora
         // a 1 Hz. Ver docs/reverse_engineering/gps_findings.md (WIN 1).
-        private const val GPS_INTERVALO_MIN_S   = 1
-        private const val GPS_INTERVALO_MAX_S   = 10
-        private const val GPS_UBICACION_MAX_AGE = 5 * 60 * 1000L
 
         // UI constants — extracted to avoid magic numbers (detekt MagicNumber)
         private const val BRILLO_MIN                  = 10
@@ -245,7 +240,6 @@ class SettingsActivity : AppCompatActivity() {
         // Tope de re-bind del tab Health: el bind hace ~25 setText + resolve* en Main y health
         // emite ~1Hz por telemetría → sin esto se repintaba la pestaña entera cada segundo mientras el tab
         // está abierto. La primera carga sigue siendo inmediata (bind explícito al entrar).
-        private const val HEALTH_BIND_THROTTLE_MS     = 1000L
     }
 
     private val colorSidebarInactivo = COLOR_INACTIVO
@@ -692,11 +686,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configurarShowGps(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_gps", R.layout.tab_display_gps) { v ->
-            val tabBinding = TabDisplayGpsBinding.bind(v)
-            setupGpsSwitches(tabBinding)
-            setupMapStyleSelector(tabBinding)
-            setupGpsIntervalSeek(tabBinding)
-            setupGpsCoordinatesEditor(tabBinding)
+            settingsGpsController.bind(TabDisplayGpsBinding.bind(v))
         }
     }
 
@@ -709,179 +699,6 @@ class SettingsActivity : AppCompatActivity() {
     private fun configurarShowLed(contenido: FrameLayout) {
         mostrarTab(contenido, "disp_led", R.layout.tab_display_led) { v ->
             settingsDisplayController.bindLed(TabDisplayLedBinding.bind(v))
-        }
-    }
-
-    private fun setupMapStyleSelector(tabBinding: TabDisplayGpsBinding) {
-        val btns = mapOf(
-            "auto" to tabBinding.btnMapStyleAuto,
-            "light" to tabBinding.btnMapStyleLight,
-            "dark" to tabBinding.btnMapStyleDark,
-            "theme" to tabBinding.btnMapStyleTheme
-        )
-
-        fun upd(m: String, persist: Boolean) {
-            if (persist) profilePrefs.putString(Prefs.Key.MAP_STYLE_MODE, m)
-            btns.forEach { (key, btn) -> actualizarEstadoBoton(btn, key == m) }
-            if (persist) MapManager.getInstancia()?.setPreferenciaEstilo(m)
-        }
-
-        upd(profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE), false)
-        tabBinding.btnMapStyleAuto.setOnClickListener  { upd("auto", true) }
-        tabBinding.btnMapStyleLight.setOnClickListener { upd("light", true) }
-        tabBinding.btnMapStyleDark.setOnClickListener  { upd("dark", true) }
-        tabBinding.btnMapStyleTheme.setOnClickListener { upd("theme", true) }
-    }
-
-    private fun setupGpsSwitches(tabBinding: TabDisplayGpsBinding) {
-        val tarjetasDependientes = listOf(
-            tabBinding.tarjetaVelocimetro,
-            tabBinding.tarjetaIntervalo,
-            tabBinding.tarjetaCoordenadas,
-            tabBinding.tarjetaModoMapa,
-            tabBinding.tarjetaRadares,
-            tabBinding.tarjetaMapFusion
-        )
-
-        fun setEnabledRecursive(view: View, enabled: Boolean) {
-            view.isEnabled = enabled
-            if (view is ViewGroup) {
-                for (i in 0 until view.childCount) setEnabledRecursive(view.getChildAt(i), enabled)
-            }
-        }
-
-        fun aplicarEstadoMaster(activo: Boolean) {
-            val alpha = if (activo) 1f else 0.4f
-            tarjetasDependientes.forEach { tarjeta ->
-                tarjeta.alpha = alpha
-                setEnabledRecursive(tarjeta, activo)
-            }
-        }
-
-        tabBinding.switchGpsMaster.isChecked = profilePrefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
-        aplicarEstadoMaster(tabBinding.switchGpsMaster.isChecked)
-        tabBinding.switchGpsMaster.setOnCheckedChangeListener { _, activo ->
-            profilePrefs.putBoolean(Prefs.Key.GPS_ACTIVADO, activo)
-            aplicarEstadoMaster(activo)
-        }
-
-        tabBinding.switchVelocimetro.isChecked = profilePrefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
-        tabBinding.switchVelocimetro.setOnCheckedChangeListener { _, activo ->
-            profilePrefs.putBoolean(Prefs.Key.VELOCIMETRO_ON, activo)
-        }
-
-        tabBinding.switchRadares.isChecked = profilePrefs.getBoolean(Prefs.Key.RADAR_ON, true)
-        tabBinding.switchRadares.setOnCheckedChangeListener { _, activo ->
-            profilePrefs.putBoolean(Prefs.Key.RADAR_ON, activo)
-            MapManager.getInstancia()?.setRadaresActivos(activo)
-        }
-
-        // Fusión GPS+CAN (clave por perfil vía ProfilePrefsManager; HomeActivity la relee vía HomePrefsCache en onResume)
-        tabBinding.switchMapFusion.isChecked =
-            profilePrefs.getBoolean(Prefs.Key.MAP_FUSION_ON, Prefs.Default.MAP_FUSION_ON)
-        tabBinding.switchMapFusion.setOnCheckedChangeListener { _, activo ->
-            profilePrefs.putBoolean(Prefs.Key.MAP_FUSION_ON, activo)
-        }
-    }
-
-    private fun setupGpsIntervalSeek(tabBinding: TabDisplayGpsBinding) {
-        val msGuardado  = profilePrefs.getLong(Prefs.Key.GPS_INTERVALO_MS, Prefs.Default.GPS_INTERVALO)
-        val segundos    = (msGuardado / 1000L).toInt().coerceIn(GPS_INTERVALO_MIN_S, GPS_INTERVALO_MAX_S)
-        val pasoInicial = segundos - GPS_INTERVALO_MIN_S
-
-        tabBinding.seekGpsIntervalo.max      = GPS_INTERVALO_MAX_S - GPS_INTERVALO_MIN_S
-        tabBinding.seekGpsIntervalo.progress = pasoInicial
-        tabBinding.txtGpsIntervaloValor.text = "${segundos}s"
-
-        tabBinding.seekGpsIntervalo.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                tabBinding.txtGpsIntervaloValor.text = "${p + GPS_INTERVALO_MIN_S}s"
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                val seg = ((sb?.progress ?: pasoInicial) + GPS_INTERVALO_MIN_S)
-                    .coerceIn(GPS_INTERVALO_MIN_S, GPS_INTERVALO_MAX_S)
-                profilePrefs.putLong(Prefs.Key.GPS_INTERVALO_MS, seg * 1000L)
-            }
-        })
-    }
-
-    private fun setupGpsCoordinatesEditor(tabBinding: TabDisplayGpsBinding) {
-        val latStr = profilePrefs.getCoordinate(
-            Prefs.Key.LAT_DEFAULT,
-            Prefs.Key.LAT_DEFAULT_STR,
-            Prefs.Default.LAT_DEFAULT
-        ).toString()
-
-        val lonStr = profilePrefs.getCoordinate(
-            Prefs.Key.LON_DEFAULT,
-            Prefs.Key.LON_DEFAULT_STR,
-            Prefs.Default.LON_DEFAULT
-        ).toString()
-
-        tabBinding.etLatDefault.setText(latStr)
-        tabBinding.etLonDefault.setText(lonStr)
-
-        tabBinding.btnObtenerActuales.setOnClickListener {
-            obtenerUbiActual(tabBinding.etLatDefault, tabBinding.etLonDefault)
-        }
-        tabBinding.btnGuardarCoordenadas.setOnClickListener {
-            guardarCoords(tabBinding.etLatDefault, tabBinding.etLonDefault)
-        }
-    }
-
-    private fun obtenerUbiActual(etLat: EditText, etLon: EditText) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED) {
-            AlertUtils.show(this, "Permiso de ubicación no concedido")
-            return
-        }
-
-        val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
-
-        try {
-            @Suppress("MissingPermission")
-            val loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
-                ?: lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
-
-            if (loc == null) {
-                AlertUtils.show(this, "Sin ubicación disponible. Activa el GPS y conduce un momento.")
-                return
-            }
-
-            val edadMs = System.currentTimeMillis() - loc.time
-            if (edadMs > GPS_UBICACION_MAX_AGE) {
-                val minutosAtras = (edadMs / 60_000L).toInt()
-                AlertUtils.show(this, "Ubicación de hace ${minutosAtras}min — puede ser inexacta")
-            } else {
-                AlertUtils.show(this, "Actualizado ✓")
-            }
-
-            etLat.setText(loc.latitude.toString())
-            etLon.setText(loc.longitude.toString())
-
-        } catch (e: SecurityException) {
-            android.util.Log.e("Settings", "GPS permiso denegado en tiempo de ejecución: ${e.message}")
-            AlertUtils.show(this, "Sin acceso al GPS")
-        }
-    }
-
-    private fun guardarCoords(etLat: EditText, etLon: EditText) {
-        val lat = etLat.text.toString().toDoubleOrNull()
-        val lon = etLon.text.toString().toDoubleOrNull()
-
-        when {
-            lat == null || lon == null ->
-                AlertUtils.show(this, "Formato incorrecto. Usa números decimales (ej: 40.416)")
-            lat !in -90.0..90.0 ->
-                AlertUtils.show(this, "Latitud inválida. Debe estar entre -90 y 90")
-            lon !in -180.0..180.0 ->
-                AlertUtils.show(this, "Longitud inválida. Debe estar entre -180 y 180")
-            else -> {
-                profilePrefs.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, lat)
-                profilePrefs.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, lon)
-                AlertUtils.show(this, "Guardado ✓")
-            }
         }
     }
 
@@ -962,8 +779,6 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    @OptIn(FlowPreview::class)
-    @android.annotation.SuppressLint("RepeatOnLifecycleWrongUsage")
     private fun configurarShowHealth(c: FrameLayout) {
         // FIX-AUDIT-1: el bind + los collectors van en onShow (corre en cada entrada,
         // también al reusar la vista cacheada), no en init. Antes, al volver a Health
@@ -978,23 +793,8 @@ class SettingsActivity : AppCompatActivity() {
                 LauncherDiagnostics.invalidateStaticCache()
                 settingsHealthStatusController.bind(tabBinding, LauncherEventBus.health.value)
                 settingsCanLogController.bind(tabBinding)
-
-                // FIX-HEALTH-BG: repeatOnLifecycle para no colectar en background (§10.2).
-                sectionStateJob = lifecycleScope.launch {
-                    repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        launch {
-                            // FIX-HEALTH-THROTTLE: acota el re-bind a 1×/s como mucho (coalesce
-                            // de ráfagas de telemetría). La carga inicial ya se hizo arriba.
-                            LauncherEventBus.health.sample(HEALTH_BIND_THROTTLE_MS).collect { health ->
-                                settingsHealthStatusController.bind(tabBinding, health)
-                            }
-                        }
-                        launch {
-                            CanBusDiagnosticLogger.state.collectLatest { state ->
-                                settingsCanLogController.updateCanLogState(tabBinding, state)
-                            }
-                        }
-                    }
+                sectionStateJob = settingsHealthStatusController.startLiveUpdates(tabBinding) { state ->
+                    settingsCanLogController.updateCanLogState(tabBinding, state)
                 }
             }
         ) { v ->

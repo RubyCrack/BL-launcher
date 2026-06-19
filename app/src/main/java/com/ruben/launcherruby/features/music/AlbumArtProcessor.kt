@@ -30,7 +30,12 @@ import android.graphics.RectF
 class AlbumArtProcessor {
 
     private companion object {
-        const val MAX_CARATULA_PX = 256
+        // El widget de carátula (cardAlbum) ocupa ~42% del ancho de pantalla con centerCrop:
+        // ~430 px en 1024×600 y ~538 px en 1280×720. A 256 px el ImageView ampliaba ~2× y se
+        // veía pixelado en la radio real (mismo efecto que el avatar pixelado: bien en emulador,
+        // mal en hardware). 640 px cubre con holgura las resoluciones de head-unit habituales sin
+        // upscaling. Coste: 640×640 RGB_565 ≈ 800 KB para 1-2 carátulas cacheadas (asumible).
+        const val MAX_CARATULA_PX = 640
 
         // Paint precalculado una vez — cero allocations en scale().
         // FILTER_BITMAP_FLAG activa el filtro bilineal durante el escalado, equivalente

@@ -9,6 +9,7 @@ import android.widget.ImageView
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.core.common.FileUtils
+import com.ruben.launcherruby.core.common.ImageDecode
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -80,7 +81,7 @@ class SettingsImageController(
                     inJustDecodeBounds = false
                     inPreferredConfig = Bitmap.Config.RGB_565
                 }
-                BitmapFactory.decodeFile(path, options)
+                ImageDecode.aplicarOrientacionExif(path, BitmapFactory.decodeFile(path, options))
             }.onFailure { e ->
                 android.util.Log.e("Settings", "Error decodificando imagen: ${e.message}")
             }.getOrNull()

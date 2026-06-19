@@ -13,3 +13,35 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# CAN/diagnostic captures pulled from the head unit — contain real GPS coordinates
+# (driving history / home location). NEVER commit. Keep them out of the repo.
+/canbus_*.txt
+/diagnostic_*.txt
+/docs/canBUS logs/
+
+# Session transcripts / local-command dumps
+/*-local-command*.txt
+/*-this-session-is-being-continued-*.txt
+
+# Agent/tooling scratch
+/scratch/
+/.agents/
+/.superpowers/
+/skills-lock.json
+
+# Working notes & cross-model proposals living at the repo root (ephemeral; promote
+# to docs/ if a doc is meant to be kept)
+/AUDITORIA_*.md
+/PROPUESTA_*.md
+/BRAINSTORMING_ROLE.md
+/CODEX_*.md
+/GEMINI_ROLE.md
+/LEADS_ABIERTOS_CLAUDE.md
+/BL-LAUNCHER_SYSTEM_PROMPT.md
+/auditoria_codex_gemini_claude.md
+/claude_proposal.md
+/gps_smoother_proposal.md
+/music_problem.md
+/informe_codex_canbus.md
+/extraccion_de_apks.md

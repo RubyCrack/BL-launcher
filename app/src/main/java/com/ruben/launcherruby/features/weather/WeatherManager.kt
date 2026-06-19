@@ -501,7 +501,7 @@ class WeatherManager(
     }
 
     private fun analizarStreamJson(inputStream: InputStream): Pair<Int, Int>? {
-        JsonReader(InputStreamReader(inputStream, "UTF-8")).use { reader ->
+        JsonReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->
             reader.beginObject()
             while (reader.hasNext()) {
                 if (reader.nextName() == "current_weather") {
@@ -515,19 +515,26 @@ class WeatherManager(
         return null
     }
 
-    private fun extraerValoresClima(reader: JsonReader): Pair<Int, Int> {
-        var temp = 0
+    private fun extraerValoresClima(reader: JsonReader): Pair<Int, Int>? {
+        // temp nullable: si la respuesta trae el objeto current_weather pero SIN campo
+        // "temperature" (parcial/malformada), devolvemos null en vez de un 0 °C que se
+        // trataría como lectura válida y se cachearía. weathercode sí tolera ausencia (0 =
+        // despejado), porque open-meteo siempre lo incluye junto a la temperatura.
+        var temp: Int? = null
         var code = 0
         reader.beginObject()
         while (reader.hasNext()) {
             when (reader.nextName()) {
-                "temperature" -> temp = try { reader.nextDouble().toInt() } catch (e: Exception) { 0 }
+                // Math.round (no toInt): toInt trunca hacia cero → 20.7 °C se mostraba como
+                // 20°, y en negativos -3.6 °C como -3° (debería ser -4°). Redondear al grado
+                // más cercano corrige hasta ~1° de sesgo en cada lectura.
+                "temperature" -> temp = try { Math.round(reader.nextDouble()).toInt() } catch (e: Exception) { null }
                 "weathercode" -> code = try { reader.nextInt() }            catch (e: Exception) { 0 }
                 else          -> reader.skipValue()
             }
         }
         reader.endObject()
-        return Pair(temp, code)
+        return temp?.let { Pair(it, code) }
     }
 
     private fun aplicarNuevoEstadoApi(tempCelsius: Int, newState: WeatherState) {

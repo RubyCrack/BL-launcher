@@ -223,4 +223,40 @@ class LocationFusionEngineTest {
         assertEquals(Source.GPS_RAW, good!!.source)
         assertEquals(Source.DEAD_RECKONED, e.predict(13.89f, null, 0L, reverse = false, nowMs = 1_750L)!!.source)
     }
+
+    // T14 (Fase P2, fuente GPS). Simula el escenario real de esta head unit: fixes GPS a
+    //     1 Hz con la velocidad tomada del propio GPS (CAN ausente), y el ticker P2
+    //     prediciendo a 10 Hz entre fix y fix. Verifica que:
+    //       (a) cada tick avanza el punto (no se queda congelado como pasaría sin velocidad),
+    //       (b) la predicción al final del hueco de 1 s queda muy cerca del siguiente fix
+    //           real → la corrección al re-enganchar es pequeña (movimiento fluido, sin salto).
+    @Test
+    fun t14_gpsFedPredictionFillsTheOneHzGap() {
+        val speed = 13.89f // ~50 km/h, tomada del fix GPS (no del CAN)
+        val e = LocationFusionEngine()
+
+        // Fix 1 en t=1000 ms, rumbo Norte. La velocidad se inyecta como si viniera del GPS.
+        e.onVehicleSpeed(speed, valid = true, nowMs = 1_000L)
+        assertNotNull(e.onGpsFix(baseLat, baseLng, 5f, 0f, true, 1_000L))
+
+        // Ticker P2 a 10 Hz durante el hueco de 1 s (t=1100..1900).
+        var lastLat = baseLat
+        var moves = 0
+        for (t in 1_100L..1_900L step 100L) {
+            val p = e.predict(speed, null, 0L, reverse = false, nowMs = t)!!
+            assertEquals(Source.DEAD_RECKONED, p.source)
+            if (p.lat > lastLat) moves++          // (a) avanza hacia el Norte en cada tick
+            lastLat = p.lat
+        }
+        assertEquals("cada tick debe avanzar el punto", 9, moves)
+
+        // Posición predicha justo antes del fix 2.
+        val predicted = e.predict(speed, null, 0L, reverse = false, nowMs = 2_000L)!!
+
+        // Fix 2 real ~1 s al Norte (donde el coche realmente está).
+        val fix2Lat = baseLat + (speed * 1.0) / 111_320.0
+        // Distancia entre lo predicho y el fix real: debe ser pequeña → re-enganche suave.
+        val gapM = LocationFusionEngine.distanceM(predicted.lat, predicted.lng, fix2Lat, baseLng)
+        assertTrue("predicción a $gapM m del fix real; debería ser < 2 m", gapM < 2.0)
+    }
 }

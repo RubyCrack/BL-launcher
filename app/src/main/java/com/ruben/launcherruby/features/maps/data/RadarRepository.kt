@@ -11,6 +11,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -69,7 +70,15 @@ class RadarRepository {
     companion object {
         private const val RADIO_METROS        = 10_000
         private const val TIMEOUT_CONSULTA_MS = 30_000L
+        // Backoff exponencial: base 15s que dobla con cada fallo consecutivo (15→30→60→120→…)
+        // hasta un techo de 5 min. Overpass es un servicio gratuito con cuota; martillearlo cada
+        // 15s ante fallo/429 incumple su política de uso y arriesga un baneo temporal de la IP.
         private const val ERROR_RETRY_DELAY_MS = 15_000L
+        // HTTP 429 = límite explícito de peticiones → suelo de espera mayor antes de reintentar.
+        private const val RATE_LIMIT_BACKOFF_MS = 60_000L
+        private const val MAX_BACKOFF_MS        = 300_000L
+        // Cap del exponente para que el shift no desborde ni pase del techo (15s·2^4 = 240s).
+        private const val MAX_BACKOFF_SHIFT     = 4
         private const val WAY_ID_OFFSET       = 1_000_000_000_000L
         private const val RELATION_ID_OFFSET  = 2_000_000_000_000L
         private const val TAG                 = "RadarRepository"
@@ -103,6 +112,8 @@ class RadarRepository {
 
     private val solicitudActiva = AtomicReference<ActiveRequest?>(null)
     private val siguienteIntentoPermitidoMs = AtomicLong(0L)
+    // Fallos consecutivos para el backoff exponencial; se resetea a 0 con cada respuesta OK.
+    private val fallosConsecutivos = AtomicInteger(0)
 
     /**
      * Libera la llamada activa si lleva más de
@@ -188,7 +199,7 @@ class RadarRepository {
                         if (!resp.isSuccessful) {
                             Log.w(TAG, "Respuesta HTTP ${resp.code} de Overpass")
                             onError("http_${resp.code}")
-                            finalizarConError(activeRequest)
+                            finalizarConError(activeRequest, rateLimited = resp.code == 429)
                             return
                         }
                         val body = resp.body
@@ -203,6 +214,7 @@ class RadarRepository {
                         }
                         if (solicitudActiva.compareAndSet(activeRequest, null)) {
                             siguienteIntentoPermitidoMs.set(0L)
+                            fallosConsecutivos.set(0) // éxito → reinicia el backoff
                             // En hilo OkHttp IO: el caller cambia a Main antes de tocar vistas.
                             onResultado(radares)
                         }
@@ -216,14 +228,23 @@ class RadarRepository {
         })
     }
 
-    private fun finalizarConError(request: ActiveRequest) {
+    private fun finalizarConError(request: ActiveRequest, rateLimited: Boolean = false) {
         if (solicitudActiva.compareAndSet(request, null)) {
-            bloquearReintentos()
+            bloquearReintentos(rateLimited)
         }
     }
 
-    private fun bloquearReintentos() {
-        siguienteIntentoPermitidoMs.set(SystemClock.elapsedRealtime() + ERROR_RETRY_DELAY_MS)
+    /**
+     * Programa el próximo intento con backoff exponencial sobre los fallos consecutivos
+     * (base que dobla hasta MAX_BACKOFF_MS). Un 429 arranca de un suelo mayor por ser un
+     * límite de cuota explícito de Overpass.
+     */
+    private fun bloquearReintentos(rateLimited: Boolean = false) {
+        val fallos = fallosConsecutivos.incrementAndGet()
+        val base = if (rateLimited) RATE_LIMIT_BACKOFF_MS else ERROR_RETRY_DELAY_MS
+        val shift = (fallos - 1).coerceIn(0, MAX_BACKOFF_SHIFT)
+        val backoff = (base shl shift).coerceAtMost(MAX_BACKOFF_MS)
+        siguienteIntentoPermitidoMs.set(SystemClock.elapsedRealtime() + backoff)
     }
 
     private fun procesarStreamRadares(reader: JsonReader, lista: MutableList<RadarInfo>) {

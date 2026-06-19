@@ -1,0 +1,193 @@
+package com.ruben.launcherruby.ui.home
+
+import android.annotation.SuppressLint
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import androidx.lifecycle.LifecycleCoroutineScope
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.features.music.MusicManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Barra de progreso de música + scrubbing (seek), extraído de HomeActivity.
+ *
+ * Posee su propio estado (el job de avance por segundo y el flag de arrastre del
+ * usuario). El estado de reproducción vivo (`ultimoEstado`/`ultimoTimestamp`) sigue
+ * siendo de la Activity: se lee por lambdas y, tras un seek aplicado, se devuelve por
+ * [onSeekApplied] para que la Activity actualice su fuente de verdad. Mismo patrón de
+ * costuras por lambda que los demás Home*Controller.
+ *
+ * Threading: Main-only (UI + coroutine en mainImmediate).
+ *
+ * @param progressStyle   estilo de barra configurado (line/block/...).
+ * @param currentState    último MusicState publicado (la fuente de verdad de la Activity).
+ * @param lastTimestamp   instante monotónico del último estado, para extrapolar la posición.
+ * @param isActivityGone  true si la Activity está destruida/terminando (corta la coroutine).
+ * @param onSeekApplied   tras un seek con éxito: (nuevoEstado, nowMs) para que la Activity
+ *                        actualice ultimoEstado/ultimoTimestamp.
+ */
+class HomeMusicProgressController(
+    private val views: HomeViews,
+    private val scope: LifecycleCoroutineScope,
+    private val musicManager: MusicManager,
+    private val progressStyle: () -> String,
+    private val currentState: () -> MusicManager.MusicState?,
+    private val lastTimestamp: () -> Long,
+    private val isActivityGone: () -> Boolean,
+    private val onSeekApplied: (MusicManager.MusicState, Long) -> Unit
+) {
+    private var progressJob: Job? = null
+    private var progressSeekingByUser = false
+
+    fun actualizarProgreso(state: MusicManager.MusicState) {
+        actualizarSeekProgreso(state)
+        if (state.reproduciendo) {
+            iniciarProgresoCoroutine(state)
+        } else {
+            progressJob?.cancel()
+            progressJob = null
+        }
+    }
+
+    private fun iniciarProgresoCoroutine(initialState: MusicManager.MusicState) {
+        progressJob?.cancel()
+        progressJob = scope.launch(DispatcherProvider.mainImmediate) {
+            var s = initialState
+            var lastMaxDuration = -1L
+            while (isActive && musicManager.estaReproduciendo()) {
+                lastMaxDuration = actualizarBarrasProgreso(s, lastMaxDuration)
+                delay(1000L)
+                // FIX-M8: Verificar que la Activity sigue viva tras el delay.
+                // Si onDestroy() se ejecutó durante el delay de 1s, acceder a vistas
+                // de una Activity destruida puede lanzar excepciones en ROMs modificadas.
+                if (isActivityGone()) break
+                s = currentState() ?: break
+            }
+        }
+    }
+
+    private fun actualizarBarrasProgreso(s: MusicManager.MusicState, lastMaxDuration: Long): Long {
+        if (progressSeekingByUser) return lastMaxDuration
+        if (s.duracion <= 0) return lastMaxDuration
+        val duracionInt = s.duracion.toInt()
+        if (s.duracion != lastMaxDuration) {
+            views.musicProgress?.max = duracionInt
+            views.musicProgressBlock?.max = duracionInt
+            views.musicProgressRing?.max = duracionInt
+        }
+        // coerceAtMost(s.duracion) garantiza actual ≤ duracion; no se necesita if adicional.
+        val actual = (s.posicion + (SystemClock.elapsedRealtime() - lastTimestamp()))
+            .coerceAtMost(s.duracion).coerceAtLeast(0)
+        val actualInt = actual.toInt()
+        views.musicProgress?.progress = actualInt
+        views.musicProgressBlock?.progress = actualInt
+        views.musicProgressRing?.progress = actualInt
+        views.txtTimeCurrent?.text = formatearTiempo(actual)
+        views.txtTimeTotal?.text = formatearTiempo(s.duracion)
+        return s.duracion
+    }
+
+    fun actualizarSeekProgreso(state: MusicManager.MusicState) {
+        val soportado = isSeekProgresoActivo(state)
+        views.musicProgressTouch?.visibility = if (soportado) View.VISIBLE else View.GONE
+        views.musicProgressTouch?.isEnabled = soportado
+        if (!soportado) progressSeekingByUser = false
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    fun configurarSeekProgreso() {
+        views.musicProgressTouch?.setOnTouchListener { view, event ->
+            manejarTouchSeekProgreso(view, event)
+        }
+    }
+
+    private fun manejarTouchSeekProgreso(view: View, event: MotionEvent): Boolean {
+        val state = currentState() ?: return false
+        if (!isSeekProgresoActivo(state)) return false
+        val targetMs = calcularSeekDesdeTouch(event.x, view.width, state.duracion)
+
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                progressSeekingByUser = true
+                view.parent?.requestDisallowInterceptTouchEvent(true)
+                mostrarPreviewSeek(targetMs, state.duracion)
+                true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                mostrarPreviewSeek(targetMs, state.duracion)
+                true
+            }
+            MotionEvent.ACTION_UP -> {
+                mostrarPreviewSeek(targetMs, state.duracion)
+                progressSeekingByUser = false
+                view.parent?.requestDisallowInterceptTouchEvent(false)
+                view.performClick()
+                if (musicManager.seekTo(targetMs)) {
+                    val now = SystemClock.elapsedRealtime()
+                    val updated = state.copy(posicion = targetMs)
+                    onSeekApplied(updated, now)
+                    actualizarBarrasProgreso(updated, -1L)
+                }
+                true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                progressSeekingByUser = false
+                view.parent?.requestDisallowInterceptTouchEvent(false)
+                actualizarBarrasProgreso(state, -1L)
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun isSeekProgresoActivo(state: MusicManager.MusicState): Boolean {
+        val style = progressStyle()
+        return state.soportaSeek &&
+                state.duracion > 0L &&
+                !musicManager.esRadioActiva() &&
+                (style == MUSIC_PROGRESS_STYLE_LINE || style == MUSIC_PROGRESS_STYLE_BLOCK)
+    }
+
+    private fun calcularSeekDesdeTouch(x: Float, width: Int, duracion: Long): Long {
+        if (width <= 0 || duracion <= 0L) return 0L
+        val fraction = (x / width.toFloat()).coerceIn(0f, 1f)
+        return (duracion * fraction).toLong().coerceIn(0L, duracion)
+    }
+
+    private fun mostrarPreviewSeek(positionMs: Long, durationMs: Long) {
+        if (durationMs <= 0L) return
+        val max = durationMs.toInt()
+        val progress = positionMs.coerceIn(0L, durationMs).toInt()
+        views.musicProgress?.max = max
+        views.musicProgressBlock?.max = max
+        views.musicProgressRing?.max = max
+        views.musicProgress?.progress = progress
+        views.musicProgressBlock?.progress = progress
+        views.musicProgressRing?.progress = progress
+        views.txtTimeCurrent?.text = formatearTiempo(positionMs)
+        views.txtTimeTotal?.text = formatearTiempo(durationMs)
+    }
+
+    private fun formatearTiempo(ms: Long): String {
+        val t = ms / 1000
+        val m = t / 60
+        val s = t % 60
+        return if (s < 10) "$m:0$s" else "$m:$s"
+    }
+
+    /** Cancela el avance y limpia el flag de arrastre (onStop/onDestroy). */
+    fun detener() {
+        progressJob?.cancel()
+        progressJob = null
+        progressSeekingByUser = false
+    }
+
+    private companion object {
+        private const val MUSIC_PROGRESS_STYLE_LINE = "line"
+        private const val MUSIC_PROGRESS_STYLE_BLOCK = "block"
+    }
+}

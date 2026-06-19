@@ -12,7 +12,6 @@ import android.location.Location
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.TypedValue
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ImageView
@@ -41,7 +40,10 @@ import com.ruben.launcherruby.ui.home.HomeAppFallbackController
 import com.ruben.launcherruby.ui.home.HomeClockFormatter
 import com.ruben.launcherruby.ui.home.HomeHmiSafetyController
 import com.ruben.launcherruby.ui.home.HomeLocationStatusController
+import com.ruben.launcherruby.ui.home.HomeMapFusionController
 import com.ruben.launcherruby.ui.home.HomeMusicAppSelectorController
+import com.ruben.launcherruby.ui.home.HomeMusicProgressController
+import com.ruben.launcherruby.ui.home.HomeRadioWaveController
 import com.ruben.launcherruby.ui.home.HomeMusicUiController
 import com.ruben.launcherruby.ui.home.HomeAlbumArtController
 import com.ruben.launcherruby.ui.home.HomePrefsCache
@@ -59,7 +61,6 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.features.maps.LocationFusionAdapter
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.features.maps.MapSafetyState
@@ -130,8 +131,13 @@ class HomeActivity : AppCompatActivity() {
         HomeAutoLaunchController(
             applicationContext,
             profilePrefs,
-            lifecycleScope
-        ) { isDestroyed || isFinishing }
+            lifecycleScope,
+            isActivityUnavailable = { isDestroyed || isFinishing },
+            isAlreadyPlaying = { pkg ->
+                val s = musicManager.state.value
+                s.reproduciendo && s.paqueteApp == pkg
+            }
+        )
     }
     private val musicManager: MusicManager get() = viewModel.musicManager
     private val viewModel: HomeViewModel by lazy {
@@ -182,16 +188,24 @@ class HomeActivity : AppCompatActivity() {
             updateThermalPerformance = ::actualizarEstadoTermicoPerformance
         )
     }
-    // Fusión GPS+CAN (claude_proposal.md, P1): veto de fixes imposibles + filtro
-    // complementario usando la velocidad real del vehículo. El flag se relee de
-    // prefsCache (refresh en onResume) → el toggle de Settings aplica sin reiniciar.
-    // Flag OFF (default) ⇒ passthrough exacto al comportamiento anterior, revertible (A5).
-    private val locationFusionAdapter by lazy {
-        LocationFusionAdapter(vehicleSpeedKmh = {
-            val s = viewModel.carManager.state.value
-            // velocidad = CAN/OBD ya resuelta (km/h); inválida si ambas fuentes en timeout.
-            if (s.canTimedOut && s.obdTimedOut) null else s.velocidad
-        })
+    // Fusión GPS+velocidad del mapa (P1 fix-time + P2 ticker de dead-reckoning).
+    // El flag se relee en caliente vía prefsCache (refresh en onResume) → el toggle de
+    // Settings aplica sin reiniciar. OFF (default) ⇒ passthrough exacto. Ver
+    // HomeMapFusionController y docs/reverse_engineering/gps_findings.md.
+    private val mapFusionController by lazy {
+        HomeMapFusionController(
+            isFusionEnabled = { prefsCache.mapFusionOn },
+            vehicleSpeedKmh = {
+                val s = viewModel.carManager.state.value
+                // velocidad = CAN/OBD ya resuelta (km/h); inválida si ambas en timeout.
+                if (s.canTimedOut && s.obdTimedOut) null else s.velocidad
+            },
+            applyRealLocation = { loc ->
+                actualizarUbicacionModoNoche(loc)
+                mapManager?.actualizarPosicion(loc)
+            },
+            applyPredictedLocation = { loc -> mapManager?.actualizarPosicion(loc) }
+        )
     }
     private val locationStatusController by lazy {
         HomeLocationStatusController(
@@ -200,29 +214,50 @@ class HomeActivity : AppCompatActivity() {
             lifecycleScope,
             isActivityDestroyed = { isDestroyed || isFinishing },
             updateSpeedText = { views.txtVelocidad?.text = it },
-            updateMapPosition = { loc ->
-                if (prefsCache.mapFusionOn) {
-                    locationFusionAdapter.fuse(loc)?.let { fused ->
-                        actualizarUbicacionModoNoche(fused)
-                        mapManager?.actualizarPosicion(fused)
-                    }
-                } else {
-                    // OFF: olvida el estado para que un re-ON arranque limpio,
-                    // sin vetar el primer fix contra una posición antigua.
-                    locationFusionAdapter.reset()
-                    actualizarUbicacionModoNoche(loc)
-                    mapManager?.actualizarPosicion(loc)
-                }
-            },
+            updateMapPosition = { loc -> mapFusionController.onGpsLocation(loc) },
             updateWeatherPosition = { viewModel.weatherManager.actualizarPosicionGps(it) }
         )
     }
     private val musicUiController by lazy { HomeMusicUiController() }
+    private val musicProgressController by lazy {
+        HomeMusicProgressController(
+            views = views,
+            scope = lifecycleScope,
+            musicManager = musicManager,
+            progressStyle = { prefsCache.musicProgressStyle },
+            currentState = { ultimoEstado },
+            lastTimestamp = { ultimoTimestamp },
+            isActivityGone = { isDestroyed || isFinishing },
+            onSeekApplied = { updated, nowMs ->
+                ultimoEstado = updated
+                ultimoTimestamp = nowMs
+            }
+        )
+    }
+    private val radioWaveController by lazy {
+        HomeRadioWaveController(
+            views = views,
+            scope = lifecycleScope,
+            musicManager = musicManager,
+            waveMode = { prefsCache.waveMode },
+            hasAudioPermission = {
+                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+            },
+            audioSessionId = { musicManager.getAudioSessionId() },
+            requestAudioPermissionOnce = {
+                if (!prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)) {
+                    prefs.edit { putBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, true) }
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+                }
+            }
+        )
+    }
     private val startupPermissionsController by lazy {
         HomeStartupPermissionsController(this, prefs) {
             iniciarGPS()
             actualizarIconosEstado()
-            gestionarVisualizador(musicManager.state.value)
+            radioWaveController.gestionar(musicManager.state.value)
             solicitarPermisoSiNecesario()
         }
     }
@@ -282,9 +317,6 @@ class HomeActivity : AppCompatActivity() {
     private var accentViews: List<View> = emptyList()
 
     // FIX #8: lifecycleScope con mainImmediate.
-    private var progressJob: Job? = null
-    private var radioWaveStopJob: Job? = null
-    private var progressSeekingByUser = false
     // FIX-ICON-JOB: la carga de icono hacía PackageManager.getApplicationIcon (decode en
     // eMMC lento del AC8257) en un launch fire-and-forget no cancelable. Con una fuente de
     // radio que cambia de paquete en ráfaga se acumulaban varios decodes simultáneos aunque
@@ -518,9 +550,7 @@ class HomeActivity : AppCompatActivity() {
         // seguía despertando el Main Thread con la Activity invisible (música en
         // otra app encima). Se cancela aquí; al volver, repeatOnLifecycle re-colecta
         // musicManager.state → onMusicStateChanged → actualizarProgreso lo relanza.
-        progressJob?.cancel()
-        progressJob = null
-        progressSeekingByUser = false
+        musicProgressController.detener()
         viewModel.desregistrarTelemetria()
         mapManager?.detener()
         super.onStop()
@@ -544,6 +574,7 @@ class HomeActivity : AppCompatActivity() {
         musicManager.iniciar()
         viewModel.weatherManager.refrescarPreferencias()
         iniciarGPS()
+        mapFusionController.start()
         mapManager?.reanudar()
         actualizarFallbackMapa()
         actualizarIconosEstado()
@@ -552,7 +583,7 @@ class HomeActivity : AppCompatActivity() {
         aplicarWowModeEfectos()
         val musicState = ultimoEstado ?: musicManager.state.value
         actualizarVisibilidadControles(musicState)
-        actualizarSeekProgreso(musicState)
+        musicProgressController.actualizarSeekProgreso(musicState)
         vinylController.onPreferenceChanged()
 
         views.navInfoCard?.visibility = View.GONE
@@ -572,10 +603,9 @@ class HomeActivity : AppCompatActivity() {
         views.albumGlowView?.visibility = View.GONE
         vinylController.onPause()
         albumArtController.onPause()
+        mapFusionController.stop()
         detenerGPS()
-        radioWaveStopJob?.cancel()
-        radioWaveStopJob = null
-        views.radioWaveView?.detener()
+        radioWaveController.detener()
         mapManager?.pausar()
     }
 
@@ -603,12 +633,12 @@ class HomeActivity : AppCompatActivity() {
         albumGlowAnimator = null
         vinylController.onDestroy()
         albumArtController.onDestroy()
-        progressJob?.cancel()
-        radioWaveStopJob?.cancel()
+        musicProgressController.detener()
+        radioWaveController.detener()
         iconJob?.cancel()
         radioArtJob?.cancel()
+        mapFusionController.stop()
         detenerGPS()
-        views.radioWaveView?.detener()
         mapManager?.liberar()
         // FIX: cerrar selector de música para que coroutines pendientes no
         // accedan a un PopupWindow ya dismissed.
@@ -907,7 +937,7 @@ class HomeActivity : AppCompatActivity() {
     private fun onMcuStateChanged(state: McuState) {
         // FIX-MCU-TRANSITION: McuState también emite por freno, ACC y key events —
         // sin esta guardia, cada pisada de freno re-ejecutaba mapView.onResume(),
-        // gestionarVisualizador() y aplicarPreferenciaMovimiento() en Main Thread.
+        // radioWaveController.gestionar() y aplicarPreferenciaMovimiento() en Main Thread.
         // Solo nos interesa la TRANSICIÓN de marcha atrás.
         if (state.reverseActive == ultimoReverseActive) return
         ultimoReverseActive = state.reverseActive
@@ -917,11 +947,11 @@ class HomeActivity : AppCompatActivity() {
             albumGlowAnimator?.cancel()
             views.albumGlowView?.alpha = 0f
             views.albumGlowView?.visibility = View.GONE
-            views.radioWaveView?.let(::ocultarVisualizador)
+            radioWaveController.ocultar()
             mapManager?.pausar()
         } else {
             aplicarPreferenciaMovimiento()
-            gestionarVisualizador(musicManager.state.value)
+            radioWaveController.gestionar(musicManager.state.value)
             // FIX-MCU-LIFECYCLE: el collector sigue vivo entre onPause y onStop
             // (repeatOnLifecycle STARTED). Sin esta guardia podíamos hacer
             // mapView.onResume() con la Activity pausada — violación de ciclo de
@@ -1159,7 +1189,7 @@ class HomeActivity : AppCompatActivity() {
         hmiSafetyController.manageBySpeed(speedForHmi, prefsCache.speedAdaptiveHmi)
         if (prefsCache.reduceMotionWhileDriving && speedForHmi > REDUCE_MOTION_SPEED_THRESHOLD_KMH) {
             views.animatedBackground?.pausarAnimador()
-            views.radioWaveView?.let(::ocultarVisualizador)
+            radioWaveController.ocultar()
             albumGlowAnimator?.cancel()
             views.albumGlowView?.alpha = 0f
             views.albumGlowView?.visibility = View.GONE
@@ -1236,9 +1266,9 @@ class HomeActivity : AppCompatActivity() {
         ultimoEstado = state; ultimoTimestamp = SystemClock.elapsedRealtime()
         actualizarVisibilidadControles(state)
         actualizarModoRadioFmNativa(state)
-        gestionarVisualizador(state)
+        radioWaveController.gestionar(state)
         actualizarIconoApp(state)
-        actualizarProgreso(state)
+        musicProgressController.actualizarProgreso(state)
         actualizarAnimadorFondoMusical()
         actualizarShuffleRepeat(state)
         actualizarGlowAnimador(state)
@@ -1279,66 +1309,6 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun gestionarVisualizador(state: MusicManager.MusicState) {
-        val wv = views.radioWaveView ?: return
-        val esRadio = musicManager.esRadioActiva()
-        val modo = prefsCache.waveMode
-
-        // La onda solo aparece en radio (es su único indicador "vivo": no hay carátula ni
-        // barra de progreso). Por eso se desacopla del toggle de rendimiento motion.fft —
-        // que apaga los decorativos de música— y se rige solo por waveMode (off = sin onda).
-        // El modo simulado por defecto es barato (LUT senoidal, sin Visualizer ni micro).
-        if (!esRadio || modo == "off") {
-            ocultarVisualizador(wv)
-            return
-        }
-
-        // Algunas radios publican breves estados "pausado" entre actualizaciones
-        // de metadatos. Mantener la onda durante ese margen evita que el
-        // suavizado vuelva a cero y parezca que la animación se reinicia.
-        if (!state.reproduciendo) {
-            programarParadaVisualizador(wv)
-            return
-        }
-
-        radioWaveStopJob?.cancel()
-        radioWaveStopJob = null
-        wv.visibility = View.VISIBLE
-        if (modo == "reactive") iniciarVisualizadorReactivo(wv) else wv.iniciar()
-    }
-
-    private fun ocultarVisualizador(wv: com.ruben.launcherruby.ui.views.RadioWaveView) {
-        radioWaveStopJob?.cancel()
-        radioWaveStopJob = null
-        wv.detener()
-        wv.visibility = View.GONE
-    }
-
-    private fun programarParadaVisualizador(wv: com.ruben.launcherruby.ui.views.RadioWaveView) {
-        if (radioWaveStopJob?.isActive == true) return
-        radioWaveStopJob = lifecycleScope.launch {
-            delay(RADIO_WAVE_STOP_GRACE_MS)
-            if (!musicManager.esRadioActiva() || !musicManager.state.value.reproduciendo) {
-                wv.detener()
-                wv.visibility = View.GONE
-            }
-            radioWaveStopJob = null
-        }
-    }
-
-    private fun iniciarVisualizadorReactivo(wv: com.ruben.launcherruby.ui.views.RadioWaveView) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            wv.iniciarConVisualizer(musicManager.getAudioSessionId())
-            return
-        }
-
-        wv.iniciar()
-        if (!prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)) {
-            prefs.edit { putBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, true) }
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
-        }
-    }
-
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -1350,7 +1320,7 @@ class HomeActivity : AppCompatActivity() {
             REQ_RECORD_AUDIO -> {
                 val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
                 if (granted) {
-                    gestionarVisualizador(musicManager.state.value)
+                    radioWaveController.gestionar(musicManager.state.value)
                 }
             }
             REQ_CAN_LOG_WRITE_STORAGE -> {
@@ -1449,139 +1419,6 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun actualizarProgreso(state: MusicManager.MusicState) {
-        actualizarSeekProgreso(state)
-        if (state.reproduciendo) {
-            iniciarProgresoCoroutine(state)
-        } else {
-            progressJob?.cancel()
-            progressJob = null
-        }
-    }
-    private fun iniciarProgresoCoroutine(initialState: MusicManager.MusicState) {
-        progressJob?.cancel()
-        progressJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            var s = initialState
-            var lastMaxDuration = -1L
-            while (isActive && musicManager.estaReproduciendo()) {
-                lastMaxDuration = actualizarBarrasProgreso(s, lastMaxDuration)
-                delay(1000L)
-                // FIX-M8: Verificar que la Activity sigue viva tras el delay.
-                // Si onDestroy() se ejecutó durante el delay de 1s, acceder a vistas
-                // de una Activity destruida puede lanzar excepciones en ROMs modificadas.
-                if (isDestroyed || isFinishing) break
-                s = ultimoEstado ?: break
-            }
-        }
-    }
-
-    private fun actualizarBarrasProgreso(s: MusicManager.MusicState, lastMaxDuration: Long): Long {
-        if (progressSeekingByUser) return lastMaxDuration
-        if (s.duracion <= 0) return lastMaxDuration
-        val duracionInt = s.duracion.toInt()
-        if (s.duracion != lastMaxDuration) {
-            views.musicProgress?.max = duracionInt
-            views.musicProgressBlock?.max = duracionInt
-            views.musicProgressRing?.max = duracionInt
-        }
-        // coerceAtMost(s.duracion) garantiza actual ≤ duracion; no se necesita if adicional.
-        val actual = (s.posicion + (SystemClock.elapsedRealtime() - ultimoTimestamp))
-            .coerceAtMost(s.duracion).coerceAtLeast(0)
-        val actualInt = actual.toInt()
-        views.musicProgress?.progress = actualInt
-        views.musicProgressBlock?.progress = actualInt
-        views.musicProgressRing?.progress = actualInt
-        views.txtTimeCurrent?.text = formatearTiempo(actual)
-        views.txtTimeTotal?.text = formatearTiempo(s.duracion)
-        return s.duracion
-    }
-
-    private fun actualizarSeekProgreso(state: MusicManager.MusicState) {
-        val style = prefsCache.musicProgressStyle
-        val soportado = state.soportaSeek &&
-                state.duracion > 0L &&
-                !musicManager.esRadioActiva() &&
-                (style == MUSIC_PROGRESS_STYLE_LINE || style == MUSIC_PROGRESS_STYLE_BLOCK)
-        views.musicProgressTouch?.visibility = if (soportado) View.VISIBLE else View.GONE
-        views.musicProgressTouch?.isEnabled = soportado
-        if (!soportado) progressSeekingByUser = false
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun configurarSeekProgreso() {
-        views.musicProgressTouch?.setOnTouchListener { view, event ->
-            manejarTouchSeekProgreso(view, event)
-        }
-    }
-
-    private fun manejarTouchSeekProgreso(view: View, event: MotionEvent): Boolean {
-        val state = ultimoEstado ?: return false
-        if (!isSeekProgresoActivo(state)) return false
-        val targetMs = calcularSeekDesdeTouch(event.x, view.width, state.duracion)
-
-        return when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                progressSeekingByUser = true
-                view.parent?.requestDisallowInterceptTouchEvent(true)
-                mostrarPreviewSeek(targetMs, state.duracion)
-                true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                mostrarPreviewSeek(targetMs, state.duracion)
-                true
-            }
-            MotionEvent.ACTION_UP -> {
-                mostrarPreviewSeek(targetMs, state.duracion)
-                progressSeekingByUser = false
-                view.parent?.requestDisallowInterceptTouchEvent(false)
-                view.performClick()
-                if (musicManager.seekTo(targetMs)) {
-                    val now = SystemClock.elapsedRealtime()
-                    val updated = state.copy(posicion = targetMs)
-                    ultimoEstado = updated
-                    ultimoTimestamp = now
-                    actualizarBarrasProgreso(updated, -1L)
-                }
-                true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                progressSeekingByUser = false
-                view.parent?.requestDisallowInterceptTouchEvent(false)
-                actualizarBarrasProgreso(state, -1L)
-                true
-            }
-            else -> false
-        }
-    }
-
-    private fun isSeekProgresoActivo(state: MusicManager.MusicState): Boolean {
-        val style = prefsCache.musicProgressStyle
-        return state.soportaSeek &&
-                state.duracion > 0L &&
-                !musicManager.esRadioActiva() &&
-                (style == MUSIC_PROGRESS_STYLE_LINE || style == MUSIC_PROGRESS_STYLE_BLOCK)
-    }
-
-    private fun calcularSeekDesdeTouch(x: Float, width: Int, duracion: Long): Long {
-        if (width <= 0 || duracion <= 0L) return 0L
-        val fraction = (x / width.toFloat()).coerceIn(0f, 1f)
-        return (duracion * fraction).toLong().coerceIn(0L, duracion)
-    }
-
-    private fun mostrarPreviewSeek(positionMs: Long, durationMs: Long) {
-        if (durationMs <= 0L) return
-        val max = durationMs.toInt()
-        val progress = positionMs.coerceIn(0L, durationMs).toInt()
-        views.musicProgress?.max = max
-        views.musicProgressBlock?.max = max
-        views.musicProgressRing?.max = max
-        views.musicProgress?.progress = progress
-        views.musicProgressBlock?.progress = progress
-        views.musicProgressRing?.progress = progress
-        views.txtTimeCurrent?.text = formatearTiempo(positionMs)
-        views.txtTimeTotal?.text = formatearTiempo(durationMs)
-    }
-
     private fun aplicarTemaSeleccionado() { aplicarTemaSeleccionadoManual(prefsCache.uiTheme) }
     private fun aplicarTemaSeleccionadoManual(tema: String) {
         val accent = accentViews
@@ -1615,8 +1452,8 @@ class HomeActivity : AppCompatActivity() {
             views.albumGlowView?.visibility = View.GONE
         }
         // La onda es exclusiva de radio y se rige por waveMode (no por motion.fft):
-        // dejamos que gestionarVisualizador decida en cada caso.
-        gestionarVisualizador(musicManager.state.value)
+        // dejamos que radioWaveController.gestionar decida en cada caso.
+        radioWaveController.gestionar(musicManager.state.value)
         mapManager?.setAnimacionesDecorativas(m.map)
     }
 
@@ -1791,13 +1628,6 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun formatearTiempo(ms: Long): String {
-        val t = ms / 1000
-        val m = t / 60
-        val s = t % 60
-        return if (s < 10) "$m:0$s" else "$m:$s"
-    }
-
     fun activarNavegacionUI(d: String, c: String) {
         views.navInfoCard?.visibility = View.VISIBLE
         views.navProgressBar?.visibility = View.VISIBLE
@@ -1896,7 +1726,7 @@ class HomeActivity : AppCompatActivity() {
         views.btnNext?.setOnClickListener { musicManager.siguiente() }; views.btnPrev?.setOnClickListener { musicManager.anterior() }
         views.btnShuffle?.setOnClickListener { musicManager.toggleShuffle() }
         views.btnRepeat?.setOnClickListener { musicManager.cicloRepeat() }
-        configurarSeekProgreso()
+        musicProgressController.configurarSeekProgreso()
         configurarCanBusLogToggle()
         views.musicWidget?.setOnClickListener { if (musicManager.esRadioActiva()) musicManager.togglePlayPause() }
         classicUi?.let { b ->
@@ -1964,11 +1794,8 @@ class HomeActivity : AppCompatActivity() {
         private const val REQ_CAN_LOG_WRITE_STORAGE = 1002
         private const val GATING_TACHO_MS = 25L
         private const val FM_WAVE_HEIGHT_DP = 104f
-        private const val RADIO_WAVE_STOP_GRACE_MS = 1_200L
         private const val REDUCE_MOTION_SPEED_THRESHOLD_KMH = 30
         private const val SOLAR_LOCATION_REFRESH_DISTANCE_M = 10_000f
-        private const val MUSIC_PROGRESS_STYLE_LINE = "line"
-        private const val MUSIC_PROGRESS_STYLE_BLOCK = "block"
 
 
         // Movido a funciones de instancia
