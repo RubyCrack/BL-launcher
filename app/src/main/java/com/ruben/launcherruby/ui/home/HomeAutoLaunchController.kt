@@ -16,7 +16,10 @@ class HomeAutoLaunchController(
     private val appContext: Context,
     private val profilePrefs: ProfilePrefsManager,
     private val lifecycleScope: LifecycleCoroutineScope,
-    private val isActivityUnavailable: () -> Boolean
+    private val isActivityUnavailable: () -> Boolean,
+    // True si ese paquete YA está reproduciendo música. Si lo está, el auto-launch
+    // no lo abre: traerlo al frente interrumpe algo que el usuario ya escucha.
+    private val isAlreadyPlaying: (String) -> Boolean = { false }
 ) {
     private val autoReturnHandler = Handler(Looper.getMainLooper())
     private var autoReturnRunnable: Runnable? = null
@@ -85,6 +88,10 @@ class HomeAutoLaunchController(
 
     private fun launchPackage(packageName: String?): Boolean {
         val clean = packageName?.takeIf { it.isNotBlank() } ?: return false
+        // Ya suena esa app → no la relances (devolver false = "no lanzada", así no se
+        // programa auto-retorno por ella). Evita que abrir Spotify al arrancar corte/
+        // robe el foco de una canción que ya está reproduciéndose.
+        if (isAlreadyPlaying(clean)) return false
         return JancarAppCatalog.launch(appContext, clean, Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 

@@ -2,6 +2,8 @@ package com.ruben.launcherruby.core.common
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.widget.ImageView
 
 /**
@@ -35,7 +37,40 @@ object ImageDecode {
             // inSampleSize ya fija el tamaño; no queremos el reescalado por densidad de decodeFile.
             inScaled = false
         }
-        return BitmapFactory.decodeFile(path, opts)
+        return aplicarOrientacionExif(path, BitmapFactory.decodeFile(path, opts))
+    }
+
+    /**
+     * Rota/voltea [bitmap] según la orientación EXIF de [path]. Las fotos de cámara guardan
+     * los píxeles en horizontal + una etiqueta EXIF de giro; sin aplicarla, una foto vertical
+     * se ve de lado. Como [bitmap] se acaba de decodificar aquí (aún no está en ninguna vista),
+     * el intermedio se recicla tras rotar. Ante OOM o EXIF ausente devuelve el bitmap original.
+     */
+    fun aplicarOrientacionExif(path: String, bitmap: Bitmap?): Bitmap? {
+        val bmp = bitmap ?: return null
+        val orientation = try {
+            ExifInterface(path).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
+            )
+        } catch (e: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            else -> return bmp // normal/indefinida → sin copia
+        }
+        return try {
+            Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true).also { rotated ->
+                if (rotated !== bmp) bmp.recycle()
+            }
+        } catch (e: OutOfMemoryError) {
+            bmp
+        }
     }
 
     /**

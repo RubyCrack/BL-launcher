@@ -16,13 +16,15 @@ Se conserva el tamaño exterior actual del widget y su posición entre las guía
 Cambios:
 
 - Mantener hora y temperatura como datos principales, con números condensados y sin `letterSpacing` negativo.
-- Aumentar la fecha de 9sp a 12sp.
+- Dar al bloque horario un ancho estable de 92dp y centrar hora y fecha para que el divisor no se desplace según el día mostrado.
+- Mostrar la hora a 27sp y la fecha a 13sp, limitada a una línea con elipsis.
 - Aumentar la descripción meteorológica de 12sp a 14sp.
 - Aumentar ciudad de 11sp a 12sp y conservar elipsis a una línea.
-- Aumentar `API/CAN/CACHE` de 10sp a 12sp y presentarlo como indicador compacto, sin animación.
+- Agrupar ciudad y `API/CAN/CACHE` sin separador expansible; mostrar la fuente a 13sp con ancho mínimo estable y sin animación.
 - Reducir márgenes internos que no aportan separación útil para recuperar ancho para ciudad y descripción.
 - Mantener los tres iconos de conectividad como indicadores no interactivos; tamaño visual entre 22dp y 24dp.
 - Mantener los IDs y el flujo de actualización actuales.
+- Subir únicamente la barra de progreso musical `block` 2dp, sin modificar los estilos `line` y `ring`.
 - Evitar blur, sombras nuevas, gradientes animados y capas adicionales.
 
 ## Settings: System Health

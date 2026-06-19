@@ -19,8 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.BufferedWriter
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -74,7 +74,7 @@ object CanBusDiagnosticLogger {
             val contextApp = appContext ?: return@execute
             val logDir = File(contextApp.filesDir, LOG_DIR).apply { mkdirs() }
             pruneOldLogs(logDir)
-            val file = File(logDir, "canbus_${FILE_DATE_FORMAT.format(Date())}.txt")
+            val file = File(logDir, "canbus_${LocalDateTime.now().format(FILE_DATE_FORMAT)}.txt")
             currentFile = file
             writer = file.bufferedWriter()
             _state.value = SessionState(active = true, fileName = file.name)
@@ -152,7 +152,7 @@ object CanBusDiagnosticLogger {
             val contextApp = context.applicationContext
             val logDir = File(contextApp.filesDir, LOG_DIR).apply { mkdirs() }
             pruneOldLogs(logDir)
-            val file = File(logDir, "diagnostic_${FILE_DATE_FORMAT.format(Date())}.txt")
+            val file = File(logDir, "diagnostic_${LocalDateTime.now().format(FILE_DATE_FORMAT)}.txt")
             file.writeText(content)
             exportToDownloads(contextApp, file)
         }.getOrElse { error ->
@@ -162,7 +162,7 @@ object CanBusDiagnosticLogger {
     private fun writeLine(event: String) {
         val currentWriter = writer ?: return
         runCatching {
-            currentWriter.append(LINE_DATE_FORMAT.format(Date()))
+            currentWriter.append(LocalDateTime.now().format(LINE_DATE_FORMAT))
             currentWriter.append(' ')
             val limit = minOf(event.length, MAX_EVENT_LENGTH)
             for (i in 0 until limit) {
@@ -246,7 +246,7 @@ object CanBusDiagnosticLogger {
 
     private fun createBackupSnapshotFile(context: Context, source: File): File {
         val backupDir = File(context.cacheDir, "CanBusLogBackups").apply { mkdirs() }
-        val backupName = "${source.nameWithoutExtension}_autosave_${FILE_DATE_FORMAT.format(Date())}.txt"
+        val backupName = "${source.nameWithoutExtension}_autosave_${LocalDateTime.now().format(FILE_DATE_FORMAT)}.txt"
         return File(backupDir, backupName)
     }
 
@@ -446,8 +446,12 @@ object CanBusDiagnosticLogger {
     private const val PREFS_NAME = "canbus_diagnostic_logger"
     private const val KEY_EXPORT_TREE_URI = "export_tree_uri"
     private const val DEFAULT_DESTINATION_LABEL = "Descargas/BlackBird/CanBusLogs"
-    private val FILE_DATE_FORMAT = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
-    private val LINE_DATE_FORMAT = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    // DateTimeFormatter (no SimpleDateFormat): inmutable y thread-safe. FILE_DATE_FORMAT lo
+    // tocan a la vez el hilo del executor (startSession/auto-backup) y el hilo que llama a
+    // exportDiagnosticSnapshot; SimpleDateFormat compartido ahí podía corromper el nombre o
+    // lanzar excepción (no es thread-safe).
+    private val FILE_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss", Locale.US)
+    private val LINE_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.US)
 }
 
 @RequiresApi(Build.VERSION_CODES.Q)

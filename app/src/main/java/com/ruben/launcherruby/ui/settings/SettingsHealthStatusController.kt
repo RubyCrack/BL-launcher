@@ -19,7 +19,17 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
+import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.launch
 import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
@@ -444,7 +454,32 @@ class SettingsHealthStatusController(
         }
     }
 
+    /**
+     * Refresco en vivo de la pestaña Health mientras está visible: re-bind de salud
+     * (throttle a 1×/s para coalescer ráfagas de telemetría) y estado del log CAN, vía
+     * [onCanLogState]. El bind inicial lo hace [bind]; esto solo cubre emisiones posteriores.
+     * Devuelve el Job para que el caller lo cancele al salir de la sección.
+     */
+    @OptIn(FlowPreview::class)
+    fun startLiveUpdates(
+        binding: TabGeneralHealthBinding,
+        onCanLogState: (CanBusDiagnosticLogger.SessionState) -> Unit
+    ): Job = activity.lifecycleScope.launch {
+        // FIX-HEALTH-BG: repeatOnLifecycle para no colectar en background (§10.2).
+        activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch {
+                LauncherEventBus.health.sample(HEALTH_BIND_THROTTLE_MS).collect { health ->
+                    bind(binding, health)
+                }
+            }
+            launch {
+                CanBusDiagnosticLogger.state.collectLatest { state -> onCanLogState(state) }
+            }
+        }
+    }
+
     private companion object {
+        private const val HEALTH_BIND_THROTTLE_MS = 1000L
         private const val HEADER_MIN_HEIGHT_DP = 56
         private const val HEADER_CORNER_RADIUS_DP = 12f
         private const val HEADER_STROKE_WIDTH_DP = 1

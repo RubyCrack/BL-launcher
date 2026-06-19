@@ -12,8 +12,16 @@ import android.os.SystemClock
  *  - Inyectar la velocidad real del vehículo (CAN/OBD resuelta) en cada fix.
  *  - Construir el Location de salida copiando provider/time/accuracy del original.
  *
- * P1: solo corrige posición en el callback GPS (veto + filtro complementario).
- * El ticker 4 Hz de dead-reckoning (P2) y el rumbo por volante (P2-G6) se añaden después.
+ * P1: corrige posición en el callback GPS (veto + filtro complementario).
+ * P2: `predict()` extrapola entre fixes (dead-reckoning) para alimentar el ticker.
+ *
+ * FUENTE DE VELOCIDAD (ver docs/reverse_engineering/gps_findings.md, Fase 0):
+ * en esta head unit el CAN NO expone speed/steering ni con el coche en marcha
+ * (rpm/speed/steer = centinela a 123 km/h en los logs de ruta). Por eso, cuando
+ * `vehicleSpeedKmh()` es null, caemos a la velocidad del propio fix GPS — que sí
+ * es válida en casi todas las muestras a 1 Hz limpio. El dead-reckoning rellena
+ * así el hueco de ~1 s entre fixes; NO es una solución de túneles (sin GPS, la
+ * velocidad GPS también se vuelve rancia → el motor congela vía maxDeadReckonMs).
  *
  * Threading: Main-only, igual que el motor.
  */
@@ -22,6 +30,12 @@ class LocationFusionAdapter(
     /** Velocidad CAN/OBD resuelta en km/h, o null si ambas fuentes están en timeout. */
     private val vehicleSpeedKmh: () -> Int?
 ) {
+    // Plantilla de metadatos (provider/time/accuracy) del último fix real, para
+    // construir los Location predichos entre fixes. Solo la posición se sobrescribe.
+    private var lastRealLocation: Location? = null
+    // Última velocidad GPS conocida (m/s), usada como fuente del dead-reckoning
+    // cuando el CAN no la entrega.
+    private var lastGpsSpeedMps: Float? = null
 
     /**
      * Pasa un fix GPS crudo por el motor y devuelve el Location fusionado.
@@ -31,8 +45,10 @@ class LocationFusionAdapter(
     fun fuse(location: Location): Location? {
         val nowMs = SystemClock.elapsedRealtime()
 
-        val kmh = vehicleSpeedKmh()
-        engine.onVehicleSpeed(kmh?.let { it / 3.6f }, valid = kmh != null, nowMs = nowMs)
+        val gpsSpeedMps = if (location.hasSpeed()) location.speed else null
+        lastGpsSpeedMps = gpsSpeedMps
+        val speedMps = resolveSpeedMps(gpsSpeedMps)
+        engine.onVehicleSpeed(speedMps, valid = speedMps != null, nowMs = nowMs)
 
         val fix = engine.onGpsFix(
             lat = location.latitude,
@@ -43,6 +59,7 @@ class LocationFusionAdapter(
             nowMs = nowMs
         ) ?: return null
 
+        lastRealLocation = location
         // Copia del original (provider/time/accuracy/speed/bearing intactos);
         // solo la posición es fusionada. MapManager sigue siendo el sink sin cambios.
         return Location(location).apply {
@@ -51,7 +68,46 @@ class LocationFusionAdapter(
         }
     }
 
-    fun reset() = engine.reset()
+    /**
+     * Tick de dead-reckoning entre fixes (P2). Extrapola desde el estado del motor
+     * con la última velocidad conocida (CAN si existe, si no GPS) a lo largo del
+     * rumbo actual. Devuelve null si aún no hay estado (sin fix previo) o si el
+     * motor decide HOLD efectivo sin metadatos sobre los que construir un Location.
+     *
+     * El Location devuelto copia los metadatos del último fix real (accuracy/time),
+     * de modo que pasa el filtro de precisión de MapManager igual que un fix real.
+     */
+    fun predict(): Location? {
+        val base = lastRealLocation ?: return null
+        val nowMs = SystemClock.elapsedRealtime()
+
+        val speedMps = resolveSpeedMps(lastGpsSpeedMps)
+        val fix = engine.predict(
+            inputSpeedMps = speedMps,
+            // Sin steering por CAN en este hardware → el motor mantiene rumbo.
+            steeringAngleDeg = null,
+            steeringSampleAgeMs = Long.MAX_VALUE,
+            reverse = false,
+            nowMs = nowMs
+        ) ?: return null
+
+        return Location(base).apply {
+            latitude = fix.lat
+            longitude = fix.lng
+        }
+    }
+
+    fun reset() {
+        engine.reset()
+        lastRealLocation = null
+        lastGpsSpeedMps = null
+    }
+
+    /** CAN si está disponible; si no, la velocidad GPS (ver nota de cabecera). */
+    private fun resolveSpeedMps(gpsSpeedMps: Float?): Float? {
+        val kmh = vehicleSpeedKmh()
+        return if (kmh != null) kmh / 3.6f else gpsSpeedMps
+    }
 
     private companion object {
         // Fix sin accuracy reportada → trátalo como poco fiable (techo de confianza).

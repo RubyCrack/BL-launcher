@@ -1,0 +1,217 @@
+package com.ruben.launcherruby.ui.settings
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.databinding.TabDisplayGpsBinding
+import com.ruben.launcherruby.features.maps.MapManager
+
+/**
+ * Pestaña de ajustes de GPS/mapa, extraída de SettingsActivity: switch maestro y dependientes,
+ * selector de estilo de mapa, seek de intervalo y editor de coordenadas por defecto (con
+ * "obtener ubicación actual"). Mismo patrón que los demás Settings*Controller.
+ */
+class SettingsGpsController(
+    private val activity: AppCompatActivity,
+    private val profilePrefs: ProfilePrefsManager,
+    private val actualizarEstadoBoton: (TextView?, Boolean) -> Unit
+) {
+
+    /** Cablea toda la pestaña GPS sobre su binding ya inflado. */
+    fun bind(binding: TabDisplayGpsBinding) {
+        setupSwitches(binding)
+        setupMapStyleSelector(binding)
+        setupIntervalSeek(binding)
+        setupCoordinatesEditor(binding)
+    }
+
+    private fun setupMapStyleSelector(binding: TabDisplayGpsBinding) {
+        val btns = mapOf(
+            "auto" to binding.btnMapStyleAuto,
+            "light" to binding.btnMapStyleLight,
+            "dark" to binding.btnMapStyleDark,
+            "theme" to binding.btnMapStyleTheme
+        )
+
+        fun upd(m: String, persist: Boolean) {
+            if (persist) profilePrefs.putString(Prefs.Key.MAP_STYLE_MODE, m)
+            btns.forEach { (key, btn) -> actualizarEstadoBoton(btn, key == m) }
+            if (persist) MapManager.getInstancia()?.setPreferenciaEstilo(m)
+        }
+
+        upd(profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE), false)
+        binding.btnMapStyleAuto.setOnClickListener  { upd("auto", true) }
+        binding.btnMapStyleLight.setOnClickListener { upd("light", true) }
+        binding.btnMapStyleDark.setOnClickListener  { upd("dark", true) }
+        binding.btnMapStyleTheme.setOnClickListener { upd("theme", true) }
+    }
+
+    private fun setupSwitches(binding: TabDisplayGpsBinding) {
+        val tarjetasDependientes = listOf(
+            binding.tarjetaVelocimetro,
+            binding.tarjetaIntervalo,
+            binding.tarjetaCoordenadas,
+            binding.tarjetaModoMapa,
+            binding.tarjetaRadares,
+            binding.tarjetaMapFusion
+        )
+
+        fun setEnabledRecursive(view: View, enabled: Boolean) {
+            view.isEnabled = enabled
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) setEnabledRecursive(view.getChildAt(i), enabled)
+            }
+        }
+
+        fun aplicarEstadoMaster(activo: Boolean) {
+            val alpha = if (activo) 1f else 0.4f
+            tarjetasDependientes.forEach { tarjeta ->
+                tarjeta.alpha = alpha
+                setEnabledRecursive(tarjeta, activo)
+            }
+        }
+
+        binding.switchGpsMaster.isChecked = profilePrefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
+        aplicarEstadoMaster(binding.switchGpsMaster.isChecked)
+        binding.switchGpsMaster.setOnCheckedChangeListener { _, activo ->
+            profilePrefs.putBoolean(Prefs.Key.GPS_ACTIVADO, activo)
+            aplicarEstadoMaster(activo)
+        }
+
+        binding.switchVelocimetro.isChecked = profilePrefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
+        binding.switchVelocimetro.setOnCheckedChangeListener { _, activo ->
+            profilePrefs.putBoolean(Prefs.Key.VELOCIMETRO_ON, activo)
+        }
+
+        binding.switchRadares.isChecked = profilePrefs.getBoolean(Prefs.Key.RADAR_ON, true)
+        binding.switchRadares.setOnCheckedChangeListener { _, activo ->
+            profilePrefs.putBoolean(Prefs.Key.RADAR_ON, activo)
+            MapManager.getInstancia()?.setRadaresActivos(activo)
+        }
+
+        // Fusión GPS+CAN (clave por perfil; HomeActivity la relee vía HomePrefsCache en onResume).
+        binding.switchMapFusion.isChecked =
+            profilePrefs.getBoolean(Prefs.Key.MAP_FUSION_ON, Prefs.Default.MAP_FUSION_ON)
+        binding.switchMapFusion.setOnCheckedChangeListener { _, activo ->
+            profilePrefs.putBoolean(Prefs.Key.MAP_FUSION_ON, activo)
+        }
+    }
+
+    private fun setupIntervalSeek(binding: TabDisplayGpsBinding) {
+        val msGuardado  = profilePrefs.getLong(Prefs.Key.GPS_INTERVALO_MS, Prefs.Default.GPS_INTERVALO)
+        val segundos    = (msGuardado / 1000L).toInt().coerceIn(GPS_INTERVALO_MIN_S, GPS_INTERVALO_MAX_S)
+        val pasoInicial = segundos - GPS_INTERVALO_MIN_S
+
+        binding.seekGpsIntervalo.max      = GPS_INTERVALO_MAX_S - GPS_INTERVALO_MIN_S
+        binding.seekGpsIntervalo.progress = pasoInicial
+        binding.txtGpsIntervaloValor.text = "${segundos}s"
+
+        binding.seekGpsIntervalo.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                binding.txtGpsIntervaloValor.text = "${p + GPS_INTERVALO_MIN_S}s"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                val seg = ((sb?.progress ?: pasoInicial) + GPS_INTERVALO_MIN_S)
+                    .coerceIn(GPS_INTERVALO_MIN_S, GPS_INTERVALO_MAX_S)
+                profilePrefs.putLong(Prefs.Key.GPS_INTERVALO_MS, seg * 1000L)
+            }
+        })
+    }
+
+    private fun setupCoordinatesEditor(binding: TabDisplayGpsBinding) {
+        val latStr = profilePrefs.getCoordinate(
+            Prefs.Key.LAT_DEFAULT,
+            Prefs.Key.LAT_DEFAULT_STR,
+            Prefs.Default.LAT_DEFAULT
+        ).toString()
+
+        val lonStr = profilePrefs.getCoordinate(
+            Prefs.Key.LON_DEFAULT,
+            Prefs.Key.LON_DEFAULT_STR,
+            Prefs.Default.LON_DEFAULT
+        ).toString()
+
+        binding.etLatDefault.setText(latStr)
+        binding.etLonDefault.setText(lonStr)
+
+        binding.btnObtenerActuales.setOnClickListener {
+            obtenerUbiActual(binding.etLatDefault, binding.etLonDefault)
+        }
+        binding.btnGuardarCoordenadas.setOnClickListener {
+            guardarCoords(binding.etLatDefault, binding.etLonDefault)
+        }
+    }
+
+    private fun obtenerUbiActual(etLat: EditText, etLon: EditText) {
+        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED) {
+            AlertUtils.show(activity, "Permiso de ubicación no concedido")
+            return
+        }
+
+        val lm = activity.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+
+        try {
+            @Suppress("MissingPermission")
+            val loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+
+            if (loc == null) {
+                AlertUtils.show(activity, "Sin ubicación disponible. Activa el GPS y conduce un momento.")
+                return
+            }
+
+            val edadMs = System.currentTimeMillis() - loc.time
+            if (edadMs > GPS_UBICACION_MAX_AGE) {
+                val minutosAtras = (edadMs / 60_000L).toInt()
+                AlertUtils.show(activity, "Ubicación de hace ${minutosAtras}min — puede ser inexacta")
+            } else {
+                AlertUtils.show(activity, "Actualizado ✓")
+            }
+
+            etLat.setText(loc.latitude.toString())
+            etLon.setText(loc.longitude.toString())
+
+        } catch (e: SecurityException) {
+            android.util.Log.e("Settings", "GPS permiso denegado en tiempo de ejecución: ${e.message}")
+            AlertUtils.show(activity, "Sin acceso al GPS")
+        }
+    }
+
+    private fun guardarCoords(etLat: EditText, etLon: EditText) {
+        val lat = etLat.text.toString().toDoubleOrNull()
+        val lon = etLon.text.toString().toDoubleOrNull()
+
+        when {
+            lat == null || lon == null ->
+                AlertUtils.show(activity, "Formato incorrecto. Usa números decimales (ej: 40.416)")
+            lat !in -90.0..90.0 ->
+                AlertUtils.show(activity, "Latitud inválida. Debe estar entre -90 y 90")
+            lon !in -180.0..180.0 ->
+                AlertUtils.show(activity, "Longitud inválida. Debe estar entre -180 y 180")
+            else -> {
+                profilePrefs.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, lat)
+                profilePrefs.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, lon)
+                AlertUtils.show(activity, "Guardado ✓")
+            }
+        }
+    }
+
+    private companion object {
+        private const val GPS_INTERVALO_MIN_S   = 1
+        private const val GPS_INTERVALO_MAX_S   = 10
+        private const val GPS_UBICACION_MAX_AGE = 5 * 60 * 1000L
+    }
+}

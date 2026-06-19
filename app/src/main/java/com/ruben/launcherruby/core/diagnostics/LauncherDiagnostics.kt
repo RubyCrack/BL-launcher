@@ -46,7 +46,8 @@ object LauncherDiagnostics {
         val mcuRawLog: String,
         val nativeCan: JancarCanBusClient.NativeCanState,
         val jancarCar: JancarCarServiceClient.CarServiceState,
-        val canLog: CanBusDiagnosticLogger.SessionState
+        val canLog: CanBusDiagnosticLogger.SessionState,
+        val display: DisplayDiagnostics.DisplayInfo
     )
 
     data class AppState(
@@ -72,7 +73,8 @@ object LauncherDiagnostics {
         val notificationListenerEnabled: Boolean,
         val permissions: List<Pair<String, Boolean>>,
         val apps: List<AppState>,
-        val isLowRamDevice: Boolean
+        val isLowRamDevice: Boolean,
+        val display: DisplayDiagnostics.DisplayInfo
     )
 
     @Volatile private var cachedStatic: StaticSnapshot? = null
@@ -110,7 +112,8 @@ object LauncherDiagnostics {
             notificationListenerEnabled = isNotificationListenerEnabled(appContext),
             permissions = permissionStates(appContext),
             apps = appStates(appContext, prefs, profilePrefs),
-            isLowRamDevice = manager?.isLowRamDevice == true
+            isLowRamDevice = manager?.isLowRamDevice == true,
+            display = DisplayDiagnostics.inspect(appContext)
         )
         cachedStatic = fresh
         cachedStaticAtMs = now
@@ -168,7 +171,8 @@ object LauncherDiagnostics {
             mcuRawLog = if (forceFresh) JancarMcuEventMonitor.getRawLog() else "",
             nativeCan = nativeCan,
             jancarCar = jancarCar,
-            canLog = canLog
+            canLog = canLog,
+            display = static.display
         )
     }
 
@@ -188,6 +192,17 @@ object LauncherDiagnostics {
         appendLine("summary=${snapshot.systemSummary}")
         appendLine("memory=${snapshot.memorySummary}")
         appendLine("storage=${snapshot.storageSummary}")
+        appendLine()
+        val d = snapshot.display
+        appendLine("[display]")
+        appendLine("build=${DisplayDiagnostics.buildTag()}")
+        appendLine("framebuffer=${d.realWidth}x${d.realHeight} aspect=${d.aspect}")
+        appendLine("density=${d.densityDpi}dpi (x${d.density})")
+        appendLine("xdpi=${d.xdpi} ydpi=${d.ydpi} pixelesNoCuadrados=${d.pixelesNoCuadrados}")
+        appendLine("albumArtTargetPx=${d.albumArtTargetPx} (carátula ~42% del ancho)")
+        appendLine("fb0Modes=${d.fb0Modes ?: "--"}")
+        appendLine("fb0VirtualSize=${d.fb0VirtualSize ?: "--"}")
+        appendLine("drmModes=${d.drmModes ?: "--"}")
         appendLine()
         appendLine("[alerts]")
         appendLine("summary=${snapshot.alertSummary}")
