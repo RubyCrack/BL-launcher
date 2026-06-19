@@ -211,9 +211,12 @@ object CanBusDiagnosticLogger {
 
     private fun schedulePeriodicBackups() {
         cancelPeriodicBackups()
-        backupFuture = backupScheduler.scheduleAtFixedRate(
+        // scheduleWithFixedDelay: el siguiente backup empieza DESPUÉS de que el anterior
+        // termine, no a intervalos fijos desde el inicio. Así Android no ejecuta varias
+        // copias acumuladas al salir del estado cached (scheduleAtFixedRate acumula debt).
+        backupFuture = backupScheduler.scheduleWithFixedDelay(
             {
-                if (!acceptingEvents) return@scheduleAtFixedRate
+                if (!acceptingEvents) return@scheduleWithFixedDelay
                 executor.execute { exportActiveSnapshot("AUTO_BACKUP") }
             },
             AUTO_BACKUP_INTERVAL_MINUTES,
