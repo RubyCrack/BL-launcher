@@ -28,7 +28,9 @@ import android.os.SystemClock
 class LocationFusionAdapter(
     private val engine: LocationFusionEngine = LocationFusionEngine(),
     /** Velocidad CAN/OBD resuelta en km/h, o null si ambas fuentes están en timeout. */
-    private val vehicleSpeedKmh: () -> Int?
+    private val vehicleSpeedKmh: () -> Int?,
+    /** True si el coche está en marcha atrás; el motor congela (HOLD) en vez de dead-reckon. */
+    private val isReverse: () -> Boolean = { false }
 ) {
     // Plantilla de metadatos (provider/time/accuracy) del último fix real, para
     // construir los Location predichos entre fixes. Solo la posición se sobrescribe.
@@ -87,7 +89,9 @@ class LocationFusionAdapter(
             // Sin steering por CAN en este hardware → el motor mantiene rumbo.
             steeringAngleDeg = null,
             steeringSampleAgeMs = Long.MAX_VALUE,
-            reverse = false,
+            // En marcha atrás el motor congela (HOLD); sin esto, dead-reckonaba hacia
+            // delante con la velocidad GPS mientras el coche retrocede → estado corrupto.
+            reverse = isReverse(),
             nowMs = nowMs
         ) ?: return null
 
@@ -103,10 +107,16 @@ class LocationFusionAdapter(
         lastGpsSpeedMps = null
     }
 
-    /** CAN si está disponible; si no, la velocidad GPS (ver nota de cabecera). */
+    /**
+     * CAN/OBD si entrega un valor estrictamente positivo; de lo contrario, velocidad GPS.
+     * Un CAN que devuelve 0 km/h en este hardware (PSA C4) es sentinel, no "coche parado":
+     * el perfil PSA nunca emite speed/rpm reales (ver vehicle_speed_rpm_findings.md).
+     * Permitir que un 0 de CAN suplante al GPS mataría el dead-reckoning en marcha.
+     * Si el coche está de verdad parado, el propio GPS también entrega 0 → mismo resultado.
+     */
     private fun resolveSpeedMps(gpsSpeedMps: Float?): Float? {
         val kmh = vehicleSpeedKmh()
-        return if (kmh != null) kmh / 3.6f else gpsSpeedMps
+        return if (kmh != null && kmh > 0) kmh / 3.6f else gpsSpeedMps
     }
 
     private companion object {

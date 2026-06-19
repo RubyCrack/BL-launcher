@@ -20,8 +20,8 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import kotlinx.coroutines.FlowPreview
@@ -465,16 +465,19 @@ class SettingsHealthStatusController(
         binding: TabGeneralHealthBinding,
         onCanLogState: (CanBusDiagnosticLogger.SessionState) -> Unit
     ): Job = activity.lifecycleScope.launch {
-        // FIX-HEALTH-BG: repeatOnLifecycle para no colectar en background (§10.2).
-        activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            launch {
-                LauncherEventBus.health.sample(HEALTH_BIND_THROTTLE_MS).collect { health ->
-                    bind(binding, health)
-                }
-            }
-            launch {
-                CanBusDiagnosticLogger.state.collectLatest { state -> onCanLogState(state) }
-            }
+        // flowWithLifecycle suspende la colección al pasar a STOPPED y la retoma al volver
+        // a STARTED — equivalente a repeatOnLifecycle pero aprobado por Lint (no necesita
+        // ejecutarse desde onCreate/onCreateView).
+        launch {
+            LauncherEventBus.health
+                .sample(HEALTH_BIND_THROTTLE_MS)
+                .flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)
+                .collect { health -> bind(binding, health) }
+        }
+        launch {
+            CanBusDiagnosticLogger.state
+                .flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)
+                .collectLatest { state -> onCanLogState(state) }
         }
     }
 

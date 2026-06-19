@@ -23,18 +23,23 @@ import com.ruben.launcherruby.features.maps.LocationFusionAdapter
  *
  * Threading: Main-only (callback GPS + ticker en el looper principal).
  *
- * @param isFusionEnabled   relee el flag en caliente (toggle de Settings sin reiniciar).
- * @param vehicleSpeedKmh   velocidad CAN/OBD resuelta (km/h) o null si ambas en timeout.
- * @param applyRealLocation aplica un fix real (p.ej. modo noche + mapa).
+ * @param isFusionEnabled        relee el flag en caliente (toggle de Settings sin reiniciar).
+ * @param vehicleSpeedKmh        velocidad CAN/OBD resuelta (km/h) o null si ambas en timeout.
+ * @param isReverse              true si el coche está en marcha atrás; el motor congela (HOLD).
+ * @param applyRealLocation      aplica un fix real (p.ej. modo noche + mapa).
  * @param applyPredictedLocation aplica una posición predicha del ticker (solo mapa).
  */
 class HomeMapFusionController(
     private val isFusionEnabled: () -> Boolean,
     vehicleSpeedKmh: () -> Int?,
+    isReverse: () -> Boolean = { false },
     private val applyRealLocation: (Location) -> Unit,
     private val applyPredictedLocation: (Location) -> Unit
 ) {
-    private val adapter = LocationFusionAdapter(vehicleSpeedKmh = vehicleSpeedKmh)
+    private val adapter = LocationFusionAdapter(
+        vehicleSpeedKmh = vehicleSpeedKmh,
+        isReverse = isReverse
+    )
 
     private val ticker = Handler(Looper.getMainLooper())
     private val tickRunnable = object : Runnable {

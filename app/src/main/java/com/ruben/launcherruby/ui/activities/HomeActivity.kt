@@ -200,6 +200,7 @@ class HomeActivity : AppCompatActivity() {
                 // velocidad = CAN/OBD ya resuelta (km/h); inválida si ambas en timeout.
                 if (s.canTimedOut && s.obdTimedOut) null else s.velocidad
             },
+            isReverse = { ultimoReverseActive == true },
             applyRealLocation = { loc ->
                 actualizarUbicacionModoNoche(loc)
                 mapManager?.actualizarPosicion(loc)
