@@ -124,6 +124,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_LauncherRuby)
         super.onCreate(savedInstanceState)
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.attachFrames(this, "Main") // PerfProbe (temporary diagnostic)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Splash personalizado: setTheme(Theme_LauncherRuby) deja windowBackground=@null, así que sin
         // esto el splash del usuario nunca se vería. Solo decodifica si hay SPLASH_PATH (opt-in).
@@ -561,6 +562,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun animarSeleccion(vElegida: View, vOculta: View, glow: ImageView, perfil: String) {
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("profileTap:$perfil") // PerfProbe (temporary diagnostic)
         animando = true; pararRespiracion()
         if (!motionConfig().transitions) {
             // Sin transiciones: fijamos el estado final de forma instantánea (no es
@@ -602,7 +604,7 @@ class MainActivity : AppCompatActivity() {
         } ?: manejarAppNoEncontrada(keyPaquete, paquete)
     }
 
-    private fun lanzarHomeInterno() { startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish() }
+    private fun lanzarHomeInterno() { com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("startHome"); startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish() } // PerfProbe (temporary diagnostic)
 
     private fun manejarAppNoEncontrada(keyPaquete: String, paquete: String) {
         prefs.edit {

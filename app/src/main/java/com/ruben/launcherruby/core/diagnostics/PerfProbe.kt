@@ -1,0 +1,513 @@
+package com.ruben.launcherruby.core.diagnostics
+
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.os.Build
+import android.os.Debug
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.FrameMetrics
+import android.view.ViewTreeObserver
+import android.view.Window
+import androidx.annotation.RequiresApi
+import androidx.core.content.res.ResourcesCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+
+/**
+ * PerfProbe — TEMPORARY diagnostic to explain why BlackBird behaves/renders
+ * differently on the real head unit (AC8257 / PowerVR GE8300 / Android 9) than on
+ * the emulator. NOT a permanent subsystem.
+ *
+ * Interaction (lean start-both / stop-both, decoupled from CAN's own flag): the
+ * Safe Route tap drives the perf session off [isActive]. Off -> start CAN (if not
+ * already) + perf; on -> stop both. A single `performance_*.txt` is exported to the
+ * same SAF/USB destination CAN uses, and the report carries CAN's filename so the
+ * two logs correlate. Nothing is written unless a session is started.
+ *
+ * Always-on (cheap, RAM only): startup marks + per-window FrameMetrics counters, so
+ * Main's onCreate and the profile animation are captured before a session begins.
+ * While a session is active it samples heap/GC/thermal every 2 s and records
+ * foreground/background transitions (Spotify open, return to Home).
+ *
+ * Deliberately NOT done here: no EGL probe during a live session (terminating a
+ * context on the shared default display is unsafe on GE8300); no SAF pending/retry,
+ * Logcat, TTS/Maps hooks (the permanent subsystem, out of scope).
+ *
+ * Disable without removing: flip [ENABLED] to false. Remove entirely: delete this
+ * file and the few `PerfProbe.` call sites tagged `// PerfProbe (temporary diagnostic)`.
+ */
+object PerfProbe {
+
+    /** Master switch. false => every public method is a no-op. */
+    const val ENABLED = true
+
+    private const val SAMPLE_PERIOD_MS = 2_000L
+    private const val MAX_MARKS = 256
+    private const val MAX_SAMPLES = 150          // ~5 min at 2 s
+    private const val MAX_FILES = 10
+    private const val PERF_DIR = "perf_logs"
+
+    /** Drawables most likely to fail to rasterize on old PowerVR/Skia (vectors). */
+    private val SUSPECT_DRAWABLES = listOf(
+        "ic_close", "ic_info_outline", "ic_media_play", "ic_more_vertical",
+        "ic_music_note", "ic_nav_destination", "ic_nav_roundabout", "ic_nav_straight",
+        "ic_nav_turn_left", "ic_nav_turn_right", "ic_nav_uturn", "ic_radio_next",
+        "ic_radio_prev", "ic_repeat_one", "ic_sidebar_connections", "ic_sidebar_display",
+        "ic_sidebar_features", "ic_sidebar_general", "ic_sidebar_theme", "ic_sidebar_user",
+        "glow_papa", "glow_ruben", "bg_album_glow", "custom_progress_bar", "perfil_borde"
+    )
+
+    private val HUMAN_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+    private val FILE_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
+
+    // ── shared frame thread (quit when no Activity is attached and idle) ──
+    private val frameLock = Any()
+    private var frameThread: HandlerThread? = null
+    private var frameHandler: Handler? = null
+    private var attachedActivities = 0
+    private var startedActivities = 0
+
+    // ── always-on collection ──
+    private class Mark(val name: String, val nanos: Long, val over16: Long, val over33: Long)
+    private val marks = ArrayList<Mark>(64)
+
+    private class Decode(val label: String, val w: Int, val h: Int, val fmt: String, val ms: Long)
+    private val decodes = ArrayList<Decode>(16)
+
+    // Frame counters: written only on the single frame thread, read approximately.
+    @Volatile private var frameTotal = 0L
+    @Volatile private var frameOver16 = 0L
+    @Volatile private var frameOver33 = 0L
+    @Volatile private var frameOver50 = 0L
+    @Volatile private var frameOver100 = 0L
+    @Volatile private var frameWorstNs = 0L
+    @Volatile private var sessionWorstNs = 0L
+
+    @Volatile private var currentActivity: String = "?"
+    @Volatile private var processEntryClassified = false
+    @Volatile private var hwAccelerated: Boolean? = null
+
+    // ── session state ──
+    @Volatile private var active = false
+    private var sessionId: String? = null
+    private var sessionStartNanos = 0L
+    private var sessionFrameBase = LongArray(5)   // total,16,33,50,100 at session start
+    private var gcCountBase = 0L
+    private var sampler: ScheduledExecutorService? = null
+
+    private class Sample(
+        val elapsedMs: Long, val javaUsedKb: Long, val javaMaxKb: Long,
+        val nativeKb: Long, val pssKb: Long, val gcDelta: Long,
+        val activity: String, val thermal: String
+    )
+    private val samples = ArrayList<Sample>(MAX_SAMPLES)
+
+    val isActive: Boolean get() = active
+
+    /** Immutable copy of session data, taken in stop() so a new start() can't race it. */
+    private class Snapshot(
+        val sessionId: String?, val canFile: String?, val hwAccel: Boolean?,
+        val marks: List<Mark>, val samples: List<Sample>, val decodes: List<Decode>,
+        val lifeTotal: Long, val life16: Long, val life33: Long, val life50: Long, val life100: Long,
+        val lifeWorstNs: Long, val sesTotal: Long, val ses16: Long, val ses33: Long,
+        val ses50: Long, val ses100: Long, val sesWorstNs: Long
+    )
+
+    // ───────────────────────── always-on API (no-ops when disabled) ──────────
+
+    fun mark(name: String) {
+        if (!ENABLED) return
+        synchronized(marks) {
+            if (marks.size >= MAX_MARKS) marks.removeAt(0)
+            marks.add(Mark(name, SystemClock.elapsedRealtimeNanos(), frameOver16, frameOver33))
+        }
+    }
+
+    fun decode(label: String, w: Int, h: Int, fmt: String, ms: Long) {
+        if (!ENABLED) return
+        synchronized(decodes) {
+            if (decodes.size >= 64) return
+            decodes.add(Decode(label, w, h, fmt, ms))
+        }
+    }
+
+    fun <T> traceDecode(label: String, block: () -> T): T {
+        if (!ENABLED) return block()
+        val start = SystemClock.elapsedRealtime()
+        val result = block()
+        decode(label, -1, -1, "?", SystemClock.elapsedRealtime() - start)
+        return result
+    }
+
+    /**
+     * Attach FrameMetrics + lifecycle to [activity] (call from each Activity's
+     * onCreate). Records entry classification, marks creation/first frame, tracks
+     * foreground/background, and removes its own listener on ON_DESTROY — fresh
+     * listener per Activity, no Window leak, frame thread quit when idle.
+     */
+    fun attachFrames(activity: Activity, label: String) {
+        if (!ENABLED || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        val cold = !processEntryClassified
+        processEntryClassified = true
+        mark("$label.onCreate [${if (cold) "COLD" else "WARM"} ${launchPath(activity)}]")
+        currentActivity = label
+
+        val handler = synchronized(frameLock) {
+            attachedActivities++
+            ensureFrameThreadLocked()
+            frameHandler
+        } ?: return
+
+        val window = activity.window
+        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            val ns = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+            frameTotal++
+            if (ns > 16_700_000L) frameOver16++
+            if (ns > 33_300_000L) frameOver33++
+            if (ns > 50_000_000L) frameOver50++
+            if (ns > 100_000_000L) frameOver100++
+            if (ns > frameWorstNs) frameWorstNs = ns
+            if (active && ns > sessionWorstNs) sessionWorstNs = ns
+        }
+        runCatching { window.addOnFrameMetricsAvailableListener(listener, handler) }
+
+        val decor = window.decorView
+        decor.post { hwAccelerated = decor.isHardwareAccelerated }
+        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                decor.viewTreeObserver.removeOnPreDrawListener(this)
+                mark("$label.firstFrame")
+                return true
+            }
+        })
+
+        (activity as? LifecycleOwner)?.lifecycle?.addObserver(object : LifecycleEventObserver {
+            override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+                when (event) {
+                    Lifecycle.Event.ON_START -> synchronized(frameLock) {
+                        startedActivities++; currentActivity = label
+                    }
+                    Lifecycle.Event.ON_RESUME -> {
+                        currentActivity = label
+                        if (active) mark("$label.ON_RESUME")
+                    }
+                    Lifecycle.Event.ON_PAUSE -> if (active) mark("$label.ON_PAUSE")
+                    Lifecycle.Event.ON_STOP -> {
+                        synchronized(frameLock) {
+                            startedActivities--
+                            if (startedActivities <= 0) currentActivity = "BACKGROUND"
+                        }
+                        if (active) mark("$label.ON_STOP")
+                    }
+                    Lifecycle.Event.ON_DESTROY -> {
+                        runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
+                        source.lifecycle.removeObserver(this)
+                        synchronized(frameLock) {
+                            attachedActivities--
+                            maybeQuitFrameThreadLocked()
+                        }
+                    }
+                    else -> {}
+                }
+            }
+        })
+    }
+
+    // ───────────────────────────── session control ───────────────────────────
+
+    /** Begin a perf session. No-op if already active. */
+    fun start(context: Context) {
+        if (!ENABLED || active) return
+        sessionId = LocalDateTime.now().format(FILE_DATE)
+        sessionStartNanos = SystemClock.elapsedRealtimeNanos()
+        sessionFrameBase = longArrayOf(frameTotal, frameOver16, frameOver33, frameOver50, frameOver100)
+        sessionWorstNs = 0L
+        gcCountBase = readGcCount()
+        synchronized(samples) { samples.clear() }
+        active = true
+        mark("SESSION_START id=$sessionId")
+        val app = context.applicationContext
+        sampler = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "perfprobe-sampler").apply { isDaemon = true }
+        }.also {
+            it.scheduleWithFixedDelay({ runCatching { sample(app) } }, 0, SAMPLE_PERIOD_MS, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    /**
+     * Stop the session, snapshot immutably, then build+export off-thread. No-op if inactive.
+     * If [onResult] is given, it receives the export success on the main thread and no toast
+     * is shown — the caller owns the final confirmation (e.g. to coordinate with CAN).
+     */
+    fun stop(context: Context, onResult: ((Boolean) -> Unit)? = null) {
+        if (!ENABLED || !active) { onResult?.let { cb -> Handler(android.os.Looper.getMainLooper()).post { cb(true) } }; return }
+        mark("SESSION_STOP")
+        active = false
+        sampler?.shutdownNow()
+        sampler = null
+        synchronized(frameLock) { maybeQuitFrameThreadLocked() }
+
+        // Snapshot synchronously so a concurrent start() can't mutate what we export.
+        val snap = Snapshot(
+            sessionId = sessionId,
+            canFile = CanBusDiagnosticLogger.state.value.fileName,
+            hwAccel = hwAccelerated,
+            marks = synchronized(marks) { marks.toList() },
+            samples = synchronized(samples) { samples.toList() },
+            decodes = synchronized(decodes) { decodes.toList() },
+            lifeTotal = frameTotal, life16 = frameOver16, life33 = frameOver33,
+            life50 = frameOver50, life100 = frameOver100, lifeWorstNs = frameWorstNs,
+            sesTotal = frameTotal - sessionFrameBase[0], ses16 = frameOver16 - sessionFrameBase[1],
+            ses33 = frameOver33 - sessionFrameBase[2], ses50 = frameOver50 - sessionFrameBase[3],
+            ses100 = frameOver100 - sessionFrameBase[4], sesWorstNs = sessionWorstNs
+        )
+
+        val app = context.applicationContext
+        Thread({
+            val report = runCatching { buildReport(app, snap) }
+                .getOrElse { "PerfProbe build error: ${it.javaClass.simpleName}: ${it.message}" }
+            val status = runCatching { writeAndExport(app, snap.sessionId, report) }
+                .getOrElse { "Error: ${it.javaClass.simpleName}" }
+            // Only claim success when the destination actually confirmed the write.
+            val saved = !status.startsWith("Error", ignoreCase = true)
+            Handler(android.os.Looper.getMainLooper()).post {
+                if (onResult != null) onResult(saved)
+                else AlertUtils.show(app, if (saved) "Registro terminado" else "No se pudo guardar el registro")
+            }
+        }, "perfprobe-export").apply { isDaemon = true }.start()
+    }
+
+    // ───────────────────────────── internals ─────────────────────────────────
+
+    private fun ensureFrameThreadLocked() {
+        if (frameThread != null) return
+        frameThread = HandlerThread("perfprobe-frames").apply { start() }
+        frameHandler = Handler(frameThread!!.looper)
+    }
+
+    private fun maybeQuitFrameThreadLocked() {
+        if (attachedActivities <= 0 && !active) {
+            frameThread?.quitSafely()
+            frameThread = null
+            frameHandler = null
+        }
+    }
+
+    private fun launchPath(activity: Activity): String {
+        val intent: Intent? = activity.intent
+        val cats = intent?.categories
+        return when {
+            cats?.contains(Intent.CATEGORY_HOME) == true -> "HOME"
+            intent?.action == Intent.ACTION_MAIN && cats?.contains(Intent.CATEGORY_LAUNCHER) == true -> "LAUNCHER"
+            else -> "INTERNAL"
+        }
+    }
+
+    private fun readGcCount(): Long =
+        runCatching { Debug.getRuntimeStat("art.gc.gc-count")?.toLong() ?: 0L }.getOrDefault(0L)
+
+    private fun sample(context: Context) {
+        val rt = Runtime.getRuntime()
+        val s = Sample(
+            (SystemClock.elapsedRealtimeNanos() - sessionStartNanos) / 1_000_000,
+            (rt.totalMemory() - rt.freeMemory()) / 1024,
+            rt.maxMemory() / 1024,
+            Debug.getNativeHeapAllocatedSize() / 1024,
+            runCatching { Debug.getPss() }.getOrDefault(0L),
+            readGcCount() - gcCountBase,
+            currentActivity,
+            thermal(context)
+        )
+        synchronized(samples) { if (samples.size < MAX_SAMPLES) samples.add(s) }
+    }
+
+    /** API 29 thermal status if present, plus a best-effort sysfs zone temp (works on API 28). */
+    private fun thermal(context: Context): String {
+        val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.let(::thermalStatusName) ?: "?"
+        } else "n/a"
+        val zone = sysfsMaxTempC()
+        return if (zone != null) "$status/${zone}C" else status
+    }
+
+    private fun sysfsMaxTempC(): Int? {
+        val zones = File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") } ?: return null
+        var maxC = Int.MIN_VALUE
+        for (z in zones) {
+            val raw = runCatching { File(z, "temp").readText().trim().toInt() }.getOrNull() ?: continue
+            val c = if (raw > 1000) raw / 1000 else raw
+            if (c in -40..150 && c > maxC) maxC = c
+        }
+        return if (maxC == Int.MIN_VALUE) null else maxC
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun thermalStatusName(pm: PowerManager): String = when (pm.currentThermalStatus) {
+        PowerManager.THERMAL_STATUS_NONE -> "NONE"
+        PowerManager.THERMAL_STATUS_LIGHT -> "LIGHT"
+        PowerManager.THERMAL_STATUS_MODERATE -> "MODERATE"
+        PowerManager.THERMAL_STATUS_SEVERE -> "SEVERE"
+        PowerManager.THERMAL_STATUS_CRITICAL -> "CRITICAL"
+        PowerManager.THERMAL_STATUS_EMERGENCY -> "EMERGENCY"
+        PowerManager.THERMAL_STATUS_SHUTDOWN -> "SHUTDOWN"
+        else -> "UNKNOWN"
+    }
+
+    private fun writeAndExport(context: Context, id: String?, content: String): String {
+        val dir = File(context.filesDir, PERF_DIR).apply { mkdirs() }
+        val file = File(dir, "performance_${id ?: LocalDateTime.now().format(FILE_DATE)}.txt")
+        file.writeText(content)
+        prune(dir)                       // write first, then prune to MAX_FILES (no off-by-one)
+        return CanBusDiagnosticLogger.exportFileToDestination(context, file)
+    }
+
+    private fun prune(dir: File) {
+        val logs = dir.listFiles { f ->
+            f.isFile && f.name.startsWith("performance_") && f.name.endsWith(".txt")
+        }?.sortedByDescending { it.lastModified() } ?: return
+        logs.drop(MAX_FILES).forEach { runCatching { it.delete() } }
+    }
+
+    // ───────────────────────────── report ────────────────────────────────────
+
+    private fun buildReport(context: Context, s: Snapshot): String = buildString {
+        appendLine("BlackBird PerfProbe — ${LocalDateTime.now().format(HUMAN_DATE)}")
+        appendLine("session=${s.sessionId ?: "?"}  can_log=${s.canFile ?: "(none)"}")
+        appendLine("(temporary diagnostic; remove PerfProbe before release)")
+        appendDevice(context, s)
+        appendAnimation(context)
+        appendLine()
+        appendLine("=== GPU ===")
+        appendLine("not collected during live session (EGL terminate on shared display is unsafe on GE8300).")
+        appendRenderCheck(context)
+        appendStartup(s)
+        appendFrames(s)
+        appendSamples(s)
+        appendDecodes(s)
+    }
+
+    private fun StringBuilder.appendDevice(context: Context, s: Snapshot) {
+        appendLine(); appendLine("=== DEVICE ===")
+        appendLine("${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
+        appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        val dm = context.resources.displayMetrics
+        appendLine("density=${dm.density} (${dm.densityDpi}dpi) ${dm.widthPixels}x${dm.heightPixels}")
+        appendLine("hwAccel(window)=${s.hwAccel ?: "unknown"}")
+    }
+
+    private fun StringBuilder.appendAnimation(context: Context) {
+        appendLine(); appendLine("=== ANIMATION ===")
+        val cr = context.contentResolver
+        fun scale(key: String) =
+            runCatching { Settings.Global.getFloat(cr, key) }.getOrNull()?.toString() ?: "?"
+        appendLine("animator_scale=${scale(Settings.Global.ANIMATOR_DURATION_SCALE)}")
+        appendLine("window_anim_scale=${scale(Settings.Global.WINDOW_ANIMATION_SCALE)}")
+        appendLine("transition_scale=${scale(Settings.Global.TRANSITION_ANIMATION_SCALE)}")
+        appendLine("animatorsEnabled=${ValueAnimator.areAnimatorsEnabled()}")
+        appendLine("note: scale=0 makes every ValueAnimator/animate() snap instantly (no motion).")
+    }
+
+    private fun StringBuilder.appendRenderCheck(context: Context) {
+        appendLine(); appendLine("=== RENDER CHECK (software raster, 64px) ===")
+        appendLine("flags EMPTY/NULL/ERROR (a vector that fails to draw). Monochrome-for-tint")
+        appendLine("icons show a dark avg color; that is normal, not a fault.")
+        val res = context.resources
+        val pkg = context.packageName
+        val size = 64
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val pixels = IntArray(size * size)
+        for (name in SUSPECT_DRAWABLES) {
+            val id = res.getIdentifier(name, "drawable", pkg)
+            if (id == 0) { appendLine("${name.padEnd(22)} MISSING"); continue }
+            val verdict = runCatching {
+                val d = ResourcesCompat.getDrawable(res, id, null) ?: return@runCatching "NULL"
+                bmp.eraseColor(Color.TRANSPARENT)
+                d.setBounds(0, 0, size, size)
+                d.draw(canvas)
+                bmp.getPixels(pixels, 0, size, 0, 0, size, size)
+                classify(pixels)
+            }.getOrElse { "ERROR:${it.javaClass.simpleName}" }
+            appendLine("${name.padEnd(22)} $verdict")
+        }
+        bmp.recycle()
+    }
+
+    /** EMPTY when nothing was drawn; otherwise OK with coverage + average color. */
+    private fun classify(pixels: IntArray): String {
+        var opaque = 0
+        var rSum = 0L; var gSum = 0L; var bSum = 0L
+        for (p in pixels) {
+            val a = (p ushr 24) and 0xFF
+            if (a < 16) continue
+            opaque++
+            rSum += (p ushr 16) and 0xFF
+            gSum += (p ushr 8) and 0xFF
+            bSum += p and 0xFF
+        }
+        if (opaque == 0) return "EMPTY  <-- nothing drawn"
+        val coverage = opaque * 100 / pixels.size
+        val avg = "#%02X%02X%02X".format(rSum / opaque, gSum / opaque, bSum / opaque)
+        return "OK   (cov=${coverage}% avg=$avg)"
+    }
+
+    private fun StringBuilder.appendStartup(s: Snapshot) {
+        appendLine(); appendLine("=== STARTUP / NAVIGATION (ms from first mark) ===")
+        if (s.marks.isEmpty()) { appendLine("(no marks)"); return }
+        val base = s.marks.first().nanos
+        var prev: Mark? = null
+        for (m in s.marks) {
+            val ms = (m.nanos - base) / 1_000_000.0
+            val delta = prev?.let { " [frames>16:${m.over16 - it.over16} >33:${m.over33 - it.over33}]" } ?: ""
+            appendLine("%-34s +%9.1f ms%s".format(m.name, ms, delta))
+            prev = m
+        }
+    }
+
+    private fun StringBuilder.appendFrames(s: Snapshot) {
+        appendLine(); appendLine("=== FRAMES ===")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) { appendLine("FrameMetrics unavailable (API < 24)"); return }
+        appendLine("lifetime: total=${s.lifeTotal} >16.7=${s.life16} >33.3=${s.life33} >50=${s.life50} >100=${s.life100} worst=${ms(s.lifeWorstNs)}")
+        appendLine("session : total=${s.sesTotal} >16.7=${s.ses16} >33.3=${s.ses33} >50=${s.ses50} >100=${s.ses100} worst=${ms(s.sesWorstNs)}")
+    }
+
+    private fun ms(ns: Long) = "%.1fms".format(ns / 1_000_000.0)
+
+    private fun StringBuilder.appendSamples(s: Snapshot) {
+        appendLine(); appendLine("=== RUNTIME SAMPLES (2s; heap KB) ===")
+        if (s.samples.isEmpty()) { appendLine("(none)"); return }
+        appendLine("%-8s %-8s %-8s %-8s %-8s %-4s %-12s %s".format(
+            "t(ms)", "javaU", "javaMax", "native", "pss", "gc", "thermal", "activity"))
+        for (x in s.samples) {
+            appendLine("%-8d %-8d %-8d %-8d %-8d %-4d %-12s %s".format(
+                x.elapsedMs, x.javaUsedKb, x.javaMaxKb, x.nativeKb, x.pssKb, x.gcDelta, x.thermal, x.activity))
+        }
+    }
+
+    private fun StringBuilder.appendDecodes(s: Snapshot) {
+        appendLine(); appendLine("=== DECODES ===")
+        if (s.decodes.isEmpty()) { appendLine("(none recorded)"); return }
+        for (d in s.decodes) {
+            val dims = if (d.w > 0) "${d.w}x${d.h}" else "?"
+            appendLine("%-24s %-10s %-8s %d ms".format(d.label, dims, d.fmt, d.ms))
+        }
+    }
+}
