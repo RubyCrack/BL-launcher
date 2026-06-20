@@ -47,6 +47,7 @@ object CanBusDiagnosticLogger {
     private val backupScheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "CanBusDiagnosticAutoBackup").apply { isDaemon = true }
     }
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val _state = MutableStateFlow(SessionState())
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
@@ -88,11 +89,15 @@ object CanBusDiagnosticLogger {
         }
     }
 
-    fun stopSession() {
-        if (!acceptingEvents) return
+    fun stopSession(silent: Boolean = false, onExport: ((Boolean) -> Unit)? = null) {
+        if (!acceptingEvents) {
+            onExport?.let { cb -> mainHandler.post { cb(false) } }
+            return
+        }
         acceptingEvents = false
         cancelPeriodicBackups()
-        com.ruben.launcherruby.core.common.AlertUtils.show(appContext, "Registro CAN Detenido")
+        // silent=true when stopped jointly from Home, so only one final confirmation shows.
+        if (!silent) com.ruben.launcherruby.core.common.AlertUtils.show(appContext, "Registro CAN Detenido")
         executor.execute {
             writeLine("SESSION_STOP_MANUAL")
             closeWriter()
@@ -108,6 +113,11 @@ object CanBusDiagnosticLogger {
                 fileName = source?.name,
                 exportStatus = exportStatus
             )
+            // Report real success so a joint caller's confirmation reflects CAN too.
+            onExport?.let { cb ->
+                val ok = !exportStatus.startsWith("Error") && !exportStatus.startsWith("No se")
+                mainHandler.post { cb(ok) }
+            }
         }
     }
 
@@ -136,7 +146,10 @@ object CanBusDiagnosticLogger {
 
     fun requiresLegacyWritePermission(context: Context): Boolean =
         Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-            preferredTreeUri(context) == null &&
+            // Real availability, not just a saved URI: a removed/inaccessible SAF
+            // folder must fall back to the legacy Downloads path, which needs the
+            // permission. Checking only preferredTreeUri != null skipped that.
+            preferredTreeStatus(context)?.available != true &&
             ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE
@@ -158,6 +171,15 @@ object CanBusDiagnosticLogger {
         }.getOrElse { error ->
             "Error al exportar diagnóstico: ${error.message ?: error.javaClass.simpleName}"
         }
+
+    /**
+     * Export an already-written file to the user's chosen SAF/MediaStore/Downloads
+     * destination, reusing this logger's resolved destination chain. Lets the
+     * temporary PerfProbe share the USB target without duplicating export logic or
+     * touching CAN's own filename/retention. Returns a human-readable status.
+     */
+    fun exportFileToDestination(context: Context, file: File): String =
+        exportToDownloads(context.applicationContext, file)
 
     private fun writeLine(event: String) {
         val currentWriter = writer ?: return
@@ -393,10 +415,13 @@ object CanBusDiagnosticLogger {
         checkNotNull(resolver.openOutputStream(destination)) { "No se pudo abrir el destino" }.use { output ->
             source.inputStream().use { input -> input.copyTo(output) }
         }
-        pruneTreeLogs(context, treeUri)
+        // Prune only files sharing this file's prefix (canbus_, performance_, …) so each
+        // category keeps its own quota. Perf keeps the agreed 10; CAN keeps MAX_LOG_FILES.
+        val keep = if (source.name.startsWith("performance_")) PERF_TREE_LOG_FILES else MAX_LOG_FILES
+        pruneTreeLogs(context, treeUri, "${source.name.substringBefore('_')}_", keep)
     }
 
-    private fun pruneTreeLogs(context: Context, treeUri: Uri) {
+    private fun pruneTreeLogs(context: Context, treeUri: Uri, prefix: String, keep: Int) {
         val resolver = context.contentResolver
         val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocumentId)
@@ -412,13 +437,13 @@ object CanBusDiagnosticLogger {
             val modifiedColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
             while (cursor.moveToNext()) {
                 val name = cursor.getString(nameColumn)
-                if (name.startsWith("canbus_") && name.endsWith(".txt")) {
+                if (name.startsWith(prefix) && name.endsWith(".txt")) {
                     logs += Triple(cursor.getString(idColumn), name, cursor.getLong(modifiedColumn))
                 }
             }
         }
         logs.sortedByDescending { it.third }
-            .drop(MAX_LOG_FILES)
+            .drop(keep)
             .forEach { (documentId, _, _) ->
                 val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
                 runCatching { DocumentsContract.deleteDocument(resolver, documentUri) }
@@ -444,6 +469,7 @@ object CanBusDiagnosticLogger {
 
     private const val LOG_DIR = "CanBusLogs"
     private const val MAX_LOG_FILES = 96
+    private const val PERF_TREE_LOG_FILES = 10   // agreed retention for performance_* on USB
     private const val MAX_EVENT_LENGTH = 1_000
     private const val AUTO_BACKUP_INTERVAL_MINUTES = 15L
     private const val PREFS_NAME = "canbus_diagnostic_logger"

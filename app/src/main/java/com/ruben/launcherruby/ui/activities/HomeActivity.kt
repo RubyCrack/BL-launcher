@@ -355,6 +355,7 @@ class HomeActivity : AppCompatActivity() {
             "performance" -> Binding.Performance(ActivityHomePerformanceBinding.inflate(layoutInflater).also { setContentView(it.root) })
             else -> Binding.Classic(ActivityHomeBinding.inflate(layoutInflater).also { setContentView(it.root) })
         }
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.attachFrames(this, "Home") // PerfProbe (temporary diagnostic)
 
         // PERF: el windowBackground (@color/home_launch_bg) solo sirve para evitar
         // el flash blanco durante el arranque en frío. Una vez inflado el contenido
@@ -1328,10 +1329,12 @@ class HomeActivity : AppCompatActivity() {
                 val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
                 if (granted && pendingStopCanLogAfterPermission) {
                     pendingStopCanLogAfterPermission = false
-                    CanBusDiagnosticLogger.stopSession()
+                    detenerRegistrosDesdeHome()
                 } else {
+                    // Keep both sessions running so nothing is lost; user can pick a SAF
+                    // folder and stop again. Do not claim the perf log was saved.
                     pendingStopCanLogAfterPermission = false
-                    AlertUtils.show(this, "Permiso denegado. Usa Elegir carpeta para guardar el log.")
+                    AlertUtils.show(this, "No se pudo guardar el registro. Usa Elegir carpeta para guardar.")
                 }
             }
         }
@@ -1752,21 +1755,46 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun alternarRegistroCanBusDesdeHome() {
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) {
-            CanBusDiagnosticLogger.startSession(this)
+        // PerfProbe (temporary diagnostic): perf drives the decision off its OWN state,
+        // not CAN's flag — CAN may have autostarted, so reading isAcceptingEvents here
+        // would otherwise route the first tap to "stop" and never start perf.
+        if (!com.ruben.launcherruby.core.diagnostics.PerfProbe.isActive) {
+            if (!CanBusDiagnosticLogger.isAcceptingEvents) CanBusDiagnosticLogger.startSession(this)
+            com.ruben.launcherruby.core.diagnostics.PerfProbe.start(this)
             return
         }
 
-        if (!CanBusDiagnosticLogger.requiresLegacyWritePermission(applicationContext)) {
-            CanBusDiagnosticLogger.stopSession()
+        // Perf active → stop both. On API 28, if the destination needs legacy storage
+        // permission, request it BEFORE stopping/exporting so we never claim the perf
+        // log was saved when it actually failed. SAF folder = no permission needed.
+        if (CanBusDiagnosticLogger.requiresLegacyWritePermission(applicationContext)) {
+            pendingStopCanLogAfterPermission = true
+            requestPermissions(
+                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                REQ_CAN_LOG_WRITE_STORAGE
+            )
             return
         }
+        detenerRegistrosDesdeHome()
+    }
 
-        pendingStopCanLogAfterPermission = true
-        requestPermissions(
-            arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
-            REQ_CAN_LOG_WRITE_STORAGE
-        )
+    /**
+     * Stops perf + CAN together and shows ONE final confirmation that reflects BOTH
+     * exports (both run async on separate threads), so we never claim "saved" while
+     * the CAN file actually failed. Callbacks arrive on the main thread.
+     */
+    private fun detenerRegistrosDesdeHome() {
+        val appCtx = applicationContext
+        val canActive = CanBusDiagnosticLogger.isAcceptingEvents
+        var perfOk: Boolean? = null
+        var canOk: Boolean? = if (canActive) null else true
+        fun report() {
+            val p = perfOk ?: return
+            val c = canOk ?: return
+            AlertUtils.show(appCtx, if (p && c) "Registro terminado" else "No se pudo guardar el registro")
+        }
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.stop(this) { ok -> perfOk = ok; report() } // PerfProbe (temporary diagnostic)
+        if (canActive) CanBusDiagnosticLogger.stopSession(silent = true) { ok -> canOk = ok; report() }
     }
 
     private fun sincronizarLedsFisicos(c: Int?) {
