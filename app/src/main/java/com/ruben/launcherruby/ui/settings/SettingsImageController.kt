@@ -10,6 +10,8 @@ import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.core.common.FileUtils
 import com.ruben.launcherruby.core.common.ImageDecode
+import com.ruben.launcherruby.core.common.LauncherBackgrounds
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -32,7 +34,21 @@ class SettingsImageController(
         lifecycleScope.launch {
             val path = withContext(ioDispatcher) { FileUtils.guardarImagenLocal(context, uri, name) }
             if (path != null) {
+                val preparedKey = if (isWallpaper) {
+                    Prefs.Key.WALLPAPER_PREPARED_PATH
+                } else {
+                    Prefs.Key.SPLASH_PREPARED_PATH
+                }
+                // Limpiar la preparada ANTES de escribir el original y de preparar: si Settings se
+                // cierra (corrutina cancelada) durante el procesado, no debe quedar una copia
+                // preparada de la imagen ANTERIOR junto al original nuevo. Mientras tanto el render
+                // cae al original nuevo con decode legacy. Fase 1.2.
+                profilePrefs.remove(preparedKey)
                 profilePrefs.putString(prefKey, path)
+                val prepared = withContext(ioDispatcher) {
+                    LauncherBackgrounds.prepareForFramebuffer(context, path)
+                }
+                if (prepared != null) profilePrefs.putString(preparedKey, prepared)
                 if (isWallpaper) {
                     applyWallpaper(path)
                     AlertUtils.show(context, "Imagen guardada ✓")

@@ -77,6 +77,9 @@ object Prefs {
         const val PERFORMANCE_TACHO_WIDGET = "performance_tacho_widget"
         const val WALLPAPER_PATH     = "wallpaper_path"
         const val SPLASH_PATH        = "splash_path"
+        // Copia ajustada al framebuffer (ARGB_8888, center-crop, cap 1280x720). Fase 1.2.
+        const val WALLPAPER_PREPARED_PATH = "wallpaper_prepared_path"
+        const val SPLASH_PREPARED_PATH    = "splash_prepared_path"
         const val AUTO_LAUNCH_APPS   = "auto_launch_apps"
         const val AUTO_LAUNCH_APP_1  = "auto_launch_app_1"
         const val AUTO_LAUNCH_APP_2  = "auto_launch_app_2"
@@ -202,6 +205,8 @@ object Prefs {
         // FIX 3: defaults faltantes — PROFILE_KEYS sin constante de respaldo
         const val WALLPAPER_PATH    = ""
         const val SPLASH_PATH       = ""
+        const val WALLPAPER_PREPARED_PATH = ""
+        const val SPLASH_PREPARED_PATH    = ""
 
         // FIX 3: PKG_PAPA / PKG_RUBEN en Key sin default declarado
         const val PKG_PAPA          = ""

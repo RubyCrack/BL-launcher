@@ -52,6 +52,7 @@ import java.io.File
 import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlin.math.ceil
 
 class MainActivity : AppCompatActivity() {
 
@@ -571,15 +572,15 @@ class MainActivity : AppCompatActivity() {
             // igual que restaurarEstadoVisual() — no se cambia visibility nunca.
             glow.alpha = 0.8f
             vOculta.alpha = 0f
-            vElegida.scaleX = 1.15f
-            vElegida.scaleY = 1.15f
+            vElegida.scaleX = PROFILE_SELECTED_SCALE
+            vElegida.scaleY = PROFILE_SELECTED_SCALE
             hablar(if (perfil == "PAPA") getString(R.string.hola_papa) else getString(R.string.hola_ruben))
             programarLanzamientoPerfil(perfil)
             return
         }
         glow.animate().alpha(0.8f).setDuration(300).start()
         vOculta.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(400).start()
-        vElegida.animate().scaleX(1.15f).scaleY(1.15f).setDuration(500).withEndAction {
+        vElegida.animate().scaleX(PROFILE_SELECTED_SCALE).scaleY(PROFILE_SELECTED_SCALE).setDuration(500).withEndAction {
             programarLanzamientoPerfil(perfil)
         }.start()
         hablar(if (perfil == "PAPA") getString(R.string.hola_papa) else getString(R.string.hola_ruben))
@@ -770,8 +771,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Tamaño real de la vista (avatar 180dp) → decodificar a px de pantalla, no a un fijo
-        // que se pixela en densidades altas. Se calcula en Main antes de saltar a IO.
-        val reqPx = ImageDecode.anchoObjetivo(imageView, fallbackDp = AVATAR_FALLBACK_DP)
+        // que se pixela en densidades altas. Se calcula en Main antes de saltar a IO. Se multiplica
+        // por la escala de selección (1.15x) para no perder nitidez cuando el perfil está elegido;
+        // decodeForDisplay nunca hace upscaling, así que una foto pequeña no inventa detalle.
+        val anchoVista = ImageDecode.anchoObjetivo(imageView, fallbackDp = AVATAR_FALLBACK_DP)
+        val reqPx = ceil(anchoVista * PROFILE_SELECTED_SCALE).toInt()
         lifecycleScope.launch {
             val bmp = withContext(DispatcherProvider.io) {
                 if (File(path).exists()) ImageDecode.decodeForDisplay(path, reqPx) else null
@@ -803,6 +807,9 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         // Avatares de perfil = 180dp en activity_main.xml. Fallback si la vista aún no está medida.
         private const val AVATAR_FALLBACK_DP = 180
+        // El perfil elegido se escala a 1.15x; se decodifica a ese tamaño para que esté nítido a
+        // escala máxima (con o sin animación) en vez de dejar que la GPU amplíe el bitmap en reposo.
+        private const val PROFILE_SELECTED_SCALE = 1.15f
         private const val AUTO_LAUNCH_SECONDS = 5
         private const val TTS_EXIT_GRACE_MS = 350L
         private const val TTS_SPEECH_RATE = 1.12f
