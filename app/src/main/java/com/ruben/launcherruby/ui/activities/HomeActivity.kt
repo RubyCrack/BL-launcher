@@ -425,10 +425,14 @@ class HomeActivity : AppCompatActivity() {
                 mapInflated = true
             }
         }
-        reaplicarModoNochePostInflate()
         com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.inflate.end")
         inicializarMapaPostLaunch(pendingMapSavedState)
         pendingMapSavedState = null
+        // DESPUÉS de crear mapManager: así aplicarModoNoche() ejecuta setModoNoche() sobre el mapa
+        // VIVO. Si se llamara antes (mapManager == null) sería no-op y, con la guarda de
+        // ultimoEstadoNoche, el mapa nunca recibiría el estado real de noche al arrancar (en estilo
+        // "auto" se quedaba con el default esModoNocheActivo=true). reaplicar resetea esa guarda.
+        reaplicarModoNochePostInflate()
         com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.init.end")
         return true
     }
@@ -612,6 +616,10 @@ class HomeActivity : AppCompatActivity() {
         iniciarGPS()
         mapFusionController.start()
         mapManager?.reanudar()
+        // Re-evaluar día/noche al volver a Home: sin esto, cruzar la frontera horaria con el coche
+        // parado (sin GPS ni eventos MCU que disparen aplicarModoNoche) dejaba el mapa con el estilo
+        // del estado anterior. aplicarModoNoche() es no-op si el estado no cambió.
+        aplicarModoNoche()
         actualizarFallbackMapa()
         actualizarIconosEstado()
         aplicarTemaSeleccionado()
@@ -1586,7 +1594,12 @@ class HomeActivity : AppCompatActivity() {
 
     private fun aplicarModoNocheAutomatico(luces: Boolean?) { aplicarTemaSeleccionadoManual(if (luces == true) "Dark" else prefsCache.uiTheme) }
     private fun aplicarModoNoche() {
-        val n = if (_modoNocheForzado == "on") true else if (_modoNocheForzado == "off") false else esHoraNocturna()
+        val n = when (_modoNocheForzado) {
+            "on" -> true
+            "off" -> false
+            "gps" -> esNocheSolar()   // amanecer/anochecer reales (cae a horas sin fix)
+            else -> esHoraNocturna()  // "auto": horas configuradas
+        }
         if (n == ultimoEstadoNoche) return
         ultimoEstadoNoche = n
         // mapOverlayNoche puede ser null antes de inflate() del stub.
@@ -1617,13 +1630,21 @@ class HomeActivity : AppCompatActivity() {
         val anterior = ultimaUbicacionModoNoche
         if (anterior != null && location.distanceTo(anterior) < SOLAR_LOCATION_REFRESH_DISTANCE_M) return
         ultimaUbicacionModoNoche = Location(location)
-        if (_modoNocheForzado == "auto") aplicarModoNoche()
+        if (_modoNocheForzado == "auto" || _modoNocheForzado == "gps") aplicarModoNoche()
+    }
+
+    /** Modo "gps": noche según amanecer/anochecer reales de la ubicación; sin fix válido cae a las
+     *  horas configuradas, de modo que nunca se queda sin criterio. */
+    private fun esNocheSolar(): Boolean {
+        ultimaUbicacionModoNoche?.let { loc ->
+            SolarDaylightCalculator.isNight(loc.latitude, loc.longitude)?.let { return it }
+        }
+        return esHoraNocturna()
     }
 
     private fun esHoraNocturna(): Boolean {
-        ultimaUbicacionModoNoche?.let { location ->
-            SolarDaylightCalculator.isNight(location.latitude, location.longitude)?.let { return it }
-        }
+        // En modo "auto" las horas configuradas mandan: el usuario fija inicio/fin y el mapa+tema
+        // las siguen exactamente. El cálculo solar solo se usa en el modo "gps" (esNocheSolar).
         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val inicio = profilePrefs.getInt(Prefs.Key.NOCHE_HORA_INI, 21).coerceIn(0, 23)
         val fin = profilePrefs.getInt(Prefs.Key.NOCHE_HORA_FIN, 7).coerceIn(0, 23)
@@ -1634,7 +1655,7 @@ class HomeActivity : AppCompatActivity() {
             h >= inicio || h < fin
         }
     }
-    private fun comprobarModoNocheAutomatico() { if (_modoNocheForzado == "auto") aplicarModoNoche() }
+    private fun comprobarModoNocheAutomatico() { if (_modoNocheForzado == "auto" || _modoNocheForzado == "gps") aplicarModoNoche() }
 
     @SuppressLint("MissingPermission")
     private fun iniciarGPS() {

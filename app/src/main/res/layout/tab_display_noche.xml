@@ -62,6 +62,19 @@
                     android:focusable="true" />
 
                 <TextView
+                    android:id="@+id/btnNocheGps"
+                    android:layout_width="100dp"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="GPS"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/montserrat"
+                    android:background="@drawable/bg_segment_item"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
                     android:id="@+id/btnNocheOn"
                     android:layout_width="100dp"
                     android:layout_height="match_parent"

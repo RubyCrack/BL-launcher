@@ -266,8 +266,11 @@ class SettingsDisplayController(
     // falso. Mantenerla era una trampa de regresión si alguien la recableaba.
 
     fun bindNoche(binding: TabDisplayNocheBinding) {
+        // Modos: auto = horas configuradas; gps = amanecer/anochecer reales (cae a las horas sin
+        // fix GPS); on/off = forzado. Las horas solo aplican (y se muestran) en "auto".
         val btns = mapOf(
             "auto" to binding.btnNocheAuto,
+            "gps"  to binding.btnNocheGps,
             "on"   to binding.btnNocheOn,
             "off"  to binding.btnNocheOff
         )
