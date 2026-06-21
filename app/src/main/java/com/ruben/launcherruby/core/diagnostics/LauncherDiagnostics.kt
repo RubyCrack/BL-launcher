@@ -254,6 +254,15 @@ object LauncherDiagnostics {
         appendLine("file=${snapshot.canLog.fileName ?: "--"}")
         appendLine("exportStatus=${snapshot.canLog.exportStatus ?: "--"}")
         appendLine()
+        // [performance_log]: estado de PerfProbe para que un test sin archivo deje explicación
+        // (PROPUESTA_CODEX §2). PerfProbe es singleton; se lee directo como DisplayDiagnostics.
+        val perf = PerfProbe.status()
+        appendLine("[performance_log]")
+        appendLine("enabled=${perf.enabled}")
+        appendLine("active=${perf.active}")
+        appendLine("lastSession=${perf.lastSessionId ?: "--"}")
+        appendLine("lastExport=${perf.lastExportStatus ?: "--"}")
+        appendLine()
         appendLine("[native_can]")
         appendLine("connected=${snapshot.nativeCan.connected}")
         appendLine("lastEvent=${snapshot.nativeCan.lastEvent}")

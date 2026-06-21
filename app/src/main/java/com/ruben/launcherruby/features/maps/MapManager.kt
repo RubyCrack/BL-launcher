@@ -207,8 +207,13 @@ class MapManager(
     private var ultimoCameraFollowFrameMs: Long = 0L
     private var ultimaVelocidadMps: Float = 0f
     private var ultimoGpsDiagnosticLogMs: Long = 0L
-    private var ultimoRadarDiagnosticLogMs: Long = 0L
-    private var ultimaFirmaRadarDiagnostic: String = ""
+    // Cada emisor de radar tiene su PROPIO par firma+timestamp. Antes compartían uno solo, así que
+    // RADAR_QUERY_SKIPPED y RADAR_RELEVANT (firmas distintas, ticks alternos) se reseteaban mutuamente
+    // el throttle y nunca dedupaban → ~60% del log CAN era ruido. Separarlos restaura el límite de 5 s.
+    private var ultimoRadarRelevantLogMs: Long = 0L
+    private var ultimaFirmaRadarRelevant: String = ""
+    private var ultimoRadarSkippedLogMs: Long = 0L
+    private var ultimaFirmaRadarSkipped: String = ""
 
     // FIX-DISTBUFFER: pre-allocado para Location.distanceBetween en moverCamaraSiNecesario.
     private val distBuffer = FloatArray(1)
@@ -405,8 +410,10 @@ class MapManager(
         ultimoCameraFollowFrameMs = 0L
         ultimaVelocidadMps = 0f
         ultimoGpsDiagnosticLogMs = 0L
-        ultimoRadarDiagnosticLogMs = 0L
-        ultimaFirmaRadarDiagnostic = ""
+        ultimoRadarRelevantLogMs = 0L
+        ultimaFirmaRadarRelevant = ""
+        ultimoRadarSkippedLogMs = 0L
+        ultimaFirmaRadarSkipped = ""
     }
 
     override fun onMapReady(map: GoogleMap) {
@@ -885,13 +892,13 @@ class MapManager(
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         val signature = "skip:$reason:${radarOverlay.activeRadarCount()}"
         val now = SystemClock.elapsedRealtime()
-        if (signature == ultimaFirmaRadarDiagnostic &&
-            now - ultimoRadarDiagnosticLogMs < RADAR_DIAGNOSTIC_MIN_INTERVAL_MS
+        if (signature == ultimaFirmaRadarSkipped &&
+            now - ultimoRadarSkippedLogMs < RADAR_DIAGNOSTIC_MIN_INTERVAL_MS
         ) {
             return
         }
-        ultimaFirmaRadarDiagnostic = signature
-        ultimoRadarDiagnosticLogMs = now
+        ultimaFirmaRadarSkipped = signature
+        ultimoRadarSkippedLogMs = now
         CanBusDiagnosticLogger.log(
             "RADAR_QUERY_SKIPPED reason=$reason zoom=${formatFloat(zoom)} " +
                 "activeMarkers=${radarOverlay.activeRadarCount()} " +
@@ -927,14 +934,14 @@ class MapManager(
         }
 
         val now = SystemClock.elapsedRealtime()
-        if (signature == ultimaFirmaRadarDiagnostic &&
-            now - ultimoRadarDiagnosticLogMs < RADAR_DIAGNOSTIC_MIN_INTERVAL_MS
+        if (signature == ultimaFirmaRadarRelevant &&
+            now - ultimoRadarRelevantLogMs < RADAR_DIAGNOSTIC_MIN_INTERVAL_MS
         ) {
             return
         }
 
-        ultimaFirmaRadarDiagnostic = signature
-        ultimoRadarDiagnosticLogMs = now
+        ultimaFirmaRadarRelevant = signature
+        ultimoRadarRelevantLogMs = now
         CanBusDiagnosticLogger.log(
             "RADAR_RELEVANT detected=${radar != null} reason=$reason activeMarkers=$activeMarkers " +
                 "title=${radar?.title?.let(::sanitizeLogValue) ?: "--"} " +

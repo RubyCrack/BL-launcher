@@ -19,6 +19,7 @@ class SafeRouteView @JvmOverloads constructor(
     private var radarAhead = false
     private var hasRadar = false
     private var canLogActive = false
+    private var perfLogActive = false
     private var rangeKm = UNKNOWN_RANGE_KM
     private var rangeText = ""
     private var rangeTextWidth = 0f
@@ -67,6 +68,7 @@ class SafeRouteView @JvmOverloads constructor(
         radarDistance: String?,
         radarAhead: Boolean,
         canLogActive: Boolean,
+        perfLogActive: Boolean = false,
         rangeKm: Int = UNKNOWN_RANGE_KM
     ) {
         this.hasRadar = radarDistance != null
@@ -74,6 +76,7 @@ class SafeRouteView @JvmOverloads constructor(
         this.radarDistance = radarDistance ?: "--"
         this.radarAhead = radarAhead
         this.canLogActive = canLogActive
+        this.perfLogActive = perfLogActive
         this.rangeKm = rangeKm
         updateRangeText()
         updateContentDescription()
@@ -86,10 +89,14 @@ class SafeRouteView @JvmOverloads constructor(
     }
 
     private fun updateContentDescription() {
-        val canState = if (canLogActive) "activo" else "apagado"
-        val canAction = if (canLogActive) "detener" else "iniciar"
+        val logState = when {
+            perfLogActive -> "registro de rendimiento y CAN activos"
+            canLogActive -> "registro CAN activo, rendimiento apagado"
+            else -> "registros apagados"
+        }
+        val action = if (perfLogActive) "detener" else "iniciar"
         val rangeText = if (hasValidRange()) " Autonomía $rangeKm kilómetros." else ""
-        contentDescription = "Ruta segura.$rangeText CAN LOG $canState. Toca para $canAction el registro CAN."
+        contentDescription = "Ruta segura.$rangeText $logState. Toca para $action el registro de rendimiento."
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -213,8 +220,20 @@ class SafeRouteView @JvmOverloads constructor(
 
     private fun drawBadge(canvas: Canvas, centerX: Float, centerY: Float) {
         val d = density
-        val text = if (canLogActive) "CAN LOG  REC" else "CAN LOG  OFF"
-        paintBadge.color = if (canLogActive) COLOR_ACTIVE else COLOR_IDLE
+        // Tres estados para distinguir el log de rendimiento del de CAN (PROPUESTA_CODEX §2):
+        //  - PERF activo (verde): la grabación de rendimiento está corriendo.
+        //  - solo CAN activo (ámbar): el CAN autoarrancó pero PERF aún no se ha iniciado.
+        //  - nada (naranja): ningún registro activo.
+        val text = when {
+            perfLogActive -> "REC ● PERF"
+            canLogActive -> "CAN REC"
+            else -> "LOG OFF"
+        }
+        paintBadge.color = when {
+            perfLogActive -> COLOR_ACTIVE
+            canLogActive -> COLOR_AHEAD
+            else -> COLOR_IDLE
+        }
         canvas.drawRoundRect(
             centerX - badgeHalfWidth,
             centerY - badgeHalfHeight,

@@ -34,7 +34,11 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         val wheelbaseM: Float = 2.61f,         // G6: batalla del C4 II, para el yaw del modelo bicicleta
         val steeringToRoadWheelRatio: Float = 200f / 38f, // G6: IVICar MAX_STEERING/MAX_WHEEL (≈5.26) — se ajusta por calibración (Q6)
         val steeringMaxAgeMs: Long = 700L,     // G6/review-3: ignora steering más viejo que esto (jitter CAN); congela rumbo
-        val maxLateralAccelG: Float = 0.4f     // G6/review-3: clamp físico de yaw-rate (un volantazo stale no gira el punto)
+        val maxLateralAccelG: Float = 0.4f,    // G6/review-3: clamp físico de yaw-rate (un volantazo stale no gira el punto)
+        // Curva GPS-only (PROPUESTA_CODEX §1): sin steering CAN, deriva el giro del propio
+        // historial de bearing GPS para predecir un arco en vez de prolongar la tangente.
+        val gpsYawEmaAlpha: Float = 0.4f,      // suavizado del yaw-rate derivado del bearing GPS
+        val gpsYawRetainPerS: Float = 0.5f     // retención por segundo del yaw GPS en dead-reckoning (fade a recta)
     )
 
     // Resultado: posición fusionada lista para proyectar a Location.
@@ -56,6 +60,14 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
 
     // Velocidad de vehículo más reciente (m/s); null = sin fuente válida.
     private var vehicleSpeedMps: Float? = null
+
+    // Curva GPS-only: yaw-rate (°/s) estimado del cambio de bearing entre fixes, el último
+    // bearing y SU PROPIO timestamp. lastBearingAtMs es independiente de lastNowMs: este último
+    // lo pisan los ticks de predict() (~100 ms), así que dividir Δbearing por él inflaría el giro
+    // hasta ~10× (Δbearing es entre fixes GPS, ~1 s). Requieren ≥2 fixes con bearing → 0 con uno.
+    private var gpsYawRateDegPerS = 0f
+    private var lastBearingDeg: Float? = null
+    private var lastBearingAtMs = 0L
 
     /** Notifica velocidad de vehículo más reciente (CAN/OBD resuelta), m/s. */
     fun onVehicleSpeed(speedMps: Float?, valid: Boolean, nowMs: Long) {
@@ -85,7 +97,11 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
             // Primer fix: se acepta tal cual (no hay predicción contra la que comparar).
             this.lat = lat
             this.lng = lng
-            if (hasBearing && bearingDeg != null) headingDeg = wrap360(bearingDeg)
+            if (hasBearing && bearingDeg != null) {
+                headingDeg = wrap360(bearingDeg)
+                lastBearingDeg = headingDeg
+                lastBearingAtMs = nowMs
+            }
             hasState = true
             lastGoodGpsMs = nowMs
             return Fix(this.lat, this.lng, headingDeg, canSpeed ?: 0f, nowMs, Source.GPS_RAW)
@@ -115,9 +131,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         // Rumbo: el bearing GPS es verdad absoluta cuando el coche se mueve
         // (mismo umbral 0.5 m/s que MapManager).
         val moving = (canSpeed ?: 0f) > 0.5f || jumpM / max(dtS, 0.001) > 0.5
-        if (hasBearing && bearingDeg != null && moving) {
-            headingDeg = wrap360(bearingDeg)
-        }
+        updateHeadingAndYawFromGps(hasBearing, bearingDeg, moving, nowMs)
 
         lastGoodGpsMs = nowMs
         return Fix(this.lat, this.lng, headingDeg, canSpeed ?: 0f, nowMs, Source.GPS_CORRECTED)
@@ -165,8 +179,17 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
             val yawRateMax = (cfg.maxLateralAccelG * 9.81) / max(speed.toDouble(), 1.0)
             yawRate = yawRate.coerceIn(-yawRateMax, yawRateMax)
             headingDeg = wrap360(headingDeg + Math.toDegrees(yawRate * dtS).toFloat())
+        } else if (gpsYawRateDegPerS != 0f) {
+            // Sin steering CAN (caso de esta head unit): si los fixes GPS recientes describían
+            // un giro, curva el rumbo siguiendo ese arco en vez de prolongar la tangente
+            // (overshoot en curva, PROPUESTA_CODEX §1). Mismo clamp físico de yaw-rate, y el
+            // giro decae hacia recta para no espiralar si el GPS deja de llegar.
+            val yawRateMaxDeg = Math.toDegrees((cfg.maxLateralAccelG * 9.81) / max(speed.toDouble(), 1.0))
+            val yawDeg = gpsYawRateDegPerS.toDouble().coerceIn(-yawRateMaxDeg, yawRateMaxDeg)
+            headingDeg = wrap360(headingDeg + (yawDeg * dtS).toFloat())
+            gpsYawRateDegPerS *= Math.pow(cfg.gpsYawRetainPerS.toDouble(), dtS).toFloat()
         }
-        // steering null o stale ⇒ se mantiene el último rumbo (T9/T11).
+        // steering null/stale y sin giro GPS ⇒ se mantiene el último rumbo (T9/T11).
 
         // ── Dead reckoning A ─────────────────────────────────────────────────
         val d = speed * dtS
@@ -179,6 +202,31 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         return Fix(lat, lng, headingDeg, speed, nowMs, Source.DEAD_RECKONED)
     }
 
+    /**
+     * Actualiza rumbo y yaw-rate GPS desde un fix. El yaw se divide por el intervalo ENTRE FIXES
+     * con bearing (lastBearingAtMs), no por dtS (tiempo desde el último evento, incl. ticks de
+     * predict ~100 ms, que inflaría el giro ~10×). Extraído de onGpsFix para acotar su complejidad.
+     */
+    private fun updateHeadingAndYawFromGps(
+        hasBearing: Boolean, bearingDeg: Float?, moving: Boolean, nowMs: Long
+    ) {
+        if (hasBearing && bearingDeg != null && moving) {
+            val newBearing = wrap360(bearingDeg)
+            val prev = lastBearingDeg
+            val bearingDtS = (nowMs - lastBearingAtMs) / 1000.0
+            if (prev != null && bearingDtS > 0.0) {
+                val rawYaw = (wrap180(newBearing - prev) / bearingDtS).toFloat()
+                gpsYawRateDegPerS += cfg.gpsYawEmaAlpha * (rawYaw - gpsYawRateDegPerS)
+            }
+            headingDeg = newBearing
+            lastBearingDeg = newBearing
+            lastBearingAtMs = nowMs
+        } else if (!moving) {
+            // Parado: el bearing GPS no es fiable; relaja el giro estimado para no arrastrarlo.
+            gpsYawRateDegPerS *= 0.5f
+        }
+    }
+
     fun reset() {
         hasState = false
         lat = 0.0
@@ -187,6 +235,9 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         lastNowMs = 0L
         lastGoodGpsMs = 0L
         vehicleSpeedMps = null
+        gpsYawRateDegPerS = 0f
+        lastBearingDeg = null
+        lastBearingAtMs = 0L
     }
 
     // ── Helpers puros ────────────────────────────────────────────────────────
@@ -211,6 +262,14 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         internal fun wrap360(deg: Float): Float {
             var d = deg % 360f
             if (d < 0f) d += 360f
+            return d
+        }
+
+        /** Normaliza una diferencia angular a (-180, 180] — para el delta de bearing entre fixes. */
+        internal fun wrap180(deg: Float): Float {
+            var d = deg % 360f
+            if (d > 180f) d -= 360f
+            if (d < -180f) d += 360f
             return d
         }
 
