@@ -3,8 +3,11 @@ package com.ruben.launcherruby.core.common
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PorterDuff
+import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.view.Window
 import android.widget.ImageView
@@ -15,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * Render del wallpaper y el splash personalizados del perfil activo.
@@ -34,6 +38,11 @@ object LauncherBackgrounds {
     private const val WALLPAPER_SCRIM_ALPHA = 120
     // Pantalla del AC8257 ~1024 px; techo de muestreo para no decodificar fotos enormes en 1 GB RAM.
     private const val MAX_DIM_PX = 1280
+    // Cap del framebuffer para la copia preparada (Fase 1.2). Landscape: ancho ≤1280, alto ≤720.
+    private const val MAX_DIM_W = 1280
+    private const val MAX_DIM_H = 720
+    // JPEG alto para fuente fotográfica; el bitmap de presentación se decodifica como ARGB_8888.
+    private const val PREPARED_JPEG_QUALITY = 92
 
     // Caché de proceso del wallpaper ya decodificado (1 entrada: el del perfil activo). Antes
     // [renderWallpaper] re-decodificaba de eMMC en CADA onResume → tirón visible en disco lento.
@@ -49,9 +58,23 @@ object LauncherBackgrounds {
     /** Clave de caché que invalida al reemplazar el archivo (mismo path, distinto timestamp). */
     private fun claveCache(path: String): String = "$path|${File(path).lastModified()}"
 
+    /** Ruta de presentación y si es la copia preparada (ARGB_8888) o el original (legacy RGB_565). */
+    private data class ResolvedBg(val path: String, val prepared: Boolean)
+
+    private fun existingPath(profilePrefs: ProfilePrefsManager, key: String): String? =
+        profilePrefs.getNullableString(key)?.takeIf { it.isNotBlank() && File(it).exists() }
+
     private fun wallpaperPath(profilePrefs: ProfilePrefsManager): String? =
-        profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH)
-            ?.takeIf { it.isNotBlank() && File(it).exists() }
+        existingPath(profilePrefs, Prefs.Key.WALLPAPER_PATH)
+
+    /**
+     * Resuelve el fondo a pintar: prefiere la copia preparada al framebuffer; si no existe (wallpaper
+     * antiguo aún sin migrar, o preparación fallida), cae al original con decode legacy.
+     */
+    private fun resolveWallpaper(profilePrefs: ProfilePrefsManager): ResolvedBg? {
+        existingPath(profilePrefs, Prefs.Key.WALLPAPER_PREPARED_PATH)?.let { return ResolvedBg(it, true) }
+        return wallpaperPath(profilePrefs)?.let { ResolvedBg(it, false) }
+    }
 
     /** ¿Hay wallpaper personalizado activo? Síncrono — para decidir si saltar el tint de tema. */
     fun isWallpaperActive(profilePrefs: ProfilePrefsManager): Boolean =
@@ -73,12 +96,13 @@ object LauncherBackgrounds {
         alive: () -> Boolean
     ) {
         val img = target ?: return
-        val path = wallpaperPath(profilePrefs)
-        if (path == null) {
+        val resolved = resolveWallpaper(profilePrefs)
+        if (resolved == null) {
             img.setImageResource(defaultRes)
             img.clearColorFilter()
             return
         }
+        val path = resolved.path
         // Camino rápido síncrono: si ya tenemos este wallpaper decodificado (mismo path y
         // timestamp), lo pintamos sin decodificar ni lanzar corrutina (cero IO de imagen).
         val clave = claveCache(path)
@@ -89,7 +113,11 @@ object LauncherBackgrounds {
             }
         }
         scope.launch {
-            val bmp = withContext(DispatcherProvider.io) { decodeSampled(path) }
+            // Preparado: ya está al tamaño del framebuffer → decode ARGB_8888 directo (sin banding).
+            // Legacy: decode muestreado RGB_565 como antes.
+            val bmp = withContext(DispatcherProvider.io) {
+                if (resolved.prepared) decodePrepared(path, Bitmap.Config.ARGB_8888) else decodeSampled(path)
+            }
             if (bmp == null) {
                 img.setImageResource(defaultRes)
                 return@launch
@@ -115,11 +143,24 @@ object LauncherBackgrounds {
      * pronto en onCreate (tras setTheme), antes de inflar el contenido.
      */
     fun applyCustomSplash(context: Context, window: Window, profilePrefs: ProfilePrefsManager) {
-        val path = profilePrefs.getNullableString(Prefs.Key.SPLASH_PATH)
-            ?.takeIf { it.isNotBlank() && File(it).exists() } ?: return
-        val bmp = decodeSampled(path) ?: return
+        val prepared = existingPath(profilePrefs, Prefs.Key.SPLASH_PREPARED_PATH)
+        // El splash se decodifica SÍNCRONO en onCreate (debe estar antes del primer frame), así que
+        // se prioriza velocidad de arranque sobre el banding: RGB_565 incluso para la copia
+        // preparada. El wallpaper sí usa ARGB_8888 porque se decodifica en IO (renderWallpaper).
+        val bmp = if (prepared != null) {
+            decodePrepared(prepared, Bitmap.Config.RGB_565)
+        } else {
+            existingPath(profilePrefs, Prefs.Key.SPLASH_PATH)?.let { decodeSampled(it) }
+        } ?: return
         window.setBackgroundDrawable(BitmapDrawable(context.resources, bmp))
     }
+
+    /** Copia preparada: ya cabe en el framebuffer → decode sin muestrear en la config indicada. */
+    private fun decodePrepared(path: String, config: Bitmap.Config): Bitmap? = runCatching {
+        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
+            inPreferredConfig = config
+        })
+    }.getOrNull()
 
     private fun decodeSampled(path: String): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -129,4 +170,72 @@ object LauncherBackgrounds {
             inPreferredConfig = Bitmap.Config.RGB_565
         })
     }.getOrNull()
+
+    /**
+     * Prepara una copia de [srcPath] ajustada al framebuffer (center-crop al aspect de pantalla,
+     * cap 1280x720, ARGB_8888, SIN upscaling) y la guarda como JPEG en `filesDir`. Devuelve la ruta
+     * preparada o null si falla (el caller debe conservar el original). Pesado: llamar SOLO al
+     * seleccionar, en IO. Escribe a `.tmp` y renombra para no dejar un archivo a medias.
+     */
+    fun prepareForFramebuffer(context: Context, srcPath: String): String? {
+        val (targetW, targetH) = framebufferTarget(context)
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(srcPath, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        // inSampleSize con las dimensiones POST-rotación EXIF: una foto vertical guardada en
+        // horizontal con etiqueta de giro 90/270 se decodificaría por debajo del objetivo y
+        // perdería nitidez si se muestrea con las dimensiones crudas.
+        val swap = ImageDecode.orientacionIntercambiaDimensiones(srcPath)
+        val effW = if (swap) bounds.outHeight else bounds.outWidth
+        val effH = if (swap) bounds.outWidth else bounds.outHeight
+        val sample = maxOf(1, minOf(effW / targetW, effH / targetH))
+
+        val decoded = runCatching {
+            BitmapFactory.decodeFile(srcPath, BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            })
+        }.getOrNull() ?: return null
+        // aplicarOrientacionExif recicla `decoded` por dentro si rota → solo se recicla `oriented`.
+        val oriented = ImageDecode.aplicarOrientacionExif(srcPath, decoded) ?: return null
+
+        // finally garantiza reciclar oriented y out aunque falle Canvas, compress o el rename.
+        var out: Bitmap? = null
+        return try {
+            val plan = WallpaperGeometry.plan(oriented.width, oriented.height, targetW, targetH)
+            val bmp = Bitmap.createBitmap(plan.outWidth, plan.outHeight, Bitmap.Config.ARGB_8888)
+            out = bmp
+            Canvas(bmp).drawBitmap(
+                oriented,
+                Rect(plan.srcLeft, plan.srcTop, plan.srcLeft + plan.srcWidth, plan.srcTop + plan.srcHeight),
+                Rect(0, 0, plan.outWidth, plan.outHeight),
+                Paint(Paint.FILTER_BITMAP_FLAG)
+            )
+            val base = File(srcPath).nameWithoutExtension
+            val tmp = File(context.filesDir, "${base}_fb.tmp")
+            val dst = File(context.filesDir, "${base}_fb.jpg")
+            FileOutputStream(tmp).use { bmp.compress(Bitmap.CompressFormat.JPEG, PREPARED_JPEG_QUALITY, it) }
+            if (tmp.renameTo(dst)) {
+                dst.absolutePath
+            } else {
+                tmp.delete()
+                null
+            }
+        } catch (e: Exception) {
+            null
+        } finally {
+            oriented.recycle()
+            out?.recycle()
+        }
+    }
+
+    /** Objetivo en landscape, acotado al cap del framebuffer (1280x720) para esta radio. */
+    private fun framebufferTarget(context: Context): Pair<Int, Int> {
+        val dm = context.resources.displayMetrics
+        val w = maxOf(dm.widthPixels, dm.heightPixels).coerceIn(1, MAX_DIM_W)
+        val h = minOf(dm.widthPixels, dm.heightPixels).coerceIn(1, MAX_DIM_H)
+        return w to h
+    }
 }

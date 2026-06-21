@@ -46,6 +46,25 @@ object ImageDecode {
      * se ve de lado. Como [bitmap] se acaba de decodificar aquí (aún no está en ninguna vista),
      * el intermedio se recicla tras rotar. Ante OOM o EXIF ausente devuelve el bitmap original.
      */
+    /**
+     * True si la orientación EXIF intercambia ancho/alto (90, 270, transpose, transverse). Sirve
+     * para calcular inSampleSize con las dimensiones POST-rotación: una foto vertical guardada en
+     * horizontal con etiqueta de giro se decodificaría al tamaño equivocado si no se tiene en cuenta.
+     */
+    fun orientacionIntercambiaDimensiones(path: String): Boolean {
+        val o = try {
+            ExifInterface(path).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
+            )
+        } catch (e: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+        return o == ExifInterface.ORIENTATION_ROTATE_90 ||
+            o == ExifInterface.ORIENTATION_ROTATE_270 ||
+            o == ExifInterface.ORIENTATION_TRANSPOSE ||
+            o == ExifInterface.ORIENTATION_TRANSVERSE
+    }
+
     fun aplicarOrientacionExif(path: String, bitmap: Bitmap?): Bitmap? {
         val bmp = bitmap ?: return null
         val orientation = try {

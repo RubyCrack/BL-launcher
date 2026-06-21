@@ -41,6 +41,8 @@ object PrefsScope {
         Prefs.Key.PERFORMANCE_TACHO_WIDGET,
         Prefs.Key.WALLPAPER_PATH,
         Prefs.Key.SPLASH_PATH,
+        Prefs.Key.WALLPAPER_PREPARED_PATH,
+        Prefs.Key.SPLASH_PREPARED_PATH,
         Prefs.Key.SHOW_MUSIC_WIDGET,
         Prefs.Key.WAVE_MODE,
         Prefs.Key.DYNAMIC_ALBUM_BACKGROUND,
