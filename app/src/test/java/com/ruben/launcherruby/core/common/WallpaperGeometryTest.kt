@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.core.common
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -77,5 +78,13 @@ class WallpaperGeometryTest {
         assertTrue(p.outHeight >= 1)
         assertTrue(p.srcWidth >= 1)
         assertTrue(p.srcHeight >= 1)
+    }
+
+    @Test
+    fun encodedOutputRequiresSuccessfulCompressionAndBytes() {
+        assertTrue(WallpaperGeometry.isEncodedOutputValid(true, 1L))
+        assertFalse(WallpaperGeometry.isEncodedOutputValid(false, 1L))
+        assertFalse(WallpaperGeometry.isEncodedOutputValid(true, 0L))
+        assertFalse(WallpaperGeometry.isEncodedOutputValid(false, 0L))
     }
 }

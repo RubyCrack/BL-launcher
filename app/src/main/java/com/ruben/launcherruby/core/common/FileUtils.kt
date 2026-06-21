@@ -26,6 +26,11 @@ object FileUtils {
         uri: Uri,
         fileName: String
     ): String? = withContext(DispatcherProvider.io) {
+        // Escritura atómica: se copia a `<nombre>.tmp` y solo se reemplaza el destino final con
+        // renameTo cuando la copia terminó completa. Así un timeout/cancelación/error a mitad NO
+        // trunca la imagen anterior (contrato: conservar la previa si falla).
+        val finalFile = File(context.filesDir, fileName)
+        val tmpFile = File(context.filesDir, "$fileName.tmp")
         try {
             withTimeout(10_000L) {
                 val inputStream = context.contentResolver.openInputStream(uri)
@@ -34,9 +39,8 @@ object FileUtils {
                         return@withTimeout null
                     }
 
-                val file = File(context.filesDir, fileName)
                 inputStream.use { input ->
-                    FileOutputStream(file).use { output ->
+                    FileOutputStream(tmpFile).use { output ->
                         val buffer = ByteArray(8192)
                         var bytesRead: Int
                         while (input.read(buffer).also { bytesRead = it } >= 0) {
@@ -45,12 +49,18 @@ object FileUtils {
                         }
                     }
                 }
-                file.absolutePath
+                if (tmpFile.length() <= 0L || !tmpFile.renameTo(finalFile)) {
+                    tmpFile.delete()
+                    return@withTimeout null
+                }
+                finalFile.absolutePath
             }
         } catch (e: TimeoutCancellationException) {
+            runCatching { tmpFile.delete() }
             Log.e("FileUtils", "Timeout guardando imagen (eMMC lento): $fileName")
             null
         } catch (e: Exception) {
+            runCatching { tmpFile.delete() }
             Log.e("FileUtils", "Error guardando imagen: ${e.message}")
             null
         }

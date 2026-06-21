@@ -506,9 +506,11 @@ object CanBusDiagnosticLogger {
     private const val MAX_LOG_FILES = 96
     private const val PERF_TREE_LOG_FILES = 10   // agreed retention for performance_* on USB
     private const val MAX_EVENT_LENGTH = 1_000
-    // Flush por lotes: lo que ocurra antes. 40 líneas (~3 KB, dentro del buffer de 8 KB) acota la
-    // pérdida por corte; 2 s acota el tiempo cuando los eventos llegan despacio. Eventos críticos
-    // (stop, autosave, ACC OFF vía flushNow) fuerzan flush igualmente.
+    // Flush por lotes para no hacer I/O por línea en la eMMC. NO hay temporizador: el intervalo se
+    // comprueba al llegar la SIGUIENTE línea, así que una línea suelta seguida de silencio puede
+    // quedar en buffer >2 s. Es aceptable porque los eventos críticos —stop, autosave y ACC OFF
+    // (corte normal del coche) vía flushNow— fuerzan flush. El umbral de líneas acota la pérdida
+    // por corte abrupto (40 líneas ≈ 3 KB, dentro del buffer de 8 KB).
     private const val FLUSH_LINE_THRESHOLD = 40
     private const val FLUSH_INTERVAL_MS = 2_000L
     private const val AUTO_BACKUP_INTERVAL_MINUTES = 15L

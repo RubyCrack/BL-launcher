@@ -977,7 +977,7 @@ class SettingsActivity : AppCompatActivity() {
         view.findViewById<android.widget.TextView>(R.id.txtTitle).text = "Guardian Térmico 🌡️"
         view.findViewById<android.widget.TextView>(R.id.txtMessage).text = "Esta función protege tu radio del calor extremo.\n\n" +
                 "• Monitorea la temperatura del procesador.\n" +
-                "• Si supera los 75°C, desactivará los efectos visuales pesados.\n" +
+                "• Si alcanza 85°C durante tres lecturas, desactivará los efectos visuales pesados.\n" +
                 "• Mejora la vida útil de la placa y evita reinicios.\n\n" +
                 "¿Deseas activarla?"
         

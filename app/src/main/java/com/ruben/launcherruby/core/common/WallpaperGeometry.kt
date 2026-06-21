@@ -16,6 +16,9 @@ import kotlin.math.roundToInt
  */
 object WallpaperGeometry {
 
+    fun isEncodedOutputValid(compressSucceeded: Boolean, lengthBytes: Long): Boolean =
+        compressSucceeded && lengthBytes > 0L
+
     data class CropPlan(
         val srcLeft: Int,
         val srcTop: Int,

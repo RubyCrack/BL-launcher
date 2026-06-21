@@ -44,7 +44,7 @@ import java.util.concurrent.TimeUnit
  *
  * Always-on (cheap, RAM only): startup marks + per-window FrameMetrics counters, so
  * Main's onCreate and the profile animation are captured before a session begins.
- * While a session is active it samples heap/GC/thermal every 2 s and records
+ * While a session is active it samples heap/GC/thermal every 5 s and records
  * foreground/background transitions (Spotify open, return to Home).
  *
  * Deliberately NOT done here: no EGL probe during a live session (terminating a
@@ -59,9 +59,9 @@ object PerfProbe {
     /** Master switch. false => every public method is a no-op. */
     const val ENABLED = true
 
-    private const val SAMPLE_PERIOD_MS = 2_000L
+    private const val SAMPLE_PERIOD_MS = 5_000L
     private const val MAX_MARKS = 256
-    private const val MAX_SAMPLES = 150          // ~5 min at 2 s
+    private const val MAX_SAMPLES = 120          // ~10 min at 5 s
     private const val MAX_FILES = 10
     private const val PERF_DIR = "perf_logs"
 

@@ -22,6 +22,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.graphics.toColorInt
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -40,6 +41,7 @@ import com.ruben.launcherruby.ui.home.HomeAppFallbackController
 import com.ruben.launcherruby.ui.home.HomeClockFormatter
 import com.ruben.launcherruby.ui.home.HomeHmiSafetyController
 import com.ruben.launcherruby.ui.home.HomeLocationStatusController
+import com.ruben.launcherruby.ui.home.HomeMapStartupGate
 import com.ruben.launcherruby.ui.home.HomeMapFusionController
 import com.ruben.launcherruby.ui.home.HomeMusicAppSelectorController
 import com.ruben.launcherruby.ui.home.HomeMusicProgressController
@@ -144,6 +146,10 @@ class HomeActivity : AppCompatActivity() {
         ViewModelProvider(this)[HomeViewModel::class.java]
     }
     private var mapManager: MapManager? = null
+    private var mapFirstFrameReached = false
+    private var mapInitializationPending = false
+    private var pendingMapSavedState: Bundle? = null
+    private val mapInitializationRunnable = Runnable { initializePendingMapIfSafe() }
 
     // ── Estado interno y Caché de UI (v4.4 Efficiency) ─────────────────────
     private var cacheUltimasRpm:      String? = null
@@ -345,6 +351,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.binding.start")
         val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
         dashboardActual = tipo
 
@@ -355,6 +362,7 @@ class HomeActivity : AppCompatActivity() {
             "performance" -> Binding.Performance(ActivityHomePerformanceBinding.inflate(layoutInflater).also { setContentView(it.root) })
             else -> Binding.Classic(ActivityHomeBinding.inflate(layoutInflater).also { setContentView(it.root) })
         }
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.contentView.ready:$tipo")
         com.ruben.launcherruby.core.diagnostics.PerfProbe.attachFrames(this, "Home") // PerfProbe (temporary diagnostic)
 
         // PERF: el windowBackground (@color/home_launch_bg) solo sirve para evitar
@@ -364,6 +372,7 @@ class HomeActivity : AppCompatActivity() {
         window.setBackgroundDrawable(null)
 
         initViews()
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.views.ready")
         aplicarPerformanceTachoWidget()
         window.ocultarBarrasSistema()
         configurarBotones()
@@ -374,31 +383,54 @@ class HomeActivity : AppCompatActivity() {
         aplicarModoNoche()
         viewModel.weatherManager.pedirConPrefs()
 
-        // ── INICIALIZACIÓN DEL MAPA ──
-        // Card se inicializa inline: un launch diferido podía arrancar MapView
-        // después de onPause() y dejarlo sin su pausa correspondiente.
-        if (tipo == "card") {
-            inflarComponentesPesados()
-            reaplicarModoNochePostInflate()   // FIX-MODONOCHE-PREINFLATE
-            inicializarMapaPostLaunch(savedInstanceState)
-        } else {
-            // FIX-CLASSIC-STUB: inflarComponentesPesados también infla el stub,
-            // pero para classic no hay Binding.Card → llamamos directamente inflate().
-            // stubMapView se asigna en initViews() → bloque Classic.
-            val stub = views.stubMapView
-            if (stub != null) {
-                stub.inflate()
-                mapInflated = true
-            }
-            reaplicarModoNochePostInflate()       // FIX-MODONOCHE-PREINFLATE
-            inicializarMapaPostLaunch(savedInstanceState)
-        }
+        scheduleMapInitializationAfterFirstFrame(savedInstanceState)
 
         observarFlujosDeDatos()
         autoLaunchController.schedulePostStartup()
         startupHealthController.scheduleCheck()
         startNeedleSweepAnimation()
         limpiarFondoArranqueTrasPrimerFrame()
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.shell.ready")
+    }
+
+    private fun scheduleMapInitializationAfterFirstFrame(savedInstanceState: Bundle?) {
+        mapInitializationPending = true
+        pendingMapSavedState = savedInstanceState
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.deferred")
+        window.decorView.doOnPreDraw {
+            mapFirstFrameReached = true
+            com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.shell.preDraw")
+            window.decorView.post(mapInitializationRunnable)
+        }
+    }
+
+    private fun initializePendingMapIfSafe(): Boolean {
+        val canInitialize = HomeMapStartupGate.canInitialize(
+            firstFrameReached = mapFirstFrameReached,
+            lifecycleStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+            finishing = isFinishing,
+            destroyed = isDestroyed,
+            alreadyInitialized = mapManager != null || !mapInitializationPending
+        )
+        if (!canInitialize) return false
+
+        mapInitializationPending = false
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.inflate.start")
+        if (dashboardActual == "card") {
+            inflarComponentesPesados()
+        } else {
+            val stub = views.stubMapView
+            if (stub != null) {
+                stub.inflate()
+                mapInflated = true
+            }
+        }
+        reaplicarModoNochePostInflate()
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.inflate.end")
+        inicializarMapaPostLaunch(pendingMapSavedState)
+        pendingMapSavedState = null
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.init.end")
+        return true
     }
 
     /**
@@ -499,6 +531,7 @@ class HomeActivity : AppCompatActivity() {
             context = this,
             mapView = mv,
             onMapLoaded = {
+                com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.loaded")
                 val shield = bindingRoot.findViewById<View>(R.id.mapFlashbangShield)
                 val allowsMotion = prefsCache.motion.transitions
                 if (allowsMotion) {
@@ -543,7 +576,8 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        mapManager?.iniciar()
+        val mapInitializedNow = initializePendingMapIfSafe()
+        if (!mapInitializedNow) mapManager?.iniciar()
         viewModel.registrarTelemetria()
     }
 
@@ -628,6 +662,9 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        window.decorView.removeCallbacks(mapInitializationRunnable)
+        mapInitializationPending = false
+        pendingMapSavedState = null
         super.onDestroy()
         needleSweepAnimatorSet?.cancel()
         // FIX-A4+M1: Cancelar animators INFINITE para liberar referencias a views.
