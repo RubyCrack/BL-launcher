@@ -937,6 +937,9 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun onMcuStateChanged(state: McuState) {
+        // El flush del log en ACC OFF se dispara desde JancarMcuEventMonitor (monitor de proceso),
+        // no aquí: este collector usa repeatOnLifecycle(STARTED) y no corre con Home en background.
+
         // FIX-MCU-TRANSITION: McuState también emite por freno, ACC y key events —
         // sin esta guardia, cada pisada de freno re-ejecutaba mapView.onResume(),
         // radioWaveController.gestionar() y aplicarPreferenciaMovimiento() en Main Thread.
@@ -1046,6 +1049,8 @@ class HomeActivity : AppCompatActivity() {
                 radarDistance = radar?.distanceText,
                 radarAhead = radar?.ahead == true,
                 canLogActive = canLogActiveForSafety,
+                // PerfProbe (temporary diagnostic): distingue PERF activo de solo-CAN en el badge.
+                perfLogActive = com.ruben.launcherruby.core.diagnostics.PerfProbe.isActive,
                 rangeKm = latestRangeKmForSafety
             )
         }
@@ -1761,6 +1766,9 @@ class HomeActivity : AppCompatActivity() {
         if (!com.ruben.launcherruby.core.diagnostics.PerfProbe.isActive) {
             if (!CanBusDiagnosticLogger.isAcceptingEvents) CanBusDiagnosticLogger.startSession(this)
             com.ruben.launcherruby.core.diagnostics.PerfProbe.start(this)
+            // Refresca el badge ya: si el CAN venía autoarrancado su estado no cambia y
+            // el collector no dispararía, dejando el badge sin reflejar PERF hasta el próximo tick.
+            actualizarPerformanceSafetyWidget()
             return
         }
 
@@ -1787,7 +1795,8 @@ class HomeActivity : AppCompatActivity() {
         val appCtx = applicationContext
         val canActive = CanBusDiagnosticLogger.isAcceptingEvents
         var perfOk: Boolean? = null
-        var canOk: Boolean? = if (canActive) null else true
+        // null = export pendiente; si el CAN no estaba activo no hay nada que esperar (resuelto OK).
+        var canOk: Boolean? = true.takeUnless { canActive }
         fun report() {
             val p = perfOk ?: return
             val c = canOk ?: return
@@ -1795,6 +1804,8 @@ class HomeActivity : AppCompatActivity() {
         }
         com.ruben.launcherruby.core.diagnostics.PerfProbe.stop(this) { ok -> perfOk = ok; report() } // PerfProbe (temporary diagnostic)
         if (canActive) CanBusDiagnosticLogger.stopSession(silent = true) { ok -> canOk = ok; report() }
+        // PerfProbe.active ya es false (síncrono); refresca el badge a OFF de inmediato.
+        actualizarPerformanceSafetyWidget()
     }
 
     private fun sincronizarLedsFisicos(c: Int?) {

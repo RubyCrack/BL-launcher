@@ -806,7 +806,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun detenerRegistroCanConPermiso() {
         if (!CanBusDiagnosticLogger.requiresLegacyWritePermission(applicationContext)) {
-            CanBusDiagnosticLogger.stopSession()
+            detenerRegistrosCanYPerf()
             return
         }
 
@@ -815,6 +815,17 @@ class SettingsActivity : AppCompatActivity() {
             arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
             REQ_CAN_LOG_WRITE_STORAGE
         )
+    }
+
+    /**
+     * Parada coordinada CAN + PerfProbe. Si PERF sigue activo y solo se parara el CAN, el archivo
+     * de rendimiento no se exportaría hasta volver a Ruta Segura, quedando "grabando solo"
+     * (PROPUESTA_CODEX §2). Ambos comparten destino y la misma permission legacy, así que se
+     * detienen en el mismo punto. flushNow/stop son no-op si no estaban activos.
+     */
+    private fun detenerRegistrosCanYPerf() {
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.stop(this)
+        CanBusDiagnosticLogger.stopSession()
     }
 
     // ── SECCIÓN: CONNECTIONS ──────────────────────────────────────────────
@@ -1037,7 +1048,7 @@ class SettingsActivity : AppCompatActivity() {
             val granted = gr.firstOrNull() == PackageManager.PERMISSION_GRANTED
             if (granted && pendingStopCanLogAfterPermission) {
                 pendingStopCanLogAfterPermission = false
-                CanBusDiagnosticLogger.stopSession()
+                detenerRegistrosCanYPerf()
             } else {
                 pendingStopCanLogAfterPermission = false
                 AlertUtils.show(this, "Permiso denegado. Usa Elegir carpeta para guardar el log.")

@@ -10,6 +10,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
@@ -62,6 +63,12 @@ object CanBusDiagnosticLogger {
     private var appContext: Context? = null
     private var currentFile: File? = null
     private var writer: BufferedWriter? = null
+
+    // Flush por lotes (líneas o intervalo) en vez de flush por cada línea. El flush por línea
+    // generaba I/O continuo en la eMMC lenta de la radio (justo el jank que PerfProbe quiere medir).
+    // Solo se tocan desde el hilo del executor, así que no necesitan sincronización.
+    private var linesSinceFlush = 0
+    private var lastFlushAtMs = 0L
 
     fun startSession(context: Context, silent: Boolean = false) {
         if (acceptingEvents) return
@@ -160,6 +167,16 @@ object CanBusDiagnosticLogger {
         executor.execute { writeLine(event) }
     }
 
+    /**
+     * Vacía a disco lo que haya en el buffer. Pensado para eventos críticos donde la radio puede
+     * perder corriente de inmediato (p. ej. ACC OFF): con el flush por lotes, las últimas líneas
+     * podrían quedarse en memoria y perderse en un corte. No-op si no hay sesión activa.
+     */
+    fun flushNow() {
+        if (!acceptingEvents) return
+        executor.execute { flushWriter() }
+    }
+
     fun exportDiagnosticSnapshot(context: Context, content: String): String =
         runCatching {
             val contextApp = context.applicationContext
@@ -196,8 +213,26 @@ object CanBusDiagnosticLogger {
                 }
             }
             currentWriter.appendLine()
-            currentWriter.flush()
+            maybeFlush(currentWriter)
         }
+    }
+
+    private fun maybeFlush(currentWriter: BufferedWriter) {
+        linesSinceFlush++
+        val now = SystemClock.elapsedRealtime()
+        if (linesSinceFlush >= FLUSH_LINE_THRESHOLD ||
+            now - lastFlushAtMs >= FLUSH_INTERVAL_MS
+        ) {
+            currentWriter.flush()
+            linesSinceFlush = 0
+            lastFlushAtMs = now
+        }
+    }
+
+    private fun flushWriter() {
+        runCatching { writer?.flush() }
+        linesSinceFlush = 0
+        lastFlushAtMs = SystemClock.elapsedRealtime()
     }
 
     private fun writeSessionContext(context: Context) {
@@ -226,7 +261,7 @@ object CanBusDiagnosticLogger {
     }
 
     private fun closeWriter() {
-        runCatching { writer?.flush() }
+        flushWriter()
         runCatching { writer?.close() }
         writer = null
     }
@@ -259,7 +294,7 @@ object CanBusDiagnosticLogger {
         val snapshot = createBackupSnapshotFile(context, source)
         val exportStatus = runCatching {
             writeLine(reason)
-            writer?.flush()
+            flushWriter()
             source.copyTo(snapshot, overwrite = true)
             exportToDownloads(context, snapshot)
         }.getOrElse { error ->
@@ -471,6 +506,11 @@ object CanBusDiagnosticLogger {
     private const val MAX_LOG_FILES = 96
     private const val PERF_TREE_LOG_FILES = 10   // agreed retention for performance_* on USB
     private const val MAX_EVENT_LENGTH = 1_000
+    // Flush por lotes: lo que ocurra antes. 40 líneas (~3 KB, dentro del buffer de 8 KB) acota la
+    // pérdida por corte; 2 s acota el tiempo cuando los eventos llegan despacio. Eventos críticos
+    // (stop, autosave, ACC OFF vía flushNow) fuerzan flush igualmente.
+    private const val FLUSH_LINE_THRESHOLD = 40
+    private const val FLUSH_INTERVAL_MS = 2_000L
     private const val AUTO_BACKUP_INTERVAL_MINUTES = 15L
     private const val PREFS_NAME = "canbus_diagnostic_logger"
     private const val KEY_EXPORT_TREE_URI = "export_tree_uri"

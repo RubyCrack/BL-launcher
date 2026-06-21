@@ -259,4 +259,61 @@ class LocationFusionEngineTest {
         val gapM = LocationFusionEngine.distanceM(predicted.lat, predicted.lng, fix2Lat, baseLng)
         assertTrue("predicción a $gapM m del fix real; debería ser < 2 m", gapM < 2.0)
     }
+
+    // T15 (PROPUESTA_CODEX §1, fuente GPS). Sin steering CAN, si el historial de bearing GPS
+    //     describe un giro, predict() debe CURVAR el rumbo siguiendo ese arco, no prolongar la
+    //     tangente. CLAVE (regresión Codex Alta): se intercalan ticks de predict() de 100 ms
+    //     ENTRE los dos fixes GPS, igual que el ticker real. El yaw debe calcularse con el
+    //     intervalo entre fixes (~1 s), no con el dt del último tick (~100 ms) que lo inflaría ~10×.
+    @Test
+    fun t15_gpsBearingCurvesPredictionIntoArc_withInterleavedTicks() {
+        val speed = 13.89f
+        val fix2Lat = baseLat + (speed * 1.0) / 111_320.0 // ~14 m al Norte, fix plausible
+        val e = LocationFusionEngine()
+        e.onVehicleSpeed(speed, valid = true, nowMs = 1_000L)
+
+        // Fix 1: Norte.
+        assertNotNull(e.onGpsFix(baseLat, baseLng, 5f, 0f, true, 1_000L))
+        // Ticker P2 a 10 Hz durante el hueco de 1 s (pisa lastNowMs en cada tick).
+        for (t in 1_100L..1_900L step 100L) {
+            e.predict(speed, null, 0L, reverse = false, nowMs = t)
+        }
+        // Fix 2: 1 s después, rumbo girado a 10° (giro derecha de 10°/s real).
+        val turn = e.onGpsFix(fix2Lat, baseLng, 5f, 10f, true, 2_000L)!!
+        assertEquals(Source.GPS_CORRECTED, turn.source)
+
+        // Predicción a 100 ms del fix. yaw correcto ≈ 10°/s, EMA(0.4) → 4°/s → Δ ≈ 0.4° por 0.1 s.
+        // Con el bug (dt 100 ms → 100°/s, EMA 40°/s, saturado al clamp ~16°/s) el Δ sería ~1.6°.
+        val p = e.predict(speed, null, 0L, reverse = false, nowMs = 2_100L)!!
+        assertEquals(Source.DEAD_RECKONED, p.source)
+        val delta = p.headingDeg - 10f
+        assertTrue("delta=$delta debería ser ~0.4° (no saturado por dt erróneo)", delta in 0.1f..0.8f)
+    }
+
+    // T15b. Igual escenario pero giro a la izquierda → el rumbo predicho debe decrecer (arco izq).
+    @Test
+    fun t15b_gpsBearingLeftTurnArc() {
+        val speed = 13.89f
+        val fix2Lat = baseLat + (speed * 1.0) / 111_320.0
+        val e = LocationFusionEngine()
+        e.onVehicleSpeed(speed, valid = true, nowMs = 1_000L)
+        assertNotNull(e.onGpsFix(baseLat, baseLng, 5f, 0f, true, 1_000L))
+        for (t in 1_100L..1_900L step 100L) {
+            e.predict(speed, null, 0L, reverse = false, nowMs = t)
+        }
+        e.onGpsFix(fix2Lat, baseLng, 5f, 350f, true, 2_000L) // −10° en 1 s
+        val p = e.predict(speed, null, 0L, reverse = false, nowMs = 2_100L)!!
+        val deltaL = if (p.headingDeg > 180f) p.headingDeg - 360f else p.headingDeg
+        // 350° de bearing + arco izq → algo por debajo de 350 (≈ −10.4° respecto a Norte).
+        assertTrue("deltaL=$deltaL debería ser < −10° (arco izquierda)", deltaL < -10f && deltaL > -10.8f)
+    }
+
+    // T16. Sin historial de giro (un solo fix), predict() con steering null NO curva: idéntico a
+    //      mantener rumbo (protege T1/T9/T14 — la mejora de arco no debe activarse sin datos).
+    @Test
+    fun t16_noTurnHistoryKeepsStraight() {
+        val e = engineWithFirstFix(bearing = 30f)
+        val fix = e.predict(13.89f, null, 0L, reverse = false, nowMs = 2_000L)!!
+        assertEquals(30f, fix.headingDeg, 1e-4f)
+    }
 }

@@ -15,10 +15,10 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.FrameMetrics
-import android.view.ViewTreeObserver
 import android.view.Window
 import androidx.annotation.RequiresApi
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -122,6 +122,21 @@ object PerfProbe {
 
     val isActive: Boolean get() = active
 
+    // Resultado de la última sesión, para que el diagnóstico explique por qué hay (o no) archivo.
+    // Escrito en el hilo de export, leído desde el hilo del diagnóstico → @Volatile.
+    @Volatile private var lastSessionId: String? = null
+    @Volatile private var lastExportStatus: String? = null
+
+    /** Estado de PerfProbe para la sección [performance_log] del diagnóstico. */
+    class Status(
+        val enabled: Boolean,
+        val active: Boolean,
+        val lastSessionId: String?,
+        val lastExportStatus: String?
+    )
+
+    fun status(): Status = Status(ENABLED, active, lastSessionId, lastExportStatus)
+
     /** Immutable copy of session data, taken in stop() so a new start() can't race it. */
     private class Snapshot(
         val sessionId: String?, val canFile: String?, val hwAccel: Boolean?,
@@ -177,58 +192,72 @@ object PerfProbe {
         } ?: return
 
         val window = activity.window
-        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
-            val ns = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
-            frameTotal++
-            if (ns > 16_700_000L) frameOver16++
-            if (ns > 33_300_000L) frameOver33++
-            if (ns > 50_000_000L) frameOver50++
-            if (ns > 100_000_000L) frameOver100++
-            if (ns > frameWorstNs) frameWorstNs = ns
-            if (active && ns > sessionWorstNs) sessionWorstNs = ns
-        }
+        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ -> recordFrame(metrics) }
         runCatching { window.addOnFrameMetricsAvailableListener(listener, handler) }
 
         val decor = window.decorView
         decor.post { hwAccelerated = decor.isHardwareAccelerated }
-        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                decor.viewTreeObserver.removeOnPreDrawListener(this)
-                mark("$label.firstFrame")
-                return true
-            }
-        })
+        decor.doOnPreDraw { mark("$label.firstFrame") }
 
-        (activity as? LifecycleOwner)?.lifecycle?.addObserver(object : LifecycleEventObserver {
-            override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
-                when (event) {
-                    Lifecycle.Event.ON_START -> synchronized(frameLock) {
-                        startedActivities++; currentActivity = label
-                    }
-                    Lifecycle.Event.ON_RESUME -> {
-                        currentActivity = label
-                        if (active) mark("$label.ON_RESUME")
-                    }
-                    Lifecycle.Event.ON_PAUSE -> if (active) mark("$label.ON_PAUSE")
-                    Lifecycle.Event.ON_STOP -> {
-                        synchronized(frameLock) {
-                            startedActivities--
-                            if (startedActivities <= 0) currentActivity = "BACKGROUND"
-                        }
-                        if (active) mark("$label.ON_STOP")
-                    }
-                    Lifecycle.Event.ON_DESTROY -> {
-                        runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
-                        source.lifecycle.removeObserver(this)
-                        synchronized(frameLock) {
-                            attachedActivities--
-                            maybeQuitFrameThreadLocked()
-                        }
-                    }
-                    else -> {}
+        observeLifecycle(activity, label, window, listener)
+    }
+
+    private fun recordFrame(metrics: FrameMetrics) {
+        val ns = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+        frameTotal++
+        if (ns > 16_700_000L) frameOver16++
+        if (ns > 33_300_000L) frameOver33++
+        if (ns > 50_000_000L) frameOver50++
+        if (ns > 100_000_000L) frameOver100++
+        if (ns > frameWorstNs) frameWorstNs = ns
+        if (active && ns > sessionWorstNs) sessionWorstNs = ns
+    }
+
+    private fun observeLifecycle(
+        activity: Activity, label: String, window: Window,
+        listener: Window.OnFrameMetricsAvailableListener
+    ) {
+        val owner = activity as? LifecycleOwner ?: return
+        // Lambda SAM (S6516) con auto-referencia vía var para poder auto-eliminarse en ON_DESTROY.
+        var observer: LifecycleEventObserver? = null
+        observer = LifecycleEventObserver { source, event ->
+            handleLifecycleEvent(label, event, window, listener) {
+                observer?.let { source.lifecycle.removeObserver(it) }
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+    }
+
+    private fun handleLifecycleEvent(
+        label: String, event: Lifecycle.Event, window: Window,
+        listener: Window.OnFrameMetricsAvailableListener, removeSelf: () -> Unit
+    ) {
+        when (event) {
+            Lifecycle.Event.ON_START -> synchronized(frameLock) {
+                startedActivities++; currentActivity = label
+            }
+            Lifecycle.Event.ON_RESUME -> {
+                currentActivity = label
+                if (active) mark("$label.ON_RESUME")
+            }
+            Lifecycle.Event.ON_PAUSE -> if (active) mark("$label.ON_PAUSE")
+            Lifecycle.Event.ON_STOP -> {
+                synchronized(frameLock) {
+                    startedActivities--
+                    if (startedActivities <= 0) currentActivity = "BACKGROUND"
+                }
+                if (active) mark("$label.ON_STOP")
+            }
+            Lifecycle.Event.ON_DESTROY -> {
+                runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
+                removeSelf()
+                synchronized(frameLock) {
+                    attachedActivities--
+                    maybeQuitFrameThreadLocked()
                 }
             }
-        })
+            else -> {}
+        }
     }
 
     // ───────────────────────────── session control ───────────────────────────
@@ -237,6 +266,10 @@ object PerfProbe {
     fun start(context: Context) {
         if (!ENABLED || active) return
         sessionId = LocalDateTime.now().format(FILE_DATE)
+        // Refleja la sesión en curso de inmediato y borra el resultado anterior, para que un
+        // diagnóstico durante la grabación no muestre el export de una sesión previa.
+        lastSessionId = sessionId
+        lastExportStatus = null
         sessionStartNanos = SystemClock.elapsedRealtimeNanos()
         sessionFrameBase = longArrayOf(frameTotal, frameOver16, frameOver33, frameOver50, frameOver100)
         sessionWorstNs = 0L
@@ -288,6 +321,8 @@ object PerfProbe {
                 .getOrElse { "Error: ${it.javaClass.simpleName}" }
             // Only claim success when the destination actually confirmed the write.
             val saved = !status.startsWith("Error", ignoreCase = true)
+            lastSessionId = snap.sessionId
+            lastExportStatus = status
             Handler(android.os.Looper.getMainLooper()).post {
                 if (onResult != null) onResult(saved)
                 else AlertUtils.show(app, if (saved) "Registro terminado" else "No se pudo guardar el registro")

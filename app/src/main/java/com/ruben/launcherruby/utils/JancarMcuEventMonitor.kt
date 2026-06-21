@@ -61,8 +61,16 @@ object JancarMcuEventMonitor {
                 if (logLines.size > 20) logLines.removeFirst()
             }
 
+            // Flush del log CAN en la transición ACC ON→OFF. Va aquí (monitor de proceso,
+            // registrado con applicationContext) y NO en HomeActivity, cuyo collector usa
+            // repeatOnLifecycle(STARTED): con Spotify delante o Home parado no se ejecutaría,
+            // justo cuando ACC OFF precede al corte de corriente. flushNow() es no-op sin sesión.
+            val wasAccActive = _state.value.accActive
             _state.update { current ->
                 handleStateUpdate(current, action, intent)
+            }
+            if (action == ACTION_ACC && wasAccActive && !_state.value.accActive) {
+                com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.flushNow()
             }
         }
     }
