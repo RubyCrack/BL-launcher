@@ -202,6 +202,9 @@ object LauncherBackgrounds {
         val oriented = ImageDecode.aplicarOrientacionExif(srcPath, decoded) ?: return null
 
         // finally garantiza reciclar oriented y out aunque falle Canvas, compress o el rename.
+        val base = File(srcPath).nameWithoutExtension
+        val tmp = File(context.filesDir, "${base}_fb.tmp")
+        val dst = File(context.filesDir, "${base}_fb.jpg")
         var out: Bitmap? = null
         return try {
             val plan = WallpaperGeometry.plan(oriented.width, oriented.height, targetW, targetH)
@@ -213,17 +216,23 @@ object LauncherBackgrounds {
                 Rect(0, 0, plan.outWidth, plan.outHeight),
                 Paint(Paint.FILTER_BITMAP_FLAG)
             )
-            val base = File(srcPath).nameWithoutExtension
-            val tmp = File(context.filesDir, "${base}_fb.tmp")
-            val dst = File(context.filesDir, "${base}_fb.jpg")
-            FileOutputStream(tmp).use { bmp.compress(Bitmap.CompressFormat.JPEG, PREPARED_JPEG_QUALITY, it) }
-            if (tmp.renameTo(dst)) {
+            val compressed = FileOutputStream(tmp).use {
+                bmp.compress(Bitmap.CompressFormat.JPEG, PREPARED_JPEG_QUALITY, it)
+            }
+            if (WallpaperGeometry.isEncodedOutputValid(compressed, tmp.length()) && tmp.renameTo(dst)) {
                 dst.absolutePath
             } else {
                 tmp.delete()
                 null
             }
+        } catch (oom: OutOfMemoryError) {
+            // createBitmap/compress pueden lanzar OOM en la radio de 1 GB. Degradar sin construir
+            // mensajes grandes en la ruta OOM: borrar temporal y caer al original (spec Fase 1.2).
+            runCatching { tmp.delete() }
+            null
         } catch (e: Exception) {
+            android.util.Log.e("LauncherBackgrounds", "prepareForFramebuffer falló: ${e.javaClass.simpleName}: ${e.message}")
+            runCatching { tmp.delete() }
             null
         } finally {
             oriented.recycle()

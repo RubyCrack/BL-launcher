@@ -321,9 +321,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun inflarUI() {
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Main.inflateUi.start")
         esPrimerInicio = true
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Main.contentView.ready")
         if (!::musicManager.isInitialized) {
             // FIX-CTX-LEAK: applicationContext, no `this`. MusicManager registra un listener
             // en el MediaSessionManager de proceso; pasar la Activity la pinnearía.
@@ -337,6 +339,7 @@ class MainActivity : AppCompatActivity() {
         configurarUI()
         binding.txtCancion.isSelected = true
         binding.txtArtista.isSelected = true
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Main.ui.ready")
     }
 
     private fun actualizarSaludo() {
@@ -587,6 +590,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ejecutarLanzamiento(perfil: String) {
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Main.profileLaunch:$perfil")
         cancelarAutoLaunchCountdown()
         profilePrefs.setActiveProfile(perfil)
         prefs.edit {

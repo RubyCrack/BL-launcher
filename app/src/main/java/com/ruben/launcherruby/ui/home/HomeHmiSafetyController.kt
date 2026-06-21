@@ -28,6 +28,7 @@ class HomeHmiSafetyController(
     private var radioWaveView: RadioWaveView? = null
     private var reducedBySpeed = false
     private var thermalThrottleActive = false
+    private val thermalPolicy = ThermalThrottlePolicy()
 
     fun bindViews(
         controlsLayout: View?,
@@ -65,10 +66,10 @@ class HomeHmiSafetyController(
             // pero actualizamos la UI para mostrar "TEMP N/A" o similar (tempC = null)
             val currentTemp = tempC
             
-            when {
-                currentTemp != null && currentTemp > THERMAL_ENABLE_C && !thermalThrottleActive -> enableThermalSaving(currentTemp)
-                currentTemp != null && currentTemp < THERMAL_DISABLE_C && thermalThrottleActive -> disableThermalSaving(currentTemp)
-                else -> {
+            when (thermalPolicy.evaluate(currentTemp, thermalThrottleActive)) {
+                ThermalThrottlePolicy.Decision.ENABLE -> enableThermalSaving(currentTemp)
+                ThermalThrottlePolicy.Decision.DISABLE -> disableThermalSaving(currentTemp)
+                ThermalThrottlePolicy.Decision.KEEP -> {
                     LauncherEventBus.updateThermal(thermalThrottleActive, currentTemp)
                     updateThermalPerformance(thermalThrottleActive, currentTemp)
                 }
@@ -161,9 +162,6 @@ class HomeHmiSafetyController(
         private const val HIGH_SPEED_HMI_THRESHOLD_KMH = 80
         private const val HMI_ANIMATION_MS = 500L
         private const val HMI_TITLE_SCALE = 1.15f
-        private const val THERMAL_ENABLE_C = 75
-        private const val THERMAL_DISABLE_C = 65
-
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         // Aumentado a 2 para evitar que un solo file-lock bloquee el watchdog completo
         private val thermalDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(2)

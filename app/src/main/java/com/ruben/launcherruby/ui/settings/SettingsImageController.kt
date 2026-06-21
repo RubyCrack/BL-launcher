@@ -39,10 +39,11 @@ class SettingsImageController(
                 } else {
                     Prefs.Key.SPLASH_PREPARED_PATH
                 }
-                // Limpiar la preparada ANTES de escribir el original y de preparar: si Settings se
-                // cierra (corrutina cancelada) durante el procesado, no debe quedar una copia
-                // preparada de la imagen ANTERIOR junto al original nuevo. Mientras tanto el render
-                // cae al original nuevo con decode legacy. Fase 1.2.
+                // El original ya está escrito de forma atómica (guardarImagenLocal: tmp→rename).
+                // Limpiamos la preparada ANTES de apuntar el pref al original nuevo y de preparar:
+                // si Settings se cierra (corrutina cancelada) durante el procesado, no debe quedar
+                // una copia preparada de la imagen ANTERIOR junto al original nuevo; mientras tanto
+                // el render cae al original nuevo con decode legacy. Fase 1.2.
                 profilePrefs.remove(preparedKey)
                 profilePrefs.putString(prefKey, path)
                 val prepared = withContext(ioDispatcher) {
