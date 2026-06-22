@@ -1600,6 +1600,10 @@ class HomeActivity : AppCompatActivity() {
             "gps" -> esNocheSolar()   // amanecer/anochecer reales (cae a horas sin fix)
             else -> esHoraNocturna()  // "auto": horas configuradas
         }
+        // El alpha del botón refleja el MODO (no el estado noche), así que se actualiza antes del
+        // guard: cambiar de modo sin cambiar el estado noche (p.ej. "on"→"auto" de noche) debe
+        // refrescar el indicador aunque el resto sea no-op.
+        views.btnModoNoche?.alpha = if (_modoNocheForzado == "on") 1f else if (_modoNocheForzado == "off") 0.4f else 0.75f
         if (n == ultimoEstadoNoche) return
         ultimoEstadoNoche = n
         // mapOverlayNoche puede ser null antes de inflate() del stub.
@@ -1612,7 +1616,6 @@ class HomeActivity : AppCompatActivity() {
         // las carreteras. La conmutación día/noche la sigue haciendo mapManager.setModoNoche().
         views.mapOverlayNoche?.visibility = View.GONE
         mapManager?.setModoNoche(n)
-        views.btnModoNoche?.alpha = if (_modoNocheForzado == "on") 1f else if (_modoNocheForzado == "off") 0.4f else 0.75f
     }
 
     /**
