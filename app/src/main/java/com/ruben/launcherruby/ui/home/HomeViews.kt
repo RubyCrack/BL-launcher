@@ -81,6 +81,14 @@ class HomeViews {
     var musicProgressRing:  PillProgressView? = null
     var musicProgressTouch: View? = null
 
+    // ── Phone card (sustituye al music widget durante una llamada BT) ──────
+    var phoneWidget:             View? = null
+    var phoneAnimatedBackground: AnimatedGradientView? = null
+    var imgPhoneIcon:            ImageView? = null
+    var txtPhoneStatus:          TextView? = null
+    var txtPhonePrimary:         TextView? = null
+    var txtPhoneSecondary:       TextView? = null
+
     // ── Textos (reloj, velocidad, tiempo, clima, térmico, progreso de pista) ──
     var txtClock:               TextView? = null
     var txtVelocidad:           TextView? = null
