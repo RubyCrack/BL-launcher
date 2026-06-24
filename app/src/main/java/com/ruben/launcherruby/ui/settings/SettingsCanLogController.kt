@@ -11,6 +11,7 @@ import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.JancarCanBusClient
+import com.ruben.launcherruby.hardware.canbus.JancarBluetoothClient
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,6 +43,12 @@ class SettingsCanLogController(
         }
         tabBinding.btnExportDiagnostics.setOnClickListener {
             exportDiagnostics()
+        }
+        // Debug: simula una llamada para previsualizar la phone card en Home sin que llame nadie.
+        // Cada toque cicla: entrante -> en llamada -> oculta. Volver a Home para ver el resultado.
+        tabBinding.btnPreviewPhoneCard.setOnClickListener {
+            JancarBluetoothClient.previewCycleCallState()
+            AlertUtils.show(context, "Phone card simulada — vuelve a Home para verla")
         }
 
         val autoStartEnabled = prefs.getBoolean(

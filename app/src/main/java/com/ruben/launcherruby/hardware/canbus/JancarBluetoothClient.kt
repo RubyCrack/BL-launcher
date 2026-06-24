@@ -195,6 +195,23 @@ object JancarBluetoothClient {
 
     private fun log(message: String) = CanBusDiagnosticLogger.log(message)
 
+    /**
+     * SOLO DEBUG/PREVIEW: simula una llamada para ver la phone card en el emulador/ajustes sin que
+     * llame nadie. NO es un evento real del OEM; solo inyecta un BtSnapshot falso en el mismo flujo
+     * que consume la UI. Cada llamada cicla: sin llamada -> entrante -> activa -> sin llamada.
+     */
+    fun previewCycleCallState() {
+        val next = when (_snapshot.value.callStatus) {
+            1 -> Triple(4, "+34600111222", "Mamá")   // entrante -> en llamada
+            4 -> Triple(0, "", "")                     // en llamada -> sin llamada
+            else -> Triple(1, "+34600111222", "Mamá")  // sin llamada -> entrante
+        }
+        update("preview") {
+            it.copy(callStatus = next.first, callNumber = next.second, callName = next.third)
+        }
+        log("BT_CALL_PREVIEW status=${next.first} name=${next.third.ifBlank { "--" }}")
+    }
+
     private const val SERVICE_PACKAGE = "com.jancar.btservice"
     private const val SERVICE_CLASS = "com.jancar.btservice.bluetooth.BluetoothService"
     private const val SERVICE_ACTION = "com.jancar.btservice.action.bluetooth"

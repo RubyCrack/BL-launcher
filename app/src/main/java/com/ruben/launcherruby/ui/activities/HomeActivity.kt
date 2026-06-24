@@ -45,6 +45,7 @@ import com.ruben.launcherruby.ui.home.HomeMapStartupGate
 import com.ruben.launcherruby.ui.home.HomeMapFusionController
 import com.ruben.launcherruby.ui.home.HomeMusicAppSelectorController
 import com.ruben.launcherruby.ui.home.HomeMusicProgressController
+import com.ruben.launcherruby.ui.home.HomePhoneCardController
 import com.ruben.launcherruby.ui.home.HomeRadioWaveController
 import com.ruben.launcherruby.ui.home.HomeMusicUiController
 import com.ruben.launcherruby.ui.home.HomeAlbumArtController
@@ -258,6 +259,18 @@ class HomeActivity : AppCompatActivity() {
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
                 }
             }
+        )
+    }
+    private val phoneCardController by lazy {
+        HomePhoneCardController(
+            phoneWidgetProvider = { views.phoneWidget },
+            musicWidgetProvider = { views.musicWidget },
+            animatedBgProvider = { views.phoneAnimatedBackground },
+            statusProvider = { views.txtPhoneStatus },
+            primaryProvider = { views.txtPhonePrimary },
+            secondaryProvider = { views.txtPhoneSecondary },
+            themeNameProvider = { prefsCache.uiTheme },
+            motionAmbientProvider = { prefsCache.motion.ambient }
         )
     }
     private val startupPermissionsController by lazy {
@@ -615,6 +628,7 @@ class HomeActivity : AppCompatActivity() {
         viewModel.weatherManager.refrescarPreferencias()
         iniciarGPS()
         mapFusionController.start()
+        phoneCardController.start(lifecycleScope)
         mapManager?.reanudar()
         // Re-evaluar día/noche al volver a Home: sin esto, cruzar la frontera horaria con el coche
         // parado (sin GPS ni eventos MCU que disparen aplicarModoNoche) dejaba el mapa con el estilo
@@ -648,6 +662,7 @@ class HomeActivity : AppCompatActivity() {
         vinylController.onPause()
         albumArtController.onPause()
         mapFusionController.stop()
+        phoneCardController.stop()
         detenerGPS()
         radioWaveController.detener()
         mapManager?.pausar()
@@ -757,6 +772,9 @@ class HomeActivity : AppCompatActivity() {
                 views.radioWaveView = b.radioWaveView; views.controlsLayout = b.controlsLayout
                 views.txtTimeCurrent = null; views.txtTimeTotal = null; views.tachoViewCard = b.tachoViewCard
                 views.safeRouteViewCard = b.safeRouteViewCard
+                views.phoneWidget = b.phoneWidget; views.phoneAnimatedBackground = b.phoneAnimatedBackground
+                views.imgPhoneIcon = b.imgPhoneIcon; views.txtPhoneStatus = b.txtPhoneStatus
+                views.txtPhonePrimary = b.txtPhonePrimary; views.txtPhoneSecondary = b.txtPhoneSecondary
                 views.btnNext = b.btnNext; views.btnPrev = b.btnPrev; views.slotCardA = b.slotCardA; views.slotCardB = b.slotCardB
                 views.btnShuffle = b.btnShuffle; views.btnRepeat = b.btnRepeat
                 views.txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
