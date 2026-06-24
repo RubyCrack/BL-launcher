@@ -33,9 +33,26 @@ import kotlinx.coroutines.launch
  */
 object JancarMediaSourceClient {
 
+    data class MediaSourceSnapshot(
+        val source: Int = SOURCE_NONE,
+        val lastSampleAtMs: Long = 0L,
+        val lastEvent: String = "idle"
+    ) {
+        fun toDiagnosticLines(nowMs: Long = android.os.SystemClock.elapsedRealtime()): List<String> = listOf(
+            "source=$source",
+            "sourceName=${sourceName(source)}",
+            "radioActive=${source == SOURCE_RADIO}",
+            "btMusicActive=${source == SOURCE_BT_MUSIC}",
+            "lastSampleAgeMs=${if (lastSampleAtMs > 0L) nowMs - lastSampleAtMs else "--"}",
+            "lastEvent=$lastEvent"
+        )
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
     private val _source = MutableStateFlow(SOURCE_NONE)
     val source: StateFlow<Int> = _source.asStateFlow()
+    private val _snapshot = MutableStateFlow(MediaSourceSnapshot())
+    val snapshot: StateFlow<MediaSourceSnapshot> = _snapshot.asStateFlow()
 
     /** La fuente de audio activa del head unit es la radio FM. */
     val isRadioActive: Boolean
@@ -51,7 +68,7 @@ object JancarMediaSourceClient {
     private val deathRecipient = IBinder.DeathRecipient {
         CanBusDiagnosticLogger.log("IMEDIA_BINDER_DIED")
         binder = null
-        _source.value = SOURCE_NONE
+        publishSource(SOURCE_NONE, "binder_died")
     }
 
     private val connection = object : ServiceConnection {
@@ -65,13 +82,13 @@ object JancarMediaSourceClient {
         override fun onServiceDisconnected(name: ComponentName) {
             CanBusDiagnosticLogger.log("IMEDIA_SERVICE_DISCONNECTED component=$name")
             binder = null
-            _source.value = SOURCE_NONE
+            publishSource(SOURCE_NONE, "service_disconnected")
         }
 
         override fun onBindingDied(name: ComponentName) {
             CanBusDiagnosticLogger.log("IMEDIA_BINDING_DIED component=$name")
             binder = null
-            _source.value = SOURCE_NONE
+            publishSource(SOURCE_NONE, "binding_died")
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
             appContext?.let { start(it) }
@@ -130,11 +147,10 @@ object JancarMediaSourceClient {
             if (!currentBinder.transact(TRANSACTION_GET_ACTIVE_MEDIA, data, reply, 0)) return
             reply.readException()
             val next = reply.readInt()
-            if (_source.value != next) {
-                _source.value = next
-                if (CanBusDiagnosticLogger.state.value.active) {
-                    CanBusDiagnosticLogger.log("IMEDIA_ACTIVE_SOURCE source=$next name=${sourceName(next)}")
-                }
+            val previous = _source.value
+            publishSource(next, "poll")
+            if (previous != next && CanBusDiagnosticLogger.state.value.active) {
+                CanBusDiagnosticLogger.log("IMEDIA_ACTIVE_SOURCE source=$next name=${sourceName(next)}")
             }
         } catch (error: Exception) {
             CanBusDiagnosticLogger.log("IMEDIA_READ_ERROR ${error.javaClass.simpleName}:${error.message}")
@@ -142,6 +158,15 @@ object JancarMediaSourceClient {
             reply.recycle()
             data.recycle()
         }
+    }
+
+    private fun publishSource(next: Int, event: String) {
+        _source.value = next
+        _snapshot.value = MediaSourceSnapshot(
+            source = next,
+            lastSampleAtMs = android.os.SystemClock.elapsedRealtime(),
+            lastEvent = event
+        )
     }
 
     private const val SERVICE_PACKAGE = "com.jancar.services"

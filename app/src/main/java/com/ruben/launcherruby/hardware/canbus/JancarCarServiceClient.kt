@@ -38,8 +38,16 @@ object JancarCarServiceClient {
         val carId: Int = UNKNOWN_INT,
         val carModelConfig: Int = UNKNOWN_INT,
         val powerStatus: Int = UNKNOWN_INT,
+        val accOn: Boolean? = null,
+        val fastReverse: Boolean? = null,
+        val ccdStatus: Int = UNKNOWN_INT,
+        val handbrakeStatus: Int = UNKNOWN_INT,
+        val maintenanceDays: Int = UNKNOWN_INT,
+        val maintenanceMileage: Int = UNKNOWN_INT,
         val protocolMcuVersion: String = "",
         val protocolCanVersion: String = "",
+        val hardwareVersion: String = "",
+        val clusterVersion: String = "",
         val vin: String = "",
         val lastSampleAtMs: Long = 0L,
         val lastEvent: String = "idle"
@@ -146,11 +154,25 @@ object JancarCarServiceClient {
         val carId = readInt(currentBinder, TRANSACTION_GET_CAR_ID)
         val carModelConfig = readInt(currentBinder, TRANSACTION_GET_CAR_MODEL_CONFIG)
         val powerStatus = readInt(currentBinder, TRANSACTION_GET_POWER_STATUS)
+        val accOn = readBoolean(currentBinder, TRANSACTION_IS_ACC_ON)
+        val fastReverse = readBoolean(currentBinder, TRANSACTION_IS_IN_FAST_REVERSE)
+        val ccdStatus = readInt(currentBinder, TRANSACTION_GET_CCD_STATUS)
+        val handbrakeStatus = readInt(currentBinder, TRANSACTION_GET_HANDBRAKE_STATUS)
+        val maintenanceDays = previous.maintenanceDays.takeIfKnown()
+            ?: readInt(currentBinder, TRANSACTION_GET_MAINTENANCE_DAYS)
+        val maintenanceMileage = previous.maintenanceMileage.takeIfKnown()
+            ?: readInt(currentBinder, TRANSACTION_GET_MAINTENANCE_MILEAGE)
         val protocolMcuVersion = previous.protocolMcuVersion.ifBlank {
             readString(currentBinder, TRANSACTION_GET_PROTOCOL_MCU_VERSION).orEmpty()
         }
         val protocolCanVersion = previous.protocolCanVersion.ifBlank {
             readString(currentBinder, TRANSACTION_GET_PROTOCOL_CAN_VERSION).orEmpty()
+        }
+        val hardwareVersion = previous.hardwareVersion.ifBlank {
+            readString(currentBinder, TRANSACTION_GET_HARDWARE_VERSION_STRING).orEmpty()
+        }
+        val clusterVersion = previous.clusterVersion.ifBlank {
+            readString(currentBinder, TRANSACTION_GET_CLUSTER_VERSION).orEmpty()
         }
         val vin = previous.vin.ifBlank { readString(currentBinder, TRANSACTION_GET_CAR_VIN).orEmpty() }
 
@@ -162,8 +184,16 @@ object JancarCarServiceClient {
             carId != UNKNOWN_INT ||
             carModelConfig != UNKNOWN_INT ||
             powerStatus != UNKNOWN_INT ||
+            accOn != null ||
+            fastReverse != null ||
+            ccdStatus != UNKNOWN_INT ||
+            handbrakeStatus != UNKNOWN_INT ||
+            maintenanceDays != UNKNOWN_INT ||
+            maintenanceMileage != UNKNOWN_INT ||
             protocolMcuVersion.isNotBlank() ||
             protocolCanVersion.isNotBlank() ||
+            hardwareVersion.isNotBlank() ||
+            clusterVersion.isNotBlank() ||
             vin.isNotBlank()
         if (!hasData) return
 
@@ -179,8 +209,16 @@ object JancarCarServiceClient {
             carId = carId,
             carModelConfig = carModelConfig,
             powerStatus = powerStatus,
+            accOn = accOn,
+            fastReverse = fastReverse,
+            ccdStatus = ccdStatus,
+            handbrakeStatus = handbrakeStatus,
+            maintenanceDays = maintenanceDays,
+            maintenanceMileage = maintenanceMileage,
             protocolMcuVersion = protocolMcuVersion,
             protocolCanVersion = protocolCanVersion,
+            hardwareVersion = hardwareVersion,
+            clusterVersion = clusterVersion,
             vin = vin,
             lastSampleAtMs = SystemClock.elapsedRealtime(),
             lastEvent = "sample"
@@ -192,7 +230,9 @@ object JancarCarServiceClient {
                 "ICAR_SAMPLE rpm=${rpm.asLogValue()} speed=${speed.asLogValue()} " +
                     "steer=${steer.asLogValue()} doorMask=${doorMask.asLogValue()} " +
                     "lightMask=${lightMask.asLogValue()} outsideTempRaw=${outsideTemp.asLogValue()} " +
-                    "powerStatus=${powerStatus.asLogValue()}"
+                    "powerStatus=${powerStatus.asLogValue()} accOn=${accOn ?: "--"} " +
+                    "fastReverse=${fastReverse ?: "--"} ccd=${ccdStatus.asLogValue()} " +
+                    "handbrake=${handbrakeStatus.asLogValue()}"
             )
         }
     }
@@ -201,8 +241,16 @@ object JancarCarServiceClient {
         val info = "carId=${state.carId.asLogValue()} " +
             "carModelConfig=${state.carModelConfig.asLogValue()} " +
             "powerStatus=${state.powerStatus.asLogValue()} " +
+            "accOn=${state.accOn ?: "--"} " +
+            "fastReverse=${state.fastReverse ?: "--"} " +
+            "ccd=${state.ccdStatus.asLogValue()} " +
+            "handbrake=${state.handbrakeStatus.asLogValue()} " +
+            "maintenanceDays=${state.maintenanceDays.asLogValue()} " +
+            "maintenanceMileage=${state.maintenanceMileage.asLogValue()} " +
             "protocolMcu=${state.protocolMcuVersion.ifBlank { "--" }} " +
             "protocolCan=${state.protocolCanVersion.ifBlank { "--" }} " +
+            "hardware=${state.hardwareVersion.ifBlank { "--" }} " +
+            "cluster=${state.clusterVersion.ifBlank { "--" }} " +
             "vin=${state.vin.ifBlank { "--" }}"
         if (info == lastLoggedCanBoxInfo) return
         lastLoggedCanBoxInfo = info
@@ -286,6 +334,9 @@ object JancarCarServiceClient {
     private fun Int.asLogValue(): String =
         if (this == UNKNOWN_INT) "--" else toString()
 
+    private fun Int.takeIfKnown(): Int? =
+        takeIf { it != UNKNOWN_INT }
+
     private const val SERVICE_PACKAGE = "com.jancar.services"
     private const val SERVICE_CLASS = "com.jancar.services.car.CarService"
     private const val SERVICE_ACTION = "com.jancar.services.action.car"
@@ -294,12 +345,20 @@ object JancarCarServiceClient {
     private const val TRANSACTION_GET_PROTOCOL_MCU_VERSION = 1
     private const val TRANSACTION_GET_CAR_ID = 2
     private const val TRANSACTION_GET_REAL_TIME_INFO = 9
+    private const val TRANSACTION_GET_CCD_STATUS = 10
+    private const val TRANSACTION_GET_HANDBRAKE_STATUS = 11
     private const val TRANSACTION_GET_DOOR_STATUS_MASK = 12
     private const val TRANSACTION_GET_LIGHT_STATUS_MASK = 13
     private const val TRANSACTION_GET_HEAD_LIGHT_STATUS = 14
     private const val TRANSACTION_GET_OUTSIDE_TEMP_RAW_VALUE = 24
+    private const val TRANSACTION_IS_IN_FAST_REVERSE = 30
+    private const val TRANSACTION_GET_MAINTENANCE_MILEAGE = 38
+    private const val TRANSACTION_GET_MAINTENANCE_DAYS = 39
     private const val TRANSACTION_GET_CAR_VIN = 40
+    private const val TRANSACTION_IS_ACC_ON = 52
+    private const val TRANSACTION_GET_HARDWARE_VERSION_STRING = 53
     private const val TRANSACTION_GET_CAR_MODEL_CONFIG = 62
+    private const val TRANSACTION_GET_CLUSTER_VERSION = 63
     private const val TRANSACTION_GET_POWER_STATUS = 65
     private const val TRANSACTION_GET_PROTOCOL_CAN_VERSION = 66
 

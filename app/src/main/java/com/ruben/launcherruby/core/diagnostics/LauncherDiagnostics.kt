@@ -17,7 +17,10 @@ import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.JancarCanBusClient
+import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfig
+import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfigReader
 import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient
+import com.ruben.launcherruby.hardware.canbus.JancarMediaSourceClient
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import java.text.SimpleDateFormat
@@ -45,7 +48,10 @@ object LauncherDiagnostics {
         val mcu: McuState,
         val mcuRawLog: String,
         val nativeCan: JancarCanBusClient.NativeCanState,
+        val nativeCanCallbacks: JancarCanBusClient.CallbackDiagnostics,
+        val canBoxConfig: JancarCanBoxConfig,
         val jancarCar: JancarCarServiceClient.CarServiceState,
+        val jancarMedia: JancarMediaSourceClient.MediaSourceSnapshot,
         val canLog: CanBusDiagnosticLogger.SessionState,
         val display: DisplayDiagnostics.DisplayInfo
     )
@@ -74,7 +80,8 @@ object LauncherDiagnostics {
         val permissions: List<Pair<String, Boolean>>,
         val apps: List<AppState>,
         val isLowRamDevice: Boolean,
-        val display: DisplayDiagnostics.DisplayInfo
+        val display: DisplayDiagnostics.DisplayInfo,
+        val canBoxConfig: JancarCanBoxConfig
     )
 
     @Volatile private var cachedStatic: StaticSnapshot? = null
@@ -113,7 +120,17 @@ object LauncherDiagnostics {
             permissions = permissionStates(appContext),
             apps = appStates(appContext, prefs, profilePrefs),
             isLowRamDevice = manager?.isLowRamDevice == true,
-            display = DisplayDiagnostics.inspect(appContext)
+            display = DisplayDiagnostics.inspect(appContext),
+            // El provider CAN OEM puede abrir SQLite en com.can.activity. Lo reservamos para
+            // exportaciones forceFresh; Health vivo mantiene una marca ligera.
+            canBoxConfig = if (forceFresh) {
+                JancarCanBoxConfigReader.read(appContext)
+            } else {
+                cached?.canBoxConfig ?: JancarCanBoxConfig(
+                    source = "not_collected",
+                    error = "available_on_forceFresh_export"
+                )
+            }
         )
         cachedStatic = fresh
         cachedStaticAtMs = now
@@ -136,7 +153,9 @@ object LauncherDiagnostics {
         val static = staticSnapshot(context, prefs, profilePrefs, forceFresh)
         // Estado vivo: lecturas baratas en memoria, se recalculan en cada emisión.
         val nativeCan = JancarCanBusClient.state.value
+        val nativeCanCallbacks = JancarCanBusClient.callbackDiagnostics()
         val jancarCar = JancarCarServiceClient.state.value
+        val jancarMedia = JancarMediaSourceClient.snapshot.value
         val mcu = JancarMcuEventMonitor.state.value
         val canLog = CanBusDiagnosticLogger.state.value
         val alerts = buildAlerts(
@@ -170,7 +189,10 @@ object LauncherDiagnostics {
             // en cada refresco vivo de Health.
             mcuRawLog = if (forceFresh) JancarMcuEventMonitor.getRawLog() else "",
             nativeCan = nativeCan,
+            nativeCanCallbacks = nativeCanCallbacks,
+            canBoxConfig = static.canBoxConfig,
             jancarCar = jancarCar,
+            jancarMedia = jancarMedia,
             canLog = canLog,
             display = static.display
         )
@@ -181,6 +203,7 @@ object LauncherDiagnostics {
         // vivas de Health: se generan aquí para no asignar en la ruta por emisión (M1).
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         appendLine("BLACKBIRD DIAGNOSTIC SNAPSHOT")
+        appendLine("diagnosticBuildVersion=$DIAGNOSTIC_BUILD_VERSION")
         appendLine("timestamp=$timestamp")
         appendLine("profile=${snapshot.profile}")
         appendLine()
@@ -226,6 +249,7 @@ object LauncherDiagnostics {
         appendLine("zlinkPowerOn=${snapshot.mcu.zlinkPowerOn}")
         appendLine("lastKeyEventType=${snapshot.mcu.lastKeyEventType}")
         appendLine("lastKeyEventCode=${snapshot.mcu.lastKeyEventCode}")
+        appendLine("lastQuickBootAction=${snapshot.mcu.lastQuickBootAction.ifBlank { "--" }}")
         appendLine("rawLog=${snapshot.mcuRawLog.ifBlank { "--" }.replace("\n", " | ")}")
         appendLine()
         appendLine("[maps]")
@@ -253,6 +277,9 @@ object LauncherDiagnostics {
         appendLine("active=${snapshot.canLog.active}")
         appendLine("file=${snapshot.canLog.fileName ?: "--"}")
         appendLine("exportStatus=${snapshot.canLog.exportStatus ?: "--"}")
+        appendLine()
+        appendLine("[jancar_media]")
+        snapshot.jancarMedia.toDiagnosticLines().forEach { appendLine(it) }
         appendLine()
         // [performance_log]: estado de PerfProbe para que un test sin archivo deje explicación
         // (PROPUESTA_CODEX §2). PerfProbe es singleton; se lee directo como DisplayDiagnostics.
@@ -285,6 +312,12 @@ object LauncherDiagnostics {
         appendLine("cabinElectricTrunk=${snapshot.nativeCan.cabin.electricTrunk.asDiagnosticValue()}")
         appendLine("cabinSunroof=${snapshot.nativeCan.cabin.sunroof.asDiagnosticValue()}")
         appendLine()
+        appendLine("[native_can_callbacks]")
+        snapshot.nativeCanCallbacks.toDiagnosticLines().forEach { appendLine(it) }
+        appendLine()
+        appendLine("[canbox_config]")
+        snapshot.canBoxConfig.toDiagnosticLines().forEach { appendLine(it) }
+        appendLine()
         appendLine("[jancar_icar]")
         appendLine("connected=${snapshot.jancarCar.connected}")
         appendLine("lastEvent=${snapshot.jancarCar.lastEvent}")
@@ -299,8 +332,16 @@ object LauncherDiagnostics {
         appendLine("carId=${snapshot.jancarCar.carId.asDiagnosticValue()}")
         appendLine("carModelConfig=${snapshot.jancarCar.carModelConfig.asDiagnosticValue()}")
         appendLine("powerStatus=${snapshot.jancarCar.powerStatus.asDiagnosticValue()}")
+        appendLine("accOn=${snapshot.jancarCar.accOn ?: "--"}")
+        appendLine("fastReverse=${snapshot.jancarCar.fastReverse ?: "--"}")
+        appendLine("ccdStatus=${snapshot.jancarCar.ccdStatus.asDiagnosticValue()}")
+        appendLine("handbrakeStatus=${snapshot.jancarCar.handbrakeStatus.asDiagnosticValue()}")
+        appendLine("maintenanceDays=${snapshot.jancarCar.maintenanceDays.asDiagnosticValue()}")
+        appendLine("maintenanceMileage=${snapshot.jancarCar.maintenanceMileage.asDiagnosticValue()}")
         appendLine("protocolMcuVersion=${snapshot.jancarCar.protocolMcuVersion.ifBlank { "--" }}")
         appendLine("protocolCanVersion=${snapshot.jancarCar.protocolCanVersion.ifBlank { "--" }}")
+        appendLine("hardwareVersion=${snapshot.jancarCar.hardwareVersion.ifBlank { "--" }}")
+        appendLine("clusterVersion=${snapshot.jancarCar.clusterVersion.ifBlank { "--" }}")
         appendLine("vin=${snapshot.jancarCar.vin.ifBlank { "--" }}")
     }
 
@@ -463,4 +504,5 @@ object LauncherDiagnostics {
     private const val MAX_ALERTS = 8
     private const val MB = 1024L * 1024L
     private const val STATIC_TTL_MS = 4000L
+    private const val DIAGNOSTIC_BUILD_VERSION = "2026-06-24-fase1.5-oem-passive"
 }
