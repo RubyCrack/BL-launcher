@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Cliente de diagnóstico pasivo para el servicio CAN Jancar.
@@ -23,6 +25,17 @@ import kotlinx.coroutines.launch
  * No contiene ninguna llamada de escritura hacia el vehículo.
  */
 object JancarCanBusClient {
+
+    data class CallbackDiagnostics(
+        val counts: Map<String, Int> = emptyMap()
+    ) {
+        fun toDiagnosticLines(): List<String> =
+            if (counts.isEmpty()) {
+                listOf("none=0")
+            } else {
+                counts.toSortedMap().map { (name, count) -> "$name=$count" }
+            }
+    }
 
     data class NativeCanState(
         val connected: Boolean = false,
@@ -113,6 +126,7 @@ object JancarCanBusClient {
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
     private val _state = MutableStateFlow(NativeCanState())
     val state: StateFlow<NativeCanState> = _state.asStateFlow()
+    private val callbackCounts = ConcurrentHashMap<String, AtomicInteger>()
     private var appContext: Context? = null
     @Volatile
     private var canBusBinder: IBinder? = null
@@ -239,6 +253,9 @@ object JancarCanBusClient {
         }
     }
 
+    fun callbackDiagnostics(): CallbackDiagnostics =
+        CallbackDiagnostics(callbackCounts.mapValues { (_, count) -> count.get() })
+
     private fun getCanService(uiBinder: IBinder): IBinder? {
         val reply = transact(uiBinder, CAN_UI_DESCRIPTOR, TRANSACTION_GET_CAN_SERVICE) { data ->
             data.writeString("CanBusManager")
@@ -321,6 +338,7 @@ object JancarCanBusClient {
     }
 
     private fun logParcelable(name: String, data: Parcel, reader: (Parcel) -> Unit) {
+        countCallback(name)
         val present = data.readInt()
         if (present != 0) {
             reader(data)
@@ -332,10 +350,15 @@ object JancarCanBusClient {
     }
 
     private fun logUnsupportedCallback(name: String, data: Parcel) {
+        countCallback(name)
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         CanBusDiagnosticLogger.log(
             "CALLBACK_$name received bytes=${data.dataAvail()} hex=${parcelHexPreview(data)}"
         )
+    }
+
+    private fun countCallback(name: String) {
+        callbackCounts.getOrPut(name) { AtomicInteger(0) }.incrementAndGet()
     }
 
     private fun parcelHexPreview(parcel: Parcel): String {

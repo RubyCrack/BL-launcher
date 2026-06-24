@@ -17,7 +17,8 @@ data class McuState(
     val brakeActive: Boolean = false,
     val zlinkPowerOn: Boolean = false,
     val lastKeyEventType: Int = -1,
-    val lastKeyEventCode: Int = -1
+    val lastKeyEventCode: Int = -1,
+    val lastQuickBootAction: String = ""
 )
 
 object JancarMcuEventMonitor {
@@ -42,6 +43,12 @@ object JancarMcuEventMonitor {
     private const val ACTION_ZLINK_POWER_ON = "com.zjinnova.zlink.action.POWER_ON"
     private const val ACTION_ZLINK_POWER_OFF = "com.zjinnova.zlink.action.POWER_OFF"
     private const val ACTION_AUTOCHIPS_CAN = "com.percherry.roundadas.LOOK_AROUND_360_CAN"
+    private const val ACTION_QB_POWER_OFF = "autochips.intent.action.QB_POWEROFF"
+    private const val ACTION_QB_POWER_ON = "autochips.intent.action.QB_POWERON"
+    private const val ACTION_QB_KILL_BGAPPS = "autochips.intent.action.KILL_BGAPPS"
+    private const val ACTION_QB_RESUME_APPS = "autochips.intent.action.RESUME_APPS"
+    private const val ACTION_QB_TEST_APPS = "autochips.intent.action.TEST_APPS"
+    private const val ACTION_QB_SCREEN_OFF = "autochips.intent.action.SCREEN_OFF"
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -95,7 +102,7 @@ object JancarMcuEventMonitor {
             ACTION_KEY_EVENT -> handleKeyEvent(current, intent)
             ACTION_ZLINK_POWER_ON -> current.copy(zlinkPowerOn = true)
             ACTION_ZLINK_POWER_OFF -> current.copy(zlinkPowerOn = false)
-            else -> current
+            else -> quickBootDiagnosticName(action)?.let { current.copy(lastQuickBootAction = it) } ?: current
         }
     }
 
@@ -138,6 +145,7 @@ object JancarMcuEventMonitor {
             ACTION_KEY_EVENT -> logKeyEvent(intent)
             ACTION_ZLINK_POWER_ON -> logDiagnostic("MCU_ZLINK_POWER active=true")
             ACTION_ZLINK_POWER_OFF -> logDiagnostic("MCU_ZLINK_POWER active=false")
+            else -> quickBootDiagnosticName(action)?.let { logDiagnostic(it) }
         }
     }
 
@@ -168,6 +176,12 @@ object JancarMcuEventMonitor {
             addAction(ACTION_ZLINK_POWER_ON)
             addAction(ACTION_ZLINK_POWER_OFF)
             addAction(ACTION_AUTOCHIPS_CAN)
+            addAction(ACTION_QB_POWER_OFF)
+            addAction(ACTION_QB_POWER_ON)
+            addAction(ACTION_QB_KILL_BGAPPS)
+            addAction(ACTION_QB_RESUME_APPS)
+            addAction(ACTION_QB_TEST_APPS)
+            addAction(ACTION_QB_SCREEN_OFF)
         }
 
         try {
@@ -201,6 +215,16 @@ object JancarMcuEventMonitor {
 
     private fun keyName(code: Int): String =
         if (code >= 0) KeyEvent.keyCodeToString(code).ifBlank { "KEYCODE_$code" } else "--"
+
+    fun quickBootDiagnosticName(action: String): String? = when (action) {
+        ACTION_QB_POWER_OFF -> "QUICKBOOT_POWER_OFF"
+        ACTION_QB_POWER_ON -> "QUICKBOOT_POWER_ON"
+        ACTION_QB_KILL_BGAPPS -> "QUICKBOOT_KILL_BGAPPS"
+        ACTION_QB_RESUME_APPS -> "QUICKBOOT_RESUME_APPS"
+        ACTION_QB_TEST_APPS -> "QUICKBOOT_TEST_APPS"
+        ACTION_QB_SCREEN_OFF -> "QUICKBOOT_SCREEN_OFF"
+        else -> null
+    }
 
     private fun logDiagnostic(message: String) {
         com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.log(message)
