@@ -1,0 +1,232 @@
+package com.ruben.launcherruby.hardware.canbus
+
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import android.os.Parcel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Cliente PASIVO de solo lectura para com.jancar.services.radio.IRadio.
+ *
+ * Objetivo de diagnóstico (Fase 1 OEM, ver informe_codex_canbus): descubrir si la radio FM
+ * nativa expone frecuencia / banda / nombre RDS de emisora SIN que el launcher tome el control.
+ * La pregunta abierta que esto responde en la radio real es: ¿responden los getters
+ * (getFreq/getBand/getPSText/isStereo) cuando la app OEM ya tiene la radio abierta, sin que
+ * nosotros llamemos a open()?
+ *
+ * SEGURIDAD — lista roja respetada estrictamente: este cliente SOLO invoca getters.
+ * NUNCA llama a open/close/setFreq/setBand/scanUp/scanDown/scanAll/setStereo, ningún
+ * selectRds..., ni setStationDisplayName: nada que pueda robar el foco de audio o alterar el tuner.
+ * Si en el futuro se quiere RDS por callback (requiere open()), eso es otra fase y otra decisión.
+ *
+ * Códigos de transacción verificados contra el stub descompilado
+ * JANCAR IVI SERVICES/sources/com/jancar/services/radio/IRadio.java.
+ */
+object JancarRadioClient {
+
+    data class RadioSnapshot(
+        val freqRaw: Int = UNKNOWN_INT,
+        val band: Int = UNKNOWN_INT,
+        val stationName: String = "",
+        val stereo: Boolean? = null,
+        val lastSampleAtMs: Long = 0L,
+        val lastEvent: String = "idle"
+    ) {
+        /** ¿Algún getter devolvió dato útil sin necesidad de abrir el tuner? Pregunta clave del test real. */
+        val gettersRespondedWithoutOpen: Boolean
+            get() = freqRaw != UNKNOWN_INT || band != UNKNOWN_INT ||
+                stationName.isNotBlank() || stereo != null
+
+        fun toDiagnosticLines(nowMs: Long = android.os.SystemClock.elapsedRealtime()): List<String> = listOf(
+            "freqRaw=${freqRaw.orDash()}",
+            "freqFmGuess=${freqFmGuess()}",
+            "band=${band.orDash()}",
+            "stationName=${stationName.ifBlank { "--" }}",
+            "stereo=${stereo?.toString() ?: "--"}",
+            "gettersRespondedWithoutOpen=$gettersRespondedWithoutOpen",
+            "lastSampleAgeMs=${if (lastSampleAtMs > 0L) (nowMs - lastSampleAtMs).toString() else "--"}",
+            "lastEvent=$lastEvent"
+        )
+
+        // Interpretación best-effort de freqRaw como MHz FM (asunción: unidades de 10 kHz, p.ej.
+        // 9810 -> 98.1). Solo se muestra si cae en rango FM plausible; el valor real lo confirma
+        // la prueba en radio. Fuera de rango (AM u otra codificación) -> "--" para no inventar.
+        private fun freqFmGuess(): String {
+            if (freqRaw < FM_MIN_RAW || freqRaw > FM_MAX_RAW) return "--"
+            val mhz = freqRaw / 100.0
+            return ((Math.round(mhz * 10.0)) / 10.0).toString()
+        }
+
+        private fun Int.orDash(): String = if (this == UNKNOWN_INT) "--" else toString()
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val _snapshot = MutableStateFlow(RadioSnapshot())
+    val snapshot: StateFlow<RadioSnapshot> = _snapshot.asStateFlow()
+
+    @Volatile private var bound = false
+    @Volatile private var binder: IBinder? = null
+    private var appContext: Context? = null
+    private var pollJob: Job? = null
+
+    private val deathRecipient = IBinder.DeathRecipient {
+        CanBusDiagnosticLogger.log("IRADIO_BINDER_DIED")
+        binder = null
+        publish(RadioSnapshot(lastEvent = "binder_died"))
+    }
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            CanBusDiagnosticLogger.log("IRADIO_SERVICE_CONNECTED component=$name")
+            binder = service
+            runCatching { service.linkToDeath(deathRecipient, 0) }
+            startPolling()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            CanBusDiagnosticLogger.log("IRADIO_SERVICE_DISCONNECTED component=$name")
+            binder = null
+            publish(RadioSnapshot(lastEvent = "service_disconnected"))
+        }
+
+        override fun onBindingDied(name: ComponentName) {
+            CanBusDiagnosticLogger.log("IRADIO_BINDING_DIED component=$name")
+            binder = null
+            publish(RadioSnapshot(lastEvent = "binding_died"))
+            appContext?.let { context -> runCatching { context.unbindService(this) } }
+            bound = false
+            appContext?.let { start(it) }
+        }
+
+        override fun onNullBinding(name: ComponentName) {
+            CanBusDiagnosticLogger.log("IRADIO_NULL_BINDING component=$name")
+            appContext?.let { context -> runCatching { context.unbindService(this) } }
+            bound = false
+        }
+    }
+
+    fun start(context: Context) {
+        if (bound) return
+        val contextApp = context.applicationContext
+        appContext = contextApp
+        val intent = Intent(SERVICE_ACTION).setComponent(ComponentName(SERVICE_PACKAGE, SERVICE_CLASS))
+        bound = runCatching {
+            contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.onFailure { error ->
+            CanBusDiagnosticLogger.log("IRADIO_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
+        }.getOrDefault(false)
+        CanBusDiagnosticLogger.log("IRADIO_BIND_REQUEST accepted=$bound component=$SERVICE_PACKAGE/$SERVICE_CLASS")
+    }
+
+    fun captureSnapshot() {
+        scope.launch { readRadio() }
+    }
+
+    private fun startPolling() {
+        if (pollJob?.isActive == true) return
+        pollJob = scope.launch {
+            while (isActive) {
+                readRadio()
+                delay(POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun readRadio() {
+        val currentBinder = binder ?: return
+        val freq = readInt(currentBinder, TRANSACTION_GET_FREQ)
+        val band = readInt(currentBinder, TRANSACTION_GET_BAND)
+        val stereo = readBoolean(currentBinder, TRANSACTION_IS_STEREO)
+        // getPSText(int freq): el nombre RDS depende de la frecuencia actual.
+        val station = if (freq != UNKNOWN_INT) {
+            readStringWithIntArg(currentBinder, TRANSACTION_GET_PS_TEXT, freq).orEmpty().trim()
+        } else {
+            ""
+        }
+
+        val next = RadioSnapshot(
+            freqRaw = freq,
+            band = band,
+            stationName = station,
+            stereo = stereo,
+            lastSampleAtMs = android.os.SystemClock.elapsedRealtime(),
+            lastEvent = "poll"
+        )
+        val changed = next.freqRaw != _snapshot.value.freqRaw ||
+            next.band != _snapshot.value.band ||
+            next.stationName != _snapshot.value.stationName ||
+            next.stereo != _snapshot.value.stereo
+        publish(next)
+        if (changed && CanBusDiagnosticLogger.state.value.active) {
+            CanBusDiagnosticLogger.log(
+                "IRADIO_SAMPLE freq=${freq.takeIf { it != UNKNOWN_INT } ?: "--"} " +
+                    "band=${band.takeIf { it != UNKNOWN_INT } ?: "--"} " +
+                    "station=${station.ifBlank { "--" }} stereo=${stereo ?: "--"}"
+            )
+        }
+    }
+
+    private fun publish(snapshot: RadioSnapshot) {
+        _snapshot.value = snapshot
+    }
+
+    private fun readInt(binder: IBinder, code: Int): Int =
+        transact(binder, code) { reply -> reply.readInt() } ?: UNKNOWN_INT
+
+    private fun readBoolean(binder: IBinder, code: Int): Boolean? =
+        transact(binder, code) { reply -> reply.readInt() != 0 }
+
+    private fun readStringWithIntArg(binder: IBinder, code: Int, arg: Int): String? =
+        transact(binder, code, writeArgs = { data -> data.writeInt(arg) }) { reply -> reply.readString() }
+
+    private fun <T> transact(
+        binder: IBinder,
+        code: Int,
+        writeArgs: (Parcel) -> Unit = {},
+        readReply: (Parcel) -> T
+    ): T? {
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(RADIO_DESCRIPTOR)
+            writeArgs(data)
+            if (!binder.transact(code, data, reply, 0)) return null
+            reply.readException()
+            readReply(reply)
+        } catch (error: Exception) {
+            CanBusDiagnosticLogger.log("IRADIO_READ_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
+            null
+        } finally {
+            reply.recycle()
+            data.recycle()
+        }
+    }
+
+    private const val SERVICE_PACKAGE = "com.jancar.services"
+    private const val SERVICE_CLASS = "com.jancar.services.radio.RadioService"
+    private const val SERVICE_ACTION = "com.jancar.services.action.radio"
+    private const val RADIO_DESCRIPTOR = "com.jancar.services.radio.IRadio"
+
+    // Solo getters. Verificados en IRadio.java (constantes static final int explícitas).
+    private const val TRANSACTION_GET_FREQ = 4
+    private const val TRANSACTION_GET_BAND = 6
+    private const val TRANSACTION_GET_PS_TEXT = 22
+    private const val TRANSACTION_IS_STEREO = 32
+
+    private const val UNKNOWN_INT = -1
+    private const val FM_MIN_RAW = 6500   // ~65.0 MHz, límite inferior de bandas FM existentes
+    private const val FM_MAX_RAW = 11000  // ~110.0 MHz, holgura sobre 108.0 MHz
+    private const val POLL_INTERVAL_MS = 1_000L
+}
