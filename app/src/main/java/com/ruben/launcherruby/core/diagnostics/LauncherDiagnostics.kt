@@ -21,6 +21,8 @@ import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfig
 import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfigReader
 import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.JancarMediaSourceClient
+import com.ruben.launcherruby.hardware.canbus.JancarRadioClient
+import com.ruben.launcherruby.hardware.canbus.JancarBluetoothClient
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import java.text.SimpleDateFormat
@@ -52,6 +54,8 @@ object LauncherDiagnostics {
         val canBoxConfig: JancarCanBoxConfig,
         val jancarCar: JancarCarServiceClient.CarServiceState,
         val jancarMedia: JancarMediaSourceClient.MediaSourceSnapshot,
+        val jancarRadio: JancarRadioClient.RadioSnapshot,
+        val jancarBluetooth: JancarBluetoothClient.BtSnapshot,
         val canLog: CanBusDiagnosticLogger.SessionState,
         val display: DisplayDiagnostics.DisplayInfo
     )
@@ -156,6 +160,8 @@ object LauncherDiagnostics {
         val nativeCanCallbacks = JancarCanBusClient.callbackDiagnostics()
         val jancarCar = JancarCarServiceClient.state.value
         val jancarMedia = JancarMediaSourceClient.snapshot.value
+        val jancarRadio = JancarRadioClient.snapshot.value
+        val jancarBluetooth = JancarBluetoothClient.snapshot.value
         val mcu = JancarMcuEventMonitor.state.value
         val canLog = CanBusDiagnosticLogger.state.value
         val alerts = buildAlerts(
@@ -193,6 +199,8 @@ object LauncherDiagnostics {
             canBoxConfig = static.canBoxConfig,
             jancarCar = jancarCar,
             jancarMedia = jancarMedia,
+            jancarRadio = jancarRadio,
+            jancarBluetooth = jancarBluetooth,
             canLog = canLog,
             display = static.display
         )
@@ -280,6 +288,12 @@ object LauncherDiagnostics {
         appendLine()
         appendLine("[jancar_media]")
         snapshot.jancarMedia.toDiagnosticLines().forEach { appendLine(it) }
+        appendLine()
+        appendLine("[jancar_radio]")
+        snapshot.jancarRadio.toDiagnosticLines().forEach { appendLine(it) }
+        appendLine()
+        appendLine("[jancar_bluetooth]")
+        snapshot.jancarBluetooth.toDiagnosticLines().forEach { appendLine(it) }
         appendLine()
         // [performance_log]: estado de PerfProbe para que un test sin archivo deje explicación
         // (PROPUESTA_CODEX §2). PerfProbe es singleton; se lee directo como DisplayDiagnostics.
@@ -504,5 +518,5 @@ object LauncherDiagnostics {
     private const val MAX_ALERTS = 8
     private const val MB = 1024L * 1024L
     private const val STATIC_TTL_MS = 4000L
-    private const val DIAGNOSTIC_BUILD_VERSION = "2026-06-24-fase1.5-oem-passive"
+    private const val DIAGNOSTIC_BUILD_VERSION = "2026-06-24-fase1.7-ibluetooth-passive"
 }
