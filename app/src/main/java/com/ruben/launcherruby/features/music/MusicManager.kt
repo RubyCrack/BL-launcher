@@ -311,6 +311,7 @@ class MusicManager(
     private var paquetePreferidoCached: String? =
         profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
     private val autoResumeLaunchRequests = ConcurrentHashMap<String, Long>()
+    var onAutoResumeReady: ((String) -> Unit)? = null
 
     var paquetePreferido: String?
         get() = paquetePreferidoCached
@@ -695,6 +696,7 @@ class MusicManager(
         )
         if (shouldResume) {
             runCatching { ctrl.transportControls.play() }
+                .onSuccess { onAutoResumeReady?.invoke(ctrl.packageName) }
         }
     }
 
