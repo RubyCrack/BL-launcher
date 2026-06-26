@@ -12,8 +12,6 @@ internal object AutoResumePolicy {
         if (!autoResumeEnabled) return false
         if (!launchRequested) return false
         if (isPlayingOrBuffering || isNativeRadio) return false
-        val pkg = packageName?.takeIf { it.isNotBlank() } ?: return false
-        val preferred = preferredPackage?.takeIf { it.isNotBlank() } ?: return false
-        return pkg == preferred
+        return !packageName.isNullOrBlank()
     }
 }
