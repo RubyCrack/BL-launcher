@@ -9,6 +9,7 @@ import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.features.music.AutoResumeReturnPolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -68,6 +69,11 @@ class HomeAutoLaunchController(
         autoReturnHandler.removeCallbacksAndMessages(null)
     }
 
+    fun scheduleReturnAfterAutoResume(packageName: String) {
+        if (!AutoResumeReturnPolicy.shouldReturnHome(autoResumeTriggered = true, packageName = packageName)) return
+        scheduleReturnAfterDelay(AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS)
+    }
+
     private fun resolveLaunchablePackage(packageName: String?): String? =
         packageName?.takeIf { it.isNotBlank() && JancarAppCatalog.isLaunchable(appContext, it) }
 
@@ -105,7 +111,10 @@ class HomeAutoLaunchController(
             // "never" y cualquier otro valor desconocido no programa retorno
             else  -> return
         }
+        scheduleReturnAfterDelay(delayMs)
+    }
 
+    private fun scheduleReturnAfterDelay(delayMs: Long) {
         cancelPendingReturn()
 
         val runnable = Runnable {

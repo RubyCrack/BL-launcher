@@ -400,6 +400,7 @@ class HomeActivity : AppCompatActivity() {
         scheduleMapInitializationAfterFirstFrame(savedInstanceState)
 
         observarFlujosDeDatos()
+        musicManager.onAutoResumeReady = { pkg -> autoLaunchController.scheduleReturnAfterAutoResume(pkg) }
         autoLaunchController.schedulePostStartup()
         startupHealthController.scheduleCheck()
         startNeedleSweepAnimation()
@@ -710,6 +711,7 @@ class HomeActivity : AppCompatActivity() {
         // ventanas si la Activity se destruye/recrea con uno abierto.
         appFallbackController.dismissDialogs()
         startupPermissionsController.dismissDialogs()
+        musicManager.onAutoResumeReady = null
         // FIX: limpiar el perfil activo del controlador de auto-launch.
         // Si HomeActivity se recrea (p.ej. cambio de dashboard), el auto-launch
         // puede volver a dispararse para ese perfil sin afectar a otros perfiles.
