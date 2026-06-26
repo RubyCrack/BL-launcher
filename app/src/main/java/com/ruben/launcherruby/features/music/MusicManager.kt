@@ -21,7 +21,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -310,7 +309,7 @@ class MusicManager(
 
     private var paquetePreferidoCached: String? =
         profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
-    private val autoResumeLaunchRequests = ConcurrentHashMap<String, Long>()
+    private val autoResumeLaunchRequests = AutoResumeLaunchRequests(AUTO_RESUME_LAUNCH_WINDOW_MS)
     var onAutoResumeReady: ((String) -> Unit)? = null
 
     var paquetePreferido: String?
@@ -328,10 +327,12 @@ class MusicManager(
     private val mediaCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
             perfilCache = null
+            intentarAutoResume(controladorActivo)
             debounceRequestUpdate()
         }
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             perfilCache = null  // FIX-CACHE: perfilEfectivo() depende de playbackState vía esRadioGenerica()
+            intentarAutoResume(controladorActivo)
             requestUpdate()
         }
     }
@@ -546,8 +547,8 @@ class MusicManager(
     }
 
     fun markAutoResumeLaunch(packageName: String) {
-        if (packageName.isBlank()) return
-        autoResumeLaunchRequests[packageName] = SystemClock.elapsedRealtime()
+        autoResumeLaunchRequests.mark(packageName, SystemClock.elapsedRealtime())
+        intentarAutoResume(controladorActivo)
     }
 
     fun getPaqueteActivo(): String? {
@@ -687,7 +688,7 @@ class MusicManager(
         ctrl ?: return
         val shouldResume = AutoResumePolicy.shouldResume(
             autoResumeEnabled = profilePrefs.getBoolean(Prefs.Key.AUTO_RESUME, Prefs.Default.AUTO_RESUME),
-            launchRequested = consumeAutoResumeLaunchRequest(ctrl.packageName),
+            launchRequested = autoResumeLaunchRequests.isPending(ctrl.packageName, SystemClock.elapsedRealtime()),
             packageName = ctrl.packageName,
             preferredPackage = paquetePreferido,
             isPlayingOrBuffering = isSesionActiva(ctrl),
@@ -696,14 +697,11 @@ class MusicManager(
         )
         if (shouldResume) {
             runCatching { ctrl.transportControls.play() }
-                .onSuccess { onAutoResumeReady?.invoke(ctrl.packageName) }
+                .onSuccess {
+                    autoResumeLaunchRequests.consume(ctrl.packageName, SystemClock.elapsedRealtime())
+                    onAutoResumeReady?.invoke(ctrl.packageName)
+                }
         }
-    }
-
-    private fun consumeAutoResumeLaunchRequest(packageName: String?): Boolean {
-        val pkg = packageName?.takeIf { it.isNotBlank() } ?: return false
-        val requestedAt = autoResumeLaunchRequests.remove(pkg) ?: return false
-        return SystemClock.elapsedRealtime() - requestedAt <= AUTO_RESUME_LAUNCH_WINDOW_MS
     }
 
     private fun precargarNombreApp(packageName: String) {

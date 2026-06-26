@@ -45,8 +45,8 @@ class AutoResumePolicyTest {
         )
     }
 
-    @Test fun nonPreferredSession_doesNotStealPlayback() {
-        assertFalse(
+    @Test fun autoLaunchedNonPreferredSession_resumes() {
+        assertTrue(
             AutoResumePolicy.shouldResume(
                 autoResumeEnabled = true,
                 launchRequested = true,

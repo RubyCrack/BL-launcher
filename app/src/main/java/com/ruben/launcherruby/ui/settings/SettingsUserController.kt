@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.widget.ImageView
 import androidx.core.content.edit
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.ui.activities.AdminActivity
 import com.ruben.launcherruby.ui.activities.MainActivity
 import com.ruben.launcherruby.databinding.TabUserProfileBinding
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -43,6 +44,9 @@ class SettingsUserController(
         }
         tabBinding.btnChooseProfile.setOnClickListener {
             returnToProfileSelection()
+        }
+        tabBinding.btnManageProfiles.setOnClickListener {
+            openProfileAdmin()
         }
     }
 
@@ -95,5 +99,9 @@ class SettingsUserController(
         context.startActivity(Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         })
+    }
+
+    private fun openProfileAdmin() {
+        context.startActivity(Intent(context, AdminActivity::class.java))
     }
 }
