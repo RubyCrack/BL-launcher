@@ -20,6 +20,7 @@ class SafeRouteView @JvmOverloads constructor(
     private var hasRadar = false
     private var canLogActive = false
     private var perfLogActive = false
+    private var fpsLogActive = false
     private var rangeKm = UNKNOWN_RANGE_KM
     private var rangeText = ""
     private var rangeTextWidth = 0f
@@ -69,7 +70,8 @@ class SafeRouteView @JvmOverloads constructor(
         radarAhead: Boolean,
         canLogActive: Boolean,
         perfLogActive: Boolean = false,
-        rangeKm: Int = UNKNOWN_RANGE_KM
+        rangeKm: Int = UNKNOWN_RANGE_KM,
+        fpsLogActive: Boolean = false
     ) {
         this.hasRadar = radarDistance != null
         this.radarTitle = radarTitle ?: "Sin radares"
@@ -77,6 +79,7 @@ class SafeRouteView @JvmOverloads constructor(
         this.radarAhead = radarAhead
         this.canLogActive = canLogActive
         this.perfLogActive = perfLogActive
+        this.fpsLogActive = fpsLogActive
         this.rangeKm = rangeKm
         updateRangeText()
         updateContentDescription()
@@ -91,6 +94,7 @@ class SafeRouteView @JvmOverloads constructor(
     private fun updateContentDescription() {
         val logState = when {
             perfLogActive -> "registro de rendimiento y CAN activos"
+            fpsLogActive -> "registro de FPS por apartado activo"
             canLogActive -> "registro CAN activo, rendimiento apagado"
             else -> "registros apagados"
         }
@@ -226,11 +230,13 @@ class SafeRouteView @JvmOverloads constructor(
         //  - nada (naranja): ningún registro activo.
         val text = when {
             perfLogActive -> "REC ● PERF"
+            fpsLogActive -> "FPS REC"
             canLogActive -> "CAN REC"
             else -> "LOG OFF"
         }
         paintBadge.color = when {
             perfLogActive -> COLOR_ACTIVE
+            fpsLogActive -> COLOR_ACTIVE
             canLogActive -> COLOR_AHEAD
             else -> COLOR_IDLE
         }

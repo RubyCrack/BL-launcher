@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
 import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
@@ -26,10 +27,21 @@ class SettingsCanLogController(
 ) {
 
     fun bind(tabBinding: TabGeneralHealthBinding) {
+        // Toggle de 3 estados (claude_proposal 2026-06-26): Ninguno → CAN → FPS → Ninguno.
+        // CAN y FPS son EXCLUYENTES: el I/O de disco del CAN en streaming contaminaría la medición
+        // de frames. Por eso el paso CAN→FPS PRIMERO para y guarda el CAN en la carpeta elegida y
+        // SOLO cuando termina de exportar arranca el registro FPS: nunca solapan (ver handoffCanToFps).
         tabBinding.btnStartCanLog.setOnClickListener {
-            CanBusDiagnosticLogger.startSession(context)
-            JancarCanBusClient.captureSnapshot()
-            JancarCarServiceClient.captureSnapshot()
+            when {
+                CanBusDiagnosticLogger.isAcceptingEvents -> handoffCanToFps(tabBinding) // CAN → FPS
+                FrameMetricsLogger.isActive -> requestStopWithPermission()              // FPS → Ninguno
+                else -> {                                                               // Ninguno → CAN
+                    CanBusDiagnosticLogger.startSession(context)
+                    JancarCanBusClient.captureSnapshot()
+                    JancarCarServiceClient.captureSnapshot()
+                }
+            }
+            updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
         }
         tabBinding.btnStopCanLog.setOnClickListener {
             requestStopWithPermission()
@@ -63,19 +75,43 @@ class SettingsCanLogController(
         updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
     }
 
+    /**
+     * CAN → FPS sin solape: para y guarda el CAN en la carpeta elegida y arranca el registro FPS
+     * SOLO cuando termina de exportar (callback en el hilo principal). Así el I/O del CAN nunca
+     * coincide con la medición de frames. En API 28 sin carpeta SAF hace falta permiso de escritura;
+     * en ese caso se delega en la parada con permiso y el FPS se arranca con otro toque.
+     */
+    private fun handoffCanToFps(tabBinding: TabGeneralHealthBinding) {
+        if (CanBusDiagnosticLogger.requiresLegacyWritePermission(context)) {
+            requestStopWithPermission()
+            return
+        }
+        CanBusDiagnosticLogger.stopSession(silent = true) { ok ->
+            FrameMetricsLogger.start(context)
+            updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
+            AlertUtils.show(
+                context,
+                if (ok) "CAN guardado — midiendo FPS por apartado" else "CAN con error al guardar — midiendo FPS"
+            )
+        }
+    }
+
     fun updateCanLogState(
         tabBinding: TabGeneralHealthBinding,
         state: CanBusDiagnosticLogger.SessionState
     ) {
-        tabBinding.rowCanLogValue.text = if (state.active) {
-            "Registro CAN: ${state.fileName ?: "activo"}"
-        } else {
-            state.exportStatus ?: "Registro CAN: detenido"
+        val fpsActive = FrameMetricsLogger.isActive
+        val running = state.active || fpsActive
+        tabBinding.rowCanLogValue.text = when {
+            state.active -> "Registro CAN: ${state.fileName ?: "activo"} — toca para pasar a FPS"
+            fpsActive -> "Registro FPS: midiendo frames por apartado — toca para parar"
+            else -> state.exportStatus ?: "Registro detenido — toca para empezar CAN"
         }
-        tabBinding.btnStartCanLog.alpha = if (state.active) DISABLED_ALPHA else ENABLED_ALPHA
-        tabBinding.btnStopCanLog.alpha = if (state.active) ENABLED_ALPHA else DISABLED_ALPHA
-        tabBinding.btnStartCanLog.isEnabled = !state.active
-        tabBinding.btnStopCanLog.isEnabled = state.active
+        // btnStartCanLog es el botón de ciclo (siempre activo); btnStopCanLog para lo que grabe.
+        tabBinding.btnStartCanLog.alpha = ENABLED_ALPHA
+        tabBinding.btnStartCanLog.isEnabled = true
+        tabBinding.btnStopCanLog.alpha = if (running) ENABLED_ALPHA else DISABLED_ALPHA
+        tabBinding.btnStopCanLog.isEnabled = running
         tabBinding.rowCanLogDestination.text =
             "Destino: ${CanBusDiagnosticLogger.exportDestinationLabel(context)}"
     }

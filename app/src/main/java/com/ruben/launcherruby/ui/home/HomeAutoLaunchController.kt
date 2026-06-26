@@ -19,7 +19,8 @@ class HomeAutoLaunchController(
     private val isActivityUnavailable: () -> Boolean,
     // True si ese paquete YA está reproduciendo música. Si lo está, el auto-launch
     // no lo abre: traerlo al frente interrumpe algo que el usuario ya escucha.
-    private val isAlreadyPlaying: (String) -> Boolean = { false }
+    private val isAlreadyPlaying: (String) -> Boolean = { false },
+    private val onPackageLaunched: (String) -> Unit = {}
 ) {
     private val autoReturnHandler = Handler(Looper.getMainLooper())
     private var autoReturnRunnable: Runnable? = null
@@ -92,7 +93,9 @@ class HomeAutoLaunchController(
         // programa auto-retorno por ella). Evita que abrir Spotify al arrancar corte/
         // robe el foco de una canción que ya está reproduciéndose.
         if (isAlreadyPlaying(clean)) return false
-        return JancarAppCatalog.launch(appContext, clean, Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launched = JancarAppCatalog.launch(appContext, clean, Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (launched) onPackageLaunched(clean)
+        return launched
     }
 
     private fun scheduleAutoReturn(mode: String) {
