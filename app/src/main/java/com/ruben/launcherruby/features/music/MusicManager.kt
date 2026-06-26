@@ -15,11 +15,13 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -142,6 +144,7 @@ class MusicManager(
         private const val FQN_FM_SERVICE_JANCAR = "com.jancar.radio.FmService"
         private const val ACTION_FM_SEEK_NEXT = "fmradio.seek.next"
         private const val ACTION_FM_SEEK_PREVIOUS = "fmradio.seek.previous"
+        private const val AUTO_RESUME_LAUNCH_WINDOW_MS = 30_000L
 
         private val RADIO_STATES = setOf(
             PlaybackState.STATE_PLAYING,
@@ -307,6 +310,7 @@ class MusicManager(
 
     private var paquetePreferidoCached: String? =
         profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
+    private val autoResumeLaunchRequests = ConcurrentHashMap<String, Long>()
 
     var paquetePreferido: String?
         get() = paquetePreferidoCached
@@ -535,7 +539,14 @@ class MusicManager(
     fun seleccionarApp(paquete: String) {
         paquetePreferido = paquete
         precargarNombreApp(paquete)
-        JancarAppCatalog.launch(context, paquete, Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (JancarAppCatalog.launch(context, paquete, Intent.FLAG_ACTIVITY_NEW_TASK)) {
+            markAutoResumeLaunch(paquete)
+        }
+    }
+
+    fun markAutoResumeLaunch(packageName: String) {
+        if (packageName.isBlank()) return
+        autoResumeLaunchRequests[packageName] = SystemClock.elapsedRealtime()
     }
 
     fun getPaqueteActivo(): String? {
@@ -661,6 +672,7 @@ class MusicManager(
                 }
             }
         }
+        intentarAutoResume(nuevo)
 
         nuevo?.packageName?.let {
             precargarNombreApp(it)
@@ -668,6 +680,28 @@ class MusicManager(
         }
         JancarMediaSourceClient.captureSnapshot()
         requestUpdate()
+    }
+
+    private fun intentarAutoResume(ctrl: MediaController?) {
+        ctrl ?: return
+        val shouldResume = AutoResumePolicy.shouldResume(
+            autoResumeEnabled = profilePrefs.getBoolean(Prefs.Key.AUTO_RESUME, Prefs.Default.AUTO_RESUME),
+            launchRequested = consumeAutoResumeLaunchRequest(ctrl.packageName),
+            packageName = ctrl.packageName,
+            preferredPackage = paquetePreferido,
+            isPlayingOrBuffering = isSesionActiva(ctrl),
+            isNativeRadio = fuenteEsRadioNativa(ctrl.packageName) ||
+                JancarAppCatalog.isNativeRadioPackage(ctrl.packageName)
+        )
+        if (shouldResume) {
+            runCatching { ctrl.transportControls.play() }
+        }
+    }
+
+    private fun consumeAutoResumeLaunchRequest(packageName: String?): Boolean {
+        val pkg = packageName?.takeIf { it.isNotBlank() } ?: return false
+        val requestedAt = autoResumeLaunchRequests.remove(pkg) ?: return false
+        return SystemClock.elapsedRealtime() - requestedAt <= AUTO_RESUME_LAUNCH_WINDOW_MS
     }
 
     private fun precargarNombreApp(packageName: String) {

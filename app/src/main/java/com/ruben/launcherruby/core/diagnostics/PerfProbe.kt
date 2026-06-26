@@ -211,6 +211,9 @@ object PerfProbe {
         if (ns > 100_000_000L) frameOver100++
         if (ns > frameWorstNs) frameWorstNs = ns
         if (active && ns > sessionWorstNs) sessionWorstNs = ns
+        // Reusar este único listener para alimentar el FrameMetricsLogger por apartado (no-op si su
+        // sesión FPS no está activa): un segundo listener añadiría coste por frame y falsearía la medida.
+        FrameMetricsLogger.onFrame(metrics)
     }
 
     private fun observeLifecycle(

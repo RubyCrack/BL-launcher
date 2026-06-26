@@ -825,6 +825,9 @@ class SettingsActivity : AppCompatActivity() {
      */
     private fun detenerRegistrosCanYPerf() {
         com.ruben.launcherruby.core.diagnostics.PerfProbe.stop(this)
+        // FrameMetricsLogger (claude_proposal 2026-06-26): el registro FPS comparte destino y permiso
+        // legacy con el CAN, así que se detiene/exporta en el mismo punto. No-op si no estaba activo.
+        com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger.stop(this)
         CanBusDiagnosticLogger.stopSession()
     }
 

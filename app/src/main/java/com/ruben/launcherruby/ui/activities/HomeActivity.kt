@@ -139,7 +139,8 @@ class HomeActivity : AppCompatActivity() {
             isAlreadyPlaying = { pkg ->
                 val s = musicManager.state.value
                 s.reproduciendo && s.paqueteApp == pkg
-            }
+            },
+            onPackageLaunched = { pkg -> musicManager.markAutoResumeLaunch(pkg) }
         )
     }
     private val musicManager: MusicManager get() = viewModel.musicManager
@@ -1114,7 +1115,9 @@ class HomeActivity : AppCompatActivity() {
                 canLogActive = canLogActiveForSafety,
                 // PerfProbe (temporary diagnostic): distingue PERF activo de solo-CAN en el badge.
                 perfLogActive = com.ruben.launcherruby.core.diagnostics.PerfProbe.isActive,
-                rangeKm = latestRangeKmForSafety
+                rangeKm = latestRangeKmForSafety,
+                // Sesión FPS por apartado (arrancada desde Settings); confirma en Home que graba.
+                fpsLogActive = com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger.isActive
             )
         }
         views.safeRouteViewCard?.let(::apply)
@@ -1839,6 +1842,12 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun alternarRegistroCanBusDesdeHome() {
+        // FrameMetricsLogger (claude_proposal 2026-06-26): si hay una sesión FPS en curso, NO
+        // arranques CAN aquí — su I/O de disco contaminaría la medición de frames (son excluyentes).
+        if (com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger.isActive) {
+            AlertUtils.show(applicationContext, "Registro FPS en curso — páralo en Ajustes antes de grabar CAN")
+            return
+        }
         // PerfProbe (temporary diagnostic): perf drives the decision off its OWN state,
         // not CAN's flag — CAN may have autostarted, so reading isAcceptingEvents here
         // would otherwise route the first tap to "stop" and never start perf.
