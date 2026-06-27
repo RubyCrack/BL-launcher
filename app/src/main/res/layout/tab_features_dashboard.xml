@@ -7,21 +7,24 @@
     android:fadeScrollbars="true">
 
     <LinearLayout
+        android:id="@+id/dashboardSettingsContent"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="16dp">
 
     <TextView
+        android:id="@+id/txtThemeVisualTitle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="UI Theme Color"
+        android:text="Tema visual"
         android:textColor="#FFFFFF"
         android:textSize="18sp"
         android:textStyle="bold"
         android:layout_marginBottom="16dp" />
 
     <HorizontalScrollView
+        android:id="@+id/themeChoicesScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:scrollbars="none"
@@ -37,7 +40,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Dashboard Style"
+        android:text="Estilo del inicio"
         android:textColor="#FFFFFF"
         android:textSize="18sp"
         android:textStyle="bold"
@@ -84,7 +87,8 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Classic"
+                android:text="Clásico"
+                android:tag="settings_keep_light_text"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
@@ -127,7 +131,8 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Card"
+                android:text="Tarjetas"
+                android:tag="settings_keep_light_text"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
@@ -170,7 +175,8 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Performance"
+                android:text="Rendimiento"
+                android:tag="settings_keep_light_text"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
@@ -183,7 +189,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="28dp"
         android:layout_marginBottom="12dp"
-        android:text="Tachometer panel"
+        android:text="Panel del tacómetro"
         android:textColor="#FFFFFF"
         android:textSize="18sp"
         android:textStyle="bold" />
@@ -206,7 +212,7 @@
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:text="Tachometer"
+            android:text="Tacómetro"
             android:textColor="#FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -221,7 +227,7 @@
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:text="Safe route"
+            android:text="Ruta segura"
             android:textColor="#FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -231,7 +237,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginBottom="8dp"
-        android:text="Replaces the tachometer with compass, nearest relevant radar and CAN log status."
+        android:text="Sustituye el tacómetro por la brújula, el radar más cercano y el estado del registro CAN."
         android:textColor="#88FFFFFF"
         android:textSize="12sp" />
 
@@ -245,7 +251,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Music Panel Slots"
+        android:text="Espacios del panel de música"
         android:textColor="#FFFFFF"
         android:textSize="18sp"
         android:textStyle="bold"
@@ -254,7 +260,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Configure what appears in the music card (Card Dashboard only)"
+        android:text="Configura el contenido de la tarjeta de música del modo Card"
         android:textColor="#88FFFFFF"
         android:textSize="12sp"
         android:layout_marginBottom="20dp"/>
@@ -263,7 +269,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Slot A  ·  above progress bar"
+        android:text="Espacio A · sobre la barra de progreso"
         android:textColor="#CCFFFFFF"
         android:textSize="14sp"
         android:textStyle="bold"
@@ -281,7 +287,7 @@
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1"
-            android:text="Shuffle\n+ Repeat"
+            android:text="Aleatorio\n+ Repetir"
             android:textColor="#FFFFFF"
             android:textSize="11sp"
             android:gravity="center"
@@ -296,7 +302,7 @@
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1"
-            android:text="Weather\nExpanded"
+            android:text="Tiempo\nampliado"
             android:textColor="#FFFFFF"
             android:textSize="11sp"
             android:gravity="center"
@@ -311,7 +317,7 @@
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1"
-            android:text="Empty"
+            android:text="Vacío"
             android:textColor="#FFFFFF"
             android:textSize="11sp"
             android:gravity="center"
@@ -325,7 +331,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Slot B  ·  below progress bar"
+        android:text="Espacio B · bajo la barra de progreso"
         android:textColor="#CCFFFFFF"
         android:textSize="14sp"
         android:textStyle="bold"
@@ -343,7 +349,7 @@
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1"
-            android:text="Shuffle\n+ Repeat"
+            android:text="Aleatorio\n+ Repetir"
             android:textColor="#FFFFFF"
             android:textSize="11sp"
             android:gravity="center"
@@ -358,7 +364,7 @@
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1"
-            android:text="Weather\nExpanded"
+            android:text="Tiempo\nampliado"
             android:textColor="#FFFFFF"
             android:textSize="11sp"
             android:gravity="center"
@@ -373,7 +379,7 @@
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1"
-            android:text="Empty"
+            android:text="Vacío"
             android:textColor="#FFFFFF"
             android:textSize="11sp"
             android:gravity="center"
@@ -391,9 +397,10 @@
         android:layout_marginBottom="24dp"/>
 
     <TextView
+        android:id="@+id/txtVisualEffectsTitle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Visual Effects (WOW Mode)"
+        android:text="Efectos visuales del dashboard"
         android:textColor="#FFFFFF"
         android:textSize="18sp"
         android:textStyle="bold"
@@ -413,7 +420,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Neon Glow (Tachometer)"
+            android:text="Brillo neón del tacómetro"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:textSize="16sp"/>
@@ -440,7 +447,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Metal Reflections (Gauge)"
+            android:text="Reflejos metálicos del indicador"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:textSize="16sp"/>
@@ -467,7 +474,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Thermal Waves (Equalizer)"
+            android:text="Ondas térmicas del ecualizador"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:textSize="16sp"/>

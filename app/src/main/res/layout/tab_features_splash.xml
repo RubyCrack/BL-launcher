@@ -17,7 +17,7 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
             android:fontFamily="@font/montserrat"
-            android:text="Splash Screen"
+            android:text="Pantalla de inicio"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
             android:textStyle="bold" />
@@ -71,7 +71,7 @@
                                 android:focusable="true"
                                 android:fontFamily="@font/montserrat"
                                 android:gravity="center_vertical"
-                                android:text="Browse on device"
+                                android:text="Elegir en el dispositivo"
                                 android:textColor="#FFFFFF"
                                 android:textSize="16sp" />
 

@@ -18,7 +18,7 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
             android:fontFamily="@font/montserrat"
-            android:text="Wallpaper"
+            android:text="Fondo de pantalla"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
             android:textStyle="bold" />
@@ -128,7 +128,7 @@
                                     android:focusable="true"
                                     android:fontFamily="@font/montserrat"
                                     android:gravity="center_vertical"
-                                    android:text="Browse more"
+                                    android:text="Elegir imagen"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 

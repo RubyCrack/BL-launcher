@@ -16,29 +16,13 @@
 
         <TextView
             android:id="@+id/tabWifi"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Wi-Fi"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:fontFamily="@font/montserrat"
-            android:paddingEnd="32dp"
-            android:paddingBottom="14dp"
-            android:clickable="true"
-            android:focusable="true" />
+            style="@style/Text.BL.Settings.SectionTab"
+            android:text="Wi-Fi" />
 
         <TextView
-            android:id="@+id/tabCelular"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Cellular"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:fontFamily="@font/montserrat"
-            android:paddingBottom="14dp"
-            android:alpha="0.5"
-            android:clickable="true"
-            android:focusable="true" />
+            android:id="@+id/tabRadio"
+            style="@style/Text.BL.Settings.SectionTab"
+            android:text="Radio" />
 
     </LinearLayout>
 

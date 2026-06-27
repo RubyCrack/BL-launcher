@@ -13,7 +13,7 @@
         <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
-                android:text="Auto Resume" />
+                android:text="Reanudar automáticamente" />
 
             <ImageView
                 android:id="@+id/btnResumeInfo"
@@ -178,7 +178,7 @@
                         android:id="@+id/btnWaveOff"
                         style="@style/Widget.BL.Settings.SegmentOption"
                         android:layout_width="80dp"
-                        android:text="Off" />
+                        android:text="Apagado" />
 
                     <TextView
                         android:id="@+id/btnWaveSimulated"

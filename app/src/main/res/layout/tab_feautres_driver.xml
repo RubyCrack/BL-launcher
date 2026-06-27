@@ -65,5 +65,19 @@
             </LinearLayout>
         </LinearLayout>
 
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
+            <TextView
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="Interfaz adaptativa por velocidad" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchSpeedHmi"
+                android:layout_width="64dp"
+                android:layout_height="48dp"
+                android:gravity="center"
+                android:thumbTint="#FFFFFF"
+                android:trackTint="#40FFFFFF" />
+        </LinearLayout>
+
     </LinearLayout>
 </ScrollView>

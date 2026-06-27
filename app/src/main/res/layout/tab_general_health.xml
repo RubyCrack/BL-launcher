@@ -32,7 +32,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Profile"
+            android:text="Perfil"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/montserrat" />
@@ -63,7 +63,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="App"
+            android:text="Aplicación"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/montserrat" />
@@ -486,7 +486,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Weather"
+            android:text="Tiempo"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/montserrat" />
@@ -517,7 +517,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Maps"
+            android:text="Mapas"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/montserrat" />
@@ -596,7 +596,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Telemetry"
+            android:text="Telemetría"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/montserrat" />
@@ -627,7 +627,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Apps"
+            android:text="Aplicaciones"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/montserrat" />
@@ -658,7 +658,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Thermal"
+            android:text="Temperatura"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/montserrat" />
@@ -751,7 +751,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Memory"
+            android:text="Memoria"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/montserrat" />
@@ -816,6 +816,7 @@
         android:textStyle="bold" />
 
         <LinearLayout
+        android:id="@+id/advancedLogsContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
@@ -846,7 +847,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:fontFamily="@font/montserrat"
-            android:text="Auto-Iniciar Registro al arrancar"
+            android:text="Iniciar registro automáticamente al arrancar"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             app:theme="@style/Theme.AppCompat" />
@@ -937,6 +938,8 @@
                 app:layout_constraintWidth_percent="0.48" />
         </androidx.constraintlayout.widget.ConstraintLayout>
 
+    </LinearLayout>
+
         <TextView
             android:id="@+id/btnExportDiagnostics"
             android:layout_width="match_parent"
@@ -962,9 +965,8 @@
             android:focusable="true"
             android:fontFamily="@font/montserrat"
             android:gravity="center"
-            android:text="PROBAR PHONE CARD (SIMULAR LLAMADA)"
+            android:text="PROBAR TARJETA DE LLAMADA"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold" />
-    </LinearLayout>
 </LinearLayout>

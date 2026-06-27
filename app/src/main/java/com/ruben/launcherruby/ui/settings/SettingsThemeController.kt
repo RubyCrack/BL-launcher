@@ -56,13 +56,22 @@ class SettingsThemeController(
     }
 
     private fun configurarThemesList(container: android.widget.LinearLayout) {
-        val temas = listOf("Light", "Dark", "Sky Glass", "Rose Dusk", "Arctic Drive", "Emerald Night", "Midnight Drive")
+        val temas = listOf(
+            "Light" to "Claro",
+            "Dark" to "Oscuro",
+            "Sky Glass" to "Cristal celeste",
+            "Rose Dusk" to "Atardecer rosa",
+            "Arctic Drive" to "Ruta ártica",
+            "Emerald Night" to "Noche esmeralda",
+            "Midnight Drive" to "Ruta nocturna"
+        )
         val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
 
         container.removeAllViews()
-        temas.forEach { tema ->
+        temas.forEach { (tema, etiqueta) ->
             val btn = TextView(activity).apply {
-                text = tema
+                text = etiqueta
+                tag = tema
                 setTextColor(settingsUiStyler.themeChipTextColor(tema == temaActual))
                 textSize = 14f
                 setPadding(32, 16, 32, 16)
