@@ -39,7 +39,24 @@ object JancarAppCatalog {
         Entry("AV-IN", "com.jancar.avin", listOf("com.jancar.avin.MainActivity", "com.jancar.avin.ui.activity.AVInputActivity")),
         Entry("CarPlay", "com.autochips.carplayapp", listOf("com.autochips.carplayapp.CarPlayActivity")),
         Entry("Android Auto", "com.google.android.projection.sink", listOf("com.google.android.projection.sink.ui.AndroidAutoActivity")),
-        Entry("Video", "com.jancar.video", listOf("com.jancar.video.ui.activity.VideoListActivity"))
+        Entry("Video", "com.jancar.video", listOf("com.jancar.video.ui.activity.VideoListActivity")),
+        // Apps ocultas adicionales confirmadas en los exports del HOME OEM (com.android.launcher3):
+        // el launcher chino las lanzaba por ComponentName explícito y NO declaran CATEGORY_LAUNCHER,
+        // así que no salían en queryIntentActivities. Cada activity está verificada contra los exports.
+        Entry("Galería", "com.jancar.gallery", listOf("com.jancar.gallery.ui.activity.GalleryListActivity")),
+        Entry("Archivos", "com.mediatek.filemanager", listOf("com.mediatek.filemanager.FileManagerOperationActivity")),
+        Entry("Grabadora", "com.android.soundrecorder", listOf("com.android.soundrecorder.SoundRecorder")),
+        Entry("Navegador", "com.android.browser", listOf("com.android.browser.BrowserActivity")),
+        // Zlink (CarPlay/Android Auto inalámbrico): los exports sólo exponen sus broadcasts de power
+        // (com.zjinnova.zlink.action.POWER_ON/OFF), NO su activity de entrada. Estos nombres son
+        // candidatos SIN verificar; resolveComponent sólo inyecta el que exista y esté exportado, así
+        // que un nombre erróneo simplemente no aparece (riesgo cero). Confirmar en la unidad con
+        // `adb shell dumpsys package com.zjinnova.zlink` y dejar el activity real.
+        Entry("Zlink", "com.zjinnova.zlink", listOf(
+            "com.zjinnova.zlink.MainActivity",
+            "com.zjinnova.zlink.ZlinkActivity",
+            "com.zjinnova.zlink.activity.MainActivity"
+        ))
     )
 
     private val nativeRadioPackages = listOf(

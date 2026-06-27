@@ -135,18 +135,41 @@ class AppsActivity : AppCompatActivity() {
         } else {
             // Primera vez: crear adapter.
             appsMostradas = apps
-            val adapter = AppsAdapter(apps, lifecycleScope) { app ->
-                val launchIntent = Intent(Intent.ACTION_MAIN).apply {
-                    addCategory(Intent.CATEGORY_LAUNCHER)
-                    component = ComponentName(app.packageName, app.activityName)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                runCatching { startActivity(launchIntent) }
-            }
+            val adapter = AppsAdapter(apps, lifecycleScope) { app -> lanzarApp(app) }
             // FIX-A: activar IDs estables en el adapter
             adapter.setHasStableIds(true)
             appsAdapter = adapter
             binding.rvApps.adapter = adapter
+        }
+    }
+
+    /**
+     * Lanza una app del cajón. Antes el fallo era SILENCIOSO (runCatching {} sin feedback): si la
+     * activity oculta del OEM tenía un nombre distinto en este firmware, el usuario pulsaba y no
+     * pasaba nada, sin rastro. Ahora: 1) intento por componente explícito (ya resuelto en el
+     * catálogo); 2) fallback al launch intent genérico del paquete; 3) si todo falla, log + toast.
+     */
+    private fun lanzarApp(app: AppInfo) {
+        val explicito = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            component = ComponentName(app.packageName, app.activityName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val abierta = runCatching { startActivity(explicito); true }.getOrElse {
+            runCatching {
+                packageManager.getLaunchIntentForPackage(app.packageName)?.let { fallback ->
+                    startActivity(fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    true
+                } ?: false
+            }.getOrDefault(false)
+        }
+        if (!abierta) {
+            android.util.Log.w("AppsActivity", "No se pudo abrir ${app.packageName}/${app.activityName}")
+            android.widget.Toast.makeText(
+                this,
+                "No se pudo abrir ${app.label}",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
