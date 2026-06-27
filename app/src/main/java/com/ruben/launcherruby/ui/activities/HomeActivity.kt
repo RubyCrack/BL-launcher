@@ -647,6 +647,10 @@ class HomeActivity : AppCompatActivity() {
         albumArtController.reaplicarFondoMusicalActual()
         aplicarWowModeEfectos()
         val musicState = ultimoEstado ?: musicManager.state.value
+        // INSTRUMENTACIÓN BUG #2/#3: marca el momento del refresco SÍNCRONO de controles en onResume,
+        // que corre ANTES de que iniciar() resincronice la sesión activa. Si aquí la fuente sigue
+        // siendo la radio/proxy (esRadio=true) tras abrir Spotify, confirma la condición de carrera.
+        CanBusDiagnosticLogger.log("MUSIC_RESUME statePkg=${musicState.paqueteApp} [${musicManager.diagnosticoFuente()}]")
         actualizarVisibilidadControles(musicState)
         musicProgressController.actualizarSeekProgreso(musicState)
         vinylController.onPreferenceChanged()
@@ -1318,6 +1322,15 @@ class HomeActivity : AppCompatActivity() {
         val esRadioNativa = state.esRadioNativaSinCaratula
         val usaSkip = musicManager.radioUsaSkip()
         val style = prefsCache.musicProgressStyle
+        // INSTRUMENTACIÓN BUG #3 (controles play/prev/next desaparecen al volver de Spotify) y BUG #2:
+        // registra la decisión de visibilidad de controles + la fuente que la dicta. Si tras volver
+        // de Spotify los controles quedan GONE, esperamos ver aquí esRadio=true (fuente proxy obsoleta)
+        // mientras statePkg ya es Spotify. No-op sin sesión de log activa.
+        CanBusDiagnosticLogger.log(
+            "MUSIC_CONTROLS esRadio=$esRadio esRadioNativa=$esRadioNativa usaSkip=$usaSkip " +
+                "playing=${state.reproduciendo} statePkg=${state.paqueteApp} " +
+                "[${musicManager.diagnosticoFuente()}]"
+        )
         musicUiController.updateControls(esRadio, esRadioNativa, usaSkip, style, state.reproduciendo)
     }
     private fun onWeatherUiStateChanged(state: WeatherUiState) {
@@ -1354,6 +1367,33 @@ class HomeActivity : AppCompatActivity() {
         actualizarShuffleRepeat(state)
         actualizarGlowAnimador(state)
         vinylController.onMusicStateChanged(state)
+        registrarPosicionControles(state)
+    }
+
+    /**
+     * INSTRUMENTACIÓN BUG #1 (al cambiar de canción la fila de controles "se va para abajo" y deja
+     * de responder). Tras el layout pass posterior al cambio de estado, registra la Y en pantalla,
+     * la altura y la visibilidad de la fila de controles y de las vistas de la cadena vertical que
+     * podrían empujarla. Si la Y crece canción a canción, confirma un push-down acumulativo.
+     * Guardado por isAcceptingEvents: sin sesión de log no se postea runnable ni se leen vistas.
+     */
+    private fun registrarPosicionControles(state: MusicManager.MusicState) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        val controles = views.controlsLayout ?: return
+        controles.post {
+            if (isDestroyed) return@post
+            val loc = IntArray(2)
+            controles.getLocationOnScreen(loc)
+            val song = views.txtSongName
+            val wave = views.radioWaveView
+            CanBusDiagnosticLogger.log(
+                "MUSIC_LAYOUT controlsY=${loc[1]} controlsH=${controles.height} " +
+                    "controlsVis=${controles.visibility} btnPlayVis=${views.btnPlayPause?.visibility ?: -1} " +
+                    "songH=${song?.height ?: -1} songLines=${(song as? android.widget.TextView)?.lineCount ?: -1} " +
+                    "waveVis=${wave?.visibility ?: -1} waveH=${wave?.height ?: -1} " +
+                    "rootH=${(controles.parent as? View)?.height ?: -1} pkg=${state.paqueteApp}"
+            )
+        }
     }
 
     /**
