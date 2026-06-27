@@ -116,6 +116,11 @@ class MapManager(
 
         // PERF: fallback conservador cuando el coche está casi parado.
         private const val UMBRAL_CAM_MOVIMIENTO_M    = 2.0f
+        // Deadband del marcador con el coche parado: por debajo de la velocidad de "en marcha"
+        // (CAMERA_SMOOTH_MIN_SPEED_MPS) un destino dentro de este radio no relanza la animación
+        // del icono. Evita que el jitter del GPS a 0 km/h (~1-2 m, visible en los logs) anime el
+        // marcador en el sitio y queme GPU/redibujado en vano.
+        private const val MARKER_STATIONARY_DEADBAND_M = 2.0f
         private const val UMBRAL_CAM_ROTACION_GRADOS = 5.0f
         private const val CAMERA_FOLLOW_MIN_FRAME_MS = 50L
         private const val CAMERA_SMOOTH_MIN_SPEED_MPS = 1.0f
@@ -777,6 +782,22 @@ class MapManager(
             ultimaPosAnimLng  = destino.longitude
             actualizarCamaraEnVivo(destino, ultimoBearing)
             return
+        }
+
+        // DEADBAND PARADO: con el coche detenido el GPS sigue emitiendo fixes que oscilan ~1-2 m.
+        // Sin esto cada fix relanzaba el ValueAnimator, animando el icono en el sitio y quemando
+        // GPU/redibujado del marcador en vano. Si vamos por debajo del umbral de "en marcha" y el
+        // destino cae dentro del deadband respecto al último destino, no animamos. El primer marcador
+        // (marcadorPosicion == null) ya retornó arriba, así que esto nunca bloquea la aparición inicial.
+        animDestino?.let { ultimoDestino ->
+            if (ultimaVelocidadMps < CAMERA_SMOOTH_MIN_SPEED_MPS) {
+                Location.distanceBetween(
+                    ultimoDestino.latitude, ultimoDestino.longitude,
+                    destino.latitude, destino.longitude,
+                    distBuffer
+                )
+                if (distBuffer[0] < MARKER_STATIONARY_DEADBAND_M) return
+            }
         }
 
         posDesde       = posDesde ?: destino

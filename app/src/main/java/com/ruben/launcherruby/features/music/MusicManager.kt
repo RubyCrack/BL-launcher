@@ -624,6 +624,20 @@ class MusicManager(
         return esRadioFmNativaOem() || perfilActual()?.usaSkipParaEmisora == true
     }
 
+    /**
+     * Snapshot compacto de la fuente activa para diagnóstico de bugs de música/radio.
+     * Solo se serializa cuando hay sesión de log CAN activa (el caller lo pasa a
+     * CanBusDiagnosticLogger.log, que no-opera sin sesión), así que no tiene coste en uso normal.
+     * Mantiene encapsulados controladorActivo/paquetePreferido.
+     */
+    fun diagnosticoFuente(): String {
+        val activo = controladorActivo
+        return "pref=${paquetePreferido ?: "--"} activo=${activo?.packageName ?: "--"} " +
+            "pbState=${activo?.playbackState?.state ?: -99} " +
+            "esRadio=${esRadioActiva()} usaSkip=${radioUsaSkip()} " +
+            "perfilEsRadio=${perfilActual()?.esRadio == true}"
+    }
+
     fun tienePermisoNotificaciones(): Boolean =
         android.provider.Settings.Secure.getString(
             context.contentResolver, "enabled_notification_listeners"
@@ -788,6 +802,14 @@ class MusicManager(
             isPlayingOrBuffering = isPlayingOrBuffering,
             isNativeRadio = fuenteEsRadioNativa(ctrl.packageName) ||
                 JancarAppCatalog.isNativeRadioPackage(ctrl.packageName)
+        )
+        // INSTRUMENTACIÓN BUG #2 (radio se para al volver a Home): registra cada decisión de
+        // auto-resume. Si la radio se detiene al volver, esperamos ver aquí un play()/pause()
+        // emitido contra la sesión proxy del IVI. No-op sin sesión de log activa.
+        com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.log(
+            "MUSIC_AUTORESUME pkg=${ctrl.packageName} shouldResume=$shouldResume " +
+                "launchRequested=$launchRequested isPlayingOrBuffering=$isPlayingOrBuffering " +
+                "esRadioActiva=${esRadioActiva()}"
         )
         if (shouldResume) {
             runCatching { ctrl.transportControls.play() }
