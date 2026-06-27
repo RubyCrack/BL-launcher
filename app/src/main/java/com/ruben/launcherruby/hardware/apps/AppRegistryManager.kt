@@ -135,7 +135,9 @@ object AppRegistryManager {
             }
             .toList()
 
-        // Inyectamos las apps ocultas chinas (Radio, Bluetooth, Zlink)
+        // Inyectamos las apps ocultas chinas del catálogo OEM (Radio, Bluetooth, Música, AV-IN,
+        // CarPlay/Android Auto, Video, Galería, Archivos, Grabadora, Navegador, Zlink, ajustes…).
+        // Sólo se añaden las que realmente resuelven a una activity exportada en esta unidad.
         val hiddenJancarApps = JancarAppCatalog.getHiddenJancarApps(context)
 
         return (standardApps + hiddenJancarApps)
