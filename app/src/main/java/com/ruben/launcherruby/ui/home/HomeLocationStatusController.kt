@@ -195,14 +195,19 @@ class HomeLocationStatusController(
         val hasRecentFix = lastFixAtMs > 0L &&
             SystemClock.elapsedRealtime() - lastFixAtMs <= GPS_FIX_RECENT_MS
 
-        // WIN3: la calidad GNSS real manda (searching/weak/locked). Mientras el callback GNSS
-        // no haya reportado aún (primer segundo tras startGps), caemos al criterio por tiempo
-        // para que el icono nunca quede en blanco durante el relevo.
+        // WIN3 (fix P1a): la frescura manda. Sin fix reciente la calidad GNSS está rancia —el HAL
+        // pudo dejar de emitir y lastFixQuality quedaría congelada en LOCKED, dejando el icono
+        // verde indefinidamente—, así que caemos a ámbar igual que antes de WIN3.
+        if (!hasRecentFix) return GPS_WAITING_FIX_COLOR
+
+        // Con fix reciente, la calidad GNSS real matiza el verde (locked/weak/searching). Mientras
+        // el callback GNSS no haya reportado aún (primer segundo tras startGps), verde por el fix
+        // reciente para que el icono nunca quede en blanco durante el relevo.
         return when (lastFixQuality) {
             GnssFixQuality.LOCKED -> GPS_RECENT_FIX_COLOR
             GnssFixQuality.WEAK -> GPS_WEAK_COLOR
             GnssFixQuality.SEARCHING -> GPS_WAITING_FIX_COLOR
-            null -> if (hasRecentFix) GPS_RECENT_FIX_COLOR else GPS_WAITING_FIX_COLOR
+            null -> GPS_RECENT_FIX_COLOR
         }
     }
 
@@ -326,7 +331,16 @@ class HomeLocationStatusController(
                 val cn0 = status.getCn0DbHz(i)
                 if (cn0 > cn0Max) cn0Max = cn0
             }
-            controller.lastFixQuality = GnssFixQualityResolver.resolve(usados, cn0Max)
+            // Fix P1b: repintar el icono cuando la calidad CAMBIA. Antes solo se asignaba el
+            // campo y el repintado dependía de eventos de telemetría externos (icono desfasado).
+            // Gateado por cambio → no genera trabajo en cada tick (~1 Hz) con la señal estable.
+            // El callback corre en el looper principal (registrado con Handler de Main), así que
+            // updateStatusIcons() es seguro de invocar aquí.
+            val nuevaCalidad = GnssFixQualityResolver.resolve(usados, cn0Max)
+            if (nuevaCalidad != controller.lastFixQuality) {
+                controller.lastFixQuality = nuevaCalidad
+                controller.updateStatusIcons()
+            }
         }
     }
 
