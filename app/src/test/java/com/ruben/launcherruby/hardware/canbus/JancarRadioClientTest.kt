@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.hardware.canbus
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JancarRadioClientTest {
@@ -61,5 +63,11 @@ class JancarRadioClientTest {
             JancarRadioClient.RadioSnapshot(freqRaw = 1000).toDiagnosticLines(nowMs = 0L)[1]
                 .substringAfter("=")
         )
+    }
+
+    @Test fun hasKnownFrequency_requiresGetterValue() {
+        assertFalse(JancarRadioClient.RadioSnapshot().hasKnownFrequency)
+        assertTrue(JancarRadioClient.RadioSnapshot(freqRaw = 9810).hasKnownFrequency)
+        assertTrue(JancarRadioClient.RadioSnapshot(freqRaw = 1000).hasKnownFrequency)
     }
 }

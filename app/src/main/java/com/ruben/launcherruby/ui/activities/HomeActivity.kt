@@ -142,7 +142,7 @@ class HomeActivity : AppCompatActivity() {
                 val s = musicManager.state.value
                 s.reproduciendo && s.paqueteApp == pkg
             },
-            onPackageLaunched = { pkg -> musicManager.markAutoResumeLaunch(pkg) }
+            onPackageLaunched = { pkg -> musicManager.markStartupAutoLaunch(pkg) }
         )
     }
     private val musicManager: MusicManager get() = viewModel.musicManager

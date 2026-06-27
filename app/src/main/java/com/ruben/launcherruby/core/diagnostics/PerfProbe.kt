@@ -111,14 +111,16 @@ object PerfProbe {
     private var sessionStartNanos = 0L
     private var sessionFrameBase = LongArray(5)   // total,16,33,50,100 at session start
     private var gcCountBase = 0L
+    private var cpuJiffiesBase = 0L
     private var sampler: ScheduledExecutorService? = null
 
     private class Sample(
         val elapsedMs: Long, val javaUsedKb: Long, val javaMaxKb: Long,
         val nativeKb: Long, val pssKb: Long, val gcDelta: Long,
-        val activity: String, val thermal: String
+        val cpuJiffies: Long, val activity: String, val thermal: String
     )
     private val samples = ArrayList<Sample>(MAX_SAMPLES)
+    private var droppedSamples = 0               // guarded by `samples` lock
 
     val isActive: Boolean get() = active
 
@@ -140,7 +142,7 @@ object PerfProbe {
     /** Immutable copy of session data, taken in stop() so a new start() can't race it. */
     private class Snapshot(
         val sessionId: String?, val canFile: String?, val hwAccel: Boolean?,
-        val marks: List<Mark>, val samples: List<Sample>, val decodes: List<Decode>,
+        val marks: List<Mark>, val samples: List<Sample>, val dropped: Int, val cpuBase: Long, val decodes: List<Decode>,
         val lifeTotal: Long, val life16: Long, val life33: Long, val life50: Long, val life100: Long,
         val lifeWorstNs: Long, val sesTotal: Long, val ses16: Long, val ses33: Long,
         val ses50: Long, val ses100: Long, val sesWorstNs: Long
@@ -277,7 +279,8 @@ object PerfProbe {
         sessionFrameBase = longArrayOf(frameTotal, frameOver16, frameOver33, frameOver50, frameOver100)
         sessionWorstNs = 0L
         gcCountBase = readGcCount()
-        synchronized(samples) { samples.clear() }
+        cpuJiffiesBase = readProcCpuJiffies()
+        synchronized(samples) { samples.clear(); droppedSamples = 0 }
         active = true
         mark("SESSION_START id=$sessionId")
         val app = context.applicationContext
@@ -308,6 +311,8 @@ object PerfProbe {
             hwAccel = hwAccelerated,
             marks = synchronized(marks) { marks.toList() },
             samples = synchronized(samples) { samples.toList() },
+            dropped = synchronized(samples) { droppedSamples },
+            cpuBase = cpuJiffiesBase,
             decodes = synchronized(decodes) { decodes.toList() },
             lifeTotal = frameTotal, life16 = frameOver16, life33 = frameOver33,
             life50 = frameOver50, life100 = frameOver100, lifeWorstNs = frameWorstNs,
@@ -362,6 +367,22 @@ object PerfProbe {
     private fun readGcCount(): Long =
         runCatching { Debug.getRuntimeStat("art.gc.gc-count")?.toLong() ?: 0L }.getOrDefault(0L)
 
+    /**
+     * CPU del PROPIO proceso en jiffies (utime+stime de /proc/self/stat). En API 28 /proc/self
+     * es legible pero /proc/stat (total del sistema) está bloqueado por SELinux, así que NO se
+     * puede calcular un "% de CPU" fiable: esto es un contador de jiffies; el delta entre dos
+     * muestras = CPU consumida por el launcher en ese intervalo. El campo comm (entre paréntesis)
+     * puede contener espacios, por eso se parsea tras el último ')'. Devuelve -1 si no se puede
+     * leer (SELinux, formato raro): el informe lo muestra como "n/a", no como 0, para no confundir
+     * "no medido" con "inactivo".
+     */
+    private fun readProcCpuJiffies(): Long = runCatching {
+        val stat = File("/proc/self/stat").readText()
+        val after = stat.substring(stat.lastIndexOf(')') + 1).trim().split(Regex("\\s+"))
+        // Tras ')' el primer token es el campo 3 (state); utime=campo14 -> [11], stime=campo15 -> [12].
+        after[11].toLong() + after[12].toLong()
+    }.getOrDefault(-1L)
+
     private fun sample(context: Context) {
         val rt = Runtime.getRuntime()
         val s = Sample(
@@ -371,10 +392,11 @@ object PerfProbe {
             Debug.getNativeHeapAllocatedSize() / 1024,
             runCatching { Debug.getPss() }.getOrDefault(0L),
             readGcCount() - gcCountBase,
+            readProcCpuJiffies(),                 // crudo acumulado; el delta se calcula en el informe vs cpuBase
             currentActivity,
             thermal(context)
         )
-        synchronized(samples) { if (samples.size < MAX_SAMPLES) samples.add(s) }
+        synchronized(samples) { if (samples.size < MAX_SAMPLES) samples.add(s) else droppedSamples++ }
     }
 
     /** API 29 thermal status if present, plus a best-effort sysfs zone temp (works on API 28). */
@@ -444,6 +466,10 @@ object PerfProbe {
 
     private fun StringBuilder.appendDevice(context: Context, s: Snapshot) {
         appendLine(); appendLine("=== DEVICE ===")
+        val appVer = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "?"
+        appendLine("app ${context.packageName} v$appVer")
         appendLine("${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         val dm = context.resources.displayMetrics
@@ -530,13 +556,19 @@ object PerfProbe {
     private fun ms(ns: Long) = "%.1fms".format(ns / 1_000_000.0)
 
     private fun StringBuilder.appendSamples(s: Snapshot) {
-        appendLine(); appendLine("=== RUNTIME SAMPLES (2s; heap KB) ===")
+        appendLine(); appendLine("=== RUNTIME SAMPLES (${SAMPLE_PERIOD_MS / 1000}s; heap KB) ===")
+        if (s.dropped > 0) appendLine("(+${s.dropped} more samples dropped after reaching MAX_SAMPLES=$MAX_SAMPLES)")
         if (s.samples.isEmpty()) { appendLine("(none)"); return }
-        appendLine("%-8s %-8s %-8s %-8s %-8s %-4s %-12s %s".format(
-            "t(ms)", "javaU", "javaMax", "native", "pss", "gc", "thermal", "activity"))
+        appendLine("cpuJ = process CPU jiffies used in the interval (no system total on API 28, so not a %; n/a = unreadable).")
+        appendLine("%-8s %-8s %-8s %-8s %-8s %-4s %-6s %-12s %s".format(
+            "t(ms)", "javaU", "javaMax", "native", "pss", "gc", "cpuJ", "thermal", "activity"))
+        var prevCpu = s.cpuBase
         for (x in s.samples) {
-            appendLine("%-8d %-8d %-8d %-8d %-8d %-4d %-12s %s".format(
-                x.elapsedMs, x.javaUsedKb, x.javaMaxKb, x.nativeKb, x.pssKb, x.gcDelta, x.thermal, x.activity))
+            val cpuStr = if (x.cpuJiffies < 0L || prevCpu < 0L) "n/a"
+                         else (x.cpuJiffies - prevCpu).coerceAtLeast(0L).toString()
+            if (x.cpuJiffies >= 0L) prevCpu = x.cpuJiffies   // un fallo puntual no contamina el resto
+            appendLine("%-8d %-8d %-8d %-8d %-8d %-4d %-6s %-12s %s".format(
+                x.elapsedMs, x.javaUsedKb, x.javaMaxKb, x.nativeKb, x.pssKb, x.gcDelta, cpuStr, x.thermal, x.activity))
         }
     }
 

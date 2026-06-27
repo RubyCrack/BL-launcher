@@ -10,6 +10,7 @@ import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.AutoResumeReturnPolicy
+import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -25,6 +26,8 @@ class HomeAutoLaunchController(
 ) {
     private val autoReturnHandler = Handler(Looper.getMainLooper())
     private var autoReturnRunnable: Runnable? = null
+    private var autoReturnPriority: AutoResumeReturnPolicy.Priority? = null
+    private var autoReturnReason: String? = null
 
     fun schedulePostStartup() {
         val activeProfile = profilePrefs.activeProfile
@@ -56,8 +59,10 @@ class HomeAutoLaunchController(
     fun cancelPendingReturn() {
         autoReturnRunnable?.let { runnable ->
             autoReturnHandler.removeCallbacks(runnable)
-            autoReturnRunnable = null
         }
+        autoReturnRunnable = null
+        autoReturnPriority = null
+        autoReturnReason = null
     }
 
     fun clearProfile(profile: String) {
@@ -71,7 +76,16 @@ class HomeAutoLaunchController(
 
     fun scheduleReturnAfterAutoResume(packageName: String) {
         if (!AutoResumeReturnPolicy.shouldReturnHome(autoResumeTriggered = true, packageName = packageName)) return
-        scheduleReturnAfterDelay(AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS)
+        val reason = if (JancarAppCatalog.isNativeRadioPackage(packageName)) {
+            "native_radio_ready"
+        } else {
+            "auto_resume_ready"
+        }
+        scheduleReturnAfterDelay(
+            delayMs = AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS,
+            priority = AutoResumeReturnPolicy.Priority.READINESS,
+            reason = reason
+        )
     }
 
     private fun resolveLaunchablePackage(packageName: String?): String? =
@@ -111,21 +125,52 @@ class HomeAutoLaunchController(
             // "never" y cualquier otro valor desconocido no programa retorno
             else  -> return
         }
-        scheduleReturnAfterDelay(delayMs)
+        scheduleReturnAfterDelay(
+            delayMs = delayMs,
+            priority = AutoResumeReturnPolicy.Priority.GENERAL,
+            reason = "general_auto_launch"
+        )
     }
 
-    private fun scheduleReturnAfterDelay(delayMs: Long) {
+    private fun scheduleReturnAfterDelay(
+        delayMs: Long,
+        priority: AutoResumeReturnPolicy.Priority,
+        reason: String
+    ) {
+        if (!AutoResumeReturnPolicy.shouldReplace(autoReturnPriority, priority)) {
+            CanBusDiagnosticLogger.log(
+                "AUTO_RETURN_SCHEDULE reason=$reason delayMs=$delayMs priority=${priority.name} " +
+                    "decision=kept_existing existingReason=${autoReturnReason ?: "--"} " +
+                    "elapsedMs=${android.os.SystemClock.elapsedRealtime()}"
+            )
+            return
+        }
+
+        val replacedReason = autoReturnReason
         cancelPendingReturn()
 
         val runnable = Runnable {
             autoReturnRunnable = null
+            autoReturnPriority = null
+            autoReturnReason = null
             if (isActivityUnavailable()) return@Runnable
             val intent = Intent(appContext, HomeActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
-            runCatching { appContext.startActivity(intent) }
+            val launched = runCatching { appContext.startActivity(intent) }.isSuccess
+            CanBusDiagnosticLogger.log(
+                "AUTO_RETURN_FIRE reason=$reason launched=$launched " +
+                    "elapsedMs=${android.os.SystemClock.elapsedRealtime()}"
+            )
         }
         autoReturnRunnable = runnable
+        autoReturnPriority = priority
+        autoReturnReason = reason
+        CanBusDiagnosticLogger.log(
+            "AUTO_RETURN_SCHEDULE reason=$reason delayMs=$delayMs priority=${priority.name} " +
+                "decision=scheduled replacedReason=${replacedReason ?: "--"} " +
+                "elapsedMs=${android.os.SystemClock.elapsedRealtime()}"
+        )
         autoReturnHandler.postDelayed(runnable, delayMs)
     }
 

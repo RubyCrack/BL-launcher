@@ -19,4 +19,31 @@ class AutoResumeReturnPolicyTest {
         assertTrue(AutoResumeReturnPolicy.shouldReturnHome(autoResumeTriggered = true, packageName = "com.spotify.music"))
         assertEquals(2_000L, AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS)
     }
+
+    @Test fun readinessReturnReplacesGeneralReturn() {
+        assertTrue(
+            AutoResumeReturnPolicy.shouldReplace(
+                current = AutoResumeReturnPolicy.Priority.GENERAL,
+                incoming = AutoResumeReturnPolicy.Priority.READINESS
+            )
+        )
+    }
+
+    @Test fun generalReturnCannotReplaceReadinessReturn() {
+        assertFalse(
+            AutoResumeReturnPolicy.shouldReplace(
+                current = AutoResumeReturnPolicy.Priority.READINESS,
+                incoming = AutoResumeReturnPolicy.Priority.GENERAL
+            )
+        )
+    }
+
+    @Test fun returnCanBeScheduledWhenNoTimerExists() {
+        assertTrue(
+            AutoResumeReturnPolicy.shouldReplace(
+                current = null,
+                incoming = AutoResumeReturnPolicy.Priority.GENERAL
+            )
+        )
+    }
 }
