@@ -44,6 +44,9 @@ object JancarRadioClient {
         val lastSampleAtMs: Long = 0L,
         val lastEvent: String = "idle"
     ) {
+        val hasKnownFrequency: Boolean
+            get() = freqRaw != UNKNOWN_INT
+
         /** ¿Algún getter devolvió dato útil sin necesidad de abrir el tuner? Pregunta clave del test real. */
         val gettersRespondedWithoutOpen: Boolean
             get() = freqRaw != UNKNOWN_INT || band != UNKNOWN_INT ||
@@ -132,6 +135,17 @@ object JancarRadioClient {
 
     fun captureSnapshot() {
         scope.launch { readRadio() }
+    }
+
+    /**
+     * Vuelca el snapshot actual al log CAN de forma incondicional. [readRadio] sólo registra
+     * cambios, así que una radio estable no dejaría ninguna línea; esto garantiza al menos una
+     * instantánea (freq/banda/emisora/estéreo) al arrancar la sesión, aunque el binder no esté
+     * enlazado todavía (en ese caso queda el snapshot por defecto "--", que también es dato útil).
+     */
+    fun logSnapshotToCan() {
+        val lines = _snapshot.value.toDiagnosticLines().joinToString(" ")
+        CanBusDiagnosticLogger.log("IRADIO_SNAPSHOT $lines")
     }
 
     private fun startPolling() {

@@ -27,6 +27,8 @@ import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.maps.GnssFixQuality
 import com.ruben.launcherruby.features.maps.GnssFixQualityResolver
+import com.ruben.launcherruby.features.maps.GpsIndicatorPolicy
+import com.ruben.launcherruby.features.maps.GpsIndicatorState
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -48,6 +50,8 @@ class HomeLocationStatusController(
     private var lastStatusIconUpdate = 0L
     private var lastSpeedText: String? = null
     private var gnssCallback: SafeGnssStatusCallback? = null
+    private val statusHandler = Handler(Looper.getMainLooper())
+    private var gpsFixExpiryRunnable: Runnable? = null
     // Calidad de fix derivada del callback GNSS (WIN3). Escrita en el hilo del callback,
     // leída en resolveGpsColor() sobre DispatcherProvider.io → @Volatile.
     @Volatile private var lastFixQuality: GnssFixQuality? = null
@@ -120,11 +124,12 @@ class HomeLocationStatusController(
         val callback = SafeGnssStatusCallback(this)
         gnssCallback = callback
         runCatching {
-            manager.registerGnssStatusCallback(callback, Handler(Looper.getMainLooper()))
+            manager.registerGnssStatusCallback(callback, statusHandler)
         }
     }
 
     fun stopGps() {
+        cancelGpsFixExpiry()
         // AUDIT Codex mapas #4: marcar el listener inerte ANTES de removeUpdates().
         // Si la ROM lanza y no desregistra de verdad, el listener viejo podría seguir
         // recibiendo fixes (duplicando callbacks hasta que muera la WeakReference).
@@ -189,26 +194,37 @@ class HomeLocationStatusController(
                 (context.getSystemService(Context.LOCATION_SERVICE) as LocationManager).isProviderEnabled(LocationManager.GPS_PROVIDER)
         }.getOrDefault(false)
 
-        if (!gpsEnabledByUser || !providerEnabled) return STATUS_DISABLED_COLOR
-
         val lastFixAtMs = LauncherEventBus.health.value.lastGpsFixAtMs
-        val hasRecentFix = lastFixAtMs > 0L &&
-            SystemClock.elapsedRealtime() - lastFixAtMs <= GPS_FIX_RECENT_MS
-
-        // WIN3 (fix P1a): la frescura manda. Sin fix reciente la calidad GNSS está rancia —el HAL
-        // pudo dejar de emitir y lastFixQuality quedaría congelada en LOCKED, dejando el icono
-        // verde indefinidamente—, así que caemos a ámbar igual que antes de WIN3.
-        if (!hasRecentFix) return GPS_WAITING_FIX_COLOR
-
-        // Con fix reciente, la calidad GNSS real matiza el verde (locked/weak/searching). Mientras
-        // el callback GNSS no haya reportado aún (primer segundo tras startGps), verde por el fix
-        // reciente para que el icono nunca quede en blanco durante el relevo.
-        return when (lastFixQuality) {
-            GnssFixQuality.LOCKED -> GPS_RECENT_FIX_COLOR
-            GnssFixQuality.WEAK -> GPS_WEAK_COLOR
-            GnssFixQuality.SEARCHING -> GPS_WAITING_FIX_COLOR
-            null -> GPS_RECENT_FIX_COLOR
+        return when (GpsIndicatorPolicy.resolve(
+            enabledByUser = gpsEnabledByUser,
+            providerEnabled = providerEnabled,
+            lastFixAtMs = lastFixAtMs,
+            nowMs = SystemClock.elapsedRealtime(),
+            recentWindowMs = GPS_FIX_RECENT_MS,
+            quality = lastFixQuality
+        )) {
+            GpsIndicatorState.DISABLED -> STATUS_DISABLED_COLOR
+            GpsIndicatorState.WAITING -> GPS_WAITING_FIX_COLOR
+            GpsIndicatorState.WEAK -> GPS_WEAK_COLOR
+            GpsIndicatorState.LOCKED -> GPS_RECENT_FIX_COLOR
         }
+    }
+
+    private fun onFreshLocationFix() {
+        updateStatusIcons()
+        cancelGpsFixExpiry()
+
+        val runnable = Runnable {
+            gpsFixExpiryRunnable = null
+            updateStatusIcons()
+        }
+        gpsFixExpiryRunnable = runnable
+        statusHandler.postDelayed(runnable, GPS_FIX_RECENT_MS + 1L)
+    }
+
+    private fun cancelGpsFixExpiry() {
+        gpsFixExpiryRunnable?.let(statusHandler::removeCallbacks)
+        gpsFixExpiryRunnable = null
     }
 
     @SuppressLint("MissingPermission")
@@ -247,6 +263,7 @@ class HomeLocationStatusController(
             registrarFrecuenciaGps(location)
 
             LauncherEventBus.updateGps(location)
+            controller.onFreshLocationFix()
 
             val speed = if (speedInKm) (location.speed * KMH_MULTIPLIER).toInt() else (location.speed * MPH_MULTIPLIER).toInt()
             val speedText = speed.toString()

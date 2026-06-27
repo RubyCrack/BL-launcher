@@ -4,6 +4,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
+import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.canbus.JancarRadioClient
 import android.content.ComponentName
@@ -320,6 +321,7 @@ class MusicManager(
     private var paquetePreferidoCached: String? =
         profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
     private val autoResumeLaunchRequests = AutoResumeLaunchRequests(AUTO_RESUME_LAUNCH_WINDOW_MS)
+    private val nativeRadioAutoReturnGate = NativeRadioAutoReturnGate(AUTO_RESUME_LAUNCH_WINDOW_MS)
     var onAutoResumeReady: ((String) -> Unit)? = null
 
     var paquetePreferido: String?
@@ -407,6 +409,7 @@ class MusicManager(
             escuchaActiva = true
             iniciarDebounce(generation)
             observarFuenteNativa(generation)
+            observarRadioNativaLista(generation)
         } catch (e: SecurityException) {
             Log.e("MusicManager", "Sin permiso: ${e.message}")
         }
@@ -418,6 +421,7 @@ class MusicManager(
         metaDebounceJob = null
         debounceJob?.cancel()
         debounceJob = null
+        nativeRadioAutoReturnGate.clear()
 
         controladorActivo?.unregisterCallback(mediaCallback)
         compatController?.unregisterCallback(compatCallback)
@@ -561,6 +565,24 @@ class MusicManager(
         intentarAutoResume(controladorActivo)
     }
 
+    fun markStartupAutoLaunch(packageName: String) {
+        val nowMs = SystemClock.elapsedRealtime()
+        autoResumeLaunchRequests.mark(packageName, nowMs)
+        val nativeRadioArmed = nativeRadioAutoReturnGate.arm(
+            packageName = packageName,
+            isNativeRadio = JancarAppCatalog.isNativeRadioPackage(packageName),
+            nowMs = nowMs
+        )
+        if (nativeRadioArmed) {
+            CanBusDiagnosticLogger.log(
+                "RADIO_AUTO_RETURN_ARMED package=$packageName elapsedMs=$nowMs"
+            )
+            intentarRetornoRadioNativa()
+        } else {
+            intentarAutoResume(controladorActivo)
+        }
+    }
+
     fun getPaqueteActivo(): String? {
         val preferred = paquetePreferido
         val active = controladorActivo?.packageName
@@ -639,6 +661,61 @@ class MusicManager(
                 requestUpdate()
             }
         }
+    }
+
+    private data class NativeRadioReadinessSignal(
+        val source: Int,
+        val freqRaw: Int,
+        val band: Int,
+        val stationName: String,
+        val frequencyKnown: Boolean
+    )
+
+    private fun observarRadioNativaLista(generation: Long) {
+        scope.launch(DispatcherProvider.main) {
+            combine(JancarMediaSourceClient.source, JancarRadioClient.snapshot) { source, radio ->
+                NativeRadioReadinessSignal(
+                    source = source,
+                    freqRaw = radio.freqRaw,
+                    band = radio.band,
+                    stationName = radio.stationName,
+                    frequencyKnown = radio.hasKnownFrequency
+                )
+            }.distinctUntilChanged().collect { signal ->
+                if (generation != lifecycleGeneration.get()) return@collect
+                intentarRetornoRadioNativa(signal)
+            }
+        }
+    }
+
+    private fun intentarRetornoRadioNativa(
+        signal: NativeRadioReadinessSignal = currentNativeRadioSignal()
+    ) {
+        val nowMs = SystemClock.elapsedRealtime()
+        val ready = nativeRadioAutoReturnGate.consumeIfReady(
+            radioSourceActive = JancarMediaSourceClient.isRadioSource(signal.source),
+            frequencyKnown = signal.frequencyKnown,
+            nowMs = nowMs
+        ) ?: return
+
+        autoResumeLaunchRequests.consume(ready.packageName, nowMs)
+        CanBusDiagnosticLogger.log(
+            "RADIO_READY package=${ready.packageName} source=RADIO freqRaw=${signal.freqRaw} " +
+                "band=${signal.band} station=${signal.stationName.ifBlank { "--" }} " +
+                "pendingAgeMs=${ready.ageMs} elapsedMs=$nowMs"
+        )
+        onAutoResumeReady?.invoke(ready.packageName)
+    }
+
+    private fun currentNativeRadioSignal(): NativeRadioReadinessSignal {
+        val radio = JancarRadioClient.snapshot.value
+        return NativeRadioReadinessSignal(
+            source = JancarMediaSourceClient.source.value,
+            freqRaw = radio.freqRaw,
+            band = radio.band,
+            stationName = radio.stationName,
+            frequencyKnown = radio.hasKnownFrequency
+        )
     }
 
     private fun conectarSesion(controllers: List<MediaController>) {

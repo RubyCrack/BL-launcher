@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.hardware.canbus
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JancarMediaSourceClientTest {
@@ -23,5 +25,11 @@ class JancarMediaSourceClientTest {
             ),
             snapshot.toDiagnosticLines(nowMs = 1_500L)
         )
+    }
+
+    @Test fun isRadioSource_onlyAcceptsOemRadioSource() {
+        assertTrue(JancarMediaSourceClient.isRadioSource(1))
+        assertFalse(JancarMediaSourceClient.isRadioSource(7))
+        assertFalse(JancarMediaSourceClient.isRadioSource(-1))
     }
 }

@@ -56,7 +56,9 @@ object JancarMediaSourceClient {
 
     /** La fuente de audio activa del head unit es la radio FM. */
     val isRadioActive: Boolean
-        get() = _source.value == SOURCE_RADIO
+        get() = isRadioSource(_source.value)
+
+    fun isRadioSource(source: Int): Boolean = source == SOURCE_RADIO
 
     @Volatile
     private var bound = false

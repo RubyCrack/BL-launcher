@@ -69,6 +69,9 @@ object CanBusDiagnosticLogger {
     // Solo se tocan desde el hilo del executor, así que no necesitan sincronización.
     private var linesSinceFlush = 0
     private var lastFlushAtMs = 0L
+    // Reloj monotónico de la sesión: el RTC de la unidad puede estar mal (los logs salen con fecha
+    // falsa), pero elapsedRealtime nunca retrocede, así que el delta entre líneas siempre es fiable.
+    private var sessionStartElapsedMs = 0L
 
     fun startSession(context: Context, silent: Boolean = false) {
         if (acceptingEvents) return
@@ -85,6 +88,7 @@ object CanBusDiagnosticLogger {
             val file = File(logDir, "canbus_${LocalDateTime.now().format(FILE_DATE_FORMAT)}.txt")
             currentFile = file
             writer = file.bufferedWriter()
+            sessionStartElapsedMs = SystemClock.elapsedRealtime()
             _state.value = SessionState(active = true, fileName = file.name)
             writeLine("SESSION_START")
             writeLine("SESSION_MODE passive_read_only=true rawCanWrite=false rawUartAccess=false")
@@ -92,6 +96,11 @@ object CanBusDiagnosticLogger {
             JancarCanBusClient.captureSnapshot()
             JancarCarServiceClient.captureSnapshot()
             JancarMediaSourceClient.captureSnapshot()
+            // Una radio estable no emite cambios, así que su poll por-cambio puede no registrar
+            // nada en toda la sesión. Volcamos el snapshot actual incondicionalmente al arrancar
+            // y pedimos un refresco para que los cambios posteriores sí queden registrados.
+            JancarRadioClient.logSnapshotToCan()
+            JancarRadioClient.captureSnapshot()
             if (acceptingEvents) schedulePeriodicBackups()
         }
     }
@@ -202,7 +211,9 @@ object CanBusDiagnosticLogger {
         val currentWriter = writer ?: return
         runCatching {
             currentWriter.append(LocalDateTime.now().format(LINE_DATE_FORMAT))
-            currentWriter.append(' ')
+            currentWriter.append(" +")
+            currentWriter.append((SystemClock.elapsedRealtime() - sessionStartElapsedMs).toString())
+            currentWriter.append("ms ")
             val limit = minOf(event.length, MAX_EVENT_LENGTH)
             for (i in 0 until limit) {
                 val c = event[i]
