@@ -13,11 +13,14 @@ import com.ruben.launcherruby.hardware.canbus.JancarRadioClient
 import com.ruben.launcherruby.hardware.canbus.JancarBluetoothClient
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.core.common.OfflineCrashReporter
+import com.ruben.launcherruby.core.common.MainThreadWatchdog
 
 class BlackBirdApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         OfflineCrashReporter.install(this)
+        // Captura congelados del Main Thread (ANR) que el crash reporter no ve por no ser excepciones.
+        MainThreadWatchdog.install(this)
         AppRegistryManager.prewarm(this)
         JancarCanBusClient.start(this)
         JancarCarServiceClient.start(this)

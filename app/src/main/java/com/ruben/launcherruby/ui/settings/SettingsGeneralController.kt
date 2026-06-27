@@ -7,16 +7,23 @@ import android.os.Build
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
+import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.common.AppErrorLog
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.databinding.TabGeneralAboutBinding
 import com.ruben.launcherruby.databinding.TabGeneralExitBinding
 import com.ruben.launcherruby.databinding.TabGeneralRadioBinding
 import com.ruben.launcherruby.databinding.TabGeneralUpdateBinding
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
+import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsGeneralController(
     private val activity: AppCompatActivity,
@@ -79,6 +86,66 @@ class SettingsGeneralController(
         binding.rowDeviceNameValue.text = Build.MODEL
         binding.rowAndroidValue.text    = "Android ${Build.VERSION.RELEASE}"
         binding.rowSoftwareValue.text   = versionName
+        bindAppErrors(binding)
+    }
+
+    /** Cuenta los registros de error (crash_/anr_) fuera del Main Thread y abre el visor al tocar. */
+    private fun bindAppErrors(binding: TabGeneralAboutBinding) {
+        refrescarContadorErrores(binding)
+        binding.rowAppErrors.setOnClickListener { mostrarDialogoErrores(binding) }
+    }
+
+    private fun refrescarContadorErrores(binding: TabGeneralAboutBinding) {
+        activity.lifecycleScope.launch {
+            val total = withContext(DispatcherProvider.io) { AppErrorLog.count(activity) }
+            binding.rowAppErrorsValue.text = if (total == 0) "Sin errores" else total.toString()
+        }
+    }
+
+    private fun mostrarDialogoErrores(binding: TabGeneralAboutBinding) {
+        activity.lifecycleScope.launch {
+            val entradas = withContext(DispatcherProvider.io) { AppErrorLog.list(activity) }
+            if (entradas.isEmpty()) {
+                AlertUtils.show(activity, "No hay registros de error")
+                return@launch
+            }
+            val titulos = entradas.map { it.title }.toTypedArray()
+            AlertDialog.Builder(activity)
+                .setTitle("Errores de la app (${entradas.size})")
+                .setItems(titulos) { _, i -> mostrarContenidoError(entradas[i]) }
+                .setNeutralButton("Exportar") { _, _ -> exportarErrores() }
+                .setNegativeButton("Borrar") { _, _ -> borrarErrores(binding) }
+                .setPositiveButton("Cerrar", null)
+                .show()
+        }
+    }
+
+    private fun mostrarContenidoError(entry: AppErrorLog.Entry) {
+        activity.lifecycleScope.launch {
+            val contenido = withContext(DispatcherProvider.io) { AppErrorLog.read(entry) }
+            AlertDialog.Builder(activity)
+                .setTitle(entry.title)
+                .setMessage(contenido)
+                .setPositiveButton("Cerrar", null)
+                .show()
+        }
+    }
+
+    private fun exportarErrores() {
+        activity.lifecycleScope.launch {
+            val estado = withContext(DispatcherProvider.io) {
+                CanBusDiagnosticLogger.exportDiagnosticSnapshot(activity, AppErrorLog.buildExport(activity))
+            }
+            AlertUtils.show(activity, estado)
+        }
+    }
+
+    private fun borrarErrores(binding: TabGeneralAboutBinding) {
+        activity.lifecycleScope.launch {
+            val borrados = withContext(DispatcherProvider.io) { AppErrorLog.clear(activity) }
+            AlertUtils.show(activity, "Registros borrados: $borrados")
+            refrescarContadorErrores(binding)
+        }
     }
 
     fun bindUpdate(binding: TabGeneralUpdateBinding) {
