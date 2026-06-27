@@ -12,7 +12,6 @@ class AutoResumePolicyTest {
                 autoResumeEnabled = false,
                 launchRequested = true,
                 packageName = "com.spotify.music",
-                preferredPackage = "com.spotify.music",
                 isPlayingOrBuffering = false,
                 isNativeRadio = false
             )
@@ -25,7 +24,6 @@ class AutoResumePolicyTest {
                 autoResumeEnabled = true,
                 launchRequested = true,
                 packageName = "com.spotify.music",
-                preferredPackage = "com.spotify.music",
                 isPlayingOrBuffering = false,
                 isNativeRadio = false
             )
@@ -38,7 +36,6 @@ class AutoResumePolicyTest {
                 autoResumeEnabled = true,
                 launchRequested = true,
                 packageName = "com.spotify.music",
-                preferredPackage = "com.spotify.music",
                 isPlayingOrBuffering = true,
                 isNativeRadio = false
             )
@@ -51,7 +48,6 @@ class AutoResumePolicyTest {
                 autoResumeEnabled = true,
                 launchRequested = true,
                 packageName = "deezer.android.app",
-                preferredPackage = "com.spotify.music",
                 isPlayingOrBuffering = false,
                 isNativeRadio = false
             )
@@ -64,7 +60,6 @@ class AutoResumePolicyTest {
                 autoResumeEnabled = true,
                 launchRequested = true,
                 packageName = "com.jancar.radio",
-                preferredPackage = "com.jancar.radio",
                 isPlayingOrBuffering = false,
                 isNativeRadio = true
             )
@@ -77,9 +72,26 @@ class AutoResumePolicyTest {
                 autoResumeEnabled = true,
                 launchRequested = false,
                 packageName = "com.spotify.music",
-                preferredPackage = "com.spotify.music",
                 isPlayingOrBuffering = false,
                 isNativeRadio = false
+            )
+        )
+    }
+
+    @Test fun pendingLaunchForAlreadyActiveSession_isCleared() {
+        assertTrue(
+            AutoResumePolicy.shouldClearLaunchRequest(
+                launchRequested = true,
+                isPlayingOrBuffering = true
+            )
+        )
+    }
+
+    @Test fun pendingLaunchForPausedSession_isKeptForResume() {
+        assertFalse(
+            AutoResumePolicy.shouldClearLaunchRequest(
+                launchRequested = true,
+                isPlayingOrBuffering = false
             )
         )
     }

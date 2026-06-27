@@ -2,7 +2,6 @@ package com.ruben.launcherruby.ui.home
 
 import android.view.View
 import android.widget.TextView
-import com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.features.phone.CallCardMode
 import com.ruben.launcherruby.features.phone.CallCardState
@@ -33,7 +32,8 @@ class HomePhoneCardController(
     private val primaryProvider: () -> TextView?,
     private val secondaryProvider: () -> TextView?,
     private val themeNameProvider: () -> String?,
-    private val motionAmbientProvider: () -> Boolean
+    private val motionAmbientProvider: () -> Boolean,
+    private val onVisibilityChanged: () -> Unit = {}
 ) {
     private var job: Job? = null
 
@@ -61,15 +61,12 @@ class HomePhoneCardController(
             phone.visibility = View.GONE
             animatedBgProvider()?.pausarAnimador()
             musicWidgetProvider()?.visibility = View.VISIBLE
-            // Sin llamada: los frames vuelven a atribuirse al dashboard (FrameMetricsLogger).
-            FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
+            onVisibilityChanged()
             return
         }
 
         // Hay llamada: la card sustituye a la musica.
         musicWidgetProvider()?.visibility = View.GONE
-        // Atribuye los frames a la phone card para medir su coste real (claude_proposal 2026-06-26).
-        FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_PHONE_CARD)
 
         statusProvider()?.text = when (state.mode) {
             CallCardMode.INCOMING -> "Llamada entrante"
@@ -91,5 +88,6 @@ class HomePhoneCardController(
         }
 
         phone.visibility = View.VISIBLE
+        onVisibilityChanged()
     }
 }

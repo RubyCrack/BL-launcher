@@ -32,11 +32,10 @@ object FrameMetricsLogger {
 
     const val ENABLED = true
 
-    const val SECTION_DASHBOARD = "dashboard"
-    const val SECTION_MAP = "map"
-    const val SECTION_MUSIC = "music"
-    const val SECTION_PHONE_CARD = "phone_card"
-    const val SECTION_ANIMATED_BG = "animated_bg"
+    const val SECTION_DASHBOARD = FrameSectionPolicy.SECTION_DASHBOARD
+    const val SECTION_CLASSIC = FrameSectionPolicy.SECTION_CLASSIC
+    const val SECTION_PERFORMANCE = FrameSectionPolicy.SECTION_PERFORMANCE
+    const val SECTION_PHONE_CARD = FrameSectionPolicy.SECTION_PHONE_CARD
 
     private const val FRAME_DIR = "frame_logs"
     private const val MAX_FILES = 10

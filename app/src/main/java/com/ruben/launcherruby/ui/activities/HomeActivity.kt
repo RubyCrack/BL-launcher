@@ -60,6 +60,8 @@ import com.ruben.launcherruby.core.common.LauncherBackgrounds
 import com.ruben.launcherruby.core.common.SolarDaylightCalculator
 import com.ruben.launcherruby.core.common.getSafeString
 import com.ruben.launcherruby.core.common.ocultarBarrasSistema
+import com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger
+import com.ruben.launcherruby.core.diagnostics.FrameSectionPolicy
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -271,7 +273,8 @@ class HomeActivity : AppCompatActivity() {
             primaryProvider = { views.txtPhonePrimary },
             secondaryProvider = { views.txtPhoneSecondary },
             themeNameProvider = { prefsCache.uiTheme },
-            motionAmbientProvider = { prefsCache.motion.ambient }
+            motionAmbientProvider = { prefsCache.motion.ambient },
+            onVisibilityChanged = { publishFrameMetricsSection() }
         )
     }
     private val startupPermissionsController by lazy {
@@ -449,6 +452,7 @@ class HomeActivity : AppCompatActivity() {
         // "auto" se quedaba con el default esModoNocheActivo=true). reaplicar resetea esa guarda.
         reaplicarModoNochePostInflate()
         com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.init.end")
+        publishFrameMetricsSection()
         return true
     }
 
@@ -632,6 +636,7 @@ class HomeActivity : AppCompatActivity() {
         mapFusionController.start()
         phoneCardController.start(lifecycleScope)
         mapManager?.reanudar()
+        publishFrameMetricsSection()
         // Re-evaluar día/noche al volver a Home: sin esto, cruzar la frontera horaria con el coche
         // parado (sin GPS ni eventos MCU que disparen aplicarModoNoche) dejaba el mapa con el estilo
         // del estado anterior. aplicarModoNoche() es no-op si el estado no cambió.
@@ -655,6 +660,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         views.animatedBackground?.pausarAnimador()
+        FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
         // FIX-A4: Pausar/cancelar animators INFINITE para que no mantengan
         // referencias fuertes a views de la Activity mientras está en background.
         // Sin esto, el LMK del AC8257 no puede reclamar la Activity.
@@ -1348,6 +1354,26 @@ class HomeActivity : AppCompatActivity() {
         actualizarShuffleRepeat(state)
         actualizarGlowAnimador(state)
         vinylController.onMusicStateChanged(state)
+    }
+
+    /**
+     * Fija el apartado del FrameMetricsLogger = estado de pantalla completa actual (modo de Home +
+     * overlay de phone card). NO se atribuye por sub-elemento (mapa/música/fondo co-renderizan en el
+     * mismo frame); ver FrameSectionPolicy. Se llama al inflar, al volver a Home y al cambiar la card.
+     */
+    private fun publishFrameMetricsSection() {
+        if (!::ui.isInitialized) return
+        val homeSection = when (ui) {
+            is Binding.Performance -> FrameSectionPolicy.SECTION_PERFORMANCE
+            is Binding.Classic -> FrameSectionPolicy.SECTION_CLASSIC
+            else -> FrameSectionPolicy.SECTION_DASHBOARD
+        }
+        FrameMetricsLogger.setSection(
+            FrameSectionPolicy.resolve(
+                phoneCardVisible = views.phoneWidget?.visibility == View.VISIBLE,
+                homeSection = homeSection
+            )
+        )
     }
 
     // WOW Factor: Animaciones Reactivas (Glow)

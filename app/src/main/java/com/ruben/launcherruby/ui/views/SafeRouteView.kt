@@ -21,6 +21,7 @@ class SafeRouteView @JvmOverloads constructor(
     private var canLogActive = false
     private var perfLogActive = false
     private var fpsLogActive = false
+    private var logBadgeState = SafeRouteLogBadgeState.resolve(false, false, false)
     private var rangeKm = UNKNOWN_RANGE_KM
     private var rangeText = ""
     private var rangeTextWidth = 0f
@@ -80,6 +81,7 @@ class SafeRouteView @JvmOverloads constructor(
         this.canLogActive = canLogActive
         this.perfLogActive = perfLogActive
         this.fpsLogActive = fpsLogActive
+        this.logBadgeState = SafeRouteLogBadgeState.resolve(canLogActive, perfLogActive, fpsLogActive)
         this.rangeKm = rangeKm
         updateRangeText()
         updateContentDescription()
@@ -92,15 +94,9 @@ class SafeRouteView @JvmOverloads constructor(
     }
 
     private fun updateContentDescription() {
-        val logState = when {
-            perfLogActive -> "registro de rendimiento y CAN activos"
-            fpsLogActive -> "registro de FPS por apartado activo"
-            canLogActive -> "registro CAN activo, rendimiento apagado"
-            else -> "registros apagados"
-        }
-        val action = if (perfLogActive) "detener" else "iniciar"
         val rangeText = if (hasValidRange()) " Autonomía $rangeKm kilómetros." else ""
-        contentDescription = "Ruta segura.$rangeText $logState. Toca para $action el registro de rendimiento."
+        contentDescription =
+            "Ruta segura.$rangeText ${logBadgeState.description}. Toca para ${logBadgeState.actionDescription}."
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -228,17 +224,10 @@ class SafeRouteView @JvmOverloads constructor(
         //  - PERF activo (verde): la grabación de rendimiento está corriendo.
         //  - solo CAN activo (ámbar): el CAN autoarrancó pero PERF aún no se ha iniciado.
         //  - nada (naranja): ningún registro activo.
-        val text = when {
-            perfLogActive -> "REC ● PERF"
-            fpsLogActive -> "FPS REC"
-            canLogActive -> "CAN REC"
-            else -> "LOG OFF"
-        }
-        paintBadge.color = when {
-            perfLogActive -> COLOR_ACTIVE
-            fpsLogActive -> COLOR_ACTIVE
-            canLogActive -> COLOR_AHEAD
-            else -> COLOR_IDLE
+        paintBadge.color = when (logBadgeState.tone) {
+            SafeRouteLogBadgeState.Tone.Active -> COLOR_ACTIVE
+            SafeRouteLogBadgeState.Tone.Can -> COLOR_AHEAD
+            SafeRouteLogBadgeState.Tone.Idle -> COLOR_IDLE
         }
         canvas.drawRoundRect(
             centerX - badgeHalfWidth,
@@ -250,7 +239,7 @@ class SafeRouteView @JvmOverloads constructor(
             paintBadge
         )
         paintSub.color = Color.WHITE
-        canvas.drawText(text, centerX, centerY + 5f * d, paintSub)
+        canvas.drawText(logBadgeState.label, centerX, centerY + 5f * d, paintSub)
     }
 
     private fun hasValidRange(): Boolean =
