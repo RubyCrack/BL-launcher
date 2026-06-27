@@ -5,6 +5,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.JancarMediaSourceClient
+import com.ruben.launcherruby.hardware.canbus.JancarRadioClient
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -234,9 +235,18 @@ class MusicManager(
             (JancarAppCatalog.isNativeRadioPackage(packageName) ||
                 JancarAppCatalog.isOemProxySourcePackage(packageName))
 
-    /** Nombre de fuente a mostrar: "Radio" cuando la fuente real es la radio nativa. */
+    /** Nombre de fuente a mostrar: nombre real de la emisora (RDS) o "Radio" para la radio nativa. */
     private fun nombreFuente(packageName: String): String =
-        if (fuenteEsRadioNativa(packageName)) NOMBRE_FUENTE_RADIO else obtenerNombreApp(packageName)
+        if (fuenteEsRadioNativa(packageName)) etiquetaRadioNativa() else obtenerNombreApp(packageName)
+
+    /**
+     * Etiqueta de la radio nativa con la señal AUTORITATIVA del head unit: el nombre RDS real de la
+     * emisora que ya lee de forma pasiva [JancarRadioClient] (IRadio.getPSText, sin tomar el control
+     * del tuner). Si aún no hay RDS, cae a "Radio". Sustituye a la heurística frágil de
+     * RadioMetadataDetector para la radio nativa (council 2026-06-27, evidencia OEM IRadio).
+     */
+    private fun etiquetaRadioNativa(): String =
+        JancarRadioClient.snapshot.value.stationName.trim().ifBlank { NOMBRE_FUENTE_RADIO }
 
     /**
      * Paquete a persistir como preferido para una sesión. Si la sesión es un proxy OEM pero la
@@ -686,12 +696,19 @@ class MusicManager(
 
     private fun intentarAutoResume(ctrl: MediaController?) {
         ctrl ?: return
+        val nowMs = SystemClock.elapsedRealtime()
+        val launchRequested = autoResumeLaunchRequests.isPending(ctrl.packageName, nowMs)
+        val isPlayingOrBuffering = isSesionActiva(ctrl)
+        if (AutoResumePolicy.shouldClearLaunchRequest(launchRequested, isPlayingOrBuffering)) {
+            autoResumeLaunchRequests.consume(ctrl.packageName, nowMs)
+            return
+        }
+
         val shouldResume = AutoResumePolicy.shouldResume(
             autoResumeEnabled = profilePrefs.getBoolean(Prefs.Key.AUTO_RESUME, Prefs.Default.AUTO_RESUME),
-            launchRequested = autoResumeLaunchRequests.isPending(ctrl.packageName, SystemClock.elapsedRealtime()),
+            launchRequested = launchRequested,
             packageName = ctrl.packageName,
-            preferredPackage = paquetePreferido,
-            isPlayingOrBuffering = isSesionActiva(ctrl),
+            isPlayingOrBuffering = isPlayingOrBuffering,
             isNativeRadio = fuenteEsRadioNativa(ctrl.packageName) ||
                 JancarAppCatalog.isNativeRadioPackage(ctrl.packageName)
         )

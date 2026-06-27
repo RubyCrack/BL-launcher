@@ -10,10 +10,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
@@ -22,6 +25,8 @@ import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.features.maps.GnssFixQuality
+import com.ruben.launcherruby.features.maps.GnssFixQualityResolver
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -42,6 +47,10 @@ class HomeLocationStatusController(
     private var iconBluetooth: ImageView? = null
     private var lastStatusIconUpdate = 0L
     private var lastSpeedText: String? = null
+    private var gnssCallback: SafeGnssStatusCallback? = null
+    // Calidad de fix derivada del callback GNSS (WIN3). Escrita en el hilo del callback,
+    // leída en resolveGpsColor() sobre DispatcherProvider.io → @Volatile.
+    @Volatile private var lastFixQuality: GnssFixQuality? = null
 
     fun bindIcons(iconGps: ImageView?, iconBluetooth: ImageView?) {
         this.iconGps = iconGps
@@ -74,6 +83,7 @@ class HomeLocationStatusController(
                 .coerceIn(GPS_DISTANCE_MIN_M, GPS_DISTANCE_MAX_M)
             manager.requestLocationUpdates(provider, interval, distance, listener)
             inyectarAyudaAGpsSiArranqueFrio(manager, provider)
+            registrarEstadoGnss(manager)
             manager.getLastKnownLocation(provider)?.takeIf { isLastKnownLocationValid(it) }?.let { location ->
                 listener.onLocationChanged(location)
             }
@@ -99,6 +109,21 @@ class HomeLocationStatusController(
         }
     }
 
+    /**
+     * WIN3: registra el callback de estado GNSS para obtener satélites usados-en-fix + Cn0
+     * y derivar una calidad de fix honesta (ver docs/reverse_engineering/gps_findings.md).
+     * API 24+ (target 28). Entrega en el looper principal. Se desregistra en stopGps() dentro
+     * del MISMO teardown que removeUpdates → sin fugas.
+     */
+    @SuppressLint("MissingPermission")
+    private fun registrarEstadoGnss(manager: LocationManager) {
+        val callback = SafeGnssStatusCallback(this)
+        gnssCallback = callback
+        runCatching {
+            manager.registerGnssStatusCallback(callback, Handler(Looper.getMainLooper()))
+        }
+    }
+
     fun stopGps() {
         // AUDIT Codex mapas #4: marcar el listener inerte ANTES de removeUpdates().
         // Si la ROM lanza y no desregistra de verdad, el listener viejo podría seguir
@@ -114,6 +139,19 @@ class HomeLocationStatusController(
         // falla. Sin esto, startGps() → stopGps() → startGps() puede acumular dos
         // listeners activos si removeUpdates lanzó excepción silenciosa.
         locationListener = null
+
+        // WIN3: desregistrar el callback GNSS en el MISMO teardown que removeUpdates. Se
+        // registró sobre el LocationManager del applicationContext (singleton de proceso);
+        // no desregistrarlo fugaría el controller → Activity. Mismo patrón inerte+try que el
+        // listener: active=false primero por si la ROM china no desregistra de verdad.
+        gnssCallback?.active = false
+        try {
+            gnssCallback?.let { locationManager?.unregisterGnssStatusCallback(it) }
+        } catch (_: Exception) {
+            // Ignorado — ROM china puede lanzar aquí.
+        }
+        gnssCallback = null
+        lastFixQuality = null
     }
 
     @SuppressLint("MissingPermission")
@@ -157,7 +195,15 @@ class HomeLocationStatusController(
         val hasRecentFix = lastFixAtMs > 0L &&
             SystemClock.elapsedRealtime() - lastFixAtMs <= GPS_FIX_RECENT_MS
 
-        return if (hasRecentFix) GPS_RECENT_FIX_COLOR else GPS_WAITING_FIX_COLOR
+        // WIN3: la calidad GNSS real manda (searching/weak/locked). Mientras el callback GNSS
+        // no haya reportado aún (primer segundo tras startGps), caemos al criterio por tiempo
+        // para que el icono nunca quede en blanco durante el relevo.
+        return when (lastFixQuality) {
+            GnssFixQuality.LOCKED -> GPS_RECENT_FIX_COLOR
+            GnssFixQuality.WEAK -> GPS_WEAK_COLOR
+            GnssFixQuality.SEARCHING -> GPS_WAITING_FIX_COLOR
+            null -> if (hasRecentFix) GPS_RECENT_FIX_COLOR else GPS_WAITING_FIX_COLOR
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -253,6 +299,37 @@ class HomeLocationStatusController(
         }
     }
 
+    /**
+     * WIN3: callback de estado GNSS. Calcula satélites usados-en-fix + Cn0 máximo y los pasa
+     * al clasificador puro (GnssFixQualityResolver). WeakReference al controller + flag `active`
+     * por el mismo motivo que SafeLocationListener: el callback vive en el LocationManager
+     * singleton de proceso; sin esta defensa un teardown fallido fugaría el controller → Activity.
+     */
+    private class SafeGnssStatusCallback(
+        controller: HomeLocationStatusController
+    ) : GnssStatus.Callback() {
+        private val controllerRef = java.lang.ref.WeakReference(controller)
+
+        @Volatile var active = true
+
+        override fun onSatelliteStatusChanged(status: GnssStatus) {
+            if (!active) return
+            val controller = controllerRef.get() ?: return
+            if (controller.isActivityDestroyed()) return
+
+            var usados = 0
+            var cn0Max = 0f
+            val total = status.satelliteCount
+            for (i in 0 until total) {
+                if (!status.usedInFix(i)) continue
+                usados++
+                val cn0 = status.getCn0DbHz(i)
+                if (cn0 > cn0Max) cn0Max = cn0
+            }
+            controller.lastFixQuality = GnssFixQualityResolver.resolve(usados, cn0Max)
+        }
+    }
+
     private companion object {
         private const val KMH_MULTIPLIER = 3.6f
         private const val MPH_MULTIPLIER = 2.237f
@@ -269,6 +346,7 @@ class HomeLocationStatusController(
         private val STATUS_DISABLED_COLOR = "#555555".toColorInt()
         private val BLUETOOTH_CONNECTED_COLOR = "#2196F3".toColorInt()
         private val GPS_RECENT_FIX_COLOR = "#4CAF50".toColorInt()
+        private val GPS_WEAK_COLOR = "#FF9800".toColorInt()
         private val GPS_WAITING_FIX_COLOR = "#FFC107".toColorInt()
     }
 }
