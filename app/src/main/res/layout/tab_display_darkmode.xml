@@ -12,6 +12,7 @@
         android:padding="16dp">
 
         <TextView
+            android:id="@+id/txtAppearanceSectionTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Apariencia"
@@ -22,6 +23,7 @@
             android:layout_marginBottom="24dp" />
 
         <LinearLayout
+            android:id="@+id/rowAppearanceMode"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="64dp"
@@ -92,6 +94,7 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/rowKeepScreenOn"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="64dp"
@@ -149,6 +152,7 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/rowMotionPresets"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="64dp"
@@ -208,7 +212,7 @@
                     android:layout_width="62dp"
                     android:layout_height="match_parent"
                     android:gravity="center"
-                    android:text="LOW"
+                    android:text="BAJO"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
@@ -222,7 +226,7 @@
                     android:layout_width="62dp"
                     android:layout_height="match_parent"
                     android:gravity="center"
-                    android:text="MED"
+                    android:text="MEDIO"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
@@ -235,7 +239,7 @@
                     android:layout_width="62dp"
                     android:layout_height="match_parent"
                     android:gravity="center"
-                    android:text="HIGH"
+                    android:text="ALTO"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
@@ -249,7 +253,7 @@
                     android:layout_width="62dp"
                     android:layout_height="match_parent"
                     android:gravity="center"
-                    android:text="CUST"
+                    android:text="PERS."
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
@@ -512,6 +516,7 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/rowReduceMotionDriving"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="64dp"

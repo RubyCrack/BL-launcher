@@ -31,14 +31,14 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Location Services"
+                    android:text="Servicios de ubicación"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
                     android:textSize="18sp"/>
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Enable GPS to track speed and weather"
+                    android:text="Activa el GPS para velocidad, mapas y tiempo"
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp"/>
@@ -71,7 +71,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Map Visual Style"
+                android:text="Estilo visual del mapa"
                 android:textColor="#FFFFFF"
                 android:textStyle="bold"
                 android:textSize="18sp"
@@ -80,7 +80,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Choose how the map looks or use auto sync"
+                android:text="Elige el aspecto del mapa o sincronízalo automáticamente"
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:layout_marginBottom="20dp"/>
@@ -111,7 +111,7 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="center"
-                    android:text="Light"
+                    android:text="Claro"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
@@ -125,7 +125,7 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="center"
-                    android:text="Dark"
+                    android:text="Oscuro"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
@@ -139,7 +139,7 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="center"
-                    android:text="Theme"
+                    android:text="Tema"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
@@ -169,14 +169,14 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Speed Camera Alerts"
+                    android:text="Avisos de radares"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
                     android:textSize="18sp"/>
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Show radar locations in real-time"
+                    android:text="Muestra radares cercanos en tiempo real"
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp"/>
@@ -209,14 +209,14 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="GPS+CAN Fusion (Beta)"
+                    android:text="Fusión GPS+CAN (Beta)"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
                     android:textSize="18sp"/>
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Filter GPS jumps using real vehicle speed"
+                    android:text="Filtra saltos del GPS usando la velocidad real del vehículo"
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp"/>
@@ -248,14 +248,14 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Speedometer"
+                    android:text="Velocímetro"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
                     android:textSize="18sp"/>
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Show speed in dock"
+                    android:text="Muestra la velocidad en el dock"
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp"/>
@@ -281,7 +281,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="GPS Update Interval"
+                android:text="Intervalo de actualización GPS"
                 android:textColor="#FFFFFF"
                 android:textStyle="bold"
                 android:textSize="18sp"
@@ -295,7 +295,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Interval"
+                    android:text="Intervalo"
                     android:textColor="#AAFFFFFF"
                     android:textSize="16sp"/>
                 <SeekBar
@@ -334,14 +334,14 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Default Coordinates"
+                android:text="Coordenadas de respaldo"
                 android:textColor="#FFFFFF"
                 android:textStyle="bold"
                 android:textSize="18sp"/>
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Used for weather when GPS is disabled"
+                android:text="Se usan para el tiempo cuando el GPS está desactivado"
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:layout_marginTop="4dp"
@@ -356,7 +356,7 @@
                 <TextView
                     android:layout_width="100dp"
                     android:layout_height="wrap_content"
-                    android:text="Latitude"
+                    android:text="Latitud"
                     android:textColor="#AAFFFFFF"
                     android:textSize="16sp"/>
                 <EditText
@@ -380,7 +380,7 @@
                 <TextView
                     android:layout_width="100dp"
                     android:layout_height="wrap_content"
-                    android:text="Longitude"
+                    android:text="Longitud"
                     android:textColor="#AAFFFFFF"
                     android:textSize="16sp"/>
                 <EditText
@@ -405,7 +405,7 @@
                     android:layout_width="0dp"
                     android:layout_height="62dp"
                     android:layout_weight="1"
-                    android:text="GET CURRENT"
+                    android:text="USAR ACTUALES"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp"
                     android:textStyle="bold"
@@ -420,7 +420,7 @@
                     android:layout_width="0dp"
                     android:layout_height="62dp"
                     android:layout_weight="1"
-                    android:text="SAVE"
+                    android:text="GUARDAR"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp"
                     android:textStyle="bold"

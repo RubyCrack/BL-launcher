@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -44,6 +45,13 @@ class SettingsHealthStatusController(
     private val prefs: SharedPreferences,
     private val profilePrefs: ProfilePrefsManager
 ) {
+
+    enum class AdvancedPage {
+        STATUS,
+        TELEMETRY,
+        LOGS,
+        DIAGNOSTICS
+    }
 
     fun bind(binding: TabGeneralHealthBinding, health: LauncherEventBus.HealthState) {
         val diagnostics = LauncherDiagnostics.collect(activity, prefs, profilePrefs, health)
@@ -133,6 +141,50 @@ class SettingsHealthStatusController(
                 render()
             }
         }
+    }
+
+    fun showOnlySection(root: View, b: TabGeneralHealthBinding, page: AdvancedPage) {
+        val container = root as? ViewGroup ?: return
+        val statusStart = directChildIndex(container, b.rowProfileValue)
+        val telemetryStart = directChildIndex(container, b.btnOpenTorque)
+        val diagnosticsStart = directChildIndex(container, b.rowWeatherValue)
+        val logsStart = directChildIndex(container, b.advancedLogsContainer)
+        val diagnosticsActionsStart = directChildIndex(container, b.btnExportDiagnostics)
+        val indices = listOf(statusStart, telemetryStart, diagnosticsStart, logsStart, diagnosticsActionsStart)
+        if (indices.any { it < 0 } || indices != indices.sorted()) return
+
+        container.children.forEach { it.visibility = View.GONE }
+        (container.getChildAt(0) as? TextView)?.let { title ->
+            title.text = when (page) {
+                AdvancedPage.STATUS -> "Estado del sistema"
+                AdvancedPage.TELEMETRY -> "Telemetría y vehículo"
+                AdvancedPage.LOGS -> "Registros"
+                AdvancedPage.DIAGNOSTICS -> "Diagnóstico"
+            }
+            title.visibility = View.VISIBLE
+        }
+
+        fun showRange(start: Int, end: Int) {
+            for (index in start until end) container.getChildAt(index).visibility = View.VISIBLE
+        }
+
+        when (page) {
+            AdvancedPage.STATUS -> showRange(statusStart, telemetryStart)
+            AdvancedPage.TELEMETRY -> showRange(telemetryStart, diagnosticsStart)
+            AdvancedPage.LOGS -> showRange(logsStart, diagnosticsActionsStart)
+            AdvancedPage.DIAGNOSTICS -> {
+                showRange(diagnosticsStart, logsStart)
+                showRange(diagnosticsActionsStart, container.childCount)
+            }
+        }
+    }
+
+    private fun directChildIndex(container: ViewGroup, anchor: View): Int {
+        var current = anchor
+        while (current.parent !== container) {
+            current = current.parent as? View ?: return -1
+        }
+        return container.indexOfChild(current)
     }
 
     private fun crearHeaderColapsable(container: ViewGroup, titulo: String): TextView {

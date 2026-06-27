@@ -9,43 +9,30 @@
         android:orientation="vertical"
         android:padding="20dp">
 
-        <!-- Auto Return to Home -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_settings_card"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:padding="20dp"
-            android:layout_marginBottom="20dp">
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
+            <TextView
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="Volver automáticamente a Inicio" />
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
+            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
                 <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Auto Return to Home"
-                    android:textColor="#FFFFFF"
-                    android:textStyle="bold"
-                    android:textSize="18sp"/>
+                    android:id="@+id/btnReturnNever"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:layout_width="90dp"
+                    android:text="Nunca" />
+
                 <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Enable automatic redirection to launcher"
-                    android:textColor="#AAFFFFFF"
-                    android:textSize="14sp"
-                    android:layout_marginTop="4dp"/>
+                    android:id="@+id/btnReturn30s"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:layout_width="80dp"
+                    android:text="30 s" />
+
+                <TextView
+                    android:id="@+id/btnReturn1m"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:layout_width="80dp"
+                    android:text="1 min" />
             </LinearLayout>
-
-            <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/switchReturnHome"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:thumbTint="#FFFFFF"
-                android:trackTint="#40FFFFFF"/>
         </LinearLayout>
 
         <!-- Smart app start -->
@@ -71,14 +58,14 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Smart App Start"
+                        android:text="Inicio inteligente de apps"
                         android:textColor="#FFFFFF"
                         android:textStyle="bold"
                         android:textSize="18sp"/>
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Launches selected apps after Home starts"
+                        android:text="Abre las apps seleccionadas después de iniciar Home"
                         android:textColor="#AAFFFFFF"
                         android:textSize="14sp"
                         android:layout_marginTop="4dp"/>
@@ -163,45 +150,6 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Speed-Adaptive HMI (v3.5.0) -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_settings_card"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:padding="20dp"
-            android:layout_marginBottom="20dp">
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Speed-Adaptive HMI"
-                    android:textColor="#FFFFFF"
-                    android:textStyle="bold"
-                    android:textSize="18sp"/>
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Simplifies UI at high speeds for safety"
-                    android:textColor="#AAFFFFFF"
-                    android:textSize="14sp"
-                    android:layout_marginTop="4dp"/>
-            </LinearLayout>
-
-            <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/switchSpeedHmi"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:thumbTint="#FFFFFF"
-                android:trackTint="#40FFFFFF"/>
-        </LinearLayout>
-
         <!-- Thermal Watchdog (v3.5.0) -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -219,14 +167,14 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Thermal Watchdog"
+                    android:text="Protección térmica"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
                     android:textSize="18sp"/>
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Brakes UI effects under extreme heat"
+                    android:text="Reduce los efectos visuales si la temperatura es extrema"
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp"/>

@@ -37,13 +37,16 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
+import com.ruben.launcherruby.databinding.SectionAdvancedBinding
+import com.ruben.launcherruby.databinding.SectionAppearanceBinding
 import com.ruben.launcherruby.databinding.SectionConnectionsBinding
-import com.ruben.launcherruby.databinding.SectionDisplayBinding
-import com.ruben.launcherruby.databinding.SectionFeaturesRealBinding
-import com.ruben.launcherruby.databinding.SectionGeneralBinding
-import com.ruben.launcherruby.databinding.SectionReservadaBinding
-import com.ruben.launcherruby.databinding.SectionTabsBinding
+import com.ruben.launcherruby.databinding.SectionFunctionsBinding
+import com.ruben.launcherruby.databinding.SectionSystemBinding
 import com.ruben.launcherruby.databinding.TabConnectionsWifiBinding
+import com.ruben.launcherruby.databinding.TabAppearanceBackgroundsBinding
+import com.ruben.launcherruby.databinding.TabAppearanceDisplayBinding
+import com.ruben.launcherruby.databinding.TabAppearanceEffectsBinding
+import com.ruben.launcherruby.databinding.TabAppearanceThemeBinding
 import com.ruben.launcherruby.databinding.TabDisplayBrightnessBinding
 import com.ruben.launcherruby.databinding.TabDisplayDarkmodeBinding
 import com.ruben.launcherruby.databinding.TabDisplayGpsBinding
@@ -55,6 +58,7 @@ import com.ruben.launcherruby.databinding.TabFeaturesDashboardBinding
 import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
 import com.ruben.launcherruby.databinding.TabFeaturesSplashBinding
 import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
+import com.ruben.launcherruby.databinding.TabFunctionsDrivingBinding
 import com.ruben.launcherruby.databinding.TabFeautresDriverBinding
 import com.ruben.launcherruby.databinding.TabFeautresGeneralBinding
 import com.ruben.launcherruby.databinding.TabGeneralAboutBinding
@@ -80,6 +84,9 @@ import com.ruben.launcherruby.ui.settings.SettingsCanLogController
 import com.ruben.launcherruby.ui.settings.SettingsHealthStatusController
 import com.ruben.launcherruby.ui.settings.SettingsImageController
 import com.ruben.launcherruby.ui.settings.SettingsMusicController
+import com.ruben.launcherruby.ui.settings.SettingsNavigationPolicy
+import com.ruben.launcherruby.ui.settings.SettingsRoute
+import com.ruben.launcherruby.ui.settings.SettingsSection
 import com.ruben.launcherruby.ui.settings.SettingsPermissionsController
 import com.ruben.launcherruby.ui.settings.SettingsUiStyler
 import com.ruben.launcherruby.ui.settings.SettingsUserController
@@ -105,8 +112,15 @@ import java.lang.ref.WeakReference
  */
 class SettingsActivity : AppCompatActivity() {
 
-    private var ultimaSeccion = "theme"
-    private var ultimoTab     = "dashboard"
+    private enum class DarkModeContent {
+        THEME,
+        EFFECTS,
+        SCREEN
+    }
+
+    private var ultimaSeccion = SettingsNavigationPolicy.DEFAULT.section.key
+    private var ultimoTab = SettingsNavigationPolicy.DEFAULT.tab
+    private var backgroundSubtab = "wallpaper"
 
     // Caché de estados para Dirty Checking (v4.4)
     private var cacheBotonSidebarActivo: View? = null
@@ -154,12 +168,20 @@ class SettingsActivity : AppCompatActivity() {
             ioDispatcher,
             ::isDestroyed,
             onWallpaperSaved = {
+                backgroundSubtab = "wallpaper"
                 viewCache.remove("theme_wall")
-                mostrarSeccionTheme("wallpaper")
+                tabHostCache.remove("theme_wall")
+                viewCache.remove("appearance_backgrounds")
+                tabHostCache.remove("appearance_backgrounds")
+                mostrarSeccionAppearance("backgrounds")
             },
             onSplashSaved = {
+                backgroundSubtab = "splash"
                 viewCache.remove("theme_spl")
-                mostrarSeccionTheme("splash")
+                tabHostCache.remove("theme_spl")
+                viewCache.remove("appearance_backgrounds")
+                tabHostCache.remove("appearance_backgrounds")
+                mostrarSeccionAppearance("backgrounds")
             }
         )
     }
@@ -275,8 +297,8 @@ class SettingsActivity : AppCompatActivity() {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
             CanBusDiagnosticLogger.setExportFolder(applicationContext, uri)
-            viewCache.remove("gen_health")
-            mostrarSeccionGeneral("health")
+            viewCache.remove("advanced_logs")
+            mostrarSeccionAdvanced("logs")
         }.onFailure {
             AlertUtils.show(this, "No se pudo guardar el acceso a la carpeta")
         }
@@ -308,23 +330,21 @@ class SettingsActivity : AppCompatActivity() {
         window.ocultarBarrasSistema()
         configurarSidebar()
 
-        val seccion = savedInstanceState?.getString("seccion") ?: ultimaSeccion
-        val tab     = savedInstanceState?.getString("tab")     ?: ultimoTab
-
-        cuandoSeccion(seccion, tab)
+        val route = SettingsNavigationPolicy.restore(
+            savedInstanceState?.getString("seccion") ?: ultimaSeccion,
+            savedInstanceState?.getString("tab") ?: ultimoTab
+        )
+        mostrarRuta(route)
     }
 
-    private fun cuandoSeccion(seccion: String, tab: String) {
-        when (seccion) {
-            "display"     -> mostrarSeccionDisplay(tab)
-            "general"     -> mostrarSeccionGeneral(tab)
-            "connections" -> mostrarSeccionConnections()
-            // FIX-AUDIT-6: features/user faltaban → tras recreación (LMK/rotación)
-            // estas secciones caían al theme por defecto perdiendo el contexto.
-            "features"    -> mostrarSeccionFeatures(tab)
-            "user"        -> mostrarSeccionUser()
-            "theme"       -> mostrarSeccionTheme(tab)
-            else          -> mostrarSeccionTheme("dashboard")
+    private fun mostrarRuta(route: SettingsRoute) {
+        when (route.section) {
+            SettingsSection.APPEARANCE -> mostrarSeccionAppearance(route.tab)
+            SettingsSection.FUNCTIONS -> mostrarSeccionFunctions(route.tab)
+            SettingsSection.CONNECTIONS -> mostrarSeccionConnections(route.tab)
+            SettingsSection.USER -> mostrarSeccionUser()
+            SettingsSection.SYSTEM -> mostrarSeccionSystem(route.tab)
+            SettingsSection.ADVANCED -> mostrarSeccionAdvanced(route.tab)
         }
     }
 
@@ -337,9 +357,9 @@ class SettingsActivity : AppCompatActivity() {
         settingsUiStyler.applyLightThemeContrast(binding.contenidoSettings)
 
         // Refrescar la pestaña de permisos si estamos en ella
-        if (ultimaSeccion == "general" && ultimoTab == "permisos") {
+        if (ultimaSeccion == SettingsSection.SYSTEM.key && ultimoTab == "permissions") {
             viewCache.remove("gen_permisos")
-            mostrarSeccionGeneral(ultimoTab)
+            mostrarSeccionSystem(ultimoTab)
         }
     }
 
@@ -372,12 +392,12 @@ class SettingsActivity : AppCompatActivity() {
     // ── Sidebar ───────────────────────────────────────────────────────────
 
     private fun configurarSidebar() {
-        binding.btnMenuFeatures.setOnClickListener    { mostrarSeccionFeatures("general") }
-        binding.btnMenuTheme.setOnClickListener       { mostrarSeccionTheme("dashboard") }
-        binding.btnMenuDisplay.setOnClickListener     { mostrarSeccionDisplay("darkmode") }
-        binding.btnMenuGeneral.setOnClickListener     { mostrarSeccionGeneral("about") }
-        binding.btnMenuUser.setOnClickListener        { mostrarSeccionUser() }
-        binding.btnMenuConnections.setOnClickListener { mostrarSeccionConnections() }
+        binding.btnMenuAppearance.setOnClickListener { mostrarSeccionAppearance("home") }
+        binding.btnMenuFunctions.setOnClickListener { mostrarSeccionFunctions("apps") }
+        binding.btnMenuConnections.setOnClickListener { mostrarSeccionConnections("wifi") }
+        binding.btnMenuUser.setOnClickListener { mostrarSeccionUser() }
+        binding.btnMenuSystem.setOnClickListener { mostrarSeccionSystem("about") }
+        binding.btnMenuAdvanced.setOnClickListener { mostrarSeccionAdvanced("status") }
         binding.btnVolverSettings.setOnClickListener  { finish() }
     }
 
@@ -386,8 +406,8 @@ class SettingsActivity : AppCompatActivity() {
         cacheBotonSidebarActivo = botonActivo
 
         val botones = listOf(
-            binding.btnMenuFeatures, binding.btnMenuTheme, binding.btnMenuDisplay,
-            binding.btnMenuGeneral, binding.btnMenuUser, binding.btnMenuConnections
+            binding.btnMenuAppearance, binding.btnMenuFunctions, binding.btnMenuConnections,
+            binding.btnMenuUser, binding.btnMenuSystem, binding.btnMenuAdvanced
         )
 
         binding.sidebar.post {
@@ -530,59 +550,81 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun mostrarSeccionUser() {
         limpiarRecursosSeccionActual()
-        ultimaSeccion = "user"
+        ultimaSeccion = SettingsSection.USER.key
+        ultimoTab = "profile"
         marcarSidebarActivo(binding.btnMenuUser)
         mostrarTab(binding.contenidoSettings, "user_profile", R.layout.tab_user_profile) { view ->
             settingsUserController.bind(TabUserProfileBinding.bind(view))
         }
     }
 
-    // ── SECCIÓN: THEME ────────────────────────────────────────────────────
+    // ── SECCIÓN: APARIENCIA ───────────────────────────────────────────────
 
-    private fun mostrarSeccionTheme(tabInicial: String) {
+    private fun mostrarSeccionAppearance(tabInicial: String) {
         limpiarRecursosSeccionActual()
-        ultimaSeccion = "theme"
-        marcarSidebarActivo(binding.btnMenuTheme)
+        ultimaSeccion = SettingsSection.APPEARANCE.key
+        marcarSidebarActivo(binding.btnMenuAppearance)
         binding.contenidoSettings.removeAllViews()
 
-        val sectionBinding = SectionTabsBinding.inflate(layoutInflater, binding.contenidoSettings, false)
-        val contenido = sectionBinding.featuresContenido
+        val sectionBinding = SectionAppearanceBinding.inflate(layoutInflater, binding.contenidoSettings, false)
+        val contenido = sectionBinding.appearanceContent
         val tabs = mapOf(
-            "dashboard" to sectionBinding.tabDashboard,
-            "wallpaper" to sectionBinding.tabWallpaper,
-            "splash"    to sectionBinding.tabSplash
+            "home" to sectionBinding.tabAppearanceHome,
+            "theme" to sectionBinding.tabAppearanceTheme,
+            "display" to sectionBinding.tabAppearanceDisplay,
+            "backgrounds" to sectionBinding.tabAppearanceBackgrounds,
+            "effects" to sectionBinding.tabAppearanceEffects,
+            "lighting" to sectionBinding.tabAppearanceLighting
         )
 
-        fun marcarTab(key: String) = tabs.forEach { (k, v) ->
-            val esActiva = (k == key)
-            v.alpha = if (esActiva) 1f else 0.5f
-            v.paint.isFakeBoldText = esActiva
-            v.invalidate()
+        fun show(key: String) {
+            val resolved = key.takeIf { it in tabs } ?: "home"
+            ultimoTab = resolved
+            tabs.forEach { (tabKey, view) -> actualizarTabDisplay(view, tabKey == resolved) }
+            when (resolved) {
+                "theme" -> configurarShowAppearanceTheme(contenido)
+                "display" -> configurarShowAppearanceDisplay(contenido)
+                "backgrounds" -> configurarShowAppearanceBackgrounds(contenido)
+                "effects" -> configurarShowAppearanceEffects(contenido)
+                "lighting" -> configurarShowLed(contenido)
+                else -> configurarShowDashboard(contenido)
+            }
         }
 
-        tabs["dashboard"]?.setOnClickListener { marcarTab("dashboard"); configurarShowDashboard(contenido) }
-        tabs["wallpaper"]?.setOnClickListener { marcarTab("wallpaper"); configurarShowWallpaper(contenido) }
-        tabs["splash"]?.setOnClickListener    { marcarTab("splash");    configurarShowSplash(contenido) }
-
-        marcarTab(tabInicial)
-        when (tabInicial) {
-            "wallpaper" -> configurarShowWallpaper(contenido)
-            "splash"    -> configurarShowSplash(contenido)
-            else        -> configurarShowDashboard(contenido)
-        }
+        tabs.forEach { (key, view) -> view.setOnClickListener { show(key) } }
+        show(tabInicial)
         binding.contenidoSettings.addView(sectionBinding.root)
         settingsUiStyler.applyLightThemeContrast(sectionBinding.root)
     }
 
-    private fun configurarShowDashboard(contenido: FrameLayout) {
-        ultimoTab = "dashboard"
-        mostrarTab(contenido, "theme_dash", R.layout.tab_features_dashboard) { v ->
-            settingsThemeController.bindDashboard(TabFeaturesDashboardBinding.bind(v))
+    private fun configurarShowDashboard(
+        contenido: FrameLayout,
+        cacheKey: String = "theme_dash",
+        themeOnly: Boolean = false,
+        effectsOnly: Boolean = false
+    ) {
+        if (!effectsOnly && !themeOnly) ultimoTab = "home"
+        mostrarTab(contenido, cacheKey, R.layout.tab_features_dashboard) { v ->
+            val tab = TabFeaturesDashboardBinding.bind(v)
+            settingsThemeController.bindDashboard(tab)
+            val children = tab.dashboardSettingsContent.children.toList()
+            val themeStart = children.indexOf(tab.txtThemeVisualTitle)
+            val themeEnd = children.indexOf(tab.themeChoicesScroll)
+            val effectsStart = children.indexOf(tab.txtVisualEffectsTitle)
+            if (themeStart >= 0 && themeEnd >= themeStart && effectsStart > themeEnd) {
+                children.forEachIndexed { index, child ->
+                    child.visibility = when {
+                        themeOnly -> if (index in themeStart..themeEnd) View.VISIBLE else View.GONE
+                        effectsOnly -> if (index >= effectsStart) View.VISIBLE else View.GONE
+                        else -> if (index > themeEnd && index < effectsStart) View.VISIBLE else View.GONE
+                    }
+                }
+            }
         }
     }
 
     private fun configurarShowWallpaper(contenido: FrameLayout) {
-        ultimoTab = "wallpaper"
+        ultimoTab = "backgrounds"
         mostrarTab(contenido, "theme_wall", R.layout.tab_features_wallpaper) { v ->
             settingsThemeController.bindWallpaper(TabFeaturesWallpaperBinding.bind(v))
         }
@@ -595,58 +637,121 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    // ── SECCIÓN: DISPLAY ──────────────────────────────────────────────────
-
-    private fun mostrarSeccionDisplay(tabInicial: String) {
-        limpiarRecursosSeccionActual()
-        ultimaSeccion = "display"
-        marcarSidebarActivo(binding.btnMenuDisplay)
-        binding.contenidoSettings.removeAllViews()
-
-        val sectionBinding = SectionDisplayBinding.inflate(layoutInflater, binding.contenidoSettings, false)
-        val contenido = sectionBinding.displayContenido
-        val tabs = mapOf(
-            "darkmode"   to sectionBinding.tabDarkMode,
-            "brightness" to sectionBinding.tabBrightness,
-            "unit"       to sectionBinding.tabUnit,
-            "gps"        to sectionBinding.tabGps,
-            "noche"      to sectionBinding.tabNoche,
-            "led"        to sectionBinding.tabLed
-        )
-
-        fun marcarTab(key: String) = tabs.forEach { (k, v) ->
-            actualizarTabDisplay(v, k == key)
+    private fun configurarShowAppearanceBackgrounds(contenido: FrameLayout) {
+        mostrarTab(contenido, "appearance_backgrounds", R.layout.tab_appearance_backgrounds) { view ->
+            val group = TabAppearanceBackgroundsBinding.bind(view)
+            fun show(wallpaper: Boolean) {
+                backgroundSubtab = if (wallpaper) "wallpaper" else "splash"
+                actualizarTabDisplay(group.tabWallpaper, wallpaper)
+                actualizarTabDisplay(group.tabSplash, !wallpaper)
+                if (wallpaper) configurarShowWallpaper(group.backgroundsContent)
+                else configurarShowSplash(group.backgroundsContent)
+                ultimoTab = "backgrounds"
+            }
+            group.tabWallpaper.setOnClickListener { show(true) }
+            group.tabSplash.setOnClickListener { show(false) }
+            show(backgroundSubtab != "splash")
         }
-        tabs.forEach { (key, view) -> view.setOnClickListener { marcarTab(key); configurarTabDisplay(key, contenido) } }
+    }
 
-        marcarTab(tabInicial)
-        configurarTabDisplay(tabInicial, contenido)
-        binding.contenidoSettings.addView(sectionBinding.root)
-        settingsUiStyler.applyLightThemeContrast(sectionBinding.root)
+    private fun configurarShowAppearanceDisplay(contenido: FrameLayout) {
+        mostrarTab(contenido, "appearance_display", R.layout.tab_appearance_display) { view ->
+            val group = TabAppearanceDisplayBinding.bind(view)
+            fun show(page: String) {
+                actualizarTabDisplay(group.tabBrightness, page == "brightness")
+                actualizarTabDisplay(group.tabNight, page == "night")
+                actualizarTabDisplay(group.tabScreen, page == "screen")
+                when (page) {
+                    "night" -> configurarShowNoche(group.displayContent)
+                    "screen" -> configurarShowDarkMode(
+                        group.displayContent,
+                        "appearance_display_screen",
+                        DarkModeContent.SCREEN
+                    )
+                    else -> configurarShowBrightness(group.displayContent)
+                }
+                ultimoTab = "display"
+            }
+            group.tabBrightness.setOnClickListener { show("brightness") }
+            group.tabNight.setOnClickListener { show("night") }
+            group.tabScreen.setOnClickListener { show("screen") }
+            show("brightness")
+        }
+    }
+
+    private fun configurarShowAppearanceTheme(contenido: FrameLayout) {
+        mostrarTab(contenido, "appearance_theme", R.layout.tab_appearance_theme) { view ->
+            val group = TabAppearanceThemeBinding.bind(view)
+            fun show(visualTheme: Boolean) {
+                actualizarTabDisplay(group.tabVisualTheme, visualTheme)
+                actualizarTabDisplay(group.tabLightDarkMode, !visualTheme)
+                if (visualTheme) {
+                    configurarShowDashboard(group.themeContent, "appearance_theme_choices", themeOnly = true)
+                } else {
+                    configurarShowDarkMode(
+                        group.themeContent,
+                        "appearance_theme_mode",
+                        DarkModeContent.THEME
+                    )
+                }
+                ultimoTab = "theme"
+            }
+            group.tabVisualTheme.setOnClickListener { show(true) }
+            group.tabLightDarkMode.setOnClickListener { show(false) }
+            show(true)
+        }
+    }
+
+    private fun configurarShowAppearanceEffects(contenido: FrameLayout) {
+        mostrarTab(contenido, "appearance_effects", R.layout.tab_appearance_effects) { view ->
+            val group = TabAppearanceEffectsBinding.bind(view)
+            fun show(motion: Boolean) {
+                actualizarTabDisplay(group.tabMotion, motion)
+                actualizarTabDisplay(group.tabDashboardEffects, !motion)
+                if (motion) configurarShowDarkMode(
+                    group.effectsContent,
+                    "appearance_effects_motion",
+                    DarkModeContent.EFFECTS
+                )
+                else configurarShowDashboard(group.effectsContent, "appearance_effects_dashboard", effectsOnly = true)
+                ultimoTab = "effects"
+            }
+            group.tabMotion.setOnClickListener { show(true) }
+            group.tabDashboardEffects.setOnClickListener { show(false) }
+            show(true)
+        }
     }
 
     private fun actualizarTabDisplay(tab: TextView, activo: Boolean) {
+        tab.isSelected = activo
         tab.alpha = 1f
         tab.paint.isFakeBoldText = activo
         tab.setTextColor(settingsUiStyler.sectionTabTextColor(activo))
+        tab.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            settingsUiStyler.featureTabBackgroundColor(activo)
+        )
         tab.invalidate()
     }
 
-    private fun configurarTabDisplay(key: String, contenido: FrameLayout) {
-        ultimoTab = key
-        when (key) {
-            "brightness" -> configurarShowBrightness(contenido)
-            "unit"       -> configurarShowUnit(contenido)
-            "gps"        -> configurarShowGps(contenido)
-            "noche"      -> configurarShowNoche(contenido)
-            "led"        -> configurarShowLed(contenido)
-            else         -> configurarShowDarkMode(contenido)
-        }
-    }
-
-    private fun configurarShowDarkMode(contenido: FrameLayout) {
-        mostrarTab(contenido, "disp_dark", R.layout.tab_display_darkmode) { v ->
-            settingsDisplayController.bindDarkMode(TabDisplayDarkmodeBinding.bind(v))
+    private fun configurarShowDarkMode(
+        contenido: FrameLayout,
+        cacheKey: String,
+        content: DarkModeContent
+    ) {
+        mostrarTab(contenido, cacheKey, R.layout.tab_display_darkmode) { v ->
+            val tab = TabDisplayDarkmodeBinding.bind(v)
+            settingsDisplayController.bindDarkMode(tab)
+            tab.txtAppearanceSectionTitle.text = when (content) {
+                DarkModeContent.THEME -> "Modo claro y oscuro"
+                DarkModeContent.EFFECTS -> "Efectos y movimiento"
+                DarkModeContent.SCREEN -> "Pantalla encendida"
+            }
+            tab.rowAppearanceMode.visibility = if (content == DarkModeContent.THEME) View.VISIBLE else View.GONE
+            tab.rowKeepScreenOn.visibility = if (content == DarkModeContent.SCREEN) View.VISIBLE else View.GONE
+            val effectsVisibility = if (content == DarkModeContent.EFFECTS) View.VISIBLE else View.GONE
+            tab.rowMotionPresets.visibility = effectsVisibility
+            tab.layoutMotionCustom.visibility = effectsVisibility
+            tab.rowReduceMotionDriving.visibility = effectsVisibility
         }
     }
 
@@ -702,47 +807,39 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    // ── SECCIÓN: GENERAL ──────────────────────────────────────────────────
+    // ── SECCIÓN: SISTEMA ──────────────────────────────────────────────────
 
-    private fun mostrarSeccionGeneral(tabInicial: String) {
+    private fun mostrarSeccionSystem(tabInicial: String) {
         limpiarRecursosSeccionActual()
-        ultimaSeccion = "general"
-        marcarSidebarActivo(binding.btnMenuGeneral)
+        ultimaSeccion = SettingsSection.SYSTEM.key
+        marcarSidebarActivo(binding.btnMenuSystem)
         binding.contenidoSettings.removeAllViews()
 
-        val sectionBinding = SectionGeneralBinding.inflate(layoutInflater, binding.contenidoSettings, false)
-        val c = sectionBinding.generalContenido
+        val sectionBinding = SectionSystemBinding.inflate(layoutInflater, binding.contenidoSettings, false)
+        val c = sectionBinding.systemContent
         val tabs = mapOf(
-            "about"    to sectionBinding.tabAbout,
-            "update"   to sectionBinding.tabUpdate,
-            "exit"     to sectionBinding.tabExit,
-            "permisos" to sectionBinding.tabPermisos,
-            "health"   to sectionBinding.tabHealth,
-            "radio"    to sectionBinding.tabRadio
+            "permissions" to sectionBinding.tabSystemPermissions,
+            "update" to sectionBinding.tabSystemUpdate,
+            "about" to sectionBinding.tabSystemAbout,
+            "actions" to sectionBinding.tabSystemActions
         )
 
-        fun marcar(key: String) = tabs.forEach { (k, view) ->
-            view.alpha = if (k == key) 1f else 0.5f
-            view.paint.isFakeBoldText = k == key
-            view.invalidate()
+        fun show(key: String) {
+            val resolved = key.takeIf { it in tabs } ?: "about"
+            ultimoTab = resolved
+            tabs.forEach { (tabKey, view) -> actualizarTabDisplay(view, tabKey == resolved) }
+            when (resolved) {
+                "permissions" -> configurarShowPermisos(c)
+                "update" -> configurarShowUpdate(c)
+                "actions" -> configurarShowExit(c)
+                else -> configurarShowAbout(c)
+            }
         }
 
-        tabs.forEach { (k, view) -> view.setOnClickListener { marcar(k); configurarTabGeneral(k, c) } }
-        marcar(tabInicial)
-        configurarTabGeneral(tabInicial, c)
+        tabs.forEach { (key, view) -> view.setOnClickListener { show(key) } }
+        show(tabInicial)
         binding.contenidoSettings.addView(sectionBinding.root)
-    }
-
-    private fun configurarTabGeneral(key: String, c: FrameLayout) {
-        ultimoTab = key
-        when (key) {
-            "update"   -> configurarShowUpdate(c)
-            "exit"     -> configurarShowExit(c)
-            "permisos" -> configurarShowPermisos(c)
-            "health"   -> configurarShowHealth(c)
-            "radio"    -> configurarShowRadio(c)
-            else       -> configurarShowAbout(c)
-        }
+        settingsUiStyler.applyLightThemeContrast(sectionBinding.root)
     }
 
     private fun configurarShowRadio(c: FrameLayout) {
@@ -779,29 +876,61 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun configurarShowHealth(c: FrameLayout) {
-        // FIX-AUDIT-1: el bind + los collectors van en onShow (corre en cada entrada,
-        // también al reusar la vista cacheada), no en init. Antes, al volver a Health
-        // desde otra tab, la vista se reusaba, init NO corría y los collectors —ya
-        // cancelados por mostrarTab— no se relanzaban → estado congelado.
+    private fun mostrarSeccionAdvanced(tabInicial: String) {
+        limpiarRecursosSeccionActual()
+        ultimaSeccion = SettingsSection.ADVANCED.key
+        marcarSidebarActivo(binding.btnMenuAdvanced)
+        binding.contenidoSettings.removeAllViews()
+
+        val sectionBinding = SectionAdvancedBinding.inflate(layoutInflater, binding.contenidoSettings, false)
+        val content = sectionBinding.advancedContent
+        val tabs = mapOf(
+            "status" to sectionBinding.tabAdvancedStatus,
+            "telemetry" to sectionBinding.tabAdvancedTelemetry,
+            "logs" to sectionBinding.tabAdvancedLogs,
+            "diagnostics" to sectionBinding.tabAdvancedDiagnostics
+        )
+
+        fun show(key: String) {
+            val resolved = key.takeIf { it in tabs } ?: "status"
+            ultimoTab = resolved
+            tabs.forEach { (tabKey, view) -> actualizarTabDisplay(view, tabKey == resolved) }
+            val page = when (resolved) {
+                "telemetry" -> SettingsHealthStatusController.AdvancedPage.TELEMETRY
+                "logs" -> SettingsHealthStatusController.AdvancedPage.LOGS
+                "diagnostics" -> SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS
+                else -> SettingsHealthStatusController.AdvancedPage.STATUS
+            }
+            configurarShowAdvancedPage(content, resolved, page)
+        }
+
+        tabs.forEach { (key, view) -> view.setOnClickListener { show(key) } }
+        show(tabInicial)
+        binding.contenidoSettings.addView(sectionBinding.root)
+        settingsUiStyler.applyLightThemeContrast(sectionBinding.root)
+    }
+
+    private fun configurarShowAdvancedPage(
+        c: FrameLayout,
+        key: String,
+        page: SettingsHealthStatusController.AdvancedPage
+    ) {
         mostrarTab(
-            c, "gen_health", R.layout.tab_general_health,
+            c, "advanced_$key", R.layout.tab_general_health,
             onShow = { v ->
                 val tabBinding = TabGeneralHealthBinding.bind(v)
-                // Re-escaneo completo al entrar; las emisiones posteriores de health
-                // reutilizan la caché estática (~4s) en vez de machacar el main thread.
                 LauncherDiagnostics.invalidateStaticCache()
                 settingsHealthStatusController.bind(tabBinding, LauncherEventBus.health.value)
-                settingsCanLogController.bind(tabBinding)
+                if (page == SettingsHealthStatusController.AdvancedPage.LOGS) {
+                    settingsCanLogController.bind(tabBinding)
+                }
+                settingsHealthStatusController.showOnlySection(v, tabBinding, page)
                 sectionStateJob = settingsHealthStatusController.startLiveUpdates(tabBinding) { state ->
                     settingsCanLogController.updateCanLogState(tabBinding, state)
+                    settingsHealthStatusController.showOnlySection(v, tabBinding, page)
                 }
             }
-        ) { v ->
-            // Secciones colapsables: agrupa las ~20 filas en bloques desplegables (por defecto
-            // colapsados) para poder navegar y llegar al final sin scroll infinito.
-            settingsHealthStatusController.setupCollapsibleSections(v, TabGeneralHealthBinding.bind(v))
-        }
+        ) { }
     }
 
     private fun detenerRegistroCanConPermiso() {
@@ -833,31 +962,32 @@ class SettingsActivity : AppCompatActivity() {
 
     // ── SECCIÓN: CONNECTIONS ──────────────────────────────────────────────
 
-    private fun mostrarSeccionConnections() {
+    private fun mostrarSeccionConnections(tabInicial: String) {
         limpiarRecursosSeccionActual()
-        ultimaSeccion = "connections"
+        ultimaSeccion = SettingsSection.CONNECTIONS.key
         marcarSidebarActivo(binding.btnMenuConnections)
         binding.contenidoSettings.removeAllViews()
 
         val sectionBinding = SectionConnectionsBinding.inflate(layoutInflater, binding.contenidoSettings, false)
         val c    = sectionBinding.connectionsContenido
         val tabW = sectionBinding.tabWifi
-        val tabC = sectionBinding.tabCelular
+        val tabR = sectionBinding.tabRadio
 
         fun marcar(k: String) {
-            tabW.alpha = if (k == "wifi") 1f else 0.5f
-            tabC.alpha = if (k == "cell") 1f else 0.5f
+            actualizarTabDisplay(tabW, k == "wifi")
+            actualizarTabDisplay(tabR, k == "radio")
+            ultimoTab = k
             if (k == "wifi") {
                 configurarShowWifi(c)
             } else {
                 settingsWifiController.clearSection()
-                configurarShowCelular(c)
+                configurarShowRadio(c)
             }
         }
 
         tabW.setOnClickListener { marcar("wifi") }
-        tabC.setOnClickListener { marcar("cell") }
-        marcar("wifi")
+        tabR.setOnClickListener { marcar("radio") }
+        marcar(if (tabInicial == "radio") "radio" else "wifi")
         binding.contenidoSettings.addView(sectionBinding.root)
     }
 
@@ -868,58 +998,43 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun configurarShowCelular(c: FrameLayout) {
-        mostrarTab(c, "conn_cell", R.layout.section_reservada) { v ->
-            val tabBinding = SectionReservadaBinding.bind(v)
-            tabBinding.txtReservadaNombre.text = "Cellular"
-            tabBinding.txtReservadaInfo.text   = "No SIM support."
-        }
-    }
+    // ── SECCIÓN: FUNCIONES ────────────────────────────────────────────────
 
-    // ── SECCIÓN: FEATURES ─────────────────────────────────────────────────
-
-    private fun mostrarSeccionFeatures(tabInicial: String) {
+    private fun mostrarSeccionFunctions(tabInicial: String) {
         limpiarRecursosSeccionActual()
-        ultimaSeccion = "features"
-        marcarSidebarActivo(binding.btnMenuFeatures)
+        ultimaSeccion = SettingsSection.FUNCTIONS.key
+        marcarSidebarActivo(binding.btnMenuFunctions)
         binding.contenidoSettings.removeAllViews()
 
-        val sectionBinding = SectionFeaturesRealBinding.inflate(layoutInflater, binding.contenidoSettings, false)
-        val c = sectionBinding.featuresRealContenido
+        val sectionBinding = SectionFunctionsBinding.inflate(layoutInflater, binding.contenidoSettings, false)
+        val c = sectionBinding.functionsContent
         val tabs = mapOf(
-            "gen" to sectionBinding.tabFeatGeneral,
-            "mus" to sectionBinding.tabFeatMusic,
-            "aut" to sectionBinding.tabFeatAutomation,
-            "drv" to sectionBinding.tabFeatDriver
+            "music" to sectionBinding.tabFunctionsMusic,
+            "apps" to sectionBinding.tabFunctionsApps,
+            "automation" to sectionBinding.tabFunctionsAutomation,
+            "driving" to sectionBinding.tabFunctionsDriving,
+            "location" to sectionBinding.tabFunctionsLocation
         )
 
         fun marcar(k: String) {
+            val resolved = k.takeIf { it in tabs } ?: "apps"
             tabs.forEach { (key, view) ->
-                val activo = (key == k)
-                view.alpha = if (activo) 1f else 0.6f
-                view.paint.isFakeBoldText = activo
-                view.setTextColor(if (activo) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
-                view.backgroundTintList = android.content.res.ColorStateList.valueOf(
-                    settingsUiStyler.featureTabBackgroundColor(activo)
-                )
-                view.invalidate()
+                actualizarTabDisplay(view, key == resolved)
             }
-            configurarTabFeatures(k, c)
+            ultimoTab = resolved
+            when (resolved) {
+                "music" -> configurarShowMusic(c)
+                "automation" -> configurarShowAutomation(c)
+                "driving" -> configurarShowFunctionsDriving(c)
+                "location" -> configurarShowGps(c)
+                else -> configurarShowFeaturesGen(c)
+            }
         }
 
         tabs.forEach { (k, view) -> view.setOnClickListener { marcar(k) } }
-        marcar(tabInicial.take(3))
+        marcar(tabInicial)
         binding.contenidoSettings.addView(sectionBinding.root)
-    }
-
-    private fun configurarTabFeatures(k: String, c: FrameLayout) {
-        ultimoTab = k
-        when (k) {
-            "mus" -> configurarShowMusic(c)
-            "aut" -> configurarShowAutomation(c)
-            "drv" -> configurarShowDriver(c)
-            else  -> configurarShowFeaturesGen(c)
-        }
+        settingsUiStyler.applyLightThemeContrast(sectionBinding.root)
     }
 
     private fun configurarShowFeaturesGen(c: FrameLayout) {
@@ -986,7 +1101,7 @@ class SettingsActivity : AppCompatActivity() {
         
         view.findViewById<android.widget.Button>(R.id.btnAccept).setOnClickListener {
             onAccept()
-            mostrarSeccionFeatures("automation")
+            mostrarSeccionFunctions("automation")
             dialog.dismiss()
         }
         view.findViewById<android.widget.Button>(R.id.btnCancel).setOnClickListener {
@@ -1003,6 +1118,22 @@ class SettingsActivity : AppCompatActivity() {
     private fun configurarShowDriver(c: FrameLayout) {
         mostrarTab(c, "feat_drv", R.layout.tab_feautres_driver) { v ->
             settingsFeaturesController.bindDriver(TabFeautresDriverBinding.bind(v))
+        }
+    }
+
+    private fun configurarShowFunctionsDriving(contenido: FrameLayout) {
+        mostrarTab(contenido, "functions_driving", R.layout.tab_functions_driving) { view ->
+            val group = TabFunctionsDrivingBinding.bind(view)
+            fun show(assistant: Boolean) {
+                actualizarTabDisplay(group.tabAssistant, assistant)
+                actualizarTabDisplay(group.tabUnits, !assistant)
+                if (assistant) configurarShowDriver(group.drivingContent)
+                else configurarShowUnit(group.drivingContent)
+                ultimoTab = "driving"
+            }
+            group.tabAssistant.setOnClickListener { show(true) }
+            group.tabUnits.setOnClickListener { show(false) }
+            show(true)
         }
     }
 

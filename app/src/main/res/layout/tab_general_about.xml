@@ -36,7 +36,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Device"
+                android:text="Dispositivo"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat" />
@@ -67,7 +67,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Model"
+                android:text="Modelo"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat" />
@@ -160,7 +160,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="App version"
+                android:text="Versión de la app"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat" />

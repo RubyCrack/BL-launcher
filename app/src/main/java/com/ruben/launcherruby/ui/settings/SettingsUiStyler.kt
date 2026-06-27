@@ -60,7 +60,7 @@ class SettingsUiStyler(
         }
 
     fun updateThemeChip(chip: TextView, theme: String, lightTheme: Boolean) {
-        val current = chip.text == theme
+        val current = chip.tag == theme || chip.text == theme
         chip.setTextColor(themeChipTextColor(current, lightTheme))
         (chip.background as? GradientDrawable)?.apply {
             applyThemeChipBackground(current, lightTheme)
@@ -69,14 +69,16 @@ class SettingsUiStyler(
 
     fun sectionTabTextColor(active: Boolean): Int =
         when {
-            active && isLightThemeActive() -> LIGHT_TEXT_PRIMARY
-            active -> Color.WHITE
+            active -> Color.BLACK
             isLightThemeActive() -> LIGHT_TEXT_SECONDARY
             else -> COLOR_INACTIVO
         }
 
-    fun featureTabBackgroundColor(active: Boolean): Int =
-        if (active) DARK_CHIP_ACTIVE_BG else DARK_CHIP_BG
+    fun featureTabBackgroundColor(active: Boolean): Int = when {
+        active -> DARK_CHIP_ACTIVE_BG
+        isLightThemeActive() -> LIGHT_CHIP_BG
+        else -> DARK_CHIP_BG
+    }
 
     private fun normalizeDirectBlocks(root: View) {
         val content = when (root) {
@@ -151,6 +153,14 @@ class SettingsUiStyler(
     }
 
     private fun adjustLightThemeText(textView: TextView) {
+        if (textView.tag == TAG_KEEP_LIGHT_TEXT) {
+            textView.setTextColor(Color.WHITE)
+            return
+        }
+        if (textView.tag == TAG_SECTION_TAB) {
+            textView.setTextColor(sectionTabTextColor(textView.isSelected))
+            return
+        }
         if (textView.background != null) return
 
         val actual = textView.currentTextColor
@@ -198,6 +208,8 @@ class SettingsUiStyler(
     }
 
     private companion object {
+        private const val TAG_SECTION_TAB = "settings_section_tab"
+        private const val TAG_KEEP_LIGHT_TEXT = "settings_keep_light_text"
         private val COLOR_INACTIVO = "#BBFFFFFF".toColorInt()
         private val LIGHT_TEXT_PRIMARY = "#252936".toColorInt()
         private val LIGHT_TEXT_SECONDARY = "#626978".toColorInt()

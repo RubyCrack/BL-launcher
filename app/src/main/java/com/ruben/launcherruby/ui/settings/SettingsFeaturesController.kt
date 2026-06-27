@@ -28,30 +28,11 @@ class SettingsFeaturesController(
 
     fun bindFeaturesGen(binding: TabFeautresGeneralBinding) {
         configurarToggle(binding.btnWidgetOff, binding.btnWidgetOn, Prefs.Key.SHOW_ANDROID_WIDGET, true)
-
-        val btnNever = binding.btnReturnNever
-        val btn30s   = binding.btnReturn30s
-        val btn1m    = binding.btnReturn1m
-
-        fun updReturn(m: String) {
-            actualizarEstadoBoton(btnNever, m == "never")
-            actualizarEstadoBoton(btn30s,   m == "30s")
-            actualizarEstadoBoton(btn1m,    m == "1m")
-        }
-
-        btnNever.setOnClickListener { profilePrefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "never"); updReturn("never") }
-        btn30s.setOnClickListener   { profilePrefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s");   updReturn("30s") }
-        btn1m.setOnClickListener    { profilePrefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "1m");    updReturn("1m") }
-
-        val valorActual = profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
-        updReturn(valorActual)
         settingsAppSelectorController.bindFeatureGeneralApps(binding)
     }
 
     fun bindAutomation(binding: TabFeaturesAutomationBinding) {
-        val swReturn  = binding.switchReturnHome
         val swLaunch  = binding.switchAutoLaunchApps
-        val swSpeed   = binding.switchSpeedHmi
         val swThermal = binding.switchThermalWatchdog
 
         // 1. Smart App Start
@@ -62,22 +43,24 @@ class SettingsFeaturesController(
 
         settingsAppSelectorController.bindAutomationApps(binding)
 
-        // 2. Auto Return
-        val modo = try {
-            profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
-        } catch (e: Exception) { "30s" }
-        swReturn.isChecked = modo != "never"
-        swReturn.setOnCheckedChangeListener { _, b ->
-            profilePrefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, if (b) "30s" else "never")
+        val returnButtons = listOf(
+            binding.btnReturnNever to AutoReturnSettingPolicy.NEVER,
+            binding.btnReturn30s to AutoReturnSettingPolicy.THIRTY_SECONDS,
+            binding.btnReturn1m to AutoReturnSettingPolicy.ONE_MINUTE
+        )
+        fun selectReturnMode(value: String, persist: Boolean) {
+            val normalized = AutoReturnSettingPolicy.normalize(value)
+            if (persist) profilePrefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, normalized)
+            returnButtons.forEach { (button, mode) ->
+                actualizarEstadoBoton(button, mode == normalized)
+            }
+        }
+        selectReturnMode(profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s"), false)
+        returnButtons.forEach { (button, mode) ->
+            button.setOnClickListener { selectReturnMode(mode, true) }
         }
 
-        // 3. Speed-Adaptive HMI
-        swSpeed.isChecked = profilePrefs.getBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, Prefs.Default.SPEED_ADAPTIVE_HMI)
-        swSpeed.setOnCheckedChangeListener { _, b ->
-            profilePrefs.putBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, b)
-        }
-
-        // 4. Thermal Watchdog
+        // 3. Thermal Watchdog
         swThermal.isChecked = profilePrefs.getBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, Prefs.Default.THERMAL_WATCHDOG_ON)
         swThermal.setOnCheckedChangeListener { _, activo -> handleThermalWatchdogChange(swThermal, activo) }
     }
@@ -108,5 +91,12 @@ class SettingsFeaturesController(
 
     fun bindDriver(binding: TabFeautresDriverBinding) {
         configurarToggle(binding.btnDriverOff, binding.btnDriverOn, Prefs.Key.DRIVER_ASSIST, false)
+        binding.switchSpeedHmi.isChecked = profilePrefs.getBoolean(
+            Prefs.Key.SPEED_ADAPTIVE_HMI,
+            Prefs.Default.SPEED_ADAPTIVE_HMI
+        )
+        binding.switchSpeedHmi.setOnCheckedChangeListener { _, enabled ->
+            profilePrefs.putBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, enabled)
+        }
     }
 }

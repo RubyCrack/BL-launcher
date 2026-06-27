@@ -59,24 +59,7 @@
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/btnMenuFeatures"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:layout_marginBottom="4dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:drawablePadding="18dp"
-            android:drawableStart="@drawable/ic_sidebar_features"
-            android:focusable="true"
-            android:fontFamily="@font/montserrat"
-            android:gravity="center_vertical"
-            android:paddingHorizontal="16dp"
-            android:text="Features"
-            android:textColor="#FFFFFF"
-            android:textSize="17sp" />
-
-        <TextView
-            android:id="@+id/btnMenuTheme"
+            android:id="@+id/btnMenuAppearance"
             android:layout_width="match_parent"
             android:layout_height="64dp"
             android:layout_marginBottom="4dp"
@@ -88,58 +71,24 @@
             android:fontFamily="@font/montserrat"
             android:gravity="center_vertical"
             android:paddingHorizontal="16dp"
-            android:text="Theme"
+            android:text="Apariencia"
             android:textColor="#FFFFFF"
             android:textSize="17sp" />
 
         <TextView
-            android:id="@+id/btnMenuDisplay"
+            android:id="@+id/btnMenuFunctions"
             android:layout_width="match_parent"
             android:layout_height="64dp"
             android:layout_marginBottom="4dp"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:drawablePadding="18dp"
-            android:drawableStart="@drawable/ic_sidebar_display"
+            android:drawableStart="@drawable/ic_sidebar_features"
             android:focusable="true"
             android:fontFamily="@font/montserrat"
             android:gravity="center_vertical"
             android:paddingHorizontal="16dp"
-            android:text="Display"
-            android:textColor="#FFFFFF"
-            android:textSize="17sp" />
-
-        <TextView
-            android:id="@+id/btnMenuGeneral"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:layout_marginBottom="4dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:drawablePadding="18dp"
-            android:drawableStart="@drawable/ic_sidebar_general"
-            android:focusable="true"
-            android:fontFamily="@font/montserrat"
-            android:gravity="center_vertical"
-            android:paddingHorizontal="16dp"
-            android:text="General"
-            android:textColor="#FFFFFF"
-            android:textSize="17sp" />
-
-        <TextView
-            android:id="@+id/btnMenuUser"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:layout_marginBottom="4dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:drawablePadding="18dp"
-            android:drawableStart="@drawable/ic_sidebar_user"
-            android:focusable="true"
-            android:fontFamily="@font/montserrat"
-            android:gravity="center_vertical"
-            android:paddingHorizontal="16dp"
-            android:text="User"
+            android:text="Funciones"
             android:textColor="#FFFFFF"
             android:textSize="17sp" />
 
@@ -156,7 +105,58 @@
             android:fontFamily="@font/montserrat"
             android:gravity="center_vertical"
             android:paddingHorizontal="16dp"
-            android:text="Connections"
+            android:text="Conexiones"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/btnMenuUser"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginBottom="4dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:drawablePadding="18dp"
+            android:drawableStart="@drawable/ic_sidebar_user"
+            android:focusable="true"
+            android:fontFamily="@font/montserrat"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="16dp"
+            android:text="Usuario"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/btnMenuSystem"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginBottom="4dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:drawablePadding="18dp"
+            android:drawableStart="@drawable/ic_sidebar_general"
+            android:focusable="true"
+            android:fontFamily="@font/montserrat"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="16dp"
+            android:text="Sistema"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/btnMenuAdvanced"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginBottom="4dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:drawablePadding="18dp"
+            android:drawableStart="@drawable/ic_sidebar_display"
+            android:focusable="true"
+            android:fontFamily="@font/montserrat"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="16dp"
+            android:text="Avanzado"
             android:textColor="#FFFFFF"
             android:textSize="17sp" />
 
