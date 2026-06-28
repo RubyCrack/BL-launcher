@@ -77,8 +77,9 @@ object BlurUtils {
                     scriptBlur?.setRadius(25f)
                     allocIn = Allocation.createFromBitmap(rs, downscaled)
                     
-                    // allocOut se asocia temporalmente a uno de los bitmaps
-                    allocOut = Allocation.createFromBitmap(rs, outputBitmaps!![0])
+                    // allocOut se crea con el mismo tipo/dimensiones que allocIn, pero NO asociado
+                    // a un bitmap, lo que previene que scriptBlur contamine el búfer en uso por la UI.
+                    allocOut = Allocation.createTyped(rs, allocIn!!.type)
                 }
 
                 // Alternar buffer de salida

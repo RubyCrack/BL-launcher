@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -459,7 +460,7 @@ object JancarCanBusClient {
         val throttle = parcel.readInt()
 
         val now = SystemClock.elapsedRealtime()
-        _state.value = _state.value.copy(
+        _state.update { it.copy(
             connected = true,
             gear = gear,
             rangeKm = if (range >= 0) range else UNKNOWN_INT,
@@ -469,7 +470,7 @@ object JancarCanBusClient {
             ambientTemp = ambient.toExteriorTemperatureInt(),
             lastDashboardAtMs = now,
             lastEvent = "dashboard"
-        )
+        ) }
 
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
             val logStr = "gear=$gear odo=$odo range=$range rpm=$rpm speed=$speed " +
@@ -489,12 +490,12 @@ object JancarCanBusClient {
     private fun readCabin(parcel: Parcel) {
         val cabin = readCabinSnapshot(parcel)
         val previousCabin = _state.value.cabin
-        _state.value = _state.value.copy(
+        _state.update { it.copy(
             connected = true,
             cabin = cabin,
             lastCabinAtMs = SystemClock.elapsedRealtime(),
             lastEvent = "cabin"
-        )
+        ) }
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
             val diagnostic = "${cabin.toLogString()} open=${cabin.openParts()} " +
                 "simpleDoorMask=${cabin.simpleDoorMask().asLogValue()}"
@@ -542,10 +543,10 @@ object JancarCanBusClient {
         )
 
     private fun publishConnection(connected: Boolean, event: String) {
-        _state.value = _state.value.copy(
+        _state.update { it.copy(
             connected = connected,
             lastEvent = event
-        )
+        ) }
     }
 
     private fun IntArray.getOrUnknown(index: Int): Int =
@@ -606,14 +607,14 @@ object JancarCanBusClient {
     }
 
     private fun publishLight(left: Int, right: Int, emergency: Int) {
-        _state.value = _state.value.copy(
+        _state.update { it.copy(
             connected = true,
             leftTurn = left,
             rightTurn = right,
             hazard = emergency,
             lastLightAtMs = SystemClock.elapsedRealtime(),
             lastEvent = "light"
-        )
+        ) }
     }
 
     private fun readRadar(parcel: Parcel) {
