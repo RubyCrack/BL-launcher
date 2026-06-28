@@ -524,6 +524,9 @@ class SettingsActivity : AppCompatActivity() {
                 isFillViewport = true
                 overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
                 setPadding(0, 0, 0, dpSettings(28))
+                if (contenido.parent != null) {
+                    (contenido.parent as? ViewGroup)?.removeView(contenido)
+                }
                 addView(
                     contenido,
                     ViewGroup.LayoutParams(
@@ -613,19 +616,28 @@ class SettingsActivity : AppCompatActivity() {
         mostrarTab(contenido, cacheKey, R.layout.tab_features_dashboard) { v ->
             val tab = TabFeaturesDashboardBinding.bind(v)
             settingsThemeController.bindDashboard(tab)
-            val children = tab.dashboardSettingsContent.children.toList()
-            val themeStart = children.indexOf(tab.txtThemeVisualTitle)
-            val themeEnd = children.indexOf(tab.themeChoicesScroll)
-            val effectsStart = children.indexOf(tab.txtVisualEffectsTitle)
-            if (themeStart >= 0 && themeEnd >= themeStart && effectsStart > themeEnd) {
-                children.forEachIndexed { index, child ->
-                    child.visibility = when {
-                        themeOnly -> if (index in themeStart..themeEnd) View.VISIBLE else View.GONE
-                        effectsOnly -> if (index >= effectsStart) View.VISIBLE else View.GONE
-                        else -> if (index > themeEnd && index < effectsStart) View.VISIBLE else View.GONE
-                    }
-                }
-            }
+            applyDashboardVisibility(tab, themeOnly, effectsOnly)
+        }
+    }
+
+    private fun applyDashboardVisibility(
+        tab: TabFeaturesDashboardBinding,
+        themeOnly: Boolean,
+        effectsOnly: Boolean
+    ) {
+        val children = tab.dashboardSettingsContent.children.toList()
+        val themeStart = children.indexOf(tab.txtThemeVisualTitle)
+        val themeEnd = children.indexOf(tab.themeChoicesScroll)
+        val effectsStart = children.indexOf(tab.txtVisualEffectsTitle)
+        if (themeStart < 0 || themeEnd < themeStart || effectsStart <= themeEnd) return
+
+        children.forEachIndexed { index, child ->
+            val isTheme = index in themeStart..themeEnd
+            val isEffects = index >= effectsStart
+            val isOther = index > themeEnd && index < effectsStart
+            
+            val isVisible = if (themeOnly) isTheme else if (effectsOnly) isEffects else isOther
+            child.visibility = if (isVisible) View.VISIBLE else View.GONE
         }
     }
 

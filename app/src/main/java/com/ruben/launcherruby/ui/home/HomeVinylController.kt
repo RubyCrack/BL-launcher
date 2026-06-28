@@ -118,8 +118,10 @@ class HomeVinylController(
                     delay(VINYL_FRAME_DELAY_MS)
                 }
             } finally {
-                card.setLayerType(View.LAYER_TYPE_NONE, null)
-                vinylSpinJob = null
+                if (vinylSpinJob == coroutineContext[Job]) {
+                    card.setLayerType(View.LAYER_TYPE_NONE, null)
+                    vinylSpinJob = null
+                }
             }
         }
     }

@@ -10,6 +10,7 @@ import android.os.Parcel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Cliente PASIVO de solo escucha para com.jancar.btservice.bluetooth.IBluetooth (Fase A llamada).
@@ -186,11 +187,13 @@ object JancarBluetoothClient {
         }
     }
 
-    private inline fun update(event: String, transform: (BtSnapshot) -> BtSnapshot) {
-        _snapshot.value = transform(_snapshot.value).copy(
-            lastSampleAtMs = android.os.SystemClock.elapsedRealtime(),
-            lastEvent = event
-        )
+    private inline fun update(event: String, crossinline transform: (BtSnapshot) -> BtSnapshot) {
+        _snapshot.update { previous ->
+            transform(previous).copy(
+                lastSampleAtMs = android.os.SystemClock.elapsedRealtime(),
+                lastEvent = event
+            )
+        }
     }
 
     private fun log(message: String) = CanBusDiagnosticLogger.log(message)

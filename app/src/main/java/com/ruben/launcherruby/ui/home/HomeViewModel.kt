@@ -59,10 +59,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     // Caché selectiva: solo String.format (voltaje ~15μs) y formatBoost (~10μs)
     // Int.toString() y template strings son baratos (~0.5μs) — no necesitan caché.
-    private var lastVoltage: Float = Float.NaN
-    private var lastVoltageText: String = "--"
-    private var lastBoost: Float = Float.NaN
-    private var lastBoostText: String = "-- bar"
+    @Volatile private var lastVoltage: Float = Float.NaN
+    @Volatile private var lastVoltageText: String = "--"
+    @Volatile private var lastBoost: Float = Float.NaN
+    @Volatile private var lastBoostText: String = "-- bar"
 
     private fun createTelemetryUiState(
         state: CarTelemetryManager.CarState,
@@ -73,11 +73,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val coolantText = if (HomeTelemetryFormatter.isKnownTelemetry(state.coolantTemp)) "${state.coolantTemp}°C" else "--"
         val loadText = if (!HomeTelemetryFormatter.isUnknownTelemetry(state.engineLoad)) "${state.engineLoad.toInt()}%" else "--"
 
-        if (state.batteryVoltage != lastVoltage) {
+        if (state.batteryVoltage != lastVoltage && !(state.batteryVoltage.isNaN() && lastVoltage.isNaN())) {
             lastVoltageText = if (!HomeTelemetryFormatter.isUnknownTelemetry(state.batteryVoltage)) String.format(java.util.Locale.US, "%.1fv", state.batteryVoltage) else "--"
             lastVoltage = state.batteryVoltage
         }
-        if (state.turboBoost != lastBoost) {
+        if (state.turboBoost != lastBoost && !(state.turboBoost.isNaN() && lastBoost.isNaN())) {
             lastBoostText = HomeTelemetryFormatter.formatBoost(state.turboBoost)
             lastBoost = state.turboBoost
         }
