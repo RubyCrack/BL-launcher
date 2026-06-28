@@ -4,7 +4,7 @@
     <!-- Estado seleccionado: píldora blanca sólida -->
     <item android:state_selected="true">
         <shape android:shape="rectangle">
-            <solid android:color="#FFFFFF" />
+            <solid android:color="#DCE1E8" />
             <corners android:radius="20dp" />
         </shape>
     </item>

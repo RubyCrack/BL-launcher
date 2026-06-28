@@ -3,7 +3,9 @@ package com.ruben.launcherruby.ui.settings
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -13,10 +15,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
 import androidx.core.view.children
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.ui.views.AnimatedGradientView
 
 class SettingsUiStyler(
     private val context: Context,
@@ -29,7 +33,35 @@ class SettingsUiStyler(
     }
 
     fun applyLightThemeContrast(root: View) {
-        adjustLightThemeContrast(root)
+        adjustLightThemeContrast(root, preserveSurfaceText = false)
+    }
+
+    fun applySettingsChrome(
+        animatedBackground: AnimatedGradientView,
+        sidebarContainer: MaterialCardView,
+        sidebar: View,
+        sidebarSelection: View,
+        backButton: TextView
+    ) {
+        val palette = activePalette()
+        if (palette != null) {
+            animatedBackground.setColores(palette.backgroundPrimary, palette.backgroundSecondary)
+        }
+
+        sidebarContainer.setCardBackgroundColor(palette?.sidebarSurface ?: DARK_SIDEBAR_SURFACE)
+        sidebarContainer.cardElevation = dp(2).toFloat()
+        sidebarContainer.radius = dp(18).toFloat()
+        sidebarContainer.strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE
+        sidebar.background = null
+        sidebarSelection.background = roundedSurface(
+            palette?.sidebarSelection ?: DARK_SIDEBAR_SELECTION,
+            radiusDp = 14
+        )
+        backButton.background = roundedSurface(
+            palette?.backSurface ?: DARK_BACK_SURFACE,
+            radiusDp = 12,
+            strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE
+        )
     }
 
     fun dp(value: Int): Int =
@@ -40,22 +72,25 @@ class SettingsUiStyler(
 
     fun createThemeBackground(active: Boolean, lightTheme: Boolean = isLightThemeActive()) =
         GradientDrawable().apply {
+            val palette = SettingsPalettePolicy.forTheme(if (lightTheme) "Light" else null)
             setColor(
                 when {
+                    active && palette != null -> palette.selectedSurface
                     active -> Color.BLACK
-                    lightTheme -> LIGHT_CHIP_BG
+                    palette != null -> palette.controlSurface
                     else -> DARK_CHIP_BG
                 }
             )
             cornerRadius = CHIP_CORNER_RADIUS
-            if (active) setStroke(CHIP_STROKE_ACTIVE_WIDTH, Color.WHITE)
-            else if (lightTheme) setStroke(CHIP_STROKE_LIGHT_WIDTH, LIGHT_STROKE)
+            if (active && palette == null) setStroke(CHIP_STROKE_ACTIVE_WIDTH, Color.WHITE)
+            else if (palette != null) setStroke(CHIP_STROKE_LIGHT_WIDTH, palette.cardStroke)
         }
 
     fun themeChipTextColor(active: Boolean, lightTheme: Boolean = isLightThemeActive()): Int =
         when {
+            active && lightTheme -> activePalette()?.textPrimary ?: LIGHT_TEXT_PRIMARY
             active -> Color.WHITE
-            lightTheme -> LIGHT_TEXT_SECONDARY
+            lightTheme -> activePalette()?.textSecondary ?: LIGHT_TEXT_SECONDARY
             else -> COLOR_INACTIVO
         }
 
@@ -69,15 +104,48 @@ class SettingsUiStyler(
 
     fun sectionTabTextColor(active: Boolean): Int =
         when {
+            active && isLightThemeActive() -> activePalette()?.textPrimary ?: LIGHT_TEXT_PRIMARY
             active -> Color.BLACK
-            isLightThemeActive() -> LIGHT_TEXT_SECONDARY
+            isLightThemeActive() -> activePalette()?.textSecondary ?: LIGHT_TEXT_SECONDARY
             else -> COLOR_INACTIVO
         }
 
     fun featureTabBackgroundColor(active: Boolean): Int = when {
+        isLightThemeActive() && active -> activePalette()?.selectedSurface ?: LIGHT_CHIP_BG
+        isLightThemeActive() -> activePalette()?.controlSurface ?: LIGHT_CHIP_BG
         active -> DARK_CHIP_ACTIVE_BG
-        isLightThemeActive() -> LIGHT_CHIP_BG
         else -> DARK_CHIP_BG
+    }
+
+    fun applySegmentOptionState(option: TextView, selected: Boolean, styleBackground: Boolean = false) {
+        val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val style = SettingsPalettePolicy.segmentOptionStyle(themeName, selected)
+        option.isSelected = selected
+        option.setTextColor(style.textColor)
+        option.alpha = style.alpha
+        if (!styleBackground) return
+
+        val palette = SettingsPalettePolicy.forTheme(themeName)
+        (option.background as? GradientDrawable)?.apply {
+            when {
+                palette != null && selected -> {
+                    setColor(palette.selectedSurface)
+                    setStroke(dp(1), palette.cardStroke)
+                }
+                palette != null -> {
+                    setColor(palette.controlSurface)
+                    setStroke(0, Color.TRANSPARENT)
+                }
+                selected -> {
+                    setColor(Color.BLACK)
+                    setStroke(dp(2), Color.WHITE)
+                }
+                else -> {
+                    setColor(DARK_INLINE_CONTROL_SURFACE)
+                    setStroke(0, Color.TRANSPARENT)
+                }
+            }
+        }
     }
 
     private fun normalizeDirectBlocks(root: View) {
@@ -99,6 +167,7 @@ class SettingsUiStyler(
 
         content.children.forEach { child ->
             if (child !is LinearLayout || child.background != null) return@forEach
+            if (child.tag == TAG_SUBTAB_BAR) return@forEach
             if (child.layoutParams.width != ViewGroup.LayoutParams.MATCH_PARENT) return@forEach
             child.background = ContextCompat.getDrawable(context, R.drawable.bg_settings_card)
             child.setPadding(
@@ -116,14 +185,7 @@ class SettingsUiStyler(
 
     private fun normalizeSettingsControls(view: View) {
         when (view) {
-            is MaterialButton -> {
-                view.backgroundTintList = ColorStateList.valueOf("#252331".toColorInt())
-                view.strokeColor = ColorStateList.valueOf("#33FFFFFF".toColorInt())
-                view.strokeWidth = dp(1)
-                view.cornerRadius = dp(12)
-                view.setTextColor(Color.WHITE)
-                view.isAllCaps = false
-            }
+            is MaterialButton -> styleMaterialButton(view)
             is TextView -> {
                 if (view.isClickable && view.background != null) {
                     view.minHeight = maxOf(view.minHeight, dp(64))
@@ -140,20 +202,26 @@ class SettingsUiStyler(
         }
     }
 
-    private fun adjustLightThemeContrast(view: View) {
+    private fun adjustLightThemeContrast(view: View, preserveSurfaceText: Boolean) {
+        styleSettingsSurface(view)
+        if (view is MaterialButton) styleMaterialButton(view)
+        if (view is TextView) styleInlineTextControl(view)
         adjustLightThemeDivider(view)
         when (view) {
-            is TextView -> adjustLightThemeText(view)
+            is TextView -> adjustLightThemeText(view, preserveSurfaceText)
             is ViewGroup -> {
+                val preserveChildText = backgroundColor(view.background)?.let {
+                    ThemeManager.luminance(it) < DARK_SURFACE_LUMINANCE
+                } ?: preserveSurfaceText
                 for (i in 0 until view.childCount) {
-                    adjustLightThemeContrast(view.getChildAt(i))
+                    adjustLightThemeContrast(view.getChildAt(i), preserveChildText)
                 }
             }
         }
     }
 
-    private fun adjustLightThemeText(textView: TextView) {
-        if (textView.tag == TAG_KEEP_LIGHT_TEXT) {
+    private fun adjustLightThemeText(textView: TextView, preserveSurfaceText: Boolean) {
+        if (textView.tag == TAG_KEEP_LIGHT_TEXT && (!isLightThemeActive() || preserveSurfaceText)) {
             textView.setTextColor(Color.WHITE)
             return
         }
@@ -161,13 +229,19 @@ class SettingsUiStyler(
             textView.setTextColor(sectionTabTextColor(textView.isSelected))
             return
         }
+        if (preserveSurfaceText) return
         if (textView.background != null) return
 
         val actual = textView.currentTextColor
         val alpha = Color.alpha(actual)
         if (isLightThemeActive()) {
             if (ThemeManager.luminance(actual) < LIGHT_LUMINANCE_THRESHOLD) return
-            val base = if (alpha < LIGHT_ALPHA_SEMITRANSPARENT) LIGHT_TEXT_SECONDARY else LIGHT_TEXT_PRIMARY
+            val palette = activePalette()
+            val base = if (alpha < LIGHT_ALPHA_SEMITRANSPARENT) {
+                palette?.textSecondary ?: LIGHT_TEXT_SECONDARY
+            } else {
+                palette?.textPrimary ?: LIGHT_TEXT_PRIMARY
+            }
             textView.setTextColor(
                 Color.argb(
                     alpha.coerceAtLeast(LIGHT_ALPHA_MIN),
@@ -197,25 +271,104 @@ class SettingsUiStyler(
     }
 
     private fun GradientDrawable.applyThemeChipBackground(current: Boolean, lightTheme: Boolean) {
+        val palette = SettingsPalettePolicy.forTheme(if (lightTheme) "Light" else null)
         if (current) {
-            setColor(Color.BLACK)
-            setStroke(CHIP_STROKE_ACTIVE_WIDTH, Color.WHITE)
+            setColor(palette?.selectedSurface ?: Color.BLACK)
+            setStroke(
+                if (palette != null) CHIP_STROKE_LIGHT_WIDTH else CHIP_STROKE_ACTIVE_WIDTH,
+                palette?.cardStroke ?: Color.WHITE
+            )
             return
         }
 
-        setColor(if (lightTheme) LIGHT_CHIP_BG else DARK_CHIP_BG)
-        setStroke(if (lightTheme) CHIP_STROKE_LIGHT_WIDTH else 0, if (lightTheme) LIGHT_STROKE else Color.TRANSPARENT)
+        setColor(palette?.controlSurface ?: DARK_CHIP_BG)
+        setStroke(
+            if (palette != null) CHIP_STROKE_LIGHT_WIDTH else 0,
+            palette?.cardStroke ?: Color.TRANSPARENT
+        )
     }
+
+    private fun styleMaterialButton(button: MaterialButton) {
+        val palette = activePalette()
+        button.backgroundTintList = ColorStateList.valueOf(palette?.controlSurface ?: DARK_BUTTON_SURFACE)
+        button.strokeColor = ColorStateList.valueOf(palette?.cardStroke ?: DARK_SURFACE_STROKE)
+        button.strokeWidth = dp(1)
+        button.cornerRadius = dp(12)
+        button.setTextColor(palette?.textPrimary ?: Color.WHITE)
+        button.isAllCaps = false
+    }
+
+    private fun styleInlineTextControl(textView: TextView) {
+        val palette = activePalette() ?: return
+        val tint = textView.backgroundTintList?.defaultColor ?: return
+        if (tint != DARK_INLINE_CONTROL_SURFACE) return
+        textView.backgroundTintList = ColorStateList.valueOf(palette.controlSurface)
+        textView.setTextColor(palette.textPrimary)
+    }
+
+    private fun styleSettingsSurface(view: View) {
+        val group = view as? ViewGroup ?: return
+        val taggedKind = group.getTag(R.id.tag_settings_surface_kind) as? Int
+        val kind = taggedKind ?: when (backgroundColor(group.background)) {
+            DARK_CARD_SURFACE -> SURFACE_KIND_CARD
+            DARK_CONTROL_SURFACE -> SURFACE_KIND_CONTROL
+            else -> return
+        }.also { group.setTag(R.id.tag_settings_surface_kind, it) }
+
+        val palette = activePalette()
+        group.background = when (kind) {
+            SURFACE_KIND_CONTROL -> roundedSurface(
+                palette?.controlSurface ?: DARK_CONTROL_SURFACE,
+                radiusDp = 24,
+                strokeColor = palette?.cardStroke ?: DARK_CONTROL_STROKE
+            )
+            else -> roundedSurface(
+                palette?.cardSurface ?: DARK_CARD_SURFACE,
+                radiusDp = 14,
+                strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE
+            )
+        }
+    }
+
+    private fun roundedSurface(color: Int, radiusDp: Int, strokeColor: Int? = null) =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radiusDp).toFloat()
+            if (strokeColor != null) setStroke(dp(1), strokeColor)
+        }
+
+    private fun backgroundColor(drawable: Drawable?): Int? = when (drawable) {
+        is GradientDrawable -> drawable.color?.defaultColor
+        is LayerDrawable -> (0 until drawable.numberOfLayers)
+            .firstNotNullOfOrNull { backgroundColor(drawable.getDrawable(it)) }
+        else -> null
+    }
+
+    private fun activePalette(): SettingsPalette? =
+        SettingsPalettePolicy.forTheme(
+            profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        )
 
     private companion object {
         private const val TAG_SECTION_TAB = "settings_section_tab"
+        private const val TAG_SUBTAB_BAR = "settings_subtab_bar"
         private const val TAG_KEEP_LIGHT_TEXT = "settings_keep_light_text"
+        private const val SURFACE_KIND_CARD = 1
+        private const val SURFACE_KIND_CONTROL = 2
         private val COLOR_INACTIVO = "#BBFFFFFF".toColorInt()
         private val LIGHT_TEXT_PRIMARY = "#252936".toColorInt()
         private val LIGHT_TEXT_SECONDARY = "#626978".toColorInt()
         private val LIGHT_DIVIDER = "#22000000".toColorInt()
-        private val LIGHT_STROKE = LIGHT_DIVIDER
         private val LIGHT_CHIP_BG = "#EEF2F7".toColorInt()
+        private val DARK_CARD_SURFACE = "#201E27".toColorInt()
+        private val DARK_CONTROL_SURFACE = "#181923".toColorInt()
+        private val DARK_BUTTON_SURFACE = "#252331".toColorInt()
+        private val DARK_INLINE_CONTROL_SURFACE = "#2A2A3A".toColorInt()
+        private val DARK_SIDEBAR_SURFACE = "#0D0D18".toColorInt()
+        private val DARK_SIDEBAR_SELECTION = "#34343D".toColorInt()
+        private val DARK_BACK_SURFACE = "#292A34".toColorInt()
+        private val DARK_SURFACE_STROKE = "#2FFFFFFF".toColorInt()
+        private val DARK_CONTROL_STROKE = "#33FFFFFF".toColorInt()
         private val DARK_CHIP_BG = "#1AFFFFFF".toColorInt()
         private val DARK_CHIP_ACTIVE_BG = "#CCFFFFFF".toColorInt()
         private const val CHIP_CORNER_RADIUS = 40f
@@ -224,5 +377,6 @@ class SettingsUiStyler(
         private const val LIGHT_ALPHA_SEMITRANSPARENT = 210
         private const val LIGHT_ALPHA_MIN = 180
         private const val LIGHT_LUMINANCE_THRESHOLD = 0.7
+        private const val DARK_SURFACE_LUMINANCE = 0.45
     }
 }
