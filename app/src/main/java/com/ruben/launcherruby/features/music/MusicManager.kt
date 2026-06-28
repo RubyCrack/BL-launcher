@@ -146,6 +146,7 @@ class MusicManager(
         private const val ACTION_FM_SEEK_NEXT = "fmradio.seek.next"
         private const val ACTION_FM_SEEK_PREVIOUS = "fmradio.seek.previous"
         private const val AUTO_RESUME_LAUNCH_WINDOW_MS = 30_000L
+        private const val NATIVE_RADIO_CONTINUITY_WINDOW_MS = 12L * 60L * 60L * 1_000L
 
         private val RADIO_STATES = setOf(
             PlaybackState.STATE_PLAYING,
@@ -322,6 +323,9 @@ class MusicManager(
         profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
     private val autoResumeLaunchRequests = AutoResumeLaunchRequests(AUTO_RESUME_LAUNCH_WINDOW_MS)
     private val nativeRadioAutoReturnGate = NativeRadioAutoReturnGate(AUTO_RESUME_LAUNCH_WINDOW_MS)
+    private val nativeRadioContinuityGate =
+        NativeRadioContinuityGate(NATIVE_RADIO_CONTINUITY_WINDOW_MS)
+    private var homeForeground = false
     var onAutoResumeReady: ((String) -> Unit)? = null
 
     var paquetePreferido: String?
@@ -422,6 +426,8 @@ class MusicManager(
         debounceJob?.cancel()
         debounceJob = null
         nativeRadioAutoReturnGate.clear()
+        nativeRadioContinuityGate.clear()
+        homeForeground = false
 
         controladorActivo?.unregisterCallback(mediaCallback)
         compatController?.unregisterCallback(compatCallback)
@@ -534,6 +540,14 @@ class MusicManager(
      * está instalada (otro OEM), recurre al skip de la sesión proxy como último recurso.
      */
     private fun seekRadioNativa(siguiente: Boolean) {
+        if (JancarRadioClient.requestSeek(siguiente) {
+                mainHandler.post { seekRadioNativaFallback(siguiente) }
+            }
+        ) return
+        seekRadioNativaFallback(siguiente)
+    }
+
+    private fun seekRadioNativaFallback(siguiente: Boolean) {
         val action = if (siguiente) ACTION_FM_SEEK_NEXT else ACTION_FM_SEEK_PREVIOUS
         val intent = Intent(action).setClassName(PKG_RADIO_JANCAR, FQN_FM_SERVICE_JANCAR)
         val lanzado = runCatching { context.startService(intent) != null }.getOrDefault(false)
@@ -561,13 +575,16 @@ class MusicManager(
     }
 
     fun markAutoResumeLaunch(packageName: String) {
-        autoResumeLaunchRequests.mark(packageName, SystemClock.elapsedRealtime())
+        val nowMs = SystemClock.elapsedRealtime()
+        autoResumeLaunchRequests.mark(packageName, nowMs)
+        armNativeRadioContinuity(packageName, nowMs)
         intentarAutoResume(controladorActivo)
     }
 
     fun markStartupAutoLaunch(packageName: String) {
         val nowMs = SystemClock.elapsedRealtime()
         autoResumeLaunchRequests.mark(packageName, nowMs)
+        armNativeRadioContinuity(packageName, nowMs)
         val nativeRadioArmed = nativeRadioAutoReturnGate.arm(
             packageName = packageName,
             isNativeRadio = JancarAppCatalog.isNativeRadioPackage(packageName),
@@ -581,6 +598,24 @@ class MusicManager(
         } else {
             intentarAutoResume(controladorActivo)
         }
+    }
+
+    fun onHomeForegroundChanged(foreground: Boolean) {
+        homeForeground = foreground
+        if (foreground) intentarContinuidadRadio(JancarMediaSourceClient.source.value)
+    }
+
+    private fun armNativeRadioContinuity(packageName: String, nowMs: Long) {
+        if (!nativeRadioContinuityGate.arm(
+                packageName = packageName,
+                isNativeRadio = JancarAppCatalog.isNativeRadioPackage(packageName),
+                nowMs = nowMs
+            )
+        ) return
+        CanBusDiagnosticLogger.log(
+            "IRADIO_CONTINUITY_ARMED package=$packageName elapsedMs=$nowMs"
+        )
+        intentarContinuidadRadio(JancarMediaSourceClient.source.value)
     }
 
     fun getPaqueteActivo(): String? {
@@ -669,11 +704,34 @@ class MusicManager(
     // MediaSession. Reaccionamos a IMedia.getActiveMedia() para reetiquetar el widget en caliente.
     private fun observarFuenteNativa(generation: Long) {
         scope.launch(DispatcherProvider.main) {
-            JancarMediaSourceClient.source.collect {
+            JancarMediaSourceClient.source.collect { source ->
                 if (generation != lifecycleGeneration.get()) return@collect
                 perfilCache = null
+                intentarContinuidadRadio(source)
                 requestUpdate()
             }
+        }
+    }
+
+    private fun intentarContinuidadRadio(source: Int) {
+        val nowMs = SystemClock.elapsedRealtime()
+        val recovery = nativeRadioContinuityGate.evaluate(
+            homeForeground = homeForeground,
+            radioActive = JancarMediaSourceClient.isRadioSource(source),
+            noMediaActive = JancarMediaSourceClient.isNoMediaSource(source),
+            nowMs = nowMs
+        ) ?: return
+        val frequency = JancarRadioClient.snapshot.value.freqRaw
+        CanBusDiagnosticLogger.log(
+            "IRADIO_CONTINUITY_TRIGGER package=${recovery.packageName} freq=$frequency " +
+                "ageMs=${recovery.ageMs} elapsedMs=$nowMs"
+        )
+        scope.launch {
+            val reopened = JancarRadioClient.reopenForContinuity(recovery.packageName, frequency)
+            CanBusDiagnosticLogger.log(
+                "IRADIO_CONTINUITY_RESULT package=${recovery.packageName} reopened=$reopened"
+            )
+            if (reopened) requestUpdate()
         }
     }
 

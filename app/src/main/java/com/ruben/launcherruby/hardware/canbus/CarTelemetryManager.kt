@@ -555,8 +555,11 @@ class CarTelemetryManager(
             canSpeed = nativeState.speed.takeIf { it != UNKNOWN_INT } ?: old.canSpeed,
             rangeKm = nativeState.rangeKm.takeIf(::isValidRangeKm) ?: old.rangeKm,
             temperaturaExterior = nativeAmbient ?: old.temperaturaExterior,
-            lucesEncendidas = anyActive(nativeState.leftTurn, nativeState.rightTurn, nativeState.hazard)
-                .toTelemetryInt(old.lucesEncendidas),
+            // AutoAI nativo NO expone faros: leftTurn/rightTurn/hazard son intermitentes/emergencia
+            // y van a lightMask. Derivar lucesEncendidas de ellos encendía el tema oscuro con cada
+            // intermitente. Los faros reales llegan por JancarCarService (headLightOn) y por el path
+            // de intents (extraerLucesCortas), así que aquí se preserva el valor previo.
+            lucesEncendidas = old.lucesEncendidas,
             lightMask = buildAutoAiLightMask(nativeState, old.lightMask),
             coolantTemp = canCoolant,
             canTimedOut = false,
@@ -731,12 +734,6 @@ class CarTelemetryManager(
 
     private fun allowsIcar(): Boolean =
         telemetrySource.let { it == SOURCE_AUTO || it == SOURCE_ICAR }
-
-    private fun anyActive(vararg values: Int): Boolean? {
-        val known = values.filter { it != UNKNOWN_INT }
-        if (known.isEmpty()) return null
-        return known.any { it != 0 }
-    }
 
     private fun buildAutoAiLightMask(nativeState: JancarCanBusClient.NativeCanState, fallback: Int): Int {
         if (nativeState.leftTurn == UNKNOWN_INT &&

@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import kotlinx.coroutines.CoroutineScope
@@ -16,9 +17,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Cliente PASIVO de solo lectura para com.jancar.services.radio.IRadio.
+ * Cliente de com.jancar.services.radio.IRadio.
  *
  * Objetivo de diagnóstico (Fase 1 OEM, ver informe_codex_canbus): descubrir si la radio FM
  * nativa expone frecuencia / banda / nombre RDS de emisora SIN que el launcher tome el control.
@@ -26,10 +28,9 @@ import kotlinx.coroutines.launch
  * (getFreq/getBand/getPSText/isStereo) cuando la app OEM ya tiene la radio abierta, sin que
  * nosotros llamemos a open()?
  *
- * SEGURIDAD — lista roja respetada estrictamente: este cliente SOLO invoca getters.
- * NUNCA llama a open/close/setFreq/setBand/scanUp/scanDown/scanAll/setStereo, ningún
- * selectRds..., ni setStationDisplayName: nada que pueda robar el foco de audio o alterar el tuner.
- * Si en el futuro se quiere RDS por callback (requiere open()), eso es otra fase y otra decisión.
+ * Por defecto solo invoca getters. Las únicas escrituras son operaciones explícitas de continuidad:
+ * reabrir la fuente que la Activity OEM apaga en onDestroy y buscar la emisora anterior/siguiente.
+ * Nunca cierra la radio desde callbacks de ciclo de vida.
  *
  * Códigos de transacción verificados contra el stub descompilado
  * JANCAR IVI SERVICES/sources/com/jancar/services/radio/IRadio.java.
@@ -84,6 +85,33 @@ object JancarRadioClient {
     private var appContext: Context? = null
     private var pollJob: Job? = null
 
+    private val continuityCallback = object : Binder() {
+        init {
+            attachInterface(null, RADIO_CALLBACK_DESCRIPTOR)
+        }
+
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (code == INTERFACE_TRANSACTION) {
+                reply?.writeString(RADIO_CALLBACK_DESCRIPTOR)
+                return true
+            }
+            if (code !in RADIO_CALLBACK_FIRST_TRANSACTION..RADIO_CALLBACK_LAST_TRANSACTION) {
+                return super.onTransact(code, data, reply, flags)
+            }
+            return runCatching {
+                data.enforceInterface(RADIO_CALLBACK_DESCRIPTOR)
+                reply?.writeNoException()
+                true
+            }.getOrElse { error ->
+                CanBusDiagnosticLogger.log(
+                    "IRADIO_CALLBACK_ERROR code=$code ${error.javaClass.simpleName}:${error.message}"
+                )
+                reply?.writeNoException()
+                true
+            }
+        }
+    }
+
     private val deathRecipient = IBinder.DeathRecipient {
         CanBusDiagnosticLogger.log("IRADIO_BINDER_DIED")
         binder = null
@@ -135,6 +163,44 @@ object JancarRadioClient {
 
     fun captureSnapshot() {
         scope.launch { readRadio() }
+    }
+
+    /** Recupera la fuente FM que la Activity OEM apaga al destruirse. */
+    suspend fun reopenForContinuity(packageName: String, frequency: Int): Boolean =
+        withContext(DispatcherProvider.io) {
+            val currentBinder = binder ?: return@withContext false
+            if (packageName.isBlank()) return@withContext false
+            val opened = transactUnit(currentBinder, TRANSACTION_OPEN) { data ->
+                data.writeStrongBinder(continuityCallback)
+                data.writeString(packageName)
+            }
+            val frequencyRestored = if (opened && frequency != UNKNOWN_INT) {
+                transactUnit(currentBinder, TRANSACTION_SET_FREQ) { data -> data.writeInt(frequency) }
+            } else {
+                opened
+            }
+            CanBusDiagnosticLogger.log(
+                "IRADIO_CONTINUITY_OPEN package=$packageName opened=$opened " +
+                    "freq=$frequency restored=$frequencyRestored"
+            )
+            if (opened) readRadio()
+            opened && frequencyRestored
+        }
+
+    /** Solicita búsqueda de emisora en el servicio OEM; el FmService queda como fallback externo. */
+    fun requestSeek(forward: Boolean, onFailure: () -> Unit = {}): Boolean {
+        val currentBinder = binder ?: return false
+        val frequency = _snapshot.value.freqRaw.takeIf { it != UNKNOWN_INT } ?: return false
+        scope.launch {
+            val code = if (forward) TRANSACTION_SCAN_UP else TRANSACTION_SCAN_DOWN
+            val accepted = transactUnit(currentBinder, code) { data -> data.writeInt(frequency) }
+            CanBusDiagnosticLogger.log(
+                "IRADIO_SEEK direction=${if (forward) "next" else "previous"} " +
+                    "freq=$frequency accepted=$accepted"
+            )
+            if (accepted) readRadio() else onFailure()
+        }
+        return true
     }
 
     /**
@@ -228,10 +294,43 @@ object JancarRadioClient {
         }
     }
 
+    private fun transactUnit(
+        currentBinder: IBinder,
+        code: Int,
+        writeArgs: (Parcel) -> Unit = {}
+    ): Boolean {
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(RADIO_DESCRIPTOR)
+            writeArgs(data)
+            if (!currentBinder.transact(code, data, reply, 0)) return false
+            reply.readException()
+            true
+        } catch (error: Exception) {
+            CanBusDiagnosticLogger.log(
+                "IRADIO_CONTROL_ERROR code=$code ${error.javaClass.simpleName}:${error.message}"
+            )
+            false
+        } finally {
+            reply.recycle()
+            data.recycle()
+        }
+    }
+
     private const val SERVICE_PACKAGE = "com.jancar.services"
     private const val SERVICE_CLASS = "com.jancar.services.radio.RadioService"
     private const val SERVICE_ACTION = "com.jancar.services.action.radio"
     private const val RADIO_DESCRIPTOR = "com.jancar.services.radio.IRadio"
+    private const val RADIO_CALLBACK_DESCRIPTOR = "com.jancar.services.radio.IRadioCallback"
+
+    // Escrituras verificadas contra IRadio.Stub de JANCAR IVI SERVICES.
+    private const val TRANSACTION_OPEN = 1
+    private const val TRANSACTION_SET_FREQ = 3
+    private const val TRANSACTION_SCAN_UP = 8
+    private const val TRANSACTION_SCAN_DOWN = 9
+    private const val RADIO_CALLBACK_FIRST_TRANSACTION = 1
+    private const val RADIO_CALLBACK_LAST_TRANSACTION = 30
 
     // Solo getters. Verificados en IRadio.java (constantes static final int explícitas).
     private const val TRANSACTION_GET_FREQ = 4
