@@ -9,8 +9,8 @@ class JancarRadioClientTest {
 
     @Test fun snapshotDiagnosticLines_conDatosReales_exponeEmisoraYFrecuencia() {
         val snapshot = JancarRadioClient.RadioSnapshot(
-            freqRaw = 9810,
-            band = 0,
+            freqRaw = 100300,
+            band = 1,
             stationName = "Rock FM",
             stereo = true,
             lastSampleAtMs = 1_000L,
@@ -19,9 +19,9 @@ class JancarRadioClientTest {
 
         assertEquals(
             listOf(
-                "freqRaw=9810",
-                "freqFmGuess=98.1",
-                "band=0",
+                "freqRaw=100300",
+                "freqFmGuess=100.3",
+                "band=1",
                 "stationName=Rock FM",
                 "stereo=true",
                 "gettersRespondedWithoutOpen=true",
@@ -51,10 +51,10 @@ class JancarRadioClientTest {
     }
 
     @Test fun freqFmGuess_soloFormateaEnRangoFmPlausible() {
-        // 98.10 MHz cae en rango FM -> se formatea.
+        // La unidad real entrega FM en kHz: 87500 -> 87.5 MHz.
         assertEquals(
-            "98.1",
-            JancarRadioClient.RadioSnapshot(freqRaw = 9810).toDiagnosticLines(nowMs = 0L)[1]
+            "87.5",
+            JancarRadioClient.RadioSnapshot(freqRaw = 87500).toDiagnosticLines(nowMs = 0L)[1]
                 .substringAfter("=")
         )
         // Frecuencia AM (1000 kHz) fuera de rango FM -> no se inventa MHz.
@@ -67,7 +67,7 @@ class JancarRadioClientTest {
 
     @Test fun hasKnownFrequency_requiresGetterValue() {
         assertFalse(JancarRadioClient.RadioSnapshot().hasKnownFrequency)
-        assertTrue(JancarRadioClient.RadioSnapshot(freqRaw = 9810).hasKnownFrequency)
+        assertTrue(JancarRadioClient.RadioSnapshot(freqRaw = 100300).hasKnownFrequency)
         assertTrue(JancarRadioClient.RadioSnapshot(freqRaw = 1000).hasKnownFrequency)
     }
 }

@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.hardware.canbus
 
 import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.diagnostics.DiagnosticEventCounter
 import android.Manifest
 import android.content.ContentResolver
 import android.content.ContentValues
@@ -54,11 +55,16 @@ object CanBusDiagnosticLogger {
 
     @Volatile
     private var acceptingEvents = false
+    @Volatile
+    private var sessionSerial = 0L
 
     @Volatile
     private var backupFuture: ScheduledFuture<*>? = null
+    @Volatile
+    private var healthFuture: ScheduledFuture<*>? = null
     
     val isAcceptingEvents: Boolean get() = acceptingEvents
+    val activeSessionToken: Long get() = sessionSerial
 
     private var appContext: Context? = null
     private var currentFile: File? = null
@@ -72,9 +78,11 @@ object CanBusDiagnosticLogger {
     // Reloj monotónico de la sesión: el RTC de la unidad puede estar mal (los logs salen con fecha
     // falsa), pero elapsedRealtime nunca retrocede, así que el delta entre líneas siempre es fiable.
     private var sessionStartElapsedMs = 0L
+    private val eventCounter = DiagnosticEventCounter()
 
     fun startSession(context: Context, silent: Boolean = false) {
         if (acceptingEvents) return
+        sessionSerial++
         acceptingEvents = true
         appContext = context.applicationContext
         if (!silent) {
@@ -89,6 +97,9 @@ object CanBusDiagnosticLogger {
             currentFile = file
             writer = file.bufferedWriter()
             sessionStartElapsedMs = SystemClock.elapsedRealtime()
+            eventCounter.reset()
+            JancarCanBusClient.resetDiagnosticLogGates()
+            JancarCarServiceClient.resetDiagnosticLogGate()
             _state.value = SessionState(active = true, fileName = file.name)
             writeLine("SESSION_START")
             writeLine("SESSION_MODE passive_read_only=true rawCanWrite=false rawUartAccess=false")
@@ -112,10 +123,12 @@ object CanBusDiagnosticLogger {
         }
         acceptingEvents = false
         cancelPeriodicBackups()
+        cancelHealthSummaries()
         // silent=true when stopped jointly from Home, so only one final confirmation shows.
         if (!silent) com.ruben.launcherruby.core.common.AlertUtils.show(appContext, "Registro CAN Detenido")
         executor.execute {
             writeLine("SESSION_STOP_MANUAL")
+            writeLine(buildSessionSummary())
             closeWriter()
             val source = currentFile
             val context = appContext
@@ -210,6 +223,7 @@ object CanBusDiagnosticLogger {
     private fun writeLine(event: String) {
         val currentWriter = writer ?: return
         runCatching {
+            eventCounter.record(event)
             currentWriter.append(LocalDateTime.now().format(LINE_DATE_FORMAT))
             currentWriter.append(" +")
             currentWriter.append((SystemClock.elapsedRealtime() - sessionStartElapsedMs).toString())
@@ -269,6 +283,9 @@ object CanBusDiagnosticLogger {
                 "mediaSource=${JancarMediaSourceClient.source.value} " +
                 "mediaSourceName=${JancarMediaSourceClient.sourceName(JancarMediaSourceClient.source.value)}"
         )
+        writeLine(
+            "SESSION_DESTINATION value=${exportDestinationLabel(context).replace(' ', '_')}"
+        )
     }
 
     private fun closeWriter() {
@@ -279,6 +296,7 @@ object CanBusDiagnosticLogger {
 
     private fun schedulePeriodicBackups() {
         cancelPeriodicBackups()
+        scheduleHealthSummaries()
         // scheduleWithFixedDelay: el siguiente backup empieza DESPUÉS de que el anterior
         // termine, no a intervalos fijos desde el inicio. Así Android no ejecuta varias
         // copias acumuladas al salir del estado cached (scheduleAtFixedRate acumula debt).
@@ -298,6 +316,47 @@ object CanBusDiagnosticLogger {
         backupFuture = null
     }
 
+    private fun scheduleHealthSummaries() {
+        cancelHealthSummaries()
+        healthFuture = backupScheduler.scheduleWithFixedDelay(
+            {
+                if (!acceptingEvents) return@scheduleWithFixedDelay
+                executor.execute { writeHealthSummary() }
+            },
+            HEALTH_SUMMARY_INTERVAL_SECONDS,
+            HEALTH_SUMMARY_INTERVAL_SECONDS,
+            TimeUnit.SECONDS
+        )
+    }
+
+    private fun cancelHealthSummaries() {
+        healthFuture?.cancel(false)
+        healthFuture = null
+    }
+
+    private fun writeHealthSummary() {
+        val now = SystemClock.elapsedRealtime()
+        val can = JancarCanBusClient.state.value
+        val icar = JancarCarServiceClient.state.value
+        val radio = JancarRadioClient.snapshot.value
+        val callbacks = JancarCanBusClient.callbackDiagnostics().toDiagnosticLines().joinToString(",")
+        writeLine(
+            "HEALTH_SUMMARY canConnected=${can.connected} dashboardAgeMs=${age(now, can.lastDashboardAtMs)} " +
+                "cabinAgeMs=${age(now, can.lastCabinAtMs)} icarConnected=${icar.connected} " +
+                "icarAgeMs=${age(now, icar.lastSampleAtMs)} mediaSource=${JancarMediaSourceClient.source.value} " +
+                "radioFreq=${radio.freqRaw} fileBytes=${currentFile?.length() ?: 0L} callbacks=$callbacks"
+        )
+    }
+
+    private fun buildSessionSummary(): String {
+        val durationMs = (SystemClock.elapsedRealtime() - sessionStartElapsedMs).coerceAtLeast(0L)
+        return "SESSION_SUMMARY durationMs=$durationMs fileBytes=${currentFile?.length() ?: 0L} " +
+            "events=${eventCounter.summary()}"
+    }
+
+    private fun age(nowMs: Long, eventMs: Long): String =
+        if (eventMs <= 0L) "--" else (nowMs - eventMs).coerceAtLeast(0L).toString()
+
     private fun exportActiveSnapshot(reason: String) {
         if (!acceptingEvents) return
         val context = appContext ?: return
@@ -311,6 +370,12 @@ object CanBusDiagnosticLogger {
         }.getOrElse { error ->
             "Error en copia automática: ${error.message ?: error.javaClass.simpleName}"
         }
+        val success = !exportStatus.startsWith("Error", ignoreCase = true)
+        writeLine(
+            "AUTO_BACKUP_RESULT success=$success bytes=${source.length()} " +
+                "status=${exportStatus.replace(' ', '_')}"
+        )
+        flushWriter()
         runCatching { snapshot.delete() }
         _state.value = _state.value.copy(exportStatus = "Copia automática: $exportStatus")
     }
@@ -525,6 +590,7 @@ object CanBusDiagnosticLogger {
     private const val FLUSH_LINE_THRESHOLD = 40
     private const val FLUSH_INTERVAL_MS = 2_000L
     private const val AUTO_BACKUP_INTERVAL_MINUTES = 15L
+    private const val HEALTH_SUMMARY_INTERVAL_SECONDS = 60L
     private const val PREFS_NAME = "canbus_diagnostic_logger"
     private const val KEY_EXPORT_TREE_URI = "export_tree_uri"
     private const val DEFAULT_DESTINATION_LABEL = "Descargas/BlackBird/CanBusLogs"

@@ -14,8 +14,10 @@ import android.os.HandlerThread
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.view.FrameMetrics
 import android.view.Window
+import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.doOnPreDraw
@@ -27,6 +29,7 @@ import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -36,11 +39,10 @@ import java.util.concurrent.TimeUnit
  * differently on the real head unit (AC8257 / PowerVR GE8300 / Android 9) than on
  * the emulator. NOT a permanent subsystem.
  *
- * Interaction (lean start-both / stop-both, decoupled from CAN's own flag): the
- * Safe Route tap drives the perf session off [isActive]. Off -> start CAN (if not
- * already) + perf; on -> stop both. A single `performance_*.txt` is exported to the
- * same SAF/USB destination CAN uses, and the report carries CAN's filename so the
- * two logs correlate. Nothing is written unless a session is started.
+ * Interaction: Home keeps CAN and performance recording mutually exclusive. The
+ * CAN session is stopped and exported before this probe starts, so file I/O from
+ * CAN cannot contaminate the performance measurement. Nothing is written unless
+ * a performance session is explicitly started.
  *
  * Always-on (cheap, RAM only): startup marks + per-window FrameMetrics counters, so
  * Main's onCreate and the profile animation are captured before a session begins.
@@ -64,6 +66,8 @@ object PerfProbe {
     private const val MAX_SAMPLES = 120          // ~10 min at 5 s
     private const val MAX_FILES = 10
     private const val PERF_DIR = "perf_logs"
+    private const val PERFORMANCE_SECTION = "measurement"
+    private const val VERBOSE_LOG_TAG = "BBird_PerfVerbose"
 
     /** Drawables most likely to fail to rasterize on old PowerVR/Skia (vectors). */
     private val SUSPECT_DRAWABLES = listOf(
@@ -113,6 +117,9 @@ object PerfProbe {
     private var gcCountBase = 0L
     private var cpuJiffiesBase = 0L
     private var sampler: ScheduledExecutorService? = null
+    private var sessionRefreshRateHz = 60f
+    private var sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(60f)
+    private var sessionFrameStats = FrameStatsAccumulator(sessionFrameBudgetNanos)
 
     private class Sample(
         val elapsedMs: Long, val javaUsedKb: Long, val javaMaxKb: Long,
@@ -145,7 +152,9 @@ object PerfProbe {
         val marks: List<Mark>, val samples: List<Sample>, val dropped: Int, val cpuBase: Long, val decodes: List<Decode>,
         val lifeTotal: Long, val life16: Long, val life33: Long, val life50: Long, val life100: Long,
         val lifeWorstNs: Long, val sesTotal: Long, val ses16: Long, val ses33: Long,
-        val ses50: Long, val ses100: Long, val sesWorstNs: Long
+        val ses50: Long, val ses100: Long, val sesWorstNs: Long,
+        val durationMs: Long, val refreshRateHz: Float, val frameBudgetNanos: Long,
+        val frameStats: SectionStats?
     )
 
     // ───────────────────────── always-on API (no-ops when disabled) ──────────
@@ -212,7 +221,17 @@ object PerfProbe {
         if (ns > 50_000_000L) frameOver50++
         if (ns > 100_000_000L) frameOver100++
         if (ns > frameWorstNs) frameWorstNs = ns
-        if (active && ns > sessionWorstNs) sessionWorstNs = ns
+        if (active) {
+            if (ns > sessionWorstNs) sessionWorstNs = ns
+            sessionFrameStats.record(
+                section = PERFORMANCE_SECTION,
+                frameDurationNanos = ns,
+                layoutMeasureNanos = metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION),
+                drawNanos = metrics.getMetric(FrameMetrics.DRAW_DURATION),
+                gpuNanos = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) +
+                    metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)
+            )
+        }
         // Reusar este único listener para alimentar el FrameMetricsLogger por apartado (no-op si su
         // sesión FPS no está activa): un segundo listener añadiría coste por frame y falsearía la medida.
         FrameMetricsLogger.onFrame(metrics)
@@ -276,6 +295,9 @@ object PerfProbe {
         lastSessionId = sessionId
         lastExportStatus = null
         sessionStartNanos = SystemClock.elapsedRealtimeNanos()
+        sessionRefreshRateHz = readDisplayRefreshRate(context)
+        sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(sessionRefreshRateHz)
+        sessionFrameStats = FrameStatsAccumulator(sessionFrameBudgetNanos)
         sessionFrameBase = longArrayOf(frameTotal, frameOver16, frameOver33, frameOver50, frameOver100)
         sessionWorstNs = 0L
         gcCountBase = readGcCount()
@@ -303,11 +325,14 @@ object PerfProbe {
         sampler?.shutdownNow()
         sampler = null
         synchronized(frameLock) { maybeQuitFrameThreadLocked() }
+        val durationMs = ((SystemClock.elapsedRealtimeNanos() - sessionStartNanos) / 1_000_000L)
+            .coerceAtLeast(0L)
 
         // Snapshot synchronously so a concurrent start() can't mutate what we export.
         val snap = Snapshot(
             sessionId = sessionId,
-            canFile = CanBusDiagnosticLogger.state.value.fileName,
+            canFile = CanBusDiagnosticLogger.state.value.fileName
+                .takeIf { CanBusDiagnosticLogger.isAcceptingEvents },
             hwAccel = hwAccelerated,
             marks = synchronized(marks) { marks.toList() },
             samples = synchronized(samples) { samples.toList() },
@@ -318,7 +343,11 @@ object PerfProbe {
             life50 = frameOver50, life100 = frameOver100, lifeWorstNs = frameWorstNs,
             sesTotal = frameTotal - sessionFrameBase[0], ses16 = frameOver16 - sessionFrameBase[1],
             ses33 = frameOver33 - sessionFrameBase[2], ses50 = frameOver50 - sessionFrameBase[3],
-            ses100 = frameOver100 - sessionFrameBase[4], sesWorstNs = sessionWorstNs
+            ses100 = frameOver100 - sessionFrameBase[4], sesWorstNs = sessionWorstNs,
+            durationMs = durationMs,
+            refreshRateHz = sessionRefreshRateHz,
+            frameBudgetNanos = sessionFrameBudgetNanos,
+            frameStats = sessionFrameStats.sectionStats(PERFORMANCE_SECTION)
         )
 
         val app = context.applicationContext
@@ -363,6 +392,12 @@ object PerfProbe {
             else -> "INTERNAL"
         }
     }
+
+    private fun readDisplayRefreshRate(context: Context): Float = runCatching {
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.refreshRate
+    }.getOrDefault(60f)
 
     private fun readGcCount(): Long =
         runCatching { Debug.getRuntimeStat("art.gc.gc-count")?.toLong() ?: 0L }.getOrDefault(0L)
@@ -449,19 +484,23 @@ object PerfProbe {
     // ───────────────────────────── report ────────────────────────────────────
 
     private fun buildReport(context: Context, s: Snapshot): String = buildString {
-        appendLine("BlackBird PerfProbe — ${LocalDateTime.now().format(HUMAN_DATE)}")
-        appendLine("session=${s.sessionId ?: "?"}  can_log=${s.canFile ?: "(none)"}")
-        appendLine("(temporary diagnostic; remove PerfProbe before release)")
+        appendLine("BlackBird PerfProbe - ${LocalDateTime.now().format(HUMAN_DATE)}")
+        appendLine("session=${s.sessionId ?: "?"} durationMs=${s.durationMs} can_log=${s.canFile ?: "(exclusive/off)"}")
+        if (PerformanceReportPolicy.isTooShort(s.durationMs)) {
+            appendLine("WARNING SESSION_TOO_SHORT minimumMs=60000")
+        }
         appendDevice(context, s)
         appendAnimation(context)
-        appendLine()
-        appendLine("=== GPU ===")
-        appendLine("not collected during live session (EGL terminate on shared display is unsafe on GE8300).")
-        appendRenderCheck(context)
         appendStartup(s)
         appendFrames(s)
         appendSamples(s)
-        appendDecodes(s)
+        if (Log.isLoggable(VERBOSE_LOG_TAG, Log.DEBUG)) {
+            appendLine()
+            appendLine("=== GPU ===")
+            appendLine("not collected during live session (unsafe on the shared GE8300 display).")
+            appendRenderCheck(context)
+            appendDecodes(s)
+        }
     }
 
     private fun StringBuilder.appendDevice(context: Context, s: Snapshot) {
@@ -475,6 +514,18 @@ object PerfProbe {
         val dm = context.resources.displayMetrics
         appendLine("density=${dm.density} (${dm.densityDpi}dpi) ${dm.widthPixels}x${dm.heightPixels}")
         appendLine("hwAccel(window)=${s.hwAccel ?: "unknown"}")
+        appendLine("display=refreshRate=${format(s.refreshRateHz.toDouble())}Hz " +
+            "frameBudget=${format(s.frameBudgetNanos / 1_000_000.0)}ms")
+        // defaultDisplay remains the reliable API 28 path for active/supported modes on this HU.
+        appendLine(runCatching {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            @Suppress("DEPRECATION") val d = wm.defaultDisplay
+            val mode = d.mode
+            "activeMode=%dx%d@%.1f supported=[%s]".format(
+                Locale.US, mode.physicalWidth, mode.physicalHeight, mode.refreshRate,
+                d.supportedModes.joinToString(",") { String.format(Locale.US, "%.0f", it.refreshRate) }
+            )
+        }.getOrDefault("activeMode=unknown"))
     }
 
     private fun StringBuilder.appendAnimation(context: Context) {
@@ -549,8 +600,22 @@ object PerfProbe {
     private fun StringBuilder.appendFrames(s: Snapshot) {
         appendLine(); appendLine("=== FRAMES ===")
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) { appendLine("FrameMetrics unavailable (API < 24)"); return }
-        appendLine("lifetime: total=${s.lifeTotal} >16.7=${s.life16} >33.3=${s.life33} >50=${s.life50} >100=${s.life100} worst=${ms(s.lifeWorstNs)}")
-        appendLine("session : total=${s.sesTotal} >16.7=${s.ses16} >33.3=${s.ses33} >50=${s.ses50} >100=${s.ses100} worst=${ms(s.sesWorstNs)}")
+        appendLine("SINCE_PROCESS_START total=${s.lifeTotal} >16.7=${s.life16} >33.3=${s.life33} " +
+            ">50=${s.life50} >100=${s.life100} worst=${ms(s.lifeWorstNs)}")
+        appendLine("MEASUREMENT_WINDOW durationMs=${s.durationMs} total=${s.sesTotal} >16.7=${s.ses16} " +
+            ">33.3=${s.ses33} >50=${s.ses50} >100=${s.ses100} worst=${ms(s.sesWorstNs)}")
+        val stats = s.frameStats
+        if (stats == null) {
+            appendLine("WINDOW_STATS none")
+        } else {
+            appendLine("WINDOW_STATS budgetMs=${format(s.frameBudgetNanos / 1_000_000.0)} " +
+                "frames=${stats.frameCount} jank=${stats.jankFrames} (${format(stats.jankPercent)}%) " +
+                "dropped=${stats.droppedFrames}")
+            appendLine("WINDOW_PERCENTILES p50=${format(stats.p50Ms)}ms p90=${format(stats.p90Ms)}ms " +
+                "p99=${format(stats.p99Ms)}ms worst=${format(stats.worstMs)}ms")
+            appendLine("WINDOW_STAGES avgLayout=${format(stats.avgLayoutMeasureMs)}ms " +
+                "avgDraw=${format(stats.avgDrawMs)}ms avgGpuApprox=${format(stats.avgGpuMs)}ms")
+        }
     }
 
     private fun ms(ns: Long) = "%.1fms".format(ns / 1_000_000.0)
@@ -559,6 +624,7 @@ object PerfProbe {
         appendLine(); appendLine("=== RUNTIME SAMPLES (${SAMPLE_PERIOD_MS / 1000}s; heap KB) ===")
         if (s.dropped > 0) appendLine("(+${s.dropped} more samples dropped after reaching MAX_SAMPLES=$MAX_SAMPLES)")
         if (s.samples.isEmpty()) { appendLine("(none)"); return }
+        appendRuntimeSummary(s)
         appendLine("cpuJ = process CPU jiffies used in the interval (no system total on API 28, so not a %; n/a = unreadable).")
         appendLine("%-8s %-8s %-8s %-8s %-8s %-4s %-6s %-12s %s".format(
             "t(ms)", "javaU", "javaMax", "native", "pss", "gc", "cpuJ", "thermal", "activity"))
@@ -571,6 +637,28 @@ object PerfProbe {
                 x.elapsedMs, x.javaUsedKb, x.javaMaxKb, x.nativeKb, x.pssKb, x.gcDelta, cpuStr, x.thermal, x.activity))
         }
     }
+
+    private fun StringBuilder.appendRuntimeSummary(s: Snapshot) {
+        val javaMin = s.samples.minOf { it.javaUsedKb }
+        val javaMax = s.samples.maxOf { it.javaUsedKb }
+        val nativePeak = s.samples.maxOf { it.nativeKb }
+        val pssMin = s.samples.minOf { it.pssKb }
+        val pssMax = s.samples.maxOf { it.pssKb }
+        val pssDelta = s.samples.last().pssKb - s.samples.first().pssKb
+        val gcTotal = s.samples.maxOf { it.gcDelta }.coerceAtLeast(0L)
+        val lastCpu = s.samples.lastOrNull { it.cpuJiffies >= 0L }?.cpuJiffies
+        val cpuTotal = if (lastCpu == null || s.cpuBase < 0L) "n/a"
+            else (lastCpu - s.cpuBase).coerceAtLeast(0L).toString()
+        val temperatures = s.samples.mapNotNull { sample ->
+            Regex("/(-?\\d+)C").find(sample.thermal)?.groupValues?.get(1)?.toIntOrNull()
+        }
+        val thermalRange = if (temperatures.isEmpty()) "n/a"
+            else "${temperatures.minOrNull()}..${temperatures.maxOrNull()}C"
+        appendLine("SUMMARY javaKb=$javaMin..$javaMax nativePeakKb=$nativePeak " +
+            "pssKb=$pssMin..$pssMax pssDeltaKb=$pssDelta gc=$gcTotal cpuJ=$cpuTotal thermal=$thermalRange")
+    }
+
+    private fun format(value: Double): String = String.format(Locale.US, "%.2f", value)
 
     private fun StringBuilder.appendDecodes(s: Snapshot) {
         appendLine(); appendLine("=== DECODES ===")

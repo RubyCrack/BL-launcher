@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.hardware.canbus
 
+import com.ruben.launcherruby.core.diagnostics.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.content.ComponentName
 import android.content.Context
@@ -64,6 +65,7 @@ object JancarCarServiceClient {
     private var appContext: Context? = null
     private var pollJob: Job? = null
     @Volatile private var lastLoggedCanBoxInfo: String = ""
+    private val sampleLogGate = ChangedOrHeartbeatGate(ICAR_LOG_HEARTBEAT_MS)
 
     private val deathRecipient = IBinder.DeathRecipient {
         CanBusDiagnosticLogger.log("ICAR_BINDER_DIED")
@@ -119,6 +121,11 @@ object JancarCarServiceClient {
 
     fun captureSnapshot() {
         scope.launch { readSnapshot() }
+    }
+
+    internal fun resetDiagnosticLogGate() {
+        lastLoggedCanBoxInfo = ""
+        sampleLogGate.reset()
     }
 
     private fun startPolling() {
@@ -226,14 +233,17 @@ object JancarCarServiceClient {
         if (_state.value != next) _state.value = next
         if (CanBusDiagnosticLogger.state.value.active) {
             logCanBoxInfoIfChanged(next)
-            CanBusDiagnosticLogger.log(
-                "ICAR_SAMPLE rpm=${rpm.asLogValue()} speed=${speed.asLogValue()} " +
-                    "steer=${steer.asLogValue()} doorMask=${doorMask.asLogValue()} " +
-                    "lightMask=${lightMask.asLogValue()} outsideTempRaw=${outsideTemp.asLogValue()} " +
-                    "powerStatus=${powerStatus.asLogValue()} accOn=${accOn ?: "--"} " +
-                    "fastReverse=${fastReverse ?: "--"} ccd=${ccdStatus.asLogValue()} " +
-                    "handbrake=${handbrakeStatus.asLogValue()}"
-            )
+            val sample = "rpm=${rpm.asLogValue()} speed=${speed.asLogValue()} " +
+                "steer=${steer.asLogValue()} doorMask=${doorMask.asLogValue()} " +
+                "lightMask=${lightMask.asLogValue()} outsideTempRaw=${outsideTemp.asLogValue()} " +
+                "powerStatus=${powerStatus.asLogValue()} accOn=${accOn ?: "--"} " +
+                "fastReverse=${fastReverse ?: "--"} ccd=${ccdStatus.asLogValue()} " +
+                "handbrake=${handbrakeStatus.asLogValue()}"
+            val raw = android.util.Log.isLoggable("BBird_CanRaw", android.util.Log.DEBUG)
+            val decision = sampleLogGate.evaluate(sample, SystemClock.elapsedRealtime(), raw)
+            if (decision.shouldLog) {
+                CanBusDiagnosticLogger.log("ICAR_SAMPLE $sample suppressed=${decision.suppressed}")
+            }
         }
     }
 
@@ -338,6 +348,7 @@ object JancarCarServiceClient {
         takeIf { it != UNKNOWN_INT }
 
     private const val SERVICE_PACKAGE = "com.jancar.services"
+    private const val ICAR_LOG_HEARTBEAT_MS = 30_000L
     private const val SERVICE_CLASS = "com.jancar.services.car.CarService"
     private const val SERVICE_ACTION = "com.jancar.services.action.car"
     private const val CAR_DESCRIPTOR = "com.jancar.services.car.ICar"

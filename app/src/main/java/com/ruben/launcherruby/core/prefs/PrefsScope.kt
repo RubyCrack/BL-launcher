@@ -109,6 +109,7 @@ object PrefsScope {
         Prefs.Key.BRILLO_MODO,
         Prefs.Key.BRILLO_VALOR,
         Prefs.Key.PANTALLA_ON,
+        Prefs.Key.TIMEZONE,
         // Modo nocturno (horario del dispositivo)
         Prefs.Key.NOCHE_HORA_INI,
         Prefs.Key.NOCHE_HORA_FIN,

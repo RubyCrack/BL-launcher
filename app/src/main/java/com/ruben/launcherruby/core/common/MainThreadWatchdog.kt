@@ -77,7 +77,7 @@ class MainThreadWatchdog private constructor(
         timestamp: String,
         stack: Array<StackTraceElement>
     ): String = buildString {
-        appendLine("Type: MAIN_THREAD_STALL (ANR)")
+        appendLine("Type: MAIN_THREAD_STALL${if (stallThresholdMs >= 5_000L) " (ANR)" else " (sub-ANR jank)"}")
         appendLine("Time: $timestamp")
         appendLine("StallThresholdMs: $stallThresholdMs")
         appendLine("Tick: $stalledTick")

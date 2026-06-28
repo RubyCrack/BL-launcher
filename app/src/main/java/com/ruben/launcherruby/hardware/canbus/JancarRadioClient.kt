@@ -64,12 +64,14 @@ object JancarRadioClient {
             "lastEvent=$lastEvent"
         )
 
-        // Interpretación best-effort de freqRaw como MHz FM (asunción: unidades de 10 kHz, p.ej.
-        // 9810 -> 98.1). Solo se muestra si cae en rango FM plausible; el valor real lo confirma
-        // la prueba en radio. Fuera de rango (AM u otra codificación) -> "--" para no inventar.
+        // La unidad real entrega FM en kHz (100300 -> 100.3 MHz). Algunas variantes OEM usan
+        // unidades de 10 kHz (10030), por lo que se aceptan ambas codificaciones plausibles.
         private fun freqFmGuess(): String {
-            if (freqRaw < FM_MIN_RAW || freqRaw > FM_MAX_RAW) return "--"
-            val mhz = freqRaw / 100.0
+            val mhz = when (freqRaw) {
+                in FM_MIN_RAW_KHZ..FM_MAX_RAW_KHZ -> freqRaw / 1_000.0
+                in FM_MIN_RAW_10KHZ..FM_MAX_RAW_10KHZ -> freqRaw / 100.0
+                else -> return "--"
+            }
             return ((Math.round(mhz * 10.0)) / 10.0).toString()
         }
 
@@ -339,7 +341,9 @@ object JancarRadioClient {
     private const val TRANSACTION_IS_STEREO = 32
 
     private const val UNKNOWN_INT = -1
-    private const val FM_MIN_RAW = 6500   // ~65.0 MHz, límite inferior de bandas FM existentes
-    private const val FM_MAX_RAW = 11000  // ~110.0 MHz, holgura sobre 108.0 MHz
+    private const val FM_MIN_RAW_KHZ = 65_000
+    private const val FM_MAX_RAW_KHZ = 110_000
+    private const val FM_MIN_RAW_10KHZ = 6_500
+    private const val FM_MAX_RAW_10KHZ = 11_000
     private const val POLL_INTERVAL_MS = 1_000L
 }

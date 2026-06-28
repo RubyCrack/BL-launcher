@@ -60,4 +60,24 @@
         android:textStyle="bold"
         android:visibility="gone"/>
 
+    <TextView
+        android:id="@+id/mapNetworkBanner"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="12dp"
+        android:background="#E61A1A1A"
+        android:clickable="false"
+        android:elevation="4dp"
+        android:fontFamily="@font/montserrat"
+        android:gravity="center"
+        android:importantForAccessibility="no"
+        android:minWidth="132dp"
+        android:paddingHorizontal="20dp"
+        android:text="SIN RED"
+        android:textColor="#FFFFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:visibility="gone"/>
+
 </FrameLayout>

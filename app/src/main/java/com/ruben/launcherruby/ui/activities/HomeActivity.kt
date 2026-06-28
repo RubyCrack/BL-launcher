@@ -61,12 +61,15 @@ import com.ruben.launcherruby.core.common.SolarDaylightCalculator
 import com.ruben.launcherruby.core.common.getSafeString
 import com.ruben.launcherruby.core.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger
+import com.ruben.launcherruby.core.diagnostics.DiagnosticRecordingPolicy
+import com.ruben.launcherruby.core.diagnostics.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.diagnostics.FrameSectionPolicy
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.maps.MapDiagnostics
+import com.ruben.launcherruby.features.maps.MapFallbackPolicy
 import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.NavigationState
@@ -176,7 +179,10 @@ class HomeActivity : AppCompatActivity() {
     private var fmTunerModeActive = false
     private var performanceSafetyWidgetActive = false
     private var canLogActiveForSafety = false
-    private var pendingStopCanLogAfterPermission = false
+    private var pendingCanToPerfAfterPermission = false
+    private var logHandoffInProgress = false
+    private val musicControlsLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
+    private val musicLayoutLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
     private var latestRangeKmForSafety = CarTelemetryManager.UNKNOWN_INT
     private var latestMapSafetyState = MapSafetyState.State()
     private var ultimaUbicacionModoNoche: Location? = null
@@ -508,6 +514,7 @@ class HomeActivity : AppCompatActivity() {
         // mapOverlayNoche vive en stub_map_content → disponible DESPUÉS de inflate()
         views.mapOverlayNoche = root.findViewById(R.id.mapOverlayNoche)
         views.mapFallbackText = root.findViewById(R.id.mapFallbackText)
+        views.mapNetworkBanner = root.findViewById(R.id.mapNetworkBanner)
 
         views.navInfoCard    = root.findViewById(R.id.navInfoCard)
         views.navProgressBar = root.findViewById(R.id.navProgressBar)
@@ -541,10 +548,12 @@ class HomeActivity : AppCompatActivity() {
 
         val mv: com.google.android.gms.maps.MapView? = bindingRoot.findViewById(R.id.mapView)
         views.mapFallbackText = bindingRoot.findViewById(R.id.mapFallbackText)
+        views.mapNetworkBanner = bindingRoot.findViewById(R.id.mapNetworkBanner)
         actualizarFallbackMapa()
 
         if (mv == null) {
             MapDiagnostics.markError("Home mapView null; mapInflated=$mapInflated")
+            actualizarFallbackMapa()
             android.util.Log.e("HomeActivity", "inicializarMapaPostLaunch: mapView es null — " +
                     "stub no inflado o id incorrecto. mapInflated=$mapInflated")
             return
@@ -582,12 +591,22 @@ class HomeActivity : AppCompatActivity() {
     private fun actualizarFallbackMapa() {
         val fallback = views.mapFallbackText ?: return
         val state = MapDiagnostics.inspect(this)
-        if (state.usable) {
-            fallback.visibility = View.GONE
-            return
+        val networkBanner = views.mapNetworkBanner
+        when (MapFallbackPolicy.resolve(state)) {
+            MapFallbackPolicy.Mode.HIDDEN -> {
+                fallback.visibility = View.GONE
+                networkBanner?.visibility = View.GONE
+            }
+            MapFallbackPolicy.Mode.NETWORK_WARNING -> {
+                fallback.visibility = View.GONE
+                networkBanner?.visibility = View.VISIBLE
+            }
+            MapFallbackPolicy.Mode.FATAL -> {
+                networkBanner?.visibility = View.GONE
+                fallback.text = "MAPA NO DISPONIBLE\n${MapDiagnostics.compactStatus(state)}"
+                fallback.visibility = View.VISIBLE
+            }
         }
-        fallback.text = "MAPA NO DISPONIBLE\n${MapDiagnostics.compactStatus(this)}"
-        fallback.visibility = View.VISIBLE
     }
 
     private fun configurarBotonesMapaCard() {
@@ -832,7 +851,14 @@ class HomeActivity : AppCompatActivity() {
             }
         }
         cacheMusicUiDefaults()
-        hmiSafetyController.bindViews(views.controlsLayout, views.txtSongName, views.animatedBackground, views.radioWaveView)
+        hmiSafetyController.bindViews(
+            views.controlsLayout,
+            views.btnPrev,
+            views.btnNext,
+            views.txtSongName,
+            views.animatedBackground,
+            views.radioWaveView
+        )
         locationStatusController.bindIcons(views.iconGps, views.iconBluetooth)
         musicUiController.bindViews(
             HomeMusicUiController.MusicViews(
@@ -965,7 +991,8 @@ class HomeActivity : AppCompatActivity() {
         val wave = views.radioWaveView ?: return
         val params = wave.layoutParams ?: return
         val targetHeight = if (activar) {
-            (resources.displayMetrics.density * FM_WAVE_HEIGHT_DP).toInt()
+            val heightDp = if (cardUi != null) FM_WAVE_CARD_HEIGHT_DP else FM_WAVE_HEIGHT_DP
+            (resources.displayMetrics.density * heightDp).toInt()
         } else {
             radioWaveDefaultHeight.takeIf { it > 0 } ?: params.height
         }
@@ -981,6 +1008,7 @@ class HomeActivity : AppCompatActivity() {
                 while (isActive) {
                     actualizarRelojYCalendario()
                     comprobarModoNocheAutomatico()
+                    actualizarFallbackMapa()
                     if (prefsCache.thermalWatchdogOn) comprobarSaludTermica()
                     delay(30_000L)
                 }
@@ -1360,12 +1388,26 @@ class HomeActivity : AppCompatActivity() {
         // registra la decisión de visibilidad de controles + la fuente que la dicta. Si tras volver
         // de Spotify los controles quedan GONE, esperamos ver aquí esRadio=true (fuente proxy obsoleta)
         // mientras statePkg ya es Spotify. No-op sin sesión de log activa.
-        CanBusDiagnosticLogger.log(
-            "MUSIC_CONTROLS esRadio=$esRadio esRadioNativa=$esRadioNativa usaSkip=$usaSkip " +
-                "playing=${state.reproduciendo} statePkg=${state.paqueteApp} " +
-                "[${musicManager.diagnosticoFuente()}]"
+        val diagnostic = "esRadio=$esRadio esRadioNativa=$esRadioNativa usaSkip=$usaSkip " +
+            "playing=${state.reproduciendo} statePkg=${state.paqueteApp} " +
+            "[${musicManager.diagnosticoFuente()}]"
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            val signature = "${CanBusDiagnosticLogger.activeSessionToken}|$diagnostic"
+            val decision = musicControlsLogGate.evaluate(signature, SystemClock.elapsedRealtime())
+            if (decision.shouldLog) {
+                CanBusDiagnosticLogger.log(
+                    "MUSIC_CONTROLS $diagnostic suppressed=${decision.suppressed}"
+                )
+            }
+        }
+        musicUiController.updateControls(
+            esRadio,
+            esRadioNativa,
+            usaSkip,
+            style,
+            state.reproduciendo,
+            hmiSafetyController.areMusicControlsSuppressed()
         )
-        musicUiController.updateControls(esRadio, esRadioNativa, usaSkip, style, state.reproduciendo)
     }
     private fun onWeatherUiStateChanged(state: WeatherUiState) {
         classicUi?.let {
@@ -1422,13 +1464,18 @@ class HomeActivity : AppCompatActivity() {
             controles.getLocationOnScreen(loc)
             val song = views.txtSongName
             val wave = views.radioWaveView
-            CanBusDiagnosticLogger.log(
-                "MUSIC_LAYOUT controlsY=${loc[1]} controlsH=${controles.height} " +
-                    "controlsVis=${controles.visibility} btnPlayVis=${views.btnPlayPause?.visibility ?: -1} " +
-                    "songH=${song?.height ?: -1} songLines=${(song as? android.widget.TextView)?.lineCount ?: -1} " +
-                    "waveVis=${wave?.visibility ?: -1} waveH=${wave?.height ?: -1} " +
-                    "rootH=${(controles.parent as? View)?.height ?: -1} pkg=${state.paqueteApp}"
-            )
+            val diagnostic = "controlsY=${loc[1]} controlsH=${controles.height} " +
+                "controlsVis=${controles.visibility} btnPlayVis=${views.btnPlayPause?.visibility ?: -1} " +
+                "songH=${song?.height ?: -1} songLines=${(song as? android.widget.TextView)?.lineCount ?: -1} " +
+                "waveVis=${wave?.visibility ?: -1} waveH=${wave?.height ?: -1} " +
+                "rootH=${(controles.parent as? View)?.height ?: -1} pkg=${state.paqueteApp}"
+            val signature = "${CanBusDiagnosticLogger.activeSessionToken}|$diagnostic"
+            val decision = musicLayoutLogGate.evaluate(signature, SystemClock.elapsedRealtime())
+            if (decision.shouldLog) {
+                CanBusDiagnosticLogger.log(
+                    "MUSIC_LAYOUT $diagnostic suppressed=${decision.suppressed}"
+                )
+            }
         }
     }
 
@@ -1502,13 +1549,12 @@ class HomeActivity : AppCompatActivity() {
             }
             REQ_CAN_LOG_WRITE_STORAGE -> {
                 val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-                if (granted && pendingStopCanLogAfterPermission) {
-                    pendingStopCanLogAfterPermission = false
-                    detenerRegistrosDesdeHome()
+                if (granted && pendingCanToPerfAfterPermission) {
+                    pendingCanToPerfAfterPermission = false
+                    stopCanThenStartPerformance()
                 } else {
-                    // Keep both sessions running so nothing is lost; user can pick a SAF
-                    // folder and stop again. Do not claim the perf log was saved.
-                    pendingStopCanLogAfterPermission = false
+                    pendingCanToPerfAfterPermission = false
+                    logHandoffInProgress = false
                     AlertUtils.show(this, "No se pudo guardar el registro. Usa Elegir carpeta para guardar.")
                 }
             }
@@ -1961,51 +2007,53 @@ class HomeActivity : AppCompatActivity() {
             AlertUtils.show(applicationContext, "Registro FPS en curso — páralo en Ajustes antes de grabar CAN")
             return
         }
-        // PerfProbe (temporary diagnostic): perf drives the decision off its OWN state,
-        // not CAN's flag — CAN may have autostarted, so reading isAcceptingEvents here
-        // would otherwise route the first tap to "stop" and never start perf.
-        if (!com.ruben.launcherruby.core.diagnostics.PerfProbe.isActive) {
-            if (!CanBusDiagnosticLogger.isAcceptingEvents) CanBusDiagnosticLogger.startSession(this)
-            com.ruben.launcherruby.core.diagnostics.PerfProbe.start(this)
-            // Refresca el badge ya: si el CAN venía autoarrancado su estado no cambia y
-            // el collector no dispararía, dejando el badge sin reflejar PERF hasta el próximo tick.
-            actualizarPerformanceSafetyWidget()
-            return
+        when (DiagnosticRecordingPolicy.next(
+            canActive = CanBusDiagnosticLogger.isAcceptingEvents,
+            perfActive = com.ruben.launcherruby.core.diagnostics.PerfProbe.isActive,
+            handoffInProgress = logHandoffInProgress
+        )) {
+            DiagnosticRecordingPolicy.Action.START_CAN -> {
+                CanBusDiagnosticLogger.startSession(this)
+                actualizarPerformanceSafetyWidget()
+            }
+            DiagnosticRecordingPolicy.Action.STOP_CAN_THEN_START_PERF -> requestCanToPerformanceHandoff()
+            DiagnosticRecordingPolicy.Action.STOP_PERF -> stopPerformanceFromHome()
+            DiagnosticRecordingPolicy.Action.IGNORE -> Unit
         }
+    }
 
-        // Perf active → stop both. On API 28, if the destination needs legacy storage
-        // permission, request it BEFORE stopping/exporting so we never claim the perf
-        // log was saved when it actually failed. SAF folder = no permission needed.
+    private fun requestCanToPerformanceHandoff() {
+        logHandoffInProgress = true
         if (CanBusDiagnosticLogger.requiresLegacyWritePermission(applicationContext)) {
-            pendingStopCanLogAfterPermission = true
+            pendingCanToPerfAfterPermission = true
             requestPermissions(
                 arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
                 REQ_CAN_LOG_WRITE_STORAGE
             )
             return
         }
-        detenerRegistrosDesdeHome()
+        stopCanThenStartPerformance()
     }
 
-    /**
-     * Stops perf + CAN together and shows ONE final confirmation that reflects BOTH
-     * exports (both run async on separate threads), so we never claim "saved" while
-     * the CAN file actually failed. Callbacks arrive on the main thread.
-     */
-    private fun detenerRegistrosDesdeHome() {
+    private fun stopCanThenStartPerformance() {
         val appCtx = applicationContext
-        val canActive = CanBusDiagnosticLogger.isAcceptingEvents
-        var perfOk: Boolean? = null
-        // null = export pendiente; si el CAN no estaba activo no hay nada que esperar (resuelto OK).
-        var canOk: Boolean? = true.takeUnless { canActive }
-        fun report() {
-            val p = perfOk ?: return
-            val c = canOk ?: return
-            AlertUtils.show(appCtx, if (p && c) "Registro terminado" else "No se pudo guardar el registro")
+        CanBusDiagnosticLogger.stopSession(silent = true) { canSaved ->
+            com.ruben.launcherruby.core.diagnostics.PerfProbe.start(appCtx)
+            logHandoffInProgress = false
+            if (!isDestroyed) actualizarPerformanceSafetyWidget()
+            AlertUtils.show(
+                appCtx,
+                if (canSaved) "CAN guardado — registro Performance iniciado"
+                else "CAN con error al guardar — registro Performance iniciado"
+            )
         }
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.stop(this) { ok -> perfOk = ok; report() } // PerfProbe (temporary diagnostic)
-        if (canActive) CanBusDiagnosticLogger.stopSession(silent = true) { ok -> canOk = ok; report() }
-        // PerfProbe.active ya es false (síncrono); refresca el badge a OFF de inmediato.
+    }
+
+    private fun stopPerformanceFromHome() {
+        val appCtx = applicationContext
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.stop(this) { saved ->
+            AlertUtils.show(appCtx, if (saved) "Performance guardado" else "No se pudo guardar Performance")
+        }
         actualizarPerformanceSafetyWidget()
     }
 
@@ -2035,6 +2083,8 @@ class HomeActivity : AppCompatActivity() {
         private const val REQ_CAN_LOG_WRITE_STORAGE = 1002
         private const val GATING_TACHO_MS = 25L
         private const val FM_WAVE_HEIGHT_DP = 104f
+        private const val FM_WAVE_CARD_HEIGHT_DP = 72f
+        private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
         private const val REDUCE_MOTION_SPEED_THRESHOLD_KMH = 30
         private const val SOLAR_LOCATION_REFRESH_DISTANCE_M = 10_000f
         // Caducidad de la velocidad GPS como fallback de HMI: pasado este margen sin fix nuevo,
