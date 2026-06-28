@@ -153,8 +153,10 @@ class HomeHmiSafetyController(
     private fun disableThermalSaving(tempC: Int? = null) {
         thermalThrottleActive = false
         LauncherEventBus.updateThermal(false, tempC)
+        // updateThermalPerformance (actualizarEstadoTermicoPerformance) re-evalúa el fondo musical
+        // y lo reanuda SOLO si hay música. Antes se reanudaba aquí incondicionalmente, animando el
+        // gradiente sin música tras salir del ahorro térmico.
         updateThermalPerformance(false, tempC)
-        animatedBackground?.reanudarAnimador()
         AlertUtils.show(context, "Temperatura OK")
     }
 

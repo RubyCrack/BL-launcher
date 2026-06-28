@@ -27,11 +27,15 @@ class HomeAppFallbackController(
 
     // FIX-AUDIT-4: diálogo modal rastreado para cerrarlo en onDestroy (WindowLeaked).
     private var activeDialog: AlertDialog? = null
+    // Pulsaciones rápidas lanzaban una coroutine por toque y apilaban selectores (solo se
+    // guardaba el último → WindowLeaked). Este guard ignora toques mientras hay uno en curso/abierto.
+    private var selectorPending = false
 
     /** Cierra el selector si está abierto. Llamar desde HomeActivity.onDestroy. */
     fun dismissDialogs() {
         activeDialog?.dismiss()
         activeDialog = null
+        selectorPending = false
     }
 
     fun launchOrSelect(
@@ -41,16 +45,24 @@ class HomeAppFallbackController(
         fallbackUrl: String? = null
     ) {
         if (JancarAppCatalog.launch(activity, currentPackage)) return
+        if (selectorPending || activeDialog != null) return
 
+        selectorPending = true
         lifecycleScope.launch {
-            val apps = withContext(DispatcherProvider.io) { loadLauncherApps() }
-            if (activity.isDestroyed || activity.isFinishing) return@launch
+            try {
+                val apps = withContext(DispatcherProvider.io) { loadLauncherApps() }
+                if (activity.isDestroyed || activity.isFinishing) return@launch
 
-            showSelector(title, apps) { packageName ->
-                saveSelection(packageName)
-                if (!JancarAppCatalog.launch(activity, packageName) && fallbackUrl != null) {
-                    activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUrl)))
+                showSelector(title, apps) { packageName ->
+                    saveSelection(packageName)
+                    if (!JancarAppCatalog.launch(activity, packageName) && fallbackUrl != null) {
+                        activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUrl)))
+                    }
                 }
+            } finally {
+                // El diálogo abierto sigue protegido por activeDialog != null; aquí solo se libera
+                // el "en curso" para que un cierre/cancelación permita reintentar.
+                selectorPending = false
             }
         }
     }
@@ -68,6 +80,8 @@ class HomeAppFallbackController(
         apps: List<Pair<String, String>>,
         onSelect: (String) -> Unit
     ) {
+        // Cerrar cualquier selector previo antes de abrir otro (defensa extra ante reentradas).
+        activeDialog?.dismiss()
         val binding = DialogAppSelectionBinding.inflate(activity.layoutInflater)
         val dialog = AlertDialog.Builder(activity).setView(binding.root).create()
         AppSelectionDialogStyler.apply(binding, profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME))

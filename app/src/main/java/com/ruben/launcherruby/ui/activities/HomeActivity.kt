@@ -631,6 +631,7 @@ class HomeActivity : AppCompatActivity() {
         window.ocultarBarrasSistema()
         aplicarPreferenciaMovimiento()
         musicManager.iniciar()
+        musicManager.onHomeForegroundChanged(true)
         viewModel.weatherManager.refrescarPreferencias()
         iniciarGPS()
         mapFusionController.start()
@@ -655,6 +656,11 @@ class HomeActivity : AppCompatActivity() {
         musicProgressController.actualizarSeekProgreso(musicState)
         vinylController.onPreferenceChanged()
 
+        // Si volvemos a Home con la marcha atrás aún puesta, re-aplicar la pausa: el collector de
+        // McuState la trata como TRANSICIÓN y no re-dispara para un estado repetido, así que sin
+        // esto el mapa y las animaciones reanudadas arriba se quedarían corriendo en marcha atrás.
+        if (ultimoReverseActive == true) aplicarEstadoMarchaAtras(true)
+
         views.navInfoCard?.visibility = View.GONE
         views.navProgressBar?.visibility = View.GONE
 
@@ -662,6 +668,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        musicManager.onHomeForegroundChanged(false)
         super.onPause()
         views.animatedBackground?.pausarAnimador()
         FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
@@ -722,10 +729,12 @@ class HomeActivity : AppCompatActivity() {
         appFallbackController.dismissDialogs()
         startupPermissionsController.dismissDialogs()
         musicManager.onAutoResumeReady = null
-        // FIX: limpiar el perfil activo del controlador de auto-launch.
-        // Si HomeActivity se recrea (p.ej. cambio de dashboard), el auto-launch
-        // puede volver a dispararse para ese perfil sin afectar a otros perfiles.
-        autoLaunchController.clearProfile(profilePrefs.activeProfile)
+        // Solo limpiar el guard de auto-launch en un cierre REAL (isFinishing). En un recreate
+        // (p.ej. cambio de dashboard) isFinishing es false: mantener el guard evita re-lanzar
+        // Spotify/Deezer y re-armar el auto-resume de una música que el usuario pudo pausar.
+        // autoLaunchExecutedProfiles vive en companion (ámbito de proceso), así que un arranque
+        // nuevo del proceso ya empieza vacío y vuelve a lanzar cuando corresponde.
+        if (isFinishing) autoLaunchController.clearProfile(profilePrefs.activeProfile)
         autoLaunchController.destroy()
     }
 
@@ -783,7 +792,7 @@ class HomeActivity : AppCompatActivity() {
                 views.btnNav = b.bottomDock.btnNav; views.btnWeb = b.bottomDock.btnWeb; views.btnSettings = b.bottomDock.btnSettings
                 views.animatedBackground = b.musicAnimatedBackground; views.backgroundGradient = b.backgroundGradient
                 views.radioWaveView = b.radioWaveView; views.controlsLayout = b.controlsLayout
-                views.txtTimeCurrent = null; views.txtTimeTotal = null; views.tachoViewCard = b.tachoViewCard
+                views.txtTimeCurrent = b.txtTimeCurrent; views.txtTimeTotal = b.txtTimeTotal; views.tachoViewCard = b.tachoViewCard
                 views.safeRouteViewCard = b.safeRouteViewCard
                 views.phoneWidget = b.phoneWidget; views.phoneAnimatedBackground = b.phoneAnimatedBackground
                 views.imgPhoneIcon = b.imgPhoneIcon; views.txtPhoneStatus = b.txtPhoneStatus
@@ -1022,8 +1031,17 @@ class HomeActivity : AppCompatActivity() {
         // Solo nos interesa la TRANSICIÓN de marcha atrás.
         if (state.reverseActive == ultimoReverseActive) return
         ultimoReverseActive = state.reverseActive
+        aplicarEstadoMarchaAtras(state.reverseActive)
+    }
 
-        if (state.reverseActive) {
+    /**
+     * Aplica (idempotente) el efecto de marcha atrás. Se invoca tanto en la TRANSICIÓN
+     * (onMcuStateChanged) como al volver a Home con la marcha atrás aún activa (onResume),
+     * donde el collector descarta el estado por repetido: sin re-aplicarlo, el mapa y las
+     * animaciones que onResume reanudó quedarían vivos con la marcha atrás puesta.
+     */
+    private fun aplicarEstadoMarchaAtras(reverseActive: Boolean) {
+        if (reverseActive) {
             views.animatedBackground?.pausarAnimador()
             albumGlowAnimator?.cancel()
             views.albumGlowView?.alpha = 0f
@@ -1224,13 +1242,17 @@ class HomeActivity : AppCompatActivity() {
         }
 
         val s = state.rawState
-        views.gaugeTurbo?.setData(HomeTelemetryFormatter.floatValueOrZero(s.turboBoost), 0f, 2f, "TURBO", "BAR", COLOR_GAUGE_TURBO)
-        views.gaugeCoolant?.setData(HomeTelemetryFormatter.intValueOrZero(s.coolantTemp), 40f, 120f, "COOLANT", "°C", COLOR_GAUGE_COOLANT)
-        views.gaugeLoad?.setData(HomeTelemetryFormatter.floatValueOrZero(s.engineLoad), 0f, 100f, "LOAD", "%", COLOR_GAUGE_LOAD)
+        // Valor desconocido → NaN → el gauge muestra "--" en vez de un cero falso pegado al mínimo
+        // (antes aceite desconocido se veía como 40°C y voltaje como 10V).
+        views.gaugeTurbo?.setData(HomeTelemetryFormatter.floatValueOrNaN(s.turboBoost), 0f, 2f, "TURBO", "BAR", COLOR_GAUGE_TURBO)
+        views.gaugeCoolant?.setData(HomeTelemetryFormatter.intValueOrNaN(s.coolantTemp), 40f, 120f, "COOLANT", "°C", COLOR_GAUGE_COOLANT)
+        views.gaugeLoad?.setData(HomeTelemetryFormatter.floatValueOrNaN(s.engineLoad), 0f, 100f, "LOAD", "%", COLOR_GAUGE_LOAD)
 
-        views.gaugeIntake?.setData(0f, 0f, 60f, "INTAKE", "°C", COLOR_GAUGE_INTAKE)
-        views.gaugeVoltage?.setData(HomeTelemetryFormatter.floatValueOrZero(s.batteryVoltage), 10f, 15f, "VOLTAGE", "V", COLOR_GAUGE_VOLTAGE)
-        views.gaugeOil?.setData(0f, 40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL)
+        // INTAKE y OIL no tienen fuente de datos (ni NativeCanState ni OBD los exponen): mostrar
+        // "--", no un cero falso que el gauge fijaba al mínimo de la escala.
+        views.gaugeIntake?.setData(Float.NaN, 0f, 60f, "INTAKE", "°C", COLOR_GAUGE_INTAKE)
+        views.gaugeVoltage?.setData(HomeTelemetryFormatter.floatValueOrNaN(s.batteryVoltage), 10f, 15f, "VOLTAGE", "V", COLOR_GAUGE_VOLTAGE)
+        views.gaugeOil?.setData(Float.NaN, 40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL)
     }
 
     private fun actualizarEstadoTelemetriaPerformance(status: LauncherEventBus.TelemetryStatus) {
@@ -1261,6 +1283,9 @@ class HomeActivity : AppCompatActivity() {
         views.txtThermalWarningGlobal?.visibility = if (active) View.VISIBLE else View.GONE
         views.txtThermalWarningGlobal?.text = if (active) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
         cacheUltimoTermico = texto
+        // Re-evaluar el fondo musical al cambiar el estado térmico: al activarse lo deja pausado,
+        // al desactivarse lo reanuda SOLO si hay música (no incondicionalmente como antes).
+        actualizarAnimadorFondoMusical()
     }
 
     private fun gestionarHmiPorVelocidad(velocidad: Int) {
@@ -1269,7 +1294,13 @@ class HomeActivity : AppCompatActivity() {
         // Sin esto, los controles de música nunca se ocultan a alta velocidad
         // en vehículos sin CANbus/OBD conectado — contradice la prioridad HMI #2.
         val speedForHmi = if (velocidad > 0) velocidad else {
-            LauncherEventBus.health.value.lastGpsSpeedKmh
+            // La velocidad GPS del bus conserva el último valor cuando un fix no trae velocidad y
+            // no se limpia al perder permiso/proveedor. Usarla solo si el fix es reciente; si no,
+            // 0 → el HMI no queda reducido permanentemente ni muestra una velocidad antigua.
+            val health = LauncherEventBus.health.value
+            val gpsFresca = health.lastGpsFixAtMs > 0L &&
+                SystemClock.elapsedRealtime() - health.lastGpsFixAtMs < GPS_SPEED_TTL_MS
+            if (gpsFresca) health.lastGpsSpeedKmh else 0
         }
         hmiSafetyController.manageBySpeed(speedForHmi, prefsCache.speedAdaptiveHmi)
         if (prefsCache.reduceMotionWhileDriving && speedForHmi > REDUCE_MOTION_SPEED_THRESHOLD_KMH) {
@@ -1313,6 +1344,9 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun actualizarLucesModoNoche(state: CarTelemetryManager.CarState) {
+        // Los faros solo pueden conmutar el tema en modos automáticos. Si el usuario forzó la
+        // noche a "on"/"off", su elección manda y NO se sobreescribe con la telemetría de luces.
+        if (_modoNocheForzado == "on" || _modoNocheForzado == "off") return
         val lucesActuales: Boolean? = HomeTelemetryFormatter.telemetryBooleanOrNull(state.lucesEncendidas)
         if (lucesActuales != ultimoEstadoLuces) { ultimoEstadoLuces = lucesActuales; aplicarModoNocheAutomatico(lucesActuales) }
     }
@@ -1360,7 +1394,9 @@ class HomeActivity : AppCompatActivity() {
         ultimoEstado = state; ultimoTimestamp = SystemClock.elapsedRealtime()
         actualizarVisibilidadControles(state)
         actualizarModoRadioFmNativa(state)
-        radioWaveController.gestionar(state)
+        // No reanudar el visualizador de radio mientras el ahorro térmico está activo (lo detuvo
+        // enableThermalSaving); al desactivarse, el siguiente evento musical lo vuelve a gestionar.
+        if (!LauncherEventBus.health.value.thermalActive) radioWaveController.gestionar(state)
         actualizarIconoApp(state)
         musicProgressController.actualizarProgreso(state)
         actualizarAnimadorFondoMusical()
@@ -1616,7 +1652,11 @@ class HomeActivity : AppCompatActivity() {
      * La propia view ya se pausa también al ocultarse la ventana.
      */
     private fun actualizarAnimadorFondoMusical() {
-        val debeAnimar = prefsCache.motion.ambient && musicManager.estaReproduciendo()
+        // Respetar el ahorro térmico: un evento musical/telemetría no debe reanudar el fondo
+        // mientras el watchdog lo tiene pausado. Al desactivarse el ahorro, esta función vuelve a
+        // llamarse (vía actualizarEstadoTermicoPerformance) y reanuda solo si de verdad hay música.
+        val debeAnimar = prefsCache.motion.ambient && musicManager.estaReproduciendo() &&
+            !LauncherEventBus.health.value.thermalActive
         if (debeAnimar) {
             views.animatedBackground?.reanudarAnimador()
         } else {
@@ -1887,7 +1927,12 @@ class HomeActivity : AppCompatActivity() {
         views.btnRepeat?.setOnClickListener { musicManager.cicloRepeat() }
         musicProgressController.configurarSeekProgreso()
         configurarCanBusLogToggle()
-        views.musicWidget?.setOnClickListener { if (musicManager.esRadioActiva()) musicManager.togglePlayPause() }
+        // Tocar la tarjeta de radio nativa solo REANUDA si está pausada; nunca pausa una emisora en
+        // marcha. El botón Play se oculta en radio nativa sin carátula, así que un toque en cualquier
+        // parte de la tarjeta no debe enviar pause() a la sesión activa.
+        views.musicWidget?.setOnClickListener {
+            if (musicManager.esRadioActiva() && !musicManager.estaReproduciendo()) musicManager.togglePlayPause()
+        }
         classicUi?.let { b ->
             views.btnModoNoche?.setOnClickListener { modoNocheForzado = if (_modoNocheForzado == "auto") "on" else if (_modoNocheForzado == "on") "off" else "auto"; aplicarModoNoche() }
             b.btnMiUbicacion.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
@@ -1992,6 +2037,9 @@ class HomeActivity : AppCompatActivity() {
         private const val FM_WAVE_HEIGHT_DP = 104f
         private const val REDUCE_MOTION_SPEED_THRESHOLD_KMH = 30
         private const val SOLAR_LOCATION_REFRESH_DISTANCE_M = 10_000f
+        // Caducidad de la velocidad GPS como fallback de HMI: pasado este margen sin fix nuevo,
+        // se ignora para no dejar el HMI reducido o una velocidad antigua visible indefinidamente.
+        private const val GPS_SPEED_TTL_MS = 5_000L
 
 
         // Movido a funciones de instancia

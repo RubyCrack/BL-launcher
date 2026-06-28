@@ -84,6 +84,9 @@ class CircularGaugeView @JvmOverloads constructor(
     private var targetValue  = 0f
     private var needleValue  = 0f
     private var isCalibrating = false
+    // Sin dato (NaN): la aguja descansa en el mínimo y el valor se pinta como "--" en vez de
+    // mostrar el mínimo de la escala como si fuera una lectura real.
+    private var isUnknown = false
 
     // FIX-C (v11): timestamp del último frame para lerp frame-rate independent.
     private var lastFrameTimeNs = 0L
@@ -180,6 +183,7 @@ class CircularGaugeView @JvmOverloads constructor(
 
     companion object {
         private const val FONT_CONDENSED = "sans-serif-condensed"
+        private const val UNKNOWN_VALUE_TEXT = "--"
 
         // Lerp ease-out frame-rate independent. Sin Math.pow(), sin JNI.
         // alpha = LERP_BASE_ALPHA * (dt_ms / 16f). A 60fps α≈0.18, a 30fps α≈0.36.
@@ -282,6 +286,12 @@ class CircularGaugeView @JvmOverloads constructor(
      * FIX-G (v11): dirty-check con threshold 0.5f para evitar invalidaciones en ralentí.
      */
     fun updateValue(value: Float) {
+        if (value.isNaN()) {
+            // Sin dato: aguja al mínimo y "--". Solo invalida en la transición a desconocido.
+            if (!isUnknown) { isUnknown = true; targetValue = minValue; if (!isCalibrating) invalidate() }
+            return
+        }
+        if (isUnknown) { isUnknown = false; if (!isCalibrating) invalidate() }
         val clamped = value.coerceIn(minValue, maxValue)
         if (abs(clamped - targetValue) < 0.5f) return
         targetValue = clamped
@@ -515,9 +525,13 @@ class CircularGaugeView @JvmOverloads constructor(
             canvas.drawText(unit,  centerX, centerY + (radius * 0.90f), paintUnit)
         }
 
-        // 1 — Valor (dinámico)
-        canvas.drawText(valueBuffer, valueBufferStart, valueCharCount,
-            centerX, centerY - (radius * 0.02f), paintValue)
+        // 1 — Valor (dinámico). Sin dato → "--" en vez de un número pegado al mínimo.
+        if (isUnknown) {
+            canvas.drawText(UNKNOWN_VALUE_TEXT, centerX, centerY - (radius * 0.02f), paintValue)
+        } else {
+            canvas.drawText(valueBuffer, valueBufferStart, valueCharCount,
+                centerX, centerY - (radius * 0.02f), paintValue)
+        }
 
         // 3 — Arco alpha ancho (paintFillAlpha: color y strokeWidth inmutables)
         canvas.drawArc(rectF, 135f, sweepAngle, false, paintFillAlpha)

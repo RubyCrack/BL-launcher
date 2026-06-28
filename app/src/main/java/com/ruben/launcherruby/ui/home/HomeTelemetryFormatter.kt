@@ -18,6 +18,14 @@ object HomeTelemetryFormatter {
     fun floatValueOrZero(value: Float): Float =
         if (isUnknownTelemetry(value)) 0f else value
 
+    // Variantes que devuelven NaN para "sin dato": el gauge lo pinta como "--" en vez de fijar el
+    // valor desconocido al mínimo de la escala (p.ej. aceite→40°C, voltaje→10V).
+    fun intValueOrNaN(value: Int): Float =
+        if (isKnownTelemetry(value)) value.toFloat() else Float.NaN
+
+    fun floatValueOrNaN(value: Float): Float =
+        if (isUnknownTelemetry(value)) Float.NaN else value
+
     fun telemetryBooleanOrNull(value: Int): Boolean? =
         when (value) {
             1 -> true

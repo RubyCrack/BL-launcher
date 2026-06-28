@@ -32,4 +32,10 @@ class JancarMediaSourceClientTest {
         assertFalse(JancarMediaSourceClient.isRadioSource(7))
         assertFalse(JancarMediaSourceClient.isRadioSource(-1))
     }
+
+    @Test fun isNoMediaSource_onlyAcceptsOemNoneSource() {
+        assertTrue(JancarMediaSourceClient.isNoMediaSource(-1))
+        assertFalse(JancarMediaSourceClient.isNoMediaSource(1))
+        assertFalse(JancarMediaSourceClient.isNoMediaSource(7))
+    }
 }

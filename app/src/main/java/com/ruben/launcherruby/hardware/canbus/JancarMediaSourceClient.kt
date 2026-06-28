@@ -60,6 +60,8 @@ object JancarMediaSourceClient {
 
     fun isRadioSource(source: Int): Boolean = source == SOURCE_RADIO
 
+    fun isNoMediaSource(source: Int): Boolean = source == SOURCE_NONE
+
     @Volatile
     private var bound = false
     @Volatile
