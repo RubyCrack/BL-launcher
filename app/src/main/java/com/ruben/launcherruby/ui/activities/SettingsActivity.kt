@@ -214,11 +214,10 @@ class SettingsActivity : AppCompatActivity() {
             profilePrefs,
             settingsUiStyler,
             binding.animatedBackground,
-            { settingsUiStyler.applyLightThemeContrast(binding.contenidoSettings) },
+            ::applySettingsVisualTheme,
             ::cargarImagenAsync,
             pickWallpaper,
-            pickSplash,
-            colorSidebarInactivo
+            pickSplash
         )
     }
     private val settingsGeneralController by lazy {
@@ -272,11 +271,7 @@ class SettingsActivity : AppCompatActivity() {
      * Garantiza el contraste (Texto Negro sobre Fondo Blanco) y la opacidad.
      */
     private fun actualizarEstadoBoton(btn: TextView?, seleccionado: Boolean) {
-        btn?.let {
-            it.isSelected = seleccionado
-            it.setTextColor(if (seleccionado) Color.BLACK else Color.WHITE)
-            it.alpha = if (seleccionado) 1.0f else 0.5f
-        }
+        btn?.let { settingsUiStyler.applySegmentOptionState(it, seleccionado) }
     }
 
     // ── Activity Results ──────────────────────────────────────────────────
@@ -353,8 +348,8 @@ class SettingsActivity : AppCompatActivity() {
         window.ocultarBarrasSistema()
         aplicarBrilloGuardado()
         ThemeManager.applyTheme(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), binding.animatedBackground)
+        applySettingsVisualTheme()
         aplicarModoMovimientoSettings()
-        settingsUiStyler.applyLightThemeContrast(binding.contenidoSettings)
 
         // Refrescar la pestaña de permisos si estamos en ella
         if (ultimaSeccion == SettingsSection.SYSTEM.key && ultimoTab == "permissions") {
@@ -374,6 +369,17 @@ class SettingsActivity : AppCompatActivity() {
         settingsWifiController.destroy()
         viewCache.clear()
         tabHostCache.clear()
+    }
+
+    private fun applySettingsVisualTheme() {
+        settingsUiStyler.applySettingsChrome(
+            binding.animatedBackground,
+            binding.sidebarContainer,
+            binding.sidebar,
+            binding.sidebarSelectionPill,
+            binding.btnVolverSettings
+        )
+        settingsUiStyler.applyLightThemeContrast(binding.contenidoSettings)
     }
 
     private fun limpiarRecursosSeccionActual() {

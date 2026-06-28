@@ -12,6 +12,7 @@ Use theme-aware Settings surfaces managed by `SettingsUiStyler`:
 - Cards and grouped controls use a slightly darker light surface with a restrained border.
 - Selected tabs use a medium neutral gray instead of pure white.
 - Inactive tabs use a subtle gray surface and readable secondary text.
+- Segmented controls keep both labels fully opaque. In Light, selected labels use primary dark text and inactive labels use secondary dark text; dark themes retain their established selected/inactive colors.
 - The sidebar uses one continuous dark surface. The inner visual plate is removed, while the selected row remains visible through the existing selection pill.
 - The dark theme keeps its current surfaces and contrast.
 
@@ -26,6 +27,7 @@ Use theme-aware Settings surfaces managed by `SettingsUiStyler`:
 - Apply colors at runtime because BL-LAUNCHER themes are profile preferences rather than Android resource-night qualifiers.
 - Reuse the existing view hierarchy and drawables; do not add blur, gradients, or animated effects.
 - Keep touch dimensions, typography, profile scoping, and all setting behavior unchanged.
+- Route every segmented option, including dashboard slot selectors, through the common Settings state palette.
 
 ## Verification
 

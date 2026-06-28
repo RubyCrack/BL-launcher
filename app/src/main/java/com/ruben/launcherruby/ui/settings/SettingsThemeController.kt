@@ -1,14 +1,12 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.result.ActivityResultLauncher
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.graphics.toColorInt
 import androidx.core.view.children
 import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -29,8 +27,7 @@ class SettingsThemeController(
     private val onThemeApplied: () -> Unit,
     private val cargarImagenAsync: (String, ImageView) -> Unit,
     private val pickWallpaper: ActivityResultLauncher<Array<String>>,
-    private val pickSplash: ActivityResultLauncher<Array<String>>,
-    private val colorSidebarInactivo: Int
+    private val pickSplash: ActivityResultLauncher<Array<String>>
 ) {
 
     fun bindDashboard(binding: TabFeaturesDashboardBinding) {
@@ -177,11 +174,7 @@ class SettingsThemeController(
     private fun actualizarVisualOpcion(actual: String, opcIdMap: Map<TextView, String>) {
         opcIdMap.forEach { (tv, valor) ->
             val sel = valor == actual
-            tv.setTextColor(if (sel) Color.WHITE else colorSidebarInactivo)
-            (tv.background as? GradientDrawable)?.apply {
-                if (sel) { setColor(Color.BLACK); setStroke(2, Color.WHITE) }
-                else { setColor("#2A2A3A".toColorInt()); setStroke(0, Color.TRANSPARENT) }
-            }
+            settingsUiStyler.applySegmentOptionState(tv, sel, styleBackground = true)
         }
     }
 
