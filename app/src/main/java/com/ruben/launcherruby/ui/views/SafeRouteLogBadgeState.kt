@@ -16,7 +16,7 @@ internal data class SafeRouteLogBadgeState(
         ): SafeRouteLogBadgeState = when {
             perfLogActive -> SafeRouteLogBadgeState(
                 label = "REC ● PERF",
-                description = "registro de rendimiento y CAN activos",
+                description = "registro de rendimiento activo, CAN apagado",
                 actionDescription = "detener el registro de rendimiento",
                 tone = Tone.Active
             )

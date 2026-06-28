@@ -29,6 +29,7 @@ class SafeRouteLogBadgeStateTest {
         assertEquals("REC ● PERF", state.label)
         assertEquals(SafeRouteLogBadgeState.Tone.Active, state.tone)
         assertTrue(state.actionDescription.contains("detener"))
+        assertTrue(state.description.contains("CAN apagado"))
     }
 
     @Test fun canOnlySessionUsesCanTone() {

@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.music
 
+import com.ruben.launcherruby.core.diagnostics.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -147,6 +148,7 @@ class MusicManager(
         private const val ACTION_FM_SEEK_PREVIOUS = "fmradio.seek.previous"
         private const val AUTO_RESUME_LAUNCH_WINDOW_MS = 30_000L
         private const val NATIVE_RADIO_CONTINUITY_WINDOW_MS = 12L * 60L * 60L * 1_000L
+        private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
 
         private val RADIO_STATES = setOf(
             PlaybackState.STATE_PLAYING,
@@ -325,6 +327,7 @@ class MusicManager(
     private val nativeRadioAutoReturnGate = NativeRadioAutoReturnGate(AUTO_RESUME_LAUNCH_WINDOW_MS)
     private val nativeRadioContinuityGate =
         NativeRadioContinuityGate(NATIVE_RADIO_CONTINUITY_WINDOW_MS)
+    private val autoResumeLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
     private var homeForeground = false
     var onAutoResumeReady: ((String) -> Unit)? = null
 
@@ -566,12 +569,14 @@ class MusicManager(
         if (esRadioActiva()) emisoraAnterior() else controladorActivo?.transportControls?.skipToPrevious()
     }
 
-    fun seleccionarApp(paquete: String) {
+    fun seleccionarApp(paquete: String): Boolean {
         paquetePreferido = paquete
         precargarNombreApp(paquete)
-        if (JancarAppCatalog.launch(context, paquete, Intent.FLAG_ACTIVITY_NEW_TASK)) {
+        val launched = JancarAppCatalog.launch(context, paquete, Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (launched) {
             markAutoResumeLaunch(paquete)
         }
+        return launched
     }
 
     fun markAutoResumeLaunch(packageName: String) {
@@ -864,11 +869,18 @@ class MusicManager(
         // INSTRUMENTACIÓN BUG #2 (radio se para al volver a Home): registra cada decisión de
         // auto-resume. Si la radio se detiene al volver, esperamos ver aquí un play()/pause()
         // emitido contra la sesión proxy del IVI. No-op sin sesión de log activa.
-        com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.log(
-            "MUSIC_AUTORESUME pkg=${ctrl.packageName} shouldResume=$shouldResume " +
-                "launchRequested=$launchRequested isPlayingOrBuffering=$isPlayingOrBuffering " +
-                "esRadioActiva=${esRadioActiva()}"
-        )
+        val diagnostic = "pkg=${ctrl.packageName} shouldResume=$shouldResume " +
+            "launchRequested=$launchRequested isPlayingOrBuffering=$isPlayingOrBuffering " +
+            "esRadioActiva=${esRadioActiva()}"
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            val signature = "${CanBusDiagnosticLogger.activeSessionToken}|$diagnostic"
+            val decision = autoResumeLogGate.evaluate(signature, nowMs)
+            if (decision.shouldLog) {
+                CanBusDiagnosticLogger.log(
+                    "MUSIC_AUTORESUME $diagnostic suppressed=${decision.suppressed}"
+                )
+            }
+        }
         if (shouldResume) {
             runCatching { ctrl.transportControls.play() }
                 .onSuccess {

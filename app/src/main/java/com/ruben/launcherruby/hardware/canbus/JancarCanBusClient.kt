@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.hardware.canbus
 
+import com.ruben.launcherruby.core.diagnostics.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.content.ComponentName
 import android.content.Context
@@ -108,6 +109,18 @@ object JancarCanBusClient {
                 .ifBlank { "none" }
         }
 
+        fun changesFrom(previous: CabinSnapshot): String {
+            if (!previous.hasKnownOpening()) return "initial"
+            return aperturas().zip(previous.aperturas())
+                .filter { (current, old) ->
+                    current.third != UNKNOWN_INT && old.third != UNKNOWN_INT && current.third != old.third
+                }
+                .joinToString("+") { (current, old) ->
+                    "${current.first}:${old.third}->${current.third}"
+                }
+                .ifBlank { "none" }
+        }
+
         fun toLogString(): String =
             "bonnet=${bonnet.asLogValue()} flDoor=${frontLeftDoor.asLogValue()} " +
                 "frDoor=${frontRightDoor.asLogValue()} rlDoor=${rearLeftDoor.asLogValue()} " +
@@ -127,6 +140,12 @@ object JancarCanBusClient {
     private val _state = MutableStateFlow(NativeCanState())
     val state: StateFlow<NativeCanState> = _state.asStateFlow()
     private val callbackCounts = ConcurrentHashMap<String, AtomicInteger>()
+    private val dashboardLogGate = ChangedOrHeartbeatGate(DASHBOARD_HEARTBEAT_MS)
+    private val cabinLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
+    private val steerLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
+    private val lightLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
+    private val radarLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
+    private val unsupportedLogGates = ConcurrentHashMap<String, ChangedOrHeartbeatGate>()
     private var appContext: Context? = null
     @Volatile
     private var canBusBinder: IBinder? = null
@@ -253,6 +272,40 @@ object JancarCanBusClient {
         }
     }
 
+    internal fun resetDiagnosticLogGates() {
+        callbackCounts.clear()
+        dashboardLogGate.reset()
+        cabinLogGate.reset()
+        steerLogGate.reset()
+        lightLogGate.reset()
+        radarLogGate.reset()
+        unsupportedLogGates.clear()
+    }
+
+    fun requestPassiveRecovery(reason: String, attempt: Int) {
+        scope.launch {
+            val currentBinder = canBusBinder
+            if (currentBinder == null) {
+                CanBusDiagnosticLogger.log(
+                    "CAN_HEALTH_RECOVERY_SKIPPED attempt=$attempt reason=$reason state=not_connected"
+                )
+                return@launch
+            }
+            CanBusDiagnosticLogger.log(
+                "CAN_HEALTH_RECOVERY attempt=$attempt reason=$reason action=reregister_and_snapshot"
+            )
+            runCatching {
+                registerListener(currentBinder)
+                readInitialState(currentBinder)
+            }.onFailure { error ->
+                CanBusDiagnosticLogger.log(
+                    "CAN_HEALTH_RECOVERY_ERROR attempt=$attempt " +
+                        "error=${error.javaClass.simpleName}:${error.message}"
+                )
+            }
+        }
+    }
+
     fun callbackDiagnostics(): CallbackDiagnostics =
         CallbackDiagnostics(callbackCounts.mapValues { (_, count) -> count.get() })
 
@@ -352,8 +405,14 @@ object JancarCanBusClient {
     private fun logUnsupportedCallback(name: String, data: Parcel) {
         countCallback(name)
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        val preview = parcelHexPreview(data)
+        val decision = unsupportedLogGates.getOrPut(name) {
+            ChangedOrHeartbeatGate(RAW_CALLBACK_HEARTBEAT_MS)
+        }.evaluate(preview, SystemClock.elapsedRealtime(), rawCanLoggingEnabled())
+        if (!decision.shouldLog) return
         CanBusDiagnosticLogger.log(
-            "CALLBACK_$name received bytes=${data.dataAvail()} hex=${parcelHexPreview(data)}"
+            "CALLBACK_$name received bytes=${data.dataAvail()} hex=$preview " +
+                "suppressed=${decision.suppressed}"
         )
     }
 
@@ -417,12 +476,19 @@ object JancarCanBusClient {
                 "runningTime=$runningTime fuelTankage=$fuelTankage fuel=$fuel fuelPct=$fuelPct " +
                 "avgFuel=$avgFuel instFuel=$instFuel coolant=$coolant oil=$oil " +
                 "inlet=$inlet ambient=$ambient accPedal=$accPedal brakePedal=$brakePedal throttle=$throttle"
-            CanBusDiagnosticLogger.log("CALLBACK_DASHBOARD $logStr")
+            val signature = "$gear|$range|$rpm|$speed|${coolant.toInt()}|${ambient.toInt()}"
+            val decision = dashboardLogGate.evaluate(signature, now, rawCanLoggingEnabled())
+            if (decision.shouldLog) {
+                CanBusDiagnosticLogger.log(
+                    "CALLBACK_DASHBOARD $logStr suppressed=${decision.suppressed}"
+                )
+            }
         }
     }
 
     private fun readCabin(parcel: Parcel) {
         val cabin = readCabinSnapshot(parcel)
+        val previousCabin = _state.value.cabin
         _state.value = _state.value.copy(
             connected = true,
             cabin = cabin,
@@ -430,10 +496,19 @@ object JancarCanBusClient {
             lastEvent = "cabin"
         )
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
-            CanBusDiagnosticLogger.log(
-                "CALLBACK_CABIN ${cabin.toLogString()} " +
-                    "open=${cabin.openParts()} simpleDoorMask=${cabin.simpleDoorMask().asLogValue()}"
+            val diagnostic = "${cabin.toLogString()} open=${cabin.openParts()} " +
+                "simpleDoorMask=${cabin.simpleDoorMask().asLogValue()}"
+            val decision = cabinLogGate.evaluate(
+                diagnostic,
+                SystemClock.elapsedRealtime(),
+                rawCanLoggingEnabled()
             )
+            if (decision.shouldLog) {
+                CanBusDiagnosticLogger.log(
+                    "CALLBACK_CABIN $diagnostic changes=${cabin.changesFrom(previousCabin)} " +
+                        "suppressed=${decision.suppressed}"
+                )
+            }
         }
     }
 
@@ -496,7 +571,17 @@ object JancarCanBusClient {
         val eps = parcel.readInt()
         val omega = parcel.readInt()
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
-            CanBusDiagnosticLogger.log("CALLBACK_STEER eps=$eps omega=$omega")
+            val diagnostic = "eps=$eps omega=$omega"
+            val decision = steerLogGate.evaluate(
+                diagnostic,
+                SystemClock.elapsedRealtime(),
+                rawCanLoggingEnabled()
+            )
+            if (decision.shouldLog) {
+                CanBusDiagnosticLogger.log(
+                    "CALLBACK_STEER $diagnostic suppressed=${decision.suppressed}"
+                )
+            }
         }
     }
 
@@ -506,7 +591,17 @@ object JancarCanBusClient {
         val emergency = parcel.readInt()
         publishLight(left, right, emergency)
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
-            CanBusDiagnosticLogger.log("CALLBACK_LIGHT left=$left right=$right emergency=$emergency")
+            val diagnostic = "left=$left right=$right emergency=$emergency"
+            val decision = lightLogGate.evaluate(
+                diagnostic,
+                SystemClock.elapsedRealtime(),
+                rawCanLoggingEnabled()
+            )
+            if (decision.shouldLog) {
+                CanBusDiagnosticLogger.log(
+                    "CALLBACK_LIGHT $diagnostic suppressed=${decision.suppressed}"
+                )
+            }
         }
     }
 
@@ -537,8 +632,20 @@ object JancarCanBusClient {
             "left=[${values[16]},${values[17]},${values[18]},${values[19]}] " +
             "right=[${values[20]},${values[21]},${values[22]},${values[23]}] " +
             "show=${values[24]} volume=${values[27]} distance=$distanceValue"
-        CanBusDiagnosticLogger.log("CALLBACK_RADAR $logStr")
+        val decision = radarLogGate.evaluate(
+            logStr,
+            SystemClock.elapsedRealtime(),
+            rawCanLoggingEnabled()
+        )
+        if (decision.shouldLog) {
+            CanBusDiagnosticLogger.log(
+                "CALLBACK_RADAR $logStr suppressed=${decision.suppressed}"
+            )
+        }
     }
+
+    private fun rawCanLoggingEnabled(): Boolean =
+        android.util.Log.isLoggable("BBird_CanRaw", android.util.Log.DEBUG)
 
     private const val CAN_PACKAGE = "com.can.activity"
     private const val CAN_SERVICE_CLASS = "com.can.ui.CanPopWind"
@@ -583,6 +690,9 @@ object JancarCanBusClient {
     private const val DOOR_ELECTRIC_TRUNK = 1 shl 7
 
     private const val INVALID_TEMPERATURE_THRESHOLD = -500f
+    private const val DASHBOARD_HEARTBEAT_MS = 10_000L
+    private const val DEFAULT_CALLBACK_HEARTBEAT_MS = 30_000L
+    private const val RAW_CALLBACK_HEARTBEAT_MS = 30_000L
     private const val EXTERIOR_TEMP_MIN_C = -45
     private const val EXTERIOR_TEMP_MAX_C = 65
     private const val AMBIENT_TEMP_OFFSET_C = 40

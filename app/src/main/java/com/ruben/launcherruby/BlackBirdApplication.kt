@@ -18,9 +18,15 @@ import com.ruben.launcherruby.core.common.MainThreadWatchdog
 class BlackBirdApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Lo PRIMERO: fijar la zona horaria del proceso antes de cualquier formateo de fecha o log,
+        // que ya usan LocalDateTime.now()/Date() (zona por defecto del proceso).
+        aplicarZonaHorariaForzada()
         OfflineCrashReporter.install(this)
-        // Captura congelados del Main Thread (ANR) que el crash reporter no ve por no ser excepciones.
-        MainThreadWatchdog.install(this)
+        // Captura congelados del Main Thread que el crash reporter no ve por no ser excepciones.
+        // Umbral bajado a 1800ms (antes 5000ms = paridad ANR): el congelado real visto en los logs
+        // de campo fue de 2261ms y se colaba por debajo del umbral ANR sin dejar traza. 1800ms captura
+        // esos parones sub-ANR (p.ej. el pico de carga del mapa) sin dispararse en jank normal.
+        MainThreadWatchdog.install(this, stallThresholdMs = 1800L)
         AppRegistryManager.prewarm(this)
         JancarCanBusClient.start(this)
         JancarCarServiceClient.start(this)
@@ -36,6 +42,25 @@ class BlackBirdApplication : Application() {
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 com.ruben.launcherruby.core.common.AlertUtils.show(this, "Registro CAN Auto-Iniciado")
             }, 5000)
+        }
+    }
+
+    /**
+     * Fuerza la zona horaria del PROCESO del launcher (Prefs.Key.TIMEZONE, por defecto
+     * "Europe/Madrid"). El firmware de estas HU suele quedarse en CET sin horario de verano, así
+     * que muestra 1h menos en verano. No tocamos la hora del sistema (es UTC y suele estar bien
+     * tras sincronizar por red); solo cambiamos cómo ESTE proceso interpreta esa UTC, de modo que
+     * el reloj de Home, el modo noche solar y los logs salgan en hora local correcta con DST.
+     *
+     * Valor "system" => no forzar (usar la zona del firmware). Un id inválido se ignora.
+     */
+    private fun aplicarZonaHorariaForzada() {
+        runCatching {
+            val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+            val tzId = prefs.getString(Prefs.Key.TIMEZONE, Prefs.Default.TIMEZONE) ?: Prefs.Default.TIMEZONE
+            if (tzId != "system" && tzId in java.util.TimeZone.getAvailableIDs()) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(tzId))
+            }
         }
     }
 }

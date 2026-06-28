@@ -23,6 +23,8 @@ class HomeHmiSafetyController(
     private val updateThermalPerformance: (Boolean, Int?) -> Unit
 ) {
     private var controlsLayout: View? = null
+    private var previousButton: View? = null
+    private var nextButton: View? = null
     private var songTitle: TextView? = null
     private var animatedBackground: AnimatedGradientView? = null
     private var radioWaveView: RadioWaveView? = null
@@ -32,11 +34,15 @@ class HomeHmiSafetyController(
 
     fun bindViews(
         controlsLayout: View?,
+        previousButton: View?,
+        nextButton: View?,
         songTitle: TextView?,
         animatedBackground: AnimatedGradientView?,
         radioWaveView: RadioWaveView?
     ) {
         this.controlsLayout = controlsLayout
+        this.previousButton = previousButton
+        this.nextButton = nextButton
         this.songTitle = songTitle
         this.animatedBackground = animatedBackground
         this.radioWaveView = radioWaveView
@@ -53,6 +59,8 @@ class HomeHmiSafetyController(
         if (highSpeedMode && !reducedBySpeed) applySafetyHmi()
         else if (!highSpeedMode && reducedBySpeed) restoreNormalHmi()
     }
+
+    fun areMusicControlsSuppressed(): Boolean = reducedBySpeed
 
     fun checkThermalHealth() {
         lifecycleScope.launch {
@@ -124,6 +132,8 @@ class HomeHmiSafetyController(
         controlsLayout?.animate()?.alpha(0f)?.setDuration(HMI_ANIMATION_MS)?.withLayer()?.withEndAction {
             if (reducedBySpeed) controlsLayout?.visibility = View.GONE
         }?.start()
+        previousButton?.visibility = View.GONE
+        nextButton?.visibility = View.GONE
         songTitle?.animate()?.cancel()
         songTitle?.animate()?.scaleX(HMI_TITLE_SCALE)?.scaleY(HMI_TITLE_SCALE)?.setDuration(HMI_ANIMATION_MS)?.withLayer()?.start()
     }

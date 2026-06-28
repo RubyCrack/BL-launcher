@@ -115,6 +115,11 @@ class CarTelemetryManager(
     private var jancarCarJob: Job? = null
     private var receiverThread: HandlerThread? = null
     private var receiverHandler: Handler? = null
+    private val nativeCanRecoveryPolicy = CanHealthRecoveryPolicy(
+        gracePeriodMs = NATIVE_CAN_RECOVERY_GRACE_MS,
+        retryIntervalMs = NATIVE_CAN_RECOVERY_INTERVAL_MS,
+        maxAttempts = NATIVE_CAN_RECOVERY_MAX_ATTEMPTS
+    )
 
     // FIX-TIMESTAMP-DUAL: fuente de verdad única para el watchdog.
     // Escritos desde receiverThread (broadcast callbacks), leídos desde
@@ -512,6 +517,7 @@ class CarTelemetryManager(
             }
             nativeCanJob = null
             jancarCarJob = null
+            nativeCanRecoveryPolicy.reset()
             stopReceiverThread()
         }
     }
@@ -527,10 +533,12 @@ class CarTelemetryManager(
 
     private fun procesarCanbusNativo(nativeState: JancarCanBusClient.NativeCanState) {
         if (!allowsAutoAiCan()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        nativeCanRecoveryPolicy.observeConnection(nativeState.connected, now)
+        if (!nativeState.connected) return
         if (nativeState.lastDashboardAtMs <= 0L) return
 
         val old = currentState()
-        val now = android.os.SystemClock.elapsedRealtime()
         val hasDriveData =
             nativeState.rpm != UNKNOWN_INT ||
                 nativeState.speed != UNKNOWN_INT
@@ -541,6 +549,7 @@ class CarTelemetryManager(
                 nativeState.coolantTemp != UNKNOWN_INT
 
         if (!hasAnyData) return
+        nativeCanRecoveryPolicy.observeUsefulData(now)
 
         lastCanEventMs = now
         if (hasDriveData) lastCanDriveEventMs = now
@@ -665,6 +674,7 @@ class CarTelemetryManager(
                 val old = currentState()
                 var new = old
 
+                checkNativeCanHealth(now)
                 // FIX-TIMESTAMP-DUAL: el watchdog lee SOLO los campos @Volatile.
                 // No lee state.lastCanEventMs para evitar divergencia con el
                 // delay de emitCoalesced (hasta 40ms entre write y StateFlow emit).
@@ -676,6 +686,15 @@ class CarTelemetryManager(
                 if (new != old) emitCoalesced(new)
             }
         }
+    }
+
+    private fun checkNativeCanHealth(nowMs: Long) {
+        if (!allowsAutoAiCan()) return
+        val recovery = nativeCanRecoveryPolicy.nextRecovery(nowMs) ?: return
+        JancarCanBusClient.requestPassiveRecovery(
+            reason = "connected_without_useful_dashboard_data",
+            attempt = recovery.attempt
+        )
     }
 
     private fun checkCanTimeout(now: Long, old: CarState, current: CarState): CarState {
@@ -797,6 +816,9 @@ class CarTelemetryManager(
         private const val EXTERIOR_TEMP_MAX_C = 65
         private const val RANGE_KM_MIN = 0
         private const val RANGE_KM_MAX = 2_000
+        private const val NATIVE_CAN_RECOVERY_GRACE_MS = 15_000L
+        private const val NATIVE_CAN_RECOVERY_INTERVAL_MS = 30_000L
+        private const val NATIVE_CAN_RECOVERY_MAX_ATTEMPTS = 3
         private const val JANCAR_OUTSIDE_TEMP_UNKNOWN = 255
         private const val JANCAR_TEMP_HIGH_MASK = 0xFF00
         private const val JANCAR_TEMP_HIGH_SHIFT = 8

@@ -10,7 +10,6 @@ import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.core.events.DispatcherProvider
-import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -32,7 +31,7 @@ class HomeMusicAppSelectorController(
 
     fun openActiveOrSelector(anchor: View) {
         val packageName = musicManager.getPaqueteActivo()
-        if (packageName == null || !JancarAppCatalog.launch(activity, packageName)) {
+        if (packageName == null || !musicManager.seleccionarApp(packageName)) {
             showSelector(anchor)
         }
     }

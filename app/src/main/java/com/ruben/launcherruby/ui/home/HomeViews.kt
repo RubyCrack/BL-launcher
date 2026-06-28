@@ -55,6 +55,7 @@ class HomeViews {
     var iconBluetooth:  ImageView? = null
     var mapOverlayNoche: View? = null
     var mapFallbackText: TextView? = null
+    var mapNetworkBanner: TextView? = null
     var navInfoCard:    View? = null
     var navProgressBar: ProgressBar? = null
     var txtNavDist:     TextView? = null

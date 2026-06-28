@@ -1,0 +1,18 @@
+package com.ruben.launcherruby.core.diagnostics
+
+internal class DiagnosticEventCounter {
+    private val counts = LinkedHashMap<String, Int>()
+
+    fun record(event: String) {
+        val name = event.substringBefore(' ').ifBlank { "UNKNOWN" }
+        counts[name] = (counts[name] ?: 0) + 1
+    }
+
+    fun summary(limit: Int = 10): String = counts.entries
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        .take(limit)
+        .joinToString(",") { "${it.key}=${it.value}" }
+        .ifBlank { "none" }
+
+    fun reset() = counts.clear()
+}

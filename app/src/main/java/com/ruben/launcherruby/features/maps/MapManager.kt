@@ -127,8 +127,8 @@ class MapManager(
 
         private const val DURACION_INTERP_MS         = 950L
         private const val DELTA_FRACTION_MIN         = 0.04f
-        private const val GPS_DIAGNOSTIC_MIN_INTERVAL_MS = 1_000L
-        private const val RADAR_DIAGNOSTIC_MIN_INTERVAL_MS = 5_000L
+        private const val GPS_DIAGNOSTIC_MIN_INTERVAL_MS = 5_000L
+        private const val RADAR_DIAGNOSTIC_MIN_INTERVAL_MS = 30_000L
         private const val MPS_TO_KMH                 = 3.6f
 
         private const val COCHE_ANCHO_PX             = 48

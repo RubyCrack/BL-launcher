@@ -51,7 +51,8 @@ class HomeMusicUiController {
         isNativeRadioWithoutArtwork: Boolean,
         usesSkip: Boolean,
         style: String,
-        playing: Boolean
+        playing: Boolean,
+        suppressedBySpeed: Boolean
     ) {
         musicProgress?.visibility = if (isRadio || style != STYLE_LINE) View.GONE else View.VISIBLE
         musicProgressBlock?.visibility = if (isRadio || style != STYLE_BLOCK) View.GONE else View.VISIBLE
@@ -64,8 +65,14 @@ class HomeMusicUiController {
         val playIcon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         (btnPlayPause as? ImageView)?.setImageResource(playIcon)
 
-        controlsLayout?.visibility = if (!isRadio || usesSkip || isNativeRadioWithoutArtwork) View.VISIBLE else View.GONE
-        updatePreviousNextButtons(isRadio, usesSkip, isNativeRadioWithoutArtwork)
+        val showControls = MusicControlsVisibilityPolicy.shouldShow(
+            isRadio = isRadio,
+            isNativeRadioWithoutArtwork = isNativeRadioWithoutArtwork,
+            usesSkip = usesSkip,
+            suppressedBySpeed = suppressedBySpeed
+        )
+        controlsLayout?.visibility = if (showControls) View.VISIBLE else View.GONE
+        updatePreviousNextButtons(isRadio, usesSkip, isNativeRadioWithoutArtwork, suppressedBySpeed)
     }
 
     private fun adjustCardAlbumForStyle(style: String) {
@@ -77,8 +84,13 @@ class HomeMusicUiController {
         albumCard?.layoutParams = params
     }
 
-    private fun updatePreviousNextButtons(isRadio: Boolean, usesSkip: Boolean, isNativeRadioWithoutArtwork: Boolean) {
-        if (!isRadio || usesSkip || isNativeRadioWithoutArtwork) {
+    private fun updatePreviousNextButtons(
+        isRadio: Boolean,
+        usesSkip: Boolean,
+        isNativeRadioWithoutArtwork: Boolean,
+        suppressedBySpeed: Boolean
+    ) {
+        if (!suppressedBySpeed && (!isRadio || usesSkip || isNativeRadioWithoutArtwork)) {
             btnPrev?.visibility = View.VISIBLE
             btnNext?.visibility = View.VISIBLE
         } else {

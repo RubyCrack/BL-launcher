@@ -24,6 +24,7 @@ import androidx.core.graphics.toColorInt
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.diagnostics.GpsRateSummaryWindow
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.maps.GnssFixQuality
 import com.ruben.launcherruby.features.maps.GnssFixQualityResolver
@@ -251,6 +252,8 @@ class HomeLocationStatusController(
         // Estado por sesión: se reinicia solo porque startGps() crea un SafeLocationListener nuevo.
         private var lastCallbackElapsedMs = 0L
         private var lastFixNanos = 0L
+        private var diagnosticSessionToken = -1L
+        private val rateSummaryWindow = GpsRateSummaryWindow(GPS_RATE_SUMMARY_WINDOW_MS)
 
         override fun onLocationChanged(location: Location) {
             if (!active) return
@@ -281,10 +284,17 @@ class HomeLocationStatusController(
          *  - dtCallbackMs: cada cuánto nos llama Android (puede agrupar callbacks → batching).
          *  - dtFixMs: cada cuánto cambia el timestamp real del fix (location.elapsedRealtimeNanos,
          *    API 17+, siempre presente en Android 9) → la frecuencia REAL del chip, inmune a batching.
-         * Sin throttle: queremos ver la cadencia real. Solo emite durante una captura CAN.
+         * Agrega todos los callbacks en ventanas para conservar min/media/max sin una línea por fix.
          */
         private fun registrarFrecuenciaGps(location: Location) {
             if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+            val sessionToken = CanBusDiagnosticLogger.activeSessionToken
+            if (diagnosticSessionToken != sessionToken) {
+                diagnosticSessionToken = sessionToken
+                lastCallbackElapsedMs = 0L
+                lastFixNanos = 0L
+                rateSummaryWindow.reset()
+            }
             val nowElapsedMs = SystemClock.elapsedRealtime()
             val fixNanos = location.elapsedRealtimeNanos
 
@@ -292,20 +302,26 @@ class HomeLocationStatusController(
             val dtFixMs = if (lastFixNanos == 0L) -1L else (fixNanos - lastFixNanos) / 1_000_000L
             lastCallbackElapsedMs = nowElapsedMs
             lastFixNanos = fixNanos
+            val summary = rateSummaryWindow.add(nowElapsedMs, dtCallbackMs, dtFixMs) ?: return
 
             val speedMps = if (location.hasSpeed()) String.format(Locale.US, "%.1f", location.speed) else "--"
             val bearing = if (location.hasBearing()) String.format(Locale.US, "%.1f", location.bearing) else "--"
             val accuracyM = if (location.hasAccuracy()) String.format(Locale.US, "%.1f", location.accuracy) else "--"
             CanBusDiagnosticLogger.log(
-                "GPS_RATE_SAMPLE provider=${location.provider ?: "--"} " +
-                    "dtCallbackMs=$dtCallbackMs dtFixMs=$dtFixMs " +
-                    "hzCallback=${hz(dtCallbackMs)} hzFix=${hz(dtFixMs)} " +
+                "GPS_RATE_SUMMARY provider=${location.provider ?: "--"} samples=${summary.samples} " +
+                    "callbackMs=${summary.callbackMinMs}/${summary.callbackAverageMs}/${summary.callbackMaxMs} " +
+                    "fixMs=${summary.fixMinMs}/${summary.fixAverageMs}/${summary.fixMaxMs} " +
+                    "hzCallbackAvg=${hz(summary.callbackAverageMs)} hzFixAvg=${hz(summary.fixAverageMs)} " +
                     "accuracyM=$accuracyM speedMps=$speedMps bearing=$bearing"
             )
         }
 
         private fun hz(dtMs: Long): String =
             if (dtMs <= 0L) "--" else String.format(Locale.US, "%.2f", 1000.0 / dtMs)
+
+        private companion object {
+            const val GPS_RATE_SUMMARY_WINDOW_MS = 10_000L
+        }
 
         @Suppress("OVERRIDE_DEPRECATION")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {

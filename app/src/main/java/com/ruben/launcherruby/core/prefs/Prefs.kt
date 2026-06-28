@@ -39,6 +39,10 @@ object Prefs {
         const val BRILLO_VALOR       = "brillo_pantalla"
         const val PANTALLA_ON        = "pantalla_encendida"
         const val FORMATO_HORA       = "formato_hora"
+        // Zona horaria forzada para el PROCESO del launcher (reloj, modo noche solar, logs).
+        // Corrige el desfase de 1h del firmware (CET sin DST) sin tocar la hora del sistema.
+        // Valor "system" = no forzar (usar la zona del firmware). Ver TimeZone.setDefault en App.
+        const val TIMEZONE           = "timezone_override"
         const val UNIDAD_VEL         = "unidad_velocidad"
         const val UNIDAD_TEMP        = "unidad_temperatura"
         const val MOTION_MODE        = "motion_mode"
@@ -134,6 +138,9 @@ object Prefs {
         const val BRILLO_MODO     = "manual"
         const val BRILLO_VALOR    = 70
         const val FORMATO_HORA    = "24"
+        // Por defecto Europe/Madrid (coche en España; ubicación por defecto "Salamanca, ES"). La
+        // tz de Java SÍ aplica el horario de verano (CEST UTC+2), corrigiendo la 1h del firmware.
+        const val TIMEZONE        = "Europe/Madrid"
         const val UNIDAD_VEL      = "km"
         const val UNIDAD_TEMP     = "C"
         const val MOTION_MODE     = "medium"
