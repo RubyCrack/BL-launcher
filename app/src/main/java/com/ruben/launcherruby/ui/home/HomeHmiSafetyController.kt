@@ -1,87 +1,44 @@
 package com.ruben.launcherruby.ui.home
 
 import android.content.Context
-import android.content.SharedPreferences
-import android.view.View
-import android.widget.TextView
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
-import com.ruben.launcherruby.core.prefs.Prefs
-import com.ruben.launcherruby.ui.views.AnimatedGradientView
-import com.ruben.launcherruby.ui.views.RadioWaveView
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 class HomeHmiSafetyController(
     private val context: Context,
-    private val prefs: SharedPreferences,
     private val lifecycleScope: LifecycleCoroutineScope,
-    private val restoreMusicControls: () -> Unit,
-    private val updateThermalPerformance: (Boolean, Int?) -> Unit
+    private val updateThermalPerformance: (ThermalLevel, Int?) -> Unit
 ) {
-    private var controlsLayout: View? = null
-    private var previousButton: View? = null
-    private var nextButton: View? = null
-    private var songTitle: TextView? = null
-    private var animatedBackground: AnimatedGradientView? = null
-    private var radioWaveView: RadioWaveView? = null
-    private var reducedBySpeed = false
-    private var thermalThrottleActive = false
+    private var thermalLevel = LauncherEventBus.health.value.thermalLevel
     private val thermalPolicy = ThermalThrottlePolicy()
-
-    fun bindViews(
-        controlsLayout: View?,
-        previousButton: View?,
-        nextButton: View?,
-        songTitle: TextView?,
-        animatedBackground: AnimatedGradientView?,
-        radioWaveView: RadioWaveView?
-    ) {
-        this.controlsLayout = controlsLayout
-        this.previousButton = previousButton
-        this.nextButton = nextButton
-        this.songTitle = songTitle
-        this.animatedBackground = animatedBackground
-        this.radioWaveView = radioWaveView
-    }
-
-    fun manageBySpeed(speed: Int, cachedSpeedAdaptiveHmi: Boolean?) {
-        val preferred = cachedSpeedAdaptiveHmi
-            ?: prefs.getBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, Prefs.Default.SPEED_ADAPTIVE_HMI)
-        if (!preferred) {
-            if (reducedBySpeed) restoreNormalHmi()
-            return
-        }
-        val highSpeedMode = speed > HIGH_SPEED_HMI_THRESHOLD_KMH
-        if (highSpeedMode && !reducedBySpeed) applySafetyHmi()
-        else if (!highSpeedMode && reducedBySpeed) restoreNormalHmi()
-    }
-
-    fun areMusicControlsSuppressed(): Boolean = reducedBySpeed
 
     fun checkThermalHealth() {
         lifecycleScope.launch {
             val tempC = withContext(thermalDispatcher) {
-                kotlinx.coroutines.withTimeoutOrNull(2000L) {
+                kotlinx.coroutines.withTimeoutOrNull(2_000L) {
                     getCpuTemperature()
                 }
             }
-            
-            // Si no podemos leer la temperatura, asumimos que no hay sobrecalentamiento
-            // pero actualizamos la UI para mostrar "TEMP N/A" o similar (tempC = null)
-            val currentTemp = tempC
-            
-            when (thermalPolicy.evaluate(currentTemp, thermalThrottleActive)) {
-                ThermalThrottlePolicy.Decision.ENABLE -> enableThermalSaving(currentTemp)
-                ThermalThrottlePolicy.Decision.DISABLE -> disableThermalSaving(currentTemp)
-                ThermalThrottlePolicy.Decision.KEEP -> {
-                    LauncherEventBus.updateThermal(thermalThrottleActive, currentTemp)
-                    updateThermalPerformance(thermalThrottleActive, currentTemp)
-                }
-            }
+            val previousLevel = thermalLevel
+            thermalLevel = thermalPolicy.evaluate(tempC, thermalLevel)
+            LauncherEventBus.updateThermal(thermalLevel, tempC)
+            updateThermalPerformance(thermalLevel, tempC)
+            notifyTransition(previousLevel, thermalLevel)
+        }
+    }
+
+    private fun notifyTransition(previous: ThermalLevel, current: ThermalLevel) {
+        when {
+            previous != ThermalLevel.HOT && current == ThermalLevel.HOT ->
+                AlertUtils.show(context, "Ahorro termico activo")
+            previous == ThermalLevel.HOT && current == ThermalLevel.NORMAL ->
+                AlertUtils.show(context, "Temperatura OK")
         }
     }
 
@@ -94,15 +51,11 @@ class HomeHmiSafetyController(
             val zones = dir.listFiles { file -> file.name.startsWith("thermal_zone") } ?: return null
             for (zone in zones) {
                 val reading = processThermalZone(zone) ?: continue
-                if (reading.isCpuOrSoc) {
-                    return reading.value
-                }
-                if (maxTemp == null || reading.value > maxTemp) {
-                    maxTemp = reading.value
-                }
+                if (reading.isCpuOrSoc) return reading.value
+                if (maxTemp == null || reading.value > maxTemp) maxTemp = reading.value
             }
-        } catch (e: Exception) {
-            // Ignore
+        } catch (_: Exception) {
+            return maxTemp
         }
         return maxTemp
     }
@@ -116,66 +69,15 @@ class HomeHmiSafetyController(
 
         val rawTemp = tempFile.readText().trim().toIntOrNull() ?: return null
         val type = if (typeFile.exists()) typeFile.readText().trim().lowercase() else ""
-        
-        val temp = if (rawTemp > 1000) rawTemp / 1000 else rawTemp
-        
-        // Ignorar lecturas locas (ej. -30 o 300 grados)
+        val temp = if (rawTemp > 1_000) rawTemp / 1_000 else rawTemp
         if (temp !in 0..150) return null
-        
+
         val isCpuOrSoc = type.contains("cpu") || type.contains("soc") || type.contains("mtktsc")
         return ThermalReading(temp, isCpuOrSoc)
     }
 
-    private fun applySafetyHmi() {
-        reducedBySpeed = true
-        controlsLayout?.animate()?.cancel()
-        controlsLayout?.animate()?.alpha(0f)?.setDuration(HMI_ANIMATION_MS)?.withLayer()?.withEndAction {
-            if (reducedBySpeed) controlsLayout?.visibility = View.GONE
-        }?.start()
-        previousButton?.visibility = View.GONE
-        nextButton?.visibility = View.GONE
-        songTitle?.animate()?.cancel()
-        songTitle?.animate()?.scaleX(HMI_TITLE_SCALE)?.scaleY(HMI_TITLE_SCALE)?.setDuration(HMI_ANIMATION_MS)?.withLayer()?.start()
-    }
-
-    private fun restoreNormalHmi() {
-        reducedBySpeed = false
-        restoreMusicControls()
-        controlsLayout?.animate()?.cancel()
-        controlsLayout?.animate()?.alpha(1f)?.setDuration(HMI_ANIMATION_MS)?.withLayer()?.start()
-        songTitle?.animate()?.cancel()
-        songTitle?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(HMI_ANIMATION_MS)?.withLayer()?.start()
-        // FIX-A2: Reanudar animaciones decorativas que gestionarHmiPorVelocidad()
-        // detuvo (radioWaveView, animatedBackground, albumGlow). Sin esto, el
-        // visualizador de radio se queda oculto tras bajar de 80 km/h.
-        animatedBackground?.reanudarAnimador()
-    }
-
-    private fun enableThermalSaving(tempC: Int? = null) {
-        thermalThrottleActive = true
-        LauncherEventBus.updateThermal(true, tempC)
-        updateThermalPerformance(true, tempC)
-        animatedBackground?.pausarAnimador()
-        radioWaveView?.detener()
-        AlertUtils.show(context, "Ahorro térmico activo 🌡️")
-    }
-
-    private fun disableThermalSaving(tempC: Int? = null) {
-        thermalThrottleActive = false
-        LauncherEventBus.updateThermal(false, tempC)
-        // updateThermalPerformance (actualizarEstadoTermicoPerformance) re-evalúa el fondo musical
-        // y lo reanuda SOLO si hay música. Antes se reanudaba aquí incondicionalmente, animando el
-        // gradiente sin música tras salir del ahorro térmico.
-        updateThermalPerformance(false, tempC)
-        AlertUtils.show(context, "Temperatura OK")
-    }
-
     private companion object {
-        private const val HIGH_SPEED_HMI_THRESHOLD_KMH = 80
-        private const val HMI_ANIMATION_MS = 500L
-        private const val HMI_TITLE_SCALE = 1.15f
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-        // Aumentado a 2 para evitar que un solo file-lock bloquee el watchdog completo
-        private val thermalDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(2)
+        private val thermalDispatcher = DispatcherProvider.io.limitedParallelism(2)
     }
 }

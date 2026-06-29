@@ -5,12 +5,15 @@ import android.view.View
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.google.android.material.card.MaterialCardView
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.music.MusicManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.exp
+import kotlin.math.pow
 
 /**
  * HomeVinylController — gestiona el efecto de rotación de vinilo sobre la card de álbum.
@@ -44,6 +47,7 @@ class HomeVinylController(
     private var vinylTargetSpeed = VINYL_NORMAL_SPEED
     private var vinylLastFrameMs = 0L
     private var lastVinylSpinUpMs = 0L
+    private var thermalLevel = ThermalLevel.NORMAL
 
     // ── Puntos de entrada públicos ────────────────────────────────────────
 
@@ -69,6 +73,14 @@ class HomeVinylController(
         actualizarEfectoVinilo(state?.let(::debeGirarVinilo) == true)
     }
 
+    fun setThermalLevel(level: ThermalLevel) {
+        if (thermalLevel == level) return
+        thermalLevel = level
+        if (level == ThermalLevel.HOT) {
+            pausarVinylSpin(cardProvider())
+        }
+    }
+
     fun onPause() {
         pausarVinylSpin(cardProvider())
         vinylEaseBackJob?.cancel()
@@ -86,6 +98,10 @@ class HomeVinylController(
 
     private fun actualizarEfectoVinilo(reproduciendo: Boolean) {
         val card = cardProvider() ?: return
+        if (thermalLevel == ThermalLevel.HOT) {
+            pausarVinylSpin(card)
+            return
+        }
         if (prefsCache.vinylEffect) {
             val radius = card.height.toFloat() / 2f
             if (radius > 0) card.radius = radius
@@ -113,9 +129,12 @@ class HomeVinylController(
                     val now = SystemClock.elapsedRealtime()
                     val deltaMs = (now - vinylLastFrameMs).coerceIn(0L, VINYL_FRAME_DELTA_MAX_MS)
                     vinylLastFrameMs = now
-                    vinylCurrentSpeed += (vinylTargetSpeed - vinylCurrentSpeed) * VINYL_SPEED_SMOOTHING
+                    val smoothing = 1f - (1f - VINYL_SPEED_SMOOTHING_60_FPS)
+                        .pow(deltaMs / VINYL_BASE_FRAME_MS)
+                    vinylCurrentSpeed += (vinylTargetSpeed - vinylCurrentSpeed) * smoothing
                     card.rotation = (card.rotation + VINYL_BASE_DEGREES_PER_MS * vinylCurrentSpeed * deltaMs) % 360f
-                    delay(VINYL_FRAME_DELAY_MS)
+                    val frameIntervalMs = ThermalRenderBudget.intervalMs(thermalLevel) ?: break
+                    delay(frameIntervalMs)
                 }
             } finally {
                 if (vinylSpinJob == coroutineContext[Job]) {
@@ -227,7 +246,8 @@ class HomeVinylController(
         private const val VINYL_NORMAL_SPEED = 1f
         private const val VINYL_MAX_SPEED = 3.5f
         private const val VINYL_HANDOFF_SPEED = 2.75f
-        private const val VINYL_SPEED_SMOOTHING = 0.18f
+        private const val VINYL_SPEED_SMOOTHING_60_FPS = 0.18f
+        private const val VINYL_BASE_FRAME_MS = 16.6667f
         private const val VINYL_EXPONENTIAL_STRENGTH = 2.4
         private const val VINYL_SPIN_UP_WINDOW_MS = 10_000L
         private const val VINYL_HANDOFF_HOLD_MS = 3_000L
@@ -235,7 +255,6 @@ class HomeVinylController(
         private const val VINYL_END_HOLD_ARM_MS = 1_500L
         private const val VINYL_END_HOLD_MS = 6_000L
         private const val VINYL_END_RECENT_SPIN_MS = 7_000L
-        private const val VINYL_FRAME_DELAY_MS = 16L
         private const val VINYL_FRAME_DELTA_MAX_MS = 50L
     }
 }

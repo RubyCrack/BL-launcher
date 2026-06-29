@@ -91,12 +91,5 @@ class SettingsFeaturesController(
 
     fun bindDriver(binding: TabFeautresDriverBinding) {
         configurarToggle(binding.btnDriverOff, binding.btnDriverOn, Prefs.Key.DRIVER_ASSIST, false)
-        binding.switchSpeedHmi.isChecked = profilePrefs.getBoolean(
-            Prefs.Key.SPEED_ADAPTIVE_HMI,
-            Prefs.Default.SPEED_ADAPTIVE_HMI
-        )
-        binding.switchSpeedHmi.setOnCheckedChangeListener { _, enabled ->
-            profilePrefs.putBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, enabled)
-        }
     }
 }

@@ -17,7 +17,7 @@ import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -36,6 +36,7 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
+import com.ruben.launcherruby.ui.common.FrameIntervalGate
 import com.ruben.launcherruby.ui.home.HomeAutoLaunchController
 import com.ruben.launcherruby.ui.home.HomeAppFallbackController
 import com.ruben.launcherruby.ui.home.HomeClockFormatter
@@ -59,6 +60,8 @@ import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.core.common.LauncherBackgrounds
 import com.ruben.launcherruby.core.common.SolarDaylightCalculator
 import com.ruben.launcherruby.core.common.getSafeString
+import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.core.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger
 import com.ruben.launcherruby.core.diagnostics.DiagnosticRecordingPolicy
@@ -198,9 +201,7 @@ class HomeActivity : AppCompatActivity() {
     private val hmiSafetyController by lazy {
         HomeHmiSafetyController(
             this,
-            prefs,
             lifecycleScope,
-            restoreMusicControls = { actualizarVisibilidadControles(ultimoEstado ?: musicManager.state.value) },
             updateThermalPerformance = ::actualizarEstadoTermicoPerformance
         )
     }
@@ -305,10 +306,13 @@ class HomeActivity : AppCompatActivity() {
     private var cacheRealTelemetryState: TelemetryUiState? = null
     private var ultimoEstadoLuces: Boolean? = null
     private var ultimoEstado:      MusicManager.MusicState? = null
-    private var albumGlowAnimator: ObjectAnimator? = null
+    private var albumGlowAnimator: ValueAnimator? = null
+    private val albumGlowFrameGate = FrameIntervalGate(ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS)
+    private var thermalRenderLevel = LauncherEventBus.health.value.thermalLevel
+    private var decorativeMotionSuppressedBySpeed = false
     private var needleSweepAnimatorSet: android.animation.AnimatorSet? = null
     // FIX-PREFSCACHE: los ~11 campos cached* (tema, motion, wave, vinyl, formato hora,
-    // dynamic background, HMI adaptativo, unidades…) se centralizan en HomePrefsCache.
+    // dynamic background y unidades...) se centralizan en HomePrefsCache.
     // Se rellena en el constructor y se re-lee con refresh() en onResume(); los hot-paths
     // leen prefsCache.* sin tocar disco ni necesitar el fallback `?:` defensivo.
     private val prefsCache by lazy { HomePrefsCache(profilePrefs, prefs) }
@@ -648,7 +652,8 @@ class HomeActivity : AppCompatActivity() {
         views.txtKmh?.visibility = if (showSpeed) View.VISIBLE else View.GONE
         _modoNocheForzado = profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
         window.ocultarBarrasSistema()
-        aplicarPreferenciaMovimiento()
+        thermalRenderLevel = LauncherEventBus.health.value.thermalLevel
+        aplicarPresupuestoTermico(thermalRenderLevel)
         musicManager.iniciar()
         musicManager.onHomeForegroundChanged(true)
         viewModel.weatherManager.refrescarPreferencias()
@@ -851,14 +856,6 @@ class HomeActivity : AppCompatActivity() {
             }
         }
         cacheMusicUiDefaults()
-        hmiSafetyController.bindViews(
-            views.controlsLayout,
-            views.btnPrev,
-            views.btnNext,
-            views.txtSongName,
-            views.animatedBackground,
-            views.radioWaveView
-        )
         locationStatusController.bindIcons(views.iconGps, views.iconBluetooth)
         musicUiController.bindViews(
             HomeMusicUiController.MusicViews(
@@ -1113,7 +1110,7 @@ class HomeActivity : AppCompatActivity() {
 
         actualizarLucesModoNoche(state.rawState)
         actualizarIconosEstadoSiProcede()
-        gestionarHmiPorVelocidad(state.speed)
+        gestionarMovimientoPorVelocidad(state.speed)
     }
 
     private fun actualizarRpmVisual(state: TelemetryUiState) {
@@ -1299,39 +1296,65 @@ class HomeActivity : AppCompatActivity() {
         cacheUltimaTelemetria = texto
     }
 
-    private fun actualizarEstadoTermicoPerformance(active: Boolean, tempC: Int?) {
+    private fun actualizarEstadoTermicoPerformance(level: ThermalLevel, tempC: Int?) {
+        thermalRenderLevel = level
         val baseText = tempC?.let { "CPU $it°C" } ?: "TEMP N/A"
-        val texto = if (active) "THERMAL OVERHEAT" else baseText
+        val texto = when (level) {
+            ThermalLevel.NORMAL -> baseText
+            ThermalLevel.WARM -> "$baseText · 20 FPS"
+            ThermalLevel.HOT -> "THERMAL OVERHEAT"
+        }
+        val hot = level == ThermalLevel.HOT
 
-        if (texto == cacheUltimoTermico) return
-        performanceUi?.txtThermalStatusPerf?.text = texto
-        performanceUi?.txtThermalStatusPerf?.setTextColor(
-            if (active) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
-        )
-        views.txtThermalWarningGlobal?.visibility = if (active) View.VISIBLE else View.GONE
-        views.txtThermalWarningGlobal?.text = if (active) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
-        cacheUltimoTermico = texto
-        // Re-evaluar el fondo musical al cambiar el estado térmico: al activarse lo deja pausado,
-        // al desactivarse lo reanuda SOLO si hay música (no incondicionalmente como antes).
-        actualizarAnimadorFondoMusical()
+        if (texto != cacheUltimoTermico) {
+            performanceUi?.txtThermalStatusPerf?.text = texto
+            performanceUi?.txtThermalStatusPerf?.setTextColor(
+                if (hot) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
+            )
+            views.txtThermalWarningGlobal?.visibility = if (hot) View.VISIBLE else View.GONE
+            views.txtThermalWarningGlobal?.text = if (hot) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
+            cacheUltimoTermico = texto
+        }
+        aplicarPresupuestoTermico(level)
     }
 
-    private fun gestionarHmiPorVelocidad(velocidad: Int) {
-        // FIX-M7: Si no hay telemtría CAN/OBD (velocidad==0), usar velocidad GPS
-        // como fallback para que el HMI adaptativo funcione sin telemétría externa.
-        // Sin esto, los controles de música nunca se ocultan a alta velocidad
-        // en vehículos sin CANbus/OBD conectado — contradice la prioridad HMI #2.
+    private fun aplicarPresupuestoTermico(level: ThermalLevel) {
+        ThermalRenderBudget.intervalMs(level)?.let(albumGlowFrameGate::updateInterval)
+        vinylController.setThermalLevel(level)
+        radioWaveController.setThermalLevel(level)
+
+        if (level == ThermalLevel.HOT) {
+            views.animatedBackground?.pausarAnimador()
+            radioWaveController.ocultar()
+            albumGlowAnimator?.cancel()
+            views.albumGlowView?.alpha = 0f
+            views.albumGlowView?.visibility = View.GONE
+            mapManager?.setAnimacionesDecorativas(false)
+            return
+        }
+
+        if (ultimoReverseActive != true && !decorativeMotionSuppressedBySpeed) {
+            aplicarPreferenciaMovimiento()
+            actualizarGlowAnimador(ultimoEstado ?: musicManager.state.value)
+            vinylController.onPreferenceChanged()
+        }
+    }
+
+    private fun gestionarMovimientoPorVelocidad(velocidad: Int) {
+        // Sin telemetría CAN/OBD, usar GPS solo para la preferencia que reduce
+        // animaciones decorativas durante la conducción.
         val speedForHmi = if (velocidad > 0) velocidad else {
             // La velocidad GPS del bus conserva el último valor cuando un fix no trae velocidad y
             // no se limpia al perder permiso/proveedor. Usarla solo si el fix es reciente; si no,
-            // 0 → el HMI no queda reducido permanentemente ni muestra una velocidad antigua.
+            // 0 evita mantener una reducción decorativa por una velocidad antigua.
             val health = LauncherEventBus.health.value
             val gpsFresca = health.lastGpsFixAtMs > 0L &&
                 SystemClock.elapsedRealtime() - health.lastGpsFixAtMs < GPS_SPEED_TTL_MS
             if (gpsFresca) health.lastGpsSpeedKmh else 0
         }
-        hmiSafetyController.manageBySpeed(speedForHmi, prefsCache.speedAdaptiveHmi)
-        if (prefsCache.reduceMotionWhileDriving && speedForHmi > REDUCE_MOTION_SPEED_THRESHOLD_KMH) {
+        decorativeMotionSuppressedBySpeed =
+            prefsCache.reduceMotionWhileDriving && speedForHmi > REDUCE_MOTION_SPEED_THRESHOLD_KMH
+        if (decorativeMotionSuppressedBySpeed) {
             views.animatedBackground?.pausarAnimador()
             radioWaveController.ocultar()
             albumGlowAnimator?.cancel()
@@ -1405,8 +1428,7 @@ class HomeActivity : AppCompatActivity() {
             esRadioNativa,
             usaSkip,
             style,
-            state.reproduciendo,
-            hmiSafetyController.areMusicControlsSuppressed()
+            state.reproduciendo
         )
     }
     private fun onWeatherUiStateChanged(state: WeatherUiState) {
@@ -1436,9 +1458,11 @@ class HomeActivity : AppCompatActivity() {
         ultimoEstado = state; ultimoTimestamp = SystemClock.elapsedRealtime()
         actualizarVisibilidadControles(state)
         actualizarModoRadioFmNativa(state)
-        // No reanudar el visualizador de radio mientras el ahorro térmico está activo (lo detuvo
-        // enableThermalSaving); al desactivarse, el siguiente evento musical lo vuelve a gestionar.
-        if (!LauncherEventBus.health.value.thermalActive) radioWaveController.gestionar(state)
+        if (thermalRenderLevel != ThermalLevel.HOT && !decorativeMotionSuppressedBySpeed) {
+            radioWaveController.gestionar(state)
+        } else {
+            radioWaveController.ocultar()
+        }
         actualizarIconoApp(state)
         musicProgressController.actualizarProgreso(state)
         actualizarAnimadorFondoMusical()
@@ -1503,20 +1527,30 @@ class HomeActivity : AppCompatActivity() {
     // Canvas controla el fondo animado especial; el aura de carátula conserva
     // el comportamiento previo para no apagar efectos en perfiles existentes.
     private fun actualizarGlowAnimador(state: MusicManager.MusicState) {
-        if (state.reproduciendo && !fmTunerModeActive && prefsCache.motion.glow) {
+        if (state.reproduciendo && !fmTunerModeActive && prefsCache.motion.glow &&
+            thermalRenderLevel != ThermalLevel.HOT && !decorativeMotionSuppressedBySpeed
+        ) {
             if (albumGlowAnimator == null && views.albumGlowView != null) {
-                albumGlowAnimator = ObjectAnimator.ofFloat(views.albumGlowView, "alpha", 0.4f, 0.9f).apply {
+                albumGlowAnimator = ValueAnimator.ofFloat(0.4f, 0.9f).apply {
                     duration = 3000
-                    repeatMode = ObjectAnimator.REVERSE
-                    repeatCount = ObjectAnimator.INFINITE
+                    repeatMode = ValueAnimator.REVERSE
+                    repeatCount = ValueAnimator.INFINITE
+                    addUpdateListener { animator ->
+                        if (albumGlowFrameGate.shouldRun(SystemClock.uptimeMillis())) {
+                            views.albumGlowView?.alpha = animator.animatedValue as Float
+                        }
+                    }
                     addListener(object : android.animation.AnimatorListenerAdapter() {
                         override fun onAnimationStart(animation: android.animation.Animator) {
+                            albumGlowFrameGate.reset()
+                            views.albumGlowView?.alpha = 0.4f
                             views.albumGlowView?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
                         }
                         override fun onAnimationEnd(animation: android.animation.Animator) {
                             views.albumGlowView?.setLayerType(View.LAYER_TYPE_NONE, null)
                         }
                         override fun onAnimationCancel(animation: android.animation.Animator) {
+                            albumGlowFrameGate.reset()
                             views.albumGlowView?.setLayerType(View.LAYER_TYPE_NONE, null)
                         }
                     })
@@ -1669,17 +1703,23 @@ class HomeActivity : AppCompatActivity() {
 
     private fun aplicarPreferenciaMovimiento() {
         val m = prefsCache.motion
+        val decorativeMotionAllowed = thermalRenderLevel != ThermalLevel.HOT &&
+            !decorativeMotionSuppressedBySpeed && ultimoReverseActive != true
         aplicarModoCanvasMusical()
         actualizarAnimadorFondoMusical()
-        if (!m.glow) {
+        if (!m.glow || !decorativeMotionAllowed) {
             albumGlowAnimator?.cancel()
             views.albumGlowView?.alpha = 0f
             views.albumGlowView?.visibility = View.GONE
         }
         // La onda es exclusiva de radio y se rige por waveMode (no por motion.fft):
         // dejamos que radioWaveController.gestionar decida en cada caso.
-        radioWaveController.gestionar(musicManager.state.value)
-        mapManager?.setAnimacionesDecorativas(m.map)
+        if (decorativeMotionAllowed) {
+            radioWaveController.gestionar(musicManager.state.value)
+        } else {
+            radioWaveController.ocultar()
+        }
+        mapManager?.setAnimacionesDecorativas(m.map && decorativeMotionAllowed)
     }
 
     private fun aplicarModoCanvasMusical() {
@@ -1698,11 +1738,9 @@ class HomeActivity : AppCompatActivity() {
      * La propia view ya se pausa también al ocultarse la ventana.
      */
     private fun actualizarAnimadorFondoMusical() {
-        // Respetar el ahorro térmico: un evento musical/telemetría no debe reanudar el fondo
-        // mientras el watchdog lo tiene pausado. Al desactivarse el ahorro, esta función vuelve a
-        // llamarse (vía actualizarEstadoTermicoPerformance) y reanuda solo si de verdad hay música.
         val debeAnimar = prefsCache.motion.ambient && musicManager.estaReproduciendo() &&
-            !LauncherEventBus.health.value.thermalActive
+            thermalRenderLevel != ThermalLevel.HOT && !decorativeMotionSuppressedBySpeed &&
+            ultimoReverseActive != true
         if (debeAnimar) {
             views.animatedBackground?.reanudarAnimador()
         } else {
@@ -2087,8 +2125,8 @@ class HomeActivity : AppCompatActivity() {
         private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
         private const val REDUCE_MOTION_SPEED_THRESHOLD_KMH = 30
         private const val SOLAR_LOCATION_REFRESH_DISTANCE_M = 10_000f
-        // Caducidad de la velocidad GPS como fallback de HMI: pasado este margen sin fix nuevo,
-        // se ignora para no dejar el HMI reducido o una velocidad antigua visible indefinidamente.
+        // Pasado este margen sin fix GPS nuevo, no se reduce el movimiento decorativo con una
+        // velocidad antigua.
         private const val GPS_SPEED_TTL_MS = 5_000L
 
 

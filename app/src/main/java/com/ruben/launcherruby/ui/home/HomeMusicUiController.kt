@@ -51,8 +51,7 @@ class HomeMusicUiController {
         isNativeRadioWithoutArtwork: Boolean,
         usesSkip: Boolean,
         style: String,
-        playing: Boolean,
-        suppressedBySpeed: Boolean
+        playing: Boolean
     ) {
         musicProgress?.visibility = if (isRadio || style != STYLE_LINE) View.GONE else View.VISIBLE
         musicProgressBlock?.visibility = if (isRadio || style != STYLE_BLOCK) View.GONE else View.VISIBLE
@@ -68,11 +67,10 @@ class HomeMusicUiController {
         val showControls = MusicControlsVisibilityPolicy.shouldShow(
             isRadio = isRadio,
             isNativeRadioWithoutArtwork = isNativeRadioWithoutArtwork,
-            usesSkip = usesSkip,
-            suppressedBySpeed = suppressedBySpeed
+            usesSkip = usesSkip
         )
         controlsLayout?.visibility = if (showControls) View.VISIBLE else View.GONE
-        updatePreviousNextButtons(isRadio, usesSkip, isNativeRadioWithoutArtwork, suppressedBySpeed)
+        updatePreviousNextButtons(isRadio, usesSkip, isNativeRadioWithoutArtwork)
     }
 
     private fun adjustCardAlbumForStyle(style: String) {
@@ -87,10 +85,9 @@ class HomeMusicUiController {
     private fun updatePreviousNextButtons(
         isRadio: Boolean,
         usesSkip: Boolean,
-        isNativeRadioWithoutArtwork: Boolean,
-        suppressedBySpeed: Boolean
+        isNativeRadioWithoutArtwork: Boolean
     ) {
-        if (!suppressedBySpeed && (!isRadio || usesSkip || isNativeRadioWithoutArtwork)) {
+        if (!isRadio || usesSkip || isNativeRadioWithoutArtwork) {
             btnPrev?.visibility = View.VISIBLE
             btnNext?.visibility = View.VISIBLE
         } else {

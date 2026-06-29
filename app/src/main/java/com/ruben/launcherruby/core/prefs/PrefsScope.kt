@@ -127,7 +127,6 @@ object PrefsScope {
         // Optimización / sistema
         Prefs.Key.RADIO_REAL_MODE,
         Prefs.Key.THERMAL_WATCHDOG_ON,
-        Prefs.Key.SPEED_ADAPTIVE_HMI,
         Prefs.Key.AUTO_START_CAN_LOG
     )
 

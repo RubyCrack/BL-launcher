@@ -25,6 +25,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import java.io.File
 import java.time.LocalDateTime
@@ -124,7 +126,8 @@ object PerfProbe {
     private class Sample(
         val elapsedMs: Long, val javaUsedKb: Long, val javaMaxKb: Long,
         val nativeKb: Long, val pssKb: Long, val gcDelta: Long,
-        val cpuJiffies: Long, val activity: String, val thermal: String
+        val cpuJiffies: Long, val activity: String, val thermal: String,
+        val thermalLevel: String, val decorativeFrameInterval: String
     )
     private val samples = ArrayList<Sample>(MAX_SAMPLES)
     private var droppedSamples = 0               // guarded by `samples` lock
@@ -420,6 +423,7 @@ object PerfProbe {
 
     private fun sample(context: Context) {
         val rt = Runtime.getRuntime()
+        val health = LauncherEventBus.health.value
         val s = Sample(
             (SystemClock.elapsedRealtimeNanos() - sessionStartNanos) / 1_000_000,
             (rt.totalMemory() - rt.freeMemory()) / 1024,
@@ -429,7 +433,9 @@ object PerfProbe {
             readGcCount() - gcCountBase,
             readProcCpuJiffies(),                 // crudo acumulado; el delta se calcula en el informe vs cpuBase
             currentActivity,
-            thermal(context)
+            thermal(context),
+            health.thermalLevel.name,
+            ThermalRenderBudget.intervalMs(health.thermalLevel)?.toString() ?: "off"
         )
         synchronized(samples) { if (samples.size < MAX_SAMPLES) samples.add(s) else droppedSamples++ }
     }
@@ -537,6 +543,9 @@ object PerfProbe {
         appendLine("window_anim_scale=${scale(Settings.Global.WINDOW_ANIMATION_SCALE)}")
         appendLine("transition_scale=${scale(Settings.Global.TRANSITION_ANIMATION_SCALE)}")
         appendLine("animatorsEnabled=${ValueAnimator.areAnimatorsEnabled()}")
+        val thermalLevel = LauncherEventBus.health.value.thermalLevel
+        appendLine("thermalRenderLevel=$thermalLevel")
+        appendLine("decorativeFrameIntervalMs=${ThermalRenderBudget.intervalMs(thermalLevel) ?: "off"}")
         appendLine("note: scale=0 makes every ValueAnimator/animate() snap instantly (no motion).")
     }
 
@@ -626,15 +635,16 @@ object PerfProbe {
         if (s.samples.isEmpty()) { appendLine("(none)"); return }
         appendRuntimeSummary(s)
         appendLine("cpuJ = process CPU jiffies used in the interval (no system total on API 28, so not a %; n/a = unreadable).")
-        appendLine("%-8s %-8s %-8s %-8s %-8s %-4s %-6s %-12s %s".format(
-            "t(ms)", "javaU", "javaMax", "native", "pss", "gc", "cpuJ", "thermal", "activity"))
+        appendLine("%-8s %-8s %-8s %-8s %-8s %-4s %-6s %-12s %-7s %-6s %s".format(
+            "t(ms)", "javaU", "javaMax", "native", "pss", "gc", "cpuJ", "thermal", "level", "fxMs", "activity"))
         var prevCpu = s.cpuBase
         for (x in s.samples) {
             val cpuStr = if (x.cpuJiffies < 0L || prevCpu < 0L) "n/a"
                          else (x.cpuJiffies - prevCpu).coerceAtLeast(0L).toString()
             if (x.cpuJiffies >= 0L) prevCpu = x.cpuJiffies   // un fallo puntual no contamina el resto
-            appendLine("%-8d %-8d %-8d %-8d %-8d %-4d %-6s %-12s %s".format(
-                x.elapsedMs, x.javaUsedKb, x.javaMaxKb, x.nativeKb, x.pssKb, x.gcDelta, cpuStr, x.thermal, x.activity))
+            appendLine("%-8d %-8d %-8d %-8d %-8d %-4d %-6s %-12s %-7s %-6s %s".format(
+                x.elapsedMs, x.javaUsedKb, x.javaMaxKb, x.nativeKb, x.pssKb, x.gcDelta,
+                cpuStr, x.thermal, x.thermalLevel, x.decorativeFrameInterval, x.activity))
         }
     }
 
@@ -654,8 +664,10 @@ object PerfProbe {
         }
         val thermalRange = if (temperatures.isEmpty()) "n/a"
             else "${temperatures.minOrNull()}..${temperatures.maxOrNull()}C"
+        val thermalLevels = s.samples.map { it.thermalLevel }.distinct().joinToString("->")
         appendLine("SUMMARY javaKb=$javaMin..$javaMax nativePeakKb=$nativePeak " +
-            "pssKb=$pssMin..$pssMax pssDeltaKb=$pssDelta gc=$gcTotal cpuJ=$cpuTotal thermal=$thermalRange")
+            "pssKb=$pssMin..$pssMax pssDeltaKb=$pssDelta gc=$gcTotal cpuJ=$cpuTotal " +
+            "thermal=$thermalRange thermalLevels=$thermalLevels")
     }
 
     private fun format(value: Double): String = String.format(Locale.US, "%.2f", value)

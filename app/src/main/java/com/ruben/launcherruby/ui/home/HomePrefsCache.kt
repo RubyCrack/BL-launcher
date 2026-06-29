@@ -20,8 +20,8 @@ import com.ruben.launcherruby.core.theme.MotionSettingsManager
  * onResume) y se re-leen con refresh() en cada onResume(). Al quedar siempre poblados,
  * los call-sites ya no necesitan el `?:` defensivo.
  *
- * Nota: speedAdaptiveHmi y velocimetroVisible salen de `prefs` (global), el resto de
- * `profilePrefs` (perfilado) — igual que en el código original.
+ * Nota: algunas preferencias de hardware salen de `prefs` (global); el resto usa
+ * `profilePrefs` (perfilado), igual que en el código original.
  */
 class HomePrefsCache(
     private val profilePrefs: ProfilePrefsManager,
@@ -44,8 +44,6 @@ class HomePrefsCache(
     var motion = MotionSettingsManager.presetConfig(Prefs.Default.MOTION_MODE)
         private set
     var reduceMotionWhileDriving = Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
-        private set
-    var speedAdaptiveHmi = Prefs.Default.SPEED_ADAPTIVE_HMI
         private set
     var vinylEffect = Prefs.Default.VINYL_EFFECT
         private set
@@ -97,7 +95,6 @@ class HomePrefsCache(
         reduceMotionWhileDriving = profilePrefs.getBoolean(
             Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
         )
-        speedAdaptiveHmi = prefs.getBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, Prefs.Default.SPEED_ADAPTIVE_HMI)
         vinylEffect = profilePrefs.getBoolean(Prefs.Key.VINYL_EFFECT, Prefs.Default.VINYL_EFFECT)
         formatoHora = profilePrefs.getString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA)
         velocidadEsKm = profilePrefs.getString(Prefs.Key.UNIDAD_VEL, Prefs.Default.UNIDAD_VEL) == "km"
