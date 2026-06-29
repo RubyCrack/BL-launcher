@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Cliente de diagnóstico pasivo para el servicio CAN Jancar.
@@ -142,11 +143,13 @@ object JancarCanBusClient {
     val state: StateFlow<NativeCanState> = _state.asStateFlow()
     private val callbackCounts = ConcurrentHashMap<String, AtomicInteger>()
     private val dashboardLogGate = ChangedOrHeartbeatGate(DASHBOARD_HEARTBEAT_MS)
-    private val cabinLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
     private val steerLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
-    private val lightLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
     private val radarLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
+    private val hvacLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
     private val unsupportedLogGates = ConcurrentHashMap<String, ChangedOrHeartbeatGate>()
+    private val dashboardDiagnostics = AtomicReference(DashboardDiagnosticData())
+    private val alarmResourceCache = ConcurrentHashMap<Int, String>()
+    private val lastAlarmDiagnostic = AtomicReference("")
     private var appContext: Context? = null
     @Volatile
     private var canBusBinder: IBinder? = null
@@ -167,7 +170,7 @@ object JancarCanBusClient {
             return runCatching {
                 data.enforceInterface(CAN_LISTENER_DESCRIPTOR)
                 when (code) {
-                    CALLBACK_HVAC -> logUnsupportedCallback("HVAC", data)
+                    CALLBACK_HVAC -> logParcelable("HVAC", data, ::readHvac)
                     CALLBACK_CABIN -> logParcelable("CABIN", data, ::readCabin)
                     CALLBACK_RADAR -> logParcelable("RADAR", data, ::readRadar)
                     CALLBACK_STEER -> logParcelable("STEER", data, ::readSteer)
@@ -182,7 +185,10 @@ object JancarCanBusClient {
                     CALLBACK_AUDIO -> logUnsupportedCallback("AUDIO", data)
                     CALLBACK_PROPERTY_LIST -> logUnsupportedCallback("PROPERTY_LIST", data)
                     CALLBACK_DIAGNOSE -> logUnsupportedCallback("DIAGNOSE", data)
-                    CALLBACK_ALARM -> logUnsupportedCallback("ALARM", data)
+                    CALLBACK_ALARM -> {
+                        countCallback("ALARM")
+                        if (CanBusDiagnosticLogger.isAcceptingEvents) readAlarmList(data)
+                    }
                     CALLBACK_CAR_PROPERTIES -> logUnsupportedCallback("CAR_PROPERTIES", data)
                     else -> return@runCatching super.onTransact(code, data, reply, flags)
                 }
@@ -276,10 +282,10 @@ object JancarCanBusClient {
     internal fun resetDiagnosticLogGates() {
         callbackCounts.clear()
         dashboardLogGate.reset()
-        cabinLogGate.reset()
         steerLogGate.reset()
-        lightLogGate.reset()
         radarLogGate.reset()
+        hvacLogGate.reset()
+        lastAlarmDiagnostic.set("")
         unsupportedLogGates.clear()
     }
 
@@ -443,45 +449,50 @@ object JancarCanBusClient {
         val range = parcel.readInt()
         val rpm = parcel.readInt()
         val speed = parcel.readInt()
-        val runningTime = parcel.readInt()
-        val fuelTankage = parcel.readInt()
+        parcel.readInt() // runningTime: unavailable for this PSA profile
+        parcel.readInt() // fuelTankage: unavailable for this PSA profile
 
-        val fuel = parcel.readFloat()
-        val fuelPct = parcel.readFloat()
+        parcel.readFloat() // fuel: unavailable for this PSA profile
+        parcel.readFloat() // fuel percentage: unavailable for this PSA profile
         val avgFuel = parcel.readFloat()
         val instFuel = parcel.readFloat()
         val coolant = parcel.readFloat()
-        val oil = parcel.readFloat()
-        val inlet = parcel.readFloat()
+        parcel.readFloat() // oil temperature: unavailable for this PSA profile
+        parcel.readFloat() // inlet temperature: unavailable for this PSA profile
         val ambient = parcel.readFloat()
 
-        val accPedal = parcel.readInt()
-        val brakePedal = parcel.readInt()
-        val throttle = parcel.readInt()
+        parcel.readInt() // accelerator pedal: unavailable for this PSA profile
+        parcel.readInt() // brake pedal: unavailable for this PSA profile
+        parcel.readInt() // throttle: unavailable for this PSA profile
 
         val now = SystemClock.elapsedRealtime()
         _state.update { it.copy(
             connected = true,
-            gear = gear,
-            rangeKm = if (range >= 0) range else UNKNOWN_INT,
-            rpm = if (rpm >= 0) rpm else UNKNOWN_INT,
-            speed = if (speed >= 0) speed else UNKNOWN_INT,
-            coolantTemp = coolant.toTelemetryInt(),
-            ambientTemp = ambient.toExteriorTemperatureInt(),
+            gear = gear.validNonNegativeOr(it.gear),
+            rangeKm = range.validNonNegativeOr(it.rangeKm),
+            rpm = rpm.validNonNegativeOr(it.rpm),
+            speed = speed.validNonNegativeOr(it.speed),
+            coolantTemp = coolant.toTelemetryInt().knownOr(it.coolantTemp),
+            ambientTemp = ambient.toExteriorTemperatureInt().knownOr(it.ambientTemp),
             lastDashboardAtMs = now,
             lastEvent = "dashboard"
         ) }
 
+        val update = DashboardDiagnosticData(
+            gear = gear.takeIf { it >= 0 } ?: UNKNOWN_INT,
+            tripOneKm = odo.takeIf { it >= 0 } ?: UNKNOWN_INT,
+            rangeKm = range.takeIf { it >= 0 } ?: UNKNOWN_INT,
+            averageFuel = avgFuel,
+            instantaneousFuel = instFuel,
+            ambientStored = ambient
+        )
+        val merged = dashboardDiagnostics.updateAndGet { current -> current.merge(update) }
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
-            val logStr = "gear=$gear odo=$odo range=$range rpm=$rpm speed=$speed " +
-                "runningTime=$runningTime fuelTankage=$fuelTankage fuel=$fuel fuelPct=$fuelPct " +
-                "avgFuel=$avgFuel instFuel=$instFuel coolant=$coolant oil=$oil " +
-                "inlet=$inlet ambient=$ambient accPedal=$accPedal brakePedal=$brakePedal throttle=$throttle"
-            val signature = "$gear|$range|$rpm|$speed|${coolant.toInt()}|${ambient.toInt()}"
-            val decision = dashboardLogGate.evaluate(signature, now, rawCanLoggingEnabled())
+            val diagnostic = merged.toTripLog()
+            val decision = dashboardLogGate.evaluate(diagnostic, now, rawCanLoggingEnabled())
             if (decision.shouldLog) {
                 CanBusDiagnosticLogger.log(
-                    "CALLBACK_DASHBOARD $logStr suppressed=${decision.suppressed}"
+                    "PSA_TRIP $diagnostic suppressed=${decision.suppressed}"
                 )
             }
         }
@@ -489,28 +500,12 @@ object JancarCanBusClient {
 
     private fun readCabin(parcel: Parcel) {
         val cabin = readCabinSnapshot(parcel)
-        val previousCabin = _state.value.cabin
         _state.update { it.copy(
             connected = true,
             cabin = cabin,
             lastCabinAtMs = SystemClock.elapsedRealtime(),
             lastEvent = "cabin"
         ) }
-        if (CanBusDiagnosticLogger.isAcceptingEvents) {
-            val diagnostic = "${cabin.toLogString()} open=${cabin.openParts()} " +
-                "simpleDoorMask=${cabin.simpleDoorMask().asLogValue()}"
-            val decision = cabinLogGate.evaluate(
-                diagnostic,
-                SystemClock.elapsedRealtime(),
-                rawCanLoggingEnabled()
-            )
-            if (decision.shouldLog) {
-                CanBusDiagnosticLogger.log(
-                    "CALLBACK_CABIN $diagnostic changes=${cabin.changesFrom(previousCabin)} " +
-                        "suppressed=${decision.suppressed}"
-                )
-            }
-        }
     }
 
     private fun readCabinSnapshot(parcel: Parcel): CabinSnapshot =
@@ -570,9 +565,9 @@ object JancarCanBusClient {
 
     private fun readSteer(parcel: Parcel) {
         val eps = parcel.readInt()
-        val omega = parcel.readInt()
+        parcel.readInt() // omega is not populated by RePsaProtocol
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
-            val diagnostic = "eps=$eps omega=$omega"
+            val diagnostic = "angleDeg=${quantizeSteeringAngle(eps).asDiagnosticLogValue()}"
             val decision = steerLogGate.evaluate(
                 diagnostic,
                 SystemClock.elapsedRealtime(),
@@ -580,7 +575,7 @@ object JancarCanBusClient {
             )
             if (decision.shouldLog) {
                 CanBusDiagnosticLogger.log(
-                    "CALLBACK_STEER $diagnostic suppressed=${decision.suppressed}"
+                    "PSA_STEERING $diagnostic suppressed=${decision.suppressed}"
                 )
             }
         }
@@ -591,19 +586,6 @@ object JancarCanBusClient {
         val right = parcel.readInt()
         val emergency = parcel.readInt()
         publishLight(left, right, emergency)
-        if (CanBusDiagnosticLogger.isAcceptingEvents) {
-            val diagnostic = "left=$left right=$right emergency=$emergency"
-            val decision = lightLogGate.evaluate(
-                diagnostic,
-                SystemClock.elapsedRealtime(),
-                rawCanLoggingEnabled()
-            )
-            if (decision.shouldLog) {
-                CanBusDiagnosticLogger.log(
-                    "CALLBACK_LIGHT $diagnostic suppressed=${decision.suppressed}"
-                )
-            }
-        }
     }
 
     private fun publishLight(left: Int, right: Int, emergency: Int) {
@@ -627,12 +609,14 @@ object JancarCanBusClient {
 
         val values = IntArray(28) { parcel.readInt() }
         val distanceValue = parcel.readFloat()
-        val logStr = "frontOn=${values[0]} rearOn=${values[1]} sideOn=${values[2]} unit=${values[3]} " +
-            "front=[${values[8]},${values[9]},${values[10]},${values[11]}] " +
-            "rear=[${values[12]},${values[13]},${values[14]},${values[15]}] " +
-            "left=[${values[16]},${values[17]},${values[18]},${values[19]}] " +
-            "right=[${values[20]},${values[21]},${values[22]},${values[23]}] " +
-            "show=${values[24]} volume=${values[27]} distance=$distanceValue"
+        val logStr = "frontOn=${values[0].asDiagnosticLogValue()} " +
+            "rearOn=${values[1].asDiagnosticLogValue()} " +
+            "sideOn=${values[2].asDiagnosticLogValue()} unit=${values[3].asDiagnosticLogValue()} " +
+            "front=${values.asRadarArray(8)} rear=${values.asRadarArray(12)} " +
+            "left=${values.asRadarArray(16)} right=${values.asRadarArray(20)} " +
+            "show=${values[24].asDiagnosticLogValue()} " +
+            "volume=${values[27].asDiagnosticLogValue()} " +
+            "distance=${distanceValue.asDiagnosticLogValue()}"
         val decision = radarLogGate.evaluate(
             logStr,
             SystemClock.elapsedRealtime(),
@@ -640,7 +624,102 @@ object JancarCanBusClient {
         )
         if (decision.shouldLog) {
             CanBusDiagnosticLogger.log(
-                "CALLBACK_RADAR $logStr suppressed=${decision.suppressed}"
+                "PSA_PARKING $logStr suppressed=${decision.suppressed}"
+            )
+        }
+    }
+
+    private fun readHvac(parcel: Parcel) {
+        val leading = IntArray(HVAC_LEADING_INT_COUNT) { parcel.readRequiredInt() }
+        val temperatures = FloatArray(HVAC_FLOAT_COUNT) { parcel.readRequiredFloat() }
+        val airflow = IntArray(HVAC_AIRFLOW_INT_COUNT) { parcel.readRequiredInt() }
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+
+        val diagnostic = HvacDiagnosticData(
+            power = leading[HVAC_POWER],
+            ac = leading[HVAC_AC],
+            maxAc = leading[HVAC_MAX_AC],
+            recirculation = leading[HVAC_RECIRCULATION],
+            autoRecirculation = leading[HVAC_AUTO_RECIRCULATION],
+            dual = leading[HVAC_DUAL],
+            frontDemist = leading[HVAC_FRONT_DEMIST],
+            rearDemist = leading[HVAC_REAR_DEMIST],
+            leftTemp = temperatures[HVAC_LEFT_TEMP],
+            rightTemp = temperatures[HVAC_RIGHT_TEMP],
+            fanLevel = airflow[HVAC_FRONT_FAN],
+            airflowMode = airflow[HVAC_FRONT_AIRFLOW_MODE],
+            outsideTemp = temperatures[HVAC_OUTSIDE_TEMP]
+        ).toLog()
+        val decision = hvacLogGate.evaluate(
+            diagnostic,
+            SystemClock.elapsedRealtime(),
+            rawCanLoggingEnabled()
+        )
+        if (decision.shouldLog) {
+            CanBusDiagnosticLogger.log("PSA_HVAC $diagnostic suppressed=${decision.suppressed}")
+        }
+    }
+
+    private fun readAlarmList(parcel: Parcel) {
+        runCatching {
+            val groupCount = parcel.readRequiredInt()
+            require(isValidAlarmGroupCount(groupCount)) { "invalid group count=$groupCount" }
+            val groups = buildList(groupCount) {
+                repeat(groupCount) {
+                    val present = parcel.readRequiredInt()
+                    if (present != 0) add(parcel.readAlarmGroup())
+                }
+            }
+            val diagnostic = groups.toAlertLog().orEmpty()
+            if (lastAlarmDiagnostic.getAndSet(diagnostic) == diagnostic) return
+            val event = if (diagnostic.isBlank()) "state=clear" else diagnostic
+            CanBusDiagnosticLogger.log("PSA_ALERTS $event")
+        }.onFailure { error ->
+            logDecodeError("ALARM", error)
+        }
+    }
+
+    private fun Parcel.readAlarmGroup(): AlarmDiagnosticGroup {
+        val groupId = readRequiredInt()
+        val entryCount = readRequiredInt()
+        require(isValidAlarmEntryCount(entryCount)) {
+            "invalid entry count=$entryCount group=$groupId"
+        }
+        val entries = buildList(entryCount) {
+            repeat(entryCount) {
+                readRequiredString() // Parcelable class name
+                val fontType = readRequiredInt()
+                val resourceId = readRequiredInt()
+                val literal = readNullableString()
+                val text = literal?.takeIf { it.isNotBlank() }
+                    ?: resolveAlarmResource(resourceId)
+                add(AlarmDiagnosticEntry(title = fontType == ALARM_FONT_TITLE, text = text))
+            }
+        }
+        return AlarmDiagnosticGroup(groupId = groupId, entries = entries)
+    }
+
+    private fun resolveAlarmResource(resourceId: Int): String {
+        if (resourceId == 0) return "--"
+        return alarmResourceCache.getOrPut(resourceId) {
+            runCatching {
+                val context = requireNotNull(appContext) { "application context unavailable" }
+                context.packageManager.getResourcesForApplication(CAN_PACKAGE).getString(resourceId)
+            }.getOrElse { "0x${resourceId.toUInt().toString(16)}" }
+                .replace('\n', ' ')
+                .replace('\r', ' ')
+        }
+    }
+
+    private fun logDecodeError(source: String, error: Throwable) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        val diagnostic = "${error.javaClass.simpleName}:${error.message}"
+        val decision = unsupportedLogGates.getOrPut("${source}_DECODE_ERROR") {
+            ChangedOrHeartbeatGate(RAW_CALLBACK_HEARTBEAT_MS)
+        }.evaluate(diagnostic, SystemClock.elapsedRealtime(), rawCanLoggingEnabled())
+        if (decision.shouldLog) {
+            CanBusDiagnosticLogger.log(
+                "PSA_${source}_DECODE_ERROR $diagnostic suppressed=${decision.suppressed}"
             )
         }
     }
@@ -694,6 +773,23 @@ object JancarCanBusClient {
     private const val DASHBOARD_HEARTBEAT_MS = 10_000L
     private const val DEFAULT_CALLBACK_HEARTBEAT_MS = 30_000L
     private const val RAW_CALLBACK_HEARTBEAT_MS = 30_000L
+    private const val HVAC_LEADING_INT_COUNT = 24
+    private const val HVAC_FLOAT_COUNT = 16
+    private const val HVAC_AIRFLOW_INT_COUNT = 10
+    private const val HVAC_POWER = 0
+    private const val HVAC_AC = 2
+    private const val HVAC_MAX_AC = 3
+    private const val HVAC_DUAL = 4
+    private const val HVAC_RECIRCULATION = 6
+    private const val HVAC_AUTO_RECIRCULATION = 7
+    private const val HVAC_FRONT_DEMIST = 17
+    private const val HVAC_REAR_DEMIST = 18
+    private const val HVAC_LEFT_TEMP = 10
+    private const val HVAC_RIGHT_TEMP = 11
+    private const val HVAC_OUTSIDE_TEMP = 14
+    private const val HVAC_FRONT_AIRFLOW_MODE = 2
+    private const val HVAC_FRONT_FAN = 9
+    private const val ALARM_FONT_TITLE = 0
     private const val EXTERIOR_TEMP_MIN_C = -45
     private const val EXTERIOR_TEMP_MAX_C = 65
     private const val AMBIENT_TEMP_OFFSET_C = 40
@@ -714,3 +810,32 @@ private fun Int.asLogValue(): String =
 
 private fun Parcel.readOptionalInt(): Int =
     if (dataAvail() >= Int.SIZE_BYTES) readInt() else Int.MIN_VALUE
+
+private fun Parcel.readRequiredInt(): Int {
+    require(dataAvail() >= Int.SIZE_BYTES) { "truncated int" }
+    return readInt()
+}
+
+private fun Parcel.readRequiredFloat(): Float {
+    require(dataAvail() >= Float.SIZE_BYTES) { "truncated float" }
+    return readFloat()
+}
+
+private fun Parcel.readRequiredString(): String =
+    requireNotNull(readNullableString()) { "missing string" }
+
+private fun Parcel.readNullableString(): String? {
+    require(dataAvail() >= Int.SIZE_BYTES) { "truncated string" }
+    return readString()
+}
+
+private fun Int.validNonNegativeOr(previous: Int): Int =
+    if (this >= 0) this else previous
+
+private fun Int.knownOr(previous: Int): Int =
+    if (this == Int.MIN_VALUE) previous else this
+
+private fun IntArray.asRadarArray(start: Int): String =
+    (start until start + 4).joinToString(prefix = "[", postfix = "]") { index ->
+        getOrNull(index)?.asDiagnosticLogValue() ?: "--"
+    }

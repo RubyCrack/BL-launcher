@@ -343,8 +343,8 @@ object CanBusDiagnosticLogger {
         val callbacks = JancarCanBusClient.callbackDiagnostics().toDiagnosticLines().joinToString(",")
         writeLine(
             "HEALTH_SUMMARY canConnected=${can.connected} dashboardAgeMs=${age(now, can.lastDashboardAtMs)} " +
-                "cabinAgeMs=${age(now, can.lastCabinAtMs)} icarConnected=${icar.connected} " +
-                "icarAgeMs=${age(now, icar.lastSampleAtMs)} mediaSource=${JancarMediaSourceClient.source.value} " +
+                "icarConnected=${icar.connected} icarAgeMs=${age(now, icar.lastSampleAtMs)} " +
+                "mediaSource=${JancarMediaSourceClient.source.value} " +
                 "radioFreq=${radio.freqRaw} fileBytes=${currentFile?.length() ?: 0L} callbacks=$callbacks"
         )
     }
