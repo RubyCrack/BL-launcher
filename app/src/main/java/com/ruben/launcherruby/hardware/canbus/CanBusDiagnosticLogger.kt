@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.io.BufferedWriter
 import java.io.File
 import java.time.LocalDateTime
@@ -377,7 +378,7 @@ object CanBusDiagnosticLogger {
         )
         flushWriter()
         runCatching { snapshot.delete() }
-        _state.value = _state.value.copy(exportStatus = "Copia automática: $exportStatus")
+        _state.update { it.copy(exportStatus = "Copia automática: $exportStatus") }
     }
 
     private fun createBackupSnapshotFile(context: Context, source: File): File {

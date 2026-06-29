@@ -1045,9 +1045,13 @@ class MusicManager(
             )
         )
 
-        // StateFlow deduplica por equals: asignar siempre equivale al guardia previo "if != ".
-        _caratula.value = result.caratula
+        // Publicar _state ANTES que _caratula. Los consumidores reaccionan al flow de
+        // carátula (HomeActivity -> onAlbumArtReceived, HomeAlbumArtController) y leen
+        // state.value dentro; escribir el estado primero garantiza que la emisión de la
+        // carátula nueva coincida con un estado coherente y evita la lectura desgarrada
+        // entre los dos StateFlow. StateFlow deduplica por equals.
         _state.value = result.state
+        _caratula.value = result.caratula
     }
 
     private fun obtenerNombreArtista(

@@ -1,0 +1,20 @@
+name: Concurrency Guard
+
+# Fails the build if a non-atomic StateFlow read-modify-write
+# (`x.value = x.value.copy(...)`) is reintroduced. See
+# scripts/check-concurrency-patterns.sh for the rationale.
+
+on:
+  push:
+    branches: [ master ]
+    paths: [ 'app/src/**/*.kt', 'scripts/check-concurrency-patterns.sh' ]
+  pull_request:
+    paths: [ 'app/src/**/*.kt', 'scripts/check-concurrency-patterns.sh' ]
+
+jobs:
+  concurrency-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for non-atomic StateFlow mutations
+        run: bash scripts/check-concurrency-patterns.sh

@@ -92,7 +92,7 @@ class HomeRadioWaveController(
                 wv.detener()
                 wv.visibility = View.GONE
             }
-            stopJob = null
+            if (stopJob == coroutineContext[Job]) stopJob = null
         }
     }
 

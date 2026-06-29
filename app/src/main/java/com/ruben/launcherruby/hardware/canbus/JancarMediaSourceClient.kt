@@ -165,12 +165,15 @@ object JancarMediaSourceClient {
     }
 
     private fun publishSource(next: Int, event: String) {
-        _source.value = next
+        // Publicar _snapshot antes que _source. El flow reactivo es _source (tiene un
+        // collector en MusicManager); escribir el snapshot primero evita que un consumidor
+        // que reaccione a _source lea un _snapshot todavía obsoleto (lectura desgarrada).
         _snapshot.value = MediaSourceSnapshot(
             source = next,
             lastSampleAtMs = android.os.SystemClock.elapsedRealtime(),
             lastEvent = event
         )
+        _source.value = next
     }
 
     private const val SERVICE_PACKAGE = "com.jancar.services"

@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -332,10 +333,10 @@ object JancarCarServiceClient {
     }
 
     private fun publishConnection(connected: Boolean, event: String) {
-        _state.value = _state.value.copy(
+        _state.update { it.copy(
             connected = connected,
             lastEvent = event
-        )
+        ) }
     }
 
     private fun Float?.toTelemetryInt(): Int =
