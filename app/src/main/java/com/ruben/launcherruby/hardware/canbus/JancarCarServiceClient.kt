@@ -234,16 +234,17 @@ object JancarCarServiceClient {
         if (_state.value != next) _state.value = next
         if (CanBusDiagnosticLogger.state.value.active) {
             logCanBoxInfoIfChanged(next)
-            val sample = "rpm=${rpm.asLogValue()} speed=${speed.asLogValue()} " +
-                "steer=${steer.asLogValue()} doorMask=${doorMask.asLogValue()} " +
-                "lightMask=${lightMask.asLogValue()} outsideTempRaw=${outsideTemp.asLogValue()} " +
-                "powerStatus=${powerStatus.asLogValue()} accOn=${accOn ?: "--"} " +
-                "fastReverse=${fastReverse ?: "--"} ccd=${ccdStatus.asLogValue()} " +
-                "handbrake=${handbrakeStatus.asLogValue()}"
+            val sample = JancarStatusDiagnosticData(
+                powerStatus = powerStatus,
+                accOn = accOn,
+                fastReverse = fastReverse,
+                ccdStatus = ccdStatus,
+                handbrakeStatus = handbrakeStatus
+            ).toStatusLog()
             val raw = android.util.Log.isLoggable("BBird_CanRaw", android.util.Log.DEBUG)
             val decision = sampleLogGate.evaluate(sample, SystemClock.elapsedRealtime(), raw)
             if (decision.shouldLog) {
-                CanBusDiagnosticLogger.log("ICAR_SAMPLE $sample suppressed=${decision.suppressed}")
+                CanBusDiagnosticLogger.log("PSA_STATUS $sample suppressed=${decision.suppressed}")
             }
         }
     }
