@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.settings
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -74,10 +75,10 @@ class SettingsHealthStatusController(
         binding.rowJancarIcarValue.text = resolveJancarIcarState()
         configureTorqueButton(binding.btnOpenTorque)
         configureMapButton(binding.btnTestMap)
-        binding.rowThermalValue.text = if (health.thermalActive) {
-            "ACTIVO ${health.thermalTempC ?: "--"}°"
-        } else {
-            health.thermalTempC?.let { "OK ${it}°" } ?: "OK"
+        binding.rowThermalValue.text = when (health.thermalLevel) {
+            ThermalLevel.HOT -> "ACTIVO ${health.thermalTempC ?: "--"}°"
+            ThermalLevel.WARM -> "CALIENTE ${health.thermalTempC ?: "--"}° · 20 FPS"
+            ThermalLevel.NORMAL -> health.thermalTempC?.let { "OK ${it}°" } ?: "OK"
         }
         binding.rowGpsValue.text = resolveGpsState(health)
         binding.rowWeatherValue.text = resolveWeatherState()
@@ -489,7 +490,6 @@ class SettingsHealthStatusController(
         binding.btnApplyRadioMode.text = if (active) "MODO RADIO ACTIVO" else "APLICAR MODO RADIO"
         binding.btnApplyRadioMode.setOnClickListener {
             profilePrefs.putBoolean(Prefs.Key.RADIO_REAL_MODE, true)
-            profilePrefs.putBoolean(Prefs.Key.SPEED_ADAPTIVE_HMI, true)
             profilePrefs.putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, true)
             profilePrefs.putBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, false)
             profilePrefs.putString(Prefs.Key.WAVE_MODE, "simulated")

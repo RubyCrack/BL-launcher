@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
@@ -243,8 +244,10 @@ object LauncherDiagnostics {
         appendLine("telemetry=${snapshot.health.telemetryStatus}")
         appendLine("telemetryDetail=${snapshot.health.telemetryDetail}")
         appendLine("lastTelemetryAgeMs=${ageMs(snapshot.health.lastTelemetryAtMs)}")
+        appendLine("thermalLevel=${snapshot.health.thermalLevel}")
         appendLine("thermalActive=${snapshot.health.thermalActive}")
         appendLine("thermalTempC=${snapshot.health.thermalTempC ?: "--"}")
+        appendLine("decorativeFrameIntervalMs=${ThermalRenderBudget.intervalMs(snapshot.health.thermalLevel) ?: "off"}")
         appendLine("gpsAgeMs=${ageMs(snapshot.health.lastGpsFixAtMs)}")
         appendLine("gpsAccuracyM=${snapshot.health.lastGpsAccuracyM ?: "--"}")
         appendLine("gpsProvider=${snapshot.health.lastGpsProvider ?: "--"}")

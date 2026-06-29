@@ -11,8 +11,7 @@ class MusicControlsVisibilityPolicyTest {
             MusicControlsVisibilityPolicy.shouldShow(
                 isRadio = false,
                 isNativeRadioWithoutArtwork = false,
-                usesSkip = false,
-                suppressedBySpeed = false
+                usesSkip = false
             )
         )
     }
@@ -22,19 +21,17 @@ class MusicControlsVisibilityPolicyTest {
             MusicControlsVisibilityPolicy.shouldShow(
                 isRadio = true,
                 isNativeRadioWithoutArtwork = true,
-                usesSkip = true,
-                suppressedBySpeed = false
+                usesSkip = true
             )
         )
     }
 
-    @Test fun hmiReducido_ocultaSiempreLosControles() {
+    @Test fun radioSinSaltoNiCaratulaNativa_ocultaControles() {
         assertFalse(
             MusicControlsVisibilityPolicy.shouldShow(
                 isRadio = true,
-                isNativeRadioWithoutArtwork = true,
-                usesSkip = true,
-                suppressedBySpeed = true
+                isNativeRadioWithoutArtwork = false,
+                usesSkip = false
             )
         )
     }

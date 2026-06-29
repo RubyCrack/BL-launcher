@@ -2,6 +2,7 @@ package com.ruben.launcherruby.core.events
 
 import android.location.Location
 import android.os.SystemClock
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,13 +22,13 @@ object LauncherEventBus {
         val telemetryStatus: TelemetryStatus = TelemetryStatus.UNKNOWN,
         val telemetryDetail: String = "--",
         val lastTelemetryAtMs: Long = 0L,
+        val thermalLevel: ThermalLevel = ThermalLevel.NORMAL,
         val thermalActive: Boolean = false,
         val thermalTempC: Int? = null,
         val lastGpsFixAtMs: Long = 0L,
         val lastGpsAccuracyM: Float? = null,
         val lastGpsProvider: String? = null,
-        // FIX-M7: Velocidad GPS en km/h para fallback de HMI adaptativo
-        // cuando no hay telemétrica CAN/OBD.
+        // Velocidad GPS en km/h para reducir movimiento decorativo cuando no hay CAN/OBD.
         val lastGpsSpeedKmh: Int = 0
     )
 
@@ -52,13 +53,15 @@ object LauncherEventBus {
         }
     }
 
-    fun updateThermal(active: Boolean, tempC: Int?) {
+    fun updateThermal(level: ThermalLevel, tempC: Int?) {
         _health.update { previous ->
+            val active = level == ThermalLevel.HOT
             // FIX: evita copy() y emisión si el estado no cambió.
             // En hardware con thermal throttling frecuente este callback puede dispararse
             // repetidamente con los mismos valores, generando copies y GC pressure innecesarios.
-            if (previous.thermalActive == active && previous.thermalTempC == tempC) return@update previous
+            if (previous.thermalLevel == level && previous.thermalTempC == tempC) return@update previous
             previous.copy(
+                thermalLevel = level,
                 thermalActive = active,
                 thermalTempC = tempC
             )

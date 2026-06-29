@@ -1,48 +1,52 @@
 package com.ruben.launcherruby.ui.home
 
+import com.ruben.launcherruby.core.thermal.ThermalLevel
+
 internal class ThermalThrottlePolicy(
-    private val enableAtC: Int = 85,
-    private val disableAtC: Int = 78,
+    private val warmAtC: Int = 80,
+    private val hotAtC: Int = 85,
+    private val recoverAtC: Int = 78,
     private val requiredReadings: Int = 3
 ) {
-    enum class Decision { KEEP, ENABLE, DISABLE }
+    private var pendingTarget: ThermalLevel? = null
+    private var pendingReadings = 0
 
-    private var hotReadings = 0
-    private var coolReadings = 0
-
-    fun evaluate(tempC: Int?, active: Boolean): Decision {
-        if (tempC == null) {
+    fun evaluate(tempC: Int?, currentLevel: ThermalLevel): ThermalLevel {
+        val target = tempC?.let { transitionTarget(it, currentLevel) }
+        if (target == null) {
             reset()
-            return Decision.KEEP
+            return currentLevel
         }
 
-        return if (active) evaluateActive(tempC) else evaluateInactive(tempC)
-    }
-
-    private fun evaluateActive(tempC: Int): Decision {
-        hotReadings = 0
-        coolReadings = if (tempC <= disableAtC) coolReadings + 1 else 0
-        return if (coolReadings >= requiredReadings) {
-            reset()
-            Decision.DISABLE
+        if (pendingTarget == target) {
+            pendingReadings++
         } else {
-            Decision.KEEP
+            pendingTarget = target
+            pendingReadings = 1
         }
+
+        if (pendingReadings < requiredReadings) return currentLevel
+        reset()
+        return target
     }
 
-    private fun evaluateInactive(tempC: Int): Decision {
-        coolReadings = 0
-        hotReadings = if (tempC >= enableAtC) hotReadings + 1 else 0
-        return if (hotReadings >= requiredReadings) {
-            reset()
-            Decision.ENABLE
-        } else {
-            Decision.KEEP
+    private fun transitionTarget(tempC: Int, currentLevel: ThermalLevel): ThermalLevel? =
+        when (currentLevel) {
+            ThermalLevel.NORMAL -> when {
+                tempC >= hotAtC -> ThermalLevel.HOT
+                tempC >= warmAtC -> ThermalLevel.WARM
+                else -> null
+            }
+            ThermalLevel.WARM -> when {
+                tempC >= hotAtC -> ThermalLevel.HOT
+                tempC <= recoverAtC -> ThermalLevel.NORMAL
+                else -> null
+            }
+            ThermalLevel.HOT -> if (tempC <= recoverAtC) ThermalLevel.NORMAL else null
         }
-    }
 
     private fun reset() {
-        hotReadings = 0
-        coolReadings = 0
+        pendingTarget = null
+        pendingReadings = 0
     }
 }

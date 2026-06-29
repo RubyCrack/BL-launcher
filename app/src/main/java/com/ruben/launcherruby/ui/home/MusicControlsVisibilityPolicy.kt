@@ -4,8 +4,6 @@ internal object MusicControlsVisibilityPolicy {
     fun shouldShow(
         isRadio: Boolean,
         isNativeRadioWithoutArtwork: Boolean,
-        usesSkip: Boolean,
-        suppressedBySpeed: Boolean
-    ): Boolean = !suppressedBySpeed &&
-        (!isRadio || usesSkip || isNativeRadioWithoutArtwork)
+        usesSkip: Boolean
+    ): Boolean = !isRadio || usesSkip || isNativeRadioWithoutArtwork
 }

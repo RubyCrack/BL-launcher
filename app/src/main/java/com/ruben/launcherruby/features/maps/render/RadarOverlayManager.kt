@@ -10,10 +10,14 @@ import android.graphics.Typeface
 import android.location.Location
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.model.*
+import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.maps.MapSafetyState
+import com.ruben.launcherruby.ui.common.FrameIntervalGate
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -94,6 +98,7 @@ class RadarOverlayManager {
     // Wow Factor: Radar Ripple
     private var rippleCircle: Circle? = null
     private var rippleAnimator: android.animation.ValueAnimator? = null
+    private val rippleFrameGate = FrameIntervalGate(ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS)
     private var currentRippleRadarId: Long = -1L
 
     // FIX-RIPPLE-HMI: default seguro (off). El ripple solo se enciende cuando
@@ -236,6 +241,7 @@ class RadarOverlayManager {
 
         rippleAnimator?.cancel()
         rippleAnimator = null
+        rippleFrameGate.reset()
         rippleCircle?.remove()
         rippleCircle = null
         currentRippleRadarId = -1L
@@ -313,6 +319,7 @@ class RadarOverlayManager {
         animacionesDecorativas = activas
         if (!activas) {
             rippleAnimator?.cancel()
+            rippleFrameGate.reset()
             rippleCircle?.remove()
             rippleCircle = null
             currentRippleRadarId = -1L
@@ -343,6 +350,7 @@ class RadarOverlayManager {
 
         if (radarMasCercano == -1L || posCercana == null) {
             rippleAnimator?.cancel()
+            rippleFrameGate.reset()
             rippleCircle?.remove()
             rippleCircle = null
             currentRippleRadarId = -1L
@@ -352,6 +360,7 @@ class RadarOverlayManager {
         if (currentRippleRadarId == radarMasCercano && rippleCircle != null) return
 
         rippleAnimator?.cancel()
+        rippleFrameGate.reset()
         rippleCircle?.remove()
 
         currentRippleRadarId = radarMasCercano
@@ -368,6 +377,11 @@ class RadarOverlayManager {
             duration = 1500L
             repeatCount = android.animation.ValueAnimator.INFINITE
             addUpdateListener { anim ->
+                val intervalMs = ThermalRenderBudget.intervalMs(
+                    LauncherEventBus.health.value.thermalLevel
+                ) ?: return@addUpdateListener
+                rippleFrameGate.updateInterval(intervalMs)
+                if (!rippleFrameGate.shouldRun(SystemClock.uptimeMillis())) return@addUpdateListener
                 val fraction = anim.animatedFraction
                 rippleCircle?.radius = (fraction * 150.0) // Crece hasta 150 metros
                 rippleCircle?.fillColor = Color.argb(((1f - fraction) * 100).toInt(), 238, 59, 48)

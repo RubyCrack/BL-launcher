@@ -3,6 +3,8 @@ package com.ruben.launcherruby.ui.home
 import android.view.View
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.ui.views.RadioWaveView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,9 +39,16 @@ class HomeRadioWaveController(
     private val requestAudioPermissionOnce: () -> Unit
 ) {
     private var stopJob: Job? = null
+    private var thermalLevel = ThermalLevel.NORMAL
 
     fun gestionar(state: MusicManager.MusicState) {
         val wv = views.radioWaveView ?: return
+        val frameIntervalMs = ThermalRenderBudget.intervalMs(thermalLevel)
+        if (frameIntervalMs == null) {
+            ocultar(wv)
+            return
+        }
+        wv.setFrameIntervalMs(frameIntervalMs)
         val esRadio = musicManager.esRadioActiva()
         val modo = waveMode()
 
@@ -68,6 +77,14 @@ class HomeRadioWaveController(
     /** Oculta la onda (también lo usa el path reduce-motion por velocidad). */
     fun ocultar() {
         views.radioWaveView?.let(::ocultar)
+    }
+
+    fun setThermalLevel(level: ThermalLevel) {
+        if (thermalLevel == level) return
+        thermalLevel = level
+        if (level == ThermalLevel.HOT) {
+            ocultar()
+        }
     }
 
     /** Cancela el margen de gracia y detiene la onda (onPause/onDestroy). */

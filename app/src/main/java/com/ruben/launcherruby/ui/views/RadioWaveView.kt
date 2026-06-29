@@ -62,7 +62,7 @@ class RadioWaveView @JvmOverloads constructor(
         private const val BAR_COUNT    = 24
         private const val GAP_RATIO    = 0.30f
         private const val PHASE_STEP   = 0.06f
-        private const val FPS_LIMIT_MS = 33L   // ~30 FPS cap
+        private const val DEFAULT_FRAME_INTERVAL_MS = 33L
         private const val BASE_FRAME_MS = 16.6667f
 
         // FIX-SMOOTH-DT (v5.2): suavizado frame-rate independent.
@@ -125,6 +125,7 @@ class RadioWaveView @JvmOverloads constructor(
     private var phase        = 0f
     private var lastDrawTime = 0L
     private var lastSimFrameTime = 0L
+    private var frameIntervalMs = DEFAULT_FRAME_INTERVAL_MS
 
     // FIX-SMOOTH-DT (v5.2): timestamp para dt frame-rate independent.
     private var lastSmoothTimeMs = 0L
@@ -139,8 +140,8 @@ class RadioWaveView @JvmOverloads constructor(
     private val simRunnable: Runnable = Runnable {
         if (mode != Mode.SIMULATED || !isShown) return@Runnable
         val now = SystemClock.uptimeMillis()
-        val elapsed = if (lastSimFrameTime == 0L) FPS_LIMIT_MS else now - lastSimFrameTime
-        if (elapsed >= FPS_LIMIT_MS) {
+        val elapsed = if (lastSimFrameTime == 0L) frameIntervalMs else now - lastSimFrameTime
+        if (elapsed >= frameIntervalMs) {
             lastSimFrameTime = now
             val phaseElapsed = elapsed.coerceAtMost(100L)
             phase += PHASE_STEP * (phaseElapsed / BASE_FRAME_MS)
@@ -148,7 +149,7 @@ class RadioWaveView @JvmOverloads constructor(
             recalcAmpTable()
             invalidate()
         }
-        postOnAnimation(simRunnable)
+        postDelayed(simRunnable, frameIntervalMs)
     }
 
     // Double-buffer FFT
@@ -173,6 +174,21 @@ class RadioWaveView @JvmOverloads constructor(
         baseColor = color
         updateShader()
         invalidate()
+    }
+
+    fun setFrameIntervalMs(intervalMs: Long) {
+        require(intervalMs > 0L) { "intervalMs must be positive" }
+        if (frameIntervalMs == intervalMs) return
+        frameIntervalMs = intervalMs
+        lastDrawTime = 0L
+        lastSimFrameTime = 0L
+        cancelPendingVisualizerFrame()
+        if (mode == Mode.SIMULATED && isShown) {
+            removeCallbacks(simRunnable)
+            post(simRunnable)
+        } else if (mode == Mode.VISUALIZER && isShown) {
+            invalidate()
+        }
     }
 
     fun setThermalGlow(enabled: Boolean) {
@@ -301,7 +317,7 @@ class RadioWaveView @JvmOverloads constructor(
             visibility = VISIBLE
             if (isShown) {
                 removeCallbacks(simRunnable)
-                postOnAnimation(simRunnable)
+                post(simRunnable)
             }
             return
         }
@@ -313,7 +329,7 @@ class RadioWaveView @JvmOverloads constructor(
         lastSimFrameTime = 0L
         visibility       = VISIBLE
 
-        postOnAnimation(simRunnable)
+        post(simRunnable)
     }
 
     fun detener() {
@@ -338,7 +354,7 @@ class RadioWaveView @JvmOverloads constructor(
                 removeCallbacks(simRunnable)
                 if (visible) {
                     lastSimFrameTime = 0L
-                    postOnAnimation(simRunnable)
+                    post(simRunnable)
                 }
             }
             Mode.VISUALIZER -> {
@@ -362,7 +378,7 @@ class RadioWaveView @JvmOverloads constructor(
 
         val now = SystemClock.uptimeMillis()
 
-        if (mode == Mode.VISUALIZER && now - lastDrawTime < FPS_LIMIT_MS) {
+        if (mode == Mode.VISUALIZER && now - lastDrawTime < frameIntervalMs) {
             scheduleNextVisualizerFrame(now)
             drawBars(canvas) // CRITICAL FIX: Draw current state even if skipping FFT update!
             return
@@ -468,7 +484,7 @@ class RadioWaveView @JvmOverloads constructor(
         pendingVisualizerFrame = true
         postDelayed(
             visualizerFrameRunnable,
-            (FPS_LIMIT_MS - (now - lastDrawTime)).coerceAtLeast(1L)
+            (frameIntervalMs - (now - lastDrawTime)).coerceAtLeast(1L)
         )
     }
 
