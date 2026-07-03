@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 
 object JancarAppCatalog {
 
@@ -15,7 +16,12 @@ object JancarAppCatalog {
     data class Entry(
         val label: String,
         val packageName: String,
-        val activityNames: List<String>
+        val activityNames: List<String>,
+        // Deep-link opcional al activity destino. Cuando != null se lanza con
+        // ACTION_VIEW + este Uri (componente explícito) en vez del ACTION_MAIN/
+        // CATEGORY_LAUNCHER genérico. Lo usa la app OEM del CAN (com.can.activity)
+        // para abrir pantallas concretas que exponen datos que su binder sella.
+        val dataUri: String? = null
     )
 
     val radioSettings = listOf(
@@ -25,6 +31,21 @@ object JancarAppCatalog {
         Entry("Ajustes de cámara trasera", "com.jancar.settings", listOf("com.jancar.settings.ui.activity.BackCarSettingActivity")),
         Entry("Botones del volante", "com.jancar.steeringwheelkeys", listOf("com.jancar.steeringwheelkeys.MainActivity")),
         Entry("Información del sistema", "com.android.settings", listOf("com.android.settings.Settings\$DeviceInfoSettingsActivity"))
+    )
+
+    // Deep-links a pantallas concretas del CAN app OEM (com.can.activity / CanActivity).
+    // CanActivity enruta por el query param `type` del Uri (verificado en los exports:
+    // getQueryParameter("type") -> "MileageInfo"/"AutoSetting"). Estas pantallas muestran
+    // valores que el binder ICanBus NO expone (velocidad instantánea, viaje A/B, consumo,
+    // ajustes de coche PSA), así que el usuario los ve aunque el launcher no pueda leerlos.
+    // No se añaden a `getHiddenJancarApps` a propósito: el drawer perdería el Uri y
+    // duplicaría el mismo paquete. Sólo viven como accesos directos en Ajustes.
+    private const val PKG_CAN = "com.can.activity"
+    private val CAN_ACTIVITIES = listOf("com.can.ui.CanActivity")
+
+    private val vehicleInfoShortcuts = listOf(
+        Entry("Ordenador de viaje", PKG_CAN, CAN_ACTIVITIES, "VehicleState://autoAI?type=MileageInfo"),
+        Entry("Ajustes del vehículo (CAN)", PKG_CAN, CAN_ACTIVITIES, "VehicleState://autoAI?type=AutoSetting")
     )
 
     private val frequentApps = listOf(
@@ -86,7 +107,7 @@ object JancarAppCatalog {
     )
 
     fun availableRadioSettings(context: Context): List<Entry> =
-        radioSettings.filter { resolveComponent(context, it) != null }
+        (radioSettings + vehicleInfoShortcuts).filter { resolveComponent(context, it) != null }
 
     fun isLaunchable(context: Context, packageName: String): Boolean =
         createLaunchIntent(context, packageName) != null
@@ -114,7 +135,19 @@ object JancarAppCatalog {
         nativeRadioPackages.firstOrNull { isLaunchable(context, it) }
 
     fun createLaunchIntent(context: Context, entry: Entry): Intent? =
-        resolveComponent(context, entry)?.let(::explicitLaunchIntent)
+        resolveComponent(context, entry)?.let { component -> buildEntryLaunchIntent(component, entry) }
+
+    private fun buildEntryLaunchIntent(component: ComponentName, entry: Entry): Intent =
+        if (entry.dataUri != null) {
+            // Componente explícito + Uri: CanActivity lee getIntent().getData() y enruta
+            // por ?type=. Al ser explícito, la action no participa en la resolución.
+            Intent(Intent.ACTION_VIEW).apply {
+                this.component = component
+                data = Uri.parse(entry.dataUri)
+            }
+        } else {
+            explicitLaunchIntent(component)
+        }
 
     fun launch(context: Context, packageName: String, extraFlags: Int = 0): Boolean {
         val intent = createLaunchIntent(context, packageName) ?: return false

@@ -5,8 +5,21 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class CanDiagnosticDataTest {
+
+    @Test
+    fun `battery voltage log is quantized and locale independent`() {
+        val previousLocale = Locale.getDefault()
+        Locale.setDefault(Locale("es", "ES"))
+        try {
+            assertEquals("12.5V", 12.54f.asBatteryVoltageLogValue())
+            assertEquals("--", Float.NaN.asBatteryVoltageLogValue())
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
+    }
 
     @Test
     fun `partial dashboard update preserves known supported values`() {
@@ -80,6 +93,50 @@ class CanDiagnosticDataTest {
     }
 
     @Test
+    fun `C4L 2010-2012 Raise calibration removes OEM two degree offset`() {
+        val calibration = PsaHvacSetpointCalibration.from(
+            JancarCanBoxConfig(
+                brand = "Citroen",
+                model = "C4L",
+                year = "2010~2012",
+                canbox = "Raise"
+            )
+        )
+
+        assertEquals(18f, calibration.applyTo(20f))
+        assertEquals(18.5f, calibration.applyTo(20.5f))
+    }
+
+    @Test
+    fun `HVAC calibration is disabled for other CAN profiles`() {
+        val calibration = PsaHvacSetpointCalibration.from(
+            JancarCanBoxConfig(
+                brand = "Citroen",
+                model = "C4",
+                year = "2015~Now",
+                canbox = "Raise"
+            )
+        )
+
+        assertEquals(20f, calibration.applyTo(20f))
+    }
+
+    @Test
+    fun `HVAC calibration preserves unknown temperature`() {
+        val calibration = PsaHvacSetpointCalibration.from(
+            JancarCanBoxConfig(
+                brand = "Citroen",
+                model = "C4L",
+                year = "2010~2012",
+                canbox = "Raise"
+            )
+        )
+
+        assertTrue(calibration.applyTo(Float.NaN).isNaN())
+        assertTrue(calibration.applyTo(-2.1474836E9f).isNaN())
+    }
+
+    @Test
     fun `HVAC log renders populated OEM fields and hides sentinels`() {
         val log = HvacDiagnosticData(
             power = 1,
@@ -90,8 +147,10 @@ class CanDiagnosticDataTest {
             dual = 1,
             frontDemist = 0,
             rearDemist = 1,
-            leftTemp = 21.5f,
-            rightTemp = 22f,
+            leftTemp = 19.5f,
+            rightTemp = 20f,
+            oemLeftTemp = 21.5f,
+            oemRightTemp = 22f,
             fanLevel = 3,
             airflowMode = 6,
             outsideTemp = Float.NaN
@@ -99,7 +158,8 @@ class CanDiagnosticDataTest {
 
         assertEquals(
             "power=1 ac=1 maxAc=0 recirc=1 autoRecirc=0 dual=1 " +
-                "frontDemist=0 rearDemist=1 leftC=21.5 rightC=22.0 fan=3 airflow=6 outsideC=--",
+                "frontDemist=0 rearDemist=1 leftC=19.5 rightC=20.0 " +
+                "oemLeftC=21.5 oemRightC=22.0 fan=3 airflow=6 outsideC=--",
             log
         )
         assertFalse(log.contains(Int.MIN_VALUE.toString()))

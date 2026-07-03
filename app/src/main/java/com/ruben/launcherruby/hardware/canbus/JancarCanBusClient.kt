@@ -2,10 +2,13 @@ package com.ruben.launcherruby.hardware.canbus
 
 import com.ruben.launcherruby.core.diagnostics.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
+import androidx.core.content.ContextCompat
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
@@ -150,11 +153,30 @@ object JancarCanBusClient {
     private val dashboardDiagnostics = AtomicReference(DashboardDiagnosticData())
     private val alarmResourceCache = ConcurrentHashMap<Int, String>()
     private val lastAlarmDiagnostic = AtomicReference("")
+    @Volatile
+    private var hvacSetpointCalibration = PsaHvacSetpointCalibration.from(JancarCanBoxConfig())
     private var appContext: Context? = null
     @Volatile
     private var canBusBinder: IBinder? = null
+    private val canBusBinderLock = Any()
+    private val binderConnectionGeneration = ConnectionGeneration()
+    private var canBusDeathRecipient: IBinder.DeathRecipient? = null
     @Volatile
     private var bound = false
+    @Volatile
+    private var serviceStartReceiverRegistered = false
+
+    // El servicio CAN OEM emite este broadcast cada vez que (re)arranca. HOME lo
+    // usa para re-vincularse; sin él, tras un reinicio del servicio (ciclo ACC,
+    // reset del MCU, o kill por memoria) nos quedamos con un binder muerto y sin
+    // callbacks hasta un rebind manual. Escucharlo cierra ese hueco de forma proactiva.
+    private val serviceStartReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_CANBUS_SERVICE_START) return
+            CanBusDiagnosticLogger.log("CANBUS_SERVICE_START_BROADCAST received")
+            rebindOnServiceRestart()
+        }
+    }
 
     private val listener = object : Binder() {
         init {
@@ -202,22 +224,18 @@ object JancarCanBusClient {
         }
     }
 
-    private val deathRecipient = IBinder.DeathRecipient {
-        CanBusDiagnosticLogger.log("BINDER_DIED")
-        canBusBinder = null
-        publishConnection(connected = false, event = "binder_died")
-    }
-
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("SERVICE_CONNECTED component=$name")
             publishConnection(connected = true, event = "service_connected")
             scope.launch {
                 runCatching {
+                    hvacSetpointCalibration = PsaHvacSetpointCalibration.from(
+                        JancarCanBoxConfigReader.read(requireNotNull(appContext))
+                    )
                     val binder = getCanService(service)
                         ?: error("getCanService returned null")
-                    canBusBinder = binder
-                    binder.linkToDeath(deathRecipient, 0)
+                    installCanBusBinder(binder)
                     registerListener(binder)
                     readInitialState(binder)
                 }.onFailure { error ->
@@ -228,13 +246,13 @@ object JancarCanBusClient {
 
         override fun onServiceDisconnected(name: ComponentName) {
             CanBusDiagnosticLogger.log("SERVICE_DISCONNECTED component=$name")
-            canBusBinder = null
+            invalidateCanBusBinder()
             publishConnection(connected = false, event = "service_disconnected")
         }
 
         override fun onBindingDied(name: ComponentName) {
             CanBusDiagnosticLogger.log("BINDING_DIED component=$name")
-            canBusBinder = null
+            invalidateCanBusBinder()
             publishConnection(connected = false, event = "binding_died")
             appContext?.let { context ->
                 runCatching { context.unbindService(this) }
@@ -254,9 +272,10 @@ object JancarCanBusClient {
     }
 
     fun start(context: Context) {
-        if (bound) return
         val contextApp = context.applicationContext
         appContext = contextApp
+        registerServiceStartReceiver(contextApp)
+        if (bound) return
         val intent = Intent().setComponent(ComponentName(CAN_PACKAGE, CAN_SERVICE_CLASS))
         bound = runCatching {
             contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
@@ -265,6 +284,86 @@ object JancarCanBusClient {
         }.getOrDefault(false)
         CanBusDiagnosticLogger.log("BIND_REQUEST accepted=$bound component=$CAN_PACKAGE/$CAN_SERVICE_CLASS")
         publishConnection(connected = false, event = if (bound) "binding_requested" else "bind_failed")
+    }
+
+    private fun registerServiceStartReceiver(context: Context) {
+        if (serviceStartReceiverRegistered) return
+        // El broadcast llega de otra app (el servicio CAN del sistema), así que en
+        // Android 13+ debe declararse EXPORTED. ContextCompat resuelve el flag por
+        // nivel de API internamente → sin riesgo de VerifyError en el AC8257.
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                serviceStartReceiver,
+                IntentFilter(ACTION_CANBUS_SERVICE_START),
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            serviceStartReceiverRegistered = true
+            CanBusDiagnosticLogger.log("SERVICE_START_RECEIVER_REGISTERED")
+        }.onFailure { error ->
+            CanBusDiagnosticLogger.log(
+                "SERVICE_START_RECEIVER_ERROR ${error.javaClass.simpleName}:${error.message}"
+            )
+        }
+    }
+
+    private fun rebindOnServiceRestart() {
+        val context = appContext ?: return
+        // El servicio se reinició → el binder anterior está muerto. Forzar un rebind
+        // limpio: si seguimos marcados como bound, desvincular (idempotente: puede
+        // lanzar si el binding ya murió, de ahí runCatching) y volver a start().
+        if (bound) {
+            runCatching { context.unbindService(connection) }
+            bound = false
+        }
+        invalidateCanBusBinder()
+        publishConnection(connected = false, event = "service_restart_rebind")
+        start(context)
+    }
+
+    private fun installCanBusBinder(binder: IBinder) {
+        synchronized(canBusBinderLock) {
+            unlinkCurrentDeathRecipient()
+            val generation = binderConnectionGeneration.next()
+            val recipient = IBinder.DeathRecipient {
+                if (!binderConnectionGeneration.consumeIfCurrent(generation)) return@DeathRecipient
+                val cleared = synchronized(canBusBinderLock) {
+                    if (canBusBinder !== binder) return@synchronized false
+                    canBusBinder = null
+                    canBusDeathRecipient = null
+                    true
+                }
+                if (cleared) {
+                    CanBusDiagnosticLogger.log("BINDER_DIED")
+                    publishConnection(connected = false, event = "binder_died")
+                }
+            }
+            canBusBinder = binder
+            canBusDeathRecipient = recipient
+            try {
+                binder.linkToDeath(recipient, 0)
+            } catch (error: Exception) {
+                binderConnectionGeneration.invalidate()
+                canBusBinder = null
+                canBusDeathRecipient = null
+                throw error
+            }
+        }
+    }
+
+    private fun invalidateCanBusBinder() {
+        synchronized(canBusBinderLock) {
+            binderConnectionGeneration.invalidate()
+            unlinkCurrentDeathRecipient()
+            canBusBinder = null
+            canBusDeathRecipient = null
+        }
+    }
+
+    private fun unlinkCurrentDeathRecipient() {
+        val binder = canBusBinder ?: return
+        val recipient = canBusDeathRecipient ?: return
+        runCatching { binder.unlinkToDeath(recipient, 0) }
     }
 
     fun captureSnapshot() {
@@ -635,6 +734,9 @@ object JancarCanBusClient {
         val airflow = IntArray(HVAC_AIRFLOW_INT_COUNT) { parcel.readRequiredInt() }
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
 
+        val oemLeftTemp = temperatures[HVAC_LEFT_TEMP]
+        val oemRightTemp = temperatures[HVAC_RIGHT_TEMP]
+
         val diagnostic = HvacDiagnosticData(
             power = leading[HVAC_POWER],
             ac = leading[HVAC_AC],
@@ -644,8 +746,10 @@ object JancarCanBusClient {
             dual = leading[HVAC_DUAL],
             frontDemist = leading[HVAC_FRONT_DEMIST],
             rearDemist = leading[HVAC_REAR_DEMIST],
-            leftTemp = temperatures[HVAC_LEFT_TEMP],
-            rightTemp = temperatures[HVAC_RIGHT_TEMP],
+            leftTemp = hvacSetpointCalibration.applyTo(oemLeftTemp),
+            rightTemp = hvacSetpointCalibration.applyTo(oemRightTemp),
+            oemLeftTemp = oemLeftTemp,
+            oemRightTemp = oemRightTemp,
             fanLevel = airflow[HVAC_FRONT_FAN],
             airflowMode = airflow[HVAC_FRONT_AIRFLOW_MODE],
             outsideTemp = temperatures[HVAC_OUTSIDE_TEMP]
@@ -729,6 +833,8 @@ object JancarCanBusClient {
 
     private const val CAN_PACKAGE = "com.can.activity"
     private const val CAN_SERVICE_CLASS = "com.can.ui.CanPopWind"
+    // Verificado en JancarCanbusManager.bindSSS() del HOME OEM.
+    private const val ACTION_CANBUS_SERVICE_START = "autoai.intent.action.CANBUS_SERVICE_START"
     private const val CAN_UI_DESCRIPTOR = "com.autoai.canbus.ICanUI"
     private const val CAN_BUS_DESCRIPTOR = "com.autoai.canbus.ICanBus"
     private const val CAN_LISTENER_DESCRIPTOR = "com.autoai.canbus.ICanBusListener"

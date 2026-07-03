@@ -44,6 +44,26 @@ internal data class JancarStatusDiagnosticData(
             "handbrake=${handbrakeStatus.asDiagnosticLogValue()}"
 }
 
+internal class PsaHvacSetpointCalibration private constructor(
+    private val offsetC: Float
+) {
+    fun applyTo(oemTemperatureC: Float): Float =
+        if (oemTemperatureC.isKnownTelemetry()) oemTemperatureC - offsetC else UNKNOWN_FLOAT
+
+    companion object {
+        fun from(config: JancarCanBoxConfig): PsaHvacSetpointCalibration {
+            val needsRaiseCorrection =
+                config.brand.equals("Citroen", ignoreCase = true) &&
+                    config.model.equals("C4L", ignoreCase = true) &&
+                    config.year.filter(Char::isDigit) == "20102012" &&
+                    config.canbox.equals("Raise", ignoreCase = true)
+            return PsaHvacSetpointCalibration(
+                offsetC = if (needsRaiseCorrection) PSA_RAISE_SETPOINT_OFFSET_C else 0f
+            )
+        }
+    }
+}
+
 internal data class HvacDiagnosticData(
     val power: Int = UNKNOWN_INT,
     val ac: Int = UNKNOWN_INT,
@@ -55,6 +75,8 @@ internal data class HvacDiagnosticData(
     val rearDemist: Int = UNKNOWN_INT,
     val leftTemp: Float = UNKNOWN_FLOAT,
     val rightTemp: Float = UNKNOWN_FLOAT,
+    val oemLeftTemp: Float = UNKNOWN_FLOAT,
+    val oemRightTemp: Float = UNKNOWN_FLOAT,
     val fanLevel: Int = UNKNOWN_INT,
     val airflowMode: Int = UNKNOWN_INT,
     val outsideTemp: Float = UNKNOWN_FLOAT
@@ -66,6 +88,8 @@ internal data class HvacDiagnosticData(
             "frontDemist=${frontDemist.asDiagnosticLogValue()} " +
             "rearDemist=${rearDemist.asDiagnosticLogValue()} " +
             "leftC=${leftTemp.asDiagnosticLogValue()} rightC=${rightTemp.asDiagnosticLogValue()} " +
+            "oemLeftC=${oemLeftTemp.asDiagnosticLogValue()} " +
+            "oemRightC=${oemRightTemp.asDiagnosticLogValue()} " +
             "fan=${fanLevel.asDiagnosticLogValue()} airflow=${airflowMode.asDiagnosticLogValue()} " +
             "outsideC=${outsideTemp.asDiagnosticLogValue()}"
 }
@@ -135,12 +159,16 @@ private fun Int.asGearLogValue(): String = when (this) {
 internal fun Float.asDiagnosticLogValue(): String =
     if (!isKnownTelemetry()) "--" else String.format(Locale.US, "%.1f", this)
 
+internal fun Float.asBatteryVoltageLogValue(): String =
+    if (!isKnownTelemetry()) "--" else String.format(Locale.US, "%.1fV", this)
+
 private fun Boolean?.asDiagnosticLogValue(): String = this?.toString() ?: "--"
 
 internal const val MAX_ALARM_GROUPS = 8
 internal const val MAX_ALARM_ENTRIES = 64
 private const val STEERING_STEP = 25
 private const val AMBIENT_OFFSET_C = 40f
+private const val PSA_RAISE_SETPOINT_OFFSET_C = 2f
 private const val INVALID_FLOAT_SENTINEL = -500f
 internal const val UNKNOWN_INT = Int.MIN_VALUE
 internal val UNKNOWN_FLOAT = Float.NaN

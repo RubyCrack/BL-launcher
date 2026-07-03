@@ -1,0 +1,288 @@
+package com.ruben.launcherruby.hardware.canbus
+
+import com.ruben.launcherruby.core.diagnostics.ChangedOrHeartbeatGate
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Binder
+import android.os.IBinder
+import android.os.Parcel
+import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * Cliente pasivo para la vía "CanBusExternManager" del servicio CAN OEM
+ * (com.can.ui.CanPopWind), la misma que usa el HOME chino.
+ *
+ * A diferencia de [JancarCanBusClient] (que habla ICanBus y decodifica parcels
+ * crudos), esta vía entrega datos YA formateados por push: ángulo de dirección
+ * normalizado a ±780, puertas como booleanos, radar en 4 zonas + max por lado,
+ * y marcha atrás/ACC. Solo registra un callback; no envía nada al vehículo.
+ *
+ * Se expone como StateFlow para alimentar un futuro overlay de marcha atrás/radar.
+ * Wire format verificado en ICanbusCallback.java / ICanbusService.java de los exports.
+ */
+object JancarExternCanClient {
+
+    data class ExternCanState(
+        val connected: Boolean = false,
+        val reverseGear: Boolean? = null,
+        val steeringAngle: Int = UNKNOWN_INT,
+        val acc: Boolean? = null,
+        val frontLeftDoor: Boolean? = null,
+        val frontRightDoor: Boolean? = null,
+        val rearLeftDoor: Boolean? = null,
+        val rearRightDoor: Boolean? = null,
+        val bonnet: Boolean? = null,
+        val trunk: Boolean? = null,
+        val frontRadarNearest: Int = UNKNOWN_INT,
+        val rearRadarNearest: Int = UNKNOWN_INT,
+        val lastEvent: String = "idle",
+        val lastSampleAtMs: Long = 0L
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val _state = MutableStateFlow(ExternCanState())
+    val state: StateFlow<ExternCanState> = _state.asStateFlow()
+
+    @Volatile private var bound = false
+    @Volatile private var externBinder: IBinder? = null
+    private var appContext: Context? = null
+    private val logGate = ChangedOrHeartbeatGate(EXTERN_LOG_HEARTBEAT_MS)
+
+    private val deathRecipient = IBinder.DeathRecipient {
+        CanBusDiagnosticLogger.log("EXTERN_BINDER_DIED")
+        externBinder = null
+        _state.update { it.copy(connected = false, lastEvent = "binder_died") }
+    }
+
+    // ICanbusCallback.Stub que implementamos: CanbusExternServiceTools transacta contra
+    // este Binder. Códigos y orden de lectura verificados en ICanbusCallback.java.
+    private val callback = object : Binder() {
+        init { attachInterface(null, EXTERN_CALLBACK_DESCRIPTOR) }
+
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (code == INTERFACE_TRANSACTION) {
+                reply?.writeString(EXTERN_CALLBACK_DESCRIPTOR)
+                return true
+            }
+            return runCatching {
+                when (code) {
+                    CB_ON_REVERSE -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onReverse(data.readInt()) }
+                    CB_ON_LR_REVERSE -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); data.readInt() }
+                    CB_ON_RRADAR -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onRearRadar(data.readInt(), data.readInt(), data.readInt(), data.readInt(), data.readInt()) }
+                    CB_ON_FRADAR -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onFrontRadar(data.readInt(), data.readInt(), data.readInt(), data.readInt(), data.readInt()) }
+                    CB_ON_ANGLE -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onAngle(data.readInt()) }
+                    CB_ON_DOOR -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onDoor(data.readInt() != 0, data.readInt() != 0, data.readInt() != 0, data.readInt() != 0, data.readInt() != 0, data.readInt() != 0) }
+                    CB_ON_ACC -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onAcc(data.readInt() != 0) }
+                    CB_ON_HVAC_INFO -> {
+                        // El servicio escribe left,right,ac[,fan,outsideTemp] (nº de args
+                        // varía por versión de AIDL). Leemos los 3 estables y descartamos el
+                        // resto: BlackBird ya decodifica HVAC por la vía ICanBus.
+                        data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR)
+                        data.readString(); data.readString(); data.readInt()
+                    }
+                    else -> return@runCatching super.onTransact(code, data, reply, flags)
+                }
+                reply?.writeNoException()
+                true
+            }.getOrElse { error ->
+                CanBusDiagnosticLogger.log("EXTERN_CALLBACK_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
+                reply?.writeNoException()
+                true
+            }
+        }
+    }
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            CanBusDiagnosticLogger.log("EXTERN_SERVICE_CONNECTED component=$name")
+            scope.launch {
+                runCatching {
+                    val extern = getCanService(service) ?: error("getCanService(CanBusExternManager) returned null")
+                    externBinder = extern
+                    extern.linkToDeath(deathRecipient, 0)
+                    registerCallback(extern)
+                    _state.update { it.copy(connected = true, lastEvent = "service_connected") }
+                }.onFailure { error ->
+                    CanBusDiagnosticLogger.log("EXTERN_SETUP_ERROR ${error.javaClass.simpleName}:${error.message}")
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            CanBusDiagnosticLogger.log("EXTERN_SERVICE_DISCONNECTED component=$name")
+            externBinder = null
+            _state.update { it.copy(connected = false, lastEvent = "service_disconnected") }
+        }
+
+        override fun onBindingDied(name: ComponentName) {
+            CanBusDiagnosticLogger.log("EXTERN_BINDING_DIED component=$name")
+            externBinder = null
+            appContext?.let { context -> runCatching { context.unbindService(this) } }
+            bound = false
+            appContext?.let { start(it) }
+        }
+
+        override fun onNullBinding(name: ComponentName) {
+            CanBusDiagnosticLogger.log("EXTERN_NULL_BINDING component=$name")
+            appContext?.let { context -> runCatching { context.unbindService(this) } }
+            bound = false
+        }
+    }
+
+    fun start(context: Context) {
+        if (bound) return
+        val contextApp = context.applicationContext
+        appContext = contextApp
+        val intent = Intent().setComponent(ComponentName(CAN_PACKAGE, CAN_SERVICE_CLASS))
+        bound = runCatching {
+            contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.onFailure { error ->
+            CanBusDiagnosticLogger.log("EXTERN_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
+        }.getOrDefault(false)
+        CanBusDiagnosticLogger.log("EXTERN_BIND_REQUEST accepted=$bound")
+    }
+
+    private fun getCanService(uiBinder: IBinder): IBinder? {
+        val reply = transact(uiBinder, CAN_UI_DESCRIPTOR, TRANSACTION_GET_CAN_SERVICE) { data ->
+            data.writeString(SERVICE_EXTERN_NAME)
+        } ?: return null
+        return try {
+            reply.readStrongBinder()
+        } finally {
+            reply.recycle()
+        }
+    }
+
+    private fun registerCallback(binder: IBinder) {
+        transact(binder, EXTERN_SERVICE_DESCRIPTOR, TRANSACTION_REGISTER_CALLBACK) { data ->
+            data.writeStrongBinder(callback)
+        }?.recycle()
+        CanBusDiagnosticLogger.log("EXTERN_CALLBACK_REGISTERED")
+    }
+
+    private fun transact(
+        binder: IBinder,
+        descriptor: String,
+        code: Int,
+        writeData: ((Parcel) -> Unit)? = null
+    ): Parcel? {
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(descriptor)
+            writeData?.invoke(data)
+            if (!binder.transact(code, data, reply, 0)) {
+                reply.recycle()
+                null
+            } else {
+                reply.readException()
+                reply
+            }
+        } catch (error: Throwable) {
+            reply.recycle()
+            CanBusDiagnosticLogger.log("EXTERN_TRANSACT_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
+            null
+        } finally {
+            data.recycle()
+        }
+    }
+
+    private fun onReverse(value: Int) {
+        _state.update { it.copy(connected = true, reverseGear = value != 0, lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "reverse") }
+        logStateIfChanged()
+    }
+
+    private fun onAngle(value: Int) {
+        _state.update { it.copy(connected = true, steeringAngle = value, lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "angle") }
+    }
+
+    private fun onAcc(on: Boolean) {
+        _state.update { it.copy(connected = true, acc = on, lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "acc") }
+        logStateIfChanged()
+    }
+
+    private fun onDoor(fl: Boolean, fr: Boolean, rl: Boolean, rr: Boolean, bonnet: Boolean, trunk: Boolean) {
+        _state.update {
+            it.copy(
+                connected = true,
+                frontLeftDoor = fl, frontRightDoor = fr,
+                rearLeftDoor = rl, rearRightDoor = rr,
+                bonnet = bonnet, trunk = trunk,
+                lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "door"
+            )
+        }
+        logStateIfChanged()
+    }
+
+    private fun onFrontRadar(z0: Int, z1: Int, z2: Int, z3: Int, max: Int) {
+        _state.update { it.copy(connected = true, frontRadarNearest = nearestObstacle(z0, z1, z2, z3), lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "fradar") }
+        logStateIfChanged()
+    }
+
+    private fun onRearRadar(z0: Int, z1: Int, z2: Int, z3: Int, max: Int) {
+        _state.update { it.copy(connected = true, rearRadarNearest = nearestObstacle(z0, z1, z2, z3), lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "rradar") }
+        logStateIfChanged()
+    }
+
+    // Zonas 0..4 = nivel de obstáculo (0 = más cerca); 5 = sin obstáculo/fuera de rango.
+    private fun nearestObstacle(vararg zones: Int): Int =
+        zones.filter { it in 0..4 }.minOrNull() ?: UNKNOWN_INT
+
+    private fun logStateIfChanged() {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        val s = _state.value
+        val line = "reverse=${s.reverseGear ?: "--"} acc=${s.acc ?: "--"} " +
+            "angle=${s.steeringAngle.orDash()} fRadar=${s.frontRadarNearest.orDash()} " +
+            "rRadar=${s.rearRadarNearest.orDash()} doors=${doorSummary(s)}"
+        val raw = android.util.Log.isLoggable("BBird_CanRaw", android.util.Log.DEBUG)
+        val decision = logGate.evaluate(line, SystemClock.elapsedRealtime(), raw)
+        if (decision.shouldLog) {
+            CanBusDiagnosticLogger.log("EXTERN_STATE $line suppressed=${decision.suppressed}")
+        }
+    }
+
+    private fun doorSummary(s: ExternCanState): String =
+        listOfNotNull(
+            "fl".takeIf { s.frontLeftDoor == true },
+            "fr".takeIf { s.frontRightDoor == true },
+            "rl".takeIf { s.rearLeftDoor == true },
+            "rr".takeIf { s.rearRightDoor == true },
+            "bonnet".takeIf { s.bonnet == true },
+            "trunk".takeIf { s.trunk == true }
+        ).joinToString("+").ifEmpty { "closed" }
+
+    private fun Int.orDash(): String = if (this == UNKNOWN_INT) "--" else toString()
+
+    private const val CAN_PACKAGE = "com.can.activity"
+    private const val CAN_SERVICE_CLASS = "com.can.ui.CanPopWind"
+    private const val CAN_UI_DESCRIPTOR = "com.autoai.canbus.ICanUI"
+    private const val EXTERN_SERVICE_DESCRIPTOR = "com.jancar.canbus.ICanbusService"
+    private const val EXTERN_CALLBACK_DESCRIPTOR = "com.jancar.canbus.ICanbusCallback"
+    private const val SERVICE_EXTERN_NAME = "CanBusExternManager"
+    private const val INTERFACE_TRANSACTION = 1598968902
+
+    private const val TRANSACTION_GET_CAN_SERVICE = 1
+    private const val TRANSACTION_REGISTER_CALLBACK = 1
+
+    private const val CB_ON_REVERSE = 1
+    private const val CB_ON_LR_REVERSE = 2
+    private const val CB_ON_RRADAR = 3
+    private const val CB_ON_FRADAR = 4
+    private const val CB_ON_ANGLE = 5
+    private const val CB_ON_DOOR = 6
+    private const val CB_ON_ACC = 7
+    private const val CB_ON_HVAC_INFO = 8
+
+    private const val EXTERN_LOG_HEARTBEAT_MS = 30_000L
+    private const val UNKNOWN_INT = Int.MIN_VALUE
+}
