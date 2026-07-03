@@ -596,16 +596,20 @@ class CarTelemetryManager(
         val hasDriveData =
             carServiceState.rpm != UNKNOWN_INT ||
                 carServiceState.speed != UNKNOWN_INT
-        val hasAnyData =
-            hasDriveData ||
-                carServiceState.doorMask != UNKNOWN_INT ||
+        val hasCanBodyData =
+            carServiceState.doorMask != UNKNOWN_INT ||
                 carServiceState.lightMask != UNKNOWN_INT ||
                 carServiceState.headLightOn != null ||
                 decodeJancarOutsideTempC(carServiceState.outsideTempRaw) != null
+        val classification = classifyIcarSample(
+            hasDriveData = hasDriveData,
+            hasCanBodyData = hasCanBodyData,
+            hasBatteryData = carServiceState.batteryVoltage.isFinite()
+        )
 
-        if (!hasAnyData) return
+        if (!classification.hasAnyTelemetry) return
 
-        lastCanEventMs = now
+        if (classification.refreshesCanHealth) lastCanEventMs = now
         if (hasDriveData) lastCanDriveEventMs = now
         val jancarOutsideTemp = decodeJancarOutsideTempC(carServiceState.outsideTempRaw)
 
@@ -620,8 +624,12 @@ class CarTelemetryManager(
             lightMask = carServiceState.lightMask.takeIf { it != UNKNOWN_INT } ?: old.lightMask,
             lucesEncendidas = carServiceState.headLightOn.toTelemetryInt(old.lucesEncendidas),
             lucesLargasActivas = old.lucesLargasActivas,
-            canTimedOut = false,
-            everReceivedCan = true
+            // Solo pisa la tensión previa (que puede venir de Torque OBD) cuando ICar
+            // trae una lectura válida; si el getExtraState falla, conserva la última.
+            batteryVoltage = carServiceState.batteryVoltage.takeIf { it.isFinite() }
+                ?: old.batteryVoltage,
+            canTimedOut = if (classification.refreshesCanHealth) false else old.canTimedOut,
+            everReceivedCan = if (classification.refreshesCanHealth) true else old.everReceivedCan
         ))
 
         if (new != old) emitCoalesced(new)

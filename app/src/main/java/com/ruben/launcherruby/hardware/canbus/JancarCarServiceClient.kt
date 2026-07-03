@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import android.os.SystemClock
@@ -44,6 +45,7 @@ object JancarCarServiceClient {
         val fastReverse: Boolean? = null,
         val ccdStatus: Int = UNKNOWN_INT,
         val handbrakeStatus: Int = UNKNOWN_INT,
+        val batteryVoltage: Float = UNKNOWN_FLOAT,
         val maintenanceDays: Int = UNKNOWN_INT,
         val maintenanceMileage: Int = UNKNOWN_INT,
         val protocolMcuVersion: String = "",
@@ -74,12 +76,48 @@ object JancarCarServiceClient {
         publishConnection(false, "binder_died")
     }
 
+    // ICarCallback.Stub que implementamos nosotros: el CarService transacta contra
+    // este Binder para empujar cambios (event-driven) en vez de que sondeemos. Códigos
+    // y orden de lectura verificados en ICarCallback.java (Stub.onTransact). Alimenta el
+    // mismo _state que el poll → aditivo y sin regresión: si el firmware no empuja, el
+    // poll sigue cubriendo. onDoorChanged trae changeMask+statusMask (qué puerta cambió).
+    private val carCallback = object : Binder() {
+        init { attachInterface(null, ICAR_CALLBACK_DESCRIPTOR) }
+
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (code == INTERFACE_TRANSACTION) {
+                reply?.writeString(ICAR_CALLBACK_DESCRIPTOR)
+                return true
+            }
+            return runCatching {
+                when (code) {
+                    CB_ACC_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushAcc(data.readInt() != 0) }
+                    CB_DOOR_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushDoor(data.readInt(), data.readInt()) }
+                    CB_LIGHT_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushLight(data.readInt(), data.readInt()) }
+                    CB_HEAD_LIGHT_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushHeadLight(data.readInt() != 0) }
+                    CB_OUTSIDE_TEMP_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushOutsideTemp(data.readInt()) }
+                    CB_REAL_TIME_INFO_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushRealTime(data.readInt(), data.readFloat()) }
+                    CB_EXTRA_STATE_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushExtraState(data.readInt(), data.readFloat()) }
+                    CB_FAST_REVERSE_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushFastReverse(data.readInt() != 0) }
+                    else -> return@runCatching super.onTransact(code, data, reply, flags)
+                }
+                reply?.writeNoException()
+                true
+            }.getOrElse { error ->
+                CanBusDiagnosticLogger.log("ICAR_CALLBACK_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
+                reply?.writeNoException()
+                true
+            }
+        }
+    }
+
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("ICAR_SERVICE_CONNECTED component=$name")
             binder = service
             runCatching { service.linkToDeath(deathRecipient, 0) }
             publishConnection(true, "service_connected")
+            registerCarCallbacks(service)
             startPolling()
         }
 
@@ -166,6 +204,11 @@ object JancarCarServiceClient {
         val fastReverse = readBoolean(currentBinder, TRANSACTION_IS_IN_FAST_REVERSE)
         val ccdStatus = readInt(currentBinder, TRANSACTION_GET_CCD_STATUS)
         val handbrakeStatus = readInt(currentBinder, TRANSACTION_GET_HANDBRAKE_STATUS)
+        // getExtraState(0) = tensión de batería. El MCU la emite como raw/100 V
+        // (CIS_V2.processExtraCarState); sentinel de desconocido = -1.0f. Camino MCU,
+        // independiente del decode PSA sellado, así que puede venir poblada en el C4.
+        val batteryVoltage = readExtraState(currentBinder, EXTRA_STATE_BATTERY_VOLTAGE)
+            .toBatteryVoltage()
         val maintenanceDays = previous.maintenanceDays.takeIfKnown()
             ?: readInt(currentBinder, TRANSACTION_GET_MAINTENANCE_DAYS)
         val maintenanceMileage = previous.maintenanceMileage.takeIfKnown()
@@ -196,6 +239,7 @@ object JancarCarServiceClient {
             fastReverse != null ||
             ccdStatus != UNKNOWN_INT ||
             handbrakeStatus != UNKNOWN_INT ||
+            batteryVoltage.isFinite() ||
             maintenanceDays != UNKNOWN_INT ||
             maintenanceMileage != UNKNOWN_INT ||
             protocolMcuVersion.isNotBlank() ||
@@ -221,6 +265,7 @@ object JancarCarServiceClient {
             fastReverse = fastReverse,
             ccdStatus = ccdStatus,
             handbrakeStatus = handbrakeStatus,
+            batteryVoltage = batteryVoltage,
             maintenanceDays = maintenanceDays,
             maintenanceMileage = maintenanceMileage,
             protocolMcuVersion = protocolMcuVersion,
@@ -257,6 +302,7 @@ object JancarCarServiceClient {
             "fastReverse=${state.fastReverse ?: "--"} " +
             "ccd=${state.ccdStatus.asLogValue()} " +
             "handbrake=${state.handbrakeStatus.asLogValue()} " +
+            "battery=${state.batteryVoltage.asBatteryVoltageLogValue()} " +
             "maintenanceDays=${state.maintenanceDays.asLogValue()} " +
             "maintenanceMileage=${state.maintenanceMileage.asLogValue()} " +
             "protocolMcu=${state.protocolMcuVersion.ifBlank { "--" }} " +
@@ -271,6 +317,90 @@ object JancarCarServiceClient {
 
     private fun readRealTimeInfo(service: IBinder, id: Int): Float? {
         val reply = transact(service, TRANSACTION_GET_REAL_TIME_INFO) { data ->
+            data.writeInt(id)
+        } ?: return null
+        return try {
+            reply.readFloat()
+        } finally {
+            reply.recycle()
+        }
+    }
+
+    private fun registerCarCallbacks(service: IBinder) {
+        runCatching {
+            transact(service, TRANSACTION_REGISTER_CALLBACK) { data ->
+                data.writeStrongBinder(carCallback)
+            }?.recycle()
+            // La info en tiempo real (velocidad/rpm/dirección) es alta frecuencia y va
+            // detrás de un registro por-id explícito para no saturar a los listeners.
+            intArrayOf(REALTIME_SPEED, REALTIME_RPM, REALTIME_STEERING).forEach { id ->
+                transact(service, TRANSACTION_REGISTER_REAL_TIME_INFO) { data ->
+                    data.writeInt(id)
+                    data.writeStrongBinder(carCallback)
+                }?.recycle()
+            }
+            CanBusDiagnosticLogger.log("ICAR_CALLBACKS_REGISTERED")
+        }.onFailure { error ->
+            CanBusDiagnosticLogger.log(
+                "ICAR_CALLBACK_REGISTER_ERROR ${error.javaClass.simpleName}:${error.message}"
+            )
+        }
+    }
+
+    private fun pushRealTime(id: Int, value: Float) {
+        val v = value.takeIf { it.isFinite() && it >= 0f }?.toInt() ?: return
+        val now = SystemClock.elapsedRealtime()
+        _state.update {
+            when (id) {
+                REALTIME_SPEED -> it.copy(connected = true, speed = v, lastSampleAtMs = now, lastEvent = "push_speed")
+                REALTIME_RPM -> it.copy(connected = true, rpm = v, lastSampleAtMs = now, lastEvent = "push_rpm")
+                REALTIME_STEERING -> it.copy(connected = true, steeringAngle = v, lastSampleAtMs = now, lastEvent = "push_steer")
+                else -> it
+            }
+        }
+    }
+
+    private fun pushExtraState(id: Int, value: Float) {
+        if (id != EXTRA_STATE_BATTERY_VOLTAGE) return
+        val volts = value.toBatteryVoltage()
+        if (!volts.isFinite()) return
+        val now = SystemClock.elapsedRealtime()
+        _state.update { it.copy(connected = true, batteryVoltage = volts, lastSampleAtMs = now, lastEvent = "push_battery") }
+    }
+
+    private fun pushDoor(changeMask: Int, statusMask: Int) {
+        val now = SystemClock.elapsedRealtime()
+        _state.update { it.copy(connected = true, doorMask = statusMask, lastSampleAtMs = now, lastEvent = "push_door") }
+        CanBusDiagnosticLogger.log("ICAR_PUSH_DOOR change=$changeMask status=$statusMask")
+    }
+
+    private fun pushLight(changeMask: Int, statusMask: Int) {
+        val now = SystemClock.elapsedRealtime()
+        _state.update { it.copy(connected = true, lightMask = statusMask, lastSampleAtMs = now, lastEvent = "push_light") }
+    }
+
+    private fun pushHeadLight(on: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        _state.update { it.copy(connected = true, headLightOn = on, lastSampleAtMs = now, lastEvent = "push_headlight") }
+    }
+
+    private fun pushOutsideTemp(raw: Int) {
+        val now = SystemClock.elapsedRealtime()
+        _state.update { it.copy(connected = true, outsideTempRaw = raw, lastSampleAtMs = now, lastEvent = "push_outtemp") }
+    }
+
+    private fun pushAcc(on: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        _state.update { it.copy(connected = true, accOn = on, lastSampleAtMs = now, lastEvent = "push_acc") }
+    }
+
+    private fun pushFastReverse(on: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        _state.update { it.copy(connected = true, fastReverse = on, lastSampleAtMs = now, lastEvent = "push_fastrev") }
+    }
+
+    private fun readExtraState(service: IBinder, id: Int): Float? {
+        val reply = transact(service, TRANSACTION_GET_EXTRA_STATE) { data ->
             data.writeInt(id)
         } ?: return null
         return try {
@@ -343,6 +473,11 @@ object JancarCarServiceClient {
     private fun Float?.toTelemetryInt(): Int =
         this?.takeIf { it.isFinite() && it >= 0f }?.toInt() ?: UNKNOWN_INT
 
+    // Descarta el sentinel -1.0f y floats fuera de una banda física realista
+    // (batería 12V: reposo ~11-13V, en marcha ~13-15V; se deja holgura para arranque).
+    private fun Float?.toBatteryVoltage(): Float =
+        this?.takeIf { it.isFinite() && it in BATTERY_MIN_V..BATTERY_MAX_V } ?: UNKNOWN_FLOAT
+
     private fun Int.asLogValue(): String =
         if (this == UNKNOWN_INT) "--" else toString()
 
@@ -354,10 +489,25 @@ object JancarCarServiceClient {
     private const val SERVICE_CLASS = "com.jancar.services.car.CarService"
     private const val SERVICE_ACTION = "com.jancar.services.action.car"
     private const val CAR_DESCRIPTOR = "com.jancar.services.car.ICar"
+    private const val ICAR_CALLBACK_DESCRIPTOR = "com.jancar.services.car.ICarCallback"
+    private const val INTERFACE_TRANSACTION = 1598968902
 
     private const val TRANSACTION_GET_PROTOCOL_MCU_VERSION = 1
     private const val TRANSACTION_GET_CAR_ID = 2
+    private const val TRANSACTION_REGISTER_CALLBACK = 3
+    private const val TRANSACTION_REGISTER_REAL_TIME_INFO = 5
     private const val TRANSACTION_GET_REAL_TIME_INFO = 9
+    private const val TRANSACTION_GET_EXTRA_STATE = 26
+
+    // Códigos de ICarCallback.Stub (el servicio transacta contra nuestro Binder).
+    private const val CB_ACC_CHANGED = 2
+    private const val CB_DOOR_CHANGED = 5
+    private const val CB_LIGHT_CHANGED = 6
+    private const val CB_HEAD_LIGHT_CHANGED = 7
+    private const val CB_OUTSIDE_TEMP_CHANGED = 9
+    private const val CB_REAL_TIME_INFO_CHANGED = 13
+    private const val CB_EXTRA_STATE_CHANGED = 14
+    private const val CB_FAST_REVERSE_CHANGED = 24
     private const val TRANSACTION_GET_CCD_STATUS = 10
     private const val TRANSACTION_GET_HANDBRAKE_STATUS = 11
     private const val TRANSACTION_GET_DOOR_STATUS_MASK = 12
@@ -378,6 +528,10 @@ object JancarCarServiceClient {
     private const val REALTIME_SPEED = 1
     private const val REALTIME_RPM = 3
     private const val REALTIME_STEERING = 4
+    private const val EXTRA_STATE_BATTERY_VOLTAGE = 0
+    private const val BATTERY_MIN_V = 6f
+    private const val BATTERY_MAX_V = 32f
     private const val POLL_INTERVAL_MS = 1_000L
     private const val UNKNOWN_INT = Int.MIN_VALUE
+    private val UNKNOWN_FLOAT = Float.NaN
 }

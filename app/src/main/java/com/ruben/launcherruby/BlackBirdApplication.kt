@@ -8,6 +8,7 @@ import android.content.Context
 import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.JancarCanBusClient
+import com.ruben.launcherruby.hardware.canbus.JancarExternCanClient
 import com.ruben.launcherruby.hardware.canbus.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.canbus.JancarRadioClient
 import com.ruben.launcherruby.hardware.canbus.JancarBluetoothClient
@@ -30,6 +31,7 @@ class BlackBirdApplication : Application() {
         AppRegistryManager.prewarm(this)
         JancarCanBusClient.start(this)
         JancarCarServiceClient.start(this)
+        JancarExternCanClient.start(this)
         JancarMediaSourceClient.start(this)
         JancarRadioClient.start(this)
         JancarBluetoothClient.start(this)
