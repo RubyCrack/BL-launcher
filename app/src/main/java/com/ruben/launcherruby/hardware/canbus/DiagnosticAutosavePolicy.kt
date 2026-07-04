@@ -69,6 +69,11 @@ internal fun autosaveNameFor(sessionName: String): String {
 internal fun hasVerifiedByteCount(sourceBytes: Long, destinationBytes: Long?): Boolean =
     sourceBytes >= 0L && destinationBytes != null && destinationBytes == sourceBytes
 
+internal fun isCompleteSessionExport(
+    locallyFinalized: Boolean,
+    result: DiagnosticExportResult
+): Boolean = locallyFinalized && result.success && result.verified
+
 internal fun selectDiagnosticFilesToDelete(
     files: List<DiagnosticLogFile>,
     completedLimit: Int,

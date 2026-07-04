@@ -76,7 +76,7 @@ class AdminActivity : AppCompatActivity() {
     private val pickFotoPapa = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
             lifecycleScope.launch {
-                val path = withContext(DispatcherProvider.io) { FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_papa_perfil.jpg") }
+                val path = FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_papa_perfil.jpg")
                 if (path != null) {
                     prefs.edit { putString(Prefs.Key.FOTO_PAPA, path) }
                     cachedBitmapPapa = null  // invalidar caché al cambiar foto
@@ -89,7 +89,7 @@ class AdminActivity : AppCompatActivity() {
     private val pickFotoRuben = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
             lifecycleScope.launch {
-                val path = withContext(DispatcherProvider.io) { FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_ruben_perfil.jpg") }
+                val path = FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_ruben_perfil.jpg")
                 if (path != null) {
                     prefs.edit { putString(Prefs.Key.FOTO_RUBEN, path) }
                     cachedBitmapRuben = null  // invalidar caché al cambiar foto

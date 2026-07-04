@@ -147,7 +147,7 @@ class AppsActivity : AppCompatActivity() {
      * Lanza una app del cajón. Antes el fallo era SILENCIOSO (runCatching {} sin feedback): si la
      * activity oculta del OEM tenía un nombre distinto en este firmware, el usuario pulsaba y no
      * pasaba nada, sin rastro. Ahora: 1) intento por componente explícito (ya resuelto en el
-     * catálogo); 2) fallback al launch intent genérico del paquete; 3) si todo falla, log + toast.
+     * catálogo); 2) fallback al launch intent genérico del paquete; 3) si ambos fallan, log + toast.
      */
     private fun lanzarApp(app: AppInfo) {
         val explicito = Intent(Intent.ACTION_MAIN).apply {

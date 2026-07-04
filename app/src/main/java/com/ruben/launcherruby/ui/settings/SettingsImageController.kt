@@ -32,7 +32,7 @@ class SettingsImageController(
 
     fun processSelectedImage(uri: Uri, name: String, prefKey: String, isWallpaper: Boolean) {
         lifecycleScope.launch {
-            val path = withContext(ioDispatcher) { FileUtils.guardarImagenLocal(context, uri, name) }
+            val path = FileUtils.guardarImagenLocal(context, uri, name)
             if (path != null) {
                 val preparedKey = if (isWallpaper) {
                     Prefs.Key.WALLPAPER_PREPARED_PATH

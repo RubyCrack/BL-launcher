@@ -22,6 +22,9 @@ import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
+internal fun isCloserRadar(distance: Double, currentMinimum: Double, threshold: Double): Boolean =
+    distance < threshold && distance < currentMinimum
+
 /**
  * RadarOverlayManager v6.4 — Liberar-Finally Edition
  *
@@ -125,6 +128,7 @@ class RadarOverlayManager {
         private const val RADAR_WIDGET_FORWARD_CONE_DEG = 75f
         private const val RADAR_WIDGET_BEARING_WEIGHT = 12f
         private const val RADAR_WIDGET_BEHIND_PENALTY_M = 2_000f
+        private const val RADAR_RIPPLE_MAX_DISTANCE_DEG = 0.009
         private const val TAG                  = "RadarOverlayManager"
     }
 
@@ -239,12 +243,7 @@ class RadarOverlayManager {
         for (info in marcadores.values) info.marker.remove()
         marcadores.clear()
 
-        rippleAnimator?.cancel()
-        rippleAnimator = null
-        rippleFrameGate.reset()
-        rippleCircle?.remove()
-        rippleCircle = null
-        currentRippleRadarId = -1L
+        clearRadarRipple()
 
         if (resetAnchor) lastAnchorLocation = null
     }
@@ -317,62 +316,63 @@ class RadarOverlayManager {
 
     fun setAnimacionesDecorativas(activas: Boolean) {
         animacionesDecorativas = activas
-        if (!activas) {
-            rippleAnimator?.cancel()
-            rippleFrameGate.reset()
-            rippleCircle?.remove()
-            rippleCircle = null
-            currentRippleRadarId = -1L
-        }
+        if (!activas) clearRadarRipple()
     }
 
     fun animarRadarCercano(map: GoogleMap, location: Location) {
         if (liberado.get() || marcadores.isEmpty() || !animacionesDecorativas) return
-
-        var radarMasCercano: Long = -1L
-        var minManhattanDeg = Double.MAX_VALUE
-        var posCercana: LatLng? = null
-
-        val lat = location.latitude
-        val lng = location.longitude
-
-        for ((id, info) in marcadores) {
-            val dLat = info.lat - lat
-            val dLng = info.lng - lng
-            val dist = (if (dLat < 0) -dLat else dLat) + (if (dLng < 0) -dLng else dLng)
-            // Aprox 1000m = ~0.009 grados
-            if (dist < 0.009 && dist < minManhattanDeg) {
-                minManhattanDeg = dist
-                radarMasCercano = id
-                posCercana = info.pos
-            }
-        }
-
-        if (radarMasCercano == -1L || posCercana == null) {
-            rippleAnimator?.cancel()
-            rippleFrameGate.reset()
-            rippleCircle?.remove()
-            rippleCircle = null
-            currentRippleRadarId = -1L
+        val nearest = findNearestRippleRadar(location) ?: run {
+            clearRadarRipple()
             return
         }
+        if (currentRippleRadarId == nearest.id && rippleCircle != null) return
 
-        if (currentRippleRadarId == radarMasCercano && rippleCircle != null) return
+        clearRadarRipple()
+        currentRippleRadarId = nearest.id
+        rippleCircle = createRippleCircle(map, nearest.position)
+        startRippleAnimator()
+    }
 
+    private data class NearbyRippleRadar(val id: Long, val position: LatLng)
+
+    private fun findNearestRippleRadar(location: Location): NearbyRippleRadar? {
+        var nearest: NearbyRippleRadar? = null
+        var minimumDistance = Double.MAX_VALUE
+        val latitude = location.latitude
+        val longitude = location.longitude
+
+        for ((id, info) in marcadores) {
+            val dLat = info.lat - latitude
+            val dLng = info.lng - longitude
+            val dist = (if (dLat < 0) -dLat else dLat) + (if (dLng < 0) -dLng else dLng)
+            if (isCloserRadar(dist, minimumDistance, RADAR_RIPPLE_MAX_DISTANCE_DEG)) {
+                minimumDistance = dist
+                nearest = NearbyRippleRadar(id, info.pos)
+            }
+        }
+        return nearest
+    }
+
+    private fun clearRadarRipple() {
         rippleAnimator?.cancel()
+        rippleAnimator = null
         rippleFrameGate.reset()
         rippleCircle?.remove()
+        rippleCircle = null
+        currentRippleRadarId = -1L
+    }
 
-        currentRippleRadarId = radarMasCercano
-        rippleCircle = map.addCircle(
+    private fun createRippleCircle(map: GoogleMap, position: LatLng): Circle =
+        map.addCircle(
             CircleOptions()
-                .center(posCercana)
+                .center(position)
                 .radius(0.0)
                 .strokeWidth(0f)
                 .fillColor(0x66EE3B30) // Rojo transparente
                 .zIndex(9f)
         )
 
+    private fun startRippleAnimator() {
         rippleAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 1500L
             repeatCount = android.animation.ValueAnimator.INFINITE

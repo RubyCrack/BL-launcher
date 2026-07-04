@@ -225,12 +225,12 @@ object JancarExternCanClient {
     }
 
     private fun onFrontRadar(z0: Int, z1: Int, z2: Int, z3: Int, max: Int) {
-        _state.update { it.copy(connected = true, frontRadarNearest = nearestObstacle(z0, z1, z2, z3), lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "fradar") }
+        _state.update { it.copy(connected = true, frontRadarNearest = nearestObstacle(z0, z1, z2, z3), lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "fradar_max_$max") }
         logStateIfChanged()
     }
 
     private fun onRearRadar(z0: Int, z1: Int, z2: Int, z3: Int, max: Int) {
-        _state.update { it.copy(connected = true, rearRadarNearest = nearestObstacle(z0, z1, z2, z3), lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "rradar") }
+        _state.update { it.copy(connected = true, rearRadarNearest = nearestObstacle(z0, z1, z2, z3), lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "rradar_max_$max") }
         logStateIfChanged()
     }
 

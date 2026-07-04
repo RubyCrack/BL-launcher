@@ -50,7 +50,9 @@ object FileUtils {
                     }
                 }
                 if (tmpFile.length() <= 0L || !tmpFile.renameTo(finalFile)) {
-                    tmpFile.delete()
+                    if (!tmpFile.delete() && tmpFile.exists()) {
+                        Log.w("FileUtils", "No se pudo borrar el temporal: ${tmpFile.name}")
+                    }
                     return@withTimeout null
                 }
                 finalFile.absolutePath

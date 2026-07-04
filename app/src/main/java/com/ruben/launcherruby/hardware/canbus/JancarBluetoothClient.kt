@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.update
  * callPhone/hangPhone/rejectPhone/listenPhone ni a ningun comando del modulo BT. Contestar/colgar
  * (Fase B) es otra decision y exige validacion en la radio real.
  *
- * Todo evento se vuelca a CanBusDiagnosticLogger para revisarlo despues (objetivo de esta fase) y se
+ * Cada evento se vuelca a CanBusDiagnosticLogger para revisarlo despues (objetivo de esta fase) y se
  * publica en un snapshot para el diagnostico.
  *
  * Codigos verificados contra el stub descompilado de BTN SERVICE

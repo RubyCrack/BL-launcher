@@ -145,56 +145,65 @@ object CanBusDiagnosticLogger {
     }
 
     fun stopSession(silent: Boolean = false, onExport: ((Boolean) -> Unit)? = null) {
-        if (!acceptingEvents) {
-            onExport?.let { cb -> mainHandler.post { cb(false) } }
-            return
-        }
+        if (!beginSessionStop(onExport)) return
         acceptingEvents = false
         cancelPeriodicBackups()
         cancelHealthSummaries()
-        // silent=true when stopped jointly from Home, so only one final confirmation shows.
-        if (!silent) com.ruben.launcherruby.core.common.AlertUtils.show(appContext, "Registro CAN Detenido")
-        executor.execute {
-            val stopWritten = writeLine("SESSION_STOP_MANUAL")
-            val summaryWritten = writeLine(buildSessionSummary())
-            val writerClosed = closeWriter()
-            val locallyFinalized = stopWritten && summaryWritten && writerClosed
-            val source = currentFile
-            val context = appContext
-            val exportResult = if (source != null && context != null) {
-                exportToDestination(context, source)
-            } else {
-                DiagnosticExportResult(
-                    success = false,
-                    verified = false,
-                    destination = DiagnosticExportDestination.DOWNLOADS,
-                    usedFallback = false,
-                    preferredConfigured = false,
-                    message = "No se encontró el archivo de sesión"
-                )
-            }
-            if (source != null) appendExportRoutingMarker(source, exportResult)
-            if (source != null && context != null && exportResult.success && exportResult.verified) {
-                deleteCheckpointCopies(context, autosaveNameFor(source.name), exportResult)
-            }
-            val finalStatus = if (locallyFinalized) {
-                exportResult.message
-            } else {
-                "Cierre local incompleto; ${exportResult.message}"
-            }
-            _state.value = SessionState(
-                active = false,
-                fileName = source?.name,
-                exportStatus = finalStatus
+        if (!silent) AlertUtils.show(appContext, "Registro CAN Detenido")
+        executor.execute { finishSessionStop(onExport) }
+    }
+
+    private fun beginSessionStop(onExport: ((Boolean) -> Unit)?): Boolean {
+        if (acceptingEvents) return true
+        onExport?.let { callback -> mainHandler.post { callback(false) } }
+        return false
+    }
+
+    private fun finishSessionStop(onExport: ((Boolean) -> Unit)?) {
+        val locallyFinalized = writeLine("SESSION_STOP_MANUAL") &&
+            writeLine(buildSessionSummary()) && closeWriter()
+        val source = currentFile
+        val context = appContext
+        val exportResult = exportStoppedSession(context, source)
+        recordStoppedSessionExport(context, source, exportResult)
+        val completed = isCompleteSessionExport(locallyFinalized, exportResult)
+        _state.value = SessionState(
+            active = false,
+            fileName = source?.name,
+            exportStatus = sessionStopStatus(locallyFinalized, exportResult)
+        )
+        onExport?.let { callback -> mainHandler.post { callback(completed) } }
+    }
+
+    private fun exportStoppedSession(context: Context?, source: File?): DiagnosticExportResult =
+        if (source != null && context != null) {
+            exportToDestination(context, source)
+        } else {
+            DiagnosticExportResult(
+                success = false,
+                verified = false,
+                destination = DiagnosticExportDestination.DOWNLOADS,
+                usedFallback = false,
+                preferredConfigured = false,
+                message = "No se encontró el archivo de sesión"
             )
-            // Report real success so a joint caller's confirmation reflects CAN too.
-            onExport?.let { cb ->
-                mainHandler.post {
-                    cb(locallyFinalized && exportResult.success && exportResult.verified)
-                }
-            }
+        }
+
+    private fun recordStoppedSessionExport(
+        context: Context?,
+        source: File?,
+        result: DiagnosticExportResult
+    ) {
+        source?.let { appendExportRoutingMarker(it, result) }
+        if (source != null && context != null && result.success && result.verified) {
+            deleteCheckpointCopies(context, autosaveNameFor(source.name), result)
         }
     }
+
+    private fun sessionStopStatus(
+        locallyFinalized: Boolean,
+        result: DiagnosticExportResult
+    ): String = if (locallyFinalized) result.message else "Cierre local incompleto; ${result.message}"
 
     fun setExportFolder(context: Context, treeUri: Uri) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -593,9 +602,18 @@ object CanBusDiagnosticLogger {
                 Manifest.permission.WRITE_EXTERNAL_STORAGE
             ) == PackageManager.PERMISSION_GRANTED
         ) {
-            @Suppress("DEPRECATION")
-            val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            runCatching { File(downloadDir, "BlackBird/CanBusLogs/$checkpointName").delete() }
+            deleteLegacyCheckpoint(checkpointName)
+        }
+    }
+
+    @Suppress("DEPRECATION", "kotlin:S5324")
+    private fun deleteLegacyCheckpoint(checkpointName: String) {
+        val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        runCatching {
+            val checkpoint = File(downloadDir, "BlackBird/CanBusLogs/$checkpointName")
+            if (!checkpoint.delete() && checkpoint.exists()) {
+                android.util.Log.w("CanBusDiagnosticLogger", "No se pudo borrar $checkpointName")
+            }
         }
     }
 
