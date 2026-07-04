@@ -28,6 +28,8 @@ import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.DiagnosticExportDestination
+import com.ruben.launcherruby.hardware.canbus.DiagnosticExportResult
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -357,12 +359,20 @@ object PerfProbe {
         Thread({
             val report = runCatching { buildReport(app, snap) }
                 .getOrElse { "PerfProbe build error: ${it.javaClass.simpleName}: ${it.message}" }
-            val status = runCatching { writeAndExport(app, snap.sessionId, report) }
-                .getOrElse { "Error: ${it.javaClass.simpleName}" }
-            // Only claim success when the destination actually confirmed the write.
-            val saved = !status.startsWith("Error", ignoreCase = true)
+            val exportResult = runCatching { writeAndExport(app, snap.sessionId, report) }
+                .getOrElse { error ->
+                    DiagnosticExportResult(
+                        success = false,
+                        verified = false,
+                        destination = DiagnosticExportDestination.DOWNLOADS,
+                        usedFallback = false,
+                        preferredConfigured = false,
+                        message = "Error: ${error.javaClass.simpleName}"
+                    )
+                }
+            val saved = exportResult.success && exportResult.verified
             lastSessionId = snap.sessionId
-            lastExportStatus = status
+            lastExportStatus = exportResult.message
             Handler(android.os.Looper.getMainLooper()).post {
                 if (onResult != null) onResult(saved)
                 else AlertUtils.show(app, if (saved) "Registro terminado" else "No se pudo guardar el registro")
@@ -472,12 +482,16 @@ object PerfProbe {
         else -> "UNKNOWN"
     }
 
-    private fun writeAndExport(context: Context, id: String?, content: String): String {
+    private fun writeAndExport(
+        context: Context,
+        id: String?,
+        content: String
+    ): DiagnosticExportResult {
         val dir = File(context.filesDir, PERF_DIR).apply { mkdirs() }
         val file = File(dir, "performance_${id ?: LocalDateTime.now().format(FILE_DATE)}.txt")
         file.writeText(content)
         prune(dir)                       // write first, then prune to MAX_FILES (no off-by-one)
-        return CanBusDiagnosticLogger.exportFileToDestination(context, file)
+        return CanBusDiagnosticLogger.exportFileToDestinationResult(context, file)
     }
 
     private fun prune(dir: File) {
