@@ -64,10 +64,10 @@ dependencies {
     implementation(libs.androidx.palette.ktx)
 
     // Instala el Baseline Profile (cuando exista) para compilar AOT los hot-paths de arranque.
-    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    implementation(libs.androidx.profileinstaller)
 
     // Herramienta de detección de fugas de memoria para desarrollo
-    debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
+    debugImplementation(libs.leakcanary.android)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)

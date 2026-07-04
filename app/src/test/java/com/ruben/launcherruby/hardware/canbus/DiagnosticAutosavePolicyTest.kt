@@ -139,4 +139,20 @@ class DiagnosticAutosavePolicyTest {
 
         assertEquals(listOf("canbus_complete.txt"), deleted.map { it.name })
     }
+
+    @Test
+    fun `session export succeeds only after local close and verified destination`() {
+        val verified = DiagnosticExportResult(
+            success = true,
+            verified = true,
+            destination = DiagnosticExportDestination.PREFERRED,
+            usedFallback = false,
+            preferredConfigured = true,
+            message = "Guardado"
+        )
+
+        assertTrue(isCompleteSessionExport(locallyFinalized = true, verified))
+        assertFalse(isCompleteSessionExport(locallyFinalized = false, verified))
+        assertFalse(isCompleteSessionExport(locallyFinalized = true, verified.copy(verified = false)))
+    }
 }

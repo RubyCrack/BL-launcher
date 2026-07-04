@@ -222,7 +222,9 @@ object LauncherBackgrounds {
             if (WallpaperGeometry.isEncodedOutputValid(compressed, tmp.length()) && tmp.renameTo(dst)) {
                 dst.absolutePath
             } else {
-                tmp.delete()
+                if (!tmp.delete() && tmp.exists()) {
+                    android.util.Log.w("LauncherBackgrounds", "No se pudo borrar el temporal: ${tmp.name}")
+                }
                 null
             }
         } catch (oom: OutOfMemoryError) {

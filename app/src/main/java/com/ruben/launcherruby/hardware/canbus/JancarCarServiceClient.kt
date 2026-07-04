@@ -377,6 +377,7 @@ object JancarCarServiceClient {
     private fun pushLight(changeMask: Int, statusMask: Int) {
         val now = SystemClock.elapsedRealtime()
         _state.update { it.copy(connected = true, lightMask = statusMask, lastSampleAtMs = now, lastEvent = "push_light") }
+        CanBusDiagnosticLogger.log("ICAR_PUSH_LIGHT change=$changeMask status=$statusMask")
     }
 
     private fun pushHeadLight(on: Boolean) {

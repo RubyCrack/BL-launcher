@@ -32,7 +32,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
     private var lastRegexArtist: String? = null
     private var lastRegexResult: Boolean = false
 
-    /** Todo resuelto por el caller; el builder no toca Android ni el sistema. */
+    /** Datos resueltos por el caller; el builder no toca Android ni el sistema. */
     data class Inputs(
         val titulo: String,
         val album: String,

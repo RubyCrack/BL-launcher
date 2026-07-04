@@ -42,11 +42,9 @@ class HomeMapFusionController(
     )
 
     private val ticker = Handler(Looper.getMainLooper())
-    private val tickRunnable = object : Runnable {
-        override fun run() {
-            adapter.predict()?.let(applyPredictedLocation)
-            ticker.postDelayed(this, TICK_MS)
-        }
+    private val tickRunnable: Runnable = Runnable {
+        adapter.predict()?.let(applyPredictedLocation)
+        ticker.postDelayed(tickRunnable, TICK_MS)
     }
 
     /** Fix GPS crudo. Con fusión ON aplica el fusionado (o nada si se veta el primer fix). */

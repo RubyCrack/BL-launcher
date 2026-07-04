@@ -1490,7 +1490,7 @@ class HomeActivity : AppCompatActivity() {
             val wave = views.radioWaveView
             val diagnostic = "controlsY=${loc[1]} controlsH=${controles.height} " +
                 "controlsVis=${controles.visibility} btnPlayVis=${views.btnPlayPause?.visibility ?: -1} " +
-                "songH=${song?.height ?: -1} songLines=${(song as? android.widget.TextView)?.lineCount ?: -1} " +
+                "songH=${song?.height ?: -1} songLines=${song?.lineCount ?: -1} " +
                 "waveVis=${wave?.visibility ?: -1} waveH=${wave?.height ?: -1} " +
                 "rootH=${(controles.parent as? View)?.height ?: -1} pkg=${state.paqueteApp}"
             val signature = "${CanBusDiagnosticLogger.activeSessionToken}|$diagnostic"

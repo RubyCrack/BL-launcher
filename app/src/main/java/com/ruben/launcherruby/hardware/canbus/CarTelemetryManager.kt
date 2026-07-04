@@ -628,8 +628,8 @@ class CarTelemetryManager(
             // trae una lectura válida; si el getExtraState falla, conserva la última.
             batteryVoltage = carServiceState.batteryVoltage.takeIf { it.isFinite() }
                 ?: old.batteryVoltage,
-            canTimedOut = if (classification.refreshesCanHealth) false else old.canTimedOut,
-            everReceivedCan = if (classification.refreshesCanHealth) true else old.everReceivedCan
+            canTimedOut = old.canTimedOut && !classification.refreshesCanHealth,
+            everReceivedCan = old.everReceivedCan || classification.refreshesCanHealth
         ))
 
         if (new != old) emitCoalesced(new)

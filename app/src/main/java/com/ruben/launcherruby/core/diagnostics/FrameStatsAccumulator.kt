@@ -19,7 +19,7 @@ package com.ruben.launcherruby.core.diagnostics
 class FrameStatsAccumulator(
     private val frameBudgetNanos: Long = 16_666_667L, // 1/60 s
     histogramBucketUs: Long = 250L,                   // 0,25 ms por cubo
-    maxTrackedMs: Long = 250L                          // todo lo peor cae al cubo de desbordamiento
+    maxTrackedMs: Long = 250L                          // los valores peores caen al cubo de desbordamiento
 ) {
 
     private val bucketNanos = histogramBucketUs * 1_000L
