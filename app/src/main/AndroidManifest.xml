@@ -73,7 +73,6 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:stateNotNeeded="true"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.LauncherRuby.Splash"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden"
@@ -93,7 +92,6 @@
         <activity
             android:name=".ui.activities.HomeActivity"
             android:exported="false"
-            android:excludeFromRecents="true"
             android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustPan"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"

@@ -140,8 +140,13 @@ object AppRegistryManager {
         // Sólo se añaden las que realmente resuelven a una activity exportada en esta unidad.
         val hiddenJancarApps = JancarAppCatalog.getHiddenJancarApps(context)
 
+        // FIX-DRAWER-DEDUP: por (paquete, activity), no solo paquete. El HOME OEM expone varias
+        // tiles del MISMO paquete (com.jancar.music → "Música" y "BT música"; com.jancar.settings →
+        // varias pantallas); dedupe por paquete se quedaba con una sola y el resto "no aparecía".
+        // standardApps ya colapsa a una activity por paquete, así que los extra vienen solo del
+        // catálogo OEM, donde cada activity es una superficie distinta a propósito.
         return (standardApps + hiddenJancarApps)
-            .distinctBy { it.packageName }
+            .distinctBy { it.packageName to it.activityName }
             .sortedBy { it.label.lowercase() }
     }
 
