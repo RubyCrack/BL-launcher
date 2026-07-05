@@ -12,7 +12,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.features.music.NativeRadioContinuityProcess
+import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProcess
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 

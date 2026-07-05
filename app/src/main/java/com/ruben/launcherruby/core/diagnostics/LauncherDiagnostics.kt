@@ -21,9 +21,9 @@ import com.ruben.launcherruby.hardware.canbus.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfig
 import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfigReader
 import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient
-import com.ruben.launcherruby.hardware.canbus.JancarMediaSourceClient
-import com.ruben.launcherruby.hardware.canbus.JancarRadioClient
-import com.ruben.launcherruby.hardware.canbus.JancarBluetoothClient
+import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
+import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
+import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import java.text.SimpleDateFormat

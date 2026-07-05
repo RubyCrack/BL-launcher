@@ -16,7 +16,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
-import com.ruben.launcherruby.features.music.NativeRadioContinuityProcess
+import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProcess
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle

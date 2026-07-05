@@ -1,0 +1,182 @@
+package com.ruben.launcherruby.features.music.session
+
+import com.ruben.launcherruby.features.music.session.SessionSelector.Candidate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/**
+ * Tests JVM puros de la política de selección de sesión (sin Android, sin Robolectric).
+ * El payload es un String identificador para verificar qué candidato gana.
+ */
+class SessionSelectorTest {
+
+    private fun cand(
+        id: String,
+        pkg: String? = id,
+        active: Boolean = false,
+        bt: Boolean = false,
+        proxy: Boolean = false,
+        nativeRadio: Boolean = false
+    ) = Candidate(
+        payload = id,
+        packageName = pkg,
+        isActive = active,
+        isNativeBluetoothSource = bt,
+        isOemProxySource = proxy,
+        isNativeRadioSource = nativeRadio
+    )
+
+    private fun select(
+        candidates: List<Candidate<String>>,
+        preferred: String? = null,
+        preferredIsNativeRadio: Boolean = false,
+        radioActiveNative: Boolean = false
+    ): String? = SessionSelector.select(
+        candidates, preferred, preferredIsNativeRadio, radioActiveNative
+    )
+
+    // ── Vacío / trivial ───────────────────────────────────────────────────
+
+    @Test fun listaVacia_devuelveNull() {
+        assertNull(select(emptyList()))
+    }
+
+    @Test fun unicoCandidato_seElige_aunqueNoEsteActivo() {
+        assertEquals("spotify", select(listOf(cand("spotify"))))
+    }
+
+    // ── Prioridad básica ──────────────────────────────────────────────────
+
+    @Test fun preferidoActivo_ganaSobreOtroActivo() {
+        val r = select(
+            listOf(cand("spotify", active = true), cand("deezer", active = true)),
+            preferred = "deezer"
+        )
+        assertEquals("deezer", r)
+    }
+
+    @Test fun sinPreferido_ganaElPrimerActivo() {
+        val r = select(listOf(cand("spotify", active = false), cand("deezer", active = true)))
+        assertEquals("deezer", r)
+    }
+
+    @Test fun preferidoInactivo_peroActivoPresente_ganaElActivo() {
+        // Prioridad 2 (cualquiera activo) supera a prioridad 3 (preferido inactivo).
+        val r = select(
+            listOf(cand("spotify", active = true), cand("deezer", active = false)),
+            preferred = "deezer"
+        )
+        assertEquals("spotify", r)
+    }
+
+    @Test fun nadaActivo_ganaElPreferidoAunqueInactivo() {
+        val r = select(
+            listOf(cand("spotify", active = false), cand("deezer", active = false)),
+            preferred = "deezer"
+        )
+        assertEquals("deezer", r)
+    }
+
+    @Test fun nadaActivo_niPreferido_ganaElPrimero() {
+        val r = select(listOf(cand("spotify"), cand("deezer")))
+        assertEquals("spotify", r)
+    }
+
+    // ── El caso histórico regresado: preferido=radio pero suena Bluetooth ──
+
+    @Test fun preferidoRadio_suenaBT_sinFuenteRadioReal_descartaBT() {
+        // Usuario fijó la radio como preferida; lo que suena es BT music (proxy). NO debe
+        // representarse esa sesión BT como si fuera la radio → se filtra, no hay otra → null.
+        val r = select(
+            listOf(cand("com.jancar.music", active = true, bt = true)),
+            preferred = "com.jancar.radio",
+            preferredIsNativeRadio = true,
+            radioActiveNative = false
+        )
+        assertNull(r)
+    }
+
+    @Test fun preferidoRadio_suenaBT_peroHayOtraSesionNoBT_eligeLaNoBT() {
+        val r = select(
+            listOf(
+                cand("com.jancar.music", active = true, bt = true),
+                cand("spotify", active = true, bt = false)
+            ),
+            preferred = "com.jancar.radio",
+            preferredIsNativeRadio = true,
+            radioActiveNative = false
+        )
+        assertEquals("spotify", r)
+    }
+
+    @Test fun preferidoRadio_yRadioEsFuenteRealOEM_noFiltraElProxyBT() {
+        // IMedia confirma radio activa: la radio se surfacea por el proxy del paquete BT.
+        // NO debe filtrarse — se elige para reetiquetarla como "Radio".
+        val r = select(
+            listOf(cand("com.jancar.music", active = true, bt = true)),
+            preferred = "com.jancar.radio",
+            preferredIsNativeRadio = true,
+            radioActiveNative = true
+        )
+        assertEquals("com.jancar.music", r)
+    }
+
+    @Test fun preferidoNoRadio_nuncaFiltraSesionesBT() {
+        // protegerRadioNativa solo aplica cuando el preferido es radio nativa.
+        val r = select(
+            listOf(cand("com.jancar.music", active = true, bt = true)),
+            preferred = "spotify",
+            preferredIsNativeRadio = false,
+            radioActiveNative = false
+        )
+        assertEquals("com.jancar.music", r)
+    }
+
+    // ── Prioridad del proxy OEM cuando IMedia confirma radio (revisión Codex #2) ──
+
+    @Test fun radioActiva_proxyOemActivo_ganaSobreSpotifyActivo() {
+        // Spotify activo residual aparece ANTES en la lista, pero IMedia confirma radio: debe ganar
+        // el proxy OEM, no Spotify. El preferido (radio nativa) no casa con el packageName del proxy.
+        val r = select(
+            listOf(
+                cand("spotify", active = true),
+                cand("com.jancar.music", active = true, bt = true, proxy = true)
+            ),
+            preferred = "com.jancar.radio",
+            preferredIsNativeRadio = true,
+            radioActiveNative = true
+        )
+        assertEquals("com.jancar.music", r)
+    }
+
+    @Test fun radioActiva_preferidoRadioActivo_ganaSiEstaActivo() {
+        // Si la propia app de radio nativa publica sesión activa, "preferido activo" la captura
+        // primero (tier 1), antes que el desempate del proxy.
+        val r = select(
+            listOf(
+                cand("com.jancar.radio", active = true, nativeRadio = true),
+                cand("com.jancar.music", active = true, proxy = true)
+            ),
+            preferred = "com.jancar.radio",
+            preferredIsNativeRadio = true,
+            radioActiveNative = true
+        )
+        assertEquals("com.jancar.radio", r)
+    }
+
+    @Test fun radioNoActiva_mantieneProteccionContraProxyBT() {
+        // Sin confirmación de IMedia, la prioridad del proxy NO aplica y se mantiene el filtro BT:
+        // preferido=radio + suena BT proxy → se descarta, gana la sesión no-BT.
+        val r = select(
+            listOf(
+                cand("com.jancar.music", active = true, bt = true, proxy = true),
+                cand("spotify", active = true)
+            ),
+            preferred = "com.jancar.radio",
+            preferredIsNativeRadio = true,
+            radioActiveNative = false
+        )
+        assertEquals("spotify", r)
+    }
+}

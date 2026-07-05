@@ -5,7 +5,7 @@ import android.widget.TextView
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.features.phone.CallCardMode
 import com.ruben.launcherruby.features.phone.CallCardState
-import com.ruben.launcherruby.hardware.canbus.JancarBluetoothClient
+import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
