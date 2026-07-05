@@ -130,6 +130,8 @@ class MusicManager(
 
     companion object {
         private const val APP_PACKAGE = "com.ruben.launcherruby"
+        // Margen sobre la ventana optimista para que la política ya haya vencido al re-resolver.
+        private const val ROLLBACK_SLACK_MS = 50L
         private const val NOTIFICATION_RECEIVER_CLASS = "com.ruben.launcherruby.core.common.NotificationReceiver"
         // Deuda técnica V4: sesión 0 captura audio global en Android 9/10,
         // pero Android 11+ lo restringe. Mantener fallback futuro por sesión real.
@@ -308,6 +310,10 @@ class MusicManager(
     }
 
     private val _state = MutableStateFlow(MusicState())
+    // OPTIMISTIC-PLAYPAUSE: expectativa del toque + último estado real de la sesión.
+    // Ambos se tocan solo bajo publicationLock (o Main en togglePlayPause).
+    private val optimisticPlayPause = OptimisticPlayPausePolicy()
+    private var reproduciendoReal = false
     val state: StateFlow<MusicState> = _state.asStateFlow()
 
     private val _caratula = MutableStateFlow<Bitmap?>(null)
@@ -467,6 +473,8 @@ class MusicManager(
             _caratula.value = null
             stateBuilder.reset()
             sessionStateResolver.reset()
+            optimisticPlayPause.reset()
+            reproduciendoReal = false
             lastMetadataDiagnostic = null
             albumArt.reset()
             perfilCache               = null
@@ -477,11 +485,55 @@ class MusicManager(
     fun togglePlayPause() {
         val ctrl = controladorActivo
         if (ctrl != null) {
+            // OPTIMISTIC-PLAYPAUSE: el icono cambia al instante con la expectativa del toque;
+            // la sesión la confirma (o se revierte sola al vencer la ventana). Ver
+            // OptimisticPlayPausePolicy y spec 2026-07-05-optimistic-play-pause-design.md.
+            val ahora = SystemClock.elapsedRealtime()
+            optimisticPlayPause.onToggleRequested(_state.value.reproduciendo, ahora)
             if (ctrl.playbackState?.state == PlaybackState.STATE_PLAYING) ctrl.transportControls.pause()
             else ctrl.transportControls.play()
+            synchronized(publicationLock) {
+                reemitirConOptimismo(ahora)
+            }
+            programarRollbackOptimista()
         } else {
             paquetePreferido?.let { pkg ->
                 seleccionarApp(pkg)
+            }
+        }
+    }
+
+    /**
+     * Overlay optimista sobre una emisión REAL: recuerda el último `reproduciendo` de la
+     * sesión (base de confirmación/rollback) y muestra la expectativa mientras esté viva.
+     */
+    private fun conOptimismoPlayPause(state: MusicState): MusicState {
+        reproduciendoReal = state.reproduciendo
+        val mostrado = optimisticPlayPause.resolveDisplayedPlaying(
+            state.reproduciendo, SystemClock.elapsedRealtime()
+        )
+        return if (mostrado == state.reproduciendo) state else state.copy(reproduciendo = mostrado)
+    }
+
+    /** Re-emite el estado actual con el overlay re-resuelto. Llamar bajo publicationLock. */
+    private fun reemitirConOptimismo(nowMs: Long) {
+        val mostrado = optimisticPlayPause.resolveDisplayedPlaying(reproduciendoReal, nowMs)
+        if (_state.value.reproduciendo != mostrado) {
+            _state.value = _state.value.copy(reproduciendo = mostrado)
+        }
+    }
+
+    /**
+     * Rollback silencioso: si la sesión nunca confirma, no llega emisión nueva y el icono
+     * quedaría mintiendo. Pasada la ventana se re-resuelve (la política ya habrá vencido).
+     */
+    private fun programarRollbackOptimista() {
+        val generation = lifecycleGeneration.get()
+        scope.launch {
+            kotlinx.coroutines.delay(OptimisticPlayPausePolicy.WINDOW_MS + ROLLBACK_SLACK_MS)
+            synchronized(publicationLock) {
+                if (generation != lifecycleGeneration.get()) return@launch
+                reemitirConOptimismo(SystemClock.elapsedRealtime())
             }
         }
     }
@@ -1100,7 +1152,7 @@ class MusicManager(
             val status = resolvedSession.playbackStatus
             synchronized(publicationLock) {
                 if (generation != lifecycleGeneration.get()) return
-                _state.value = MusicState(
+                _state.value = conOptimismoPlayPause(MusicState(
                     titulo = track.title,
                     artista = track.artist,
                     album = track.album,
@@ -1110,7 +1162,7 @@ class MusicManager(
                     duracion = track.durationMs.coerceAtLeast(0L),
                     playbackStatus = status,
                     metadataOrigin = resolvedSession.metadataOrigin
-                )
+                ))
                 _caratula.value = null
                 logMetadataTransition(
                     packageName = paquetePreferido.orEmpty(),
@@ -1198,7 +1250,7 @@ class MusicManager(
         // state.value dentro; escribir el estado primero garantiza que la emisión de la
         // carátula nueva coincida con un estado coherente y evita la lectura desgarrada
         // entre los dos StateFlow. StateFlow deduplica por equals.
-        _state.value = result.state
+        _state.value = conOptimismoPlayPause(result.state)
         _caratula.value = result.caratula
         logMetadataTransition(pkg, result.state.metadataOrigin, result.state.playbackStatus)
     }
