@@ -24,8 +24,8 @@ import kotlinx.coroutines.flow.update
  * callPhone/hangPhone/rejectPhone/listenPhone ni a ningun comando del modulo BT. Contestar/colgar
  * (Fase B) es otra decision y exige validacion en la radio real.
  *
- * Cada evento se vuelca a CanBusDiagnosticLogger para revisarlo despues (objetivo de esta fase) y se
- * publica en un snapshot para el diagnostico.
+ * Cada evento se vuelca a CanBusDiagnosticLogger y se publica en un snapshot. Los eventos A2DP e
+ * ID3 también alimentan el fallback musical cuando la MediaSession proxy pierde metadata.
  *
  * Codigos verificados contra el stub descompilado de BTN SERVICE
  * (com/jancar/btservice/bluetooth/IBluetooth.java + IBluetoothCallback.java).
@@ -38,6 +38,11 @@ object JancarBluetoothClient {
         val callName: String = "",
         val connStatus: Int = UNKNOWN_INT,
         val connDeviceName: String = "",
+        val a2dpConnected: Boolean? = null,
+        val musicTitle: String = "",
+        val musicArtist: String = "",
+        val musicAlbum: String = "",
+        val musicDurationMs: Long = UNKNOWN_LONG,
         val battery: Int = UNKNOWN_INT,
         val signal: Int = UNKNOWN_INT,
         val lastSampleAtMs: Long = 0L,
@@ -49,6 +54,11 @@ object JancarBluetoothClient {
             "callName=${callName.ifBlank { "--" }}",
             "connStatus=${connStatus.orDash()}",
             "connDeviceName=${connDeviceName.ifBlank { "--" }}",
+            "a2dpConnected=${a2dpConnected?.toString() ?: "--"}",
+            "musicTitle=${musicTitle.ifBlank { "--" }}",
+            "musicArtist=${musicArtist.ifBlank { "--" }}",
+            "musicAlbum=${musicAlbum.ifBlank { "--" }}",
+            "musicDurationMs=${musicDurationMs.takeIf { it >= 0L }?.toString() ?: "--"}",
             "battery=${battery.orDash()}",
             "signal=${signal.orDash()}",
             "lastEventAgeMs=${if (lastSampleAtMs > 0L) (nowMs - lastSampleAtMs).toString() else "--"}",
@@ -99,7 +109,9 @@ object JancarBluetoothClient {
                 CB_ON_A2DP_CONNECT_STATUS -> {
                     data.enforceInterface(CALLBACK_DESCRIPTOR)
                     val type = data.readInt(); val connected = data.readInt() != 0
-                    update("onA2DPConnectStatus") { it }
+                    update("onA2DPConnectStatus") {
+                        if (connected) it.copy(a2dpConnected = true) else it.withClearedMusic(false)
+                    }
                     log("BT_A2DP_STATUS type=$type connected=$connected")
                     reply?.writeNoException(); true
                 }
@@ -107,7 +119,14 @@ object JancarBluetoothClient {
                     data.enforceInterface(CALLBACK_DESCRIPTOR)
                     val title = data.readString().orEmpty(); val artist = data.readString().orEmpty()
                     val album = data.readString().orEmpty(); val duration = data.readLong()
-                    update("onBtMusicId3Info") { it }
+                    update("onBtMusicId3Info") {
+                        it.copy(
+                            musicTitle = title.trim(),
+                            musicArtist = artist.trim(),
+                            musicAlbum = album.trim(),
+                            musicDurationMs = duration
+                        )
+                    }
                     log("BT_MUSIC_ID3 title=${title.ifBlank { "--" }} artist=${artist.ifBlank { "--" }} " +
                         "album=${album.ifBlank { "--" }} durationMs=$duration")
                     reply?.writeNoException(); true
@@ -148,6 +167,7 @@ object JancarBluetoothClient {
         override fun onServiceDisconnected(name: ComponentName) {
             log("IBLUETOOTH_SERVICE_DISCONNECTED component=$name")
             serviceBinder = null
+            update("serviceDisconnected") { it.withClearedMusic(false) }
         }
 
         override fun onNullBinding(name: ComponentName) {
@@ -196,6 +216,14 @@ object JancarBluetoothClient {
         }
     }
 
+    private fun BtSnapshot.withClearedMusic(connected: Boolean?) = copy(
+        a2dpConnected = connected,
+        musicTitle = "",
+        musicArtist = "",
+        musicAlbum = "",
+        musicDurationMs = UNKNOWN_LONG
+    )
+
     private fun log(message: String) = CanBusDiagnosticLogger.log(message)
 
     /**
@@ -236,4 +264,5 @@ object JancarBluetoothClient {
 
     private const val INTERFACE_TRANSACTION = 1598968902
     private const val UNKNOWN_INT = -1
+    private const val UNKNOWN_LONG = -1L
 }

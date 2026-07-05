@@ -20,6 +20,10 @@
     <string name="desc_papa">Perfil de Perfil 1</string>
     <string name="desc_ruben">Perfil de Rubén</string>
     <string name="sin_reproduccion">Sin reproducción</string>
+    <string name="music_buffering">Cargando...</string>
+    <string name="music_paused">Pausado</string>
+    <string name="music_disconnected">Sin conexión</string>
+    <string name="radio_seeking">Buscando emisora...</string>
     <string name="saludo_manana">Buenos días</string>
     <string name="saludo_tarde">Buenas tardes</string>
     <string name="saludo_noche">Buenas noches</string>

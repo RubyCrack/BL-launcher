@@ -33,9 +33,19 @@ class MusicStateBuilderTest {
         assertEquals("", state.artista)
     }
 
+    @Test fun nativeRadioSeeking_isExposedWithoutDiscardingFrequency() {
+        val state = builder.build(
+            inputs(stationName = "Rock FM", frequency = "100.3 MHz", seeking = true)
+        ).state
+
+        assertEquals(true, state.radioSeeking)
+        assertEquals("100.3 MHz", state.frecuenciaRadio)
+    }
+
     private fun inputs(
         stationName: String,
-        frequency: String
+        frequency: String,
+        seeking: Boolean = false
     ) = MusicStateBuilder.Inputs(
         titulo = "",
         album = "",
@@ -52,6 +62,8 @@ class MusicStateBuilderTest {
         perfilFallbackEsRadioNativa = true,
         nativeRadioStationName = stationName,
         nativeRadioFrequency = frequency,
+        nativeRadioSeeking = seeking,
+        playbackStatus = PlaybackStatus.PLAYING,
         shuffleOn = false,
         repeatMode = 0,
         soportaShuffle = false,

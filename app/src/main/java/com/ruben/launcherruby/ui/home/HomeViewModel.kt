@@ -10,6 +10,7 @@ import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.features.weather.WeatherManager
 import com.ruben.launcherruby.features.weather.WeatherFormat
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.features.music.PlaybackStatus
 import com.ruben.launcherruby.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -183,6 +184,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val subtituloMostrable = when {
+                    state.radioSeeking -> getApplication<Application>().getString(R.string.radio_seeking)
+                    state.playbackStatus == PlaybackStatus.BUFFERING ->
+                        getApplication<Application>().getString(R.string.music_buffering)
+                    state.playbackStatus == PlaybackStatus.DISCONNECTED ->
+                        getApplication<Application>().getString(R.string.music_disconnected)
+                    state.playbackStatus == PlaybackStatus.PAUSED ->
+                        getApplication<Application>().getString(R.string.music_paused)
                     state.artista.isNotBlank() -> state.artista
                     state.album.isNotBlank() -> state.album
                     state.paqueteApp.isNotBlank() && state.reproduciendo -> "Reproduciendo"

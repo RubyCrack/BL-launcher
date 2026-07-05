@@ -51,7 +51,8 @@ class HomeMusicUiController {
         isNativeRadioWithoutArtwork: Boolean,
         usesSkip: Boolean,
         style: String,
-        playing: Boolean
+        playing: Boolean,
+        radioSeeking: Boolean
     ) {
         musicProgress?.visibility = if (isRadio || style != STYLE_LINE) View.GONE else View.VISIBLE
         musicProgressBlock?.visibility = if (isRadio || style != STYLE_BLOCK) View.GONE else View.VISIBLE
@@ -71,6 +72,7 @@ class HomeMusicUiController {
         )
         controlsLayout?.visibility = if (showControls) View.VISIBLE else View.GONE
         updatePreviousNextButtons(isRadio, usesSkip, isNativeRadioWithoutArtwork)
+        updateStationButtonsEnabled(isRadio && radioSeeking)
     }
 
     private fun adjustCardAlbumForStyle(style: String) {
@@ -96,11 +98,19 @@ class HomeMusicUiController {
         }
     }
 
+    private fun updateStationButtonsEnabled(seeking: Boolean) {
+        listOfNotNull(btnPrev, btnNext).forEach { button ->
+            button.isEnabled = !seeking
+            button.alpha = if (seeking) SEEKING_BUTTON_ALPHA else 1f
+        }
+    }
+
     private companion object {
         private const val STYLE_LINE = "line"
         private const val STYLE_BLOCK = "block"
         private const val STYLE_RING = "ring"
         private const val CARD_ALBUM_DEFAULT_WIDTH_PERCENT = 0.44f
         private const val CARD_ALBUM_RING_WIDTH_PERCENT = 0.50f
+        private const val SEEKING_BUTTON_ALPHA = 0.45f
     }
 }
