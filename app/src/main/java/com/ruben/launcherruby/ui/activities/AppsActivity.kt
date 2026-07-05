@@ -1,6 +1,6 @@
 package com.ruben.launcherruby.ui.activities
 
-import com.ruben.launcherruby.core.common.ocultarBarrasSistema
+import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle

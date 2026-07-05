@@ -10,7 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
-import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 

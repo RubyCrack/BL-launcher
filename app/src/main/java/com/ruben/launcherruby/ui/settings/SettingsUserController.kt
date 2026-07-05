@@ -11,7 +11,7 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.activities.AdminActivity
 import com.ruben.launcherruby.ui.activities.MainActivity
 import com.ruben.launcherruby.databinding.TabUserProfileBinding
-import com.ruben.launcherruby.core.common.BootSessionPolicy
+import com.ruben.launcherruby.core.startup.BootSessionPolicy
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import java.io.File

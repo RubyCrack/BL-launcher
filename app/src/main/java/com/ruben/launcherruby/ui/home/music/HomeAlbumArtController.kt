@@ -8,7 +8,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.TransitionDrawable
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.R
-import com.ruben.launcherruby.core.common.LauncherBackgrounds
+import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.MusicManager

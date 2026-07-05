@@ -3,7 +3,7 @@ package com.ruben.launcherruby.ui.home.map
 import android.location.Location
 import android.os.Handler
 import android.os.Looper
-import com.ruben.launcherruby.features.maps.LocationFusionAdapter
+import com.ruben.launcherruby.features.maps.location.LocationFusionAdapter
 
 /**
  * Dueño de la fusión GPS+velocidad del mapa de Home, extraído de HomeActivity para

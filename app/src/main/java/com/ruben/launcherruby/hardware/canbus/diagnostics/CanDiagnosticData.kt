@@ -1,0 +1,175 @@
+package com.ruben.launcherruby.hardware.canbus.diagnostics
+
+import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfig
+import java.util.Locale
+
+internal data class DashboardDiagnosticData(
+    val gear: Int = UNKNOWN_INT,
+    val tripOneKm: Int = UNKNOWN_INT,
+    val rangeKm: Int = UNKNOWN_INT,
+    val averageFuel: Float = UNKNOWN_FLOAT,
+    val instantaneousFuel: Float = UNKNOWN_FLOAT,
+    val ambientStored: Float = UNKNOWN_FLOAT
+) {
+    fun merge(update: DashboardDiagnosticData): DashboardDiagnosticData =
+        DashboardDiagnosticData(
+            gear = update.gear.knownOr(gear),
+            tripOneKm = update.tripOneKm.knownOr(tripOneKm),
+            rangeKm = update.rangeKm.knownOr(rangeKm),
+            averageFuel = update.averageFuel.knownOr(averageFuel),
+            instantaneousFuel = update.instantaneousFuel.knownOr(instantaneousFuel),
+            ambientStored = update.ambientStored.knownOr(ambientStored)
+        )
+
+    fun toTripLog(): String =
+        "gear=${gear.asGearLogValue()} " +
+            "trip1Km=${tripOneKm.asDiagnosticLogValue()} " +
+            "rangeKm=${rangeKm.asDiagnosticLogValue()} " +
+            "avgFuel=${averageFuel.asDiagnosticLogValue()} " +
+            "instFuel=${instantaneousFuel.asDiagnosticLogValue()} " +
+            "ambientC=${ambientStored.toAmbientCelsius().asDiagnosticLogValue()}"
+}
+
+internal data class JancarStatusDiagnosticData(
+    val powerStatus: Int = UNKNOWN_INT,
+    val accOn: Boolean? = null,
+    val fastReverse: Boolean? = null,
+    val ccdStatus: Int = UNKNOWN_INT,
+    val handbrakeStatus: Int = UNKNOWN_INT
+) {
+    fun toStatusLog(): String =
+        "power=${powerStatus.asDiagnosticLogValue()} " +
+            "acc=${accOn.asDiagnosticLogValue()} " +
+            "fastReverse=${fastReverse.asDiagnosticLogValue()} " +
+            "ccd=${ccdStatus.asDiagnosticLogValue()} " +
+            "handbrake=${handbrakeStatus.asDiagnosticLogValue()}"
+}
+
+internal class PsaHvacSetpointCalibration private constructor(
+    private val offsetC: Float
+) {
+    fun applyTo(oemTemperatureC: Float): Float =
+        if (oemTemperatureC.isKnownTelemetry()) oemTemperatureC - offsetC else UNKNOWN_FLOAT
+
+    companion object {
+        fun from(config: JancarCanBoxConfig): PsaHvacSetpointCalibration {
+            val needsRaiseCorrection =
+                config.brand.equals("Citroen", ignoreCase = true) &&
+                    config.model.equals("C4L", ignoreCase = true) &&
+                    config.year.filter(Char::isDigit) == "20102012" &&
+                    config.canbox.equals("Raise", ignoreCase = true)
+            return PsaHvacSetpointCalibration(
+                offsetC = if (needsRaiseCorrection) PSA_RAISE_SETPOINT_OFFSET_C else 0f
+            )
+        }
+    }
+}
+
+internal data class HvacDiagnosticData(
+    val power: Int = UNKNOWN_INT,
+    val ac: Int = UNKNOWN_INT,
+    val maxAc: Int = UNKNOWN_INT,
+    val recirculation: Int = UNKNOWN_INT,
+    val autoRecirculation: Int = UNKNOWN_INT,
+    val dual: Int = UNKNOWN_INT,
+    val frontDemist: Int = UNKNOWN_INT,
+    val rearDemist: Int = UNKNOWN_INT,
+    val leftTemp: Float = UNKNOWN_FLOAT,
+    val rightTemp: Float = UNKNOWN_FLOAT,
+    val oemLeftTemp: Float = UNKNOWN_FLOAT,
+    val oemRightTemp: Float = UNKNOWN_FLOAT,
+    val fanLevel: Int = UNKNOWN_INT,
+    val airflowMode: Int = UNKNOWN_INT,
+    val outsideTemp: Float = UNKNOWN_FLOAT
+) {
+    fun toLog(): String =
+        "power=${power.asDiagnosticLogValue()} ac=${ac.asDiagnosticLogValue()} " +
+            "maxAc=${maxAc.asDiagnosticLogValue()} recirc=${recirculation.asDiagnosticLogValue()} " +
+            "autoRecirc=${autoRecirculation.asDiagnosticLogValue()} dual=${dual.asDiagnosticLogValue()} " +
+            "frontDemist=${frontDemist.asDiagnosticLogValue()} " +
+            "rearDemist=${rearDemist.asDiagnosticLogValue()} " +
+            "leftC=${leftTemp.asDiagnosticLogValue()} rightC=${rightTemp.asDiagnosticLogValue()} " +
+            "oemLeftC=${oemLeftTemp.asDiagnosticLogValue()} " +
+            "oemRightC=${oemRightTemp.asDiagnosticLogValue()} " +
+            "fan=${fanLevel.asDiagnosticLogValue()} airflow=${airflowMode.asDiagnosticLogValue()} " +
+            "outsideC=${outsideTemp.asDiagnosticLogValue()}"
+}
+
+internal data class AlarmDiagnosticEntry(
+    val title: Boolean,
+    val text: String
+)
+
+internal data class AlarmDiagnosticGroup(
+    val groupId: Int,
+    val entries: List<AlarmDiagnosticEntry>
+)
+
+internal fun List<AlarmDiagnosticGroup>.toAlertLog(): String? {
+    val activeGroups = mapNotNull { group ->
+        val items = group.entries.filterNot { it.title }.map { it.text }.filter { it.isNotBlank() }
+        if (items.isEmpty()) return@mapNotNull null
+        val title = group.entries.firstOrNull { it.title }?.text.orEmpty().ifBlank { "--" }
+        "group=${group.groupName()} title=${title.asToken()} items=${items.joinToString("+") { it.asToken() }}"
+    }
+    return activeGroups.joinToString(" | ").ifBlank { null }
+}
+
+internal fun quantizeSteeringAngle(angle: Int, step: Int = STEERING_STEP): Int {
+    if (angle == UNKNOWN_INT || step <= 0) return angle
+    return Math.floorDiv(angle, step) * step
+}
+
+internal fun isValidAlarmGroupCount(count: Int): Boolean = count in 0..MAX_ALARM_GROUPS
+
+internal fun isValidAlarmEntryCount(count: Int): Boolean = count in 0..MAX_ALARM_ENTRIES
+
+private fun AlarmDiagnosticGroup.groupName(): String = when (groupId) {
+    0 -> "warnings"
+    1 -> "functions"
+    2 -> "diagnostics"
+    else -> groupId.toString()
+}
+
+private fun String.asToken(): String =
+    trim().replace(Regex("\\s+"), "_").replace('|', '_')
+
+private fun Int.knownOr(previous: Int): Int = if (this == UNKNOWN_INT) previous else this
+
+private fun Float.knownOr(previous: Float): Float = if (isKnownTelemetry()) this else previous
+
+private fun Float.isKnownTelemetry(): Boolean = isFinite() && this > INVALID_FLOAT_SENTINEL
+
+private fun Float.toAmbientCelsius(): Float =
+    if (isKnownTelemetry()) this - AMBIENT_OFFSET_C else UNKNOWN_FLOAT
+
+internal fun Int.asDiagnosticLogValue(): String = if (this == UNKNOWN_INT) "--" else toString()
+
+private fun Int.asGearLogValue(): String = when (this) {
+    UNKNOWN_INT -> "--"
+    0 -> "P"
+    1 -> "R"
+    2 -> "N"
+    3 -> "D"
+    4 -> "S"
+    5 -> "M"
+    6 -> "L"
+    else -> toString()
+}
+
+internal fun Float.asDiagnosticLogValue(): String =
+    if (!isKnownTelemetry()) "--" else String.format(Locale.US, "%.1f", this)
+
+internal fun Float.asBatteryVoltageLogValue(): String =
+    if (!isKnownTelemetry()) "--" else String.format(Locale.US, "%.1fV", this)
+
+private fun Boolean?.asDiagnosticLogValue(): String = this?.toString() ?: "--"
+
+internal const val MAX_ALARM_GROUPS = 8
+internal const val MAX_ALARM_ENTRIES = 64
+private const val STEERING_STEP = 25
+private const val AMBIENT_OFFSET_C = 40f
+private const val PSA_RAISE_SETPOINT_OFFSET_C = 2f
+private const val INVALID_FLOAT_SENTINEL = -500f
+internal const val UNKNOWN_INT = Int.MIN_VALUE
+internal val UNKNOWN_FLOAT = Float.NaN

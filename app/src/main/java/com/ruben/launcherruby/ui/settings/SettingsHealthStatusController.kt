@@ -1,8 +1,8 @@
 package com.ruben.launcherruby.ui.settings
 
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
-import com.ruben.launcherruby.hardware.canbus.JancarCanBusClient
-import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient
+import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
+import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import android.Manifest
 import android.content.Context
@@ -25,14 +25,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
-import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
-import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.events.LauncherEventBus

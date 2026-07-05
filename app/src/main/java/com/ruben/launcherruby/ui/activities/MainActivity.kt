@@ -27,12 +27,12 @@ import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.ActivityMainBinding
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
-import com.ruben.launcherruby.core.common.AlertUtils
-import com.ruben.launcherruby.core.common.BootSessionPolicy
-import com.ruben.launcherruby.core.common.ImageDecode
-import com.ruben.launcherruby.core.common.LauncherBackgrounds
-import com.ruben.launcherruby.core.common.getSafeFloat
-import com.ruben.launcherruby.core.common.ocultarBarrasSistema
+import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.core.startup.BootSessionPolicy
+import com.ruben.launcherruby.ui.common.image.ImageDecode
+import com.ruben.launcherruby.core.theme.LauncherBackgrounds
+import com.ruben.launcherruby.core.prefs.getSafeFloat
+import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_LauncherRuby)
         super.onCreate(savedInstanceState)
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.attachFrames(this, "Main") // PerfProbe (temporary diagnostic)
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.attachFrames(this, "Main") // PerfProbe (temporary diagnostic)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Splash personalizado: setTheme(Theme_LauncherRuby) deja windowBackground=@null, así que sin
         // esto el splash del usuario nunca se vería. Solo decodifica si hay SPLASH_PATH (opt-in).
@@ -341,11 +341,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun inflarUI() {
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Main.inflateUi.start")
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Main.inflateUi.start")
         esPrimerInicio = true
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Main.contentView.ready")
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Main.contentView.ready")
         if (!::musicManager.isInitialized) {
             // FIX-CTX-LEAK: applicationContext, no `this`. MusicManager registra un listener
             // en el MediaSessionManager de proceso; pasar la Activity la pinnearía.
@@ -359,7 +359,7 @@ class MainActivity : AppCompatActivity() {
         configurarUI()
         binding.txtCancion.isSelected = true
         binding.txtArtista.isSelected = true
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Main.ui.ready")
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Main.ui.ready")
     }
 
     private fun actualizarSaludo() {
@@ -586,7 +586,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun animarSeleccion(vElegida: View, vOculta: View, glow: ImageView, perfil: String) {
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("profileTap:$perfil") // PerfProbe (temporary diagnostic)
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("profileTap:$perfil") // PerfProbe (temporary diagnostic)
         animando = true; pararRespiracion()
         if (!motionConfig().transitions) {
             // Sin transiciones: fijamos el estado final de forma instantánea (no es
@@ -610,7 +610,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ejecutarLanzamiento(perfil: String) {
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Main.profileLaunch:$perfil")
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Main.profileLaunch:$perfil")
         cancelarAutoLaunchCountdown()
         profilePrefs.setActiveProfile(perfil)
         prefs.edit {
@@ -638,7 +638,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun lanzarHomeInterno(reutilizarHome: Boolean = false) {
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("startHome") // PerfProbe (temporary diagnostic)
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("startHome") // PerfProbe (temporary diagnostic)
         // FIX-HOME-RECREATE: sin SINGLE_TOP, CLEAR_TOP destruye la HomeActivity existente y
         // crea otra en CADA pulsación de HOME → re-init completo del MapView GMS (churn
         // térmico en el AC8257) y actividades destruidas retenidas por el hilo

@@ -10,7 +10,7 @@ import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.policy.AutoResumeReturnPolicy
-import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

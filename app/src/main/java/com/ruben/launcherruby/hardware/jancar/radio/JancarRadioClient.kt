@@ -3,7 +3,7 @@ package com.ruben.launcherruby.hardware.jancar.radio
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.policy.RadioMetadataStabilizer
 import com.ruben.launcherruby.features.music.policy.RadioSeekTracker
-import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent

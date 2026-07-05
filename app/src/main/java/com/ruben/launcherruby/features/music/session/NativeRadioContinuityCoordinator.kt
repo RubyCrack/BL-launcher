@@ -2,7 +2,7 @@ package com.ruben.launcherruby.features.music.session
 
 import android.os.SystemClock
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
-import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 
 internal class NativeRadioContinuityCoordinator(windowMs: Long) {
     private val gate = NativeRadioContinuityGate(windowMs)

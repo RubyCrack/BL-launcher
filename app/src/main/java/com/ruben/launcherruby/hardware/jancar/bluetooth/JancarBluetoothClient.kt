@@ -1,6 +1,6 @@
 package com.ruben.launcherruby.hardware.jancar.bluetooth
 
-import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
