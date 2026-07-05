@@ -1,5 +1,8 @@
 package com.ruben.launcherruby.hardware.canbus
 
+import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
+import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
+
 import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.DiagnosticEventCounter
 import android.Manifest

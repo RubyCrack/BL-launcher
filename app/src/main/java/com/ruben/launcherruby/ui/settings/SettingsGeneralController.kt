@@ -21,7 +21,7 @@ import com.ruben.launcherruby.databinding.TabGeneralExitBinding
 import com.ruben.launcherruby.databinding.TabGeneralRadioBinding
 import com.ruben.launcherruby.databinding.TabGeneralUpdateBinding
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
-import com.ruben.launcherruby.features.music.NativeRadioContinuityProcess
+import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProcess
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

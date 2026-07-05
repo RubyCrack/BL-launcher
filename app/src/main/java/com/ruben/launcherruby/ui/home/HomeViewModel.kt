@@ -10,8 +10,9 @@ import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.features.weather.WeatherManager
 import com.ruben.launcherruby.features.weather.WeatherFormat
 import com.ruben.launcherruby.features.music.MusicManager
-import com.ruben.launcherruby.features.music.MusicAccessPolicy
-import com.ruben.launcherruby.features.music.PlaybackStatus
+import com.ruben.launcherruby.features.music.policy.MusicAccessPolicy
+import com.ruben.launcherruby.features.music.policy.PlaybackStatus
+import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

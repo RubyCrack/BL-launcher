@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.features.music
 
 import android.graphics.Bitmap
+import com.ruben.launcherruby.features.music.policy.MetadataOrigin
+import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 
 /**
  * MusicStateBuilder — combina los datos ya resueltos de una sesión en el [MusicManager.MusicState]

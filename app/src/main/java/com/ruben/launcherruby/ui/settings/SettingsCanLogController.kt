@@ -13,7 +13,7 @@ import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.JancarCanBusClient
-import com.ruben.launcherruby.hardware.canbus.JancarBluetoothClient
+import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

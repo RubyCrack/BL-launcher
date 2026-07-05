@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.features.music
 
+import com.ruben.launcherruby.features.music.policy.MetadataOrigin
+import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
