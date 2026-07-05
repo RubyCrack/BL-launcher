@@ -142,7 +142,8 @@ class SettingsActivity : AppCompatActivity() {
             profilePrefs,
             lifecycleScope,
             ::detenerRegistroCanConPermiso,
-            ::elegirCarpetaCanLog
+            ::elegirCarpetaCanLog,
+            ::solicitarExportDiagnosticoConPermiso
         )
     }
     private val settingsHealthStatusController by lazy {
@@ -238,6 +239,7 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
     private var pendingStopCanLogAfterPermission = false
+    private var pendingExportDiagnosticsAfterPermission = false
     // FIX-DIALOG-LEAK: diálogo modal vivo (setCancelable(false)) debe cerrarse en
     // onDestroy o Android lanza WindowLeaked si la Activity muere con él abierto.
     private var dialogoActivo: AlertDialog? = null
@@ -951,6 +953,19 @@ class SettingsActivity : AppCompatActivity() {
         ) { }
     }
 
+    /**
+     * FIX-EXPORT-PERMISSION: "Exportar diagnóstico" comparte el mismo permiso legacy
+     * (API 28 sin carpeta SAF) que la parada del CAN, pero exportaba sin pedirlo y
+     * fallaba siempre. Se reutiliza el mismo request code con un pending propio.
+     */
+    private fun solicitarExportDiagnosticoConPermiso() {
+        pendingExportDiagnosticsAfterPermission = true
+        requestPermissions(
+            arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+            REQ_CAN_LOG_WRITE_STORAGE
+        )
+    }
+
     private fun detenerRegistroCanConPermiso() {
         if (!CanBusDiagnosticLogger.requiresLegacyWritePermission(applicationContext)) {
             detenerRegistrosCanYPerf()
@@ -1198,12 +1213,15 @@ class SettingsActivity : AppCompatActivity() {
         }
         if (rc == REQ_CAN_LOG_WRITE_STORAGE) {
             val granted = gr.firstOrNull() == PackageManager.PERMISSION_GRANTED
-            if (granted && pendingStopCanLogAfterPermission) {
-                pendingStopCanLogAfterPermission = false
-                detenerRegistrosCanYPerf()
-            } else {
-                pendingStopCanLogAfterPermission = false
-                AlertUtils.show(this, "Permiso denegado. Usa Elegir carpeta para guardar el log.")
+            val stopPending = pendingStopCanLogAfterPermission
+            val exportPending = pendingExportDiagnosticsAfterPermission
+            pendingStopCanLogAfterPermission = false
+            pendingExportDiagnosticsAfterPermission = false
+            when {
+                granted && stopPending -> detenerRegistrosCanYPerf()
+                granted && exportPending -> settingsCanLogController.exportDiagnostics()
+                else ->
+                    AlertUtils.show(this, "Permiso denegado. Usa Elegir carpeta para guardar el log.")
             }
         }
     }

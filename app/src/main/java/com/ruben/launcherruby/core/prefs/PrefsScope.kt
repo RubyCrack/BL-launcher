@@ -81,6 +81,7 @@ object PrefsScope {
         // Perfiles e identidad
         Prefs.Key.SESION_ACTIVA,
         Prefs.Key.SESION_CONFIRMADA,
+        Prefs.Key.SESION_BOOT_ID,
         Prefs.Key.PERFIL_ACTIVO,
         Prefs.Key.PERFIL_POR_DEFECTO,
         Prefs.Key.NOMBRE_PAPA,

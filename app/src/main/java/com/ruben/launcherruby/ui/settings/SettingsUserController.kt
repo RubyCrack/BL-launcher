@@ -11,6 +11,7 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.activities.AdminActivity
 import com.ruben.launcherruby.ui.activities.MainActivity
 import com.ruben.launcherruby.databinding.TabUserProfileBinding
+import com.ruben.launcherruby.core.common.BootSessionPolicy
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import java.io.File
@@ -83,6 +84,9 @@ class SettingsUserController(
         prefs.edit(commit = true) {
             putString(Prefs.Key.SESION_ACTIVA, profileId)
             putBoolean(Prefs.Key.SESION_CONFIRMADA, true)
+            // FIX-BOOT-SESSION: sin este sello, MainActivity descartaría la sesión
+            // recién escrita (boot id ausente → inválida) y mostraría el selector.
+            putString(Prefs.Key.SESION_BOOT_ID, BootSessionPolicy.leerBootIdActual())
         }
         openProfileSelection()
     }
@@ -91,6 +95,7 @@ class SettingsUserController(
         prefs.edit(commit = true) {
             remove(Prefs.Key.SESION_ACTIVA)
             remove(Prefs.Key.SESION_CONFIRMADA)
+            remove(Prefs.Key.SESION_BOOT_ID)
         }
         openProfileSelection()
     }
