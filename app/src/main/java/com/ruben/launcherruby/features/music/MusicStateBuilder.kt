@@ -54,6 +54,8 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
         /** Nombre RDS y frecuencia leídos directamente de IRadio para la fuente OEM nativa. */
         val nativeRadioStationName: String,
         val nativeRadioFrequency: String,
+        val nativeRadioSeeking: Boolean,
+        val playbackStatus: PlaybackStatus,
         val shuffleOn: Boolean,
         val repeatMode: Int,
         val soportaShuffle: Boolean,
@@ -169,7 +171,9 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
                 appName = inp.appName,
                 esCaratulaParaPalette = false,
                 esRadioNativaSinCaratula = true,
-                frecuenciaRadio = frecuencia
+                frecuenciaRadio = frecuencia,
+                radioSeeking = inp.nativeRadioSeeking,
+                playbackStatus = inp.playbackStatus
             )
         }
 
@@ -181,16 +185,21 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
                 reproduciendo = inp.reproduciendo,
                 paqueteApp = inp.paqueteVisual,
                 appName = inp.appName,
-                esCaratulaParaPalette = !esGenerica
+                esCaratulaParaPalette = !esGenerica,
+                playbackStatus = inp.playbackStatus
             ).also { ultimoEstadoRadioValido = it }
         } else {
-            ultimoEstadoRadioValido?.copy(reproduciendo = inp.reproduciendo)
+            ultimoEstadoRadioValido?.copy(
+                reproduciendo = inp.reproduciendo,
+                playbackStatus = inp.playbackStatus
+            )
                 ?: MusicManager.MusicState(
                     titulo = inp.perfil?.nombreMostrable ?: "",
                     reproduciendo = inp.reproduciendo,
                     paqueteApp = inp.paqueteVisual,
                     appName = inp.appName,
-                    esCaratulaParaPalette = false
+                    esCaratulaParaPalette = false,
+                    playbackStatus = inp.playbackStatus
                 )
         }
     }
@@ -210,6 +219,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
             repeatMode = inp.repeatMode,
             soportaShuffle = inp.soportaShuffle,
             soportaRepeat = inp.soportaRepeat,
-            soportaSeek = inp.soportaSeek
+            soportaSeek = inp.soportaSeek,
+            playbackStatus = inp.playbackStatus
         )
 }

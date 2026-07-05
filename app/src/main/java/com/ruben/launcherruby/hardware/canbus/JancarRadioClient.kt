@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.hardware.canbus
 
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.features.music.RadioMetadataStabilizer
+import com.ruben.launcherruby.features.music.RadioSeekTracker
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -42,6 +44,7 @@ object JancarRadioClient {
         val band: Int = UNKNOWN_INT,
         val stationName: String = "",
         val stereo: Boolean? = null,
+        val seeking: Boolean = false,
         val lastSampleAtMs: Long = 0L,
         val lastEvent: String = "idle"
     ) {
@@ -85,11 +88,14 @@ object JancarRadioClient {
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
     private val _snapshot = MutableStateFlow(RadioSnapshot())
     val snapshot: StateFlow<RadioSnapshot> = _snapshot.asStateFlow()
+    private val metadataStabilizer = RadioMetadataStabilizer(UNKNOWN_INT)
+    private val seekTracker = RadioSeekTracker(SEEK_TIMEOUT_MS, UNKNOWN_INT)
 
     @Volatile private var bound = false
     @Volatile private var binder: IBinder? = null
     private var appContext: Context? = null
     private var pollJob: Job? = null
+    private var seekFeedbackJob: Job? = null
 
     private val continuityCallback = object : Binder() {
         init {
@@ -121,6 +127,7 @@ object JancarRadioClient {
     private val deathRecipient = IBinder.DeathRecipient {
         CanBusDiagnosticLogger.log("IRADIO_BINDER_DIED")
         binder = null
+        resetTransientState()
         publish(RadioSnapshot(lastEvent = "binder_died"))
     }
 
@@ -135,6 +142,7 @@ object JancarRadioClient {
         override fun onServiceDisconnected(name: ComponentName) {
             CanBusDiagnosticLogger.log("IRADIO_SERVICE_DISCONNECTED component=$name")
             binder = null
+            resetTransientState()
             publish(RadioSnapshot(lastEvent = "service_disconnected"))
         }
 
@@ -169,6 +177,24 @@ object JancarRadioClient {
 
     fun captureSnapshot() {
         scope.launch { readRadio() }
+    }
+
+    /** Starts bounded UI feedback for either the Binder seek or its service fallback. */
+    fun beginSeekFeedback() {
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        seekTracker.start(_snapshot.value.freqRaw, nowMs)
+        publish(_snapshot.value.copy(seeking = true, lastEvent = "seek_requested"))
+        seekFeedbackJob?.cancel()
+        seekFeedbackJob = scope.launch {
+            delay(SEEK_TIMEOUT_MS)
+            val stillSeeking = seekTracker.update(
+                _snapshot.value.freqRaw,
+                android.os.SystemClock.elapsedRealtime()
+            )
+            if (!stillSeeking && _snapshot.value.seeking) {
+                publish(_snapshot.value.copy(seeking = false, lastEvent = "seek_timeout"))
+            }
+        }
     }
 
     /** Recupera la fuente FM que la Activity OEM apaga al destruirse. */
@@ -236,24 +262,29 @@ object JancarRadioClient {
         val band = readInt(currentBinder, TRANSACTION_GET_BAND)
         val stereo = readBoolean(currentBinder, TRANSACTION_IS_STEREO)
         // getPSText(int freq): el nombre RDS depende de la frecuencia actual.
-        val station = if (freq != UNKNOWN_INT) {
+        val stationRead = if (freq != UNKNOWN_INT) {
             readStringWithIntArg(currentBinder, TRANSACTION_GET_PS_TEXT, freq).orEmpty().trim()
         } else {
             ""
         }
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val station = metadataStabilizer.resolve(freq, stationRead)
+        val seeking = seekTracker.update(freq, nowMs)
 
         val next = RadioSnapshot(
             freqRaw = freq,
             band = band,
             stationName = station,
             stereo = stereo,
-            lastSampleAtMs = android.os.SystemClock.elapsedRealtime(),
+            seeking = seeking,
+            lastSampleAtMs = nowMs,
             lastEvent = "poll"
         )
         val changed = next.freqRaw != _snapshot.value.freqRaw ||
             next.band != _snapshot.value.band ||
             next.stationName != _snapshot.value.stationName ||
-            next.stereo != _snapshot.value.stereo
+            next.stereo != _snapshot.value.stereo ||
+            next.seeking != _snapshot.value.seeking
         publish(next)
         if (changed && CanBusDiagnosticLogger.state.value.active) {
             CanBusDiagnosticLogger.log(
@@ -266,6 +297,13 @@ object JancarRadioClient {
 
     private fun publish(snapshot: RadioSnapshot) {
         _snapshot.value = snapshot
+    }
+
+    private fun resetTransientState() {
+        seekFeedbackJob?.cancel()
+        seekFeedbackJob = null
+        metadataStabilizer.reset()
+        seekTracker.reset()
     }
 
     private fun readInt(binder: IBinder, code: Int): Int =
@@ -350,4 +388,5 @@ object JancarRadioClient {
     private const val FM_MIN_RAW_10KHZ = 6_500
     private const val FM_MAX_RAW_10KHZ = 11_000
     private const val POLL_INTERVAL_MS = 1_000L
+    private const val SEEK_TIMEOUT_MS = 3_000L
 }

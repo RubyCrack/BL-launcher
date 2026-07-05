@@ -60,6 +60,8 @@ object JancarMediaSourceClient {
 
     fun isRadioSource(source: Int): Boolean = source == SOURCE_RADIO
 
+    fun isBluetoothMusicSource(source: Int): Boolean = source == SOURCE_BT_MUSIC
+
     fun isNoMediaSource(source: Int): Boolean = source == SOURCE_NONE
 
     @Volatile

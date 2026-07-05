@@ -1428,7 +1428,8 @@ class HomeActivity : AppCompatActivity() {
             esRadioNativa,
             usaSkip,
             style,
-            state.reproduciendo
+            state.reproduciendo,
+            state.radioSeeking
         )
     }
     private fun onWeatherUiStateChanged(state: WeatherUiState) {
