@@ -49,6 +49,8 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
         /** Duración cruda de la metadata; el builder aplica perfil.ignorarDuracion. */
         val duracionRaw: Long,
         val posicion: Long,
+        val playbackSpeed: Float,
+        val positionUpdatedAtMs: Long,
         /** perfilPara(packageName)?.esRadioNativa == true, resuelto por el caller. */
         val perfilFallbackEsRadioNativa: Boolean,
         /** Nombre RDS y frecuencia leídos directamente de IRadio para la fuente OEM nativa. */
@@ -56,6 +58,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
         val nativeRadioFrequency: String,
         val nativeRadioSeeking: Boolean,
         val playbackStatus: PlaybackStatus,
+        val metadataOrigin: MetadataOrigin,
         val shuffleOn: Boolean,
         val repeatMode: Int,
         val soportaShuffle: Boolean,
@@ -173,7 +176,8 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
                 esRadioNativaSinCaratula = true,
                 frecuenciaRadio = frecuencia,
                 radioSeeking = inp.nativeRadioSeeking,
-                playbackStatus = inp.playbackStatus
+                playbackStatus = inp.playbackStatus,
+                metadataOrigin = inp.metadataOrigin
             )
         }
 
@@ -186,12 +190,14 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
                 paqueteApp = inp.paqueteVisual,
                 appName = inp.appName,
                 esCaratulaParaPalette = !esGenerica,
-                playbackStatus = inp.playbackStatus
+                playbackStatus = inp.playbackStatus,
+                metadataOrigin = inp.metadataOrigin
             ).also { ultimoEstadoRadioValido = it }
         } else {
             ultimoEstadoRadioValido?.copy(
                 reproduciendo = inp.reproduciendo,
-                playbackStatus = inp.playbackStatus
+                playbackStatus = inp.playbackStatus,
+                metadataOrigin = inp.metadataOrigin
             )
                 ?: MusicManager.MusicState(
                     titulo = inp.perfil?.nombreMostrable ?: "",
@@ -199,7 +205,8 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
                     paqueteApp = inp.paqueteVisual,
                     appName = inp.appName,
                     esCaratulaParaPalette = false,
-                    playbackStatus = inp.playbackStatus
+                    playbackStatus = inp.playbackStatus,
+                    metadataOrigin = inp.metadataOrigin
                 )
         }
     }
@@ -214,12 +221,15 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
             appName = inp.appName,
             duracion = if (inp.perfil?.ignorarDuracion == true) 0L else inp.duracionRaw,
             posicion = inp.posicion,
+            playbackSpeed = inp.playbackSpeed,
+            positionUpdatedAtMs = inp.positionUpdatedAtMs,
             esCaratulaParaPalette = !esGenerica,
             shuffleOn = inp.shuffleOn,
             repeatMode = inp.repeatMode,
             soportaShuffle = inp.soportaShuffle,
             soportaRepeat = inp.soportaRepeat,
             soportaSeek = inp.soportaSeek,
-            playbackStatus = inp.playbackStatus
+            playbackStatus = inp.playbackStatus,
+            metadataOrigin = inp.metadataOrigin
         )
 }
