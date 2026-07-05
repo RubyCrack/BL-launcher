@@ -11,6 +11,9 @@ object Prefs {
         // ── Perfiles ──────────────────────────────────────────────────────
         const val SESION_ACTIVA      = "sesion_activa"
         const val SESION_CONFIRMADA  = "sesion_confirmada"
+        // Boot id (kernel) con el que se guardó la sesión: la sesión solo es válida
+        // dentro del mismo arranque de la radio. Ver core/common/BootSessionPolicy.
+        const val SESION_BOOT_ID     = "sesion_boot_id"
         const val PERFIL_ACTIVO      = "perfil_activo"
         const val PERFIL_POR_DEFECTO = "perfil_por_defecto"
         const val NOMBRE_PAPA        = "nombre_papa"

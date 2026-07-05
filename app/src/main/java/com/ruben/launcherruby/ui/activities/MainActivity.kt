@@ -28,6 +28,7 @@ import com.ruben.launcherruby.databinding.ActivityMainBinding
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.core.common.BootSessionPolicy
 import com.ruben.launcherruby.core.common.ImageDecode
 import com.ruben.launcherruby.core.common.LauncherBackgrounds
 import com.ruben.launcherruby.core.common.getSafeFloat
@@ -135,16 +136,34 @@ class MainActivity : AppCompatActivity() {
         locationListener = SafeLocationListener(this)
         configurarBackBloqueado()
 
-        val tieneHome       = intent?.hasCategory(Intent.CATEGORY_HOME)     == true
-        val sesion          = prefs.getString(Prefs.Key.SESION_ACTIVA, null)
-        val sesionConfirmada = prefs.getBoolean(Prefs.Key.SESION_CONFIRMADA, false)
+        val tieneHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
+
+        // FIX-BOOT-SESSION: la sesión solo vale dentro del mismo arranque de la radio.
+        // Antes SESION_ACTIVA sobrevivía al reinicio → al encender el coche se saltaba
+        // el selector de perfil directo a HomeActivity (pantalla negra de por medio).
+        val sesionDeEsteArranque = BootSessionPolicy.esMismoArranque(
+            prefs.getString(Prefs.Key.SESION_BOOT_ID, null),
+            BootSessionPolicy.leerBootIdActual()
+        )
+        if (!sesionDeEsteArranque) {
+            prefs.edit {
+                remove(Prefs.Key.SESION_ACTIVA)
+                remove(Prefs.Key.SESION_CONFIRMADA)
+                remove(Prefs.Key.SESION_BOOT_ID)
+            }
+        }
+        val sesion          = if (sesionDeEsteArranque) prefs.getString(Prefs.Key.SESION_ACTIVA, null) else null
+        val sesionConfirmada = sesionDeEsteArranque && prefs.getBoolean(Prefs.Key.SESION_CONFIRMADA, false)
 
         if (esAperturaDesdeCajon(intent)) {
             cerrarSesionDesdeLauncher(showToast = false)
             return
         }
 
-        if (tieneHome && sesion != null) { profilePrefs.setActiveProfile(sesion); lanzarLauncherDePerfil(sesion); return }
+        // FIX-HOME-RECREATE: al volver a Home en mitad de la sesión (mismo perfil) se
+        // reutiliza la HomeActivity existente (SINGLE_TOP) en vez de destruirla y
+        // recrearla; ver lanzarHomeInterno.
+        if (tieneHome && sesion != null) { profilePrefs.setActiveProfile(sesion); lanzarLauncherDePerfil(sesion, reutilizarHome = true); return }
         if (sesionConfirmada) {
             prefs.edit { remove(Prefs.Key.SESION_CONFIRMADA) }
             if (sesion != null) { profilePrefs.setActiveProfile(sesion); lanzarLauncherDePerfil(sesion); return }
@@ -173,6 +192,7 @@ class MainActivity : AppCompatActivity() {
         prefs.edit {
             remove(Prefs.Key.SESION_ACTIVA)
             remove(Prefs.Key.SESION_CONFIRMADA)
+            remove(Prefs.Key.SESION_BOOT_ID)
         }
         if (showToast) {
             android.widget.Toast.makeText(this, "Sesión cerrada", android.widget.Toast.LENGTH_SHORT).show()
@@ -596,25 +616,45 @@ class MainActivity : AppCompatActivity() {
         prefs.edit {
             putString(Prefs.Key.SESION_ACTIVA, perfil)
             putBoolean(Prefs.Key.SESION_CONFIRMADA, true)
+            // FIX-BOOT-SESSION: la sesión queda ligada a este arranque de la radio.
+            putString(Prefs.Key.SESION_BOOT_ID, BootSessionPolicy.leerBootIdActual())
         }
         lanzarLauncherDePerfil(perfil)
     }
 
-    private fun lanzarLauncherDePerfil(perfil: String) {
+    /**
+     * @param reutilizarHome true solo al restaurar la sesión del mismo arranque (pulsación
+     * de HOME a mitad de sesión, mismo perfil): reutiliza la HomeActivity viva con
+     * SINGLE_TOP. Tras una selección explícita de perfil se mantiene el recreate completo
+     * (false) para que tema/wallpaper del nuevo perfil se apliquen desde cero.
+     */
+    private fun lanzarLauncherDePerfil(perfil: String, reutilizarHome: Boolean = false) {
         val keyPaquete = if (perfil == "PAPA") Prefs.Key.PKG_PAPA else Prefs.Key.PKG_RUBEN
         val paquete = prefs.getString(keyPaquete, null)
-        if (paquete == packageName || paquete.isNullOrEmpty()) { lanzarHomeInterno(); return }
+        if (paquete == packageName || paquete.isNullOrEmpty()) { lanzarHomeInterno(reutilizarHome); return }
         packageManager.getLaunchIntentForPackage(paquete)?.let {
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP); startActivity(it); finish()
         } ?: manejarAppNoEncontrada(keyPaquete, paquete)
     }
 
-    private fun lanzarHomeInterno() { com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("startHome"); startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish() } // PerfProbe (temporary diagnostic)
+    private fun lanzarHomeInterno(reutilizarHome: Boolean = false) {
+        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("startHome") // PerfProbe (temporary diagnostic)
+        // FIX-HOME-RECREATE: sin SINGLE_TOP, CLEAR_TOP destruye la HomeActivity existente y
+        // crea otra en CADA pulsación de HOME → re-init completo del MapView GMS (churn
+        // térmico en el AC8257) y actividades destruidas retenidas por el hilo
+        // androidmapsapi-TilePrep del SDK (leak de 1,8 MB por instancia visto en LeakCanary).
+        // Mismo patrón que ya usaba HomeAutoLaunchController para el auto-return.
+        var flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        if (reutilizarHome) flags = flags or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        startActivity(Intent(this, HomeActivity::class.java).addFlags(flags))
+        finish()
+    }
 
     private fun manejarAppNoEncontrada(keyPaquete: String, paquete: String) {
         prefs.edit {
             remove(Prefs.Key.SESION_ACTIVA)
             remove(Prefs.Key.SESION_CONFIRMADA)
+            remove(Prefs.Key.SESION_BOOT_ID)
         }
         if (!::binding.isInitialized) inflarUI()
         mostrarSelectorLauncherPerfil(keyPaquete, paquete)

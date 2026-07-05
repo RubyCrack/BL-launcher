@@ -28,6 +28,9 @@ class BlackBirdApplication : Application() {
         // de campo fue de 2261ms y se colaba por debajo del umbral ANR sin dejar traza. 1800ms captura
         // esos parones sub-ANR (p.ej. el pico de carga del mapa) sin dispararse en jank normal.
         MainThreadWatchdog.install(this, stallThresholdMs = 1800L)
+        // Persiste los análisis de LeakCanary en filesDir/LeakTraces para que "Exportar
+        // diagnóstico" los incluya. Real solo en debug; en release es un stub no-op.
+        com.ruben.launcherruby.core.diagnostics.LeakCanaryInstaller.install(this)
         // Recupera y exporta en segundo plano sesiones CAN interrumpidas aunque el
         // autoarranque esté desactivado. startSession comparte el mismo executor y
         // queda ordenado después de esta recuperación.

@@ -7,6 +7,7 @@ import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
 import com.ruben.launcherruby.core.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
+import com.ruben.launcherruby.core.diagnostics.LeakTraceStore
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -23,7 +24,8 @@ class SettingsCanLogController(
     private val profilePrefs: ProfilePrefsManager,
     private val lifecycleScope: LifecycleCoroutineScope,
     private val requestStopWithPermission: () -> Unit,
-    private val chooseFolder: () -> Unit
+    private val chooseFolder: () -> Unit,
+    private val requestExportDiagnosticsWithPermission: () -> Unit
 ) {
 
     fun bind(tabBinding: TabGeneralHealthBinding) {
@@ -54,7 +56,14 @@ class SettingsCanLogController(
             updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
         }
         tabBinding.btnExportDiagnostics.setOnClickListener {
-            exportDiagnostics()
+            // FIX-EXPORT-PERMISSION: en API 28 sin carpeta SAF, exportLegacy exige
+            // WRITE_EXTERNAL_STORAGE. El botón de parar CAN ya pedía el permiso; este
+            // exportaba directo y fallaba siempre con "Falta permiso de escritura".
+            if (CanBusDiagnosticLogger.requiresLegacyWritePermission(context)) {
+                requestExportDiagnosticsWithPermission()
+            } else {
+                exportDiagnostics()
+            }
         }
         // Debug: simula una llamada para previsualizar la phone card en Home sin que llame nadie.
         // Cada toque cicla: entrante -> en llamada -> oculta. Volver a Home para ver el resultado.
@@ -116,11 +125,14 @@ class SettingsCanLogController(
             "Destino: ${CanBusDiagnosticLogger.exportDestinationLabel(context)}"
     }
 
-    private fun exportDiagnostics() {
+    /** Público: SettingsActivity lo relanza tras conceder el permiso de escritura. */
+    fun exportDiagnostics() {
         lifecycleScope.launch {
             val content = buildDiagnosticSnapshot()
             val status = withContext(DispatcherProvider.io) {
-                CanBusDiagnosticLogger.exportDiagnosticSnapshot(context, content)
+                // Los leaks de LeakCanary se adjuntan en IO (lectura de disco).
+                val report = content + LeakTraceStore.buildReportSection(context)
+                CanBusDiagnosticLogger.exportDiagnosticSnapshot(context, report)
             }
             AlertUtils.show(context, status)
         }
