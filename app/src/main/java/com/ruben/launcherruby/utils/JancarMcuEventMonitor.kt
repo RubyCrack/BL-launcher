@@ -59,7 +59,7 @@ object JancarMcuEventMonitor {
 
             val logLine = "[${System.currentTimeMillis()}] $action | extras: $extrasDump"
             Log.d(TAG, logLine)
-            com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.log(logLine)
+            com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger.log(logLine)
             logStructuredMcuEvent(action, intent)
             logAutochipsCanIfPresent(action, intent)
 
@@ -77,7 +77,7 @@ object JancarMcuEventMonitor {
                 handleStateUpdate(current, action, intent)
             }
             if (action == ACTION_ACC && wasAccActive && !_state.value.accActive) {
-                com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.flushNow()
+                com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger.flushNow()
             }
         }
     }
@@ -204,7 +204,7 @@ object JancarMcuEventMonitor {
         val light = intent.getStringExtra(EXTRA_LIGHT).orEmpty()
         val speed = intent.getStringExtra(EXTRA_SPEED).orEmpty()
         val steering = intent.getStringExtra(EXTRA_STEERING_WHEEL).orEmpty()
-        com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.log(
+        com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger.log(
             "CEM_CAN power=${power.ifBlank { "--" }} " +
                 "gearBox=${gearBox.ifBlank { "--" }} " +
                 "light=${light.ifBlank { "--" }} " +
@@ -227,7 +227,7 @@ object JancarMcuEventMonitor {
     }
 
     private fun logDiagnostic(message: String) {
-        com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.log(message)
+        com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger.log(message)
     }
 
     private const val EXTRA_POWER = "power"

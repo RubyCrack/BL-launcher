@@ -2,7 +2,7 @@ package com.ruben.launcherruby.ui.home.telemetry
 
 import android.content.Context
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel

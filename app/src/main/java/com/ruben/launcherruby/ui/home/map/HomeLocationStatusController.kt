@@ -1,6 +1,6 @@
 package com.ruben.launcherruby.ui.home.map
 
-import com.ruben.launcherruby.core.common.getSafeFloat
+import com.ruben.launcherruby.core.prefs.getSafeFloat
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -24,13 +24,13 @@ import androidx.core.graphics.toColorInt
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
-import com.ruben.launcherruby.core.diagnostics.GpsRateSummaryWindow
+import com.ruben.launcherruby.core.diagnostics.recording.GpsRateSummaryWindow
 import com.ruben.launcherruby.core.prefs.Prefs
-import com.ruben.launcherruby.features.maps.GnssFixQuality
-import com.ruben.launcherruby.features.maps.GnssFixQualityResolver
-import com.ruben.launcherruby.features.maps.GpsIndicatorPolicy
-import com.ruben.launcherruby.features.maps.GpsIndicatorState
-import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import com.ruben.launcherruby.features.maps.location.GnssFixQuality
+import com.ruben.launcherruby.features.maps.location.GnssFixQualityResolver
+import com.ruben.launcherruby.features.maps.location.GpsIndicatorPolicy
+import com.ruben.launcherruby.features.maps.location.GpsIndicatorState
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

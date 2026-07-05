@@ -20,11 +20,11 @@ import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityAdminBinding
-import com.ruben.launcherruby.core.common.AlertUtils
-import com.ruben.launcherruby.core.common.FileUtils
-import com.ruben.launcherruby.core.common.ImageDecode
-import com.ruben.launcherruby.core.common.ocultarBarrasSistema
-import com.ruben.launcherruby.core.common.putCoordinate
+import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.core.storage.FileUtils
+import com.ruben.launcherruby.ui.common.image.ImageDecode
+import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
+import com.ruben.launcherruby.core.prefs.putCoordinate
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager

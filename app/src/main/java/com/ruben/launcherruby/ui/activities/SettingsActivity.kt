@@ -1,7 +1,7 @@
 package com.ruben.launcherruby.ui.activities
 
-import com.ruben.launcherruby.core.common.ocultarBarrasSistema
-import com.ruben.launcherruby.core.common.putCoordinate
+import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
+import com.ruben.launcherruby.core.prefs.putCoordinate
 import com.ruben.launcherruby.ui.settings.SettingsDisplayController
 import com.ruben.launcherruby.ui.settings.SettingsFeaturesController
 import com.ruben.launcherruby.ui.settings.SettingsGeneralController
@@ -68,8 +68,8 @@ import com.ruben.launcherruby.databinding.TabGeneralPermisosBinding
 import com.ruben.launcherruby.databinding.TabGeneralRadioBinding
 import com.ruben.launcherruby.databinding.TabGeneralUpdateBinding
 import com.ruben.launcherruby.databinding.TabUserProfileBinding
-import com.ruben.launcherruby.core.common.AlertUtils
-import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
@@ -986,10 +986,10 @@ class SettingsActivity : AppCompatActivity() {
      * detienen en el mismo punto. flushNow/stop son no-op si no estaban activos.
      */
     private fun detenerRegistrosCanYPerf() {
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.stop(this)
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.stop(this)
         // FrameMetricsLogger (claude_proposal 2026-06-26): el registro FPS comparte destino y permiso
         // legacy con el CAN, así que se detiene/exporta en el mismo punto. No-op si no estaba activo.
-        com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger.stop(this)
+        com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger.stop(this)
         CanBusDiagnosticLogger.stopSession()
     }
 

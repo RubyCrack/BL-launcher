@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.core.diagnostics
 
 import android.content.Context
+import com.ruben.launcherruby.core.diagnostics.crash.LeakTraceStore
 import leakcanary.EventListener
 import leakcanary.LeakCanary
 

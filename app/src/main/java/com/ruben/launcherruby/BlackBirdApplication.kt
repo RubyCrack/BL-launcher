@@ -1,20 +1,20 @@
 package com.ruben.launcherruby
 
-import com.ruben.launcherruby.core.common.AlertUtils
+import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.prefs.Prefs
-import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import android.app.Application
 import android.content.Context
 import com.ruben.launcherruby.hardware.apps.AppRegistryManager
-import com.ruben.launcherruby.hardware.canbus.JancarCarServiceClient
-import com.ruben.launcherruby.hardware.canbus.JancarCanBusClient
-import com.ruben.launcherruby.hardware.canbus.JancarExternCanClient
+import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
+import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
+import com.ruben.launcherruby.hardware.canbus.client.JancarExternCanClient
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
-import com.ruben.launcherruby.core.common.OfflineCrashReporter
-import com.ruben.launcherruby.core.common.MainThreadWatchdog
+import com.ruben.launcherruby.core.diagnostics.crash.OfflineCrashReporter
+import com.ruben.launcherruby.core.diagnostics.performance.MainThreadWatchdog
 
 class BlackBirdApplication : Application() {
     override fun onCreate() {
@@ -46,10 +46,10 @@ class BlackBirdApplication : Application() {
 
         val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         if (prefs.getBoolean(Prefs.Key.AUTO_START_CAN_LOG, Prefs.Default.AUTO_START_CAN_LOG)) {
-            com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger.startSession(this, silent = true)
+            com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger.startSession(this, silent = true)
             // Retrasar el Toast 5 segundos para asegurar que el WindowManager de la radio ha cargado y no crashee
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                com.ruben.launcherruby.core.common.AlertUtils.show(this, "Registro CAN Auto-Iniciado")
+                com.ruben.launcherruby.ui.common.AlertUtils.show(this, "Registro CAN Auto-Iniciado")
             }, 5000)
         }
     }

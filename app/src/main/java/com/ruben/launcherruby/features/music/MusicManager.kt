@@ -1,6 +1,6 @@
 package com.ruben.launcherruby.features.music
 
-import com.ruben.launcherruby.core.diagnostics.ChangedOrHeartbeatGate
+import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -18,7 +18,7 @@ import com.ruben.launcherruby.features.music.session.NativeRadioAutoReturnGate
 import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProcess
 import com.ruben.launcherruby.features.music.session.SessionSelector
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
-import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
@@ -145,7 +145,7 @@ class MusicManager(
         private const val APP_PACKAGE = "com.ruben.launcherruby"
         // Margen sobre la ventana optimista para que la política ya haya vencido al re-resolver.
         private const val ROLLBACK_SLACK_MS = 50L
-        private const val NOTIFICATION_RECEIVER_CLASS = "com.ruben.launcherruby.core.common.NotificationReceiver"
+        private const val NOTIFICATION_RECEIVER_CLASS = "com.ruben.launcherruby.core.notifications.NotificationReceiver"
         // Deuda técnica V4: sesión 0 captura audio global en Android 9/10,
         // pero Android 11+ lo restringe. Mantener fallback futuro por sesión real.
 

@@ -56,17 +56,17 @@ import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupHealthController
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
-import com.ruben.launcherruby.core.common.AlertUtils
-import com.ruben.launcherruby.core.common.LauncherBackgrounds
-import com.ruben.launcherruby.core.common.SolarDaylightCalculator
-import com.ruben.launcherruby.core.common.getSafeString
+import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.core.theme.LauncherBackgrounds
+import com.ruben.launcherruby.features.maps.location.SolarDaylightCalculator
+import com.ruben.launcherruby.core.prefs.getSafeString
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
-import com.ruben.launcherruby.core.common.ocultarBarrasSistema
-import com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger
-import com.ruben.launcherruby.core.diagnostics.DiagnosticRecordingPolicy
-import com.ruben.launcherruby.core.diagnostics.ChangedOrHeartbeatGate
-import com.ruben.launcherruby.core.diagnostics.FrameSectionPolicy
+import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
+import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingPolicy
+import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
+import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -75,7 +75,7 @@ import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapFallbackPolicy
 import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.features.maps.MapSafetyState
-import com.ruben.launcherruby.features.maps.NavigationState
+import com.ruben.launcherruby.features.maps.navigation.NavigationState
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.policy.MusicAccessPolicy
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
@@ -83,7 +83,7 @@ import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
-import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.views.RadioWaveView
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
@@ -376,7 +376,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.binding.start")
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.binding.start")
         val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
         dashboardActual = tipo
 
@@ -387,8 +387,8 @@ class HomeActivity : AppCompatActivity() {
             "performance" -> Binding.Performance(ActivityHomePerformanceBinding.inflate(layoutInflater).also { setContentView(it.root) })
             else -> Binding.Classic(ActivityHomeBinding.inflate(layoutInflater).also { setContentView(it.root) })
         }
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.contentView.ready:$tipo")
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.attachFrames(this, "Home") // PerfProbe (temporary diagnostic)
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.contentView.ready:$tipo")
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.attachFrames(this, "Home") // PerfProbe (temporary diagnostic)
 
         // PERF: el windowBackground (@color/home_launch_bg) solo sirve para evitar
         // el flash blanco durante el arranque en frío. Una vez inflado el contenido
@@ -397,7 +397,7 @@ class HomeActivity : AppCompatActivity() {
         window.setBackgroundDrawable(null)
 
         initViews()
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.views.ready")
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.views.ready")
         aplicarPerformanceTachoWidget()
         window.ocultarBarrasSistema()
         configurarBotones()
@@ -416,16 +416,16 @@ class HomeActivity : AppCompatActivity() {
         startupHealthController.scheduleCheck()
         startNeedleSweepAnimation()
         limpiarFondoArranqueTrasPrimerFrame()
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.shell.ready")
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.shell.ready")
     }
 
     private fun scheduleMapInitializationAfterFirstFrame(savedInstanceState: Bundle?) {
         mapInitializationPending = true
         pendingMapSavedState = savedInstanceState
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.deferred")
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.deferred")
         window.decorView.doOnPreDraw {
             mapFirstFrameReached = true
-            com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.shell.preDraw")
+            com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.shell.preDraw")
             window.decorView.post(mapInitializationRunnable)
         }
     }
@@ -441,7 +441,7 @@ class HomeActivity : AppCompatActivity() {
         if (!canInitialize) return false
 
         mapInitializationPending = false
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.inflate.start")
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.start")
         if (dashboardActual == "card") {
             inflarComponentesPesados()
         } else {
@@ -451,7 +451,7 @@ class HomeActivity : AppCompatActivity() {
                 mapInflated = true
             }
         }
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.inflate.end")
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.end")
         inicializarMapaPostLaunch(pendingMapSavedState)
         pendingMapSavedState = null
         // DESPUÉS de crear mapManager: así aplicarModoNoche() ejecuta setModoNoche() sobre el mapa
@@ -459,7 +459,7 @@ class HomeActivity : AppCompatActivity() {
         // ultimoEstadoNoche, el mapa nunca recibiría el estado real de noche al arrancar (en estilo
         // "auto" se quedaba con el default esModoNocheActivo=true). reaplicar resetea esa guarda.
         reaplicarModoNochePostInflate()
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.init.end")
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.init.end")
         publishFrameMetricsSection()
         return true
     }
@@ -565,7 +565,7 @@ class HomeActivity : AppCompatActivity() {
             context = this,
             mapView = mv,
             onMapLoaded = {
-                com.ruben.launcherruby.core.diagnostics.PerfProbe.mark("Home.map.loaded")
+                com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.loaded")
                 val shield = bindingRoot.findViewById<View>(R.id.mapFlashbangShield)
                 val allowsMotion = prefsCache.motion.transitions
                 if (allowsMotion) {
@@ -1168,10 +1168,10 @@ class HomeActivity : AppCompatActivity() {
                 radarAhead = radar?.ahead == true,
                 canLogActive = canLogActiveForSafety,
                 // PerfProbe (temporary diagnostic): distingue PERF activo de solo-CAN en el badge.
-                perfLogActive = com.ruben.launcherruby.core.diagnostics.PerfProbe.isActive,
+                perfLogActive = com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.isActive,
                 rangeKm = latestRangeKmForSafety,
                 // Sesión FPS por apartado (arrancada desde Settings); confirma en Home que graba.
-                fpsLogActive = com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger.isActive
+                fpsLogActive = com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger.isActive
             )
         }
         views.safeRouteViewCard?.let(::apply)
@@ -2053,13 +2053,13 @@ class HomeActivity : AppCompatActivity() {
     private fun alternarRegistroCanBusDesdeHome() {
         // FrameMetricsLogger (claude_proposal 2026-06-26): si hay una sesión FPS en curso, NO
         // arranques CAN aquí — su I/O de disco contaminaría la medición de frames (son excluyentes).
-        if (com.ruben.launcherruby.core.diagnostics.FrameMetricsLogger.isActive) {
+        if (com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger.isActive) {
             AlertUtils.show(applicationContext, "Registro FPS en curso — páralo en Ajustes antes de grabar CAN")
             return
         }
         when (DiagnosticRecordingPolicy.next(
             canActive = CanBusDiagnosticLogger.isAcceptingEvents,
-            perfActive = com.ruben.launcherruby.core.diagnostics.PerfProbe.isActive,
+            perfActive = com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.isActive,
             handoffInProgress = logHandoffInProgress
         )) {
             DiagnosticRecordingPolicy.Action.START_CAN -> {
@@ -2088,7 +2088,7 @@ class HomeActivity : AppCompatActivity() {
     private fun stopCanThenStartPerformance() {
         val appCtx = applicationContext
         CanBusDiagnosticLogger.stopSession(silent = true) { canSaved ->
-            com.ruben.launcherruby.core.diagnostics.PerfProbe.start(appCtx)
+            com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.start(appCtx)
             logHandoffInProgress = false
             if (!isDestroyed) actualizarPerformanceSafetyWidget()
             AlertUtils.show(
@@ -2101,7 +2101,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun stopPerformanceFromHome() {
         val appCtx = applicationContext
-        com.ruben.launcherruby.core.diagnostics.PerfProbe.stop(this) { saved ->
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.stop(this) { saved ->
             AlertUtils.show(appCtx, if (saved) "Performance guardado" else "No se pudo guardar Performance")
         }
         actualizarPerformanceSafetyWidget()

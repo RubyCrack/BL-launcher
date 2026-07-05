@@ -7,10 +7,10 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.ImageView
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.ruben.launcherruby.core.common.AlertUtils
-import com.ruben.launcherruby.core.common.FileUtils
-import com.ruben.launcherruby.core.common.ImageDecode
-import com.ruben.launcherruby.core.common.LauncherBackgrounds
+import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.core.storage.FileUtils
+import com.ruben.launcherruby.ui.common.image.ImageDecode
+import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.CoroutineDispatcher

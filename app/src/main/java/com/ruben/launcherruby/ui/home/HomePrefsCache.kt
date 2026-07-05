@@ -1,7 +1,7 @@
 package com.ruben.launcherruby.ui.home
 
 import android.content.SharedPreferences
-import com.ruben.launcherruby.core.common.getSafeString
+import com.ruben.launcherruby.core.prefs.getSafeString
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager

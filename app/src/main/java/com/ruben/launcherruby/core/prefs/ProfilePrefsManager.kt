@@ -1,8 +1,8 @@
 package com.ruben.launcherruby.core.prefs
 
-import com.ruben.launcherruby.core.common.getSafeCoordinate
-import com.ruben.launcherruby.core.common.getSafeString
-import com.ruben.launcherruby.core.common.putCoordinate
+import com.ruben.launcherruby.core.prefs.getSafeCoordinate
+import com.ruben.launcherruby.core.prefs.getSafeString
+import com.ruben.launcherruby.core.prefs.putCoordinate
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.GuardedBy
