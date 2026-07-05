@@ -21,6 +21,7 @@ import com.ruben.launcherruby.databinding.TabGeneralExitBinding
 import com.ruben.launcherruby.databinding.TabGeneralRadioBinding
 import com.ruben.launcherruby.databinding.TabGeneralUpdateBinding
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
+import com.ruben.launcherruby.features.music.NativeRadioContinuityProcess
 import com.ruben.launcherruby.hardware.canbus.CanBusDiagnosticLogger
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,7 +54,13 @@ class SettingsGeneralController(
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
-                    if (!JancarAppCatalog.launch(activity, entry)) {
+                    val launched = JancarAppCatalog.launch(activity, entry)
+                    NativeRadioContinuityProcess.recordLaunch(
+                        packageName = entry.packageName,
+                        launched = launched,
+                        route = "radio_settings"
+                    )
+                    if (!launched) {
                         AlertUtils.show(activity, "No se pudo abrir ${entry.label}")
                     }
                 }

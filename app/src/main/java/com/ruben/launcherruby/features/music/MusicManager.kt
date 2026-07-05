@@ -147,7 +147,6 @@ class MusicManager(
         private const val ACTION_FM_SEEK_NEXT = "fmradio.seek.next"
         private const val ACTION_FM_SEEK_PREVIOUS = "fmradio.seek.previous"
         private const val AUTO_RESUME_LAUNCH_WINDOW_MS = 30_000L
-        private const val NATIVE_RADIO_CONTINUITY_WINDOW_MS = 12L * 60L * 60L * 1_000L
         private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
 
         private val RADIO_STATES = setOf(
@@ -325,8 +324,6 @@ class MusicManager(
         profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
     private val autoResumeLaunchRequests = AutoResumeLaunchRequests(AUTO_RESUME_LAUNCH_WINDOW_MS)
     private val nativeRadioAutoReturnGate = NativeRadioAutoReturnGate(AUTO_RESUME_LAUNCH_WINDOW_MS)
-    private val nativeRadioContinuityGate =
-        NativeRadioContinuityGate(NATIVE_RADIO_CONTINUITY_WINDOW_MS)
     private val autoResumeLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
     private var homeForeground = false
     var onAutoResumeReady: ((String) -> Unit)? = null
@@ -429,7 +426,6 @@ class MusicManager(
         debounceJob?.cancel()
         debounceJob = null
         nativeRadioAutoReturnGate.clear()
-        nativeRadioContinuityGate.clear()
         homeForeground = false
 
         controladorActivo?.unregisterCallback(mediaCallback)
@@ -460,7 +456,7 @@ class MusicManager(
             else ctrl.transportControls.play()
         } else {
             paquetePreferido?.let { pkg ->
-                JancarAppCatalog.launch(context, pkg, Intent.FLAG_ACTIVITY_NEW_TASK)
+                seleccionarApp(pkg)
             }
         }
     }
@@ -611,15 +607,13 @@ class MusicManager(
     }
 
     private fun armNativeRadioContinuity(packageName: String, nowMs: Long) {
-        if (!nativeRadioContinuityGate.arm(
+        if (!NativeRadioContinuityProcess.recordLaunch(
                 packageName = packageName,
-                isNativeRadio = JancarAppCatalog.isNativeRadioPackage(packageName),
+                launched = true,
+                route = "music_manager",
                 nowMs = nowMs
             )
         ) return
-        CanBusDiagnosticLogger.log(
-            "IRADIO_CONTINUITY_ARMED package=$packageName elapsedMs=$nowMs"
-        )
         intentarContinuidadRadio(JancarMediaSourceClient.source.value)
     }
 
@@ -720,7 +714,7 @@ class MusicManager(
 
     private fun intentarContinuidadRadio(source: Int) {
         val nowMs = SystemClock.elapsedRealtime()
-        val recovery = nativeRadioContinuityGate.evaluate(
+        val recovery = NativeRadioContinuityProcess.evaluate(
             homeForeground = homeForeground,
             radioActive = JancarMediaSourceClient.isRadioSource(source),
             noMediaActive = JancarMediaSourceClient.isNoMediaSource(source),
@@ -761,6 +755,7 @@ class MusicManager(
             }.distinctUntilChanged().collect { signal ->
                 if (generation != lifecycleGeneration.get()) return@collect
                 intentarRetornoRadioNativa(signal)
+                if (JancarMediaSourceClient.isRadioSource(signal.source)) requestUpdate()
             }
         }
     }
@@ -1020,6 +1015,7 @@ class MusicManager(
         val c = compatController
         val acciones = c?.playbackState?.actions ?: 0L
         val shuffleMode = c?.shuffleMode
+        val nativeRadio = JancarRadioClient.snapshot.value.takeIf { fuenteEsRadioNativa(pkg) }
 
         val result = stateBuilder.build(
             MusicStateBuilder.Inputs(
@@ -1036,6 +1032,8 @@ class MusicManager(
                 duracionRaw = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
                 posicion = playbackState?.position ?: 0L,
                 perfilFallbackEsRadioNativa = perfilPara(pkg)?.esRadioNativa == true,
+                nativeRadioStationName = nativeRadio?.stationName.orEmpty(),
+                nativeRadioFrequency = nativeRadio?.fmFrequencyLabel.orEmpty(),
                 shuffleOn = shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL ||
                     shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_GROUP,
                 repeatMode = c?.repeatMode ?: android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE,

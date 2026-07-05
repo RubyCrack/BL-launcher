@@ -70,4 +70,17 @@ class JancarRadioClientTest {
         assertTrue(JancarRadioClient.RadioSnapshot(freqRaw = 100300).hasKnownFrequency)
         assertTrue(JancarRadioClient.RadioSnapshot(freqRaw = 1000).hasKnownFrequency)
     }
+
+    @Test fun fmFrequencyLabel_formatsPlausibleFmValuesWithUnit() {
+        assertEquals(
+            "100.3 MHz",
+            JancarRadioClient.RadioSnapshot(freqRaw = 100300).fmFrequencyLabel
+        )
+        assertEquals(
+            "87.5 MHz",
+            JancarRadioClient.RadioSnapshot(freqRaw = 8750).fmFrequencyLabel
+        )
+        assertEquals("", JancarRadioClient.RadioSnapshot(freqRaw = 1000).fmFrequencyLabel)
+        assertEquals("", JancarRadioClient.RadioSnapshot().fmFrequencyLabel)
+    }
 }
