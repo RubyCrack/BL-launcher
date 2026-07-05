@@ -928,14 +928,14 @@ class HomeActivity : AppCompatActivity() {
 
         // La radio nativa sin carátula se muestra como una pista normal: el icono de la app
         // de radio ocupa el hueco de la carátula (lo carga mostrarIconoRadioEnCaratula /
-        // manejarSinCaratula), con el nombre de emisora como título, su onda y los controles
-        // de emisora. La línea de "artista" se oculta porque la radio no la tiene. (Antes este
-        // modo ocultaba la carátula y mostraba texto gigante de sintonizador.)
+        // manejarSinCaratula), con el nombre RDS como título, la frecuencia como subtítulo,
+        // su onda y los controles de emisora. (Antes este modo ocultaba la carátula y mostraba
+        // texto gigante de sintonizador.)
         views.albumCard?.apply { animate().cancel(); visibility = View.VISIBLE; alpha = 1f }
         views.imgAlbum?.apply { animate().cancel(); visibility = View.VISIBLE; alpha = 1f }
         views.txtArtistAndAlbum?.apply {
             animate().cancel()
-            visibility = if (activar) View.GONE else View.VISIBLE
+            visibility = if (activar && text.isNullOrBlank()) View.GONE else View.VISIBLE
             alpha = 1f
         }
         views.albumGlowView?.apply {
@@ -2120,8 +2120,8 @@ class HomeActivity : AppCompatActivity() {
         private const val REQ_RECORD_AUDIO = 1001
         private const val REQ_CAN_LOG_WRITE_STORAGE = 1002
         private const val GATING_TACHO_MS = 25L
-        private const val FM_WAVE_HEIGHT_DP = 104f
-        private const val FM_WAVE_CARD_HEIGHT_DP = 72f
+        private const val FM_WAVE_HEIGHT_DP = 72f
+        private const val FM_WAVE_CARD_HEIGHT_DP = 52f
         private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
         private const val REDUCE_MOTION_SPEED_THRESHOLD_KMH = 30
         private const val SOLAR_LOCATION_REFRESH_DISTANCE_M = 10_000f

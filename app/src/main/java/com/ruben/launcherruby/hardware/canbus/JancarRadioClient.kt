@@ -48,6 +48,10 @@ object JancarRadioClient {
         val hasKnownFrequency: Boolean
             get() = freqRaw != UNKNOWN_INT
 
+        /** Frecuencia FM lista para UI; vacía para valores desconocidos o bandas no FM. */
+        val fmFrequencyLabel: String
+            get() = freqFmGuess().takeUnless { it == "--" }?.let { "$it MHz" }.orEmpty()
+
         /** ¿Algún getter devolvió dato útil sin necesidad de abrir el tuner? Pregunta clave del test real. */
         val gettersRespondedWithoutOpen: Boolean
             get() = freqRaw != UNKNOWN_INT || band != UNKNOWN_INT ||

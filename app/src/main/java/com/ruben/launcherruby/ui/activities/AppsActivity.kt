@@ -16,6 +16,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.features.music.NativeRadioContinuityProcess
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -163,6 +164,11 @@ class AppsActivity : AppCompatActivity() {
                 } ?: false
             }.getOrDefault(false)
         }
+        NativeRadioContinuityProcess.recordLaunch(
+            packageName = app.packageName,
+            launched = abierta,
+            route = "app_drawer"
+        )
         if (!abierta) {
             android.util.Log.w("AppsActivity", "No se pudo abrir ${app.packageName}/${app.activityName}")
             android.widget.Toast.makeText(

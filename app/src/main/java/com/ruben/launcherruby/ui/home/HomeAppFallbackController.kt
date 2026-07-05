@@ -12,6 +12,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.features.music.NativeRadioContinuityProcess
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -44,7 +45,7 @@ class HomeAppFallbackController(
         saveSelection: (String) -> Unit,
         fallbackUrl: String? = null
     ) {
-        if (JancarAppCatalog.launch(activity, currentPackage)) return
+        if (launchTracked(currentPackage)) return
         if (selectorPending || activeDialog != null) return
 
         selectorPending = true
@@ -55,7 +56,7 @@ class HomeAppFallbackController(
 
                 showSelector(title, apps) { packageName ->
                     saveSelection(packageName)
-                    if (!JancarAppCatalog.launch(activity, packageName) && fallbackUrl != null) {
+                    if (!launchTracked(packageName) && fallbackUrl != null) {
                         activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUrl)))
                     }
                 }
@@ -65,6 +66,16 @@ class HomeAppFallbackController(
                 selectorPending = false
             }
         }
+    }
+
+    private fun launchTracked(packageName: String): Boolean {
+        val launched = JancarAppCatalog.launch(activity, packageName)
+        NativeRadioContinuityProcess.recordLaunch(
+            packageName = packageName,
+            launched = launched,
+            route = "home_fallback"
+        )
+        return launched
     }
 
     private fun loadLauncherApps(): List<Pair<String, String>> {

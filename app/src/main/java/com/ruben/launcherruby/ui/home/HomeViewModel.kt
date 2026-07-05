@@ -176,7 +176,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             musicManager.state.collectLatest { state ->
                 val tituloMostrable = when {
                     state.esRadioNativaSinCaratula ->
-                        state.frecuenciaRadio.ifBlank { state.titulo }.ifBlank { state.appName }.ifBlank { "FM" }
+                        state.titulo.ifBlank { state.frecuenciaRadio }.ifBlank { state.appName }.ifBlank { "Radio FM" }
                     state.titulo.isNotBlank() -> state.titulo
                     state.appName.isNotBlank() -> state.appName
                     else -> getApplication<Application>().getString(R.string.sin_reproduccion)

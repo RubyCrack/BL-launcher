@@ -51,6 +51,9 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
         val posicion: Long,
         /** perfilPara(packageName)?.esRadioNativa == true, resuelto por el caller. */
         val perfilFallbackEsRadioNativa: Boolean,
+        /** Nombre RDS y frecuencia leídos directamente de IRadio para la fuente OEM nativa. */
+        val nativeRadioStationName: String,
+        val nativeRadioFrequency: String,
         val shuffleOn: Boolean,
         val repeatMode: Int,
         val soportaShuffle: Boolean,
@@ -149,15 +152,18 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
         esRadioNativaSinCaratula: Boolean
     ): MusicManager.MusicState {
         if (esRadioNativaSinCaratula) {
-            val frecuencia = radioDetector.extraerFrecuencia(inp.titulo)
-                ?: radioDetector.extraerFrecuencia(inp.artista)
-                ?: ""
-            val textoPrincipal = frecuencia.ifBlank {
-                inp.titulo.ifBlank { inp.perfil?.nombreMostrable ?: "FM" }
+            val frecuencia = inp.nativeRadioFrequency.ifBlank {
+                radioDetector.extraerFrecuencia(inp.titulo)
+                    ?: radioDetector.extraerFrecuencia(inp.artista)
+                    ?: ""
+            }
+            val emisora = inp.nativeRadioStationName.trim()
+            val textoPrincipal = emisora.ifBlank {
+                frecuencia.ifBlank { "Radio FM" }
             }
             return MusicManager.MusicState(
                 titulo = textoPrincipal,
-                artista = "",
+                artista = if (emisora.isNotBlank()) frecuencia else "",
                 reproduciendo = inp.reproduciendo,
                 paqueteApp = inp.paqueteVisual,
                 appName = inp.appName,
