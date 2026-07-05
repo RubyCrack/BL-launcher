@@ -57,6 +57,21 @@ object JancarAppCatalog {
             listOf("com.jancar.bt.ui.MainActivity", "com.jancar.bluetooth.ui.MainActivity", "com.jancar.bluetooth.ui.activity.BtMainActivity")
         ),
         Entry("Música Bluetooth", PKG_MUSIC, listOf("com.jancar.music.activity.BTMusicActivity", "com.jancar.music.activity.MainActivity")),
+        // Tile "Música" (reproductor local) del HOME OEM: misma app que BT música pero otra
+        // activity. Candidatos sin verificar en exports; resolveComponent solo inyecta la que
+        // exista y esté exportada (riesgo cero). Si ambas entradas resuelven a la misma activity,
+        // el drawer las colapsa por (paquete, activity).
+        Entry("Música", PKG_MUSIC, listOf(
+            "com.jancar.music.activity.MainActivity",
+            "com.jancar.music.activity.LocalMusicActivity",
+            "com.jancar.music.ui.activity.MusicMainActivity"
+        )),
+        // Tile "Configuraciones" (ajustes Jancar del vehículo/radio, distinto de com.android.settings).
+        Entry("Configuraciones", "com.jancar.settings", listOf(
+            "com.jancar.settings.ui.activity.MainActivity",
+            "com.jancar.settings.ui.activity.SettingsMainActivity",
+            "com.jancar.settings.MainActivity"
+        )),
         Entry("AV-IN", "com.jancar.avin", listOf("com.jancar.avin.MainActivity", "com.jancar.avin.ui.activity.AVInputActivity")),
         Entry("CarPlay", "com.autochips.carplayapp", listOf("com.autochips.carplayapp.CarPlayActivity")),
         Entry("Android Auto", "com.google.android.projection.sink", listOf("com.google.android.projection.sink.ui.AndroidAutoActivity")),
@@ -77,6 +92,19 @@ object JancarAppCatalog {
             "com.zjinnova.zlink.MainActivity",
             "com.zjinnova.zlink.ZlinkActivity",
             "com.zjinnova.zlink.activity.MainActivity"
+        )),
+        // Tiles de las páginas 2-3 del HOME OEM (fotos 2026-07-05). Verificadas en el export
+        // del launcher chino: com.jancar.manual_com.jancar.manual.MainActivity (componente
+        // explícito) y com.jancar.dabpro.MainActivity. FMTxEMActivity existe en el export de
+        // MediaTek; si no está exportada, resolveComponent la descarta sola.
+        Entry("Manual", "com.jancar.manual", listOf("com.jancar.manual.MainActivity")),
+        Entry("DAB+", "com.jancar.dabpro", listOf("com.jancar.dabpro.MainActivity")),
+        Entry("DAB+ Player", "com.ex.dabplayer.pad", listOf(
+            "com.ex.dabplayer.pad.MainActivity",
+            "com.ex.dabplayer.pad.activity.MainActivity"
+        )),
+        Entry("FM Transmitter", "com.mediatek.FMTransmitter", listOf(
+            "com.mediatek.FMTransmitter.FMTxEMActivity"
         ))
     )
 
