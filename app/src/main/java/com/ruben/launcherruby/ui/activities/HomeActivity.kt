@@ -77,6 +77,8 @@ import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.NavigationState
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.features.music.MusicAccessPolicy
+import com.ruben.launcherruby.features.music.PlaybackStatus
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.hardware.apps.AppIconCache
@@ -245,11 +247,7 @@ class HomeActivity : AppCompatActivity() {
             progressStyle = { prefsCache.musicProgressStyle },
             currentState = { ultimoEstado },
             lastTimestamp = { ultimoTimestamp },
-            isActivityGone = { isDestroyed || isFinishing },
-            onSeekApplied = { updated, nowMs ->
-                ultimoEstado = updated
-                ultimoTimestamp = nowMs
-            }
+            isActivityGone = { isDestroyed || isFinishing }
         )
     }
     private val radioWaveController by lazy {
@@ -655,6 +653,7 @@ class HomeActivity : AppCompatActivity() {
         thermalRenderLevel = LauncherEventBus.health.value.thermalLevel
         aplicarPresupuestoTermico(thermalRenderLevel)
         musicManager.iniciar()
+        viewModel.refreshMusicPresentation()
         musicManager.onHomeForegroundChanged(true)
         viewModel.weatherManager.refrescarPreferencias()
         iniciarGPS()
@@ -2016,7 +2015,19 @@ class HomeActivity : AppCompatActivity() {
         // marcha. El botón Play se oculta en radio nativa sin carátula, así que un toque en cualquier
         // parte de la tarjeta no debe enviar pause() a la sesión activa.
         views.musicWidget?.setOnClickListener {
-            if (musicManager.esRadioActiva() && !musicManager.estaReproduciendo()) musicManager.togglePlayPause()
+            val musicState = musicManager.state.value
+            val showAccessGuidance = MusicAccessPolicy.shouldShowGuidance(
+                notificationAccessEnabled = musicManager.tienePermisoNotificaciones(),
+                hasActiveMedia = musicState.paqueteApp.isNotBlank() ||
+                    musicState.playbackStatus != PlaybackStatus.IDLE
+            )
+            if (showAccessGuidance) {
+                runCatching {
+                    startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+                }
+            } else if (musicManager.esRadioActiva() && !musicManager.estaReproduciendo()) {
+                musicManager.togglePlayPause()
+            }
         }
         classicUi?.let { b ->
             views.btnModoNoche?.setOnClickListener { modoNocheForzado = if (_modoNocheForzado == "auto") "on" else if (_modoNocheForzado == "on") "off" else "auto"; aplicarModoNoche() }

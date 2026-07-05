@@ -10,6 +10,13 @@ data class TrackMetadata(
         get() = title.isNotBlank() || artist.isNotBlank() || album.isNotBlank()
 }
 
+enum class MetadataOrigin { MEDIA_SESSION, OEM_BLUETOOTH, CACHE, NONE }
+
+data class ResolvedTrackMetadata(
+    val metadata: TrackMetadata = TrackMetadata(),
+    val origin: MetadataOrigin = MetadataOrigin.NONE
+)
+
 /** Resolves short A2DP metadata gaps without leaking a previous Bluetooth source. */
 class BluetoothMetadataContinuity(private val ttlMs: Long) {
     private var lastValid = TrackMetadata()
@@ -20,24 +27,34 @@ class BluetoothMetadataContinuity(private val ttlMs: Long) {
         mediaSession: TrackMetadata,
         oem: TrackMetadata,
         nowMs: Long
-    ): TrackMetadata {
+    ): ResolvedTrackMetadata {
         if (!bluetoothActive) {
             reset()
-            return mediaSession
+            return ResolvedTrackMetadata(
+                metadata = mediaSession,
+                origin = if (mediaSession.hasDisplayText) MetadataOrigin.MEDIA_SESSION else MetadataOrigin.NONE
+            )
         }
         val candidate = when {
-            mediaSession.hasDisplayText -> mediaSession
-            oem.hasDisplayText -> oem
-            else -> TrackMetadata()
+            mediaSession.hasDisplayText ->
+                ResolvedTrackMetadata(mediaSession, MetadataOrigin.MEDIA_SESSION)
+            oem.hasDisplayText ->
+                ResolvedTrackMetadata(oem, MetadataOrigin.OEM_BLUETOOTH)
+            else -> ResolvedTrackMetadata()
         }
-        if (candidate.hasDisplayText) {
-            lastValid = candidate
+        if (candidate.metadata.hasDisplayText) {
+            lastValid = candidate.metadata
             lastValidAtMs = nowMs
             return candidate
         }
-        return lastValid.takeIf {
+        val cached = lastValid.takeIf {
             it.hasDisplayText && nowMs - lastValidAtMs < ttlMs
-        } ?: TrackMetadata()
+        }
+        return if (cached != null) {
+            ResolvedTrackMetadata(cached, MetadataOrigin.CACHE)
+        } else {
+            ResolvedTrackMetadata()
+        }
     }
 
     fun reset() {

@@ -10,6 +10,7 @@ import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.features.weather.WeatherManager
 import com.ruben.launcherruby.features.weather.WeatherFormat
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.features.music.MusicAccessPolicy
 import com.ruben.launcherruby.features.music.PlaybackStatus
 import com.ruben.launcherruby.R
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -175,15 +176,36 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun observarMusicManager() {
         viewModelScope.launch(DispatcherProvider.default) {
             musicManager.state.collectLatest { state ->
-                val tituloMostrable = when {
+                publishMusicUiState(state)
+            }
+        }
+    }
+
+    fun refreshMusicPresentation() {
+        publishMusicUiState(musicManager.state.value)
+    }
+
+    private fun publishMusicUiState(state: MusicManager.MusicState) {
+        val showAccessGuidance = MusicAccessPolicy.shouldShowGuidance(
+            notificationAccessEnabled = musicManager.tienePermisoNotificaciones(),
+            hasActiveMedia = state.paqueteApp.isNotBlank() || state.playbackStatus != PlaybackStatus.IDLE
+        )
+        val tituloMostrable = if (showAccessGuidance) {
+            getApplication<Application>().getString(R.string.music_access_required)
+        } else {
+            when {
                     state.esRadioNativaSinCaratula ->
                         state.titulo.ifBlank { state.frecuenciaRadio }.ifBlank { state.appName }.ifBlank { "Radio FM" }
                     state.titulo.isNotBlank() -> state.titulo
                     state.appName.isNotBlank() -> state.appName
                     else -> getApplication<Application>().getString(R.string.sin_reproduccion)
                 }
+        }
 
-                val subtituloMostrable = when {
+        val subtituloMostrable = if (showAccessGuidance) {
+            getApplication<Application>().getString(R.string.music_access_hint)
+        } else {
+            when {
                     state.radioSeeking -> getApplication<Application>().getString(R.string.radio_seeking)
                     state.playbackStatus == PlaybackStatus.BUFFERING ->
                         getApplication<Application>().getString(R.string.music_buffering)
@@ -197,13 +219,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     state.paqueteApp.isNotBlank() -> getApplication<Application>().getString(R.string.sin_reproduccion)
                     else -> ""
                 }
-
-                _musicUiState.value = MusicUiState(
-                    tituloMostrable = tituloMostrable,
-                    subtituloMostrable = subtituloMostrable
-                )
-            }
         }
+
+        _musicUiState.value = MusicUiState(
+            tituloMostrable = tituloMostrable,
+            subtituloMostrable = subtituloMostrable
+        )
     }
 
     fun registrarTelemetria() {

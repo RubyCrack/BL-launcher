@@ -7,6 +7,9 @@ import android.view.View
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.features.music.PendingSeekTracker
+import com.ruben.launcherruby.features.music.PlaybackPositionEstimator
+import com.ruben.launcherruby.features.music.PlaybackStatus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -17,9 +20,8 @@ import kotlinx.coroutines.launch
  *
  * Posee su propio estado (el job de avance por segundo y el flag de arrastre del
  * usuario). El estado de reproducción vivo (`ultimoEstado`/`ultimoTimestamp`) sigue
- * siendo de la Activity: se lee por lambdas y, tras un seek aplicado, se devuelve por
- * [onSeekApplied] para que la Activity actualice su fuente de verdad. Mismo patrón de
- * costuras por lambda que los demás Home*Controller.
+ * siendo de la Activity y se lee por lambdas. Tras un seek, la UI conserva el objetivo
+ * hasta que la MediaSession lo confirma o vence un timeout corto.
  *
  * Threading: Main-only (UI + coroutine en mainImmediate).
  *
@@ -27,8 +29,6 @@ import kotlinx.coroutines.launch
  * @param currentState    último MusicState publicado (la fuente de verdad de la Activity).
  * @param lastTimestamp   instante monotónico del último estado, para extrapolar la posición.
  * @param isActivityGone  true si la Activity está destruida/terminando (corta la coroutine).
- * @param onSeekApplied   tras un seek con éxito: (nuevoEstado, nowMs) para que la Activity
- *                        actualice ultimoEstado/ultimoTimestamp.
  */
 class HomeMusicProgressController(
     private val views: HomeViews,
@@ -37,19 +37,20 @@ class HomeMusicProgressController(
     private val progressStyle: () -> String,
     private val currentState: () -> MusicManager.MusicState?,
     private val lastTimestamp: () -> Long,
-    private val isActivityGone: () -> Boolean,
-    private val onSeekApplied: (MusicManager.MusicState, Long) -> Unit
+    private val isActivityGone: () -> Boolean
 ) {
     private var progressJob: Job? = null
     private var progressSeekingByUser = false
+    private val pendingSeek = PendingSeekTracker(SEEK_CONFIRM_TIMEOUT_MS, SEEK_CONFIRM_TOLERANCE_MS)
 
     fun actualizarProgreso(state: MusicManager.MusicState) {
         actualizarSeekProgreso(state)
-        if (state.reproduciendo) {
+        if (state.playbackStatus == PlaybackStatus.PLAYING) {
             iniciarProgresoCoroutine(state)
         } else {
             progressJob?.cancel()
             progressJob = null
+            actualizarBarrasProgreso(state, -1L)
         }
     }
 
@@ -58,7 +59,7 @@ class HomeMusicProgressController(
         progressJob = scope.launch(DispatcherProvider.mainImmediate) {
             var s = initialState
             var lastMaxDuration = -1L
-            while (isActive && musicManager.estaReproduciendo()) {
+            while (isActive && s.playbackStatus == PlaybackStatus.PLAYING) {
                 lastMaxDuration = actualizarBarrasProgreso(s, lastMaxDuration)
                 delay(1000L)
                 // FIX-M8: Verificar que la Activity sigue viva tras el delay.
@@ -80,8 +81,17 @@ class HomeMusicProgressController(
             views.musicProgressRing?.max = duracionInt
         }
         // coerceAtMost(s.duracion) garantiza actual ≤ duracion; no se necesita if adicional.
-        val actual = (s.posicion + (SystemClock.elapsedRealtime() - lastTimestamp()))
-            .coerceAtMost(s.duracion).coerceAtLeast(0)
+        val nowMs = SystemClock.elapsedRealtime()
+        val estimated = PlaybackPositionEstimator.estimate(
+            positionMs = s.posicion,
+            durationMs = s.duracion,
+            status = s.playbackStatus,
+            playbackSpeed = s.playbackSpeed,
+            positionUpdatedAtMs = s.positionUpdatedAtMs,
+            fallbackUpdatedAtMs = lastTimestamp(),
+            nowMs = nowMs
+        )
+        val actual = pendingSeek.displayOverride(s.posicion, nowMs) ?: estimated
         val actualInt = actual.toInt()
         views.musicProgress?.progress = actualInt
         views.musicProgressBlock?.progress = actualInt
@@ -128,9 +138,8 @@ class HomeMusicProgressController(
                 view.performClick()
                 if (musicManager.seekTo(targetMs)) {
                     val now = SystemClock.elapsedRealtime()
-                    val updated = state.copy(posicion = targetMs)
-                    onSeekApplied(updated, now)
-                    actualizarBarrasProgreso(updated, -1L)
+                    pendingSeek.start(targetMs, now)
+                    mostrarPreviewSeek(targetMs, state.duracion)
                 }
                 true
             }
@@ -184,10 +193,13 @@ class HomeMusicProgressController(
         progressJob?.cancel()
         progressJob = null
         progressSeekingByUser = false
+        pendingSeek.reset()
     }
 
     private companion object {
         private const val MUSIC_PROGRESS_STYLE_LINE = "line"
         private const val MUSIC_PROGRESS_STYLE_BLOCK = "block"
+        private const val SEEK_CONFIRM_TIMEOUT_MS = 2_500L
+        private const val SEEK_CONFIRM_TOLERANCE_MS = 1_500L
     }
 }

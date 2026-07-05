@@ -15,13 +15,15 @@ class BluetoothMetadataContinuityTest {
             nowMs = 1_000L
         )
 
-        assertEquals("Session song", result.title)
+        assertEquals("Session song", result.metadata.title)
+        assertEquals(MetadataOrigin.MEDIA_SESSION, result.origin)
     }
 
     @Test fun oemMetadata_fillsEmptyMediaSession() {
         val result = continuity.resolve(true, TrackMetadata(), track("OEM song"), 1_000L)
 
-        assertEquals("OEM song", result.title)
+        assertEquals("OEM song", result.metadata.title)
+        assertEquals(MetadataOrigin.OEM_BLUETOOTH, result.origin)
     }
 
     @Test fun recentMetadata_survivesShortEmptyGap() {
@@ -29,7 +31,11 @@ class BluetoothMetadataContinuityTest {
 
         assertEquals(
             "Song",
-            continuity.resolve(true, TrackMetadata(), TrackMetadata(), 5_999L).title
+            continuity.resolve(true, TrackMetadata(), TrackMetadata(), 5_999L).metadata.title
+        )
+        assertEquals(
+            MetadataOrigin.CACHE,
+            continuity.resolve(true, TrackMetadata(), TrackMetadata(), 5_999L).origin
         )
     }
 
@@ -37,7 +43,7 @@ class BluetoothMetadataContinuityTest {
         continuity.resolve(true, track("Song"), TrackMetadata(), 1_000L)
 
         assertEquals(
-            TrackMetadata(),
+            ResolvedTrackMetadata(),
             continuity.resolve(true, TrackMetadata(), TrackMetadata(), 6_000L)
         )
     }
@@ -47,7 +53,7 @@ class BluetoothMetadataContinuityTest {
         continuity.resolve(false, TrackMetadata(), TrackMetadata(), 2_000L)
 
         assertEquals(
-            TrackMetadata(),
+            ResolvedTrackMetadata(),
             continuity.resolve(true, TrackMetadata(), TrackMetadata(), 2_500L)
         )
     }
