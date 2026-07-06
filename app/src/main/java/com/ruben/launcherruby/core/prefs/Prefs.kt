@@ -127,6 +127,8 @@ object Prefs {
         const val RADIO_REAL_MODE    = "radio_real_mode"
         const val THERMAL_WATCHDOG_ON = "thermal_watchdog_enabled"
         const val AUTO_START_CAN_LOG = "auto_start_can_log"
+        const val ANDROID_TWEAKS_STEP = "android_tweaks_step"
+        const val ANDROID_TWEAKS_REVIEWED = "android_tweaks_reviewed"
 
         // ── Telemetría Avanzada v4.0 (OBD-II / Torque) ────────────────────
         const val TELEMETRY_SOURCE    = "telemetry_source"  // "auto" | "autoai" | "icar" | "torque"

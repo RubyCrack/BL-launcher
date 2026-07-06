@@ -28,7 +28,7 @@ object SettingsNavigationPolicy {
         SettingsSection.CONNECTIONS to setOf("wifi", "radio"),
         SettingsSection.USER to setOf("profile"),
         SettingsSection.SYSTEM to setOf("permissions", "update", "about", "actions"),
-        SettingsSection.ADVANCED to setOf("status", "telemetry", "logs", "diagnostics")
+        SettingsSection.ADVANCED to setOf("status", "telemetry", "logs", "diagnostics", "tweaks")
     )
 
     private val defaults = mapOf(
