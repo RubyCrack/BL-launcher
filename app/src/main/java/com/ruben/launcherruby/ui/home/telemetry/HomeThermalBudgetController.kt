@@ -1,0 +1,108 @@
+package com.ruben.launcherruby.ui.home.telemetry
+
+import android.os.SystemClock
+import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.thermal.ThermalLevel
+
+data class GpsSpeedSnapshot(
+    val lastFixAtMs: Long,
+    val speedKmh: Int
+)
+
+/**
+ * Presupuesto térmico y de movimiento de Home, extraído de HomeActivity (refactor
+ * 2026-07-06, conservando comportamiento). Gobierna:
+ *
+ * - Transiciones de nivel térmico (texto de estado + presupuesto por nivel).
+ * - Supresión de animaciones decorativas por velocidad (reduce-motion conduciendo),
+ *   con fallback a velocidad GPS solo si el fix es reciente (TTL) para no mantener
+ *   una reducción por una velocidad antigua.
+ *
+ * Las acciones sobre views/controllers se inyectan como lambdas (mismo patrón que
+ * HomeMapFusionController): la Activity conserva el "qué tocar", este controller el
+ * "cuándo y por qué". Estado expuesto ([level], [motionSuppressedBySpeed]) porque
+ * glow/onda/fondo lo consultan en sus propias decisiones.
+ */
+class HomeThermalBudgetController(
+    private val renderStatus: (texto: String, hot: Boolean, tempC: Int?) -> Unit,
+    private val aplicarNivelesTermicos: (ThermalLevel) -> Unit,
+    private val calmarDecoraciones: () -> Unit,
+    private val restaurarPreferenciaMovimiento: () -> Unit,
+    private val refrescarDecoracionesMusica: () -> Unit,
+    private val isReverseActive: () -> Boolean,
+    private val reduceMotionWhileDriving: () -> Boolean,
+    private val currentThermalLevel: () -> ThermalLevel = {
+        LauncherEventBus.health.value.thermalLevel
+    },
+    private val currentGpsSpeed: () -> GpsSpeedSnapshot = {
+        LauncherEventBus.health.value.let { GpsSpeedSnapshot(it.lastGpsFixAtMs, it.lastGpsSpeedKmh) }
+    },
+    private val elapsedRealtimeMs: () -> Long = SystemClock::elapsedRealtime
+) {
+
+    var level: ThermalLevel = currentThermalLevel()
+        private set
+
+    var motionSuppressedBySpeed = false
+        private set
+
+    private var cacheUltimoTexto: String? = null
+
+    fun onThermalUpdate(nuevoNivel: ThermalLevel, tempC: Int?) {
+        level = nuevoNivel
+        val baseText = tempC?.let { "CPU $it°C" } ?: "TEMP N/A"
+        val texto = when (nuevoNivel) {
+            ThermalLevel.NORMAL -> baseText
+            ThermalLevel.WARM -> "$baseText · 20 FPS"
+            ThermalLevel.HOT -> "THERMAL OVERHEAT"
+        }
+        if (texto != cacheUltimoTexto) {
+            renderStatus(texto, nuevoNivel == ThermalLevel.HOT, tempC)
+            cacheUltimoTexto = texto
+        }
+        aplicarPresupuesto(nuevoNivel)
+    }
+
+    /** Reaplica el presupuesto con el nivel actual del bus (onResume de Home). */
+    fun reaplicar() {
+        level = currentThermalLevel()
+        aplicarPresupuesto(level)
+    }
+
+    fun onSpeedChanged(velocidadCanObd: Int) {
+        // Sin telemetría CAN/OBD, usar GPS solo para la preferencia que reduce
+        // animaciones decorativas durante la conducción.
+        val speedForHmi = if (velocidadCanObd > 0) velocidadCanObd else {
+            val gps = currentGpsSpeed()
+            val gpsFresca = gps.lastFixAtMs > 0L &&
+                elapsedRealtimeMs() - gps.lastFixAtMs < GPS_SPEED_TTL_MS
+            if (gpsFresca) gps.speedKmh else 0
+        }
+        motionSuppressedBySpeed =
+            reduceMotionWhileDriving() && speedForHmi > REDUCE_MOTION_SPEED_THRESHOLD_KMH
+        if (motionSuppressedBySpeed) {
+            calmarDecoraciones()
+        } else {
+            restaurarPreferenciaMovimiento()
+        }
+    }
+
+    private fun aplicarPresupuesto(nivel: ThermalLevel) {
+        aplicarNivelesTermicos(nivel)
+
+        if (nivel == ThermalLevel.HOT) {
+            calmarDecoraciones()
+            return
+        }
+
+        if (!isReverseActive() && !motionSuppressedBySpeed) {
+            restaurarPreferenciaMovimiento()
+            refrescarDecoracionesMusica()
+        }
+    }
+
+    private companion object {
+        private const val REDUCE_MOTION_SPEED_THRESHOLD_KMH = 30
+        private const val GPS_SPEED_TTL_MS = 5_000L
+    }
+}
