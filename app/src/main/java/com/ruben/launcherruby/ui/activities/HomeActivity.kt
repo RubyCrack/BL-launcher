@@ -774,6 +774,7 @@ class HomeActivity : AppCompatActivity() {
         albumArtController.onDestroy()
         musicProgressController.detener()
         radioWaveController.detener()
+        phoneCardController.stop() // Limpieza defensiva explícita (también está en onPause)
         iconJob?.cancel()
         radioArtJob?.cancel()
         mapFusionController.stop()
@@ -787,6 +788,7 @@ class HomeActivity : AppCompatActivity() {
         appFallbackController.dismissDialogs()
         startupPermissionsController.dismissDialogs()
         musicManager.onAutoResumeReady = null
+        com.ruben.launcherruby.ui.views.BlurUtils.release() // Limpiar caché RenderScript
         // Solo limpiar el guard de auto-launch en un cierre REAL (isFinishing). En un recreate
         // (p.ej. cambio de dashboard) isFinishing es false: mantener el guard evita re-lanzar
         // Spotify/Deezer y re-armar el auto-resume de una música que el usuario pudo pausar.
