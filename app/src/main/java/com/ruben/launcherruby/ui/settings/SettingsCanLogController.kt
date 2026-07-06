@@ -14,9 +14,16 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
+import com.ruben.launcherruby.hardware.jancar.system.JancarSystemClient
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 
 class SettingsCanLogController(
     private val context: Context,
@@ -25,7 +32,8 @@ class SettingsCanLogController(
     private val lifecycleScope: LifecycleCoroutineScope,
     private val requestStopWithPermission: () -> Unit,
     private val chooseFolder: () -> Unit,
-    private val requestExportDiagnosticsWithPermission: () -> Unit
+    private val requestExportDiagnosticsWithPermission: () -> Unit,
+    private val requestOemLogcatWithPermission: () -> Unit
 ) {
 
     fun bind(tabBinding: TabGeneralHealthBinding) {
@@ -54,6 +62,13 @@ class SettingsCanLogController(
         tabBinding.btnDefaultCanLogFolder.setOnClickListener {
             CanBusDiagnosticLogger.useDefaultExportFolder(context)
             updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
+        }
+        tabBinding.btnCaptureOemLogcat.setOnClickListener {
+            if (CanBusDiagnosticLogger.requiresLegacyWritePermission(context)) {
+                requestOemLogcatWithPermission()
+            } else {
+                captureOemLogcat()
+            }
         }
         tabBinding.btnExportDiagnostics.setOnClickListener {
             // FIX-EXPORT-PERMISSION: en API 28 sin carpeta SAF, exportLegacy exige
@@ -128,11 +143,37 @@ class SettingsCanLogController(
     /** Público: SettingsActivity lo relanza tras conceder el permiso de escritura. */
     fun exportDiagnostics() {
         lifecycleScope.launch {
-            val content = buildDiagnosticSnapshot()
-            val status = withContext(DispatcherProvider.io) {
-                // Los leaks de LeakCanary se adjuntan en IO (lectura de disco).
-                val report = content + LeakTraceStore.buildReportSection(context)
-                CanBusDiagnosticLogger.exportDiagnosticSnapshot(context, report)
+            AlertUtils.show(context, "Preparando diagnóstico…")
+            val status = runCatching {
+                val content = withContext(DispatcherProvider.io) { buildDiagnosticSnapshot() }
+                withContext(DispatcherProvider.io) {
+                    // Los leaks de LeakCanary se adjuntan en IO (lectura de disco).
+                    val report = content + LeakTraceStore.buildReportSection(context)
+                    CanBusDiagnosticLogger.exportDiagnosticSnapshot(context, report)
+                }
+            }.getOrElse { error ->
+                "Error al preparar diagnóstico: ${error.message ?: error.javaClass.simpleName}"
+            }
+            AlertUtils.show(context, status)
+        }
+    }
+
+    /** Público: SettingsActivity lo relanza tras conceder permiso de escritura. */
+    fun captureOemLogcat() {
+        lifecycleScope.launch {
+            val status = runCatching {
+                val file = withContext(DispatcherProvider.io) { createOemLogcatFile() }
+                AlertUtils.show(context, "Capturando logcat OEM…")
+                val started = startOemLogcat(file.absolutePath)
+                if (!started) return@runCatching "JancarSystem no aceptó la captura logcat"
+                delay(OEM_LOGCAT_CAPTURE_MS)
+                val stopped = stopOemLogcat()
+                delay(OEM_LOGCAT_FLUSH_WAIT_MS)
+                withContext(DispatcherProvider.io) {
+                    exportOemLogcat(file, stopped)
+                }
+            }.getOrElse { error ->
+                "Error logcat OEM: ${error.message ?: error.javaClass.simpleName}"
             }
             AlertUtils.show(context, status)
         }
@@ -148,8 +189,34 @@ class SettingsCanLogController(
         }
     }
 
+    private fun createOemLogcatFile(): File {
+        val dir = File(context.filesDir, OEM_LOGCAT_DIR).apply { mkdirs() }
+        return File(dir, "oem_logcat_${LocalDateTime.now().format(FILE_DATE_FORMAT)}.txt")
+    }
+
+    private suspend fun startOemLogcat(path: String): Boolean = suspendCoroutine { continuation ->
+        JancarSystemClient.startLogcat(path) { ok -> continuation.resume(ok) }
+    }
+
+    private suspend fun stopOemLogcat(): Boolean = suspendCoroutine { continuation ->
+        JancarSystemClient.stopLogcat { ok -> continuation.resume(ok) }
+    }
+
+    private fun exportOemLogcat(file: File, stopped: Boolean): String {
+        if (!file.isFile || file.length() <= 0L) {
+            return "Logcat OEM vacío (${if (stopped) "captura detenida" else "stop no aceptado"})"
+        }
+        val status = CanBusDiagnosticLogger.exportFileToDestination(context, file)
+        return "Logcat OEM: $status"
+    }
+
     companion object {
         private const val DISABLED_ALPHA = 0.45f
         private const val ENABLED_ALPHA = 1f
+        private const val OEM_LOGCAT_DIR = "OemLogcat"
+        private const val OEM_LOGCAT_CAPTURE_MS = 4_000L
+        private const val OEM_LOGCAT_FLUSH_WAIT_MS = 500L
+        private val FILE_DATE_FORMAT: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
     }
 }

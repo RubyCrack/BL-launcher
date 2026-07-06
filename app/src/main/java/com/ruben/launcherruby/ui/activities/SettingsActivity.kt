@@ -145,7 +145,8 @@ class SettingsActivity : AppCompatActivity() {
             lifecycleScope,
             ::detenerRegistroCanConPermiso,
             ::elegirCarpetaCanLog,
-            ::solicitarExportDiagnosticoConPermiso
+            ::solicitarExportDiagnosticoConPermiso,
+            ::solicitarOemLogcatConPermiso
         )
     }
     private val settingsHealthStatusController by lazy {
@@ -245,6 +246,7 @@ class SettingsActivity : AppCompatActivity() {
     }
     private var pendingStopCanLogAfterPermission = false
     private var pendingExportDiagnosticsAfterPermission = false
+    private var pendingOemLogcatAfterPermission = false
     // FIX-DIALOG-LEAK: diálogo modal vivo (setCancelable(false)) debe cerrarse en
     // onDestroy o Android lanza WindowLeaked si la Activity muere con él abierto.
     private var dialogoActivo: AlertDialog? = null
@@ -964,7 +966,9 @@ class SettingsActivity : AppCompatActivity() {
                 val tabBinding = TabGeneralHealthBinding.bind(v)
                 LauncherDiagnostics.invalidateStaticCache()
                 settingsHealthStatusController.bind(tabBinding, LauncherEventBus.health.value)
-                if (page == SettingsHealthStatusController.AdvancedPage.LOGS) {
+                if (page == SettingsHealthStatusController.AdvancedPage.LOGS ||
+                    page == SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS
+                ) {
                     settingsCanLogController.bind(tabBinding)
                 }
                 settingsHealthStatusController.showOnlySection(v, tabBinding, page)
@@ -983,6 +987,14 @@ class SettingsActivity : AppCompatActivity() {
      */
     private fun solicitarExportDiagnosticoConPermiso() {
         pendingExportDiagnosticsAfterPermission = true
+        requestPermissions(
+            arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+            REQ_CAN_LOG_WRITE_STORAGE
+        )
+    }
+
+    private fun solicitarOemLogcatConPermiso() {
+        pendingOemLogcatAfterPermission = true
         requestPermissions(
             arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
             REQ_CAN_LOG_WRITE_STORAGE
@@ -1238,11 +1250,14 @@ class SettingsActivity : AppCompatActivity() {
             val granted = gr.firstOrNull() == PackageManager.PERMISSION_GRANTED
             val stopPending = pendingStopCanLogAfterPermission
             val exportPending = pendingExportDiagnosticsAfterPermission
+            val oemLogcatPending = pendingOemLogcatAfterPermission
             pendingStopCanLogAfterPermission = false
             pendingExportDiagnosticsAfterPermission = false
+            pendingOemLogcatAfterPermission = false
             when {
                 granted && stopPending -> detenerRegistrosCanYPerf()
                 granted && exportPending -> settingsCanLogController.exportDiagnostics()
+                granted && oemLogcatPending -> settingsCanLogController.captureOemLogcat()
                 else ->
                     AlertUtils.show(this, "Permiso denegado. Usa Elegir carpeta para guardar el log.")
             }
