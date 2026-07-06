@@ -155,6 +155,10 @@ object AppRegistryManager {
     private val PACKAGE_ACTIONS = setOf(
         Intent.ACTION_PACKAGE_ADDED,
         Intent.ACTION_PACKAGE_REMOVED,
-        Intent.ACTION_PACKAGE_REPLACED
+        Intent.ACTION_PACKAGE_REPLACED,
+        // FIX-PKG-CHANGED: los ajustes de la radio OEM "activan" tiles (Ventilador, DAB…)
+        // habilitando componentes deshabilitados; eso emite PACKAGE_CHANGED, no ADDED.
+        // Sin esta action, la app activada no aparecía en el drawer hasta reiniciar.
+        Intent.ACTION_PACKAGE_CHANGED
     )
 }
