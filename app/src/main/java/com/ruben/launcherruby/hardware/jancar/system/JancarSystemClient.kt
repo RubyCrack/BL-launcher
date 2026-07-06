@@ -1,0 +1,169 @@
+package com.ruben.launcherruby.hardware.jancar.system
+
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import android.os.Parcel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Cliente para com.jancar.services.system.ISystem.
+ *
+ * Dos capacidades, verificadas en los stubs decompilados del OEM (MUSICA export,
+ * ver docs/reverse_engineering/jancar_media_sdk_findings.md §4):
+ *
+ *  - startPrintLogcat(path) (txn 7) / stopPrintLogcat (txn 8): vuelca el logcat del sistema
+ *    a un fichero. Es el ÚNICO camino de logging en campo en una unidad SIN adb: capturar a
+ *    un USB y leerlo (o abrirlo con ATCLOGGER).
+ *  - getMemoryAppPackageName (txn 19): la app que el propio OEM va a "recordar"/resumir al
+ *    arrancar. Sirve para que el auto-resume de música arbitre contra el OEM en vez de competir.
+ *
+ * Bind por acción + paquete (método del propio BaseManager OEM, no requiere el nombre de la
+ * clase del servicio). Mismo proceso com.jancar.services al que ya se conecta JancarCarServiceClient.
+ */
+object JancarSystemClient {
+
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+
+    /** Paquete que el OEM resume al arrancar (getMemoryAppPackageName). null = sin leer aún. */
+    private val _memoryAppPackage = MutableStateFlow<String?>(null)
+    val memoryAppPackage: StateFlow<String?> = _memoryAppPackage.asStateFlow()
+
+    @Volatile
+    private var bound = false
+    @Volatile
+    private var binder: IBinder? = null
+    private var appContext: Context? = null
+
+    private val deathRecipient = IBinder.DeathRecipient {
+        CanBusDiagnosticLogger.log("ISYSTEM_BINDER_DIED")
+        binder = null
+    }
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            CanBusDiagnosticLogger.log("ISYSTEM_SERVICE_CONNECTED component=$name")
+            binder = service
+            runCatching { service.linkToDeath(deathRecipient, 0) }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            CanBusDiagnosticLogger.log("ISYSTEM_SERVICE_DISCONNECTED component=$name")
+            binder = null
+        }
+
+        override fun onBindingDied(name: ComponentName) {
+            CanBusDiagnosticLogger.log("ISYSTEM_BINDING_DIED component=$name")
+            binder = null
+            appContext?.let { context -> runCatching { context.unbindService(this) } }
+            bound = false
+            appContext?.let { start(it) }
+        }
+
+        override fun onNullBinding(name: ComponentName) {
+            CanBusDiagnosticLogger.log("ISYSTEM_NULL_BINDING component=$name")
+            appContext?.let { context -> runCatching { context.unbindService(this) } }
+            bound = false
+        }
+    }
+
+    fun start(context: Context) {
+        if (bound) return
+        val contextApp = context.applicationContext
+        appContext = contextApp
+        val intent = Intent(SERVICE_ACTION).setPackage(SERVICE_PACKAGE)
+        bound = runCatching {
+            contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.onFailure { error ->
+            CanBusDiagnosticLogger.log("ISYSTEM_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
+        }.getOrDefault(false)
+        CanBusDiagnosticLogger.log("ISYSTEM_BIND_REQUEST accepted=$bound action=$SERVICE_ACTION pkg=$SERVICE_PACKAGE")
+    }
+
+    /**
+     * Vuelca el logcat del sistema a [filePath] (p.ej. "/storage/usbotg/blackbird-log.txt").
+     * [onResult] recibe si la transacción binder fue aceptada (no garantiza que el servicio
+     * tenga permiso de escritura en la ruta: validar el fichero después).
+     */
+    fun startLogcat(filePath: String, onResult: (Boolean) -> Unit = {}) {
+        scope.launch {
+            val ok = transactString(TRANSACTION_START_PRINT_LOGCAT, filePath)
+            CanBusDiagnosticLogger.log("ISYSTEM_START_LOGCAT path=$filePath accepted=$ok")
+            onResult(ok)
+        }
+    }
+
+    /** Detiene el volcado iniciado por [startLogcat]. */
+    fun stopLogcat(onResult: (Boolean) -> Unit = {}) {
+        scope.launch {
+            val ok = transactString(TRANSACTION_STOP_PRINT_LOGCAT, null)
+            CanBusDiagnosticLogger.log("ISYSTEM_STOP_LOGCAT accepted=$ok")
+            onResult(ok)
+        }
+    }
+
+    /** Lee getMemoryAppPackageName y lo publica en [memoryAppPackage]. */
+    fun captureMemoryAppPackage(onResult: (String?) -> Unit = {}) {
+        scope.launch {
+            val pkg = readMemoryAppPackage()
+            if (pkg != null) _memoryAppPackage.value = pkg
+            CanBusDiagnosticLogger.log("ISYSTEM_MEMORY_APP pkg=${pkg ?: "--"}")
+            onResult(pkg)
+        }
+    }
+
+    private fun transactString(code: Int, arg: String?): Boolean {
+        val currentBinder = binder ?: return false
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(SYSTEM_DESCRIPTOR)
+            if (arg != null) data.writeString(arg)
+            if (!currentBinder.transact(code, data, reply, 0)) return false
+            reply.readException()
+            true
+        } catch (error: Exception) {
+            CanBusDiagnosticLogger.log("ISYSTEM_TRANSACT_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
+            false
+        } finally {
+            reply.recycle()
+            data.recycle()
+        }
+    }
+
+    private fun readMemoryAppPackage(): String? {
+        val currentBinder = binder ?: return null
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(SYSTEM_DESCRIPTOR)
+            if (!currentBinder.transact(TRANSACTION_GET_MEMORY_APP_PACKAGE_NAME, data, reply, 0)) return null
+            reply.readException()
+            reply.readString()
+        } catch (error: Exception) {
+            CanBusDiagnosticLogger.log("ISYSTEM_READ_MEMORY_APP_ERROR ${error.javaClass.simpleName}:${error.message}")
+            null
+        } finally {
+            reply.recycle()
+            data.recycle()
+        }
+    }
+
+    private const val SERVICE_PACKAGE = "com.jancar.services"
+    private const val SERVICE_ACTION = "com.jancar.services.action.system"
+    private const val SYSTEM_DESCRIPTOR = "com.jancar.services.system.ISystem"
+
+    // Transacciones ISystem (verificadas en el stub decompilado, MUSICA export).
+    private const val TRANSACTION_START_PRINT_LOGCAT = 7
+    private const val TRANSACTION_STOP_PRINT_LOGCAT = 8
+    private const val TRANSACTION_GET_MEMORY_APP_PACKAGE_NAME = 19
+}
