@@ -30,6 +30,14 @@ object JancarAppCatalog {
         Entry("Navegación predeterminada", "com.jancar.settings", listOf("com.jancar.settings.ui.activity.NaviSettingsActivity")),
         Entry("Ajustes de cámara trasera", "com.jancar.settings", listOf("com.jancar.settings.ui.activity.BackCarSettingActivity")),
         Entry("Botones del volante", "com.jancar.steeringwheelkeys", listOf("com.jancar.steeringwheelkeys.MainActivity")),
+        // Autoarranque / whitelist del task-killer OEM (com.jancar.settings). Deep-link para que
+        // el usuario añada BlackBird y sobreviva a que la unidad lo mate. Verificado en exports.
+        Entry("Apps de autoarranque", "com.jancar.settings", listOf(
+            "com.jancar.settings.ui.activity.SelfStartSelectorActivity",
+            "com.jancar.settings.ui.activity.WhitelistSettingsActivity"
+        )),
+        // Calidad de imagen (MediaTek MiraVision): brillo/contraste/saturación/nitidez del panel.
+        Entry("Calidad de imagen", "com.mediatek.miravision.ui", listOf("com.mediatek.miravision.ui.MiraVisionActivity")),
         Entry("Información del sistema", "com.android.settings", listOf("com.android.settings.Settings\$DeviceInfoSettingsActivity"))
     )
 
@@ -105,7 +113,15 @@ object JancarAppCatalog {
         )),
         Entry("FM Transmitter", "com.mediatek.FMTransmitter", listOf(
             "com.mediatek.FMTransmitter.FMTxEMActivity"
-        ))
+        )),
+        // FM transmitter real de esta unidad (verificado en exports): com.jancar.fmtransmit,
+        // MainActivity con CATEGORY_LAUNCHER. El entry MediaTek de arriba queda como fallback
+        // para otras unidades; resolveComponent sólo inyecta el paquete que exista.
+        Entry("Transmisor FM", "com.jancar.fmtransmit", listOf("com.jancar.fmtransmit.MainActivity")),
+        // Cámara DVR/dashcam (com.jancar.hd2cam) y phone-link inalámbrico CarbitLink
+        // (net.easyconn). Sólo aparecen si están instalados; resolveComponent los filtra.
+        Entry("DVR", "com.jancar.hd2cam", listOf("com.jancar.hd2cam.MainActivity")),
+        Entry("CarbitLink", "net.easyconn", listOf("net.easyconn.ui.Jac04MainActivity"))
     )
 
     private val nativeRadioPackages = listOf(
@@ -204,9 +220,16 @@ object JancarAppCatalog {
 
     private fun resolveComponent(context: Context, entry: Entry): ComponentName? {
         val pm = context.packageManager
-        return entry.activityNames.asSequence()
+        entry.activityNames.asSequence()
             .map { ComponentName(entry.packageName, it) }
             .firstOrNull { component -> isExportedActivity(pm, component) }
+            ?.let { return it }
+        // Fallback: si ningún activity codificado resuelve (nombres que cambian entre builds
+        // OEM, p.ej. el Ecualizador com.jancar.audiosettings que no salía en el drawer), dejamos
+        // que Android resuelva el activity LAUNCHER real del paquete. Así el tile aparece aunque
+        // el nombre exacto haya cambiado. Los entries con dataUri (deep-link CAN) siempre
+        // resuelven por su activity explícito, así que no llegan aquí.
+        return pm.getLaunchIntentForPackage(entry.packageName)?.component
     }
 
     private fun isExportedActivity(pm: PackageManager, component: ComponentName): Boolean =

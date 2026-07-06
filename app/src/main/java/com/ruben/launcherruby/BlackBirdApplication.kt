@@ -11,6 +11,7 @@ import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarExternCanClient
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
+import com.ruben.launcherruby.hardware.jancar.system.JancarSystemClient
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.core.diagnostics.crash.OfflineCrashReporter
@@ -42,6 +43,7 @@ class BlackBirdApplication : Application() {
         JancarMediaSourceClient.start(this)
         JancarRadioClient.start(this)
         JancarBluetoothClient.start(this)
+        JancarSystemClient.start(this)
         JancarMcuEventMonitor.start(this)
 
         val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
