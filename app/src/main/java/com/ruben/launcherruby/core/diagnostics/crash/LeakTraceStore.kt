@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.core.diagnostics.crash
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -39,7 +40,13 @@ object LeakTraceStore {
             dir.listFiles { f -> f.name.startsWith("leak_") }
                 ?.sortedByDescending { it.name }
                 ?.drop(MAX_FILES)
-                ?.forEach { it.delete() }
+                ?.forEach { file -> deleteOldTrace(file) }
+        }
+    }
+
+    private fun deleteOldTrace(file: File) {
+        if (!file.delete() && file.exists()) {
+            Log.w("LeakTraceStore", "No se pudo borrar la traza antigua: ${file.name}")
         }
     }
 

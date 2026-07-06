@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Cliente para com.jancar.services.system.ISystem.
@@ -98,7 +99,7 @@ object JancarSystemClient {
         scope.launch {
             val ok = transactString(TRANSACTION_START_PRINT_LOGCAT, filePath)
             CanBusDiagnosticLogger.log("ISYSTEM_START_LOGCAT path=$filePath accepted=$ok")
-            onResult(ok)
+            deliverResult { onResult(ok) }
         }
     }
 
@@ -107,7 +108,7 @@ object JancarSystemClient {
         scope.launch {
             val ok = transactString(TRANSACTION_STOP_PRINT_LOGCAT, null)
             CanBusDiagnosticLogger.log("ISYSTEM_STOP_LOGCAT accepted=$ok")
-            onResult(ok)
+            deliverResult { onResult(ok) }
         }
     }
 
@@ -117,8 +118,12 @@ object JancarSystemClient {
             val pkg = readMemoryAppPackage()
             if (pkg != null) _memoryAppPackage.value = pkg
             CanBusDiagnosticLogger.log("ISYSTEM_MEMORY_APP pkg=${pkg ?: "--"}")
-            onResult(pkg)
+            deliverResult { onResult(pkg) }
         }
+    }
+
+    private suspend fun deliverResult(callback: () -> Unit) {
+        withContext(DispatcherProvider.main) { callback() }
     }
 
     private fun transactString(code: Int, arg: String?): Boolean {
