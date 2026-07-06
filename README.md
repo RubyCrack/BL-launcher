@@ -1,82 +1,72 @@
-<img width="1672" height="941" alt="BlackBird Design" src="https://github.com/user-attachments/assets/f3ac0e92-5acc-496c-b2c0-884274b19696" />
+<p align="center">
+  <img width="1672" height="941" alt="BlackBird Design" src="https://github.com/user-attachments/assets/f3ac0e92-5acc-496c-b2c0-884274b19696" />
+</p>
 
-# 🦅 BlackBird Launcher (BL-launcher)
+# 🦅 BlackBird Launcher (BL-Launcher)
 
-Un Launcher de Android integral y de alto rendimiento diseñado específicamente para radios de coche (Head Units) con hardware optimizado. 
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-9.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 9.0+"/>
+  <img src="https://img.shields.io/badge/Kotlin-100%25-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 100%"/>
+  <img src="https://img.shields.io/badge/Architecture-Zero_Leaks-blue" alt="Architecture Zero Leaks"/>
+  <img src="https://img.shields.io/badge/Hardware-AC8257-red" alt="Target Hardware"/>
+</p>
 
-Inspirado en las interfaces premium de automoción y Smart TV, BlackBird evoluciona de un simple selector de perfiles a un centro de control absoluto para tu vehículo. Resuelve de forma brillante el problema de compartir el coche permitiendo cargar perfiles personalizados con las aplicaciones favoritas de cada conductor de manera instantánea, todo envuelto en una estética moderna y fluida.
+**El centro de control definitivo para tu vehículo.** Diseñado específicamente para radios de coche (Head Units) asiáticas con recursos limitados, BlackBird no es solo un launcher; es una reinvención total de la experiencia a bordo.
+
+Inspirado en las interfaces de automoción de ultra gama (*Glassmorphism, Modern Car UI*), BlackBird resuelve el problema de compartir el coche mediante **perfiles personalizados de un solo toque**. Cada conductor tiene sus propias apps, ajustes y automatizaciones listas al instante, todo bajo un diseño asombrosamente fluido que desafía las limitaciones del hardware.
 
 ---
 
-## 📸 Capturas de Pantalla (Evolución Dual)
-
-<p align="center">
-  <b>Dashboard Dual (Modo Tarjeta / Card Dashboard)</b>
-</p>
-<p align="center">
-  <img width="873" height="491" alt="menu" src="https://github.com/user-attachments/assets/06e0e519-364f-43f8-a714-fd6f713ff772" />
-</p>
-<p align="center">
-  <i>Estética Modern Car UI. Divide la pantalla inteligentemente (65% Mapa / 35% Multimedia) para una conducción sin distracciones.</i>
-</p>
-
-<p align="center">
-  <b>Nuevo Centro de Control 2.0 (Ajustes Reales)</b>
-</p>
-<p align="center">
-  <img width="872" height="492" alt="Admin_perfiles" src="https://github.com/user-attachments/assets/b44249fa-614c-4d7f-8d7e-8950464fdf18" />
-</p>
-<p align="center">
-  <i>Panel avanzado con sidebar lateral interactivo, control de automatizaciones y diagnóstico de permisos en vivo.</i>
-</p>
+## 📸 Interfaz y Diseño
+> 🚧 **Nota:** *Estamos preparando las nuevas capturas oficiales de la versión 3.6.8. ¡Vuelve pronto para ver el nuevo Card Dashboard en acción!*
 
 ---
 
-## ✨ Características Destacadas de la V2.4 "The Cockpit Update"
+## 🚀 Novedades de la V3.6.8: *The Performance & Architecture Update*
 
-Esta versión redefine por completo la experiencia a bordo, blindando el rendimiento y la personalización:
+Esta actualización monumental se centra en lo que no se ve pero se siente: **estabilidad de roca, respuesta instantánea y telemetría avanzada.**
 
-• 🖥️ **Dashboards Duales y App Drawer Nativo:** Elige entre el diseño clásico expandido o el nuevo *Card Dashboard* (inspirado en Spotify/Modern Car UI). Además, incluye un cajón de aplicaciones propio (`AppsActivity`) rápido y ordenado alfabéticamente, eliminando dependencias externas.
+### 🏎️ **Motor Multimedia "Optimista"**
+¿Cansado del lag del Bluetooth del coche? Hemos rediseñado la interacción:
+- **Play/Pause Instantáneo:** La interfaz reacciona al toque antes de que el coche responda, eliminando visualmente cualquier latencia.
+- **`PlaybackPositionEstimator`:** Interpolación local de la barra de progreso. Suave a 60fps sin saturar la comunicación con el vehículo.
+- **Protección Anticolapso:** El nuevo `ActionThrottleGate` evita que ráfagas de botones bloqueen los lentos servicios OEM.
 
-• 🎨 **Motor de Temas "Themes 2.0" & Glassmorphism:** Interfaz translúcida avanzada con bordes de 1dp que simulan cristal. Cuenta con 7 perfiles de color y un sistema de **Fondo Dinámico Inteligente** (vía Palette API) que analiza la carátula de la canción actual para teñir la interfaz en tiempo real (exclusivo en el tema Dark).
+### 🛡️ **Arquitectura "Zero Leaks" & Defensa Térmica**
+Conducir 8 horas bajo el sol abrasador ya no congelará tu pantalla:
+- **Home Thermal Budget Controller:** BlackBird monitorea la temperatura del SoC en tiempo real. Si detecta un sobrecalentamiento inminente, apaga los efectos pesados (*throttling gráfico dinámico*) para mantener la fluidez y evitar el temido cuelgue del sistema.
+- **Manejo de Memoria Inquebrantable:** Tras auditorías extremas, se ha garantizado la eliminación total de *memory leaks*. Las corrutinas asíncronas, los listeners y las cachés de iconos se destruyen milimétricamente al cerrar vistas.
 
-• 🎵 **Espectrómetro FFT Real por Hardware:** El visualizador `RadioWaveView` se conecta de forma nativa a la sesión de audio del sistema mediante la API `Visualizer` de Android. Analiza frecuencias físicas reales para que sus 28 barras dancen al compás exacto de la música o la radio. Cuenta con un *fallback* matemático simulado si no se otorgan permisos.
+### 🎛️ **Diagnóstico Directo del Vehículo (Jancar OEM)**
+- **Extracción Nativa de Telemetría:** Gracias al nuevo `JancarSystemClient`, ahora puedes solicitar al firmware de la radio un *OEM Logcat* completo y extraerlo a tu USB para analizar qué hace el coche a bajo nivel.
+- Aislamiento total de los submódulos `jancar`, logrando que la interfaz de usuario sea puramente agnóstica al hardware subyacente.
 
-• 📻 **Multimedia Inteligente con Filtro Selectivo:** Motor reescrito sobre `MediaController` nativo. Distingue automáticamente si reproduces streaming o apps de radio (ej: RockFM) para ocultar barras de progreso innecesarias, aplica un *Debounce* de 300ms para evitar parpadeos visuales en transiciones rápidas y bloquea anuncios en el motor de color.
-
-• 📍 **Geolocalización de Alta Precisión:** Velocímetro GPS nativo por satélite en tiempo real y geocodificación proactiva cruzada entre intents nativos y la API abierta de Nominatim para traducir coordenadas a nombres de ciudades reales sin romper instalaciones antiguas.
-
-• ⚙️ **Automatización y Centro de Control Avanzado:** Configuración ergonómica optimizada para pantallas de 720p. Permite ajustar el retorno automático a Home, el auto-lanzamiento de multimedia, sliders nativos para el modo noche programado, un RecyclerView optimizado para escaneo Wi-Fi en vivo (▂···) y una pestaña de gestión transparente de permisos críticos (Ubicación, Audio, Bluetooth).
-
-
----
-
-## 🛠️ Stack Tecnológico & Arquitectura Modular
-
-Para garantizar que la app sea "blindada" y no colapse en procesadores de radios asiáticas (*Kernel 4.9 / SoC AutoChips AC8257*), el núcleo se ha fragmentado en Managers estancos e hilos asíncronos:
-
-• **Lenguaje:** Kotlin 100% con Corrutinas y Flujos asíncronos (`StateFlow / Launchers IO`).
-
-• **Arquitectura:** Estructura desacoplada guiada por gestores dedicados (`MusicManager`, `MapManager`, `WeatherManager`, `ThemeManager`) y ViewBinding estricto.
-
-• **Aislamiento de APIs (Lazy Loading):** Contenedores estancos exclusivos (`WindowInsetsApi30`, `GeocoderApi33`) para ocultar funciones modernas a Android 9, eliminando los temidos errores de runtime `VerifyError`.
-
-• **Rendimiento Gráfico Optimizado:** El procesado de iconos se realiza en hilos de fondo (`Dispatchers.IO`) y el `AnimatedGradientView` se ha refinado ajustando el umbral de refresco de shader (64f) para no sobrecalentar la GPU PowerVR GE8300.
-
-• **APIs y Librerías Nativas:** Google Maps API (con puente de seguridad en `local.properties`), Open-Meteo con caché inteligente en SharedPreferences (anti-garajes sin señal), OSMdroid, AndroidX Media, Palette API y Blurry para desenfoques.
-
-• **Compatibilidad:** Diseñado para Android 9.0 (API 28) con soporte completo y actualizado hasta **Android 15 (API 35)**.
-
-• **Resolución Target:** Optimizado minuciosamente para pantallas automotrices de **1024x600** y **1280x720 (720p)**.
+### ⚡ **El Asistente de Tweaks de Android**
+- Un asistente paso a paso, bellamente integrado en los Ajustes Avanzados, que te guiará para modificar las opciones ocultas del sistema (Opciones de Desarrollador), liberando RAM y forzando la aceleración de GPU para resucitar por completo la fluidez de radios antiguas.
 
 ---
 
-## 🚀 Instalación y Uso
+## 🛠️ Stack Tecnológico "A Prueba de Balas"
 
-1. Descarga la última APK firmada desde la sección de **Releases**.
-2. Instala la app en tu radio mediante una memoria USB o tu explorador de archivos preferido.
-3. Presiona el botón Home de la radio y establece **BlackBird** como tu Launcher/Aplicación de inicio predeterminada de Android.
-4. Entra al panel de Ajustes, otorga los permisos necesarios para exprimir el hardware y configura tus perfiles para disfrutar de la conducción inteligente.
+Para sobrevivir y brillar en un SoC *AutoChips AC8257 (1GB/2GB RAM)* bajo un obsoleto Kernel 4.9, la tecnología debe ser quirúrgica:
+
+- **Core:** 100% Kotlin apoyado masivamente en Corrutinas y flujos reactivos `StateFlow`. Sin hilos bloqueados, nunca.
+- **Rendimiento UI:** Motor de **Glassmorphism** (*Blurry / Palette API*) refinado en el componente `AnimatedGradientView`. Procesa los desenfoques y la extracción de colores de las carátulas musicales siempre en `Dispatchers.IO`, limitando el refresco de shaders para proteger la frágil GPU *PowerVR*.
+- **Contención de Errores (Lazy Loading):** Uso de *wrappers* estancos (ej. `WindowInsetsApi30`) aislando funciones modernas que, de cargarse nativamente en Android 9, causarían fatalidades tipo `VerifyError`.
+- **Diagnóstico Post-mortem:** Integración con almacenes de telemetría asíncronos (`LeakTraceStore`, `CpuThreadSampler`) para detectar micro-congelaciones sin penalizar el rendimiento del preciado Main Thread de la UI.
 
 ---
-Developed with 🖤 for car modding enthusiasts and daily commuters. 🚗💨
+
+## 📦 Guía de Instalación
+
+1. **Descarga** la última APK estable desde la pestaña de **Releases** de este repositorio.
+2. **Cópiala** a un pendrive USB e instálala en tu radio mediante tu gestor de archivos favorito.
+3. Presiona el botón "HOME" físico o táctil del vehículo y selecciona **BlackBird** como tu Launcher predeterminado (Pulsa "Siempre").
+4. **Optimiza:** Ve a Ajustes > *Avanzado* > **Asistente de Tweaks de Android** y aplica estrictamente las recomendaciones.
+5. ¡Configura tu perfil, automatizaciones, esquema de colores y apps para dominar el asfalto!
+
+---
+
+<p align="center">
+  <i>Developed with 🖤 for car modding enthusiasts and daily commuters. 🚗💨</i>
+</p>
