@@ -1321,6 +1321,9 @@ class HomeActivity : AppCompatActivity() {
         ThermalRenderBudget.intervalMs(level)?.let(albumGlowFrameGate::updateInterval)
         vinylController.setThermalLevel(level)
         radioWaveController.setThermalLevel(level)
+        // THERMAL-CAM: cámara del mapa calmada (~5 Hz, umbral mayor) desde WARM.
+        // Cada moveCamera es un redraw GL completo del mapa en el GE8300.
+        mapManager?.setCamaraCalmada(level != ThermalLevel.NORMAL)
 
         if (level == ThermalLevel.HOT) {
             views.animatedBackground?.pausarAnimador()

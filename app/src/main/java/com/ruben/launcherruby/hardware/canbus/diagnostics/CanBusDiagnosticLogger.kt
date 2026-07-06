@@ -448,6 +448,10 @@ object CanBusDiagnosticLogger {
                 "mediaSource=${JancarMediaSourceClient.source.value} " +
                 "radioFreq=${radio.freqRaw} fileBytes=${currentFile?.length() ?: 0L} callbacks=$callbacks"
         )
+        // PERF_CPU: atribución térmica sin adb — temp del SoC + top de hilos del proceso
+        // (androidmapsapi-* = mapa, RenderThread = Canvas/GPU, main). Ya estamos en el
+        // executor del logger, fuera del Main. Ver CpuThreadSampler.
+        writeLine(com.ruben.launcherruby.core.diagnostics.performance.CpuThreadSampler.sampleLine())
     }
 
     private fun buildSessionSummary(): String {

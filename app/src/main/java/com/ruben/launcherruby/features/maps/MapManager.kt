@@ -116,6 +116,10 @@ class MapManager(
 
         // PERF: fallback conservador cuando el coche está casi parado.
         private const val UMBRAL_CAM_MOVIMIENTO_M    = 2.0f
+        // THERMAL-CAM: cadencia calmada en WARM/HOT. Cada moveCamera fuerza un redraw GL
+        // del mapa; en el GE8300 bajar la cámara de ~20 Hz a ~5 Hz y exigir más movimiento
+        // recorta la carga GPU del tile del mapa sin dejar de seguir la posición.
+        private const val UMBRAL_CAM_MOVIMIENTO_CALMADO_M    = 6.0f
         // Deadband del marcador con el coche parado: por debajo de la velocidad de "en marcha"
         // (CAMERA_SMOOTH_MIN_SPEED_MPS) un destino dentro de este radio no relanza la animación
         // del icono. Evita que el jitter del GPS a 0 km/h (~1-2 m, visible en los logs) anime el
@@ -123,6 +127,7 @@ class MapManager(
         private const val MARKER_STATIONARY_DEADBAND_M = 2.0f
         private const val UMBRAL_CAM_ROTACION_GRADOS = 5.0f
         private const val CAMERA_FOLLOW_MIN_FRAME_MS = 50L
+        private const val CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS = 200L
         private const val CAMERA_SMOOTH_MIN_SPEED_MPS = 1.0f
 
         private const val DURACION_INTERP_MS         = 950L
@@ -364,6 +369,20 @@ class MapManager(
             radarOverlay.limpiar(resetAnchor = true)
         }
     }
+
+    // THERMAL-CAM: en WARM/HOT la cámara sigue la posición a ~5 Hz y con umbral de
+    // movimiento mayor. Lo activa HomeActivity.aplicarPresupuestoTermico.
+    private var camaraCalmadaPorTemperatura = false
+
+    fun setCamaraCalmada(calmada: Boolean) {
+        camaraCalmadaPorTemperatura = calmada
+    }
+
+    private fun umbralCamaraMovimientoM(): Float =
+        if (camaraCalmadaPorTemperatura) UMBRAL_CAM_MOVIMIENTO_CALMADO_M else UMBRAL_CAM_MOVIMIENTO_M
+
+    private fun cameraFollowMinFrameMs(): Long =
+        if (camaraCalmadaPorTemperatura) CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS else CAMERA_FOLLOW_MIN_FRAME_MS
 
     fun setAnimacionesDecorativas(activas: Boolean) {
         radarOverlay.setAnimacionesDecorativas(activas)
@@ -821,7 +840,7 @@ class MapManager(
         }
 
         val posicionCambioSuficiente = ultimaCamaraPosicion == null ||
-                distanciaLatLng(posicion, ultimaCamaraPosicion!!) >= UMBRAL_CAM_MOVIMIENTO_M
+                distanciaLatLng(posicion, ultimaCamaraPosicion!!) >= umbralCamaraMovimientoM()
 
         val bearingCambioSuficiente = distanciaAngularAbs(bearing, ultimoCamaraBearing) >=
                 UMBRAL_CAM_ROTACION_GRADOS
@@ -836,7 +855,7 @@ class MapManager(
     private fun seguirCamaraSuave(posicion: LatLng, bearing: Float) {
         val now = SystemClock.elapsedRealtime()
         if (ultimaCamaraPosicion != null &&
-            now - ultimoCameraFollowFrameMs < CAMERA_FOLLOW_MIN_FRAME_MS
+            now - ultimoCameraFollowFrameMs < cameraFollowMinFrameMs()
         ) {
             return
         }
