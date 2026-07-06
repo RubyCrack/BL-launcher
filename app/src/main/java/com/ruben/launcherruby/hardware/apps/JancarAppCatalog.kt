@@ -12,6 +12,7 @@ object JancarAppCatalog {
     private const val PKG_SERVICES = "com.jancar.services"
     private const val PKG_BLUETOOTH = "com.jancar.bluetooth"
     private const val PKG_MUSIC = "com.jancar.music"
+    private const val PKG_SETTINGS = "com.jancar.settings"
 
     data class Entry(
         val label: String,
@@ -27,12 +28,12 @@ object JancarAppCatalog {
     val radioSettings = listOf(
         Entry("Ecualizador", "com.jancar.audiosettings", listOf("com.jancar.audiosettings.ui.activity.MainActivity")),
         Entry("Información del vehículo", "com.can.activity", listOf("com.can.ui.CanActivity")),
-        Entry("Navegación predeterminada", "com.jancar.settings", listOf("com.jancar.settings.ui.activity.NaviSettingsActivity")),
-        Entry("Ajustes de cámara trasera", "com.jancar.settings", listOf("com.jancar.settings.ui.activity.BackCarSettingActivity")),
+        Entry("Navegación predeterminada", PKG_SETTINGS, listOf("com.jancar.settings.ui.activity.NaviSettingsActivity")),
+        Entry("Ajustes de cámara trasera", PKG_SETTINGS, listOf("com.jancar.settings.ui.activity.BackCarSettingActivity")),
         Entry("Botones del volante", "com.jancar.steeringwheelkeys", listOf("com.jancar.steeringwheelkeys.MainActivity")),
         // Autoarranque / whitelist del task-killer OEM (com.jancar.settings). Deep-link para que
         // el usuario añada BlackBird y sobreviva a que la unidad lo mate. Verificado en exports.
-        Entry("Apps de autoarranque", "com.jancar.settings", listOf(
+        Entry("Apps de autoarranque", PKG_SETTINGS, listOf(
             "com.jancar.settings.ui.activity.SelfStartSelectorActivity",
             "com.jancar.settings.ui.activity.WhitelistSettingsActivity"
         )),
@@ -75,7 +76,7 @@ object JancarAppCatalog {
             "com.jancar.music.ui.activity.MusicMainActivity"
         )),
         // Tile "Configuraciones" (ajustes Jancar del vehículo/radio, distinto de com.android.settings).
-        Entry("Configuraciones", "com.jancar.settings", listOf(
+        Entry("Configuraciones", PKG_SETTINGS, listOf(
             "com.jancar.settings.ui.activity.MainActivity",
             "com.jancar.settings.ui.activity.SettingsMainActivity",
             "com.jancar.settings.MainActivity"

@@ -10,6 +10,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import java.io.File
 import java.io.FileOutputStream
 
@@ -33,36 +34,18 @@ object FileUtils {
         val tmpFile = File(context.filesDir, "$fileName.tmp")
         try {
             withTimeout(10_000L) {
-                val inputStream = context.contentResolver.openInputStream(uri)
-                    ?: run {
-                        Log.e("FileUtils", "InputStream null — URI posiblemente revocada: $uri")
-                        return@withTimeout null
-                    }
-
-                inputStream.use { input ->
-                    FileOutputStream(tmpFile).use { output ->
-                        val buffer = ByteArray(8192)
-                        var bytesRead: Int
-                        while (input.read(buffer).also { bytesRead = it } >= 0) {
-                            kotlinx.coroutines.yield()
-                            output.write(buffer, 0, bytesRead)
-                        }
-                    }
-                }
-                if (tmpFile.length() <= 0L || !tmpFile.renameTo(finalFile)) {
-                    if (!tmpFile.delete() && tmpFile.exists()) {
-                        Log.w("FileUtils", "No se pudo borrar el temporal: ${tmpFile.name}")
-                    }
+                if (!copyUriToTempFile(context, uri, tmpFile)) {
+                    deleteTempFile(tmpFile)
                     return@withTimeout null
                 }
-                finalFile.absolutePath
+                promoteTempFile(tmpFile, finalFile)
             }
         } catch (e: TimeoutCancellationException) {
-            runCatching { tmpFile.delete() }
+            deleteTempFile(tmpFile)
             Log.e("FileUtils", "Timeout guardando imagen (eMMC lento): $fileName")
             null
         } catch (e: Exception) {
-            runCatching { tmpFile.delete() }
+            deleteTempFile(tmpFile)
             Log.e("FileUtils", "Error guardando imagen: ${e.message}")
             null
         }
@@ -77,6 +60,40 @@ object FileUtils {
         ioScope.launch {
             val path = guardarImagenLocal(context, uri, fileName)
             withContext(DispatcherProvider.main) { onDone(path) }
+        }
+    }
+
+    private suspend fun copyUriToTempFile(context: Context, uri: Uri, tmpFile: File): Boolean {
+        val inputStream = context.contentResolver.openInputStream(uri)
+            ?: run {
+                Log.e("FileUtils", "InputStream null — URI posiblemente revocada: $uri")
+                return false
+            }
+
+        inputStream.use { input ->
+            FileOutputStream(tmpFile).use { output ->
+                val buffer = ByteArray(8192)
+                var bytesRead: Int
+                while (input.read(buffer).also { bytesRead = it } >= 0) {
+                    yield()
+                    output.write(buffer, 0, bytesRead)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun promoteTempFile(tmpFile: File, finalFile: File): String? =
+        if (tmpFile.length() > 0L && tmpFile.renameTo(finalFile)) {
+            finalFile.absolutePath
+        } else {
+            deleteTempFile(tmpFile)
+            null
+        }
+
+    private fun deleteTempFile(tmpFile: File) {
+        if (!tmpFile.delete() && tmpFile.exists()) {
+            Log.w("FileUtils", "No se pudo borrar el temporal: ${tmpFile.name}")
         }
     }
 }

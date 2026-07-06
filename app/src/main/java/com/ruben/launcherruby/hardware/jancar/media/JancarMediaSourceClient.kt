@@ -76,8 +76,20 @@ object JancarMediaSourceClient {
         val lastEvent: String = "idle"
     ) {
         val isPlaying: Boolean get() = playState == PLAY_STATE_PLAYING
-        val hasArt: Boolean get() = artPixels != null && artPixels.isNotEmpty()
+        val hasArt: Boolean get() = artPixels?.isNotEmpty() == true
     }
+
+    private data class MediaChangeEvent(
+        val mediaType: Int,
+        val name: String,
+        val info: String,
+        val artWidth: Int,
+        val artHeight: Int,
+        val artPixels: ByteArray?,
+        val index: Int,
+        val totalCount: Int,
+        val popup: Boolean
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
     private val _source = MutableStateFlow(SOURCE_NONE)
@@ -136,7 +148,19 @@ object JancarMediaSourceClient {
                         val index = data.readInt()
                         val totalCount = data.readInt()
                         val popup = data.readInt() != 0
-                        onMediaChange(mediaType, name, info, artWidth, artHeight, artPixels, index, totalCount, popup)
+                        onMediaChange(
+                            MediaChangeEvent(
+                                mediaType = mediaType,
+                                name = name,
+                                info = info,
+                                artWidth = artWidth,
+                                artHeight = artHeight,
+                                artPixels = artPixels,
+                                index = index,
+                                totalCount = totalCount,
+                                popup = popup
+                            )
+                        )
                     }
                     CALLBACK_ON_PLAY_STATE_CHANGE -> {
                         val mediaType = data.readInt()
@@ -283,34 +307,25 @@ object JancarMediaSourceClient {
         else -> "UNKNOWN"
     }
 
-    private fun onMediaChange(
-        mediaType: Int,
-        name: String,
-        info: String,
-        artWidth: Int,
-        artHeight: Int,
-        artPixels: ByteArray?,
-        index: Int,
-        totalCount: Int,
-        popup: Boolean
-    ) {
+    private fun onMediaChange(event: MediaChangeEvent) {
         _metadata.value = _metadata.value.copy(
-            mediaType = mediaType,
-            name = name,
-            info = info,
-            artWidth = artWidth,
-            artHeight = artHeight,
-            artPixels = artPixels,
-            index = index,
-            totalCount = totalCount,
+            mediaType = event.mediaType,
+            name = event.name,
+            info = event.info,
+            artWidth = event.artWidth,
+            artHeight = event.artHeight,
+            artPixels = event.artPixels,
+            index = event.index,
+            totalCount = event.totalCount,
             lastUpdateAtMs = android.os.SystemClock.elapsedRealtime(),
             lastEvent = "media_change"
         )
         if (CanBusDiagnosticLogger.state.value.active) {
             CanBusDiagnosticLogger.log(
-                "IMEDIA_CB_MEDIA type=$mediaType name=${name.ifBlank { "--" }} " +
-                    "info=${info.ifBlank { "--" }} art=${artPixels?.size ?: 0}B ${artWidth}x$artHeight " +
-                    "idx=$index/$totalCount popup=$popup"
+                "IMEDIA_CB_MEDIA type=${event.mediaType} name=${event.name.ifBlank { "--" }} " +
+                    "info=${event.info.ifBlank { "--" }} art=${event.artPixels?.size ?: 0}B " +
+                    "${event.artWidth}x${event.artHeight} idx=${event.index}/${event.totalCount} " +
+                    "popup=${event.popup}"
             )
         }
     }
