@@ -128,7 +128,9 @@ object PrefsScope {
         // Optimización / sistema
         Prefs.Key.RADIO_REAL_MODE,
         Prefs.Key.THERMAL_WATCHDOG_ON,
-        Prefs.Key.AUTO_START_CAN_LOG
+        Prefs.Key.AUTO_START_CAN_LOG,
+        Prefs.Key.ANDROID_TWEAKS_STEP,
+        Prefs.Key.ANDROID_TWEAKS_REVIEWED
     )
 
     /** ¿La clave guarda un valor distinto por perfil? Equivale al antiguo `key in PROFILE_KEYS`. */

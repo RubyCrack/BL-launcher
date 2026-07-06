@@ -24,6 +24,7 @@
             <TextView android:id="@+id/tabAdvancedTelemetry" style="@style/Text.BL.Settings.SectionTab" android:text="Telemetría" />
             <TextView android:id="@+id/tabAdvancedLogs" style="@style/Text.BL.Settings.SectionTab" android:text="Registros" />
             <TextView android:id="@+id/tabAdvancedDiagnostics" style="@style/Text.BL.Settings.SectionTab" android:text="Diagnóstico" />
+            <TextView android:id="@+id/tabAdvancedTweaks" style="@style/Text.BL.Settings.SectionTab" android:text="Tweaks Android" />
         </LinearLayout>
     </HorizontalScrollView>
 

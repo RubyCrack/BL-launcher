@@ -38,6 +38,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
 import com.ruben.launcherruby.databinding.SectionAdvancedBinding
+import com.ruben.launcherruby.databinding.TabAdvancedAndroidTweaksBinding
 import com.ruben.launcherruby.databinding.SectionAppearanceBinding
 import com.ruben.launcherruby.databinding.SectionConnectionsBinding
 import com.ruben.launcherruby.databinding.SectionFunctionsBinding
@@ -91,6 +92,7 @@ import com.ruben.launcherruby.ui.settings.SettingsPermissionsController
 import com.ruben.launcherruby.ui.settings.SettingsUiStyler
 import com.ruben.launcherruby.ui.settings.SettingsUserController
 import com.ruben.launcherruby.ui.settings.SettingsWifiController
+import com.ruben.launcherruby.ui.settings.tweaks.SettingsAndroidTweaksController
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import java.io.File
@@ -148,6 +150,9 @@ class SettingsActivity : AppCompatActivity() {
     }
     private val settingsHealthStatusController by lazy {
         SettingsHealthStatusController(this, prefs, profilePrefs)
+    }
+    private val settingsAndroidTweaksController by lazy {
+        SettingsAndroidTweaksController(this, prefs, ::mostrarPopupInfo)
     }
     private val settingsPermissionsController by lazy {
         SettingsPermissionsController(this)
@@ -357,6 +362,9 @@ class SettingsActivity : AppCompatActivity() {
         if (ultimaSeccion == SettingsSection.SYSTEM.key && ultimoTab == "permissions") {
             viewCache.remove("gen_permisos")
             mostrarSeccionSystem(ultimoTab)
+        }
+        if (ultimaSeccion == SettingsSection.ADVANCED.key && ultimoTab == "tweaks") {
+            settingsAndroidTweaksController.refresh()
         }
     }
 
@@ -908,26 +916,41 @@ class SettingsActivity : AppCompatActivity() {
             "status" to sectionBinding.tabAdvancedStatus,
             "telemetry" to sectionBinding.tabAdvancedTelemetry,
             "logs" to sectionBinding.tabAdvancedLogs,
-            "diagnostics" to sectionBinding.tabAdvancedDiagnostics
+            "diagnostics" to sectionBinding.tabAdvancedDiagnostics,
+            "tweaks" to sectionBinding.tabAdvancedTweaks
         )
 
         fun show(key: String) {
             val resolved = key.takeIf { it in tabs } ?: "status"
             ultimoTab = resolved
             tabs.forEach { (tabKey, view) -> actualizarTabDisplay(view, tabKey == resolved) }
-            val page = when (resolved) {
-                "telemetry" -> SettingsHealthStatusController.AdvancedPage.TELEMETRY
-                "logs" -> SettingsHealthStatusController.AdvancedPage.LOGS
-                "diagnostics" -> SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS
-                else -> SettingsHealthStatusController.AdvancedPage.STATUS
+            if (resolved == "tweaks") {
+                configurarShowAndroidTweaks(content)
+            } else {
+                val page = when (resolved) {
+                    "telemetry" -> SettingsHealthStatusController.AdvancedPage.TELEMETRY
+                    "logs" -> SettingsHealthStatusController.AdvancedPage.LOGS
+                    "diagnostics" -> SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS
+                    else -> SettingsHealthStatusController.AdvancedPage.STATUS
+                }
+                configurarShowAdvancedPage(content, resolved, page)
             }
-            configurarShowAdvancedPage(content, resolved, page)
         }
 
         tabs.forEach { (key, view) -> view.setOnClickListener { show(key) } }
         show(tabInicial)
         binding.contenidoSettings.addView(sectionBinding.root)
         settingsUiStyler.applyLightThemeContrast(sectionBinding.root)
+    }
+
+    private fun configurarShowAndroidTweaks(c: FrameLayout) {
+        mostrarTab(
+            c,
+            "advanced_tweaks",
+            R.layout.tab_advanced_android_tweaks,
+            onShow = { settingsAndroidTweaksController.refresh() },
+            init = { settingsAndroidTweaksController.bind(TabAdvancedAndroidTweaksBinding.bind(it)) }
+        )
     }
 
     private fun configurarShowAdvancedPage(

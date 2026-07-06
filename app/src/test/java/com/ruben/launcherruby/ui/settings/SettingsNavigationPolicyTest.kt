@@ -23,6 +23,10 @@ class SettingsNavigationPolicyTest {
             SettingsRoute(SettingsSection.FUNCTIONS, "apps"),
             SettingsNavigationPolicy.restore("functions", "unknown")
         )
+        assertEquals(
+            SettingsRoute(SettingsSection.ADVANCED, "tweaks"),
+            SettingsNavigationPolicy.restore("advanced", "tweaks")
+        )
     }
 
     @Test
