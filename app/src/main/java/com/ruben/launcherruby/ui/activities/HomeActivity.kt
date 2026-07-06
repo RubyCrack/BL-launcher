@@ -61,6 +61,7 @@ import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.features.maps.location.SolarDaylightCalculator
 import com.ruben.launcherruby.core.prefs.getSafeString
 import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.ui.home.telemetry.HomeThermalBudgetController
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
@@ -169,7 +170,6 @@ class HomeActivity : AppCompatActivity() {
     private var cacheUltimoColorBordeRpm: Int? = null
     private var cacheUltimoBoost:     String? = null
     private var cacheUltimaTelemetria:String? = null
-    private var cacheUltimoTermico:   String? = null
     // Dirty-check del TextView CAN dedicado de Classic (txtMapTempCanbus) para no forzar
     // relayout en cada tick (~40 ms). Ya NO arbitra quién posee el dock de Card: ese widget
     // sigue exclusivamente al estado de WeatherManager (fuenteCanbus) en onWeatherUiStateChanged.
@@ -205,6 +205,44 @@ class HomeActivity : AppCompatActivity() {
             this,
             lifecycleScope,
             updateThermalPerformance = ::actualizarEstadoTermicoPerformance
+        )
+    }
+    // Presupuesto térmico/movimiento extraído de esta Activity (refactor 2026-07-06).
+    // Las lambdas conservan EXACTAMENTE los efectos previos sobre views/controllers.
+    private val thermalBudgetController by lazy {
+        HomeThermalBudgetController(
+            renderStatus = { texto, hot, tempC ->
+                performanceUi?.txtThermalStatusPerf?.text = texto
+                performanceUi?.txtThermalStatusPerf?.setTextColor(
+                    if (hot) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
+                )
+                views.txtThermalWarningGlobal?.visibility = if (hot) View.VISIBLE else View.GONE
+                views.txtThermalWarningGlobal?.text =
+                    if (hot) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
+            },
+            aplicarNivelesTermicos = { level ->
+                ThermalRenderBudget.intervalMs(level)?.let(albumGlowFrameGate::updateInterval)
+                vinylController.setThermalLevel(level)
+                radioWaveController.setThermalLevel(level)
+                // THERMAL-CAM: cámara del mapa calmada (~5 Hz, umbral mayor) desde WARM.
+                mapManager?.setCamaraCalmada(level != ThermalLevel.NORMAL)
+            },
+            calmarDecoraciones = {
+                views.animatedBackground?.pausarAnimador()
+                radioWaveController.ocultar()
+                albumGlowAnimator?.cancel()
+                views.albumGlowView?.alpha = 0f
+                views.albumGlowView?.visibility = View.GONE
+                // FIX-RIPPLE-HMI: el ripple INFINITE de radares también es motion decorativo.
+                mapManager?.setAnimacionesDecorativas(false)
+            },
+            restaurarPreferenciaMovimiento = ::aplicarPreferenciaMovimiento,
+            refrescarDecoracionesMusica = {
+                actualizarGlowAnimador(ultimoEstado ?: musicManager.state.value)
+                vinylController.onPreferenceChanged()
+            },
+            isReverseActive = { ultimoReverseActive == true },
+            reduceMotionWhileDriving = { prefsCache.reduceMotionWhileDriving }
         )
     }
     // Fusión GPS+velocidad del mapa (P1 fix-time + P2 ticker de dead-reckoning).
@@ -306,8 +344,6 @@ class HomeActivity : AppCompatActivity() {
     private var ultimoEstado:      MusicManager.MusicState? = null
     private var albumGlowAnimator: ValueAnimator? = null
     private val albumGlowFrameGate = FrameIntervalGate(ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS)
-    private var thermalRenderLevel = LauncherEventBus.health.value.thermalLevel
-    private var decorativeMotionSuppressedBySpeed = false
     private var needleSweepAnimatorSet: android.animation.AnimatorSet? = null
     // FIX-PREFSCACHE: los ~11 campos cached* (tema, motion, wave, vinyl, formato hora,
     // dynamic background y unidades...) se centralizan en HomePrefsCache.
@@ -650,8 +686,7 @@ class HomeActivity : AppCompatActivity() {
         views.txtKmh?.visibility = if (showSpeed) View.VISIBLE else View.GONE
         _modoNocheForzado = profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
         window.ocultarBarrasSistema()
-        thermalRenderLevel = LauncherEventBus.health.value.thermalLevel
-        aplicarPresupuestoTermico(thermalRenderLevel)
+        thermalBudgetController.reaplicar()
         musicManager.iniciar()
         viewModel.refreshMusicPresentation()
         musicManager.onHomeForegroundChanged(true)
@@ -1109,7 +1144,7 @@ class HomeActivity : AppCompatActivity() {
 
         actualizarLucesModoNoche(state.rawState)
         actualizarIconosEstadoSiProcede()
-        gestionarMovimientoPorVelocidad(state.speed)
+        thermalBudgetController.onSpeedChanged(state.speed)
     }
 
     private fun actualizarRpmVisual(state: TelemetryUiState) {
@@ -1296,80 +1331,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun actualizarEstadoTermicoPerformance(level: ThermalLevel, tempC: Int?) {
-        thermalRenderLevel = level
-        val baseText = tempC?.let { "CPU $it°C" } ?: "TEMP N/A"
-        val texto = when (level) {
-            ThermalLevel.NORMAL -> baseText
-            ThermalLevel.WARM -> "$baseText · 20 FPS"
-            ThermalLevel.HOT -> "THERMAL OVERHEAT"
-        }
-        val hot = level == ThermalLevel.HOT
-
-        if (texto != cacheUltimoTermico) {
-            performanceUi?.txtThermalStatusPerf?.text = texto
-            performanceUi?.txtThermalStatusPerf?.setTextColor(
-                if (hot) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
-            )
-            views.txtThermalWarningGlobal?.visibility = if (hot) View.VISIBLE else View.GONE
-            views.txtThermalWarningGlobal?.text = if (hot) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
-            cacheUltimoTermico = texto
-        }
-        aplicarPresupuestoTermico(level)
-    }
-
-    private fun aplicarPresupuestoTermico(level: ThermalLevel) {
-        ThermalRenderBudget.intervalMs(level)?.let(albumGlowFrameGate::updateInterval)
-        vinylController.setThermalLevel(level)
-        radioWaveController.setThermalLevel(level)
-        // THERMAL-CAM: cámara del mapa calmada (~5 Hz, umbral mayor) desde WARM.
-        // Cada moveCamera es un redraw GL completo del mapa en el GE8300.
-        mapManager?.setCamaraCalmada(level != ThermalLevel.NORMAL)
-
-        if (level == ThermalLevel.HOT) {
-            views.animatedBackground?.pausarAnimador()
-            radioWaveController.ocultar()
-            albumGlowAnimator?.cancel()
-            views.albumGlowView?.alpha = 0f
-            views.albumGlowView?.visibility = View.GONE
-            mapManager?.setAnimacionesDecorativas(false)
-            return
-        }
-
-        if (ultimoReverseActive != true && !decorativeMotionSuppressedBySpeed) {
-            aplicarPreferenciaMovimiento()
-            actualizarGlowAnimador(ultimoEstado ?: musicManager.state.value)
-            vinylController.onPreferenceChanged()
-        }
-    }
-
-    private fun gestionarMovimientoPorVelocidad(velocidad: Int) {
-        // Sin telemetría CAN/OBD, usar GPS solo para la preferencia que reduce
-        // animaciones decorativas durante la conducción.
-        val speedForHmi = if (velocidad > 0) velocidad else {
-            // La velocidad GPS del bus conserva el último valor cuando un fix no trae velocidad y
-            // no se limpia al perder permiso/proveedor. Usarla solo si el fix es reciente; si no,
-            // 0 evita mantener una reducción decorativa por una velocidad antigua.
-            val health = LauncherEventBus.health.value
-            val gpsFresca = health.lastGpsFixAtMs > 0L &&
-                SystemClock.elapsedRealtime() - health.lastGpsFixAtMs < GPS_SPEED_TTL_MS
-            if (gpsFresca) health.lastGpsSpeedKmh else 0
-        }
-        decorativeMotionSuppressedBySpeed =
-            prefsCache.reduceMotionWhileDriving && speedForHmi > REDUCE_MOTION_SPEED_THRESHOLD_KMH
-        if (decorativeMotionSuppressedBySpeed) {
-            views.animatedBackground?.pausarAnimador()
-            radioWaveController.ocultar()
-            albumGlowAnimator?.cancel()
-            views.albumGlowView?.alpha = 0f
-            views.albumGlowView?.visibility = View.GONE
-            // FIX-RIPPLE-HMI: el ripple INFINITE de radares también es motion decorativo.
-            // Antes seguía pulsando a alta velocidad bajo reduce-motion (aquí solo se
-            // calmaban las decoraciones de música). El else lo restaura vía
-            // aplicarPreferenciaMovimiento() → setAnimacionesDecorativas(allowsMotion).
-            mapManager?.setAnimacionesDecorativas(false)
-        } else {
-            aplicarPreferenciaMovimiento()
-        }
+        thermalBudgetController.onThermalUpdate(level, tempC)
     }
 
     private fun comprobarSaludTermica() {
@@ -1461,7 +1423,7 @@ class HomeActivity : AppCompatActivity() {
         ultimoEstado = state; ultimoTimestamp = SystemClock.elapsedRealtime()
         actualizarVisibilidadControles(state)
         actualizarModoRadioFmNativa(state)
-        if (thermalRenderLevel != ThermalLevel.HOT && !decorativeMotionSuppressedBySpeed) {
+        if (thermalBudgetController.level != ThermalLevel.HOT && !thermalBudgetController.motionSuppressedBySpeed) {
             radioWaveController.gestionar(state)
         } else {
             radioWaveController.ocultar()
@@ -1531,7 +1493,7 @@ class HomeActivity : AppCompatActivity() {
     // el comportamiento previo para no apagar efectos en perfiles existentes.
     private fun actualizarGlowAnimador(state: MusicManager.MusicState) {
         if (state.reproduciendo && !fmTunerModeActive && prefsCache.motion.glow &&
-            thermalRenderLevel != ThermalLevel.HOT && !decorativeMotionSuppressedBySpeed
+            thermalBudgetController.level != ThermalLevel.HOT && !thermalBudgetController.motionSuppressedBySpeed
         ) {
             if (albumGlowAnimator == null && views.albumGlowView != null) {
                 albumGlowAnimator = ValueAnimator.ofFloat(0.4f, 0.9f).apply {
@@ -1706,8 +1668,8 @@ class HomeActivity : AppCompatActivity() {
 
     private fun aplicarPreferenciaMovimiento() {
         val m = prefsCache.motion
-        val decorativeMotionAllowed = thermalRenderLevel != ThermalLevel.HOT &&
-            !decorativeMotionSuppressedBySpeed && ultimoReverseActive != true
+        val decorativeMotionAllowed = thermalBudgetController.level != ThermalLevel.HOT &&
+            !thermalBudgetController.motionSuppressedBySpeed && ultimoReverseActive != true
         aplicarModoCanvasMusical()
         actualizarAnimadorFondoMusical()
         if (!m.glow || !decorativeMotionAllowed) {
@@ -1742,7 +1704,7 @@ class HomeActivity : AppCompatActivity() {
      */
     private fun actualizarAnimadorFondoMusical() {
         val debeAnimar = prefsCache.motion.ambient && musicManager.estaReproduciendo() &&
-            thermalRenderLevel != ThermalLevel.HOT && !decorativeMotionSuppressedBySpeed &&
+            thermalBudgetController.level != ThermalLevel.HOT && !thermalBudgetController.motionSuppressedBySpeed &&
             ultimoReverseActive != true
         if (debeAnimar) {
             views.animatedBackground?.reanudarAnimador()
@@ -2138,11 +2100,9 @@ class HomeActivity : AppCompatActivity() {
         private const val FM_WAVE_HEIGHT_DP = 72f
         private const val FM_WAVE_CARD_HEIGHT_DP = 52f
         private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
-        private const val REDUCE_MOTION_SPEED_THRESHOLD_KMH = 30
         private const val SOLAR_LOCATION_REFRESH_DISTANCE_M = 10_000f
         // Pasado este margen sin fix GPS nuevo, no se reduce el movimiento decorativo con una
         // velocidad antigua.
-        private const val GPS_SPEED_TTL_MS = 5_000L
 
 
         // Movido a funciones de instancia
