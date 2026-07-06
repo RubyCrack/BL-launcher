@@ -250,6 +250,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         cancelarNavegacionPendiente()
+        iconJob?.cancel()
+        iconJob = null
         if (::binding.isInitialized) {
             pararRespiracion()
         } else {
