@@ -1309,11 +1309,12 @@ class HomeActivity : AppCompatActivity() {
         views.gaugeCoolant?.setData(HomeTelemetryFormatter.intValueOrNaN(s.coolantTemp), 40f, 120f, "COOLANT", "°C", COLOR_GAUGE_COOLANT)
         views.gaugeLoad?.setData(HomeTelemetryFormatter.floatValueOrNaN(s.engineLoad), 0f, 100f, "LOAD", "%", COLOR_GAUGE_LOAD)
 
-        // INTAKE y OIL no tienen fuente de datos (ni NativeCanState ni OBD los exponen): mostrar
-        // "--", no un cero falso que el gauge fijaba al mínimo de la escala.
-        views.gaugeIntake?.setData(Float.NaN, 0f, 60f, "INTAKE", "°C", COLOR_GAUGE_INTAKE)
+        // INTAKE (PID 0x0F) y OIL (PID 0x5C) llegan por OBD-II/Torque. Si el vehículo
+        // no responde ese PID, el valor queda en UNKNOWN → NaN → el gauge pinta "--"
+        // en vez de un cero falso pegado al mínimo de la escala.
+        views.gaugeIntake?.setData(HomeTelemetryFormatter.intValueOrNaN(s.intakeTemp), 0f, 60f, "INTAKE", "°C", COLOR_GAUGE_INTAKE)
         views.gaugeVoltage?.setData(HomeTelemetryFormatter.floatValueOrNaN(s.batteryVoltage), 10f, 15f, "VOLTAGE", "V", COLOR_GAUGE_VOLTAGE)
-        views.gaugeOil?.setData(Float.NaN, 40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL)
+        views.gaugeOil?.setData(HomeTelemetryFormatter.intValueOrNaN(s.oilTemp), 40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL)
     }
 
     private fun actualizarEstadoTelemetriaPerformance(status: LauncherEventBus.TelemetryStatus) {

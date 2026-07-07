@@ -5,6 +5,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.policy.CanHealthRecoveryPolicy
 import com.ruben.launcherruby.hardware.canbus.policy.classifyIcarSample
 import android.content.BroadcastReceiver
@@ -102,7 +103,20 @@ class CarTelemetryManager(
         val turboBoost:          Float   = UNKNOWN_FLOAT,
         val engineLoad:          Float   = UNKNOWN_FLOAT,
         val coolantTemp:         Int     = UNKNOWN_INT,
-        val batteryVoltage:      Float   = UNKNOWN_FLOAT
+        val batteryVoltage:      Float   = UNKNOWN_FLOAT,
+        // Temperatura de aire de admisión (PID 0x0F) y de aceite (PID 0x5C).
+        // Solo llegan por OBD-II/Torque: la CAN PSA no las expone. El vGate
+        // iCar Pro 2S reporta admisión de forma fiable en el DV6 HDi; el aceite
+        // (0x5C) puede no estar soportado por la EDC17 — quedará en UNKNOWN.
+        val intakeTemp:          Int     = UNKNOWN_INT,
+        val oilTemp:             Int     = UNKNOWN_INT,
+        // Consumo (L/100km). ÚNICA fuente: Torque OBD. La caja G-RZ-PSA65 va por
+        // CAN-B (confort) y es sorda a la telemetría de motor de CAN-C (RPM 0x0B6,
+        // consumo 0x0F7), así que el ordenador de viaje PSA reporta 0/sentinel. Los
+        // PIDs de consumo de Torque son calculados (ff12xx); hash por confirmar con
+        // la captura TORQUE_PIDS. NaN = sin dato.
+        val instantConsumption:  Float   = UNKNOWN_FLOAT,
+        val avgConsumption:      Float   = UNKNOWN_FLOAT
     )
 
     private val _state = MutableStateFlow(CarState())
@@ -136,6 +150,9 @@ class CarTelemetryManager(
     @Volatile var lastObdEventMs: Long = 0L
         private set
 
+    // Throttle del volcado de PIDs al registro CAN. Solo lo toca receiverThread.
+    private var lastTorqueSessionLogMs: Long = 0L
+
     // FIX-MODO-BUSQUEDA: activable en campo sin recompilar via:
     // adb shell setprop log.tag.BBird_Sniffer D
     private val MODO_BUSQUEDA: Boolean
@@ -160,9 +177,23 @@ class CarTelemetryManager(
     private val TORQUE_PID_LOAD     = "ff1004"
     private val TORQUE_PID_BOOST    = "ff1102"
     private val TORQUE_PID_VOLTAGE  = "ff1042"
+    // Torque codifica los PID estándar Mode-01 como "ff10" + PID hex:
+    //   0x0F Intake Air Temp -> ff100f   |   0x5C Engine Oil Temp -> ff105c
+    private val TORQUE_PID_INTAKE   = "ff100f"
+    private val TORQUE_PID_OIL      = "ff105c"
+    // Consumo: PIDs CALCULADOS por Torque (rango ff12xx), no OBD estándar. El hash
+    // exacto y la unidad dependen de la config de Torque, así que estos son
+    // candidatos POR CONFIRMAR con la captura TORQUE_PIDS del vehículo. Torque debe
+    // estar en L/100km para que el valor tenga sentido en el gauge. Si el hash real
+    // difiere, es un cambio de una línea aquí.
+    private val TORQUE_PID_INST_CONS = "ff125a"   // L/100km instantáneo (candidato)
+    private val TORQUE_PID_AVG_CONS  = "ff125c"   // L/100km medio de viaje (candidato)
     private val TORQUE_PACKAGE       = "org.prowl.torque"
     private val EMIT_FRAME_MS       = 40L
     private val SOURCE_TIMEOUT_MS   = 10_000L
+    // Una línea de PIDs cada 2 s basta para descubrir qué responde el vehículo
+    // sin llenar el .txt de reemisiones de RPM/velocidad.
+    private val TORQUE_SESSION_LOG_INTERVAL_MS = 2_000L
 
     @Volatile private var cachedTelemetrySource: String = SOURCE_AUTO
     @Volatile private var cachedTelemetrySourceTimeMs: Long = 0L
@@ -221,6 +252,46 @@ class CarTelemetryManager(
             sb.appendLine("  [${v?.javaClass?.simpleName}]\t$k\t= $v")
         }
         Log.d("BBird_Sniffer", sb.toString())
+    }
+
+    // Vuelca los pares clave/valor que Torque emite por broadcast. Sirve para
+    // descubrir qué PIDs responde el vGate iCar Pro 2S en este vehículo antes
+    // de mapearlos. Las claves conocidas se anotan con su nombre legible.
+    private fun snifferDumpTorque(keys: Array<String>, values: FloatArray, count: Int) {
+        val sb = StringBuilder().appendLine("════ TORQUE PIDs ($count) ════")
+        for (i in 0 until count) {
+            val key = keys[i]
+            val name = when (key.lowercase()) {
+                TORQUE_PID_RPM     -> "RPM"
+                TORQUE_PID_SPEED   -> "SPEED"
+                TORQUE_PID_COOLANT -> "COOLANT"
+                TORQUE_PID_LOAD    -> "LOAD"
+                TORQUE_PID_BOOST   -> "BOOST"
+                TORQUE_PID_VOLTAGE -> "VOLTAGE"
+                TORQUE_PID_INTAKE  -> "INTAKE"
+                TORQUE_PID_OIL     -> "OIL"
+                else               -> "?"
+            }
+            sb.appendLine("  $key\t[$name]\t= ${values[i]}")
+        }
+        Log.d("BBird_Sniffer", sb.toString())
+    }
+
+    // Vía sin adb: si hay un registro CAN activo, escribe una línea compacta con
+    // todos los PIDs que Torque emite en ese instante, throttled para no inundar
+    // el .txt (Torque reemite RPM/velocidad varias veces por segundo). Solo se
+    // llama desde receiverThread, así que lastTorqueSessionLogMs no necesita
+    // sincronización. La línea se exporta al USB al detener el registro.
+    private fun logTorquePidsToSession(keys: Array<String>, values: FloatArray, count: Int) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastTorqueSessionLogMs < TORQUE_SESSION_LOG_INTERVAL_MS) return
+        lastTorqueSessionLogMs = now
+        val sb = StringBuilder("TORQUE_PIDS n=").append(count)
+        for (i in 0 until count) {
+            sb.append(' ').append(keys[i]).append('=').append(values[i])
+        }
+        CanBusDiagnosticLogger.log(sb.toString())
     }
 
     private fun valorExtraParaDump(extras: Bundle, key: String): Any? {
@@ -429,6 +500,13 @@ class CarTelemetryManager(
         val values = intent.getFloatArrayExtra("values")  ?: return
         val count  = minOf(keys.size, values.size)
         if (count == 0) return
+        // Descubrimiento de PIDs. Dos vías:
+        //  1) logcat (requiere adb): adb shell setprop log.tag.BBird_Sniffer D
+        //  2) archivo de sesión CAN (sin adb): con un registro CAN activo, volcamos
+        //     los pares clave=valor al .txt que se exporta al USB. Es la vía válida
+        //     en radios sin root/adb: basta iniciar el registro desde Ajustes.
+        if (MODO_BUSQUEDA) snifferDumpTorque(keys, values, count)
+        logTorquePidsToSession(keys, values, count)
         val old = currentState()
         val now = android.os.SystemClock.elapsedRealtime()
         // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile UNA sola vez,
@@ -441,6 +519,10 @@ class CarTelemetryManager(
         var engineLoad = old.engineLoad
         var turboBoost = old.turboBoost
         var batteryVoltage = old.batteryVoltage
+        var intakeTemp = old.intakeTemp
+        var oilTemp = old.oilTemp
+        var instConsumption = old.instantConsumption
+        var avgConsumption = old.avgConsumption
         var lastPidName = old.lastObdPidName
 
         for (i in 0 until count) {
@@ -455,6 +537,10 @@ class CarTelemetryManager(
                 key.equals(TORQUE_PID_LOAD, ignoreCase = true) -> { engineLoad = v; matchedName = "LOAD" }
                 key.equals(TORQUE_PID_BOOST, ignoreCase = true) -> { turboBoost = v; matchedName = "BOOST" }
                 key.equals(TORQUE_PID_VOLTAGE, ignoreCase = true) -> { batteryVoltage = v; matchedName = "VOLTAGE" }
+                key.equals(TORQUE_PID_INTAKE, ignoreCase = true) -> { intakeTemp = v.toInt(); matchedName = "INTAKE" }
+                key.equals(TORQUE_PID_OIL, ignoreCase = true) -> { oilTemp = v.toInt(); matchedName = "OIL" }
+                key.equals(TORQUE_PID_INST_CONS, ignoreCase = true) -> { instConsumption = v; matchedName = "INST_CONS" }
+                key.equals(TORQUE_PID_AVG_CONS, ignoreCase = true) -> { avgConsumption = v; matchedName = "AVG_CONS" }
             }
             if (matchedName != null) {
                 lastPidName = matchedName
@@ -470,6 +556,10 @@ class CarTelemetryManager(
             engineLoad = engineLoad,
             turboBoost = turboBoost,
             batteryVoltage = batteryVoltage,
+            intakeTemp = intakeTemp,
+            oilTemp = oilTemp,
+            instantConsumption = instConsumption,
+            avgConsumption = avgConsumption,
             lastObdPidName = lastPidName
         )
         val resolved = resolverPrioridades(new)
@@ -747,6 +837,12 @@ class CarTelemetryManager(
                 engineLoad     = UNKNOWN_FLOAT,
                 coolantTemp    = UNKNOWN_INT,
                 batteryVoltage = UNKNOWN_FLOAT,
+                intakeTemp     = UNKNOWN_INT,
+                oilTemp        = UNKNOWN_INT,
+                // Consumo se limpia al caer OBD; si la CAN sigue viva, su siguiente
+                // frame de dashboard lo repuebla. Igual criterio en checkCanTimeout.
+                instantConsumption = UNKNOWN_FLOAT,
+                avgConsumption     = UNKNOWN_FLOAT,
                 obdRpm         = UNKNOWN_INT,
                 obdSpeed       = UNKNOWN_INT,
                 obdTimedOut    = true
