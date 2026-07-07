@@ -13,7 +13,22 @@
 
 **El centro de control definitivo para tu vehículo.** Diseñado específicamente para radios de coche (Head Units) asiáticas con recursos limitados, BlackBird no es solo un launcher; es una reinvención total de la experiencia a bordo.
 
-Inspirado en las interfaces de automoción de ultra gama (*Glassmorphism, Modern Car UI*), BlackBird resuelve el problema de compartir el coche mediante **perfiles personalizados de un solo toque**. Cada conductor tiene sus propias apps, ajustes y automatizaciones listas al instante, todo bajo un diseño asombrosamente fluido que desafía las limitaciones del hardware.
+> ⚠️ **Aviso Importante sobre Compatibilidad (Hardware Jancar)** <br>
+> Este Launcher ha sido desarrollado y optimizado de forma nativa para unidades de radio basadas en la placa **AutoChips AC8257** (ecosistema OEM Jancar). Debido a lo cerrado que es el hardware asiático, **es muy probable que funciones específicas del vehículo (como la app de Radio FM nativa, el Bluetooth integrado o la lectura de telemetría CAN-bus) no funcionen correctamente si intentas instalar esta app en radios de otras marcas** (Joying, Teyes, PX6, etc.). BlackBird se comunicará con el sistema genérico de Android, pero carecerá de control sobre el hardware propietario que no sea Jancar.
+
+---
+
+## ✨ ¿Qué es BlackBird Launcher?
+
+La mayoría de radios Android automotrices (Head Units) vienen de fábrica con interfaces lentas, poco estéticas y difíciles de usar mientras conduces. **BlackBird nace para cambiar esto radicalmente.** Transforma tu pantalla en un ecosistema premium inteligente, priorizando la ergonomía al volante, la automatización y la personalización extrema.
+
+¿Qué lo hace único frente a otros Launchers?
+
+- 🚘 **Perfiles de Conductor (Car-Sharing):** ¿Compartes coche? Crea distintos perfiles. Al entrar, selecciona tu avatar y el launcher cargará tus apps favoritas, tu esquema de color y tus preferencias de un solo toque.
+- 🗺️ **Conducción Dividida (Card Dashboard):** Su diseño inteligente te permite tener el mapa GPS o velocímetro junto al control multimedia siempre visibles en la misma pantalla (proporción 65% / 35%), eliminando la peligrosa necesidad de saltar entre aplicaciones mientras conduces.
+- 🎨 **Estética Viva y Dinámica:** Olvida los botones planos y aburridos. BlackBird usa efectos avanzados de cristal esmerilado (*Glassmorphism*) y un sistema de **Fondo Dinámico**. Extrae en tiempo real los colores de la carátula de la música que estás escuchando para teñir sutilmente toda la interfaz del coche.
+- ⚙️ **Automatización de Rutinas:** ¿Harto de abrir Spotify manualmente cada vez que arrancas? Configura BlackBird para que, al encender el coche, abra automáticamente tu app de música favorita, espere unos segundos, y regrese a la pantalla principal sin que toques la pantalla.
+- 📻 **Control Total (App Drawer, Radio y GPS):** Incluye su propio cajón de aplicaciones rapidísimo, un velocímetro GPS nativo por satélite de alta precisión y, a diferencia de otros launchers, soporte profundo para la Radio FM y Bluetooth nativos del ecosistema Jancar.
 
 ---
 
