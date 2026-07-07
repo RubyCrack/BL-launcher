@@ -46,7 +46,9 @@ object HomeTelemetryFormatter {
                 !isUnknownTelemetry(state.turboBoost) ||
                 !isUnknownTelemetry(state.engineLoad) ||
                 isKnownTelemetry(state.coolantTemp) ||
-                !isUnknownTelemetry(state.batteryVoltage)
+                !isUnknownTelemetry(state.batteryVoltage) ||
+                isKnownTelemetry(state.intakeTemp) ||
+                isKnownTelemetry(state.oilTemp)
             )
         val hasCanbus = !state.canTimedOut && (
             isKnownTelemetry(state.canRpm) ||

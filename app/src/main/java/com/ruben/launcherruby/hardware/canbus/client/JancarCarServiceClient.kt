@@ -371,10 +371,14 @@ object JancarCarServiceClient {
         _state.update { it.copy(connected = true, batteryVoltage = volts, lastSampleAtMs = now, lastEvent = "push_battery") }
     }
 
+    // El mapa de puertas está completamente verificado (los 5 bits físicos, ver
+    // citroen_c4_canbus_signal_inventory.md), así que ya no se registra el evento
+    // en el .txt: no aportaría conocimiento nuevo. El doorMask se sigue publicando
+    // en el estado para el comportamiento del launcher. changeMask se mantiene por
+    // la firma del callback aunque ya no se use.
     private fun pushDoor(changeMask: Int, statusMask: Int) {
         val now = SystemClock.elapsedRealtime()
         _state.update { it.copy(connected = true, doorMask = statusMask, lastSampleAtMs = now, lastEvent = "push_door") }
-        CanBusDiagnosticLogger.log("ICAR_PUSH_DOOR change=$changeMask status=$statusMask")
     }
 
     private fun pushLight(changeMask: Int, statusMask: Int) {
