@@ -192,11 +192,14 @@ object Prefs {
         const val AUTO_LAUNCH_APPS   = false
         const val AUTO_LAUNCH_APP_1  = ""
         const val AUTO_LAUNCH_APP_2  = ""
-        // FIX 3: default faltante — modo de retorno tras auto-launch.
-        // Valores válidos: "30s" | "1m" | "never"
+        // Modo de retorno tras auto-launch. Valores válidos: "30s" | "1m" | "never".
         // El tipo es String (modo), no Boolean (la confusión anterior en Prefs venía
         // de haberlo nombrado igual que el flag booleano AUTO_LAUNCH_APPS).
-        const val AUTO_LAUNCH_RETURN = "never"
+        // Default "30s": tras autoarrancar (p.ej. Spotify) el launcher vuelve al dashboard.
+        // Antes era "never", pero la UI de Ajustes mostraba "30s" preseleccionado con su
+        // propio default hardcodeado → el usuario creía tener 30s y en runtime no volvía
+        // nunca. Unificado aquí como única fuente de verdad (lo lee también Ajustes).
+        const val AUTO_LAUNCH_RETURN = "30s"
 
         const val RADIO_VISUALIZER  = false
         const val AUTO_RESUME       = false

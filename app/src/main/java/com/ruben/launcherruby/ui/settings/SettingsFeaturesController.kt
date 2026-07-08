@@ -55,7 +55,7 @@ class SettingsFeaturesController(
                 actualizarEstadoBoton(button, mode == normalized)
             }
         }
-        selectReturnMode(profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s"), false)
+        selectReturnMode(profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, Prefs.Default.AUTO_LAUNCH_RETURN), false)
         returnButtons.forEach { (button, mode) ->
             button.setOnClickListener { selectReturnMode(mode, true) }
         }
