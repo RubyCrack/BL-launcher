@@ -26,6 +26,8 @@ class HomePerformanceDashboardController(
     private var cacheSpeed: String? = null
     private var cacheBoost: String? = null
     private var cacheTelemetry: String? = null
+    private var cacheInstCons: String? = null
+    private var cacheAvgCons: String? = null
 
     /** Publica los 6 gauges de este binding en el holder compartido HomeViews. */
     fun bindGauges() {
@@ -67,17 +69,41 @@ class HomePerformanceDashboardController(
         val s = state.rawState
         // Valor desconocido → NaN → el gauge muestra "--" en vez de un cero falso pegado al mínimo
         // (antes aceite desconocido se veía como 40°C y voltaje como 10V).
-        views.gaugeTurbo?.setData(HomeTelemetryFormatter.floatValueOrNaN(s.turboBoost), 0f, 2f, "TURBO", "BAR", COLOR_GAUGE_TURBO)
-        views.gaugeCoolant?.setData(HomeTelemetryFormatter.intValueOrNaN(s.coolantTemp), 40f, 120f, "COOLANT", "°C", COLOR_GAUGE_COOLANT)
-        views.gaugeLoad?.setData(HomeTelemetryFormatter.floatValueOrNaN(s.engineLoad), 0f, 100f, "LOAD", "%", COLOR_GAUGE_LOAD)
-
+        // El arco mantiene su color fijo por gauge; SOLO el texto del valor cambia de
+        // color según la zona (frío/normal/precaución/peligro), calibrado para el C4 1.6 HDi.
+        val turbo   = HomeTelemetryFormatter.floatValueOrNaN(s.turboBoost)
+        val coolant = HomeTelemetryFormatter.intValueOrNaN(s.coolantTemp)
+        val load    = HomeTelemetryFormatter.floatValueOrNaN(s.engineLoad)
         // INTAKE (PID 0x0F) y OIL (PID 0x5C) llegan por OBD-II/Torque. Si el vehículo
-        // no responde ese PID, el valor queda en UNKNOWN → NaN → el gauge pinta "--"
-        // en vez de un cero falso pegado al mínimo de la escala.
-        views.gaugeIntake?.setData(HomeTelemetryFormatter.intValueOrNaN(s.intakeTemp), 0f, 60f, "INTAKE", "°C", COLOR_GAUGE_INTAKE)
-        views.gaugeVoltage?.setData(HomeTelemetryFormatter.floatValueOrNaN(s.batteryVoltage), 10f, 15f, "VOLTAGE", "V", COLOR_GAUGE_VOLTAGE)
-        views.gaugeOil?.setData(HomeTelemetryFormatter.intValueOrNaN(s.oilTemp), 40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL)
+        // no responde ese PID, el valor queda en UNKNOWN → NaN → gauge "--" y texto neutro.
+        val intake  = HomeTelemetryFormatter.intValueOrNaN(s.intakeTemp)
+        val voltage = HomeTelemetryFormatter.floatValueOrNaN(s.batteryVoltage)
+        val oil     = HomeTelemetryFormatter.intValueOrNaN(s.oilTemp)
+
+        views.gaugeTurbo?.apply { setData(turbo, 0f, 2f, "TURBO", "BAR", COLOR_GAUGE_TURBO); setValueColor(GaugeThresholds.boost(turbo)) }
+        views.gaugeCoolant?.apply { setData(coolant, 40f, 120f, "COOLANT", "°C", COLOR_GAUGE_COOLANT); setValueColor(GaugeThresholds.coolant(coolant)) }
+        // Load no es métrica de seguridad → sin coloreado de zona (arco fijo).
+        views.gaugeLoad?.setData(load, 0f, 100f, "LOAD", "%", COLOR_GAUGE_LOAD)
+        views.gaugeIntake?.apply { setData(intake, 0f, 60f, "INTAKE", "°C", COLOR_GAUGE_INTAKE); setValueColor(GaugeThresholds.intake(intake)) }
+        views.gaugeVoltage?.apply { setData(voltage, 10f, 15f, "VOLTAGE", "V", COLOR_GAUGE_VOLTAGE); setValueColor(GaugeThresholds.voltage(voltage)) }
+        views.gaugeOil?.apply { setData(oil, 40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL); setValueColor(GaugeThresholds.oil(oil)) }
+
+        // Consumo instantáneo / medio (L/100km). ÚNICA fuente: Torque OBD. Muestra "--"
+        // mientras el PID no esté confirmado o el vehículo no lo reporte (NaN).
+        val instText = formatConsumption(s.instantConsumption)
+        if (instText != cacheInstCons) {
+            binding.txtInstConsPerf.text = instText
+            cacheInstCons = instText
+        }
+        val avgText = formatConsumption(s.avgConsumption)
+        if (avgText != cacheAvgCons) {
+            binding.txtAvgConsPerf.text = avgText
+            cacheAvgCons = avgText
+        }
     }
+
+    private fun formatConsumption(v: Float): String =
+        if (v.isNaN() || v < 0f) "--" else String.format(java.util.Locale.US, "%.1f", v)
 
     fun onStatus(status: LauncherEventBus.TelemetryStatus) {
         val texto = when (status) {
