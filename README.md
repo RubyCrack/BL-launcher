@@ -52,7 +52,8 @@ Conducir 8 horas bajo el sol abrasador ya no congelará tu pantalla:
 - **Home Thermal Budget Controller:** BlackBird monitorea la temperatura del SoC en tiempo real. Si detecta un sobrecalentamiento inminente, apaga los efectos pesados (*throttling gráfico dinámico*) para mantener la fluidez y evitar el temido cuelgue del sistema.
 - **Manejo de Memoria Inquebrantable:** Tras auditorías extremas, se ha garantizado la eliminación total de *memory leaks*. Las corrutinas asíncronas, los listeners y las cachés de iconos se destruyen milimétricamente al cerrar vistas.
 
-### 🎛️ **Diagnóstico Directo del Vehículo (Jancar OEM)**
+### 🎛️ **Telemetría Avanzada (OBD-II & CAN-Bus)**
+- **Integración con Torque PIDs:** Soporte ampliado para recibir datos telemétricos en tiempo real a través de OBD-II (Torque). Ahora el panel principal (Gauges) muestra datos precisos de *Temperatura de Admisión (Intake)*, *Temperatura de Aceite (Oil)* y consumo instantáneo/medio de combustible.
 - **Extracción Nativa de Telemetría:** Gracias al nuevo `JancarSystemClient`, ahora puedes solicitar al firmware de la radio un *OEM Logcat* completo y extraerlo a tu USB para analizar qué hace el coche a bajo nivel.
 - Aislamiento total de los submódulos `jancar`, logrando que la interfaz de usuario sea puramente agnóstica al hardware subyacente.
 
