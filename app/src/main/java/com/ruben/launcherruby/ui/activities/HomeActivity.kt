@@ -52,6 +52,7 @@ import com.ruben.launcherruby.ui.home.music.HomeMusicUiController
 import com.ruben.launcherruby.ui.home.music.HomeAlbumArtController
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupHealthController
@@ -166,10 +167,7 @@ class HomeActivity : AppCompatActivity() {
 
     // ── Estado interno y Caché de UI (v4.4 Efficiency) ─────────────────────
     private var cacheUltimasRpm:      String? = null
-    private var cacheUltimaVelocidad: String? = null
     private var cacheUltimoColorBordeRpm: Int? = null
-    private var cacheUltimoBoost:     String? = null
-    private var cacheUltimaTelemetria:String? = null
     // Dirty-check del TextView CAN dedicado de Classic (txtMapTempCanbus) para no forzar
     // relayout en cada tick (~40 ms). Ya NO arbitra quién posee el dock de Card: ese widget
     // sigue exclusivamente al estado de WeatherManager (fuenteCanbus) en onWeatherUiStateChanged.
@@ -183,6 +181,9 @@ class HomeActivity : AppCompatActivity() {
     private var songTextNormalTypeface: Typeface? = null
     private var fmTunerModeActive = false
     private var performanceSafetyWidgetActive = false
+    // Rendering del dashboard "performance" (gauges + textos de estado). Null salvo
+    // cuando el binding activo es Performance. Ver HomePerformanceDashboardController.
+    private var perfDashboard: HomePerformanceDashboardController? = null
     private var canLogActiveForSafety = false
     private var pendingCanToPerfAfterPermission = false
     private var logHandoffInProgress = false
@@ -884,8 +885,7 @@ class HomeActivity : AppCompatActivity() {
                 views.btnNav = b.bottomDock.btnNav; views.btnWeb = b.bottomDock.btnWeb; views.btnSettings = b.bottomDock.btnSettings
                 views.animatedBackground = b.animatedBackground; views.radioWaveView = null
 
-                views.gaugeTurbo = b.gaugeTurbo; views.gaugeCoolant = b.gaugeCoolant; views.gaugeLoad = b.gaugeLoad
-                views.gaugeIntake = b.gaugeIntake; views.gaugeVoltage = b.gaugeVoltage; views.gaugeOil = b.gaugeOil
+                perfDashboard = HomePerformanceDashboardController(b, views).also { it.bindGauges() }
                 views.safeRouteViewPerformance = b.safeRouteViewPerformance
 
                 views.txtKmh = b.root.findViewById(R.id.txtKmh)
@@ -935,12 +935,7 @@ class HomeActivity : AppCompatActivity() {
         views.tachoViewCard?.isNeonGlowEnabled = neon
         views.radioWaveView?.setThermalGlow(thermal)
 
-        views.gaugeTurbo?.isMetalGlowEnabled = metal
-        views.gaugeCoolant?.isMetalGlowEnabled = metal
-        views.gaugeLoad?.isMetalGlowEnabled = metal
-        views.gaugeIntake?.isMetalGlowEnabled = metal
-        views.gaugeVoltage?.isMetalGlowEnabled = metal
-        views.gaugeOil?.isMetalGlowEnabled = metal
+        perfDashboard?.setMetalGlow(metal)
     }
 
     private fun cacheMusicUiDefaults() {
@@ -1125,7 +1120,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun onTelemetryUiStateChanged(state: TelemetryUiState) {
         LauncherEventBus.updateTelemetry(state.status, state.statusDetail)
-        actualizarEstadoTelemetriaPerformance(state.status)
+        perfDashboard?.onStatus(state.status)
         if (state.rangeKm != latestRangeKmForSafety) {
             latestRangeKmForSafety = state.rangeKm
             actualizarPerformanceSafetyWidget()
@@ -1141,7 +1136,7 @@ class HomeActivity : AppCompatActivity() {
             cacheRealTelemetryState = state
         } else {
             actualizarRpmVisual(state)
-            actualizarWidgetsPerformance(state)
+            perfDashboard?.onTelemetry(state)
         }
 
         actualizarLucesModoNoche(state.rawState)
@@ -1253,12 +1248,12 @@ class HomeActivity : AppCompatActivity() {
                     isNeedleSweepActive = false
 
                     // Forzar actualización de cache para que los valores reales se pinten
-                    cacheUltimaVelocidad = null
+                    perfDashboard?.invalidateSpeedCache()
                     cacheUltimasRpm = null
 
                     cacheRealTelemetryState?.let {
                         actualizarRpmVisual(it)
-                        actualizarWidgetsPerformance(it)
+                        perfDashboard?.onTelemetry(it)
                     } ?: run {
                         aplicarValoresSweep(0, 0)
                     }
@@ -1284,53 +1279,6 @@ class HomeActivity : AppCompatActivity() {
             b.txtRpmPerf.text = rpmText
             b.txtVelocidadPerf.text = speedText
         }
-    }
-
-    private fun actualizarWidgetsPerformance(state: TelemetryUiState) {
-        if (ui !is Binding.Performance) return
-        val b = (ui as Binding.Performance).b
-
-        b.txtRpmPerf.text = state.rpmText
-
-        if (state.speedText != cacheUltimaVelocidad) {
-            b.txtVelocidadPerf.text = state.speedText
-            cacheUltimaVelocidad = state.speedText
-        }
-
-        if (state.boostText != cacheUltimoBoost) {
-            b.txtBoostPerf.text = state.boostText
-            cacheUltimoBoost = state.boostText
-        }
-
-        val s = state.rawState
-        // Valor desconocido → NaN → el gauge muestra "--" en vez de un cero falso pegado al mínimo
-        // (antes aceite desconocido se veía como 40°C y voltaje como 10V).
-        views.gaugeTurbo?.setData(HomeTelemetryFormatter.floatValueOrNaN(s.turboBoost), 0f, 2f, "TURBO", "BAR", COLOR_GAUGE_TURBO)
-        views.gaugeCoolant?.setData(HomeTelemetryFormatter.intValueOrNaN(s.coolantTemp), 40f, 120f, "COOLANT", "°C", COLOR_GAUGE_COOLANT)
-        views.gaugeLoad?.setData(HomeTelemetryFormatter.floatValueOrNaN(s.engineLoad), 0f, 100f, "LOAD", "%", COLOR_GAUGE_LOAD)
-
-        // INTAKE (PID 0x0F) y OIL (PID 0x5C) llegan por OBD-II/Torque. Si el vehículo
-        // no responde ese PID, el valor queda en UNKNOWN → NaN → el gauge pinta "--"
-        // en vez de un cero falso pegado al mínimo de la escala.
-        views.gaugeIntake?.setData(HomeTelemetryFormatter.intValueOrNaN(s.intakeTemp), 0f, 60f, "INTAKE", "°C", COLOR_GAUGE_INTAKE)
-        views.gaugeVoltage?.setData(HomeTelemetryFormatter.floatValueOrNaN(s.batteryVoltage), 10f, 15f, "VOLTAGE", "V", COLOR_GAUGE_VOLTAGE)
-        views.gaugeOil?.setData(HomeTelemetryFormatter.intValueOrNaN(s.oilTemp), 40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL)
-    }
-
-    private fun actualizarEstadoTelemetriaPerformance(status: LauncherEventBus.TelemetryStatus) {
-        val texto = when (status) {
-            LauncherEventBus.TelemetryStatus.TORQUE -> "TORQUE OK"
-            LauncherEventBus.TelemetryStatus.HYBRID -> "HYBRID OK"
-            LauncherEventBus.TelemetryStatus.CANBUS -> "CANBUS OK"
-            LauncherEventBus.TelemetryStatus.TIMEOUT -> "SIN DATOS"
-            LauncherEventBus.TelemetryStatus.UNKNOWN -> "OBD --"
-        }
-        if (texto == cacheUltimaTelemetria) return
-        performanceUi?.txtTelemetryStatusPerf?.text = texto
-        performanceUi?.txtTelemetryStatusPerf?.setTextColor(
-            if (status == LauncherEventBus.TelemetryStatus.TIMEOUT) COLOR_TEXT_WARNING else COLOR_TEXT_NORMAL
-        )
-        cacheUltimaTelemetria = texto
     }
 
     private fun actualizarEstadoTermicoPerformance(level: ThermalLevel, tempC: Int?) {
@@ -2086,15 +2034,8 @@ class HomeActivity : AppCompatActivity() {
     }
 
     companion object {
-        private val COLOR_GAUGE_TURBO   = "#4CAF50".toColorInt()
-        private val COLOR_GAUGE_COOLANT = "#2196F3".toColorInt()
-        private val COLOR_GAUGE_LOAD    = "#FF9800".toColorInt()
-        private val COLOR_GAUGE_INTAKE  = "#9C27B0".toColorInt()
-        private val COLOR_GAUGE_VOLTAGE = "#FFEB3B".toColorInt()
-        private val COLOR_GAUGE_OIL     = "#F44336".toColorInt()
 
         private val COLOR_TEXT_WARNING  = "#FFFF7043".toColorInt()
-        private val COLOR_TEXT_NORMAL   = "#88FFFFFF".toColorInt()
         private val COLOR_TEXT_MUTED    = "#66FFFFFF".toColorInt()
 
         private const val REQ_RECORD_AUDIO = 1001
