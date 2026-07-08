@@ -28,6 +28,7 @@ class HomePerformanceDashboardController(
     private var cacheTelemetry: String? = null
     private var cacheInstCons: String? = null
     private var cacheAvgCons: String? = null
+    private var cacheRange: String? = null
 
     /** Publica los 6 gauges de este binding en el holder compartido HomeViews. */
     fun bindGauges() {
@@ -87,6 +88,13 @@ class HomePerformanceDashboardController(
         views.gaugeIntake?.apply { setData(intake, 0f, 60f, "INTAKE", "°C", COLOR_GAUGE_INTAKE); setValueColor(GaugeThresholds.intake(intake)) }
         views.gaugeVoltage?.apply { setData(voltage, 10f, 15f, "VOLTAGE", "V", COLOR_GAUGE_VOLTAGE); setValueColor(GaugeThresholds.voltage(voltage)) }
         views.gaugeOil?.apply { setData(oil, 40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL); setValueColor(GaugeThresholds.oil(oil)) }
+
+        // Autonomía (km): dato de CANbus (type-B lo reporta; inst/avg no).
+        val rangeText = HomeTelemetryFormatter.formatRange(state.rangeKm)
+        if (rangeText != cacheRange) {
+            binding.txtRangePerf.text = rangeText
+            cacheRange = rangeText
+        }
 
         // Consumo instantáneo / medio (L/100km). ÚNICA fuente: Torque OBD. Muestra "--"
         // mientras el PID no esté confirmado o el vehículo no lo reporte (NaN).

@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
 
 class SafeRouteView @JvmOverloads constructor(
@@ -26,6 +27,16 @@ class SafeRouteView @JvmOverloads constructor(
     private var rangeText = ""
     private var rangeTextWidth = 0f
     private var compact = false
+
+    /**
+     * Cuando es true, el toque solo alterna el registro (via [onLogBadgeClick]) si cae
+     * sobre el badge LOG; el resto del panel se libera para que lo consuma el contenedor
+     * (p. ej. el play/pause del cruise panel). Cuando es false se mantiene el gesto de
+     * click en toda la vista (comportamiento actual del dashboard "card").
+     */
+    var badgeScopedLogToggle = false
+    var onLogBadgeClick: (() -> Unit)? = null
+    private var downInBadge = false
 
     private var density = resources.displayMetrics.density
     private var badgeHalfWidth = 50f * density
@@ -63,6 +74,39 @@ class SafeRouteView @JvmOverloads constructor(
     init {
         isClickable = true
         isFocusable = true
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        // Modo por defecto (dashboard "card"): la vista entera es el objetivo de click.
+        if (!badgeScopedLogToggle) return super.onTouchEvent(event)
+
+        // Modo cruise panel: solo el badge alterna el registro; el resto pasa al contenedor.
+        val bounds = SafeRouteBadgeBounds.resolve(
+            width.toFloat(), height.toFloat(), density, compact,
+            touchPadding = LOG_BADGE_TOUCH_PADDING_DP * density
+        )
+        return when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                downInBadge = bounds.contains(event.x, event.y)
+                downInBadge   // reclama el gesto solo si empezó en el badge
+            }
+            MotionEvent.ACTION_UP -> {
+                val hit = downInBadge && bounds.contains(event.x, event.y)
+                downInBadge = false
+                if (hit) {
+                    onLogBadgeClick?.invoke()
+                    performClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                downInBadge = false
+                false
+            }
+            else -> downInBadge
+        }
     }
 
     fun setData(
@@ -262,6 +306,7 @@ class SafeRouteView @JvmOverloads constructor(
         private const val COLOR_IDLE = 0xFFFF7043.toInt()
         private const val COLOR_AHEAD = 0xFFFFA726.toInt()    // ámbar: radar en tu camino
         private const val COLOR_RANGE = 0xFF64D2FF.toInt()
+        private const val LOG_BADGE_TOUCH_PADDING_DP = 10f  // agranda el objetivo táctil del badge
         private const val UNKNOWN_RANGE_KM = Int.MIN_VALUE
         private const val RANGE_MIN_KM = 0
         private const val RANGE_MAX_KM = 2_000
