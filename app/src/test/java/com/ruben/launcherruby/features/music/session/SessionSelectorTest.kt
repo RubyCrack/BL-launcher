@@ -165,6 +165,46 @@ class SessionSelectorTest {
         assertEquals("com.jancar.radio", r)
     }
 
+    // ── Separación Jancar/OEM vs apps normales (Spotify, Deezer, RockFM) ──
+
+    @Test fun appNormalActiva_ganaSobreProxyOemActivo_cuandoRadioNoEsFuenteReal() {
+        // REGRESIÓN 3.6.x: al registrar IMediaInfoCallback el proxy OEM publica una sesión
+        // "activa" con metadata vacía y, apareciendo antes en la lista, ganaba por "primer activo"
+        // → el widget mostraba "Sin reproducción" mientras Spotify sonaba. Una app normal que
+        // reproduce debe ganar al proxy OEM salvo que la radio sea la fuente real (radioActiveNative).
+        val r = select(
+            listOf(
+                cand("com.jancar.music", active = true, proxy = true),
+                cand("spotify", active = true)
+            ),
+            preferred = null,
+            radioActiveNative = false
+        )
+        assertEquals("spotify", r)
+    }
+
+    @Test fun appNormalActiva_ganaSobreSesionBtOem_cuandoNoHayPreferido() {
+        val r = select(
+            listOf(
+                cand("com.jancar.music", active = true, bt = true),
+                cand("deezer", active = true)
+            ),
+            preferred = null,
+            radioActiveNative = false
+        )
+        assertEquals("deezer", r)
+    }
+
+    @Test fun soloProxyOemActivo_siNoHayAppNormal_siguienEligiendoElProxy() {
+        // Sin app normal reproduciendo, el proxy OEM activo sigue siendo la única opción válida.
+        val r = select(
+            listOf(cand("com.jancar.music", active = true, proxy = true)),
+            preferred = null,
+            radioActiveNative = false
+        )
+        assertEquals("com.jancar.music", r)
+    }
+
     @Test fun radioNoActiva_mantieneProteccionContraProxyBT() {
         // Sin confirmación de IMedia, la prioridad del proxy NO aplica y se mantiene el filtro BT:
         // preferido=radio + suena BT proxy → se descarta, gana la sesión no-BT.

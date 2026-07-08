@@ -68,6 +68,14 @@ internal object SessionSelector {
             ?: selectables.firstOrNull {
                 radioActiveNative && it.isActive && (it.isOemProxySource || it.isNativeRadioSource)
             }
+            // Separación Jancar/OEM vs apps normales: una app estándar (Spotify, Deezer, RockFM…)
+            // que está reproduciendo gana al proxy OEM / fuente nativa. Sin esto, desde que el proxy
+            // OEM registra IMediaInfoCallback publica una sesión "activa" con metadata vacía que,
+            // por orden de lista, robaba el "primer activo" y el widget mostraba "Sin reproducción".
+            // La radio real ya se resolvió arriba (radioActiveNative); aquí solo priorizamos apps.
+            ?: selectables.firstOrNull {
+                it.isActive && !it.isOemProxySource && !it.isNativeRadioSource && !it.isNativeBluetoothSource
+            }
             ?: selectables.firstOrNull { it.isActive }
             ?: selectables.firstOrNull { it.packageName == preferredPackage }
             ?: selectables.firstOrNull()
