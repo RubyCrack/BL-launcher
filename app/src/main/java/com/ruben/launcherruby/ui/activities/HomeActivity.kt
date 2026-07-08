@@ -1184,6 +1184,7 @@ class HomeActivity : AppCompatActivity() {
             b.txtTelemetryStatusPerf.visibility = telemetriaVisibility
             b.txtThermalStatusPerf.visibility = telemetriaVisibility
             b.txtVelocidadPerf.visibility = telemetriaVisibility
+            b.consumptionRowPerf.visibility = telemetriaVisibility
             views.txtKmh?.visibility = if (!safety && prefsCache.velocimetroVisible) View.VISIBLE else View.GONE
         }
 

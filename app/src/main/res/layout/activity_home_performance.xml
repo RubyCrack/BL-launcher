@@ -356,6 +356,82 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintVertical_bias="0.96" />
 
+    <!--
+        ── Consumo (banda vacía entre FILA 1 y FILA 2) ──────────────────────
+        Readout instantáneo / medio, centrado verticalmente en el hueco entre las
+        dos filas de gauges. Elemento ESTÁTICO (se mide una vez, no invalida por
+        tick), así que el único LinearLayout anidado no tiene coste de render por
+        frame — a diferencia de los 6 CircularGaugeView.
+        Placeholder: sin dato hasta confirmar el PID de consumo de Torque
+        (ff125x, por confirmar con la captura). Ver GaugeThresholds / doc torque.
+    -->
+    <LinearLayout
+        android:id="@+id/consumptionRowPerf"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:baselineAligned="false"
+        app:layout_constraintStart_toEndOf="@id/guidelinePerformance"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/gaugeTurbo"
+        app:layout_constraintBottom_toTopOf="@id/gaugeIntake">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <TextView
+                android:id="@+id/txtInstConsPerf"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textStyle="bold"
+                android:textSize="26sp"
+                android:textColor="#FFFFFFFF"
+                android:text="--" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textSize="10sp"
+                android:letterSpacing="0.08"
+                android:textColor="#80FFFFFF"
+                android:text="INST · L/100km" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <TextView
+                android:id="@+id/txtAvgConsPerf"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textStyle="bold"
+                android:textSize="26sp"
+                android:textColor="#FFFFFFFF"
+                android:text="--" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textSize="10sp"
+                android:letterSpacing="0.08"
+                android:textColor="#80FFFFFF"
+                android:text="AVG · L/100km" />
+        </LinearLayout>
+    </LinearLayout>
+
     <include
         android:id="@+id/bottomDock"
         layout="@layout/layout_bottom_dock"

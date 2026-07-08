@@ -299,6 +299,18 @@ class CircularGaugeView @JvmOverloads constructor(
     }
 
     /** Compatibilidad con código existente. */
+    /**
+     * Color SOLO del texto del valor numérico (no del arco/acento). Lo usa el
+     * dashboard performance para señalar zonas frío/normal/precaución/peligro
+     * según el valor. El valor se dibuja de forma dinámica (fuera de la capa
+     * estática), así que basta con invalidar; no hay que reconstruir nada.
+     */
+    fun setValueColor(color: Int) {
+        if (paintValue.color == color) return
+        paintValue.color = color
+        invalidate()
+    }
+
     fun setData(value: Float, min: Float, max: Float, label: String, unit: String, color: Int) {
         if (this.minValue != min || this.maxValue != max ||
             this.label != label || this.unit != unit || this.accentColor != color) {
