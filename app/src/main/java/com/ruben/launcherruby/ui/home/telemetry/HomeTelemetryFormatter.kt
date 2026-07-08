@@ -12,6 +12,10 @@ object HomeTelemetryFormatter {
         return String.format(Locale.US, "%.1f bar", boost.coerceAtLeast(0f))
     }
 
+    /** Autonomía (km) del cluster de combustible. Sin dato o negativo → "--". */
+    fun formatRange(rangeKm: Int): String =
+        if (isKnownTelemetry(rangeKm) && rangeKm >= 0) "$rangeKm km" else "--"
+
     fun intValueOrZero(value: Int): Float =
         if (isKnownTelemetry(value)) value.toFloat() else 0f
 

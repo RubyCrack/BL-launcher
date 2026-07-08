@@ -184,6 +184,9 @@ class HomeActivity : AppCompatActivity() {
     // Rendering del dashboard "performance" (gauges + textos de estado). Null salvo
     // cuando el binding activo es Performance. Ver HomePerformanceDashboardController.
     private var perfDashboard: HomePerformanceDashboardController? = null
+    // Cruise panel (mini-player de música del modo safety en Performance). Null salvo
+    // cuando el binding activo es Performance. Ver HomeCruisePanelController.
+    private var cruisePanel: com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController? = null
     private var canLogActiveForSafety = false
     private var pendingCanToPerfAfterPermission = false
     private var logHandoffInProgress = false
@@ -806,6 +809,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun initViews() {
+        cruisePanel = null   // solo se construye en el binding Performance (abajo)
         when (val u = ui) {
             is Binding.Classic -> {
                 val b = u.b
@@ -887,6 +891,7 @@ class HomeActivity : AppCompatActivity() {
 
                 perfDashboard = HomePerformanceDashboardController(b, views).also { it.bindGauges() }
                 views.safeRouteViewPerformance = b.safeRouteViewPerformance
+                cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(b, musicManager).also { it.bind() }
 
                 views.txtKmh = b.root.findViewById(R.id.txtKmh)
             }
@@ -1057,6 +1062,7 @@ class HomeActivity : AppCompatActivity() {
                 launch { viewModel.telemetryUiState.collectLatest { onTelemetryUiStateChanged(it) } }
                 launch { musicManager.caratulaFlow.collectLatest { bitmap ->
                     albumArtController.onAlbumArtReceived(bitmap)
+                    cruisePanel?.onAlbumArt(bitmap)
                     if (ui is Binding.Card) (views.btnPlayPause as? android.widget.ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.BLACK)
                 }}
                 launch { com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }
@@ -1176,6 +1182,8 @@ class HomeActivity : AppCompatActivity() {
         performanceUi?.let { b ->
             b.tachoViewPerformance.visibility = if (safety) View.GONE else View.VISIBLE
             views.safeRouteViewPerformance?.visibility = if (safety) View.VISIBLE else View.GONE
+            cruisePanel?.setSafetyMode(safety)   // el strip de música comparte el gating
+
             val telemetriaVisibility = if (safety) View.GONE else View.VISIBLE
             b.txtRpmPerf.visibility = telemetriaVisibility
             b.txtRpmLabel.visibility = telemetriaVisibility
@@ -1513,6 +1521,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun onMusicUiStateChanged(uiState: MusicUiState) {
+        cruisePanel?.onMusicUi(uiState)   // mini-player del cruise panel (Performance)
         val titulo = uiState.tituloMostrable
         val subtitulo = uiState.subtituloMostrable
         val textKey = "$titulo|$subtitulo"
@@ -1964,7 +1973,12 @@ class HomeActivity : AppCompatActivity() {
 
     private fun configurarCanBusLogToggle() {
         views.safeRouteViewCard?.setOnClickListener { alternarRegistroCanBusDesdeHome() }
-        views.safeRouteViewPerformance?.setOnClickListener { alternarRegistroCanBusDesdeHome() }
+        // Cruise panel: el toque de toda la vista se reserva para el play/pause de la música;
+        // el registro CAN solo se alterna tocando el badge LOG (badge-scoped).
+        views.safeRouteViewPerformance?.apply {
+            badgeScopedLogToggle = true
+            onLogBadgeClick = { alternarRegistroCanBusDesdeHome() }
+        }
     }
 
     private fun alternarRegistroCanBusDesdeHome() {
