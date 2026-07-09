@@ -122,6 +122,13 @@
             android:windowSoftInputMode="adjustResize"
             tools:ignore="LockedOrientationActivity" />
 
+        <!--
+            NO RENOMBRAR ESTA CLASE NI SU PAQUETE. El acceso a notificaciones se concede
+            por COMPONENTE (pkg/clase): renombrarla invalida el grant del usuario en silencio
+            (regresión 3.6.8: core.common → core.notifications dejó el widget de música en
+            "Sin reproducción"; getActiveSessions lanzaba SecurityException). Si algún día es
+            imprescindible moverla, el usuario debe re-activar el acceso a notificaciones.
+        -->
         <service
             android:name=".core.notifications.NotificationReceiver"
             android:label="BlackBird Music"
