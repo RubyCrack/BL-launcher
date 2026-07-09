@@ -16,6 +16,22 @@ object HomeTelemetryFormatter {
     fun formatRange(rangeKm: Int): String =
         if (isKnownTelemetry(rangeKm) && rangeKm >= 0) "$rangeKm km" else "--"
 
+    /** Distancia del ordenador de viaje (TripComputer), en km con 1 decimal. */
+    fun formatTripDistance(km: Double): String =
+        String.format(Locale.US, "%.1f", km)
+
+    /** Velocidad media del ordenador de viaje. Sin recorrido aún → "--". */
+    fun formatTripAvgSpeed(kmh: Double): String =
+        if (kmh <= 0.0 || kmh.isNaN()) "--" else kmh.toInt().toString()
+
+    /** Tiempo transcurrido del ordenador de viaje, formato H:MM. */
+    fun formatTripTime(elapsedMillis: Long): String {
+        val totalMinutes = elapsedMillis / 60_000L
+        val hours = totalMinutes / 60L
+        val minutes = totalMinutes % 60L
+        return String.format(Locale.US, "%d:%02d", hours, minutes)
+    }
+
     fun intValueOrZero(value: Int): Float =
         if (isKnownTelemetry(value)) value.toFloat() else 0f
 
@@ -29,6 +45,22 @@ object HomeTelemetryFormatter {
 
     fun floatValueOrNaN(value: Float): Float =
         if (isUnknownTelemetry(value)) Float.NaN else value
+
+    /** Estado de puertas (CAN). Abierta es la única condición de alerta. */
+    fun formatDoorStatus(mask: Int): String =
+        when (telemetryBooleanOrNull(mask)) {
+            true -> "DOOR OPEN"
+            false -> "DOORS OK"
+            null -> "--"
+        }
+
+    /** Estado de luces (CAN). Informativo, sin coloreado de alerta. */
+    fun formatLightsStatus(mask: Int): String =
+        when (telemetryBooleanOrNull(mask)) {
+            true -> "LIGHTS ON"
+            false -> "LIGHTS OFF"
+            null -> "--"
+        }
 
     fun telemetryBooleanOrNull(value: Int): Boolean? =
         when (value) {

@@ -125,6 +125,9 @@ class HomeCruisePanelController(
         val visibility = if (active) View.VISIBLE else View.GONE
         binding.cruiseMusicStripPerf.visibility = visibility
         binding.cruiseWeatherStripPerf.visibility = visibility
+        binding.cruiseFuelStripPerf.visibility = visibility
+        binding.cruiseTripStripPerf.visibility = visibility
+        binding.cruiseStatusStripPerf.visibility = visibility
         if (active) refreshStatusIcons()
     }
 

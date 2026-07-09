@@ -6,6 +6,7 @@ import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
+import com.ruben.launcherruby.ui.home.telemetry.TripComputer
 
 /**
  * Rendering del dashboard "performance": los 6 gauges circulares (turbo, coolant,
@@ -21,6 +22,7 @@ import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 class HomePerformanceDashboardController(
     private val binding: ActivityHomePerformanceBinding,
     private val views: HomeViews,
+    private val tripComputer: TripComputer
 ) {
     // Dirty-check caches: evitan relayout por tick cuando el texto no cambia.
     private var cacheSpeed: String? = null
@@ -29,6 +31,16 @@ class HomePerformanceDashboardController(
     private var cacheInstCons: String? = null
     private var cacheAvgCons: String? = null
     private var cacheRange: String? = null
+    private var cacheTripDist: String? = null
+    private var cacheTripAvg: String? = null
+    private var cacheTripTime: String? = null
+    private var cacheDoorStatus: String? = null
+    private var cacheLightsStatus: String? = null
+
+    /** Cablea el tap para reiniciar el ordenador de viaje (misma tarjeta que combustible). */
+    fun bindTripReset() {
+        binding.cruiseTripStripPerf.setOnClickListener { tripComputer.reset() }
+    }
 
     /** Publica los 8 gauges de este binding en el holder compartido HomeViews. */
     fun bindGauges() {
@@ -120,6 +132,43 @@ class HomePerformanceDashboardController(
             binding.txtAvgConsPerf.text = avgText
             cacheAvgCons = avgText
         }
+
+        // Ordenador de viaje: integrado localmente desde la velocidad efectiva
+        // (CAN/OBD, ya resuelta en state.speed), sin PID nuevo. Tap en la tarjeta reinicia.
+        tripComputer.update(state.speed, android.os.SystemClock.elapsedRealtime())
+        val tripDistText = HomeTelemetryFormatter.formatTripDistance(tripComputer.distanceKm)
+        if (tripDistText != cacheTripDist) {
+            binding.txtTripDistPerf.text = tripDistText
+            cacheTripDist = tripDistText
+        }
+        val tripAvgText = HomeTelemetryFormatter.formatTripAvgSpeed(tripComputer.avgSpeedKmh)
+        if (tripAvgText != cacheTripAvg) {
+            binding.txtTripAvgSpeedPerf.text = tripAvgText
+            cacheTripAvg = tripAvgText
+        }
+        val tripTimeText = HomeTelemetryFormatter.formatTripTime(tripComputer.elapsedMillis)
+        if (tripTimeText != cacheTripTime) {
+            binding.txtTripTimePerf.text = tripTimeText
+            cacheTripTime = tripTimeText
+        }
+
+        // Puertas/luces: ya parseados de CAN, sin mostrar en ningún dashboard hasta ahora.
+        val doorText = HomeTelemetryFormatter.formatDoorStatus(state.doorsMask)
+        if (doorText != cacheDoorStatus) {
+            binding.txtDoorStatusCruise.text = doorText
+            binding.txtDoorStatusCruise.setTextColor(
+                if (HomeTelemetryFormatter.telemetryBooleanOrNull(state.doorsMask) == true) COLOR_TEXT_WARNING else COLOR_TEXT_NORMAL
+            )
+            cacheDoorStatus = doorText
+        }
+        val lightsText = HomeTelemetryFormatter.formatLightsStatus(state.lightsMask)
+        if (lightsText != cacheLightsStatus) {
+            binding.txtLightsStatusCruise.text = lightsText
+            binding.txtLightsStatusCruise.setTextColor(
+                if (HomeTelemetryFormatter.telemetryBooleanOrNull(state.lightsMask) == true) COLOR_TEXT_NORMAL else COLOR_TEXT_DIM
+            )
+            cacheLightsStatus = lightsText
+        }
     }
 
     private fun formatConsumption(v: Float): String =
@@ -152,5 +201,6 @@ class HomePerformanceDashboardController(
         val COLOR_GAUGE_MAP     = "#8BC34A".toColorInt()
         val COLOR_TEXT_WARNING  = "#FFFF7043".toColorInt()
         val COLOR_TEXT_NORMAL   = "#88FFFFFF".toColorInt()
+        val COLOR_TEXT_DIM      = "#55FFFFFF".toColorInt()
     }
 }
