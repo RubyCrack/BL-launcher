@@ -65,38 +65,49 @@ class SettingsMusicController(
     }
 
     private fun configureDynamicAlbumBackground(binding: TabFeaturesMusicBinding) {
-        updateAlbumBackgroundSelection(binding, profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND))
-        binding.btnAlbumBackgroundOff.setOnClickListener {
-            profilePrefs.putBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, false)
+        val mode = profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE)
+        updateAlbumBackgroundSelection(binding, mode)
+        
+        binding.btnBgOff.setOnClickListener {
+            profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_OFF)
             profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, false)
-            updateAlbumBackgroundSelection(binding, false)
+            updateAlbumBackgroundSelection(binding, Prefs.BG_MODE_OFF)
             updateCanvasBackgroundSelection(binding, false)
             updateCanvasAvailability(binding)
         }
-        binding.btnAlbumBackgroundOn.setOnClickListener {
-            if (profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND)) {
+        
+        binding.btnBgTheme.setOnClickListener {
+            profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_THEME)
+            profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, false)
+            updateAlbumBackgroundSelection(binding, Prefs.BG_MODE_THEME)
+            updateCanvasBackgroundSelection(binding, false)
+            updateCanvasAvailability(binding)
+        }
+        
+        binding.btnBgMusic.setOnClickListener {
+            if (profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE) == Prefs.BG_MODE_MUSIC) {
                 return@setOnClickListener
             }
             showDynamicAlbumPopup(
                 onAccept = {
-                    profilePrefs.putBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, true)
-                    updateAlbumBackgroundSelection(binding, true)
+                    profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_MUSIC)
+                    updateAlbumBackgroundSelection(binding, Prefs.BG_MODE_MUSIC)
                     updateCanvasAvailability(binding)
                 },
-                onCancel = { updateAlbumBackgroundSelection(binding, false) }
+                onCancel = { updateAlbumBackgroundSelection(binding, profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE)) }
             )
         }
     }
 
     private fun configureCanvasBackground(binding: TabFeaturesMusicBinding) {
-        val dynamicOn = profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND)
+        val musicModeOn = profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE) == Prefs.BG_MODE_MUSIC
         val storedCanvasOn = profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND)
-        if (!dynamicOn && storedCanvasOn) {
+        if (!musicModeOn && storedCanvasOn) {
             profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, false)
         }
         updateCanvasBackgroundSelection(
             binding,
-            dynamicOn && storedCanvasOn
+            musicModeOn && storedCanvasOn
         )
         updateCanvasAvailability(binding)
 
@@ -106,11 +117,11 @@ class SettingsMusicController(
             updateCanvasAvailability(binding)
         }
         binding.btnMusicCanvasOn.setOnClickListener {
-            if (!profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND)) {
+            if (profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE) != Prefs.BG_MODE_MUSIC) {
                 profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, false)
                 updateCanvasBackgroundSelection(binding, false)
                 updateCanvasAvailability(binding)
-                AlertUtils.show(activity, "Activa primero Fondo Dinámico")
+                AlertUtils.show(activity, "Requiere Fondo Animado: Música")
                 return@setOnClickListener
             }
             if (profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND)) {
@@ -154,9 +165,10 @@ class SettingsMusicController(
         updateCanvasAvailability(binding)
     }
 
-    private fun updateAlbumBackgroundSelection(binding: TabFeaturesMusicBinding, on: Boolean) {
-        updateButtonState(binding.btnAlbumBackgroundOff, !on)
-        updateButtonState(binding.btnAlbumBackgroundOn, on)
+    private fun updateAlbumBackgroundSelection(binding: TabFeaturesMusicBinding, mode: Int) {
+        updateButtonState(binding.btnBgOff, mode == Prefs.BG_MODE_OFF)
+        updateButtonState(binding.btnBgTheme, mode == Prefs.BG_MODE_THEME)
+        updateButtonState(binding.btnBgMusic, mode == Prefs.BG_MODE_MUSIC)
     }
 
     private fun updateCanvasBackgroundSelection(binding: TabFeaturesMusicBinding, on: Boolean) {
@@ -165,7 +177,7 @@ class SettingsMusicController(
     }
 
     private fun updateCanvasAvailability(binding: TabFeaturesMusicBinding) {
-        val active = profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND) &&
+        val active = (profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE) == Prefs.BG_MODE_MUSIC) &&
             profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND)
         setEnabledRecursive(binding.rowMusicCanvasIntensity, active)
         binding.rowMusicCanvasIntensity.alpha = if (active) 1f else 0.42f

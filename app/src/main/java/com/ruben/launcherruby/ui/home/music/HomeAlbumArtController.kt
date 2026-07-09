@@ -6,15 +6,19 @@ import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.TransitionDrawable
+import android.os.SystemClock
+import android.view.View
 import androidx.lifecycle.LifecycleCoroutineScope
+import androidx.palette.graphics.Palette
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.ui.views.BlurUtils
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
-import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViews
-import com.ruben.launcherruby.ui.views.BlurUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -68,7 +72,7 @@ class HomeAlbumArtController(
     // ── Puntos de entrada públicos ────────────────────────────────────────
 
     fun isMusicCanvasActivo(): Boolean =
-        prefsCache.dynamicAlbumBackground &&
+        prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC &&
             prefsCache.musicCanvasBackground &&
             stateProvider()?.esCaratulaParaPalette == true &&
             dynamicMusicPaletteApplied &&
@@ -107,7 +111,7 @@ class HomeAlbumArtController(
     }
 
     fun reaplicarFondoMusicalActual() {
-        if (!prefsCache.dynamicAlbumBackground) return
+        if (prefsCache.animatedBgMode != Prefs.BG_MODE_MUSIC) return
         if (stateProvider()?.esCaratulaParaPalette == true) {
             musicManager.caratulaFlow.value?.let(::aplicarFondoDinamico)
         }
@@ -137,12 +141,13 @@ class HomeAlbumArtController(
             albumFallbackJob?.cancel()
             hasRealAlbumArt = true
             if (setBitmap) views.imgAlbum?.setImageBitmap(bitmap)
-            // FIX-AUDIT-5: solo extraer Palette si el fondo dinámico está activo.
-            if (stateProvider()?.esCaratulaParaPalette == true && prefsCache.dynamicAlbumBackground) {
+            // FIX-AUDIT-5: solo extraer Palette si el fondo dinámico está activo en modo música.
+            if (stateProvider()?.esCaratulaParaPalette == true && prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC) {
                 aplicarFondoDinamico(bitmap)
             } else {
                 paletteJob?.cancel()
                 dynamicMusicPaletteApplied = false
+                views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
                 onApplyTheme()
             }
             aplicarEfectoAura(bitmap)
@@ -154,7 +159,7 @@ class HomeAlbumArtController(
 
     private fun aplicarEfectoAura(bitmap: Bitmap) {
         blurJob?.cancel()
-        if (prefsCache.dynamicAlbumBackground && prefsCache.motion.glow) {
+        if (prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC && prefsCache.motion.glow) {
             blurJob = lifecycleScope.launch(DispatcherProvider.default) {
                 val blurred = BlurUtils.createGlassmorphismAura(appContext, bitmap)
                 withContext(DispatcherProvider.mainImmediate) {
@@ -203,6 +208,7 @@ class HomeAlbumArtController(
         blurJob?.cancel()
         dynamicMusicPaletteApplied = false
         views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
+        views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         onApplyTheme()
         views.albumGlowView?.setImageDrawable(null)
     }
@@ -236,15 +242,20 @@ class HomeAlbumArtController(
 
     private fun aplicarPaletteResult(result: HomePaletteExtractor.Result) {
         if (isActivityDestroyed()) return
-        val dynamicBg = prefsCache.dynamicAlbumBackground
-        if (dynamicBg) {
+        val mode = prefsCache.animatedBgMode
+        
+        views.animatedBackground?.visibility = if (mode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
+        
+        if (mode == Prefs.BG_MODE_MUSIC) {
             dynamicMusicPaletteApplied = true
             onApplyCanvasMode()
             views.animatedBackground?.setColores(result.vibrant, result.dimmed)
             // Con wallpaper activo, no tintamos backgroundGradient con el color del álbum: mantenemos
             // la foto + scrim. El gradiente animado del panel musical sí refleja el álbum.
-            if (!LauncherBackgrounds.isWallpaperActive(profilePrefs)) {
+            if (prefsCache.globalDynamicBackground && !LauncherBackgrounds.isWallpaperActive(profilePrefs)) {
                 views.backgroundGradient?.setColorFilter(result.dimmed, android.graphics.PorterDuff.Mode.MULTIPLY)
+            } else {
+                views.backgroundGradient?.clearColorFilter()
             }
             onApplyProgressColor(result.vibrant)
             views.radioWaveView?.setColor(result.vibrant)

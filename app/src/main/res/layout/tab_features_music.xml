@@ -43,14 +43,22 @@
 
             <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
                 <TextView
-                    android:id="@+id/btnAlbumBackgroundOff"
+                    android:id="@+id/btnBgOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="OFF" />
+                    android:layout_width="80dp"
+                    android:text="Apagado" />
 
                 <TextView
-                    android:id="@+id/btnAlbumBackgroundOn"
+                    android:id="@+id/btnBgTheme"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="ON" />
+                    android:layout_width="80dp"
+                    android:text="Tema" />
+
+                <TextView
+                    android:id="@+id/btnBgMusic"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:layout_width="80dp"
+                    android:text="Música" />
             </LinearLayout>
         </LinearLayout>
 

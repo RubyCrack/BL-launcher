@@ -164,16 +164,25 @@
         app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
 
-        <ImageView
-            android:id="@+id/albumArtCruise"
-            android:layout_width="84dp"
-            android:layout_height="84dp"
-            android:scaleType="centerCrop"
-            android:contentDescription="Carátula"
-            android:background="#22FFFFFF"
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardAlbumCruise"
+            android:layout_width="100dp"
+            android:layout_height="100dp"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp"
+            app:cardBackgroundColor="#22FFFFFF"
+            app:strokeWidth="0dp"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent" />
+            app:layout_constraintBottom_toBottomOf="parent">
+
+            <ImageView
+                android:id="@+id/albumArtCruise"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                android:contentDescription="Carátula" />
+        </com.google.android.material.card.MaterialCardView>
 
         <ImageButton
             android:id="@+id/btnNextCruise"
@@ -253,7 +262,7 @@
             android:textSize="23sp"
             android:textStyle="bold"
             android:includeFontPadding="false"
-            app:layout_constraintStart_toEndOf="@id/albumArtCruise"
+            app:layout_constraintStart_toEndOf="@id/cardAlbumCruise"
             app:layout_constraintEnd_toStartOf="@id/musicExtraControlsCruise"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toTopOf="@id/txtArtistCruise"
@@ -274,7 +283,7 @@
             android:textColor="#B3FFFFFF"
             android:textSize="16sp"
             android:includeFontPadding="false"
-            app:layout_constraintStart_toEndOf="@id/albumArtCruise"
+            app:layout_constraintStart_toEndOf="@id/cardAlbumCruise"
             app:layout_constraintEnd_toStartOf="@id/musicExtraControlsCruise"
             app:layout_constraintTop_toBottomOf="@id/txtTitleCruise"
             app:layout_constraintBottom_toBottomOf="parent" />

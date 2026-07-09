@@ -107,7 +107,8 @@ object Prefs {
         const val SHOW_MUSIC_WIDGET     = "show_music_widget"
         const val MUSIC_PROGRESS_STYLE  = "music_progress_style"
         const val WAVE_MODE             = "wave_mode"
-        const val DYNAMIC_ALBUM_BACKGROUND = "dynamic_album_background"
+        const val ANIMATED_BG_MODE = "animated_bg_mode"
+        const val GLOBAL_DYNAMIC_BACKGROUND = "global_dynamic_background"
         const val MUSIC_CANVAS_BACKGROUND = "music_canvas_background"
         const val MUSIC_CANVAS_INTENSITY = "music_canvas_intensity"
         const val VINYL_EFFECT          = "vinyl_effect"
@@ -206,7 +207,8 @@ object Prefs {
         const val SHOW_MUSIC_WIDGET = true
         const val MUSIC_PROGRESS_STYLE = "line"
         const val WAVE_MODE         = "simulated"
-        const val DYNAMIC_ALBUM_BACKGROUND = false
+        const val ANIMATED_BG_MODE = BG_MODE_MUSIC
+        const val GLOBAL_DYNAMIC_BACKGROUND = false
         const val MUSIC_CANVAS_BACKGROUND = false
         const val MUSIC_CANVAS_INTENSITY = "medium"
         const val VINYL_EFFECT      = false
@@ -237,4 +239,8 @@ object Prefs {
         const val AUTO_START_CAN_LOG = true
         const val TELEMETRY_SOURCE    = "auto"
     }
+
+    const val BG_MODE_OFF = 0
+    const val BG_MODE_THEME = 1
+    const val BG_MODE_MUSIC = 2
 }

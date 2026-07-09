@@ -891,7 +891,7 @@ class HomeActivity : AppCompatActivity() {
                 val b = u.b
                 views.txtClock = b.txtWeatherTimeCruise; views.txtVelocidad = b.txtVelocidadPerf; views.txtTiempoDock = null
                 views.txtSongName = null; views.txtArtistAndAlbum = null; views.imgAppActual = null
-                views.btnPlayPause = null; views.imgAlbum = null; views.albumCard = null; views.musicWidget = null
+                views.btnPlayPause = null; views.imgAlbum = b.albumArtCruise; views.albumCard = b.cardAlbumCruise; views.musicWidget = null
                 views.albumGlowView = null
                 views.musicProgress = null; views.musicProgressBlock = null; views.musicProgressRing = null; views.btnSelectorMusica = null
                 views.musicProgressTouch = null
@@ -1641,6 +1641,7 @@ class HomeActivity : AppCompatActivity() {
             if (wallpaperActivo) null else views.backgroundGradient,
             accent
         )
+        views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         albumArtController.clearDynamicPalette()
         aplicarModoCanvasMusical()
         aplicarPreferenciaMovimiento()

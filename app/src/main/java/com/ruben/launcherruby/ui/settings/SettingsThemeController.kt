@@ -50,6 +50,38 @@ class SettingsThemeController(
         binding.switchThermalGlow.setOnCheckedChangeListener { _, isChecked ->
             profilePrefs.putBoolean(Prefs.Key.THERMAL_GLOW_ON, isChecked)
         }
+
+        configurarGlobalDynamic(binding)
+    }
+
+    private fun configurarGlobalDynamic(binding: TabFeaturesDashboardBinding) {
+        val buttonOff = binding.btnGlobalDynamicOff
+        val buttonOn = binding.btnGlobalDynamicOn
+
+        fun update(on: Boolean) {
+            buttonOff.alpha = if (!on) 1f else 0.4f
+            buttonOff.setBackgroundResource(if (!on) com.ruben.launcherruby.R.drawable.bg_toggle_selected else android.R.color.transparent)
+            
+            buttonOn.alpha = if (on) 1f else 0.4f
+            buttonOn.setBackgroundResource(if (on) com.ruben.launcherruby.R.drawable.bg_toggle_selected else android.R.color.transparent)
+        }
+
+        update(profilePrefs.getBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, Prefs.Default.GLOBAL_DYNAMIC_BACKGROUND))
+
+        buttonOff.setOnClickListener {
+            profilePrefs.putBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, false)
+            update(false)
+        }
+
+        buttonOn.setOnClickListener {
+            profilePrefs.putBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, true)
+            update(true)
+            AlertUtils.show(activity, "El fondo global usará el color de la música")
+        }
+        
+        binding.btnGlobalDynamicInfo.setOnClickListener {
+            AlertUtils.show(activity, "Controla si toda la pantalla se tiñe con la carátula o si respeta siempre el Tema Visual")
+        }
     }
 
     private fun configurarThemesList(container: android.widget.LinearLayout) {
