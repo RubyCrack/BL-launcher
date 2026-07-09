@@ -116,7 +116,13 @@ class CarTelemetryManager(
         // PIDs de consumo de Torque son calculados (ff12xx); hash por confirmar con
         // la captura TORQUE_PIDS. NaN = sin dato.
         val instantConsumption:  Float   = UNKNOWN_FLOAT,
-        val avgConsumption:      Float   = UNKNOWN_FLOAT
+        val avgConsumption:      Float   = UNKNOWN_FLOAT,
+        // Posición de acelerador (%, PID 0x11) y presión de admisión/MAP (kPa, PID 0x0B).
+        // Estándar Mode-01, pero SOLO por OBD-II/Torque (la CAN PSA no los expone) y aún
+        // sin confirmar en captura para este vehículo — ver torque_pid_map_and_capture.md.
+        // NaN = sin dato, no un cero falso.
+        val throttlePosition:    Float   = UNKNOWN_FLOAT,
+        val mapPressure:         Float   = UNKNOWN_FLOAT
     )
 
     private val _state = MutableStateFlow(CarState())
@@ -181,6 +187,10 @@ class CarTelemetryManager(
     //   0x0F Intake Air Temp -> ff100f   |   0x5C Engine Oil Temp -> ff105c
     private val TORQUE_PID_INTAKE   = "ff100f"
     private val TORQUE_PID_OIL      = "ff105c"
+    // Estándar Mode-01: 0x11 Throttle Position -> ff1011  |  0x0B Intake MAP -> ff100b.
+    // Candidatos SIN confirmar por captura para este vehículo (ver doc de PIDs Torque).
+    private val TORQUE_PID_THROTTLE = "ff1011"
+    private val TORQUE_PID_MAP      = "ff100b"
     // Consumo: PIDs CALCULADOS por Torque (rango ff12xx), no OBD estándar. El hash
     // exacto y la unidad dependen de la config de Torque, así que estos son
     // candidatos POR CONFIRMAR con la captura TORQUE_PIDS del vehículo. Torque debe
@@ -270,6 +280,8 @@ class CarTelemetryManager(
                 TORQUE_PID_VOLTAGE -> "VOLTAGE"
                 TORQUE_PID_INTAKE  -> "INTAKE"
                 TORQUE_PID_OIL     -> "OIL"
+                TORQUE_PID_THROTTLE -> "THROTTLE"
+                TORQUE_PID_MAP     -> "MAP"
                 else               -> "?"
             }
             sb.appendLine("  $key\t[$name]\t= ${values[i]}")
@@ -523,6 +535,8 @@ class CarTelemetryManager(
         var oilTemp = old.oilTemp
         var instConsumption = old.instantConsumption
         var avgConsumption = old.avgConsumption
+        var throttlePosition = old.throttlePosition
+        var mapPressure = old.mapPressure
         var lastPidName = old.lastObdPidName
 
         for (i in 0 until count) {
@@ -541,6 +555,8 @@ class CarTelemetryManager(
                 key.equals(TORQUE_PID_OIL, ignoreCase = true) -> { oilTemp = v.toInt(); matchedName = "OIL" }
                 key.equals(TORQUE_PID_INST_CONS, ignoreCase = true) -> { instConsumption = v; matchedName = "INST_CONS" }
                 key.equals(TORQUE_PID_AVG_CONS, ignoreCase = true) -> { avgConsumption = v; matchedName = "AVG_CONS" }
+                key.equals(TORQUE_PID_THROTTLE, ignoreCase = true) -> { throttlePosition = v; matchedName = "THROTTLE" }
+                key.equals(TORQUE_PID_MAP, ignoreCase = true) -> { mapPressure = v; matchedName = "MAP" }
             }
             if (matchedName != null) {
                 lastPidName = matchedName
@@ -560,6 +576,8 @@ class CarTelemetryManager(
             oilTemp = oilTemp,
             instantConsumption = instConsumption,
             avgConsumption = avgConsumption,
+            throttlePosition = throttlePosition,
+            mapPressure = mapPressure,
             lastObdPidName = lastPidName
         )
         val resolved = resolverPrioridades(new)

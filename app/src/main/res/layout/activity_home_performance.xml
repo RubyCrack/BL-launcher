@@ -136,7 +136,7 @@
     <com.ruben.launcherruby.ui.views.SafeRouteView
         android:id="@+id/safeRouteViewPerformance"
         android:layout_width="0dp"
-        android:layout_height="150dp"
+        android:layout_height="110dp"
         android:layout_margin="12dp"
         android:background="@drawable/bg_card_tacho"
         android:visibility="gone"
@@ -144,27 +144,30 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toStartOf="@id/guidelinePerformance" />
 
+    <!-- Cruise panel: música pegada bajo RUTA SEGURA; tiempo debajo de la música.
+         Sin marginHorizontal: se alinea EXACTO con el ancho de SafeRouteView (que ya
+         lleva 12dp de margen), para que las tres tarjetas empiecen y acaben igual.
+         marginTop=10dp: mismo espaciado que entre música y tiempo, para que las
+         tres tarjetas queden uniformemente separadas. -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/cruiseMusicStripPerf"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
-        android:layout_marginBottom="12dp"
+        android:layout_marginTop="10dp"
         android:paddingHorizontal="14dp"
-        android:paddingVertical="18dp"
+        android:paddingVertical="16dp"
         android:background="@drawable/bg_card_tacho"
         android:clickable="true"
         android:focusable="true"
         android:visibility="gone"
         app:layout_constraintTop_toBottomOf="@id/safeRouteViewPerformance"
-        app:layout_constraintBottom_toTopOf="@id/bottomDock"
         app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
 
         <ImageView
             android:id="@+id/albumArtCruise"
-            android:layout_width="88dp"
-            android:layout_height="88dp"
+            android:layout_width="84dp"
+            android:layout_height="84dp"
             android:scaleType="centerCrop"
             android:contentDescription="Carátula"
             android:background="#22FFFFFF"
@@ -174,8 +177,8 @@
 
         <ImageButton
             android:id="@+id/btnNextCruise"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="58dp"
+            android:layout_height="58dp"
             android:background="@android:color/transparent"
             android:src="@android:drawable/ic_media_next"
             app:tint="#FFFFFF"
@@ -186,9 +189,9 @@
 
         <ImageButton
             android:id="@+id/btnPrevCruise"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginEnd="4dp"
+            android:layout_width="58dp"
+            android:layout_height="58dp"
+            android:layout_marginEnd="2dp"
             android:background="@android:color/transparent"
             android:src="@android:drawable/ic_media_previous"
             app:tint="#FFFFFF"
@@ -197,21 +200,59 @@
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent" />
 
+        <!-- Shuffle (arriba) + repeat (abajo), apilados. Solo visibles si la app los
+             soporta (Spotify sí); el controller los muestra/oculta y tinta. -->
+        <LinearLayout
+            android:id="@+id/musicExtraControlsCruise"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:layout_marginEnd="6dp"
+            android:visibility="gone"
+            app:layout_constraintEnd_toStartOf="@id/btnPrevCruise"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintBottom_toBottomOf="parent">
+
+            <ImageButton
+                android:id="@+id/btnShuffleCruise"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginBottom="6dp"
+                android:padding="5dp"
+                android:scaleType="fitCenter"
+                android:background="@android:color/transparent"
+                android:src="@drawable/ic_shuffle"
+                app:tint="#80FFFFFF"
+                android:contentDescription="Aleatorio" />
+
+            <ImageButton
+                android:id="@+id/btnRepeatCruise"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="5dp"
+                android:scaleType="fitCenter"
+                android:background="@android:color/transparent"
+                android:src="@drawable/ic_repeat"
+                app:tint="#80FFFFFF"
+                android:contentDescription="Repetir" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/txtTitleCruise"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="14dp"
+            android:layout_marginStart="22dp"
             android:layout_marginEnd="10dp"
             android:maxLines="1"
             android:ellipsize="end"
             android:text="--"
             android:textColor="#FFFFFFFF"
-            android:textSize="16sp"
+            android:textSize="23sp"
             android:textStyle="bold"
             android:includeFontPadding="false"
             app:layout_constraintStart_toEndOf="@id/albumArtCruise"
-            app:layout_constraintEnd_toStartOf="@id/btnPrevCruise"
+            app:layout_constraintEnd_toStartOf="@id/musicExtraControlsCruise"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toTopOf="@id/txtArtistCruise"
             app:layout_constraintVertical_chainStyle="packed" />
@@ -220,21 +261,179 @@
             android:id="@+id/txtArtistCruise"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="14dp"
+            android:layout_marginStart="22dp"
             android:layout_marginEnd="10dp"
-            android:layout_marginTop="3dp"
+            android:layout_marginTop="5dp"
             android:maxLines="1"
             android:ellipsize="end"
             android:text=""
-            android:textColor="#99FFFFFF"
-            android:textSize="13sp"
+            android:textColor="#B3FFFFFF"
+            android:textSize="16sp"
             android:includeFontPadding="false"
             app:layout_constraintStart_toEndOf="@id/albumArtCruise"
-            app:layout_constraintEnd_toStartOf="@id/btnPrevCruise"
+            app:layout_constraintEnd_toStartOf="@id/musicExtraControlsCruise"
             app:layout_constraintTop_toBottomOf="@id/txtTitleCruise"
             app:layout_constraintBottom_toBottomOf="parent" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <!--
+        Tiempo (cruise panel P2). Misma fuente que el widget del dashboard card
+        (WeatherManager → weatherUiState). Estático entre actualizaciones: sin coste
+        de render por frame en la GE8300.
+    -->
+    <LinearLayout
+        android:id="@+id/cruiseWeatherStripPerf"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="16dp"
+        android:background="@drawable/bg_card_tacho"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:baselineAligned="false"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/cruiseMusicStripPerf"
+        app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
+        app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
+
+        <!-- Bloque izquierdo: hora grande + fecha debajo (igual que el widget card). -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="86dp"
+            android:orientation="vertical"
+            android:gravity="center_horizontal">
+
+            <TextView
+                android:id="@+id/txtWeatherTimeCruise"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="--:--"
+                android:textColor="#FFFFFFFF"
+                android:textSize="27sp"
+                android:textStyle="bold"
+                android:fontFamily="sans-serif-condensed"
+                android:includeFontPadding="false" />
+
+            <TextView
+                android:id="@+id/txtWeatherDateCruise"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="--"
+                android:textColor="#88FFFFFF"
+                android:textSize="13sp"
+                android:includeFontPadding="false" />
+        </LinearLayout>
+
+        <!-- Separador vertical. -->
+        <View
+            android:layout_width="1dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="14dp"
+            android:background="#33FFFFFF" />
+
+        <!-- Temperatura + descripción/ciudad/fuente. -->
+        <TextView
+            android:id="@+id/txtWeatherTempCruise"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="--°"
+            android:textColor="#FF5C6A"
+            android:textSize="32sp"
+            android:textStyle="bold"
+            android:includeFontPadding="false" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="12dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/txtWeatherDescCruise"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="Tiempo"
+                android:textColor="#EEFFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:includeFontPadding="false" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/txtWeatherCityCruise"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxWidth="120dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:text="--"
+                    android:textColor="#88FFFFFF"
+                    android:textSize="12sp"
+                    android:includeFontPadding="false" />
+
+                <TextView
+                    android:id="@+id/txtWeatherSourceCruise"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="API"
+                    android:textColor="#88FFFFFF"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:textAllCaps="true"
+                    android:includeFontPadding="false" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Bloque derecho: iconos de conectividad (WiFi, BT, GPS). -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginStart="10dp">
+
+            <ImageView
+                android:id="@+id/iconWifiCruise"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginEnd="8dp"
+                android:src="@drawable/ic_wifi"
+                app:tint="#AAFFFFFF"
+                android:contentDescription="WiFi" />
+
+            <ImageView
+                android:id="@+id/iconBtCruise"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginEnd="8dp"
+                android:src="@drawable/ic_bluetooth"
+                app:tint="#AAFFFFFF"
+                android:contentDescription="Bluetooth" />
+
+            <ImageView
+                android:id="@+id/iconGpsCruise"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:src="@drawable/ic_location"
+                app:tint="#AAFFFFFF"
+                android:contentDescription="GPS" />
+        </LinearLayout>
+    </LinearLayout>
 
     <!--
         FIX-3 + FIX-4: TextView RPM — tamaño fijo, constraint directa sobre
@@ -386,12 +585,12 @@
         android:layout_height="0dp"
         android:layout_margin="4dp"
         app:layout_constraintWidth_percent="0.18"
-        app:layout_constraintHeight_percent="0.42"
+        app:layout_constraintHeight_percent="0.27"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toEndOf="@id/guidelinePerformance"
         app:layout_constraintEnd_toStartOf="@id/gaugeCoolant"
         app:layout_constraintHorizontal_chainStyle="spread"
-        app:layout_constraintVertical_bias="0.04" />
+        app:layout_constraintVertical_bias="0.02" />
 
     <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeCoolant"
@@ -399,11 +598,11 @@
         android:layout_height="0dp"
         android:layout_margin="4dp"
         app:layout_constraintWidth_percent="0.18"
-        app:layout_constraintHeight_percent="0.42"
+        app:layout_constraintHeight_percent="0.27"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toEndOf="@id/gaugeTurbo"
         app:layout_constraintEnd_toStartOf="@id/gaugeLoad"
-        app:layout_constraintVertical_bias="0.04" />
+        app:layout_constraintVertical_bias="0.02" />
 
     <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeLoad"
@@ -411,11 +610,11 @@
         android:layout_height="0dp"
         android:layout_margin="4dp"
         app:layout_constraintWidth_percent="0.18"
-        app:layout_constraintHeight_percent="0.42"
+        app:layout_constraintHeight_percent="0.27"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toEndOf="@id/gaugeCoolant"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintVertical_bias="0.04" />
+        app:layout_constraintVertical_bias="0.02" />
 
     <!-- ── FILA 2 ─────────────────────────────────────────────────────── -->
     <com.ruben.launcherruby.ui.views.CircularGaugeView
@@ -424,12 +623,12 @@
         android:layout_height="0dp"
         android:layout_margin="4dp"
         app:layout_constraintWidth_percent="0.18"
-        app:layout_constraintHeight_percent="0.42"
-        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintHeight_percent="0.27"
+        app:layout_constraintBottom_toTopOf="@id/gaugeThrottle"
         app:layout_constraintStart_toEndOf="@id/guidelinePerformance"
         app:layout_constraintEnd_toStartOf="@id/gaugeVoltage"
         app:layout_constraintHorizontal_chainStyle="spread"
-        app:layout_constraintVertical_bias="0.96" />
+        app:layout_constraintVertical_bias="0.5" />
 
     <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeVoltage"
@@ -437,11 +636,11 @@
         android:layout_height="0dp"
         android:layout_margin="4dp"
         app:layout_constraintWidth_percent="0.18"
-        app:layout_constraintHeight_percent="0.42"
-        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintHeight_percent="0.27"
+        app:layout_constraintBottom_toTopOf="@id/gaugeThrottle"
         app:layout_constraintStart_toEndOf="@id/gaugeIntake"
         app:layout_constraintEnd_toStartOf="@id/gaugeOil"
-        app:layout_constraintVertical_bias="0.96" />
+        app:layout_constraintVertical_bias="0.5" />
 
     <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeOil"
@@ -449,9 +648,37 @@
         android:layout_height="0dp"
         android:layout_margin="4dp"
         app:layout_constraintWidth_percent="0.18"
-        app:layout_constraintHeight_percent="0.42"
-        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintHeight_percent="0.27"
+        app:layout_constraintBottom_toTopOf="@id/gaugeThrottle"
         app:layout_constraintStart_toEndOf="@id/gaugeVoltage"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintVertical_bias="0.5" />
+
+    <!-- ── FILA 3: THROTTLE (PID 0x11) + MAP (PID 0x0B), OBD/Torque — candidatos
+         sin confirmar en captura para este vehículo. Mismo tamaño/estilo que
+         intake/voltage/oil (width/height percent idénticos). ──────────────── -->
+    <com.ruben.launcherruby.ui.views.CircularGaugeView
+        android:id="@+id/gaugeThrottle"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="4dp"
+        app:layout_constraintWidth_percent="0.18"
+        app:layout_constraintHeight_percent="0.27"
+        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintStart_toEndOf="@id/guidelinePerformance"
+        app:layout_constraintEnd_toStartOf="@id/gaugeMap"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_bias="0.96" />
+
+    <com.ruben.launcherruby.ui.views.CircularGaugeView
+        android:id="@+id/gaugeMap"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="4dp"
+        app:layout_constraintWidth_percent="0.18"
+        app:layout_constraintHeight_percent="0.27"
+        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintStart_toEndOf="@id/gaugeThrottle"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintVertical_bias="0.96" />
 

@@ -39,6 +39,8 @@ class HomeViews {
     var gaugeIntake:  CircularGaugeView? = null
     var gaugeVoltage: CircularGaugeView? = null
     var gaugeOil:     CircularGaugeView? = null
+    var gaugeThrottle: CircularGaugeView? = null
+    var gaugeMap:      CircularGaugeView? = null
 
     // ── Cards (v3.5.0, dashboard "card") ──────────────────────────────────
     var cardRpm:     MaterialCardView? = null

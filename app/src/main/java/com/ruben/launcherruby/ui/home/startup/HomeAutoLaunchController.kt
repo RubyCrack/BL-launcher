@@ -22,9 +22,17 @@ class HomeAutoLaunchController(
     // True si ese paquete YA está reproduciendo música. Si lo está, el auto-launch
     // no lo abre: traerlo al frente interrumpe algo que el usuario ya escucha.
     private val isAlreadyPlaying: (String) -> Boolean = { false },
-    private val onPackageLaunched: (String) -> Unit = {}
+    private val onPackageLaunched: (String) -> Unit = {},
+    // True si el launcher (Home) está en primer plano. El auto-launch solo dispara desde
+    // el dashboard: si el usuario está en Ajustes u otra app al vencer el delay, NO se le
+    // roba el foco — se pospone al próximo onResume (que rellama a schedulePostStartup).
+    private val isLauncherForeground: () -> Boolean = { true },
+    // True si los Ajustes del launcher están en primer plano al vencer el auto-retorno:
+    // el usuario está haciendo cosas → el timer no debe devolverlo al dashboard.
+    private val isUserBusyInSettings: () -> Boolean = { false }
 ) {
     private val autoReturnHandler = Handler(Looper.getMainLooper())
+    private var launchJob: kotlinx.coroutines.Job? = null
     private var autoReturnRunnable: Runnable? = null
     private var autoReturnPriority: AutoResumeReturnPolicy.Priority? = null
     private var autoReturnReason: String? = null
@@ -32,11 +40,19 @@ class HomeAutoLaunchController(
     fun schedulePostStartup() {
         val activeProfile = profilePrefs.activeProfile
         if (activeProfile in autoLaunchExecutedProfiles) return
+        if (launchJob?.isActive == true) return   // ya hay un intento en vuelo (onCreate + onResume)
         if (!profilePrefs.getBoolean(Prefs.Key.AUTO_LAUNCH_APPS, Prefs.Default.AUTO_LAUNCH_APPS)) return
 
-        lifecycleScope.launch {
+        launchJob = lifecycleScope.launch {
             delay(AUTO_LAUNCH_INITIAL_DELAY_MS)
             if (isActivityUnavailable()) return@launch
+            // El usuario está en otra app (p.ej. Ajustes activando un permiso): NO lanzar
+            // Spotify encima. No se marca el perfil como ejecutado → el próximo onResume
+            // del dashboard rellama a schedulePostStartup() y el auto-launch se hace ahí.
+            if (!isLauncherForeground()) {
+                CanBusDiagnosticLogger.log("AUTO_LAUNCH_DEFERRED reason=launcher_background")
+                return@launch
+            }
 
             val app1Package = resolveLaunchablePackage(
                 profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_APP_1, Prefs.Default.AUTO_LAUNCH_APP_1)
@@ -154,6 +170,12 @@ class HomeAutoLaunchController(
             autoReturnPriority = null
             autoReturnReason = null
             if (isActivityUnavailable()) return@Runnable
+            // El usuario está en los Ajustes del launcher: no robarle el foco. El retorno
+            // se descarta (no se reprograma): si el usuario navega, él manda.
+            if (isUserBusyInSettings()) {
+                CanBusDiagnosticLogger.log("AUTO_RETURN_SKIP reason=$reason user_in_settings=true")
+                return@Runnable
+            }
             val intent = Intent(appContext, HomeActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
