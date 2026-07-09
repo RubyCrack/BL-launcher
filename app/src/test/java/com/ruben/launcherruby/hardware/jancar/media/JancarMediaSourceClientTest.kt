@@ -27,15 +27,27 @@ class JancarMediaSourceClientTest {
         )
     }
 
+    // Los predicados se prueban en MediaSourceCatalog: llamarlos sobre el singleton
+    // dispara su <clinit> (Binder.attachInterface), que no existe en la JVM.
     @Test fun isRadioSource_onlyAcceptsOemRadioSource() {
-        assertTrue(JancarMediaSourceClient.isRadioSource(1))
-        assertFalse(JancarMediaSourceClient.isRadioSource(7))
-        assertFalse(JancarMediaSourceClient.isRadioSource(-1))
+        assertTrue(MediaSourceCatalog.isRadioSource(1))
+        assertFalse(MediaSourceCatalog.isRadioSource(7))
+        assertFalse(MediaSourceCatalog.isRadioSource(-1))
     }
 
     @Test fun isNoMediaSource_onlyAcceptsOemNoneSource() {
-        assertTrue(JancarMediaSourceClient.isNoMediaSource(-1))
-        assertFalse(JancarMediaSourceClient.isNoMediaSource(1))
-        assertFalse(JancarMediaSourceClient.isNoMediaSource(7))
+        assertTrue(MediaSourceCatalog.isNoMediaSource(-1))
+        assertFalse(MediaSourceCatalog.isNoMediaSource(1))
+        assertFalse(MediaSourceCatalog.isNoMediaSource(7))
+    }
+
+    @Test fun sourceName_mapeaElVocabularioDelOem() {
+        assertEquals("NONE", MediaSourceCatalog.sourceName(-1))
+        assertEquals("MUSIC", MediaSourceCatalog.sourceName(0))
+        assertEquals("RADIO", MediaSourceCatalog.sourceName(1))
+        assertEquals("DVD", MediaSourceCatalog.sourceName(2))
+        assertEquals("AUX", MediaSourceCatalog.sourceName(5))
+        assertEquals("BT_MUSIC", MediaSourceCatalog.sourceName(7))
+        assertEquals("UNKNOWN", MediaSourceCatalog.sourceName(99))
     }
 }

@@ -91,6 +91,9 @@ object Prefs {
         const val AUTO_LAUNCH_APP_1  = "auto_launch_app_1"
         const val AUTO_LAUNCH_APP_2  = "auto_launch_app_2"
         const val AUTO_LAUNCH_RETURN = "auto_launch_return"
+        // Boot id del arranque en que ya se hizo el auto-launch de este perfil.
+        // Sobrevive a que el LMK mate el proceso; se invalida solo al reiniciar la radio.
+        const val AUTO_LAUNCH_BOOT_ID = "auto_launch_boot_id"
         const val SHOW_ANDROID_WIDGET = "show_android_widget"
         const val AUTO_RETURN        = "auto_return"
         const val PKG_NAV            = "pkg_navegacion"

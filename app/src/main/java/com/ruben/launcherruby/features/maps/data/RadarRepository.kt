@@ -5,15 +5,24 @@ import android.util.JsonToken
 import android.util.Log
 import android.os.SystemClock
 import com.google.android.gms.maps.model.LatLng
+import com.ruben.launcherruby.core.net.AndroidCertificateChainValidator
+import com.ruben.launcherruby.core.net.ClockTolerantTrustManager
+import com.ruben.launcherruby.core.time.ClockSanity
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.io.InputStreamReader
+import java.security.KeyStore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 /**
  * RadarRepository v6.3 — AC8257 Hardened Edition
@@ -102,7 +111,46 @@ class RadarRepository {
             .readTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
             .connectionPool(ConnectionPool(1, 2, TimeUnit.MINUTES))
+            .aplicarToleranciaDeReloj()
             .build()
+
+        /**
+         * FIX-RELOJ-TLS: el HAL GPS de la radio mete 2018-06-03 en el reloj del sistema
+         * al primer fix en frío (ver log canbus_2026-07-10). Con esa fecha, el certificado
+         * de overpass-api.de es "not yet valid" y TODA consulta muere con
+         * SSLHandshakeException: el conductor se queda sin avisos de radar el resto del
+         * trayecto. Aquí la cadena se sigue validando (firma + raíz del sistema); lo único
+         * que se ignora, y solo con el reloj demostrablemente falso, es la ventana temporal.
+         *
+         * Si algo falla al instalarlo, se devuelve el builder intacto: el radar se queda
+         * como está hoy, nunca peor.
+         */
+        private fun OkHttpClient.Builder.aplicarToleranciaDeReloj(): OkHttpClient.Builder = apply {
+            runCatching {
+                val fabrica = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+                fabrica.init(null as KeyStore?)
+                val porDefecto = fabrica.trustManagers.filterIsInstance<X509TrustManager>().first()
+
+                val tolerante = ClockTolerantTrustManager(
+                    delegate = porDefecto,
+                    fallbackValidator = AndroidCertificateChainValidator(),
+                    clockIsSane = { !ClockSanity.isImplausible(System.currentTimeMillis()) },
+                    onDateBypass = {
+                        CanBusDiagnosticLogger.log(
+                            "RADAR_TLS_DATE_BYPASS reason=implausible_clock " +
+                                "wallMs=${System.currentTimeMillis()}"
+                        )
+                    }
+                )
+
+                val contexto = SSLContext.getInstance("TLS").apply {
+                    init(null, arrayOf<TrustManager>(tolerante), null)
+                }
+                sslSocketFactory(contexto.socketFactory, tolerante)
+            }.onFailure { error ->
+                Log.w(TAG, "TrustManager tolerante al reloj no instalado: $error")
+            }
+        }
     }
 
     private data class ActiveRequest(

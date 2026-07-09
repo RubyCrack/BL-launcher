@@ -63,6 +63,7 @@ object PrefsScope {
         Prefs.Key.AUTO_LAUNCH_APP_1,
         Prefs.Key.AUTO_LAUNCH_APP_2,
         Prefs.Key.AUTO_LAUNCH_RETURN,
+        Prefs.Key.AUTO_LAUNCH_BOOT_ID,
         Prefs.Key.MUSIC_PROGRESS_STYLE,
         // Fusión GPS+CAN: comportamiento de mapa/conducción por perfil, como MAP_STYLE_MODE.
         Prefs.Key.MAP_FUSION_ON,
