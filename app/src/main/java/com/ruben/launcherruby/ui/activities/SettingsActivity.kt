@@ -252,6 +252,16 @@ class SettingsActivity : AppCompatActivity() {
     private var dialogoActivo: AlertDialog? = null
 
     companion object {
+        /**
+         * True mientras los Ajustes del launcher están en primer plano. Lo consulta el
+         * auto-retorno post-arranque (HomeAutoLaunchController): si el usuario está
+         * haciendo cosas en Ajustes, el timer de retorno NO debe robarle el foco y
+         * devolverlo al dashboard.
+         */
+        @Volatile
+        var enPrimerPlano: Boolean = false
+            private set
+
         private val COLOR_INACTIVO = "#BBFFFFFF".toColorInt()
         private const val TIME_FORMAT    = "%02d:00"
         // 1s mínimo: coherente con Prefs.Default.GPS_INTERVALO=1000ms. Antes era 2, lo que hacía
@@ -354,6 +364,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        enPrimerPlano = true
         window.ocultarBarrasSistema()
         aplicarBrilloGuardado()
         ThemeManager.applyTheme(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), binding.animatedBackground)
@@ -368,6 +379,11 @@ class SettingsActivity : AppCompatActivity() {
         if (ultimaSeccion == SettingsSection.ADVANCED.key && ultimoTab == "tweaks") {
             settingsAndroidTweaksController.refresh()
         }
+    }
+
+    override fun onPause() {
+        enPrimerPlano = false
+        super.onPause()
     }
 
     override fun onDestroy() {

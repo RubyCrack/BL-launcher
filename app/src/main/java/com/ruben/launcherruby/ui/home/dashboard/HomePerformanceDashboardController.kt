@@ -30,7 +30,7 @@ class HomePerformanceDashboardController(
     private var cacheAvgCons: String? = null
     private var cacheRange: String? = null
 
-    /** Publica los 6 gauges de este binding en el holder compartido HomeViews. */
+    /** Publica los 8 gauges de este binding en el holder compartido HomeViews. */
     fun bindGauges() {
         views.gaugeTurbo = binding.gaugeTurbo
         views.gaugeCoolant = binding.gaugeCoolant
@@ -38,6 +38,8 @@ class HomePerformanceDashboardController(
         views.gaugeIntake = binding.gaugeIntake
         views.gaugeVoltage = binding.gaugeVoltage
         views.gaugeOil = binding.gaugeOil
+        views.gaugeThrottle = binding.gaugeThrottle
+        views.gaugeMap = binding.gaugeMap
     }
 
     fun setMetalGlow(metal: Boolean) {
@@ -47,6 +49,8 @@ class HomePerformanceDashboardController(
         views.gaugeIntake?.isMetalGlowEnabled = metal
         views.gaugeVoltage?.isMetalGlowEnabled = metal
         views.gaugeOil?.isMetalGlowEnabled = metal
+        views.gaugeThrottle?.isMetalGlowEnabled = metal
+        views.gaugeMap?.isMetalGlowEnabled = metal
     }
 
     /** Fuerza el repintado de velocidad tras el barrido de agujas (invalida el cache). */
@@ -88,6 +92,14 @@ class HomePerformanceDashboardController(
         views.gaugeIntake?.apply { setData(intake, 0f, 60f, "INTAKE", "°C", COLOR_GAUGE_INTAKE); setValueColor(GaugeThresholds.intake(intake)) }
         views.gaugeVoltage?.apply { setData(voltage, 10f, 15f, "VOLTAGE", "V", COLOR_GAUGE_VOLTAGE); setValueColor(GaugeThresholds.voltage(voltage)) }
         views.gaugeOil?.apply { setData(oil, 40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL); setValueColor(GaugeThresholds.oil(oil)) }
+
+        // THROTTLE (PID 0x11) y MAP (PID 0x0B): estándar OBD-II, solo por Torque —
+        // candidatos sin confirmar en captura para este vehículo (ver doc PIDs Torque).
+        // Sin coloreado de zona: no son métricas de seguridad, igual que LOAD.
+        val throttle = HomeTelemetryFormatter.floatValueOrNaN(s.throttlePosition)
+        val map      = HomeTelemetryFormatter.floatValueOrNaN(s.mapPressure)
+        views.gaugeThrottle?.setData(throttle, 0f, 100f, "THROTTLE", "%", COLOR_GAUGE_THROTTLE)
+        views.gaugeMap?.setData(map, 0f, 250f, "MAP", "KPA", COLOR_GAUGE_MAP)
 
         // Autonomía (km): dato de CANbus (type-B lo reporta; inst/avg no).
         val rangeText = HomeTelemetryFormatter.formatRange(state.rangeKm)
@@ -136,6 +148,8 @@ class HomePerformanceDashboardController(
         val COLOR_GAUGE_INTAKE  = "#9C27B0".toColorInt()
         val COLOR_GAUGE_VOLTAGE = "#FFEB3B".toColorInt()
         val COLOR_GAUGE_OIL     = "#F44336".toColorInt()
+        val COLOR_GAUGE_THROTTLE = "#00BCD4".toColorInt()
+        val COLOR_GAUGE_MAP     = "#8BC34A".toColorInt()
         val COLOR_TEXT_WARNING  = "#FFFF7043".toColorInt()
         val COLOR_TEXT_NORMAL   = "#88FFFFFF".toColorInt()
     }

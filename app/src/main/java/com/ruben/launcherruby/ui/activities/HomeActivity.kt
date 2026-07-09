@@ -152,7 +152,13 @@ class HomeActivity : AppCompatActivity() {
                 val s = musicManager.state.value
                 s.reproduciendo && s.paqueteApp == pkg
             },
-            onPackageLaunched = { pkg -> musicManager.markStartupAutoLaunch(pkg) }
+            onPackageLaunched = { pkg -> musicManager.markStartupAutoLaunch(pkg) },
+            // No lanzar apps de arranque encima de otra app (p.ej. Ajustes): solo con Home visible.
+            isLauncherForeground = {
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            },
+            // No devolver al dashboard mientras el usuario está en los Ajustes del launcher.
+            isUserBusyInSettings = { SettingsActivity.enPrimerPlano }
         )
     }
     private val musicManager: MusicManager get() = viewModel.musicManager
@@ -679,6 +685,10 @@ class HomeActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         autoLaunchController.cancelPendingReturn()
+        // Reintento del auto-launch pospuesto: si al vencer el delay de arranque el usuario
+        // estaba en otra app (p.ej. Ajustes), el lanzamiento se difirió hasta volver aquí.
+        // Idempotente: guardado por perfil-ejecutado + job activo.
+        autoLaunchController.schedulePostStartup()
         if (profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO) != dashboardActual) { recreate(); return }
 
         // Cachear preferencias para evitar lectura en Main Thread en paths calientes
@@ -873,7 +883,7 @@ class HomeActivity : AppCompatActivity() {
             }
             is Binding.Performance -> {
                 val b = u.b
-                views.txtClock = null; views.txtVelocidad = b.txtVelocidadPerf; views.txtTiempoDock = null
+                views.txtClock = b.txtWeatherTimeCruise; views.txtVelocidad = b.txtVelocidadPerf; views.txtTiempoDock = null
                 views.txtSongName = null; views.txtArtistAndAlbum = null; views.imgAppActual = null
                 views.btnPlayPause = null; views.imgAlbum = null; views.albumCard = null; views.musicWidget = null
                 views.albumGlowView = null
@@ -891,7 +901,7 @@ class HomeActivity : AppCompatActivity() {
 
                 perfDashboard = HomePerformanceDashboardController(b, views).also { it.bindGauges() }
                 views.safeRouteViewPerformance = b.safeRouteViewPerformance
-                cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(b, musicManager).also { it.bind() }
+                cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(b, musicManager, applicationContext).also { it.bind() }
 
                 views.txtKmh = b.root.findViewById(R.id.txtKmh)
             }
@@ -1357,6 +1367,7 @@ class HomeActivity : AppCompatActivity() {
         )
     }
     private fun onWeatherUiStateChanged(state: WeatherUiState) {
+        cruisePanel?.onWeatherUi(state)   // strip de tiempo del cruise panel (Performance)
         classicUi?.let {
             it.txtMapTempValor.text = state.tempStr
             it.txtMapEmoji.text = state.emoji
@@ -1394,6 +1405,7 @@ class HomeActivity : AppCompatActivity() {
         actualizarShuffleRepeat(state)
         actualizarGlowAnimador(state)
         vinylController.onMusicStateChanged(state)
+        cruisePanel?.onMusicState(state)   // shuffle/repeat del cruise panel (Performance)
         registrarPosicionControles(state)
     }
 
@@ -1834,6 +1846,9 @@ class HomeActivity : AppCompatActivity() {
                 it.txtCalDayName.text = clock.dayName
                 it.txtCalDayNum.text = clock.dayNumber
             }
+            // Cruise panel (Performance): fecha bajo la hora del strip de tiempo.
+            performanceUi?.txtWeatherDateCruise?.text =
+                "${clock.dayName}, ${clock.dayNumber} ${clock.month}"
         }
     }
 
