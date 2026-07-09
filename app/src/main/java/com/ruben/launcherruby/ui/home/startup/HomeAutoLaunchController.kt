@@ -9,6 +9,8 @@ import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.startup.AutoLaunchBootGuard
+import com.ruben.launcherruby.core.startup.BootSessionPolicy
 import com.ruben.launcherruby.features.music.policy.AutoResumeReturnPolicy
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.delay
@@ -31,6 +33,10 @@ class HomeAutoLaunchController(
     // el usuario está haciendo cosas → el timer no debe devolverlo al dashboard.
     private val isUserBusyInSettings: () -> Boolean = { false }
 ) {
+    // Un único read de /proc (37 bytes) por instancia; el boot id no cambia en vida del proceso.
+    private val bootIdActual: String? by lazy(LazyThreadSafetyMode.NONE) {
+        BootSessionPolicy.leerBootIdActual()
+    }
     private val autoReturnHandler = Handler(Looper.getMainLooper())
     private var launchJob: kotlinx.coroutines.Job? = null
     private var autoReturnRunnable: Runnable? = null
@@ -40,6 +46,13 @@ class HomeAutoLaunchController(
     fun schedulePostStartup() {
         val activeProfile = profilePrefs.activeProfile
         if (activeProfile in autoLaunchExecutedProfiles) return
+        // El set estático muere con el proceso, y el LMK mata este launcher a menudo.
+        // El boot id persistido distingue "arranque en frío tras muerte del proceso"
+        // (no relanzar) de "la radio se ha reiniciado" (sí relanzar).
+        if (yaLanzadoEnEsteArranque()) {
+            CanBusDiagnosticLogger.log("AUTO_LAUNCH_SKIPPED reason=already_done_this_boot profile=$activeProfile")
+            return
+        }
         if (launchJob?.isActive == true) return   // ya hay un intento en vuelo (onCreate + onResume)
         if (!profilePrefs.getBoolean(Prefs.Key.AUTO_LAUNCH_APPS, Prefs.Default.AUTO_LAUNCH_APPS)) return
 
@@ -63,7 +76,7 @@ class HomeAutoLaunchController(
 
             if (app1Package.isNullOrBlank() && app2Package.isNullOrBlank()) return@launch
 
-            autoLaunchExecutedProfiles.add(activeProfile)
+            marcarLanzadoEnEsteArranque(activeProfile)
 
             // FIX BUG 1: antes se usaba literal "30s" como default, ignorando el valor guardado.
             // Prefs.Default.AUTO_LAUNCH_RETURN es el String correcto ("never" | "30s" | "1m").
@@ -83,6 +96,21 @@ class HomeAutoLaunchController(
 
     fun clearProfile(profile: String) {
         autoLaunchExecutedProfiles.remove(profile)
+        // profilePrefs siempre escribe en el perfil activo, así que solo borramos
+        // la marca persistida si es de ese perfil; la de otro perfil no es nuestra.
+        if (profile == profilePrefs.activeProfile) {
+            profilePrefs.remove(Prefs.Key.AUTO_LAUNCH_BOOT_ID)
+        }
+    }
+
+    private fun yaLanzadoEnEsteArranque(): Boolean = AutoLaunchBootGuard.yaEjecutadoEnEsteArranque(
+        storedBootId = profilePrefs.getNullableString(Prefs.Key.AUTO_LAUNCH_BOOT_ID),
+        currentBootId = bootIdActual
+    )
+
+    private fun marcarLanzadoEnEsteArranque(activeProfile: String) {
+        autoLaunchExecutedProfiles.add(activeProfile)
+        bootIdActual?.let { profilePrefs.putString(Prefs.Key.AUTO_LAUNCH_BOOT_ID, it) }
     }
 
     fun destroy() {

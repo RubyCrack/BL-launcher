@@ -2,6 +2,18 @@ package com.ruben.launcherruby.hardware.jancar.media
 
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+// Las constantes viven en MediaSourceCatalog (puro, testable en JVM). Se importan por
+// miembro para que el cuerpo de este objeto las siga usando sin cualificar.
+import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.PLAY_STATE_PAUSED
+import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.PLAY_STATE_PLAYING
+import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.PLAY_STATE_STOPPED
+import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.PLAY_STATE_UNKNOWN
+import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_AUX
+import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_BT_MUSIC
+import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_DVD
+import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_MUSIC
+import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_NONE
+import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_RADIO
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -43,9 +55,11 @@ object JancarMediaSourceClient {
         val lastSampleAtMs: Long = 0L,
         val lastEvent: String = "idle"
     ) {
+        // MediaSourceCatalog, no sourceName() del objeto: llamar al singleton dispararía su
+        // <clinit> (Binder.attachInterface) y esta función dejaría de ser testable en JVM.
         fun toDiagnosticLines(nowMs: Long = android.os.SystemClock.elapsedRealtime()): List<String> = listOf(
             "source=$source",
-            "sourceName=${sourceName(source)}",
+            "sourceName=${MediaSourceCatalog.sourceName(source)}",
             "radioActive=${source == SOURCE_RADIO}",
             "btMusicActive=${source == SOURCE_BT_MUSIC}",
             "lastSampleAgeMs=${if (lastSampleAtMs > 0L) nowMs - lastSampleAtMs else "--"}",
@@ -104,11 +118,13 @@ object JancarMediaSourceClient {
     val isRadioActive: Boolean
         get() = isRadioSource(_source.value)
 
-    fun isRadioSource(source: Int): Boolean = source == SOURCE_RADIO
+    // Delegan en MediaSourceCatalog: los call sites existentes (MusicManager,
+    // CanBusDiagnosticLogger) siguen igual, y la lógica se prueba sin cargar este objeto.
+    fun isRadioSource(source: Int): Boolean = MediaSourceCatalog.isRadioSource(source)
 
-    fun isBluetoothMusicSource(source: Int): Boolean = source == SOURCE_BT_MUSIC
+    fun isBluetoothMusicSource(source: Int): Boolean = MediaSourceCatalog.isBluetoothMusicSource(source)
 
-    fun isNoMediaSource(source: Int): Boolean = source == SOURCE_NONE
+    fun isNoMediaSource(source: Int): Boolean = MediaSourceCatalog.isNoMediaSource(source)
 
     @Volatile
     private var bound = false
@@ -246,15 +262,7 @@ object JancarMediaSourceClient {
         scope.launch { readSource() }
     }
 
-    fun sourceName(source: Int): String = when (source) {
-        SOURCE_NONE -> "NONE"
-        SOURCE_MUSIC -> "MUSIC"
-        SOURCE_RADIO -> "RADIO"
-        SOURCE_DVD -> "DVD"
-        SOURCE_AUX -> "AUX"
-        SOURCE_BT_MUSIC -> "BT_MUSIC"
-        else -> "UNKNOWN"
-    }
+    fun sourceName(source: Int): String = MediaSourceCatalog.sourceName(source)
 
     private fun startPolling() {
         if (pollJob?.isActive == true) return
@@ -397,19 +405,8 @@ object JancarMediaSourceClient {
     private const val CALLBACK_FIRST_TRANSACTION = 1
     private const val CALLBACK_LAST_TRANSACTION = 4
 
-    // IVIMedia.MediaState (playState de onPlayStateChange).
-    private const val PLAY_STATE_UNKNOWN = 0
-    private const val PLAY_STATE_STOPPED = 1
-    private const val PLAY_STATE_PAUSED = 2
-    private const val PLAY_STATE_PLAYING = 3
-
-    // IVIMedia.Source (com.jancar.services.media)
-    private const val SOURCE_NONE = -1
-    private const val SOURCE_MUSIC = 0
-    private const val SOURCE_RADIO = 1
-    private const val SOURCE_DVD = 2
-    private const val SOURCE_AUX = 5
-    private const val SOURCE_BT_MUSIC = 7
+    // IVIMedia.MediaState (playState) e IVIMedia.Source viven ahora en MediaSourceCatalog,
+    // importados por miembro arriba. Fuente única de verdad, y testables sin Binder.
 
     private const val POLL_INTERVAL_MS = 1_000L
 }
