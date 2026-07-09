@@ -61,9 +61,11 @@ class SettingsThemeController(
         fun update(on: Boolean) {
             buttonOff.alpha = if (!on) 1f else 0.4f
             buttonOff.setBackgroundResource(if (!on) com.ruben.launcherruby.R.drawable.bg_toggle_selected else android.R.color.transparent)
+            buttonOff.setTextColor(if (!on) Color.BLACK else Color.WHITE)
             
             buttonOn.alpha = if (on) 1f else 0.4f
             buttonOn.setBackgroundResource(if (on) com.ruben.launcherruby.R.drawable.bg_toggle_selected else android.R.color.transparent)
+            buttonOn.setTextColor(if (on) Color.BLACK else Color.WHITE)
         }
 
         update(profilePrefs.getBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, Prefs.Default.GLOBAL_DYNAMIC_BACKGROUND))

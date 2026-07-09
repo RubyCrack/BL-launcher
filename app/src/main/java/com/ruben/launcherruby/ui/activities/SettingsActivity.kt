@@ -655,7 +655,7 @@ class SettingsActivity : AppCompatActivity() {
     ) {
         val children = tab.dashboardSettingsContent.children.toList()
         val themeStart = children.indexOf(tab.txtThemeVisualTitle)
-        val themeEnd = children.indexOf(tab.themeChoicesScroll)
+        val themeEnd = children.indexOf(tab.rowGlobalDynamic)
         val effectsStart = children.indexOf(tab.txtVisualEffectsTitle)
         if (themeStart < 0 || themeEnd < themeStart || effectsStart <= themeEnd) return
 

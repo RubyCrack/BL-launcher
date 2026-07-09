@@ -45,19 +45,19 @@
                 <TextView
                     android:id="@+id/btnBgOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="80dp"
+                    android:layout_width="95dp"
                     android:text="Apagado" />
 
                 <TextView
                     android:id="@+id/btnBgTheme"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="80dp"
+                    android:layout_width="95dp"
                     android:text="Tema" />
 
                 <TextView
                     android:id="@+id/btnBgMusic"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="80dp"
+                    android:layout_width="95dp"
                     android:text="Música" />
             </LinearLayout>
         </LinearLayout>
