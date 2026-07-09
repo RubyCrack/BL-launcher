@@ -43,6 +43,10 @@ class HomeCruisePanelController(
         binding.btnNextCruise.setOnClickListener { musicManager.siguiente() }
         binding.btnShuffleCruise.setOnClickListener { musicManager.toggleShuffle() }
         binding.btnRepeatCruise.setOnClickListener { musicManager.cicloRepeat() }
+        
+        // Activar efecto marquesina (scroll horizontal) para textos largos
+        binding.txtTitleCruise.isSelected = true
+        binding.txtArtistCruise.isSelected = true
     }
 
     /** Título/artista desde el mismo MusicUiState que el widget card. */
