@@ -45,6 +45,14 @@ class SettingsMusicController(
         configureWave(binding)
         configureMusicProgressStyle(binding)
         configureInfoButtons(binding)
+        
+        binding.btnTrueShuffleWeb.setOnClickListener {
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://spotifyshuffler.com"))
+            activity.startActivity(intent)
+        }
+        binding.btnTrueShuffleInfo.setOnClickListener {
+            mostrarInfo("True Shuffle", "Abre la web Spotify Shuffler para reordenar tu playlist de forma 100% aleatoria real, evitando el algoritmo predictivo de Spotify.")
+        }
     }
 
     fun onRecordAudioPermissionGranted() {
