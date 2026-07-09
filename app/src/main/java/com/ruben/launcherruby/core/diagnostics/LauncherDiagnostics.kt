@@ -473,7 +473,7 @@ object LauncherDiagnostics {
         "radioRealMode" to profilePrefs.getBoolean(Prefs.Key.RADIO_REAL_MODE, Prefs.Default.RADIO_REAL_MODE).toString(),
         "musicProgress" to profilePrefs.getString(Prefs.Key.MUSIC_PROGRESS_STYLE, Prefs.Default.MUSIC_PROGRESS_STYLE),
         "waveMode" to profilePrefs.getString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE),
-        "dynamicAlbum" to profilePrefs.getBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND).toString(),
+        "animatedBgMode" to profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE).toString(),
         "musicCanvas" to profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND).toString(),
         "musicCanvasIntensity" to profilePrefs.getString(Prefs.Key.MUSIC_CANVAS_INTENSITY, Prefs.Default.MUSIC_CANVAS_INTENSITY)
     )

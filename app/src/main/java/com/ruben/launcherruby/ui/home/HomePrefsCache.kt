@@ -27,7 +27,9 @@ class HomePrefsCache(
     private val profilePrefs: ProfilePrefsManager,
     private val prefs: SharedPreferences
 ) {
-    var dynamicAlbumBackground = Prefs.Default.DYNAMIC_ALBUM_BACKGROUND
+    var animatedBgMode = Prefs.Default.ANIMATED_BG_MODE
+        private set
+    var globalDynamicBackground = Prefs.Default.GLOBAL_DYNAMIC_BACKGROUND
         private set
     var musicCanvasBackground = Prefs.Default.MUSIC_CANVAS_BACKGROUND
         private set
@@ -74,8 +76,11 @@ class HomePrefsCache(
 
     /** Re-lee el snapshot completo. Llamar desde onResume(). */
     fun refresh() {
-        dynamicAlbumBackground = profilePrefs.getBoolean(
-            Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, Prefs.Default.DYNAMIC_ALBUM_BACKGROUND
+        animatedBgMode = profilePrefs.getInt(
+            Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE
+        )
+        globalDynamicBackground = profilePrefs.getBoolean(
+            Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, Prefs.Default.GLOBAL_DYNAMIC_BACKGROUND
         )
         musicCanvasBackground = profilePrefs.getBoolean(
             Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND

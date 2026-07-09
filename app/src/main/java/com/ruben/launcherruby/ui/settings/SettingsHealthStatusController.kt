@@ -491,7 +491,7 @@ class SettingsHealthStatusController(
         binding.btnApplyRadioMode.setOnClickListener {
             profilePrefs.putBoolean(Prefs.Key.RADIO_REAL_MODE, true)
             profilePrefs.putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, true)
-            profilePrefs.putBoolean(Prefs.Key.DYNAMIC_ALBUM_BACKGROUND, false)
+            profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_OFF)
             profilePrefs.putString(Prefs.Key.WAVE_MODE, "simulated")
             profilePrefs.putString(Prefs.Key.MUSIC_PROGRESS_STYLE, "line")
             JancarAppCatalog.preferredNativeRadioPackage(activity)?.let { radioPackage ->
