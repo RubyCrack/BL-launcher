@@ -436,6 +436,279 @@
     </LinearLayout>
 
     <!--
+        Combustible: aprovecha el hueco vacío bajo el widget de tiempo (mismo
+        ancho/estilo de tarjeta que música y tiempo). RANGE es el único dato
+        real de este bus PSA type-B; INST/AVG llegan por OBD/Torque y quedan sin
+        dato hasta confirmar el PID (ver doc torque_pid_map_and_capture.md).
+    -->
+    <LinearLayout
+        android:id="@+id/cruiseFuelStripPerf"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:paddingVertical="14dp"
+        android:background="@drawable/bg_card_tacho"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:baselineAligned="false"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/cruiseWeatherStripPerf"
+        app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
+        app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <TextView
+                android:id="@+id/txtRangePerf"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textStyle="bold"
+                android:textSize="26sp"
+                android:textColor="#FFFFFFFF"
+                android:text="--" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textSize="10sp"
+                android:letterSpacing="0.08"
+                android:textColor="#80FFFFFF"
+                android:text="RANGE · km" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <TextView
+                android:id="@+id/txtInstConsPerf"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textStyle="bold"
+                android:textSize="26sp"
+                android:textColor="#FFFFFFFF"
+                android:text="--" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textSize="10sp"
+                android:letterSpacing="0.08"
+                android:textColor="#80FFFFFF"
+                android:text="INST · L/100km" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <TextView
+                android:id="@+id/txtAvgConsPerf"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textStyle="bold"
+                android:textSize="26sp"
+                android:textColor="#FFFFFFFF"
+                android:text="--" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textSize="10sp"
+                android:letterSpacing="0.08"
+                android:textColor="#80FFFFFF"
+                android:text="AVG · L/100km" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!--
+        Ordenador de viaje: aprovecha el hueco restante bajo la tarjeta de
+        combustible. Distancia/velocidad media/tiempo integrados localmente
+        desde la velocidad efectiva (TripComputer) — sin PID nuevo. Tap en la
+        tarjeta reinicia el viaje (bindTripReset en HomePerformanceDashboardController).
+    -->
+    <LinearLayout
+        android:id="@+id/cruiseTripStripPerf"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:paddingVertical="14dp"
+        android:background="@drawable/bg_card_tacho"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:baselineAligned="false"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/cruiseFuelStripPerf"
+        app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
+        app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <TextView
+                android:id="@+id/txtTripDistPerf"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textStyle="bold"
+                android:textSize="26sp"
+                android:textColor="#FFFFFFFF"
+                android:text="0.0" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textSize="10sp"
+                android:letterSpacing="0.08"
+                android:textColor="#80FFFFFF"
+                android:text="DIST · km" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <TextView
+                android:id="@+id/txtTripAvgSpeedPerf"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textStyle="bold"
+                android:textSize="26sp"
+                android:textColor="#FFFFFFFF"
+                android:text="--" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textSize="10sp"
+                android:letterSpacing="0.08"
+                android:textColor="#80FFFFFF"
+                android:text="AVG SPD · km/h" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <TextView
+                android:id="@+id/txtTripTimePerf"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textStyle="bold"
+                android:textSize="26sp"
+                android:textColor="#FFFFFFFF"
+                android:text="0:00" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:textSize="10sp"
+                android:letterSpacing="0.08"
+                android:textColor="#80FFFFFF"
+                android:text="TIME · h:mm" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!--
+        Estado: SoC térmico (espejo de txtThermalStatusPerf) + puertas + luces (CAN,
+        ya parseados pero sin mostrar en este dashboard). Última tarjeta del panel
+        izquierdo, bajo el ordenador de viaje.
+    -->
+    <LinearLayout
+        android:id="@+id/cruiseStatusStripPerf"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:paddingVertical="14dp"
+        android:background="@drawable/bg_card_tacho"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:baselineAligned="false"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/cruiseTripStripPerf"
+        app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
+        app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
+
+        <TextView
+            android:id="@+id/txtThermalStatusCruise"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:fontFamily="sans-serif-condensed"
+            android:textStyle="bold"
+            android:textSize="14sp"
+            android:textColor="#88FFFFFF"
+            android:text="CPU --°C" />
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="24dp"
+            android:background="#33FFFFFF" />
+
+        <TextView
+            android:id="@+id/txtDoorStatusCruise"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:fontFamily="sans-serif-condensed"
+            android:textStyle="bold"
+            android:textSize="14sp"
+            android:textColor="#88FFFFFF"
+            android:text="--" />
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="24dp"
+            android:background="#33FFFFFF" />
+
+        <TextView
+            android:id="@+id/txtLightsStatusCruise"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:fontFamily="sans-serif-condensed"
+            android:textStyle="bold"
+            android:textSize="14sp"
+            android:textColor="#88FFFFFF"
+            android:text="--" />
+    </LinearLayout>
+
+    <!--
         FIX-3 + FIX-4: TextView RPM — tamaño fijo, constraint directa sobre
         tachoViewPerformance. Eliminado el LinearLayout wrapper.
         android:layout_width="0dp" con constraintWidth_percent evita que el
@@ -682,112 +955,6 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintVertical_bias="0.96" />
 
-    <!--
-        ── Consumo (banda vacía entre FILA 1 y FILA 2) ──────────────────────
-        Readout instantáneo / medio, centrado verticalmente en el hueco entre las
-        dos filas de gauges. Elemento ESTÁTICO (se mide una vez, no invalida por
-        tick), así que el único LinearLayout anidado no tiene coste de render por
-        frame — a diferencia de los 6 CircularGaugeView.
-        Placeholder: sin dato hasta confirmar el PID de consumo de Torque
-        (ff125x, por confirmar con la captura). Ver GaugeThresholds / doc torque.
-    -->
-    <LinearLayout
-        android:id="@+id/consumptionRowPerf"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center"
-        android:baselineAligned="false"
-        app:layout_constraintStart_toEndOf="@id/guidelinePerformance"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/gaugeTurbo"
-        app:layout_constraintBottom_toTopOf="@id/gaugeIntake">
-
-        <!--
-            RANGE (autonomía). ÚNICO dato de combustible disponible en este bus PSA
-            type-B; inst/avg llegan por OBD/Torque y quedan sin dato hasta confirmar el PID.
-        -->
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:gravity="center">
-
-            <TextView
-                android:id="@+id/txtRangePerf"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-condensed"
-                android:textStyle="bold"
-                android:textSize="26sp"
-                android:textColor="#FFFFFFFF"
-                android:text="--" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-condensed"
-                android:textSize="10sp"
-                android:letterSpacing="0.08"
-                android:textColor="#80FFFFFF"
-                android:text="RANGE · km" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:gravity="center">
-
-            <TextView
-                android:id="@+id/txtInstConsPerf"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-condensed"
-                android:textStyle="bold"
-                android:textSize="26sp"
-                android:textColor="#FFFFFFFF"
-                android:text="--" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-condensed"
-                android:textSize="10sp"
-                android:letterSpacing="0.08"
-                android:textColor="#80FFFFFF"
-                android:text="INST · L/100km" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:gravity="center">
-
-            <TextView
-                android:id="@+id/txtAvgConsPerf"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-condensed"
-                android:textStyle="bold"
-                android:textSize="26sp"
-                android:textColor="#FFFFFFFF"
-                android:text="--" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-condensed"
-                android:textSize="10sp"
-                android:letterSpacing="0.08"
-                android:textColor="#80FFFFFF"
-                android:text="AVG · L/100km" />
-        </LinearLayout>
-    </LinearLayout>
 
     <include
         android:id="@+id/bottomDock"

@@ -190,6 +190,7 @@ class HomeActivity : AppCompatActivity() {
     // Rendering del dashboard "performance" (gauges + textos de estado). Null salvo
     // cuando el binding activo es Performance. Ver HomePerformanceDashboardController.
     private var perfDashboard: HomePerformanceDashboardController? = null
+    private val tripComputer = com.ruben.launcherruby.ui.home.telemetry.TripComputer()
     // Cruise panel (mini-player de música del modo safety en Performance). Null salvo
     // cuando el binding activo es Performance. Ver HomeCruisePanelController.
     private var cruisePanel: com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController? = null
@@ -224,6 +225,11 @@ class HomeActivity : AppCompatActivity() {
             renderStatus = { texto, hot, tempC ->
                 performanceUi?.txtThermalStatusPerf?.text = texto
                 performanceUi?.txtThermalStatusPerf?.setTextColor(
+                    if (hot) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
+                )
+                // Espejo en la tarjeta de estado del cruise panel (misma info, sin cambiar de dashboard).
+                performanceUi?.txtThermalStatusCruise?.text = texto
+                performanceUi?.txtThermalStatusCruise?.setTextColor(
                     if (hot) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
                 )
                 views.txtThermalWarningGlobal?.visibility = if (hot) View.VISIBLE else View.GONE
@@ -899,7 +905,10 @@ class HomeActivity : AppCompatActivity() {
                 views.btnNav = b.bottomDock.btnNav; views.btnWeb = b.bottomDock.btnWeb; views.btnSettings = b.bottomDock.btnSettings
                 views.animatedBackground = b.animatedBackground; views.radioWaveView = null
 
-                perfDashboard = HomePerformanceDashboardController(b, views).also { it.bindGauges() }
+                perfDashboard = HomePerformanceDashboardController(b, views, tripComputer).also {
+                    it.bindGauges()
+                    it.bindTripReset()
+                }
                 views.safeRouteViewPerformance = b.safeRouteViewPerformance
                 cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(b, musicManager, applicationContext).also { it.bind() }
 
@@ -1202,7 +1211,6 @@ class HomeActivity : AppCompatActivity() {
             b.txtTelemetryStatusPerf.visibility = telemetriaVisibility
             b.txtThermalStatusPerf.visibility = telemetriaVisibility
             b.txtVelocidadPerf.visibility = telemetriaVisibility
-            b.consumptionRowPerf.visibility = telemetriaVisibility
             views.txtKmh?.visibility = if (!safety && prefsCache.velocimetroVisible) View.VISIBLE else View.GONE
         }
 

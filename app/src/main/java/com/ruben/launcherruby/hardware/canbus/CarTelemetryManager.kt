@@ -439,9 +439,10 @@ class CarTelemetryManager(
     /**
      * Resuelve la prioridad de fuentes para RPM y velocidad.
      *
-     * Asimetría intencionada:
-     *  - RPM: prioridad CAN sobre OBD. El CANbus PSA reporta RPM con más
-     *    precisión y frecuencia que Torque Pro en el C4 HDi.
+     * Asimetría corregida:
+     *  - RPM: prioridad OBD sobre CAN. Se ha confirmado que la caja CAN (tipo B)
+     *    no emite información del motor (red CAN-C), por lo que las RPM reales
+     *    solo llegan por OBD-II (Torque).
      *  - Velocidad: prioridad OBD sobre CAN. El CANbus PSA puede emitir
      *    velocidad en unidades distintas según el fabricante de la head unit;
      *    OBD-II estandariza en km/h en el PID 0x0D.
@@ -451,8 +452,8 @@ class CarTelemetryManager(
         val canEnabled = source != SOURCE_TORQUE
         val torqueEnabled = source == SOURCE_AUTO || source == SOURCE_TORQUE
         val resolvedRpm =
-            state.canRpm.takeIf { canEnabled && !state.canTimedOut && it != UNKNOWN_INT }
-                ?: state.obdRpm.takeIf { torqueEnabled && !state.obdTimedOut && it != UNKNOWN_INT }
+            state.obdRpm.takeIf { torqueEnabled && !state.obdTimedOut && it != UNKNOWN_INT }
+                ?: state.canRpm.takeIf { canEnabled && !state.canTimedOut && it != UNKNOWN_INT }
                 ?: 0
         val resolvedSpeed =
             state.obdSpeed.takeIf { torqueEnabled && !state.obdTimedOut && it != UNKNOWN_INT }
