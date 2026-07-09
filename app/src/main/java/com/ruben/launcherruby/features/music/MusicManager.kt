@@ -8,6 +8,7 @@ import com.ruben.launcherruby.features.music.artwork.AlbumArtProcessor
 import com.ruben.launcherruby.features.music.policy.ActionThrottleGate
 import com.ruben.launcherruby.features.music.policy.AutoResumePolicy
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
+import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 import com.ruben.launcherruby.features.music.policy.OptimisticPlayPausePolicy
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.features.music.policy.TrackMetadata
@@ -457,7 +458,14 @@ class MusicManager(
             observarRadioNativaLista(generation)
             observarBluetoothNativo(generation)
         } catch (e: SecurityException) {
+            // Grant de notification-listener ausente o apuntando a un componente viejo
+            // (se concede por pkg/clase; renombrar la clase lo invalida — regresión 3.6.8).
+            // Visible en el log CAN para diagnosticar en campo sin adb.
             Log.e("MusicManager", "Sin permiso: ${e.message}")
+            CanBusDiagnosticLogger.log(
+                "MUSIC_LISTENER_DENIED component=$NOTIFICATION_RECEIVER_CLASS " +
+                    "grantOk=${tienePermisoNotificaciones()} msg=${e.message}"
+            )
         }
     }
 
@@ -775,9 +783,17 @@ class MusicManager(
     }
 
     fun tienePermisoNotificaciones(): Boolean =
-        android.provider.Settings.Secure.getString(
-            context.contentResolver, "enabled_notification_listeners"
-        )?.contains(context.packageName) == true
+        // Chequeo EXACTO por componente (no contains(pkg)): un grant apuntando a una clase
+        // renombrada (regresión 3.6.8, core.common → core.notifications) daba falso positivo,
+        // getActiveSessions fallaba con SecurityException y el widget quedaba mudo en
+        // "Sin reproducción" sin mostrar la guía de acceso. Ver NotificationAccessPolicy.
+        NotificationAccessPolicy.isComponentEnabled(
+            android.provider.Settings.Secure.getString(
+                context.contentResolver, "enabled_notification_listeners"
+            ),
+            context.packageName,
+            NOTIFICATION_RECEIVER_CLASS
+        )
 
     // sessionId = 0 captura el mix global de AudioFlinger.
     // Sin reflexión sobre mSessionId para máxima compatibilidad con ROMs chinas.
