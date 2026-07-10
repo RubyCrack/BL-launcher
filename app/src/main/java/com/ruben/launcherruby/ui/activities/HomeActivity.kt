@@ -370,6 +370,7 @@ class HomeActivity : AppCompatActivity() {
             onCompleted = {
                 perfDashboard?.invalidateSpeedCache()
                 cacheUltimasRpm = null
+                cardDashboard?.invalidateTelemetryCache()
                 cacheRealTelemetryState?.let {
                     actualizarRpmVisual(it)
                     perfDashboard?.onTelemetry(it)
@@ -1137,18 +1138,17 @@ class HomeActivity : AppCompatActivity() {
 
         if (state.rpmText != cacheUltimasRpm) {
             classicUi?.txtRpm?.text = state.rpmText
-            cardUi?.txtRpmCard?.text = state.rpmText
             cacheUltimasRpm = state.rpmText
         }
 
         if (state.rpmBorderColor != cacheUltimoColorBordeRpm) {
             classicUi?.cardRpmMap?.strokeColor = state.rpmBorderColor
-            cardUi?.rpmWidget?.strokeColor = state.rpmBorderColor
             cacheUltimoColorBordeRpm = state.rpmBorderColor
         }
 
+        cardDashboard?.renderTelemetry(state, ahora)
+
         if (ahora - ultimoUpdateVisualTacho >= GATING_TACHO_MS) {
-            views.tachoViewCard?.setRpm(state.rpm)
             performanceUi?.tachoViewPerformance?.setRpm(state.rpm)
             ultimoUpdateVisualTacho = ahora
         }
@@ -1157,9 +1157,7 @@ class HomeActivity : AppCompatActivity() {
     private fun aplicarPerformanceTachoWidget() {
         val safety = prefsCache.performanceTachoWidget == "safety"
         performanceSafetyWidgetActive = safety
-        views.tachoViewCard?.visibility = if (safety) View.GONE else View.VISIBLE
-        views.safeRouteViewCard?.visibility = if (safety) View.VISIBLE else View.GONE
-        cardUi?.txtRpmCard?.visibility = if (safety) View.GONE else View.VISIBLE
+        cardDashboard?.setSafetyMode(safety)
 
         performanceUi?.let { b ->
             b.tachoViewPerformance.visibility = if (safety) View.GONE else View.VISIBLE
@@ -1205,10 +1203,8 @@ class HomeActivity : AppCompatActivity() {
         val speedText = speed.toString()
 
         classicUi?.txtRpm?.text = rpmText
-        cardUi?.txtRpmCard?.text = rpmText
-        views.txtVelocidad?.text = speedText
-
-        views.tachoViewCard?.setRpm(rpm)
+        if (cardDashboard != null) cardDashboard?.renderSweep(rpm, speed)
+        else views.txtVelocidad?.text = speedText
         performanceUi?.tachoViewPerformance?.setRpm(rpm)
 
         if (ui is Binding.Performance) {
