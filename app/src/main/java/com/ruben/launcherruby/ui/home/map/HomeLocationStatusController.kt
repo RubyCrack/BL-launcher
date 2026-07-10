@@ -212,7 +212,7 @@ class HomeLocationStatusController(
     }
 
     private fun onFreshLocationFix() {
-        updateStatusIcons()
+        updateStatusIconsIfNeeded()
         cancelGpsFixExpiry()
 
         val runnable = Runnable {

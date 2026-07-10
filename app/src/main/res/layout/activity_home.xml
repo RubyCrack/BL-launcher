@@ -89,16 +89,6 @@
                 android:background="#12121A"
                 android:importantForAccessibility="no" />
 
-            <View
-                android:id="@+id/mapOverlayNoche"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="#99000000"
-                android:visibility="gone"
-                android:clickable="false"
-                android:importantForAccessibility="no"
-                android:layerType="none"/>
-
             <TextView
                 android:id="@+id/txtThermalWarningGlobal"
                 android:layout_width="wrap_content"

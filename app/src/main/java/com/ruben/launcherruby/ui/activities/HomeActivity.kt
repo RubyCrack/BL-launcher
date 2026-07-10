@@ -41,6 +41,8 @@ import com.ruben.launcherruby.ui.home.startup.HomeAutoLaunchController
 import com.ruben.launcherruby.ui.home.HomeAppFallbackController
 import com.ruben.launcherruby.ui.home.HomeClockFormatter
 import com.ruben.launcherruby.ui.home.telemetry.HomeHmiSafetyController
+import com.ruben.launcherruby.ui.home.telemetry.HomeNeedleSweepController
+import com.ruben.launcherruby.ui.home.telemetry.NeedleSweepReading
 import com.ruben.launcherruby.ui.home.map.HomeLocationStatusController
 import com.ruben.launcherruby.ui.home.map.HomeMapStartupGate
 import com.ruben.launcherruby.ui.home.map.HomeMapFusionController
@@ -353,14 +355,26 @@ class HomeActivity : AppCompatActivity() {
     // FIX-MCU-TRANSITION: solo reaccionar a transiciones de marcha atrás,
     // no a cada emisión de McuState (freno/ACC/keys).
     private var ultimoReverseActive: Boolean? = null
-    private var isNeedleSweepActive = false
-    private var hasPerformedSweep = false
     private var cacheRealTelemetryState: TelemetryUiState? = null
     private var ultimoEstadoLuces: Boolean? = null
     private var ultimoEstado:      MusicManager.MusicState? = null
     private var albumGlowAnimator: ValueAnimator? = null
     private val albumGlowFrameGate = FrameIntervalGate(ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS)
-    private var needleSweepAnimatorSet: android.animation.AnimatorSet? = null
+    private val needleSweepController by lazy {
+        HomeNeedleSweepController(
+            applyValues = ::aplicarValoresSweep,
+            currentReading = { cacheRealTelemetryState?.let { NeedleSweepReading(it.rpm, it.speed) } },
+            isHostDestroyed = { isDestroyed || isFinishing },
+            onCompleted = {
+                perfDashboard?.invalidateSpeedCache()
+                cacheUltimasRpm = null
+                cacheRealTelemetryState?.let {
+                    actualizarRpmVisual(it)
+                    perfDashboard?.onTelemetry(it)
+                } ?: aplicarValoresSweep(0, 0)
+            }
+        )
+    }
     // FIX-PREFSCACHE: los ~11 campos cached* (tema, motion, wave, vinyl, formato hora,
     // dynamic background y unidades...) se centralizan en HomePrefsCache.
     // Se rellena en el constructor y se re-lee con refresh() en onResume(); los hot-paths
@@ -466,7 +480,7 @@ class HomeActivity : AppCompatActivity() {
         musicManager.onAutoResumeReady = { pkg -> autoLaunchController.scheduleReturnAfterAutoResume(pkg) }
         autoLaunchController.schedulePostStartup()
         startupHealthController.scheduleCheck()
-        startNeedleSweepAnimation()
+        if (!performanceSafetyWidgetActive) needleSweepController.start()
         limpiarFondoArranqueTrasPrimerFrame()
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.shell.ready")
     }
@@ -565,8 +579,6 @@ class HomeActivity : AppCompatActivity() {
         views.txtKmh         = root.findViewById(R.id.txtKmh)
         views.iconGps        = root.findViewById(R.id.iconGps)
         views.iconBluetooth  = root.findViewById(R.id.iconBluetooth)
-        // mapOverlayNoche vive en stub_map_content → disponible DESPUÉS de inflate()
-        views.mapOverlayNoche = root.findViewById(R.id.mapOverlayNoche)
         views.mapFallbackText = root.findViewById(R.id.mapFallbackText)
         views.mapNetworkBanner = root.findViewById(R.id.mapNetworkBanner)
 
@@ -785,8 +797,8 @@ class HomeActivity : AppCompatActivity() {
         window.decorView.removeCallbacks(mapInitializationRunnable)
         mapInitializationPending = false
         pendingMapSavedState = null
+        needleSweepController.cancel()
         super.onDestroy()
-        needleSweepAnimatorSet?.cancel()
         // FIX-A4+M1: Cancelar animators INFINITE para liberar referencias a views.
         albumGlowAnimator?.cancel()
         albumGlowAnimator = null
@@ -839,15 +851,14 @@ class HomeActivity : AppCompatActivity() {
                 views.musicProgressTouch = b.musicProgressTouch
 
                 // FIX-CLASSIC-STUB-ASSIGN: stubMapView debe asignarse aquí.
-                // En classic, iconGps, iconBluetooth y mapOverlayNoche viven en
-                // stub_map_content.xml → solo estarán disponibles DESPUÉS de inflate(),
+                // En classic, iconGps e iconBluetooth viven en stub_map_content.xml →
+                // solo estarán disponibles DESPUÉS de inflate(),
                 // que ocurre en onCreate() justo tras initViews(). Las referencias
                 // se resolverán en inicializarMapaPostLaunch via root.findViewById().
                 views.stubMapView = b.stubMapView
 
                 views.iconGps = b.root.findViewById(R.id.iconGps)
                 views.iconBluetooth = b.root.findViewById(R.id.iconBluetooth)
-                views.mapOverlayNoche = b.root.findViewById(R.id.mapOverlayNoche)
                 views.txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
 
                 views.btnHome = b.bottomDock.btnHome; views.btnPhone = b.bottomDock.btnPhone; views.btnApps = b.bottomDock.btnApps; views.btnMusic = b.bottomDock.btnMusic
@@ -898,7 +909,6 @@ class HomeActivity : AppCompatActivity() {
 
                 views.iconGps = b.root.findViewById(R.id.iconGps)
                 views.iconBluetooth = b.root.findViewById(R.id.iconBluetooth)
-                views.mapOverlayNoche = b.root.findViewById(R.id.mapOverlayNoche)
                 views.txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
 
                 views.btnHome = b.bottomDock.btnHome; views.btnPhone = b.bottomDock.btnPhone; views.btnApps = b.bottomDock.btnApps; views.btnMusic = b.bottomDock.btnMusic
@@ -1157,7 +1167,7 @@ class HomeActivity : AppCompatActivity() {
             actualizarTemperaturaVisual(state.rawState)
         }
 
-        if (isNeedleSweepActive) {
+        if (needleSweepController.isActive) {
             cacheRealTelemetryState = state
         } else {
             actualizarRpmVisual(state)
@@ -1235,59 +1245,6 @@ class HomeActivity : AppCompatActivity() {
         }
         views.safeRouteViewCard?.let(::apply)
         views.safeRouteViewPerformance?.let(::apply)
-    }
-
-    private fun startNeedleSweepAnimation() {
-        if (performanceSafetyWidgetActive) return
-        if (hasPerformedSweep) return
-        hasPerformedSweep = true
-        isNeedleSweepActive = true
-
-        val maxRpm = 8000
-        val maxSpeed = 240 // WOW Factor: Startup de vehículo de rendimiento
-
-        val sweepUp = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 800
-            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-            addUpdateListener { anim ->
-                val fraction = anim.animatedValue as Float
-                aplicarValoresSweep((maxRpm * fraction).toInt(), (maxSpeed * fraction).toInt())
-            }
-        }
-
-        val sweepDown = android.animation.ValueAnimator.ofFloat(1f, 0f).apply {
-            duration = 600
-            interpolator = android.view.animation.DecelerateInterpolator()
-            addUpdateListener { anim ->
-                val fraction = anim.animatedValue as Float
-                val realRpm = cacheRealTelemetryState?.rpm ?: 0
-                val realSpeed = cacheRealTelemetryState?.speed ?: 0
-                val currentRpm = (maxRpm * fraction).toInt().coerceAtLeast(realRpm)
-                val currentSpeed = (maxSpeed * fraction).toInt().coerceAtLeast(realSpeed)
-                aplicarValoresSweep(currentRpm, currentSpeed)
-            }
-        }
-
-        needleSweepAnimatorSet = android.animation.AnimatorSet().apply {
-            playSequentially(sweepUp, sweepDown)
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    isNeedleSweepActive = false
-
-                    // Forzar actualización de cache para que los valores reales se pinten
-                    perfDashboard?.invalidateSpeedCache()
-                    cacheUltimasRpm = null
-
-                    cacheRealTelemetryState?.let {
-                        actualizarRpmVisual(it)
-                        perfDashboard?.onTelemetry(it)
-                    } ?: run {
-                        aplicarValoresSweep(0, 0)
-                    }
-                }
-            })
-            start()
-        }
     }
 
     private fun aplicarValoresSweep(rpm: Int, speed: Int) {
@@ -1766,23 +1723,13 @@ class HomeActivity : AppCompatActivity() {
         views.btnModoNoche?.alpha = if (_modoNocheForzado == "on") 1f else if (_modoNocheForzado == "off") 0.4f else 0.75f
         if (n == ultimoEstadoNoche) return
         ultimoEstadoNoche = n
-        // mapOverlayNoche puede ser null antes de inflate() del stub.
-        // El setter es seguro — si es null simplemente no aplica el overlay,
-        // pero el estado quedará registrado y se aplicará cuando
-        // reaplicarModoNochePostInflate() lo llame tras el inflate.
-        // El estilo del mapa (claro de día / oscuro por tema de noche) ya define la apariencia,
-        // igual que Google Maps: NO superponemos un velo negro encima. El overlay #66000000
-        // apagaba el mapa claro de noche y enturbiaba los mapas oscuros, restando contraste a
-        // las carreteras. La conmutación día/noche la sigue haciendo mapManager.setModoNoche().
-        views.mapOverlayNoche?.visibility = View.GONE
         mapManager?.setModoNoche(n)
     }
 
     /**
-     * FIX-MODONOCHE-PREINFLATE: tras inflate() del stub, mapOverlayNoche ya
-     * existe en el árbol. Reseteamos ultimoEstadoNoche para forzar que
-     * aplicarModoNoche() vuelva a ejecutar la rama del overlay — antes del
-     * inflate la llamada en onCreate era efectivamente un no-op sobre el overlay.
+     * Tras inflate() del stub, MapManager ya puede recibir el modo actual.
+     * Reseteamos la guarda para reejecutar aplicarModoNoche() una vez que el
+     * mapa está vivo.
      */
     private fun reaplicarModoNochePostInflate() {
         ultimoEstadoNoche = null

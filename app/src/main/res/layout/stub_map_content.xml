@@ -4,7 +4,7 @@
     Layout inflado por el ViewStub (@+id/stubMapView) en activity_home_card.
 
     REGLA CRÍTICA — sin IDs duplicados:
-    Este stub solo contiene el MapView y el overlay de noche.
+    Este stub solo contiene el MapView y sus estados de disponibilidad.
     El resto de vistas flotantes sobre el mapa (txtVelocidad, txtKmh,
     btnZoomInCard, btnZoomOutCard, btnCompass, btnVolume, navInfoCard,
     navProgressBar) ya existen hardcoded en activity_home_card.xml dentro
@@ -35,16 +35,6 @@
         android:id="@+id/mapView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"/>
-
-    <View
-        android:id="@+id/mapOverlayNoche"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#99000000"
-        android:clickable="false"
-        android:importantForAccessibility="no"
-        android:layerType="none"
-        android:visibility="gone"/>
 
     <TextView
         android:id="@+id/mapFallbackText"

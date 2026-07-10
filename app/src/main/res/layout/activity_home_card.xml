@@ -87,16 +87,6 @@
                 android:background="#12121A"
                 android:importantForAccessibility="no" />
 
-            <!-- Overlay original de noche (para tintar el mapa aún más si es necesario) -->
-            <View
-                android:id="@+id/mapOverlayNoche"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="#66000000"
-                android:visibility="gone"
-                android:importantForAccessibility="no"
-                android:layerType="none"/>
-
             <TextView
                 android:id="@+id/txtThermalWarningGlobal"
                 android:layout_width="wrap_content"

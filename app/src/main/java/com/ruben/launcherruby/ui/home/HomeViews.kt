@@ -55,7 +55,6 @@ class HomeViews {
     var stubMapView:    ViewStub? = null
     var iconGps:        ImageView? = null
     var iconBluetooth:  ImageView? = null
-    var mapOverlayNoche: View? = null
     var mapFallbackText: TextView? = null
     var mapNetworkBanner: TextView? = null
     var navInfoCard:    View? = null
