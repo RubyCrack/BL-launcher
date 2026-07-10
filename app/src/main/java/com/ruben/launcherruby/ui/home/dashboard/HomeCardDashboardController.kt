@@ -1,7 +1,9 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import android.view.View
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
+import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.HomeViews
 
 /** Owns Card-only view binding and deferred map controls. */
@@ -15,6 +17,9 @@ class HomeCardDashboardController(
     private val onMapCenter: () -> Unit
 ) {
     private var mapContentInflated = false
+    private var cachedRpmText: String? = null
+    private var cachedRpmBorderColor: Int? = null
+    private var lastTachoUpdateMs = 0L
 
     fun bindShell() {
         views.cardRpm = binding.rpmWidget
@@ -95,5 +100,42 @@ class HomeCardDashboardController(
         views.btnVolume?.setOnClickListener { onMapVolume() }
         views.btnCompass?.setOnClickListener { onMapCenter() }
         return true
+    }
+
+    fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
+        if (state.rpmText != cachedRpmText) {
+            binding.txtRpmCard.text = state.rpmText
+            cachedRpmText = state.rpmText
+        }
+        if (state.rpmBorderColor != cachedRpmBorderColor) {
+            binding.rpmWidget.strokeColor = state.rpmBorderColor
+            cachedRpmBorderColor = state.rpmBorderColor
+        }
+        if (HomeCardTachoUpdateGate.shouldUpdate(nowMs, lastTachoUpdateMs, TACHO_REFRESH_MS)) {
+            binding.tachoViewCard.setRpm(state.rpm)
+            lastTachoUpdateMs = nowMs
+        }
+    }
+
+    fun renderSweep(rpm: Int, speed: Int) {
+        binding.txtRpmCard.text = rpm.toString()
+        binding.tachoViewCard.setRpm(rpm)
+        views.txtVelocidad?.text = speed.toString()
+    }
+
+    fun setSafetyMode(active: Boolean) {
+        binding.tachoViewCard.visibility = if (active) View.GONE else View.VISIBLE
+        binding.safeRouteViewCard.visibility = if (active) View.VISIBLE else View.GONE
+        binding.txtRpmCard.visibility = if (active) View.GONE else View.VISIBLE
+    }
+
+    fun invalidateTelemetryCache() {
+        cachedRpmText = null
+        cachedRpmBorderColor = null
+        lastTachoUpdateMs = 0L
+    }
+
+    private companion object {
+        const val TACHO_REFRESH_MS = 25L
     }
 }

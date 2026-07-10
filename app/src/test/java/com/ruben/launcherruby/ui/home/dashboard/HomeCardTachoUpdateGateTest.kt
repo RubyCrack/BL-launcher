@@ -8,16 +8,16 @@ class HomeCardTachoUpdateGateTest {
 
     @Test
     fun updatesWhenNoPreviousRenderExists() {
-        assertTrue(HomeCardTachoUpdateGate.shouldUpdate(40L, 0L, 40L))
+        assertTrue(HomeCardTachoUpdateGate.shouldUpdate(25L, 0L, 25L))
     }
 
     @Test
     fun skipsBeforeTheRefreshInterval() {
-        assertFalse(HomeCardTachoUpdateGate.shouldUpdate(79L, 40L, 40L))
+        assertFalse(HomeCardTachoUpdateGate.shouldUpdate(49L, 25L, 25L))
     }
 
     @Test
     fun updatesAtTheRefreshInterval() {
-        assertTrue(HomeCardTachoUpdateGate.shouldUpdate(80L, 40L, 40L))
+        assertTrue(HomeCardTachoUpdateGate.shouldUpdate(50L, 25L, 25L))
     }
 }
