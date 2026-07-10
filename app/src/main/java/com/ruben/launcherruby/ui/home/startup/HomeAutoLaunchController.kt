@@ -76,12 +76,12 @@ class HomeAutoLaunchController(
 
             if (app1Package.isNullOrBlank() && app2Package.isNullOrBlank()) return@launch
 
-            marcarLanzadoEnEsteArranque(activeProfile)
-
             // FIX BUG 1: antes se usaba literal "30s" como default, ignorando el valor guardado.
             // Prefs.Default.AUTO_LAUNCH_RETURN es el String correcto ("never" | "30s" | "1m").
             val returnMode = profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_RETURN, Prefs.Default.AUTO_LAUNCH_RETURN)
-            executeAutoLaunch(app1Package, app2Package, returnMode)
+            executeAutoLaunch(app1Package, app2Package, returnMode) {
+                marcarLanzadoEnEsteArranque(activeProfile)
+            }
         }
     }
 
@@ -109,8 +109,10 @@ class HomeAutoLaunchController(
     )
 
     private fun marcarLanzadoEnEsteArranque(activeProfile: String) {
-        autoLaunchExecutedProfiles.add(activeProfile)
-        bootIdActual?.let { profilePrefs.putString(Prefs.Key.AUTO_LAUNCH_BOOT_ID, it) }
+        val persisted = bootIdActual?.let {
+            profilePrefs.putStringSync(Prefs.Key.AUTO_LAUNCH_BOOT_ID, it)
+        } ?: true
+        if (persisted) autoLaunchExecutedProfiles.add(activeProfile)
     }
 
     fun destroy() {
@@ -138,13 +140,20 @@ class HomeAutoLaunchController(
     private fun executeAutoLaunch(
         firstPackage: String?,
         secondPackage: String?,
-        returnMode: String
+        returnMode: String,
+        onAnyPackageLaunched: () -> Unit
     ) {
         val firstLaunched = launchPackage(firstPackage)
+        if (AutoLaunchBootGuard.debeMarcarComoEjecutado(firstLaunched, false)) {
+            onAnyPackageLaunched()
+        }
 
         autoReturnHandler.postDelayed({
             if (isActivityUnavailable()) return@postDelayed
             val secondLaunched = launchPackage(secondPackage)
+            if (AutoLaunchBootGuard.debeMarcarComoEjecutado(false, secondLaunched)) {
+                onAnyPackageLaunched()
+            }
             if (firstLaunched || secondLaunched) {
                 scheduleAutoReturn(returnMode)
             }
