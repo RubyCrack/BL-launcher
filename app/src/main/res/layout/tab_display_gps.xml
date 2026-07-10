@@ -147,6 +147,20 @@
                     android:clickable="true"
                     android:focusable="true" />
 
+                <TextView
+                    android:id="@+id/btnMapStyleRacing"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="Arcade"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:fontFamily="@font/montserrat"
+                    android:background="@drawable/bg_segment_item"
+                    android:clickable="true"
+                    android:focusable="true" />
+
             </LinearLayout>
         </LinearLayout>
 

@@ -41,7 +41,8 @@ class SettingsGpsController(
             "auto" to binding.btnMapStyleAuto,
             "light" to binding.btnMapStyleLight,
             "dark" to binding.btnMapStyleDark,
-            "theme" to binding.btnMapStyleTheme
+            "theme" to binding.btnMapStyleTheme,
+            "racing" to binding.btnMapStyleRacing
         )
 
         fun upd(m: String, persist: Boolean) {
@@ -55,6 +56,7 @@ class SettingsGpsController(
         binding.btnMapStyleLight.setOnClickListener { upd("light", true) }
         binding.btnMapStyleDark.setOnClickListener  { upd("dark", true) }
         binding.btnMapStyleTheme.setOnClickListener { upd("theme", true) }
+        binding.btnMapStyleRacing.setOnClickListener { upd("racing", true) }
     }
 
     private fun setupSwitches(binding: TabDisplayGpsBinding) {
