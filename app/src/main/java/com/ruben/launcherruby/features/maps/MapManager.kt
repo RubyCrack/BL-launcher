@@ -576,6 +576,7 @@ class MapManager(
         return when (modoEstiloUsuario) {
             "light" -> R.raw.map_style_light
             "dark"  -> R.raw.map_style_dark
+            "racing" -> R.raw.map_style_racing
             else    -> if (esModoNocheActivo) resolverTemaDinamico() else R.raw.map_style_light
         }
     }
