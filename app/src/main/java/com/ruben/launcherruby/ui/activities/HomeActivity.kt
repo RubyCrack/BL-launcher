@@ -55,6 +55,7 @@ import com.ruben.launcherruby.ui.home.music.HomeAlbumArtController
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardController
+import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupHealthController
@@ -192,6 +193,7 @@ class HomeActivity : AppCompatActivity() {
     // Rendering del dashboard "performance" (gauges + textos de estado). Null salvo
     // cuando el binding activo es Performance. Ver HomePerformanceDashboardController.
     private var perfDashboard: HomePerformanceDashboardController? = null
+    private var cardDashboard: HomeCardDashboardController? = null
     private val tripComputer = com.ruben.launcherruby.ui.home.telemetry.TripComputer()
     // Cruise panel (mini-player de música del modo safety en Performance). Null salvo
     // cuando el binding activo es Performance. Ver HomeCruisePanelController.
@@ -559,42 +561,10 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun inflarComponentesPesados() {
-        // FIX-STUB-INFLATE: el stub DEBE inflarse aquí antes de buscar el MapView.
-        // Sin inflate() el ViewStub es un nodo de tamaño 0 y R.id.mapView no existe
-        // en el árbol → root.findViewById(R.id.mapView) devuelve null → MapManager
-        // nunca se crea → pantalla negra. Esta era la causa raíz principal del fallo.
-        val stub = views.stubMapView
-        if (stub != null) {
-            stub.inflate()
-            mapInflated = true
-        }
-
-        val root = when (val u = ui) {
-            is Binding.Card -> u.b.root
-            else -> return
-        }
-
-        // Vistas del XML padre — siempre disponibles, independientemente del stub.
-        views.txtVelocidad   = root.findViewById(R.id.txtVelocidad)
-        views.txtKmh         = root.findViewById(R.id.txtKmh)
-        views.iconGps        = root.findViewById(R.id.iconGps)
-        views.iconBluetooth  = root.findViewById(R.id.iconBluetooth)
-        views.mapFallbackText = root.findViewById(R.id.mapFallbackText)
-        views.mapNetworkBanner = root.findViewById(R.id.mapNetworkBanner)
-
-        views.navInfoCard    = root.findViewById(R.id.navInfoCard)
-        views.navProgressBar = root.findViewById(R.id.navProgressBar)
-        views.txtNavDist     = root.findViewById(R.id.txtNavDist)
-        views.txtNavStreet   = root.findViewById(R.id.txtNavStreet)
-        views.imgNavTurn     = root.findViewById(R.id.imgNavTurn)
-        views.txtNavEta      = root.findViewById(R.id.txtNavEta)
-
-        views.btnZoomInCard  = root.findViewById(R.id.btnZoomInCard)
-        views.btnZoomOutCard = root.findViewById(R.id.btnZoomOutCard)
-        views.btnVolume      = root.findViewById(R.id.btnVolume)
-        views.btnCompass     = root.findViewById(R.id.btnCompass)
-
-        configurarBotonesMapaCard()
+        val inflated = cardDashboard?.inflateMapContent() ?: return
+        if (!inflated) return
+        mapInflated = true
+        locationStatusController.bindIcons(views.iconGps, views.iconBluetooth)
         accentViews = buildAccentViews()
     }
 
@@ -673,13 +643,6 @@ class HomeActivity : AppCompatActivity() {
                 fallback.visibility = View.VISIBLE
             }
         }
-    }
-
-    private fun configurarBotonesMapaCard() {
-        views.btnZoomInCard?.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) }
-        views.btnZoomOutCard?.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) }
-        views.btnVolume?.setOnClickListener { (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_SAME, android.media.AudioManager.FLAG_SHOW_UI) }
-        views.btnCompass?.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
     }
 
     override fun onStart() {
@@ -840,6 +803,7 @@ class HomeActivity : AppCompatActivity() {
         cruisePanel = null   // solo se construye en el binding Performance (abajo)
         when (val u = ui) {
             is Binding.Classic -> {
+                cardDashboard = null
                 val b = u.b
                 views.txtClock = b.txtClockMap; views.txtVelocidad = b.txtVelocidad; views.txtTiempoDock = b.txtMapTempValor
                 views.txtSongName = b.txtSongName; views.txtArtistAndAlbum = b.txtArtistAndAlbum; views.imgAppActual = b.imgAppActual
@@ -870,35 +834,24 @@ class HomeActivity : AppCompatActivity() {
             }
             is Binding.Card -> {
                 val b = u.b
-                views.cardRpm = b.rpmWidget; views.cardWeather = b.weatherWidget; views.cardMusic = b.musicWidget
-                views.txtClock = b.txtClockStrip; views.txtTiempoDock = b.txtTiempoDock
-                views.txtSongName = b.txtSongName; views.txtArtistAndAlbum = b.txtArtistAndAlbum; views.imgAppActual = b.imgAppActual
-                views.btnPlayPause = b.btnPlayPause; views.imgAlbum = b.imgAlbum; views.albumCard = b.cardAlbum; views.musicWidget = b.musicWidget
-                views.albumGlowView = null // Only exists in Classic mode currently
-                views.musicProgress = b.musicProgress; views.btnSelectorMusica = b.btnSelectorMusica
-                views.musicProgressBlock = b.musicProgressBlock
-                views.musicProgressRing = b.musicProgressRing
-                views.musicProgressTouch = b.musicProgressTouch
-
-                views.btnHome = b.bottomDock.btnHome; views.btnPhone = b.bottomDock.btnPhone; views.btnApps = b.bottomDock.btnApps; views.btnMusic = b.bottomDock.btnMusic
-                views.btnNav = b.bottomDock.btnNav; views.btnWeb = b.bottomDock.btnWeb; views.btnSettings = b.bottomDock.btnSettings
-                views.animatedBackground = b.musicAnimatedBackground; views.backgroundGradient = b.backgroundGradient
-                views.radioWaveView = b.radioWaveView; views.controlsLayout = b.controlsLayout
-                views.txtTimeCurrent = b.txtTimeCurrent; views.txtTimeTotal = b.txtTimeTotal; views.tachoViewCard = b.tachoViewCard
-                views.safeRouteViewCard = b.safeRouteViewCard
-                views.phoneWidget = b.phoneWidget; views.phoneAnimatedBackground = b.phoneAnimatedBackground
-                views.imgPhoneIcon = b.imgPhoneIcon; views.txtPhoneStatus = b.txtPhoneStatus
-                views.txtPhonePrimary = b.txtPhonePrimary; views.txtPhoneSecondary = b.txtPhoneSecondary
-                views.btnNext = b.btnNext; views.btnPrev = b.btnPrev; views.slotCardA = b.slotCardA; views.slotCardB = b.slotCardB
-                views.btnShuffle = b.btnShuffle; views.btnRepeat = b.btnRepeat
-                views.txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
-
-                // FIX-STUB-MAP: asignación descomentada. Sin esta línea,
-                // stubMapView era siempre null y el mapa nunca se inicializaba
-                // en modo "card" — causa raíz del fallo intermitente.
-                views.stubMapView = b.stubMapView
+                cardDashboard = HomeCardDashboardController(
+                    binding = b,
+                    views = views,
+                    onWeatherRefresh = { viewModel.weatherManager.pedirConPrefs(true) },
+                    onMapZoomIn = { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) },
+                    onMapZoomOut = { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) },
+                    onMapVolume = {
+                        (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(
+                            android.media.AudioManager.STREAM_MUSIC,
+                            android.media.AudioManager.ADJUST_SAME,
+                            android.media.AudioManager.FLAG_SHOW_UI
+                        )
+                    },
+                    onMapCenter = { mapManager?.centrarEnMiUbicacion() }
+                ).also { it.bindShell() }
             }
             is Binding.Performance -> {
+                cardDashboard = null
                 val b = u.b
                 views.txtClock = b.txtWeatherTimeCruise; views.txtVelocidad = b.txtVelocidadPerf; views.txtTiempoDock = null
                 views.txtSongName = null; views.txtArtistAndAlbum = null; views.imgAppActual = null
@@ -1932,13 +1885,6 @@ class HomeActivity : AppCompatActivity() {
             b.btnZoomIn.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) }
             b.btnZoomOut.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) }
             b.btnBuscar.setOnClickListener { val q = b.editBusqueda.text.toString(); if (q.isNotBlank()) mapManager?.buscar(q) }
-        }
-        cardUi?.let { b ->
-            // FIX-DEAD-LISTENERS: los listeners de zoom/volumen/brújula vivían aquí
-            // duplicados, pero en card configurarBotones() corre ANTES de
-            // inflarComponentesPesados() → views.btnZoomInCard etc. eran null y las
-            // 4 líneas eran no-ops. El cableado real es configurarBotonesMapaCard().
-            b.weatherWidget.setOnClickListener { viewModel.weatherManager.pedirConPrefs(true) }
         }
     }
 
