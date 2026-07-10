@@ -14,6 +14,7 @@ import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.features.music.policy.TrackMetadata
 import com.ruben.launcherruby.features.music.session.AutoResumeLaunchRequests
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
+import com.ruben.launcherruby.features.music.session.MusicSessionConnectionController
 import com.ruben.launcherruby.features.music.session.MusicSessionStateResolver
 import com.ruben.launcherruby.features.music.session.NativeRadioAutoReturnGate
 import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProcess
@@ -29,7 +30,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
-import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
@@ -48,11 +48,9 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * FIX-SESSION-THREAD: OnActiveSessionsChangedListener se disparaba en cualquier
  *   hilo del pool de Binder — AOSP no garantiza Main thread, y las ROMs chinas
- *   AC8257 no lo hacen en absoluto. conectarSesion() escribe controladorActivo,
- *   perfilCache, ultimoEstadoRadioValido y múltiples caches sin lock de hilo;
- *   publicarEstado() los lee desde DispatcherProvider.default. El listener ahora
- *   despacha mediante scope.launch(DispatcherProvider.main), garantizando que
- *   todas las escrituras de sesión ocurran en Main thread.
+ *   AC8257 no lo hacen en absoluto. MusicSessionConnectionController despacha los
+ *   cambios mediante mainHandler, garantizando que las escrituras de sesión ocurran
+ *   en Main thread.
  *
  * FIX-PKG-IO: getApplicationInfo() en publicarEstadoSinControlador() puede
  *   bloquear el PackageManager 50-200ms en eMMC lento del AC8257. Se mueve a
@@ -342,20 +340,41 @@ class MusicManager(
     private var metaDebounceJob: Job? = null
     private var debounceJob: Job?     = null
 
-    private var mediaSessionManager: MediaSessionManager? = null
-    private var controladorActivo: MediaController? = null
-    private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
-    private var escuchaActiva = false
     // FIX-C2: profilePrefs ahora es parámetro del constructor (ver firma de clase).
     private val publicationLock = Any()
     private val lifecycleGeneration = AtomicLong(0L)
     // Continuidad de radio y caché de regex viven ahora en stateBuilder.
 
-    // AUDIT Codex música #1: registrar mediaCallback con un Handler de Main.
-    // Sin Handler, MediaController.Callback puede llegar por Binder/otro hilo en
-    // ROMs chinas AC8257, y onMetadataChanged/onPlaybackStateChanged escriben
-    // perfilCache (documentado Main-thread). Mismo criterio que FIX-SESSION-THREAD.
+    // El controller de sesión registra callbacks con Handler de Main: en ROMs AC8257
+    // pueden llegar por Binder, pero MusicManager mantiene perfilCache y state en Main.
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val sessionConnectionController by lazy {
+        MusicSessionConnectionController(
+            context = context,
+            notificationListenerComponent = NOTIFICATION_LISTENER_COMPONENT,
+            mainHandler = mainHandler,
+            selectController = ::seleccionarSesionActiva,
+            onControllerChanged = ::onSessionControllerChanged,
+            onMetadataChanged = { controller ->
+                perfilCache = null
+                intentarAutoResume(controller)
+                debounceRequestUpdate()
+            },
+            onPlaybackChanged = { controller ->
+                perfilCache = null
+                intentarAutoResume(controller)
+                requestUpdate()
+            },
+            onShuffleChanged = ::requestUpdate,
+            onRepeatChanged = ::requestUpdate
+        )
+    }
+
+    private val controladorActivo: MediaController?
+        get() = sessionConnectionController.activeController
+
+    private val compatController: android.support.v4.media.session.MediaControllerCompat?
+        get() = sessionConnectionController.compatController
 
     // FIX-BITMAP: escalado/caché de carátula extraído de este God-manager.
     private val albumArt = AlbumArtProcessor()
@@ -382,29 +401,6 @@ class MusicManager(
             }
         }
 
-    private val mediaCallback = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) {
-            perfilCache = null
-            intentarAutoResume(controladorActivo)
-            debounceRequestUpdate()
-        }
-        override fun onPlaybackStateChanged(state: PlaybackState?) {
-            perfilCache = null  // FIX-CACHE: perfilEfectivo() depende de playbackState vía esRadioGenerica()
-            intentarAutoResume(controladorActivo)
-            requestUpdate()
-        }
-    }
-
-    // Shuffle/Repeat solo existen en la capa Compat (la API nativa MediaController no los expone).
-    // Envolvemos el token nativo en un MediaControllerCompat para leer/escribir esos modos y
-    // reaccionar a sus cambios. Si la sesión real (p. ej. Spotify) no los soporta, las acciones
-    // no aparecen en playbackState.actions y los botones quedan ocultos (degradado limpio).
-    private var compatController: android.support.v4.media.session.MediaControllerCompat? = null
-    private val compatCallback = object : android.support.v4.media.session.MediaControllerCompat.Callback() {
-        override fun onShuffleModeChanged(shuffleMode: Int) { requestUpdate() }
-        override fun onRepeatModeChanged(repeatMode: Int) { requestUpdate() }
-    }
-
     /**
      * FIX-SCOPE v4.1: Antes creaba un CoroutineScope nuevo en cada llamada
      * (cada onMetadataChanged). En radio con metadatos frecuentes acumulaba
@@ -423,36 +419,12 @@ class MusicManager(
     }
 
     fun iniciar() {
-        if (escuchaActiva) return
+        if (sessionConnectionController.isStarted) return
         if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
         val generation = lifecycleGeneration.incrementAndGet()
 
-        mediaSessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
-
-        val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-            // FIX-SESSION-THREAD: OnActiveSessionsChangedListener puede dispararse en cualquier
-            // hilo del pool de Binder — AOSP no garantiza Main thread, y las ROMs chinas AC8257
-            // no lo hacen en absoluto. conectarSesion() escribe controladorActivo, perfilCache,
-            // ultimoEstadoRadioValido y múltiples caches sin lock de hilo. Forzar ejecución
-            // en Main thread garantiza coherencia con publicarEstado() (que lee esos campos
-            // desde DispatcherProvider.default vía updateSignal.sample.collect).
-            scope.launch(DispatcherProvider.main) {
-                conectarSesion(controllers ?: emptyList())
-            }
-        }
-        sessionListener = listener
-
         try {
-            mediaSessionManager?.addOnActiveSessionsChangedListener(
-                listener,
-                NOTIFICATION_LISTENER_COMPONENT
-            )
-            val sessions = mediaSessionManager?.getActiveSessions(NOTIFICATION_LISTENER_COMPONENT) ?: emptyList()
-
-
-
-            conectarSesion(sessions)
-            escuchaActiva = true
+            sessionConnectionController.start()
             iniciarDebounce(generation)
             observarFuenteNativa(generation)
             observarRadioNativaLista(generation)
@@ -478,11 +450,7 @@ class MusicManager(
         nativeRadioAutoReturnGate.clear()
         homeForeground = false
 
-        controladorActivo?.unregisterCallback(mediaCallback)
-        compatController?.unregisterCallback(compatCallback)
-        compatController = null
-        sessionListener?.let { mediaSessionManager?.removeOnActiveSessionsChangedListener(it) }
-        escuchaActiva = false
+        sessionConnectionController.stop()
 
         // Cerrar el canal antes de cancelar el scope para evitar
         // que consumeAsFlow() lance ClosedReceiveChannelException internamente.
@@ -802,9 +770,9 @@ class MusicManager(
     @OptIn(FlowPreview::class)
     private fun iniciarDebounce(generation: Long) {
         debounceJob?.cancel() // FIX-DOUBLE-INIT: evita job huérfano si iniciar() se llama dos veces
-        // FIX-THREAD-CONFINEMENT: publicarEstado() se ejecuta en Main, igual que conectarSesion(),
-        // mediaCallback y los getters que invoca la UI. Así el estado mutable compartido entero
-        // (controladorActivo, perfilCache, ultimo*Radio*, lastRegex*, albumArt, radioDetector)
+        // FIX-THREAD-CONFINEMENT: publicarEstado() se ejecuta en Main, igual que los callbacks
+        // de MusicSessionConnectionController y los getters que invoca la UI. Así el estado mutable
+        // compartido entero (controladorActivo, perfilCache, ultimo*Radio*, lastRegex*, albumArt, radioDetector)
         // se toca desde un único hilo → se elimina la carrera de datos que existía cuando esto
         // corría en Default. El escalado de bitmap es CPU barata y está cache-gated (identidad
         // del bitmap), así que no produce jank perceptible en el AC8257.
@@ -941,32 +909,12 @@ class MusicManager(
         }
     }
 
-    private fun conectarSesion(controllers: List<MediaController>) {
-        val nuevo = seleccionarSesionActiva(controllers)
-
-        if (nuevo?.sessionToken == controladorActivo?.sessionToken) {
-            return
-        }
-
-        controladorActivo?.unregisterCallback(mediaCallback)
-        controladorActivo          = nuevo
-        perfilCache                = null
+    private fun onSessionControllerChanged(nuevo: MediaController?) {
+        perfilCache = null
         stateBuilder.reset()
         sessionStateResolver.reset()
         radioDetector.reset()
         albumArt.invalidateTitleKey()
-        controladorActivo?.registerCallback(mediaCallback, mainHandler)
-
-        // Reconstruir el MediaControllerCompat (shuffle/repeat) para la nueva sesión.
-        compatController?.unregisterCallback(compatCallback)
-        compatController = nuevo?.sessionToken?.let { token ->
-            runCatching {
-                android.support.v4.media.session.MediaControllerCompat(
-                    context,
-                    android.support.v4.media.session.MediaSessionCompat.Token.fromToken(token)
-                )
-            }.getOrNull()
-        }?.also { it.registerCallback(compatCallback, mainHandler) }
 
         // FIX-PKG-PREF: si la nueva sesión activa es de una app distinta al paquete
         // preferido Y está reproduciendo/buffering activamente, actualizamos el preferido.
