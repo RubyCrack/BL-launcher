@@ -23,4 +23,10 @@ class PerformanceReportPolicyTest {
         assertTrue(PerformanceReportPolicy.isTooShort(59_999L))
         assertFalse(PerformanceReportPolicy.isTooShort(60_000L))
     }
+
+    @Test fun frameMetricsSoloSeProcesanDuranteUnaSesionActiva() {
+        assertFalse(PerformanceReportPolicy.shouldCaptureFrame(perfActive = false, fpsActive = false))
+        assertTrue(PerformanceReportPolicy.shouldCaptureFrame(perfActive = true, fpsActive = false))
+        assertTrue(PerformanceReportPolicy.shouldCaptureFrame(perfActive = false, fpsActive = true))
+    }
 }

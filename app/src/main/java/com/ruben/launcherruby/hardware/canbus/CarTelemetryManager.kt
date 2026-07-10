@@ -7,6 +7,7 @@ import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.policy.CanHealthRecoveryPolicy
+import com.ruben.launcherruby.hardware.canbus.policy.ReceiverRegistrationTransaction
 import com.ruben.launcherruby.hardware.canbus.policy.classifyIcarSample
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -593,8 +594,20 @@ class CarTelemetryManager(
             val canFilter    = IntentFilter().apply { CAN_ACTIONS.forEach { addAction(it) } }
             val torqueFilter = IntentFilter(TORQUE_ACTION)
             val handler      = checkNotNull(receiverHandler)
-            registerTelemetryReceiver(carReceiver, canFilter, handler)
-            registerTelemetryReceiver(torqueReceiver, torqueFilter, handler)
+            val transaction = ReceiverRegistrationTransaction<BroadcastReceiver>()
+            try {
+                transaction.register(carReceiver) {
+                    registerTelemetryReceiver(carReceiver, canFilter, handler)
+                }
+                transaction.register(torqueReceiver) {
+                    registerTelemetryReceiver(torqueReceiver, torqueFilter, handler)
+                }
+            } catch (e: Exception) {
+                // Un fallo en el segundo registro no puede dejar activo el primero ni su hilo.
+                transaction.rollback(::unregisterTelemetryReceiver)
+                stopTelemetryWork()
+                throw e
+            }
             receptorRegistrado = true
             val old = currentState()
             val initial = old.copy(torqueInstalled = isTorqueInstalled())
@@ -614,25 +627,31 @@ class CarTelemetryManager(
         synchronized(receiverLock) {
             if (!receptorRegistrado) return
             receptorRegistrado = false
-            try {
-                appContext.unregisterReceiver(carReceiver)
-                appContext.unregisterReceiver(torqueReceiver)
-            } catch (e: Exception) { /* canal ya cerrado */ }
-            scope.cancel()
-            // FIX-EMITJOB-ZOMBIE: limpiar emitJob junto a pendingState para no
-            // dejar una referencia al Job del scope anterior. El siguiente
-            // registrar() crea un scope nuevo; si emitJob no es null apunta
-            // a un Job cancelado, emitJob?.isActive es false (correcto), pero
-            // la referencia zombie ocupa memoria hasta la primera emisión nueva.
-            synchronized(stateLock) {
-                pendingState = null
-                emitJob = null
-            }
-            nativeCanJob = null
-            jancarCarJob = null
-            nativeCanRecoveryPolicy.reset()
-            stopReceiverThread()
+            unregisterTelemetryReceiver(carReceiver)
+            unregisterTelemetryReceiver(torqueReceiver)
+            stopTelemetryWork()
         }
+    }
+
+    private fun unregisterTelemetryReceiver(receiver: BroadcastReceiver) {
+        runCatching { appContext.unregisterReceiver(receiver) }
+    }
+
+    private fun stopTelemetryWork() {
+        scope.cancel()
+        // FIX-EMITJOB-ZOMBIE: limpiar emitJob junto a pendingState para no
+        // dejar una referencia al Job del scope anterior. El siguiente
+        // registrar() crea un scope nuevo; si emitJob no es null apunta
+        // a un Job cancelado, emitJob?.isActive es false (correcto), pero
+        // la referencia zombie ocupa memoria hasta la primera emisión nueva.
+        synchronized(stateLock) {
+            pendingState = null
+            emitJob = null
+        }
+        nativeCanJob = null
+        jancarCarJob = null
+        nativeCanRecoveryPolicy.reset()
+        stopReceiverThread()
     }
 
     private fun observarCanbusNativo() {

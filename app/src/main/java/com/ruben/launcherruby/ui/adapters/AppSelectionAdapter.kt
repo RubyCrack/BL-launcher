@@ -90,9 +90,10 @@ internal class AppSelectionAdapter(
 
     override fun getItemCount(): Int = apps.size
 
-    // FIX-ITEM-ID-OVERFLOW: and 0xFFFFFFFFL evita sign-extension del Int hash.
+    // FNV-1a de 64 bits: evita que dos package names con el mismo String.hashCode()
+    // compartan estado en RecyclerView al usar IDs estables.
     override fun getItemId(position: Int): Long =
-        apps[position].second.hashCode().toLong() and 0xFFFFFFFFL
+        AppSelectionIdPolicy.stableIdForPackage(apps[position].second)
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val (label, pkg) = apps[position]
@@ -149,6 +150,7 @@ internal class AppSelectionAdapter(
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         super.onDetachedFromRecyclerView(recyclerView)
         adapterScope.cancel()
+        iconCache.evictAll()
     }
 
     private companion object {
