@@ -48,9 +48,9 @@ import java.util.concurrent.TimeUnit
  * CAN cannot contaminate the performance measurement. Nothing is written unless
  * a performance session is explicitly started.
  *
- * Always-on (cheap, RAM only): startup marks + per-window FrameMetrics counters, so
- * Main's onCreate and the profile animation are captured before a session begins.
- * While a session is active it samples heap/GC/thermal every 5 s and records
+ * Always-on (cheap, RAM only): startup marks. FrameMetrics counters are collected
+ * only while a Performance or FPS session is active. While a session is active it
+ * samples heap/GC/thermal every 5 s and records
  * foreground/background transitions (Spotify open, return to Home).
  *
  * Deliberately NOT done here: no EGL probe during a live session (terminating a
@@ -219,14 +219,18 @@ object PerfProbe {
     }
 
     private fun recordFrame(metrics: FrameMetrics) {
+        val perfActive = active
+        val fpsActive = FrameMetricsLogger.isActive
+        if (!PerformanceReportPolicy.shouldCaptureFrame(perfActive, fpsActive)) return
+
         val ns = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
-        frameTotal++
-        if (ns > 16_700_000L) frameOver16++
-        if (ns > 33_300_000L) frameOver33++
-        if (ns > 50_000_000L) frameOver50++
-        if (ns > 100_000_000L) frameOver100++
-        if (ns > frameWorstNs) frameWorstNs = ns
-        if (active) {
+        if (perfActive) {
+            frameTotal++
+            if (ns > 16_700_000L) frameOver16++
+            if (ns > 33_300_000L) frameOver33++
+            if (ns > 50_000_000L) frameOver50++
+            if (ns > 100_000_000L) frameOver100++
+            if (ns > frameWorstNs) frameWorstNs = ns
             if (ns > sessionWorstNs) sessionWorstNs = ns
             sessionFrameStats.record(
                 section = PERFORMANCE_SECTION,
@@ -237,9 +241,9 @@ object PerfProbe {
                     metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)
             )
         }
-        // Reusar este único listener para alimentar el FrameMetricsLogger por apartado (no-op si su
-        // sesión FPS no está activa): un segundo listener añadiría coste por frame y falsearía la medida.
-        FrameMetricsLogger.onFrame(metrics)
+        // Reusar este único listener para alimentar la sesión FPS activa: un segundo listener
+        // añadiría coste por frame y falsearía la medida.
+        if (fpsActive) FrameMetricsLogger.onFrame(metrics)
     }
 
     private fun observeLifecycle(

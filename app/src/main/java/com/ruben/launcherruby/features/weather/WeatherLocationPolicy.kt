@@ -1,0 +1,29 @@
+package com.ruben.launcherruby.features.weather
+
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** Coordenadas inmutables y cálculo de distancia independiente de Location mutable. */
+internal object WeatherLocationPolicy {
+    data class Coordinates(val latitude: Double, val longitude: Double)
+
+    fun hasMovedBeyond(
+        current: Coordinates,
+        previous: Coordinates,
+        thresholdMeters: Float
+    ): Boolean = distanceMeters(current, previous) > thresholdMeters
+
+    private fun distanceMeters(first: Coordinates, second: Coordinates): Float {
+        val latitudeDelta = Math.toRadians(second.latitude - first.latitude)
+        val longitudeDelta = Math.toRadians(second.longitude - first.longitude)
+        val latitudeFirst = Math.toRadians(first.latitude)
+        val latitudeSecond = Math.toRadians(second.latitude)
+        val haversine = sin(latitudeDelta / 2) * sin(latitudeDelta / 2) +
+            cos(latitudeFirst) * cos(latitudeSecond) * sin(longitudeDelta / 2) * sin(longitudeDelta / 2)
+        return (EARTH_RADIUS_METERS * 2 * atan2(sqrt(haversine), sqrt(1 - haversine))).toFloat()
+    }
+
+    private const val EARTH_RADIUS_METERS = 6_371_000.0
+}

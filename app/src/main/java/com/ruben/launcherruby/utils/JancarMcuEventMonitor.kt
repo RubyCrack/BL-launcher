@@ -85,9 +85,14 @@ object JancarMcuEventMonitor {
     private fun dumpExtrasSafely(intent: Intent): String {
         @Suppress("DEPRECATION")
         return try {
-            intent.extras?.keySet()?.joinToString(", ") { key ->
-                "$key=${intent.extras?.get(key)}"
-            } ?: "no_extras"
+            val extras = intent.extras ?: return "no_extras"
+            val keys = extras.keySet()
+            val values = LinkedHashMap<String, String?>(McuBroadcastPolicy.MAX_EXTRA_ENTRIES)
+            for (key in keys) {
+                if (values.size == McuBroadcastPolicy.MAX_EXTRA_ENTRIES) break
+                values[key] = runCatching { extras.get(key)?.toString() }.getOrNull()
+            }
+            McuBroadcastPolicy.compactExtras(values, totalEntries = keys.size)
         } catch (e: Exception) {
             "error_reading_extras"
         }
@@ -164,36 +169,38 @@ object JancarMcuEventMonitor {
     }
 
     fun start(context: Context) {
-        if (initialized) return
-        initialized = true
+        synchronized(this) {
+            if (initialized) return
+            val filter = IntentFilter().apply {
+                addAction(ACTION_BACKCAR_STARTED)
+                addAction(ACTION_BACKCAR_FINISH)
+                addAction(ACTION_ACC)
+                addAction(ACTION_BRAKE)
+                addAction(ACTION_KEY_EVENT)
+                addAction(ACTION_ZLINK_POWER_ON)
+                addAction(ACTION_ZLINK_POWER_OFF)
+                addAction(ACTION_AUTOCHIPS_CAN)
+                addAction(ACTION_QB_POWER_OFF)
+                addAction(ACTION_QB_POWER_ON)
+                addAction(ACTION_QB_KILL_BGAPPS)
+                addAction(ACTION_QB_RESUME_APPS)
+                addAction(ACTION_QB_TEST_APPS)
+                addAction(ACTION_QB_SCREEN_OFF)
+            }
 
-        val filter = IntentFilter().apply {
-            addAction(ACTION_BACKCAR_STARTED)
-            addAction(ACTION_BACKCAR_FINISH)
-            addAction(ACTION_ACC)
-            addAction(ACTION_BRAKE)
-            addAction(ACTION_KEY_EVENT)
-            addAction(ACTION_ZLINK_POWER_ON)
-            addAction(ACTION_ZLINK_POWER_OFF)
-            addAction(ACTION_AUTOCHIPS_CAN)
-            addAction(ACTION_QB_POWER_OFF)
-            addAction(ACTION_QB_POWER_ON)
-            addAction(ACTION_QB_KILL_BGAPPS)
-            addAction(ACTION_QB_RESUME_APPS)
-            addAction(ACTION_QB_TEST_APPS)
-            addAction(ACTION_QB_SCREEN_OFF)
-        }
-
-        try {
-            androidx.core.content.ContextCompat.registerReceiver(
-                context.applicationContext,
-                receiver,
-                filter,
-                androidx.core.content.ContextCompat.RECEIVER_EXPORTED
-            )
-            Log.i(TAG, "JancarMcuEventMonitor started and listening to global MCU intents")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error registering JancarMcuEventMonitor", e)
+            try {
+                androidx.core.content.ContextCompat.registerReceiver(
+                    context.applicationContext,
+                    receiver,
+                    filter,
+                    androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+                )
+                initialized = McuBroadcastPolicy.shouldMarkRegistered(true)
+                Log.i(TAG, "JancarMcuEventMonitor started and listening to global MCU intents")
+            } catch (e: Exception) {
+                initialized = McuBroadcastPolicy.shouldMarkRegistered(false)
+                Log.e(TAG, "Error registering JancarMcuEventMonitor", e)
+            }
         }
     }
 

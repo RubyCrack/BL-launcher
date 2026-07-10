@@ -339,6 +339,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.attachFrames(this, "Settings")
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
         window.ocultarBarrasSistema()

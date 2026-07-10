@@ -39,8 +39,8 @@ import kotlin.coroutines.resumeWithException
  *   el hilo Binder del sistema indefinidamente — no 5s sino hasta el timeout
  *   del Binder (~20s). Con un pool de IO limitado (4-8 hilos Kotlin), bloquear
  *   un slot durante el Geocoder congela peticiones de red concurrentes. El
- *   timeout de 3s acota el peor caso; ante stub que bloquea se usa "--" como
- *   fallback sin penalizar la petición de temperatura.
+ *   timeout de 3s limita la espera de la consulta. Como Binder no es interrumpible,
+ *   el trabajo se ejecuta en un único hilo dedicado para no bloquear Dispatchers.IO.
  *
  *
  * FIX-STALE-CONDITION: restaurada la condición `||` original en
@@ -123,8 +123,8 @@ class WeatherManager(
     private val consultaEnCurso = AtomicBoolean(false)
     private val inicializacion = CompletableDeferred<Unit>()
 
-    @Volatile private var lastGpsLocation: Location? = null
-    @Volatile private var lastFetchLocation: Location? = null
+    @Volatile private var lastGpsCoordinates: WeatherLocationPolicy.Coordinates? = null
+    @Volatile private var lastFetchCoordinates: WeatherLocationPolicy.Coordinates? = null
 
     // Caché de ciudad por celda gruesa (~1 km). El geocoder es el eslabón lento y propenso a
     // colgarse del AC8257 (FIX-GEOCODER-ASYNC); con esto solo se invoca al cambiar de celda, y
@@ -237,16 +237,17 @@ class WeatherManager(
     }
 
     fun actualizarPosicionGps(location: Location) {
-        lastGpsLocation = location
-        val prevFetch = lastFetchLocation ?: return
+        val coordinates = WeatherLocationPolicy.Coordinates(location.latitude, location.longitude)
+        lastGpsCoordinates = coordinates
+        val prevFetch = lastFetchCoordinates ?: return
 
         // Si nos hemos movido > 10km
-        if (location.distanceTo(prevFetch) > 10_000f) {
+        if (WeatherLocationPolicy.hasMovedBeyond(coordinates, prevFetch, 10_000f)) {
             val ahora = System.currentTimeMillis()
             val ultimaActividad = maxOf(ultimaConsultaOkMs, ultimoIntentoMs)
             // Throttle de 5 minutos (300,000 ms) para GPS
             if (ahora - ultimaActividad > 300_000L) {
-                pedir(location.latitude, location.longitude, ignorarThrottle = true)
+                pedir(coordinates.latitude, coordinates.longitude, ignorarThrottle = true)
             }
         }
     }
@@ -263,7 +264,7 @@ class WeatherManager(
             if (!isActive || !validarPeticion(ignorarThrottle)) return@launch
             registrarIntento()
             try {
-                lastFetchLocation = Location("").apply { latitude = lat; longitude = lon }
+                lastFetchCoordinates = WeatherLocationPolicy.Coordinates(lat, lon)
                 realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
             } catch (e: CancellationException) {
                 throw e
@@ -344,7 +345,7 @@ class WeatherManager(
             if (!isActive || !validarPeticion(ignorarThrottle)) return@launch
             registrarIntento()
 
-            val gps = lastGpsLocation
+            val gps = lastGpsCoordinates
             if (gps != null) {
                 ejecutarPeticion(gps.latitude, gps.longitude)
                 return@launch
@@ -367,7 +368,7 @@ class WeatherManager(
 
     private suspend fun ejecutarPeticion(lat: Double, lon: Double) {
         try {
-            lastFetchLocation = Location("").apply { latitude = lat; longitude = lon }
+            lastFetchCoordinates = WeatherLocationPolicy.Coordinates(lat, lon)
             realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
         } catch (e: CancellationException) {
             throw e
@@ -447,14 +448,14 @@ class WeatherManager(
 
     /**
      * FIX-GEOCODER-ASYNC: Geocoder.getFromLocation() es bloqueante. En el AC8257 con GMS parcheado
-     * puede bloquear el hilo Binder hasta el timeout del sistema (~20s) y, con el pool de IO limitado,
-     * congelar peticiones concurrentes. withTimeoutOrNull(3s) acota el peor caso. Devuelve null
+     * puede bloquear el hilo Binder hasta el timeout del sistema (~20s). withTimeoutOrNull(3s)
+     * limita la espera, mientras el dispatcher dedicado evita bloquear el pool de IO. Devuelve null
      * (no "--") ante timeout/fallo/vacío para que resolverCiudad pueda caer a la última conocida.
      */
     private suspend fun geocodificarCiudad(lat: Double, lon: Double): String? =
         try {
             withTimeoutOrNull(3_000L) {
-                withContext(ioDispatcher) {
+                withContext(WeatherGeocoderDispatcher.dispatcher) {
                     val geocoder = Geocoder(appContext, Locale.getDefault())
                     @Suppress("DEPRECATION")
                     val addresses: List<android.location.Address>? =
