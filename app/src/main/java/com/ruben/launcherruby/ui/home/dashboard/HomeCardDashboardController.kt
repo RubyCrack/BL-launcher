@@ -1,0 +1,99 @@
+package com.ruben.launcherruby.ui.home.dashboard
+
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
+import com.ruben.launcherruby.ui.home.HomeViews
+
+/** Owns Card-only view binding and deferred map controls. */
+class HomeCardDashboardController(
+    private val binding: ActivityHomeCardBinding,
+    private val views: HomeViews,
+    private val onWeatherRefresh: () -> Unit,
+    private val onMapZoomIn: () -> Unit,
+    private val onMapZoomOut: () -> Unit,
+    private val onMapVolume: () -> Unit,
+    private val onMapCenter: () -> Unit
+) {
+    private var mapContentInflated = false
+
+    fun bindShell() {
+        views.cardRpm = binding.rpmWidget
+        views.cardWeather = binding.weatherWidget
+        views.cardMusic = binding.musicWidget
+        views.txtClock = binding.txtClockStrip
+        views.txtTiempoDock = binding.txtTiempoDock
+        views.txtSongName = binding.txtSongName
+        views.txtArtistAndAlbum = binding.txtArtistAndAlbum
+        views.imgAppActual = binding.imgAppActual
+        views.btnPlayPause = binding.btnPlayPause
+        views.imgAlbum = binding.imgAlbum
+        views.albumCard = binding.cardAlbum
+        views.albumGlowView = null
+        views.musicWidget = binding.musicWidget
+        views.musicProgress = binding.musicProgress
+        views.btnSelectorMusica = binding.btnSelectorMusica
+        views.musicProgressBlock = binding.musicProgressBlock
+        views.musicProgressRing = binding.musicProgressRing
+        views.musicProgressTouch = binding.musicProgressTouch
+        views.btnHome = binding.bottomDock.btnHome
+        views.btnPhone = binding.bottomDock.btnPhone
+        views.btnApps = binding.bottomDock.btnApps
+        views.btnMusic = binding.bottomDock.btnMusic
+        views.btnNav = binding.bottomDock.btnNav
+        views.btnWeb = binding.bottomDock.btnWeb
+        views.btnSettings = binding.bottomDock.btnSettings
+        views.animatedBackground = binding.musicAnimatedBackground
+        views.backgroundGradient = binding.backgroundGradient
+        views.radioWaveView = binding.radioWaveView
+        views.controlsLayout = binding.controlsLayout
+        views.txtTimeCurrent = binding.txtTimeCurrent
+        views.txtTimeTotal = binding.txtTimeTotal
+        views.tachoViewCard = binding.tachoViewCard
+        views.safeRouteViewCard = binding.safeRouteViewCard
+        views.phoneWidget = binding.phoneWidget
+        views.phoneAnimatedBackground = binding.phoneAnimatedBackground
+        views.imgPhoneIcon = binding.imgPhoneIcon
+        views.txtPhoneStatus = binding.txtPhoneStatus
+        views.txtPhonePrimary = binding.txtPhonePrimary
+        views.txtPhoneSecondary = binding.txtPhoneSecondary
+        views.btnNext = binding.btnNext
+        views.btnPrev = binding.btnPrev
+        views.btnShuffle = binding.btnShuffle
+        views.btnRepeat = binding.btnRepeat
+        views.slotCardA = binding.slotCardA
+        views.slotCardB = binding.slotCardB
+        views.txtThermalWarningGlobal = binding.root.findViewById(R.id.txtThermalWarningGlobal)
+        views.stubMapView = binding.stubMapView
+        binding.weatherWidget.setOnClickListener { onWeatherRefresh() }
+    }
+
+    fun inflateMapContent(): Boolean {
+        if (!HomeCardMapInflationGate.shouldInflate(mapContentInflated)) return false
+        binding.stubMapView.inflate()
+        mapContentInflated = true
+
+        val root = binding.root
+        views.txtVelocidad = root.findViewById(R.id.txtVelocidad)
+        views.txtKmh = root.findViewById(R.id.txtKmh)
+        views.iconGps = root.findViewById(R.id.iconGps)
+        views.iconBluetooth = root.findViewById(R.id.iconBluetooth)
+        views.mapFallbackText = root.findViewById(R.id.mapFallbackText)
+        views.mapNetworkBanner = root.findViewById(R.id.mapNetworkBanner)
+        views.navInfoCard = root.findViewById(R.id.navInfoCard)
+        views.navProgressBar = root.findViewById(R.id.navProgressBar)
+        views.txtNavDist = root.findViewById(R.id.txtNavDist)
+        views.txtNavStreet = root.findViewById(R.id.txtNavStreet)
+        views.imgNavTurn = root.findViewById(R.id.imgNavTurn)
+        views.txtNavEta = root.findViewById(R.id.txtNavEta)
+        views.btnZoomInCard = root.findViewById(R.id.btnZoomInCard)
+        views.btnZoomOutCard = root.findViewById(R.id.btnZoomOutCard)
+        views.btnVolume = root.findViewById(R.id.btnVolume)
+        views.btnCompass = root.findViewById(R.id.btnCompass)
+
+        views.btnZoomInCard?.setOnClickListener { onMapZoomIn() }
+        views.btnZoomOutCard?.setOnClickListener { onMapZoomOut() }
+        views.btnVolume?.setOnClickListener { onMapVolume() }
+        views.btnCompass?.setOnClickListener { onMapCenter() }
+        return true
+    }
+}
