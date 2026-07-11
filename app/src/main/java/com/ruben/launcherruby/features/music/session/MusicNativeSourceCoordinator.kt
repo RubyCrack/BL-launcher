@@ -1,0 +1,181 @@
+package com.ruben.launcherruby.features.music.session
+
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
+import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
+import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/** Owns OEM source observers while MusicManager keeps session and UI policy. */
+internal class MusicNativeSourceCoordinator(
+    private val scopeProvider: () -> CoroutineScope,
+    private val isCurrentGeneration: (Long) -> Boolean,
+    private val mediaSource: StateFlow<Int> = JancarMediaSourceClient.source,
+    private val radioSnapshot: StateFlow<JancarRadioClient.RadioSnapshot> = JancarRadioClient.snapshot,
+    private val bluetoothSnapshot: StateFlow<JancarBluetoothClient.BtSnapshot> = JancarBluetoothClient.snapshot,
+    private val isRadioSource: (Int) -> Boolean = JancarMediaSourceClient::isRadioSource,
+    private val isNoMediaSource: (Int) -> Boolean = JancarMediaSourceClient::isNoMediaSource,
+    private val isBluetoothMusicSource: (Int) -> Boolean = JancarMediaSourceClient::isBluetoothMusicSource,
+    private val isNativeRadioPackage: (String) -> Boolean,
+    private val onStateRefreshRequested: () -> Unit,
+    private val onNativeRadioReady: (String) -> Unit,
+    private val onNativeRadioContinuityRequired: suspend (String, Int) -> Boolean,
+    private val onDiagnostic: (String) -> Unit
+) {
+    private val autoReturnGate = NativeRadioAutoReturnGate(AUTO_RETURN_WINDOW_MS)
+    private var sourceJob: Job? = null
+    private var radioJob: Job? = null
+    private var bluetoothJob: Job? = null
+    private var homeForeground = false
+
+    fun start(generation: Long) {
+        stopCollectors()
+        sourceJob = scopeProvider().launch(DispatcherProvider.main) {
+            mediaSource.collect { source -> onMediaSourceChanged(generation, source) }
+        }
+        radioJob = scopeProvider().launch(DispatcherProvider.main) {
+            combine(mediaSource, radioSnapshot) { source, snapshot -> source to snapshot }
+                .distinctUntilChanged()
+                .collect { (source, snapshot) -> onRadioSnapshotChanged(generation, source, snapshot) }
+        }
+        bluetoothJob = scopeProvider().launch(DispatcherProvider.main) {
+            bluetoothSnapshot
+                .map { snapshot ->
+                    BluetoothMusicSignal(
+                        connected = snapshot.a2dpConnected,
+                        title = snapshot.musicTitle,
+                        artist = snapshot.musicArtist,
+                        album = snapshot.musicAlbum,
+                        durationMs = snapshot.musicDurationMs
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { onBluetoothSnapshotChanged(generation) }
+        }
+    }
+
+    fun stop() {
+        stopCollectors()
+        autoReturnGate.clear()
+        homeForeground = false
+    }
+
+    fun onHomeForegroundChanged(foreground: Boolean) {
+        homeForeground = foreground
+        if (foreground) evaluateContinuity(mediaSource.value)
+    }
+
+    fun recordNativeRadioLaunch(packageName: String, nowMs: Long) {
+        if (!NativeRadioContinuityProcess.recordLaunch(
+                packageName = packageName,
+                launched = true,
+                route = "music_manager",
+                nowMs = nowMs
+            )
+        ) return
+        evaluateContinuity(mediaSource.value)
+    }
+
+    fun armNativeRadioAutoReturn(packageName: String, nowMs: Long): Boolean {
+        val armed = autoReturnGate.arm(packageName, isNativeRadioPackage(packageName), nowMs)
+        if (!armed) return false
+        onDiagnostic("RADIO_AUTO_RETURN_ARMED package=$packageName elapsedMs=$nowMs")
+        consumeNativeRadioAutoReturn(mediaSource.value, radioSnapshot.value, nowMs)
+        return true
+    }
+
+    internal fun onMediaSourceChanged(generation: Long, source: Int) {
+        if (!isCurrentGeneration(generation)) return
+        evaluateContinuity(source)
+        onStateRefreshRequested()
+    }
+
+    internal fun onRadioSnapshotChanged(
+        generation: Long,
+        snapshot: JancarRadioClient.RadioSnapshot,
+        nowMs: Long = android.os.SystemClock.elapsedRealtime()
+    ) = onRadioSnapshotChanged(generation, mediaSource.value, snapshot, nowMs)
+
+    internal fun onBluetoothSnapshotChanged(generation: Long) {
+        if (isCurrentGeneration(generation) && isBluetoothMusicSource(mediaSource.value)) {
+            onStateRefreshRequested()
+        }
+    }
+
+    private fun onRadioSnapshotChanged(
+        generation: Long?,
+        source: Int,
+        snapshot: JancarRadioClient.RadioSnapshot,
+        nowMs: Long = android.os.SystemClock.elapsedRealtime()
+    ) {
+        if (generation != null && !isCurrentGeneration(generation)) return
+        consumeNativeRadioAutoReturn(source, snapshot, nowMs)
+        if (isRadioSource(source)) onStateRefreshRequested()
+    }
+
+    private fun consumeNativeRadioAutoReturn(
+        source: Int,
+        snapshot: JancarRadioClient.RadioSnapshot,
+        nowMs: Long
+    ) {
+        autoReturnGate.consumeIfReady(
+            radioSourceActive = isRadioSource(source),
+            frequencyKnown = snapshot.hasKnownFrequency,
+            nowMs = nowMs
+        )?.let { ready ->
+            onDiagnostic(
+                "RADIO_READY package=${ready.packageName} source=RADIO freqRaw=${snapshot.freqRaw} " +
+                    "band=${snapshot.band} station=${snapshot.stationName.ifBlank { "--" }} " +
+                    "pendingAgeMs=${ready.ageMs} elapsedMs=$nowMs"
+            )
+            onNativeRadioReady(ready.packageName)
+        }
+    }
+
+    private fun evaluateContinuity(source: Int) {
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val recovery = NativeRadioContinuityProcess.evaluate(
+            homeForeground = homeForeground,
+            radioActive = isRadioSource(source),
+            noMediaActive = isNoMediaSource(source),
+            nowMs = nowMs
+        ) ?: return
+        val frequency = radioSnapshot.value.freqRaw
+        onDiagnostic(
+            "IRADIO_CONTINUITY_TRIGGER package=${recovery.packageName} freq=$frequency " +
+                "ageMs=${recovery.ageMs} elapsedMs=$nowMs"
+        )
+        scopeProvider().launch {
+            val reopened = onNativeRadioContinuityRequired(recovery.packageName, frequency)
+            onDiagnostic("IRADIO_CONTINUITY_RESULT package=${recovery.packageName} reopened=$reopened")
+            if (reopened) onStateRefreshRequested()
+        }
+    }
+
+    private fun stopCollectors() {
+        sourceJob?.cancel()
+        sourceJob = null
+        radioJob?.cancel()
+        radioJob = null
+        bluetoothJob?.cancel()
+        bluetoothJob = null
+    }
+
+    private data class BluetoothMusicSignal(
+        val connected: Boolean?,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val durationMs: Long
+    )
+
+    private companion object {
+        const val AUTO_RETURN_WINDOW_MS = 30_000L
+    }
+}
