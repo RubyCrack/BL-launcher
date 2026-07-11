@@ -16,8 +16,7 @@ import com.ruben.launcherruby.features.music.session.AutoResumeLaunchRequests
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
 import com.ruben.launcherruby.features.music.session.MusicSessionConnectionController
 import com.ruben.launcherruby.features.music.session.MusicSessionStateResolver
-import com.ruben.launcherruby.features.music.session.NativeRadioAutoReturnGate
-import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProcess
+import com.ruben.launcherruby.features.music.session.MusicNativeSourceCoordinator
 import com.ruben.launcherruby.features.music.session.SessionSelector
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -390,12 +389,25 @@ class MusicManager(
     private var paquetePreferidoCached: String? =
         profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
     private val autoResumeLaunchRequests = AutoResumeLaunchRequests(AUTO_RESUME_LAUNCH_WINDOW_MS)
-    private val nativeRadioAutoReturnGate = NativeRadioAutoReturnGate(AUTO_RESUME_LAUNCH_WINDOW_MS)
     private val autoResumeLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
     private val mediaActionGate = ActionThrottleGate(MEDIA_ACTION_MIN_INTERVAL_MS)
     private var lastMetadataDiagnostic: String? = null
-    private var homeForeground = false
     var onAutoResumeReady: ((String) -> Unit)? = null
+    private val nativeSourceCoordinator = MusicNativeSourceCoordinator(
+        scopeProvider = { scope },
+        isCurrentGeneration = { it == lifecycleGeneration.get() },
+        isNativeRadioPackage = JancarAppCatalog::isNativeRadioPackage,
+        onStateRefreshRequested = {
+            perfilCache = null
+            requestUpdate()
+        },
+        onNativeRadioReady = { packageName ->
+            autoResumeLaunchRequests.consume(packageName, SystemClock.elapsedRealtime())
+            onAutoResumeReady?.invoke(packageName)
+        },
+        onNativeRadioContinuityRequired = JancarRadioClient::reopenForContinuity,
+        onDiagnostic = CanBusDiagnosticLogger::log
+    )
 
     var paquetePreferido: String?
         get() = paquetePreferidoCached
@@ -434,9 +446,7 @@ class MusicManager(
         try {
             sessionConnectionController.start()
             iniciarDebounce(generation)
-            observarFuenteNativa(generation)
-            observarRadioNativaLista(generation)
-            observarBluetoothNativo(generation)
+            nativeSourceCoordinator.start(generation)
         } catch (e: SecurityException) {
             // Grant de notification-listener ausente o apuntando a un componente viejo
             // (se concede por pkg/clase; renombrar la clase lo invalida — regresión 3.6.8).
@@ -455,8 +465,7 @@ class MusicManager(
         metaDebounceJob = null
         debounceJob?.cancel()
         debounceJob = null
-        nativeRadioAutoReturnGate.clear()
-        homeForeground = false
+        nativeSourceCoordinator.stop()
 
         sessionConnectionController.stop()
 
@@ -663,43 +672,23 @@ class MusicManager(
     fun markAutoResumeLaunch(packageName: String) {
         val nowMs = SystemClock.elapsedRealtime()
         autoResumeLaunchRequests.mark(packageName, nowMs)
-        armNativeRadioContinuity(packageName, nowMs)
+        nativeSourceCoordinator.recordNativeRadioLaunch(packageName, nowMs)
         intentarAutoResume(controladorActivo)
     }
 
     fun markStartupAutoLaunch(packageName: String) {
         val nowMs = SystemClock.elapsedRealtime()
         autoResumeLaunchRequests.mark(packageName, nowMs)
-        armNativeRadioContinuity(packageName, nowMs)
-        val nativeRadioArmed = nativeRadioAutoReturnGate.arm(
-            packageName = packageName,
-            isNativeRadio = JancarAppCatalog.isNativeRadioPackage(packageName),
-            nowMs = nowMs
-        )
+        nativeSourceCoordinator.recordNativeRadioLaunch(packageName, nowMs)
+        val nativeRadioArmed = nativeSourceCoordinator.armNativeRadioAutoReturn(packageName, nowMs)
         if (nativeRadioArmed) {
-            CanBusDiagnosticLogger.log(
-                "RADIO_AUTO_RETURN_ARMED package=$packageName elapsedMs=$nowMs"
-            )
-            intentarRetornoRadioNativa()
         } else {
             intentarAutoResume(controladorActivo)
         }
     }
 
     fun onHomeForegroundChanged(foreground: Boolean) {
-        homeForeground = foreground
-        if (foreground) intentarContinuidadRadio(JancarMediaSourceClient.source.value)
-    }
-
-    private fun armNativeRadioContinuity(packageName: String, nowMs: Long) {
-        if (!NativeRadioContinuityProcess.recordLaunch(
-                packageName = packageName,
-                launched = true,
-                route = "music_manager",
-                nowMs = nowMs
-            )
-        ) return
-        intentarContinuidadRadio(JancarMediaSourceClient.source.value)
+        nativeSourceCoordinator.onHomeForegroundChanged(foreground)
     }
 
     fun getPaqueteActivo(): String? {
@@ -792,130 +781,6 @@ class MusicManager(
     }
 
     private fun requestUpdate() { updateSignal.tryEmit(Unit) }
-
-    // La fuente de audio nativa (radio/BT) puede cambiar sin que cambie la sesión proxy de
-    // MediaSession. Reaccionamos a IMedia.getActiveMedia() para reetiquetar el widget en caliente.
-    private fun observarFuenteNativa(generation: Long) {
-        scope.launch(DispatcherProvider.main) {
-            JancarMediaSourceClient.source.collect { source ->
-                if (generation != lifecycleGeneration.get()) return@collect
-                perfilCache = null
-                intentarContinuidadRadio(source)
-                requestUpdate()
-            }
-        }
-    }
-
-    private fun intentarContinuidadRadio(source: Int) {
-        val nowMs = SystemClock.elapsedRealtime()
-        val recovery = NativeRadioContinuityProcess.evaluate(
-            homeForeground = homeForeground,
-            radioActive = JancarMediaSourceClient.isRadioSource(source),
-            noMediaActive = JancarMediaSourceClient.isNoMediaSource(source),
-            nowMs = nowMs
-        ) ?: return
-        val frequency = JancarRadioClient.snapshot.value.freqRaw
-        CanBusDiagnosticLogger.log(
-            "IRADIO_CONTINUITY_TRIGGER package=${recovery.packageName} freq=$frequency " +
-                "ageMs=${recovery.ageMs} elapsedMs=$nowMs"
-        )
-        scope.launch {
-            val reopened = JancarRadioClient.reopenForContinuity(recovery.packageName, frequency)
-            CanBusDiagnosticLogger.log(
-                "IRADIO_CONTINUITY_RESULT package=${recovery.packageName} reopened=$reopened"
-            )
-            if (reopened) requestUpdate()
-        }
-    }
-
-    private data class NativeRadioReadinessSignal(
-        val source: Int,
-        val freqRaw: Int,
-        val band: Int,
-        val stationName: String,
-        val frequencyKnown: Boolean,
-        val seeking: Boolean
-    )
-
-    private data class BluetoothMusicSignal(
-        val connected: Boolean?,
-        val title: String,
-        val artist: String,
-        val album: String,
-        val durationMs: Long
-    )
-
-    private fun observarRadioNativaLista(generation: Long) {
-        scope.launch(DispatcherProvider.main) {
-            combine(JancarMediaSourceClient.source, JancarRadioClient.snapshot) { source, radio ->
-                NativeRadioReadinessSignal(
-                    source = source,
-                    freqRaw = radio.freqRaw,
-                    band = radio.band,
-                    stationName = radio.stationName,
-                    frequencyKnown = radio.hasKnownFrequency,
-                    seeking = radio.seeking
-                )
-            }.distinctUntilChanged().collect { signal ->
-                if (generation != lifecycleGeneration.get()) return@collect
-                intentarRetornoRadioNativa(signal)
-                if (JancarMediaSourceClient.isRadioSource(signal.source)) requestUpdate()
-            }
-        }
-    }
-
-    private fun intentarRetornoRadioNativa(
-        signal: NativeRadioReadinessSignal = currentNativeRadioSignal()
-    ) {
-        val nowMs = SystemClock.elapsedRealtime()
-        val ready = nativeRadioAutoReturnGate.consumeIfReady(
-            radioSourceActive = JancarMediaSourceClient.isRadioSource(signal.source),
-            frequencyKnown = signal.frequencyKnown,
-            nowMs = nowMs
-        ) ?: return
-
-        autoResumeLaunchRequests.consume(ready.packageName, nowMs)
-        CanBusDiagnosticLogger.log(
-            "RADIO_READY package=${ready.packageName} source=RADIO freqRaw=${signal.freqRaw} " +
-                "band=${signal.band} station=${signal.stationName.ifBlank { "--" }} " +
-                "pendingAgeMs=${ready.ageMs} elapsedMs=$nowMs"
-        )
-        onAutoResumeReady?.invoke(ready.packageName)
-    }
-
-    private fun currentNativeRadioSignal(): NativeRadioReadinessSignal {
-        val radio = JancarRadioClient.snapshot.value
-        return NativeRadioReadinessSignal(
-            source = JancarMediaSourceClient.source.value,
-            freqRaw = radio.freqRaw,
-            band = radio.band,
-            stationName = radio.stationName,
-            frequencyKnown = radio.hasKnownFrequency,
-            seeking = radio.seeking
-        )
-    }
-
-    private fun observarBluetoothNativo(generation: Long) {
-        scope.launch(DispatcherProvider.main) {
-            JancarBluetoothClient.snapshot
-                .map { snapshot ->
-                    BluetoothMusicSignal(
-                        connected = snapshot.a2dpConnected,
-                        title = snapshot.musicTitle,
-                        artist = snapshot.musicArtist,
-                        album = snapshot.musicAlbum,
-                        durationMs = snapshot.musicDurationMs
-                    )
-                }
-                .distinctUntilChanged()
-                .collect {
-                    if (generation != lifecycleGeneration.get()) return@collect
-                    if (JancarMediaSourceClient.isBluetoothMusicSource(JancarMediaSourceClient.source.value)) {
-                        requestUpdate()
-                    }
-                }
-        }
-    }
 
     private fun onSessionControllerChanged(nuevo: MediaController?) {
         perfilCache = null
