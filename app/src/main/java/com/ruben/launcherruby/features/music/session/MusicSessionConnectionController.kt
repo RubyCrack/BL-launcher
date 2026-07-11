@@ -66,7 +66,9 @@ internal class MusicSessionConnectionController(
 
         val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
             mainHandler.post {
-                connect(controllers ?: emptyList())
+                if (isStarted) {
+                    connect(controllers ?: emptyList())
+                }
             }
         }
         sessionListener = listener

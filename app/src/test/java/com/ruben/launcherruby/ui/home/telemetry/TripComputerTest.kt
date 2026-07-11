@@ -10,28 +10,52 @@ class TripComputerTest {
         val trip = TripComputer()
         var now = 0L
         trip.update(60, now)
-        repeat(60) {
-            now += 60_000L
+        // 3600 ticks de 1 segundo (1000ms) = 1 hora
+        repeat(3600) {
+            now += 1_000L
             trip.update(60, now)
         }
         assertEquals(60.0, trip.distanceKm, 0.5)
         assertEquals(60.0, trip.avgSpeedKmh, 0.5)
+        assertEquals(3_600_000L, trip.elapsedMillis)
     }
 
     @Test
-    fun `velocidad desconocida (negativa) no acumula distancia`() {
+    fun `velocidad desconocida (negativa) pausa la integracion de distancia y tiempo`() {
         val trip = TripComputer()
-        trip.update(60, 0L)
-        trip.update(-1, 60_000L)
-        trip.update(-1, 120_000L)
+        var now = 0L
+        trip.update(60, now)
+        now += 1_000L
+        trip.update(-1, now) // Caída de señal (ej. timeout OBD)
+        now += 1_000L
+        trip.update(-1, now) // Sigue sin señal
+        
+        // El tiempo de viaje no debió avanzar durante la desconexión
         assertEquals(0.0, trip.distanceKm, 0.001)
+        assertEquals(0L, trip.elapsedMillis)
+    }
+
+    @Test
+    fun `deep sleep ignora el hueco de tiempo`() {
+        val trip = TripComputer()
+        var now = 0L
+        trip.update(60, now)
+        now += 1_000L
+        trip.update(60, now)
+        
+        // 12 horas de deep sleep sin updates
+        now += 12 * 3_600_000L
+        trip.update(60, now) // Coche despierta y manda nuevo update
+        
+        // Solo sumó el primer segundo
+        assertEquals(1000L, trip.elapsedMillis)
     }
 
     @Test
     fun `reset limpia distancia, tiempo y velocidad media`() {
         val trip = TripComputer()
         trip.update(60, 0L)
-        trip.update(60, 3_600_000L)
+        trip.update(60, 1_000L)
         trip.reset()
         assertEquals(0.0, trip.distanceKm, 0.001)
         assertEquals(0L, trip.elapsedMillis)
