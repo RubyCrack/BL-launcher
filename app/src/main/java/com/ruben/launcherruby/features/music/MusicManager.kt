@@ -343,6 +343,14 @@ class MusicManager(
     // FIX-C2: profilePrefs ahora es parámetro del constructor (ver firma de clase).
     private val publicationLock = Any()
     private val lifecycleGeneration = AtomicLong(0L)
+    private val statePublisher = MusicStatePublicationController(
+        publicationLock = publicationLock,
+        currentGeneration = { lifecycleGeneration.get() },
+        stateSink = _state,
+        artworkSink = _caratula,
+        applyOptimism = ::conOptimismoPlayPause,
+        logMetadataTransition = ::logMetadataTransition
+    )
     // Continuidad de radio y caché de regex viven ahora en stateBuilder.
 
     // El controller de sesión registra callbacks con Handler de Main: en ROMs AC8257
@@ -1086,7 +1094,7 @@ class MusicManager(
         synchronized(publicationLock) {
             if (generation != lifecycleGeneration.get()) return
             publicarEstadoControlador(
-                ctrl, playbackState, perfil, textos, reproduciendo, playbackStatus, caratulaRaw
+                generation, ctrl, playbackState, perfil, textos, reproduciendo, playbackStatus, caratulaRaw
             )
         }
     }
@@ -1127,9 +1135,9 @@ class MusicManager(
             )
             val track = resolvedSession.metadata
             val status = resolvedSession.playbackStatus
-            synchronized(publicationLock) {
-                if (generation != lifecycleGeneration.get()) return
-                _state.value = conOptimismoPlayPause(MusicState(
+            statePublisher.publishNoControllerBluetooth(
+                generation = generation,
+                state = MusicState(
                     titulo = track.title,
                     artista = track.artist,
                     album = track.album,
@@ -1139,14 +1147,9 @@ class MusicManager(
                     duracion = track.durationMs.coerceAtLeast(0L),
                     playbackStatus = status,
                     metadataOrigin = resolvedSession.metadataOrigin
-                ))
-                _caratula.value = null
-                logMetadataTransition(
-                    packageName = paquetePreferido.orEmpty(),
-                    origin = resolvedSession.metadataOrigin,
-                    status = status
-                )
-            }
+                ),
+                packageName = paquetePreferido.orEmpty()
+            )
             return
         }
         sessionStateResolver.reset()
@@ -1162,19 +1165,19 @@ class MusicManager(
             } ?: ""
             // Cambiar a Main para escribir en _state y publicar al UI
             withContext(DispatcherProvider.main) {
-                synchronized(publicationLock) {
-                    if (generation == lifecycleGeneration.get()) {
-                        _state.value = MusicState(
-                            paqueteApp = packageName,
-                            appName = packageName.takeIf { it.isNotBlank() }?.let(::obtenerNombreApp).orEmpty()
-                        )
-                    }
-                }
+                statePublisher.publishNoControllerFallback(
+                    generation = generation,
+                    state = MusicState(
+                        paqueteApp = packageName,
+                        appName = packageName.takeIf { it.isNotBlank() }?.let(::obtenerNombreApp).orEmpty()
+                    )
+                )
             }
         }
     }
 
     private fun publicarEstadoControlador(
+        generation: Long,
         ctrl: MediaController,
         playbackState: PlaybackState?,
         perfil: AppProfile?,
@@ -1222,14 +1225,7 @@ class MusicManager(
             )
         )
 
-        // Publicar _state ANTES que _caratula. Los consumidores reaccionan al flow de
-        // carátula (HomeActivity -> onAlbumArtReceived, HomeAlbumArtController) y leen
-        // state.value dentro; escribir el estado primero garantiza que la emisión de la
-        // carátula nueva coincida con un estado coherente y evita la lectura desgarrada
-        // entre los dos StateFlow. StateFlow deduplica por equals.
-        _state.value = conOptimismoPlayPause(result.state)
-        _caratula.value = result.caratula
-        logMetadataTransition(pkg, result.state.metadataOrigin, result.state.playbackStatus)
+        statePublisher.publishController(generation = generation, packageName = pkg, result = result)
     }
 
     private fun logMetadataTransition(
