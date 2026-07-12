@@ -5,21 +5,16 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
+import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnectionController
+import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnectionListener
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.policy.CanHealthRecoveryPolicy
-import com.ruben.launcherruby.hardware.canbus.policy.ReceiverRegistrationTransaction
 import com.ruben.launcherruby.hardware.canbus.policy.classifyIcarSample
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.HandlerThread
 import android.util.Log
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,9 +64,10 @@ class CarTelemetryManager(
     // instancia que HomeActivity/HomeViewModel. Sin esto, TELEMETRY_SOURCE podría
     // leerse del perfil equivocado tras un cambio rápido de PAPA ↔ RUBEN.
     private val profilePrefs: ProfilePrefsManager
-) {
+) : TelemetrySourceConnectionListener {
 
     private val appContext: Context = context.applicationContext
+    private val connectionController = TelemetrySourceConnectionController(appContext, this)
 
     data class CarState(
         val lucesEncendidas:     Int     = UNKNOWN_INT,
@@ -136,10 +132,6 @@ class CarTelemetryManager(
     private val stateLock = Any()
     private var pendingState: CarState? = null
     private var emitJob: Job? = null
-    private var nativeCanJob: Job? = null
-    private var jancarCarJob: Job? = null
-    private var receiverThread: HandlerThread? = null
-    private var receiverHandler: Handler? = null
     private val nativeCanRecoveryPolicy = CanHealthRecoveryPolicy(
         gracePeriodMs = NATIVE_CAN_RECOVERY_GRACE_MS,
         retryIntervalMs = NATIVE_CAN_RECOVERY_INTERVAL_MS,
@@ -165,19 +157,6 @@ class CarTelemetryManager(
     private val MODO_BUSQUEDA: Boolean
         get() = Log.isLoggable("BBird_Sniffer", Log.DEBUG)
 
-    private val CAN_ACTIONS = arrayOf(
-        "com.jancar.canbus.carinfo",
-        "com.jancar.carinfo",
-        "com.syu.carinfo",
-        "android.intent.action.CAR_INFO",
-        "com.jancar.canbus.hvacinfo",
-        "com.jancar.hvacinfo",
-        "com.syu.hvacinfo",
-        "com.jancar.canbus.common",
-        "com.syu.common_info"
-    )
-
-    private val TORQUE_ACTION       = "org.prowl.torque.DATA_RECEIVED"
     private val TORQUE_PID_RPM      = "ff100c"
     private val TORQUE_PID_SPEED    = "ff100d"
     private val TORQUE_PID_COOLANT  = "ff1005"
@@ -238,21 +217,17 @@ class CarTelemetryManager(
         }
     }
 
-    private val carReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val action = intent?.action ?: return
-            if (MODO_BUSQUEDA) snifferDump(action, intent.extras)
-            when {
-                action.endsWith("hvacinfo") -> procesarHvac(intent)
-                else -> procesarCarinfo(intent)
-            }
+    override fun onCarIntent(intent: Intent) {
+        val action = intent.action ?: return
+        if (MODO_BUSQUEDA) snifferDump(action, intent.extras)
+        when {
+            action.endsWith("hvacinfo") -> procesarHvac(intent)
+            else -> procesarCarinfo(intent)
         }
     }
 
-    private val torqueReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == TORQUE_ACTION) procesarTorque(intent)
-        }
+    override fun onTorqueIntent(intent: Intent) {
+        procesarTorque(intent)
     }
 
     private fun snifferDump(action: String, extras: Bundle?) {
@@ -590,21 +565,9 @@ class CarTelemetryManager(
         synchronized(receiverLock) {
             if (receptorRegistrado) return
             if (!scope.isActive) scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
-            ensureReceiverThread()
-            val canFilter    = IntentFilter().apply { CAN_ACTIONS.forEach { addAction(it) } }
-            val torqueFilter = IntentFilter(TORQUE_ACTION)
-            val handler      = checkNotNull(receiverHandler)
-            val transaction = ReceiverRegistrationTransaction<BroadcastReceiver>()
             try {
-                transaction.register(carReceiver) {
-                    registerTelemetryReceiver(carReceiver, canFilter, handler)
-                }
-                transaction.register(torqueReceiver) {
-                    registerTelemetryReceiver(torqueReceiver, torqueFilter, handler)
-                }
+                connectionController.start()
             } catch (e: Exception) {
-                // Un fallo en el segundo registro no puede dejar activo el primero ni su hilo.
-                transaction.rollback(::unregisterTelemetryReceiver)
                 stopTelemetryWork()
                 throw e
             }
@@ -612,9 +575,6 @@ class CarTelemetryManager(
             val old = currentState()
             val initial = old.copy(torqueInstalled = isTorqueInstalled())
             if (initial != old) emitCoalesced(initial)
-            iniciarWatchdogLoop()
-            observarCanbusNativo()
-            observarJancarCarService()
         }
     }
 
@@ -627,14 +587,8 @@ class CarTelemetryManager(
         synchronized(receiverLock) {
             if (!receptorRegistrado) return
             receptorRegistrado = false
-            unregisterTelemetryReceiver(carReceiver)
-            unregisterTelemetryReceiver(torqueReceiver)
             stopTelemetryWork()
         }
-    }
-
-    private fun unregisterTelemetryReceiver(receiver: BroadcastReceiver) {
-        runCatching { appContext.unregisterReceiver(receiver) }
     }
 
     private fun stopTelemetryWork() {
@@ -648,19 +602,12 @@ class CarTelemetryManager(
             pendingState = null
             emitJob = null
         }
-        nativeCanJob = null
-        jancarCarJob = null
+        connectionController.stop()
         nativeCanRecoveryPolicy.reset()
-        stopReceiverThread()
     }
 
-    private fun observarCanbusNativo() {
-        if (nativeCanJob?.isActive == true) return
-        nativeCanJob = scope.launch {
-            JancarCanBusClient.state.collectLatest { nativeState ->
-                procesarCanbusNativo(nativeState)
-            }
-        }
+    override fun onNativeCanState(state: JancarCanBusClient.NativeCanState) {
+        procesarCanbusNativo(state)
     }
 
     private fun procesarCanbusNativo(nativeState: JancarCanBusClient.NativeCanState) {
@@ -710,13 +657,8 @@ class CarTelemetryManager(
         if (new != old) emitCoalesced(new)
     }
 
-    private fun observarJancarCarService() {
-        if (jancarCarJob?.isActive == true) return
-        jancarCarJob = scope.launch {
-            JancarCarServiceClient.state.collectLatest { carServiceState ->
-                procesarJancarCarService(carServiceState)
-            }
-        }
+    override fun onCarServiceState(state: JancarCarServiceClient.CarServiceState) {
+        procesarJancarCarService(state)
     }
 
     private fun procesarJancarCarService(carServiceState: JancarCarServiceClient.CarServiceState) {
@@ -767,65 +709,16 @@ class CarTelemetryManager(
         if (new != old) emitCoalesced(new)
     }
 
-    private fun ensureReceiverThread() {
-        if (receiverThread?.isAlive == true && receiverHandler != null) return
-        val thread = HandlerThread("BBirdTelemetryRx").apply { start() }
-        receiverThread = thread
-        receiverHandler = Handler(thread.looper)
-    }
+    override fun onWatchdogTick(nowMs: Long) {
+        val old = currentState()
+        var new = old
 
-    private fun stopReceiverThread() {
-        receiverHandler?.removeCallbacksAndMessages(null)
-        receiverHandler = null
-        receiverThread?.quitSafely()
-        receiverThread = null
-    }
-
-    @Suppress("kotlin:S5322")
-    private fun registerTelemetryReceiver(
-        receiver: BroadcastReceiver,
-        filter: IntentFilter,
-        handler: Handler
-    ) {
-        // Torque Pro y los CANbus Jancar/SYU emiten broadcasts desde paquetes externos.
-        // El receiver debe estar exportado para recibirlos; la seguridad se mantiene
-        // limitando las acciones registradas y parseando extras con helpers tolerantes.
-        // NOTA: RECEIVER_EXPORTED es obligatorio en Android 13+ (API 33) — sin él
-        // el sistema descarta broadcasts de paquetes externos silenciosamente.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            appContext.registerReceiver(
-                receiver,
-                filter,
-                null,
-                handler,
-                Context.RECEIVER_EXPORTED
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            appContext.registerReceiver(receiver, filter, null, handler)
-        }
-    }
-
-    private fun iniciarWatchdogLoop() {
-        scope.launch {
-            while (isActive) {
-                delay(2_000L)
-                val now = android.os.SystemClock.elapsedRealtime()
-                val old = currentState()
-                var new = old
-
-                checkNativeCanHealth(now)
-                // FIX-TIMESTAMP-DUAL: el watchdog lee SOLO los campos @Volatile.
-                // No lee state.lastCanEventMs para evitar divergencia con el
-                // delay de emitCoalesced (hasta 40ms entre write y StateFlow emit).
-                new = checkCanTimeout(now, old, new)
-                new = checkCanDriveTimeout(now, old, new)
-                new = checkObdTimeout(now, old, new)
-
-                new = resolverPrioridades(new)
-                if (new != old) emitCoalesced(new)
-            }
-        }
+        checkNativeCanHealth(nowMs)
+        new = checkCanTimeout(nowMs, old, new)
+        new = checkCanDriveTimeout(nowMs, old, new)
+        new = checkObdTimeout(nowMs, old, new)
+        new = resolverPrioridades(new)
+        if (new != old) emitCoalesced(new)
     }
 
     private fun checkNativeCanHealth(nowMs: Long) {
