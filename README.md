@@ -37,28 +37,34 @@ La mayoría de radios Android automotrices (Head Units) vienen de fábrica con i
 
 ---
 
-## 🚀 Novedades de la V3.6.8: *The Performance & Architecture Update*
+## 🚀 Novedades de la V3.6.9: *The Location & Multimedia Update*
 
-Esta actualización monumental se centra en lo que no se ve pero se siente: **estabilidad de roca, respuesta instantánea y telemetría avanzada.**
+Esta actualización eleva el ecosistema integrando navegación fluida y una mejor coordinación multimedia, manteniendo la arquitectura de *cero fugas*.
 
-### 🏎️ **Motor Multimedia "Optimista"**
-¿Cansado del lag del Bluetooth del coche? Hemos rediseñado la interacción:
-- **Play/Pause Instantáneo:** La interfaz reacciona al toque antes de que el coche responda, eliminando visualmente cualquier latencia.
-- **`PlaybackPositionEstimator`:** Interpolación local de la barra de progreso. Suave a 60fps sin saturar la comunicación con el vehículo.
-- **Protección Anticolapso:** El nuevo `ActionThrottleGate` evita que ráfagas de botones bloqueen los lentos servicios OEM.
+### 🗺️ **Mapas, Radares y Rendimiento Espacial**
+- **Soporte de Navegación Nativo:** Integración profunda con Google Maps y un gestor propio de radares (`RadarOverlayManager`).
+- **`MapAssetLoader` & `MapPositionController`:** Para evitar saturar la escasa RAM de 1GB, creamos un sistema asíncrono con cacheado estricto para los iconos del mapa y un controlador delegado que gestiona las políticas de cámara sin bloquear el Main Thread.
+
+### 🎵 **Music Playback Snapshot & True Shuffle**
+- **Coordinador Multimedia Absoluto:** El nuevo `MusicPlaybackSnapshotResolver` acaba con las desincronizaciones entre la radio FM del coche y apps como Spotify, decidiendo instantáneamente qué fuente es la activa.
+- **Protección Anticolapso en Spotify:** Añadido un enlace directo a *True Shuffle* desde los ajustes con protección de crashes para lidiar con APIs de terceros.
+
+### 🏎️ **Dynamic RPM & Trip Computer**
+- **Efecto "WOW" Dinámico:** Adiós a los widgets translúcidos pesados. Ahora las RPM usan trazados limpios acelerados por hardware que cambian de color (Blanco -> Ámbar -> Rojo) adaptándose a la curva de potencia (ej. motor 1.6 HDI). Menos *overdraw* para la GPU, más respuesta visual al volante.
+- **Trip Computer Mejorado:** Mayor persistencia y precisión en las métricas del viaje.
 
 ### 🛡️ **Arquitectura "Zero Leaks" & Defensa Térmica**
 Conducir 8 horas bajo el sol abrasador ya no congelará tu pantalla:
 - **Home Thermal Budget Controller:** BlackBird monitorea la temperatura del SoC en tiempo real. Si detecta un sobrecalentamiento inminente, apaga los efectos pesados (*throttling gráfico dinámico*) para mantener la fluidez y evitar el temido cuelgue del sistema.
-- **Manejo de Memoria Inquebrantable:** Tras auditorías extremas, se ha garantizado la eliminación total de *memory leaks*. Las corrutinas asíncronas, los listeners y las cachés de iconos se destruyen milimétricamente al cerrar vistas.
+- **Optimización de Blur:** Nuevas refactorizaciones extremas en `BlurUtils` y `PillProgressView` para proteger la frágil GPU PowerVR.
 
 ### 🎛️ **Telemetría Avanzada (OBD-II & CAN-Bus)**
-- **Integración con Torque PIDs:** Soporte ampliado para recibir datos telemétricos en tiempo real a través de OBD-II (Torque). Ahora el panel principal (Gauges) muestra datos precisos de *Temperatura de Admisión (Intake)*, *Temperatura de Aceite (Oil)* y consumo instantáneo/medio de combustible.
-- **Extracción Nativa de Telemetría:** Gracias al nuevo `JancarSystemClient`, ahora puedes solicitar al firmware de la radio un *OEM Logcat* completo y extraerlo a tu USB para analizar qué hace el coche a bajo nivel.
-- Aislamiento total de los submódulos `jancar`, logrando que la interfaz de usuario sea puramente agnóstica al hardware subyacente.
+- **Integración con Torque PIDs:** Soporte ampliado para recibir datos telemétricos en tiempo real a través de OBD-II (Torque).
+- **Extracción Nativa de Telemetría:** El `JancarSystemClient` permite solicitar al firmware un *OEM Logcat* completo y extraerlo por USB.
+- Aislamiento total de los submódulos `jancar`.
 
 ### ⚡ **El Asistente de Tweaks de Android**
-- Un asistente paso a paso, bellamente integrado en los Ajustes Avanzados, que te guiará para modificar las opciones ocultas del sistema (Opciones de Desarrollador), liberando RAM y forzando la aceleración de GPU para resucitar por completo la fluidez de radios antiguas.
+- Un asistente paso a paso para modificar las Opciones de Desarrollador ocultas del sistema, liberando RAM y forzando aceleración GPU.
 
 ---
 
