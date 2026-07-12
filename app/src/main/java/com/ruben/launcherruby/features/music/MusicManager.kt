@@ -14,7 +14,6 @@ import com.ruben.launcherruby.features.music.policy.TrackMetadata
 import com.ruben.launcherruby.features.music.session.AutoResumeLaunchRequests
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
 import com.ruben.launcherruby.features.music.session.MusicSessionConnectionController
-import com.ruben.launcherruby.features.music.session.MusicSessionStateResolver
 import com.ruben.launcherruby.features.music.session.MusicNativeSourceCoordinator
 import com.ruben.launcherruby.features.music.session.SessionSelector
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
@@ -223,7 +222,7 @@ class MusicManager(
 
     // Resolución del estado/carátula extraída a un núcleo puro (comparte radioDetector).
     private val stateBuilder = MusicStateBuilder(radioDetector)
-    private val sessionStateResolver = MusicSessionStateResolver(BLUETOOTH_METADATA_TTL_MS)
+    private val playbackSnapshotResolver = MusicPlaybackSnapshotResolver(BLUETOOTH_METADATA_TTL_MS)
 
     private var perfilCache: AppProfile? = null
 
@@ -479,7 +478,7 @@ class MusicManager(
             _state.value    = MusicState()
             _caratula.value = null
             stateBuilder.reset()
-            sessionStateResolver.reset()
+            playbackSnapshotResolver.reset()
             optimisticPlayPause.reset()
             reproduciendoReal = false
             lastMetadataDiagnostic = null
@@ -734,7 +733,7 @@ class MusicManager(
     private fun onSessionControllerChanged(nuevo: MediaController?) {
         perfilCache = null
         stateBuilder.reset()
-        sessionStateResolver.reset()
+        playbackSnapshotResolver.reset()
         radioDetector.reset()
         albumArt.invalidateTitleKey()
 
@@ -872,8 +871,10 @@ class MusicManager(
         val artistRaw      = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
         val albumArtistRaw = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
         val btSnapshot = JancarBluetoothClient.snapshot.value
-        val resolvedSession = sessionStateResolver.resolve(
-            MusicSessionStateResolver.Input(
+        val c = compatController
+        val actions = c?.playbackState?.actions ?: 0L
+        val snapshot = playbackSnapshotResolver.resolve(
+            MusicPlaybackSnapshotResolver.Input(
                 sourceInput = sourceInput(ctrl.packageName),
                 hasController = true,
                 playbackState = estadoInt,
@@ -885,43 +886,26 @@ class MusicManager(
                 durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
                 ),
                 oemBluetoothMetadata = btSnapshot.toTrackMetadata(),
+                originalArtistRaw = artistRaw,
+                fallbackArtist = obtenerNombreArtista(
+                    ctrl.packageName, artistRaw, albumArtistRaw, perfil
+                ),
+                position = playbackState?.position ?: 0L,
+                playbackSpeed = playbackState?.playbackSpeed ?: 0f,
+                positionUpdatedAtMs = playbackState?.lastPositionUpdateTime ?: 0L,
+                transportActions = actions,
+                shuffleMode = c?.shuffleMode,
+                repeatMode = c?.repeatMode,
                 nowMs = SystemClock.elapsedRealtime()
             )
-        )
-        val track = resolvedSession.metadata
-        val artista = track.artist.ifBlank {
-            obtenerNombreArtista(ctrl.packageName, artistRaw, albumArtistRaw, perfil)
-        }
-        val playbackStatus = resolvedSession.playbackStatus
-        val reproduciendo = playbackStatus == PlaybackStatus.PLAYING ||
-            playbackStatus == PlaybackStatus.BUFFERING
-        val textos = Textos(
-            titulo = track.title,
-            album = track.album,
-            artistRaw = track.artist.ifBlank { artistRaw },
-            artista = artista,
-            duracionRaw = track.durationMs,
-            metadataOrigin = resolvedSession.metadataOrigin
         )
         val caratulaRaw = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
         synchronized(publicationLock) {
             if (generation != lifecycleGeneration.get()) return
-            publicarEstadoControlador(
-                generation, ctrl, playbackState, perfil, textos, reproduciendo, playbackStatus, caratulaRaw
-            )
+            publicarEstadoControlador(generation, ctrl, perfil, snapshot, caratulaRaw)
         }
     }
-
-    /** Textos de MediaMetadata leídos una sola vez por publicación (ver publicarEstado). */
-    private data class Textos(
-        val titulo: String,
-        val album: String,
-        val artistRaw: String?,
-        val artista: String,
-        val duracionRaw: Long,
-        val metadataOrigin: MetadataOrigin
-    )
 
     private fun publicarEstadoSinControlador(generation: Long) {
         val btSnapshot = JancarBluetoothClient.snapshot.value
@@ -930,8 +914,8 @@ class MusicManager(
         )
         val bluetoothPreferred = JancarAppCatalog.isNativeBluetoothSourcePackage(paquetePreferido)
         if (bluetoothSourceActive || (bluetoothPreferred && btSnapshot.a2dpConnected == false)) {
-            val resolvedSession = sessionStateResolver.resolve(
-                MusicSessionStateResolver.Input(
+            val snapshot = playbackSnapshotResolver.resolve(
+                MusicPlaybackSnapshotResolver.Input(
                     sourceInput = MediaSourceResolver.Input(
                         radioSourceActive = false,
                         bluetoothSourceActive = bluetoothSourceActive,
@@ -944,11 +928,19 @@ class MusicManager(
                     bluetoothConnected = btSnapshot.a2dpConnected,
                     mediaSessionMetadata = TrackMetadata(),
                     oemBluetoothMetadata = btSnapshot.toTrackMetadata(),
+                    originalArtistRaw = null,
+                    fallbackArtist = "",
+                    position = 0L,
+                    playbackSpeed = 0f,
+                    positionUpdatedAtMs = 0L,
+                    transportActions = 0L,
+                    shuffleMode = null,
+                    repeatMode = null,
                     nowMs = SystemClock.elapsedRealtime()
                 )
             )
-            val track = resolvedSession.metadata
-            val status = resolvedSession.playbackStatus
+            val track = snapshot.metadata
+            val status = snapshot.playbackStatus
             statePublisher.publishNoControllerBluetooth(
                 generation = generation,
                 state = MusicState(
@@ -960,13 +952,13 @@ class MusicManager(
                     appName = btSnapshot.connDeviceName.ifBlank { "Bluetooth" },
                     duracion = track.durationMs.coerceAtLeast(0L),
                     playbackStatus = status,
-                    metadataOrigin = resolvedSession.metadataOrigin
+                    metadataOrigin = snapshot.metadataOrigin
                 ),
                 packageName = paquetePreferido.orEmpty()
             )
             return
         }
-        sessionStateResolver.reset()
+        playbackSnapshotResolver.reset()
         // FIX-PKG-IO: getApplicationInfo() puede bloquear el PackageManager 50-200ms en
         // eMMC lento del AC8257. Se mueve a DispatcherProvider.io; la publicación del
         // estado resultante ocurre en Main. Mismo patrón que precargarNombreApp().
@@ -993,49 +985,43 @@ class MusicManager(
     private fun publicarEstadoControlador(
         generation: Long,
         ctrl: MediaController,
-        playbackState: PlaybackState?,
         perfil: AppProfile?,
-        textos: Textos,
-        reproduciendo: Boolean,
-        playbackStatus: PlaybackStatus,
+        snapshot: MusicPlaybackSnapshotResolver.Snapshot,
         caratulaRaw: Bitmap?
     ) {
         // Datos dependientes de Android/OEM resueltos aquí; la combinación pura la hace stateBuilder.
-        val caratulaProcesada = albumArt.scale(caratulaRaw, textos.titulo, textos.artista, textos.album)
+        val track = snapshot.metadata
+        val caratulaProcesada = albumArt.scale(caratulaRaw, track.title, snapshot.artist, track.album)
         val pkg = ctrl.packageName
-        val c = compatController
-        val acciones = c?.playbackState?.actions ?: 0L
-        val shuffleMode = c?.shuffleMode
         val nativeRadio = JancarRadioClient.snapshot.value.takeIf { fuenteEsRadioNativa(pkg) }
 
         val result = stateBuilder.build(
             MusicStateBuilder.Inputs(
-                titulo = textos.titulo,
-                album = textos.album,
-                artistRaw = textos.artistRaw,
-                artista = textos.artista,
+                titulo = track.title,
+                album = track.album,
+                artistRaw = snapshot.artistRaw,
+                artista = snapshot.artist,
                 perfil = perfil,
                 packageName = pkg,
-                reproduciendo = reproduciendo,
+                reproduciendo = snapshot.playing,
                 caratulaProcesada = caratulaProcesada,
                 appName = nombreFuente(pkg),
                 paqueteVisual = paqueteVisualParaSesion(pkg),
-                duracionRaw = textos.duracionRaw,
-                posicion = playbackState?.position ?: 0L,
-                playbackSpeed = playbackState?.playbackSpeed ?: 0f,
-                positionUpdatedAtMs = playbackState?.lastPositionUpdateTime ?: 0L,
+                duracionRaw = track.durationMs,
+                posicion = snapshot.position,
+                playbackSpeed = snapshot.playbackSpeed,
+                positionUpdatedAtMs = snapshot.positionUpdatedAtMs,
                 perfilFallbackEsRadioNativa = perfilPara(pkg)?.esRadioNativa == true,
                 nativeRadioStationName = nativeRadio?.stationName.orEmpty(),
                 nativeRadioFrequency = nativeRadio?.fmFrequencyLabel.orEmpty(),
                 nativeRadioSeeking = nativeRadio?.seeking == true,
-                playbackStatus = playbackStatus,
-                metadataOrigin = textos.metadataOrigin,
-                shuffleOn = shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL ||
-                    shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_GROUP,
-                repeatMode = c?.repeatMode ?: android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE,
-                soportaShuffle = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE != 0L,
-                soportaRepeat = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SET_REPEAT_MODE != 0L,
-                soportaSeek = acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SEEK_TO != 0L
+                playbackStatus = snapshot.playbackStatus,
+                metadataOrigin = snapshot.metadataOrigin,
+                shuffleOn = snapshot.shuffleOn,
+                repeatMode = snapshot.repeatMode,
+                soportaShuffle = snapshot.supportsShuffle,
+                soportaRepeat = snapshot.supportsRepeat,
+                soportaSeek = snapshot.supportsSeek
             )
         )
 
