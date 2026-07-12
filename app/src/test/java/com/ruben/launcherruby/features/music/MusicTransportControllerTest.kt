@@ -1,0 +1,107 @@
+package com.ruben.launcherruby.features.music
+
+import android.support.v4.media.session.PlaybackStateCompat
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MusicTransportControllerTest {
+
+    @Test
+    fun nativeRadioNext_usesOemSeekAndThrottlesRepeatedTap() {
+        val backend = FakeBackend()
+        var nowMs = 1_000L
+        val controller = controller(backend) { nowMs }
+
+        controller.next(isRadioActive = true, isNativeRadio = true, radioUsesSkip = false)
+        nowMs = 1_001L
+        controller.next(isRadioActive = true, isNativeRadio = true, radioUsesSkip = false)
+
+        assertEquals(listOf(true), backend.nativeRadioSeeks)
+        assertEquals(0, backend.nextCalls)
+    }
+
+    @Test
+    fun thirdPartyRadioNext_usesSessionSkip() {
+        val backend = FakeBackend()
+        val controller = controller(backend)
+
+        controller.next(isRadioActive = true, isNativeRadio = false, radioUsesSkip = true)
+
+        assertEquals(1, backend.nextCalls)
+        assertTrue(backend.nativeRadioSeeks.isEmpty())
+    }
+
+    @Test
+    fun seekTo_clampsPositionAndRequestsRefresh() {
+        val backend = FakeBackend(supportsSeek = true)
+        val controller = controller(backend)
+
+        val accepted = controller.seekTo(positionMs = 75_000L, durationMs = 60_000L, ignoreDuration = false)
+
+        assertTrue(accepted)
+        assertEquals(listOf(60_000L), backend.seekPositions)
+        assertEquals(1, backend.refreshCalls)
+    }
+
+    @Test
+    fun seekTo_rejectsUnsupportedOrIgnoredDuration() {
+        val unsupported = controller(FakeBackend(supportsSeek = false))
+        val ignored = controller(FakeBackend(supportsSeek = true))
+
+        assertFalse(unsupported.seekTo(5_000L, 60_000L, ignoreDuration = false))
+        assertFalse(ignored.seekTo(5_000L, 60_000L, ignoreDuration = true))
+    }
+
+    @Test
+    fun cycleRepeat_preservesNoneAllOneSequence() {
+        val backend = FakeBackend(repeatMode = PlaybackStateCompat.REPEAT_MODE_NONE)
+        val controller = controller(backend)
+
+        controller.cycleRepeat()
+        backend.repeatMode = backend.repeatChanges.last()
+        controller.cycleRepeat()
+        backend.repeatMode = backend.repeatChanges.last()
+        controller.cycleRepeat()
+
+        assertEquals(
+            listOf(
+                PlaybackStateCompat.REPEAT_MODE_ALL,
+                PlaybackStateCompat.REPEAT_MODE_ONE,
+                PlaybackStateCompat.REPEAT_MODE_NONE
+            ),
+            backend.repeatChanges
+        )
+    }
+
+    private fun controller(
+        backend: FakeBackend,
+        nowMs: () -> Long = { 1_000L }
+    ) = MusicTransportController(backend, actionMinIntervalMs = 250L, nowMs = nowMs)
+
+    private class FakeBackend(
+        override var supportsSeek: Boolean? = true,
+        override var repeatMode: Int? = PlaybackStateCompat.REPEAT_MODE_NONE
+    ) : MusicTransportController.Backend {
+        override var shuffleMode: Int? = PlaybackStateCompat.SHUFFLE_MODE_NONE
+        var nextCalls = 0
+        var previousCalls = 0
+        var refreshCalls = 0
+        val nativeRadioSeeks = mutableListOf<Boolean>()
+        val seekPositions = mutableListOf<Long>()
+        val repeatChanges = mutableListOf<Int>()
+
+        override fun togglePlayPause(beforeDispatch: () -> Unit): Boolean {
+            beforeDispatch()
+            return true
+        }
+        override fun skipToNext() { nextCalls++ }
+        override fun skipToPrevious() { previousCalls++ }
+        override fun setShuffleMode(mode: Int) { shuffleMode = mode }
+        override fun setRepeatMode(mode: Int) { repeatChanges += mode }
+        override fun seekTo(positionMs: Long) { seekPositions += positionMs }
+        override fun seekNativeRadio(forward: Boolean) { nativeRadioSeeks += forward }
+        override fun requestRefresh() { refreshCalls++ }
+    }
+}

@@ -5,7 +5,6 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.artwork.AlbumArtProcessor
-import com.ruben.launcherruby.features.music.policy.ActionThrottleGate
 import com.ruben.launcherruby.features.music.policy.AutoResumePolicy
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
 import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
@@ -156,15 +155,6 @@ class MusicManager(
 
         private const val NOMBRE_FUENTE_RADIO = "Radio"
 
-        // Cambio de emisora de la radio FM nativa OEM. Verificado en las APKs decompiladas
-        // (com.jancar.radio.FmService.onStartCommand): el servicio es exported y solo reconoce
-        // estas dos actions vía startService → seekStationAsync(freqActual, forward). NO escucha
-        // el broadcast android.intent.action.FM_SEEK. La sesión MediaSession proxy tampoco enruta
-        // skipToNext a la radio de forma fiable, por eso vamos directos al servicio.
-        private const val PKG_RADIO_JANCAR = "com.jancar.radio"
-        private const val FQN_FM_SERVICE_JANCAR = "com.jancar.radio.FmService"
-        private const val ACTION_FM_SEEK_NEXT = "fmradio.seek.next"
-        private const val ACTION_FM_SEEK_PREVIOUS = "fmradio.seek.previous"
         private const val AUTO_RESUME_LAUNCH_WINDOW_MS = 30_000L
         private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
         private const val BLUETOOTH_METADATA_TTL_MS = 5_000L
@@ -383,6 +373,18 @@ class MusicManager(
     private val compatController: android.support.v4.media.session.MediaControllerCompat?
         get() = sessionConnectionController.compatController
 
+    private val transportController = MusicTransportController(
+        backend = AndroidMusicTransportBackend(
+            context = context,
+            mainHandler = mainHandler,
+            activeController = { controladorActivo },
+            compatController = { compatController },
+            onRefreshRequested = ::requestUpdate
+        ),
+        actionMinIntervalMs = MEDIA_ACTION_MIN_INTERVAL_MS,
+        nowMs = SystemClock::elapsedRealtime
+    )
+
     // FIX-BITMAP: escalado/caché de carátula extraído de este God-manager.
     private val albumArt = AlbumArtProcessor()
 
@@ -390,7 +392,6 @@ class MusicManager(
         profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
     private val autoResumeLaunchRequests = AutoResumeLaunchRequests(AUTO_RESUME_LAUNCH_WINDOW_MS)
     private val autoResumeLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
-    private val mediaActionGate = ActionThrottleGate(MEDIA_ACTION_MIN_INTERVAL_MS)
     private var lastMetadataDiagnostic: String? = null
     var onAutoResumeReady: ((String) -> Unit)? = null
     private val nativeSourceCoordinator = MusicNativeSourceCoordinator(
@@ -495,9 +496,10 @@ class MusicManager(
             // la sesión la confirma (o se revierte sola al vencer la ventana). Ver
             // OptimisticPlayPausePolicy y spec 2026-07-05-optimistic-play-pause-design.md.
             val ahora = SystemClock.elapsedRealtime()
-            optimisticPlayPause.onToggleRequested(_state.value.reproduciendo, ahora)
-            if (ctrl.playbackState?.state == PlaybackState.STATE_PLAYING) ctrl.transportControls.pause()
-            else ctrl.transportControls.play()
+            val dispatched = transportController.togglePlayPause {
+                optimisticPlayPause.onToggleRequested(_state.value.reproduciendo, ahora)
+            }
+            if (!dispatched) return
             synchronized(publicationLock) {
                 reemitirConOptimismo(ahora)
             }
@@ -546,41 +548,21 @@ class MusicManager(
 
     /** Alterna shuffle on/off vía MediaControllerCompat. El estado real lo confirma el callback. */
     fun toggleShuffle() {
-        val c = compatController ?: return
-        val activado = c.shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL ||
-                c.shuffleMode == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_GROUP
-        c.transportControls.setShuffleMode(
-            if (activado) android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_NONE
-            else android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL
-        )
+        transportController.toggleShuffle()
     }
 
     /** Cicla repeat: ninguno → todas las pistas → una pista → ninguno. Confirmado por el callback. */
     fun cicloRepeat() {
-        val c = compatController ?: return
-        val siguiente = when (c.repeatMode) {
-            android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE ->
-                android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL
-            android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL,
-            android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_GROUP ->
-                android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ONE
-            else -> android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE
-        }
-        c.transportControls.setRepeatMode(siguiente)
+        transportController.cycleRepeat()
     }
 
     /** Avanza/retrocede dentro de la pista si la sesión anuncia ACTION_SEEK_TO. */
     fun seekTo(positionMs: Long): Boolean {
-        val c = compatController ?: return false
-        val acciones = c.playbackState?.actions ?: 0L
-        if (acciones and android.support.v4.media.session.PlaybackStateCompat.ACTION_SEEK_TO == 0L) return false
-
-        val duracion = _state.value.duracion
-        if (duracion <= 0L || perfilActual()?.ignorarDuracion == true) return false
-
-        c.transportControls.seekTo(positionMs.coerceIn(0L, duracion))
-        requestUpdate()
-        return true
+        return transportController.seekTo(
+            positionMs = positionMs,
+            durationMs = _state.value.duracion,
+            ignoreDuration = perfilActual()?.ignorarDuracion == true
+        )
     }
 
     // ── Controles de emisora ──────────────────────────────────────────────
@@ -590,7 +572,7 @@ class MusicManager(
      *
      * - `true`  → radio FM nativa OEM (com.jancar.radio / com.xyauto.radio / car.radio, o la
      *   fuente RADIO surfaceada por el proxy del IVI). NO es una app MediaSession normal: el
-     *   cambio de emisora va por `startService` a su `FmService` (ver [seekRadioNativa]).
+     *   cambio de emisora se delega al backend OEM, que intenta Binder y luego `FmService`.
      * - `false` → radios/podcasts de terceros (RockFM, Podofo, iVoox, COPE, myTuner…) y cualquier
      *   app de música: son apps MediaSession corrientes y cambian de emisora/pista con el skip
      *   estándar. Aquí NUNCA se toca el FmService de la china.
@@ -598,65 +580,33 @@ class MusicManager(
     private fun esRadioFmNativaOem(): Boolean = perfilActual()?.esRadioNativa == true
 
     fun siguienteEmisora() {
-        if (!mediaActionGate.tryAcquire(SystemClock.elapsedRealtime())) return
-        when {
-            esRadioFmNativaOem() -> seekRadioNativa(siguiente = true)
-            perfilActual()?.usaSkipParaEmisora == true ->
-                controladorActivo?.transportControls?.skipToNext()
-        }
+        transportController.nextStation(
+            isNativeRadio = esRadioFmNativaOem(),
+            radioUsesSkip = perfilActual()?.usaSkipParaEmisora == true
+        )
     }
 
     fun emisoraAnterior() {
-        if (!mediaActionGate.tryAcquire(SystemClock.elapsedRealtime())) return
-        when {
-            esRadioFmNativaOem() -> seekRadioNativa(siguiente = false)
-            perfilActual()?.usaSkipParaEmisora == true ->
-                controladorActivo?.transportControls?.skipToPrevious()
-        }
-    }
-
-    /**
-     * Busca la emisora siguiente/anterior en la radio FM nativa OEM.
-     *
-     * Vía confirmada en las APKs decompiladas (com.jancar.radio.FmService): arranca el servicio
-     * de radio —ya en ejecución mientras suena— con la action de seek. El servicio usa su propia
-     * frecuencia actual y sintoniza la siguiente/anterior emisora válida. Si la radio jancar no
-     * está instalada (otro OEM), recurre al skip de la sesión proxy como último recurso.
-     */
-    private fun seekRadioNativa(siguiente: Boolean) {
-        JancarRadioClient.beginSeekFeedback()
-        if (JancarRadioClient.requestSeek(siguiente) {
-                mainHandler.post { seekRadioNativaFallback(siguiente) }
-            }
-        ) return
-        seekRadioNativaFallback(siguiente)
-    }
-
-    private fun seekRadioNativaFallback(siguiente: Boolean) {
-        val action = if (siguiente) ACTION_FM_SEEK_NEXT else ACTION_FM_SEEK_PREVIOUS
-        val intent = Intent(action).setClassName(PKG_RADIO_JANCAR, FQN_FM_SERVICE_JANCAR)
-        val lanzado = runCatching { context.startService(intent) != null }.getOrDefault(false)
-        if (!lanzado) {
-            controladorActivo?.transportControls?.apply {
-                if (siguiente) skipToNext() else skipToPrevious()
-            }
-        }
+        transportController.previousStation(
+            isNativeRadio = esRadioFmNativaOem(),
+            radioUsesSkip = perfilActual()?.usaSkipParaEmisora == true
+        )
     }
 
     fun siguiente() {
-        if (esRadioActiva()) {
-            siguienteEmisora()
-        } else if (mediaActionGate.tryAcquire(SystemClock.elapsedRealtime())) {
-            controladorActivo?.transportControls?.skipToNext()
-        }
+        transportController.next(
+            isRadioActive = esRadioActiva(),
+            isNativeRadio = esRadioFmNativaOem(),
+            radioUsesSkip = perfilActual()?.usaSkipParaEmisora == true
+        )
     }
 
     fun anterior() {
-        if (esRadioActiva()) {
-            emisoraAnterior()
-        } else if (mediaActionGate.tryAcquire(SystemClock.elapsedRealtime())) {
-            controladorActivo?.transportControls?.skipToPrevious()
-        }
+        transportController.previous(
+            isRadioActive = esRadioActiva(),
+            isNativeRadio = esRadioFmNativaOem(),
+            radioUsesSkip = perfilActual()?.usaSkipParaEmisora == true
+        )
     }
 
     fun seleccionarApp(paquete: String): Boolean {
@@ -681,8 +631,7 @@ class MusicManager(
         autoResumeLaunchRequests.mark(packageName, nowMs)
         nativeSourceCoordinator.recordNativeRadioLaunch(packageName, nowMs)
         val nativeRadioArmed = nativeSourceCoordinator.armNativeRadioAutoReturn(packageName, nowMs)
-        if (nativeRadioArmed) {
-        } else {
+        if (!nativeRadioArmed) {
             intentarAutoResume(controladorActivo)
         }
     }
