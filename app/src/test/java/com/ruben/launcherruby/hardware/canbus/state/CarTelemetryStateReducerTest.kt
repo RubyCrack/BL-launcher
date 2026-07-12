@@ -1,0 +1,118 @@
+package com.ruben.launcherruby.hardware.canbus.state
+
+import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CarTelemetryStateReducerTest {
+    @Test
+    fun autoPrefersLiveObdAndFallsBackToLiveCan() {
+        val live = stateWithDriveData()
+        val resolved = CarTelemetryStateReducer.resolvePriorities(live, CarTelemetryManager.SOURCE_AUTO)
+        assertEquals(2_000, resolved.rpm)
+        assertEquals(60, resolved.velocidad)
+        assertFalse(resolved.timeout)
+
+        val fallback = CarTelemetryStateReducer.resolvePriorities(
+            live.copy(obdTimedOut = true),
+            CarTelemetryManager.SOURCE_AUTO
+        )
+        assertEquals(1_500, fallback.rpm)
+        assertEquals(50, fallback.velocidad)
+        assertFalse(fallback.timeout)
+    }
+
+    @Test
+    fun explicitSourcesUseOnlyTheirAllowedTelemetry() {
+        val state = stateWithDriveData()
+        val autoAi = CarTelemetryStateReducer.resolvePriorities(state, CarTelemetryManager.SOURCE_AUTOAI)
+        assertEquals(1_500, autoAi.rpm)
+        assertEquals(50, autoAi.velocidad)
+
+        val torque = CarTelemetryStateReducer.resolvePriorities(
+            state.copy(obdTimedOut = true),
+            CarTelemetryManager.SOURCE_TORQUE
+        )
+        assertEquals(0, torque.rpm)
+        assertEquals(0, torque.velocidad)
+        assertTrue(torque.timeout)
+    }
+
+    @Test
+    fun canTimeoutTriggersExactlyAtThresholdAndClearsCanFields() {
+        val state = populatedState()
+        val before = CarTelemetryStateReducer.applyTimeouts(
+            state, CarTelemetryManager.SOURCE_AUTO, 9_999L, 0L, 9_999L, 9_999L, 10_000L
+        )
+        assertFalse(before.canTimedOut)
+
+        val expired = CarTelemetryStateReducer.applyTimeouts(
+            state, CarTelemetryManager.SOURCE_AUTO, 10_000L, 0L, 10_000L, 10_000L, 10_000L
+        )
+        assertTrue(expired.canTimedOut)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.canRpm)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.canSpeed)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.lucesEncendidas)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.temperaturaExterior)
+        assertTrue(expired.tempHvacConductor.isNaN())
+    }
+
+    @Test
+    fun driveTimeoutClearsOnlyCanDriveValues() {
+        val state = populatedState()
+        val expired = CarTelemetryStateReducer.applyTimeouts(
+            state, CarTelemetryManager.SOURCE_AUTOAI, 10_000L, 10_000L, 0L, 10_000L, 10_000L
+        )
+        assertFalse(expired.canTimedOut)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.canRpm)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.canSpeed)
+        assertEquals(1, expired.lucesEncendidas)
+        assertEquals(22, expired.temperaturaExterior)
+    }
+
+    @Test
+    fun obdTimeoutClearsObdMetricsAndReevaluatesPriority() {
+        val state = populatedState()
+        val expired = CarTelemetryStateReducer.applyTimeouts(
+            state, CarTelemetryManager.SOURCE_AUTO, 10_000L, 10_000L, 10_000L, 0L, 10_000L
+        )
+        assertTrue(expired.obdTimedOut)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.obdRpm)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.obdSpeed)
+        assertTrue(expired.turboBoost.isNaN())
+        assertTrue(expired.engineLoad.isNaN())
+        assertTrue(expired.batteryVoltage.isNaN())
+        assertTrue(expired.instantConsumption.isNaN())
+        assertEquals(1_500, expired.rpm)
+        assertEquals(50, expired.velocidad)
+    }
+
+    private fun stateWithDriveData() = CarTelemetryManager.CarState(
+        canRpm = 1_500,
+        canSpeed = 50,
+        obdRpm = 2_000,
+        obdSpeed = 60,
+        canTimedOut = false,
+        obdTimedOut = false
+    )
+
+    private fun populatedState() = stateWithDriveData().copy(
+        lucesEncendidas = 1,
+        lucesLargasActivas = 1,
+        frenoActivo = 1,
+        temperaturaExterior = 22,
+        puertaAbierta = 1,
+        rangeKm = 700,
+        tempHvacConductor = 21.5f,
+        turboBoost = 1.2f,
+        engineLoad = 42f,
+        coolantTemp = 88,
+        batteryVoltage = 14.2f,
+        intakeTemp = 30,
+        oilTemp = 90,
+        instantConsumption = 5.5f,
+        avgConsumption = 6.0f
+    )
+}
