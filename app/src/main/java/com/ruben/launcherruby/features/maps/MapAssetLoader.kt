@@ -56,16 +56,16 @@ internal class MapAssetLoader {
             }
         }
 
-        val gen = gate.generation
+        val gen = gate.beginStyleRequest()
         val handler = ensureIoHandler() ?: return
 
         handler.post {
-            if (released.get() || !gate.accepts(gen)) return@post
+            if (released.get() || !gate.acceptsStyle(gen)) return@post
             
             try {
                 val options = MapStyleOptions.loadRawResourceStyle(context, resId)
                 uiHandler.post {
-                    if (released.get() || !gate.accepts(gen)) return@post
+                    if (released.get() || !gate.acceptsStyle(gen)) return@post
                     
                     gate.markStyleLoaded(resId)
                     cachedOptions = options
