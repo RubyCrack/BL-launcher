@@ -39,12 +39,12 @@ class MapRadarDeliveryGateTest {
         assertFalse(gate.accepts(request))
     }
 
-    @Test fun newerRequestRejectsOlderResult() {
+    @Test fun requestsInSameLifecycleRemainValid() {
         val gate = MapRadarDeliveryGate()
         gate.enable()
         val old = requireNotNull(gate.newRequest())
         val current = requireNotNull(gate.newRequest())
-        assertFalse(gate.accepts(old))
+        assertTrue(gate.accepts(old))
         assertTrue(gate.accepts(current))
     }
 
@@ -73,7 +73,7 @@ internal class MapRadarDeliveryGate {
     fun enable() { if (!released) enabled = true }
     fun disable() { enabled = false; generation++ }
     fun release() { released = true; disable() }
-    fun newRequest(): Long? = if (enabled && !released) ++generation else null
+    fun newRequest(): Long? = if (enabled && !released) generation else null
     fun accepts(requestGeneration: Long): Boolean =
         enabled && !released && requestGeneration == generation
 }

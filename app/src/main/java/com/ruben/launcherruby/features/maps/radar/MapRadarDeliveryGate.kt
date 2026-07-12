@@ -19,7 +19,7 @@ internal class MapRadarDeliveryGate {
         disable()
     }
 
-    fun newRequest(): Long? = if (enabled && !released) ++generation else null
+    fun newRequest(): Long? = if (enabled && !released) generation else null
 
     fun accepts(requestGeneration: Long): Boolean =
         enabled && !released && requestGeneration == generation

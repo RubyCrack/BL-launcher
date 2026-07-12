@@ -18,13 +18,13 @@ class MapRadarDeliveryGateTest {
     }
 
     @Test
-    fun newerRequestRejectsOlderResult() {
+    fun requestsInSameLifecycleRemainValid() {
         val gate = MapRadarDeliveryGate()
         gate.enable()
         val old = requireNotNull(gate.newRequest())
         val current = requireNotNull(gate.newRequest())
 
-        assertFalse(gate.accepts(old))
+        assertTrue(gate.accepts(old))
         assertTrue(gate.accepts(current))
     }
 
