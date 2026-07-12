@@ -10,6 +10,7 @@ import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnecti
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.policy.CanHealthRecoveryPolicy
 import com.ruben.launcherruby.hardware.canbus.policy.classifyIcarSample
+import com.ruben.launcherruby.hardware.canbus.state.CarTelemetryStateReducer
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -53,9 +54,7 @@ import kotlin.math.roundToInt
  *  Gestión de múltiples fuentes: CANbus nativo (Jancar/SYU) y OBD-II
  *  vía Torque Pro (Broadcast API).
  *  emitCoalesced: coalescencia a 40ms para evitar flood de StateFlow.
- *  resolverPrioridades: CAN para RPM, OBD para velocidad — la asimetría
- *    es intencionada. El CANbus PSA es más fiable para RPM; OBD evita la
- *    inconsistencia de unidades de velocidad entre fabricantes de head unit.
+ *  La prioridad CAN/OBD y los timeouts se delegan en CarTelemetryStateReducer.
  *  RECEIVER_EXPORTED en API 33+ (Android 13).
  */
 class CarTelemetryManager(
@@ -412,39 +411,6 @@ class CarTelemetryManager(
         return if (raw == null || raw <= -500f) fallback else raw
     }
 
-    /**
-     * Resuelve la prioridad de fuentes para RPM y velocidad.
-     *
-     * Asimetría corregida:
-     *  - RPM: prioridad OBD sobre CAN. Se ha confirmado que la caja CAN (tipo B)
-     *    no emite información del motor (red CAN-C), por lo que las RPM reales
-     *    solo llegan por OBD-II (Torque).
-     *  - Velocidad: prioridad OBD sobre CAN. El CANbus PSA puede emitir
-     *    velocidad en unidades distintas según el fabricante de la head unit;
-     *    OBD-II estandariza en km/h en el PID 0x0D.
-     */
-    private fun resolverPrioridades(state: CarState): CarState {
-        val source = telemetrySource
-        val canEnabled = source != SOURCE_TORQUE
-        val torqueEnabled = source == SOURCE_AUTO || source == SOURCE_TORQUE
-        val resolvedRpm =
-            state.obdRpm.takeIf { torqueEnabled && !state.obdTimedOut && it != UNKNOWN_INT }
-                ?: state.canRpm.takeIf { canEnabled && !state.canTimedOut && it != UNKNOWN_INT }
-                ?: 0
-        val resolvedSpeed =
-            state.obdSpeed.takeIf { torqueEnabled && !state.obdTimedOut && it != UNKNOWN_INT }
-                ?: state.canSpeed.takeIf { canEnabled && !state.canTimedOut && it != UNKNOWN_INT }
-                ?: 0
-        return state.copy(
-            rpm       = resolvedRpm,
-            velocidad = resolvedSpeed,
-            timeout   = when (source) {
-                SOURCE_TORQUE -> state.obdTimedOut
-                else -> state.canTimedOut && (source != SOURCE_AUTO || state.obdTimedOut)
-            }
-        )
-    }
-
     private fun procesarCarinfo(intent: Intent) {
         if (telemetrySource != SOURCE_AUTO) return
         val old = currentState()
@@ -452,7 +418,7 @@ class CarTelemetryManager(
         // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile (fuente del watchdog).
         lastCanEventMs = now
         lastCanDriveEventMs = now
-        val new = resolverPrioridades(old.copy(
+        val new = CarTelemetryStateReducer.resolvePriorities(old.copy(
             canSpeed           = extraerVelocidad(intent, old.canSpeed),
             canRpm             = extraerRpm(intent, old.canRpm),
             lucesEncendidas    = extraerLucesCortas(intent, old.lucesEncendidas),
@@ -464,7 +430,7 @@ class CarTelemetryManager(
             temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
             canTimedOut        = false,
             everReceivedCan    = true
-        ))
+        ), telemetrySource)
         if (new != old) emitCoalesced(new)
     }
 
@@ -474,12 +440,12 @@ class CarTelemetryManager(
         val now = android.os.SystemClock.elapsedRealtime()
         // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile.
         lastCanEventMs = now
-        val new = resolverPrioridades(old.copy(
+        val new = CarTelemetryStateReducer.resolvePriorities(old.copy(
             temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
             tempHvacConductor   = extraerTempHvacConductor(intent, old.tempHvacConductor),
             canTimedOut         = false,
             everReceivedCan     = true
-        ))
+        ), telemetrySource)
         if (new != old) emitCoalesced(new)
     }
 
@@ -557,7 +523,7 @@ class CarTelemetryManager(
             mapPressure = mapPressure,
             lastObdPidName = lastPidName
         )
-        val resolved = resolverPrioridades(new)
+        val resolved = CarTelemetryStateReducer.resolvePriorities(new, telemetrySource)
         if (resolved != old) emitCoalesced(resolved)
     }
 
@@ -638,7 +604,7 @@ class CarTelemetryManager(
             ?: old.coolantTemp
         val nativeAmbient = nativeState.ambientTemp.takeIf(::isValidExteriorTempC)
 
-        val new = resolverPrioridades(old.copy(
+        val new = CarTelemetryStateReducer.resolvePriorities(old.copy(
             canRpm = nativeState.rpm.takeIf { it != UNKNOWN_INT } ?: old.canRpm,
             canSpeed = nativeState.speed.takeIf { it != UNKNOWN_INT } ?: old.canSpeed,
             rangeKm = nativeState.rangeKm.takeIf(::isValidRangeKm) ?: old.rangeKm,
@@ -652,7 +618,7 @@ class CarTelemetryManager(
             coolantTemp = canCoolant,
             canTimedOut = false,
             everReceivedCan = true
-        ))
+        ), telemetrySource)
 
         if (new != old) emitCoalesced(new)
     }
@@ -687,7 +653,7 @@ class CarTelemetryManager(
         if (hasDriveData) lastCanDriveEventMs = now
         val jancarOutsideTemp = decodeJancarOutsideTempC(carServiceState.outsideTempRaw)
 
-        val new = resolverPrioridades(old.copy(
+        val new = CarTelemetryStateReducer.resolvePriorities(old.copy(
             canRpm = carServiceState.rpm.takeIf { it != UNKNOWN_INT } ?: old.canRpm,
             canSpeed = carServiceState.speed.takeIf { it != UNKNOWN_INT } ?: old.canSpeed,
             temperaturaExterior = jancarOutsideTemp ?: old.temperaturaExterior,
@@ -704,20 +670,23 @@ class CarTelemetryManager(
                 ?: old.batteryVoltage,
             canTimedOut = old.canTimedOut && !classification.refreshesCanHealth,
             everReceivedCan = old.everReceivedCan || classification.refreshesCanHealth
-        ))
+        ), telemetrySource)
 
         if (new != old) emitCoalesced(new)
     }
 
     override fun onWatchdogTick(nowMs: Long) {
         val old = currentState()
-        var new = old
-
         checkNativeCanHealth(nowMs)
-        new = checkCanTimeout(nowMs, old, new)
-        new = checkCanDriveTimeout(nowMs, old, new)
-        new = checkObdTimeout(nowMs, old, new)
-        new = resolverPrioridades(new)
+        val new = CarTelemetryStateReducer.applyTimeouts(
+            state = old,
+            source = telemetrySource,
+            nowMs = nowMs,
+            lastCanEventMs = lastCanEventMs,
+            lastCanDriveEventMs = lastCanDriveEventMs,
+            lastObdEventMs = lastObdEventMs,
+            timeoutMs = SOURCE_TIMEOUT_MS
+        )
         if (new != old) emitCoalesced(new)
     }
 
@@ -728,58 +697,6 @@ class CarTelemetryManager(
             reason = "connected_without_useful_dashboard_data",
             attempt = recovery.attempt
         )
-    }
-
-    private fun checkCanTimeout(now: Long, old: CarState, current: CarState): CarState {
-        if (!old.canTimedOut && now - lastCanEventMs >= SOURCE_TIMEOUT_MS) {
-            return current.copy(
-                lucesEncendidas     = UNKNOWN_INT,
-                lucesLargasActivas  = UNKNOWN_INT,
-                frenoActivo         = UNKNOWN_INT,
-                temperaturaExterior = UNKNOWN_INT,
-                puertaAbierta       = UNKNOWN_INT,
-                rangeKm             = UNKNOWN_INT,
-                tempHvacConductor   = UNKNOWN_FLOAT,
-                canRpm              = UNKNOWN_INT,
-                canSpeed            = UNKNOWN_INT,
-                canTimedOut         = true
-            )
-        }
-        return current
-    }
-
-    private fun checkCanDriveTimeout(now: Long, old: CarState, current: CarState): CarState {
-        if (!old.canTimedOut &&
-            now - lastCanDriveEventMs >= SOURCE_TIMEOUT_MS &&
-            (old.canRpm != UNKNOWN_INT || old.canSpeed != UNKNOWN_INT)
-        ) {
-            return current.copy(
-                canRpm   = UNKNOWN_INT,
-                canSpeed = UNKNOWN_INT
-            )
-        }
-        return current
-    }
-
-    private fun checkObdTimeout(now: Long, old: CarState, current: CarState): CarState {
-        if (!old.obdTimedOut && now - lastObdEventMs >= SOURCE_TIMEOUT_MS) {
-            return current.copy(
-                turboBoost     = UNKNOWN_FLOAT,
-                engineLoad     = UNKNOWN_FLOAT,
-                coolantTemp    = UNKNOWN_INT,
-                batteryVoltage = UNKNOWN_FLOAT,
-                intakeTemp     = UNKNOWN_INT,
-                oilTemp        = UNKNOWN_INT,
-                // Consumo se limpia al caer OBD; si la CAN sigue viva, su siguiente
-                // frame de dashboard lo repuebla. Igual criterio en checkCanTimeout.
-                instantConsumption = UNKNOWN_FLOAT,
-                avgConsumption     = UNKNOWN_FLOAT,
-                obdRpm         = UNKNOWN_INT,
-                obdSpeed       = UNKNOWN_INT,
-                obdTimedOut    = true
-            )
-        }
-        return current
     }
 
     fun dumpTelemetryState() { /* ... */ }
