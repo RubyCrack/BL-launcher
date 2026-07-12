@@ -2,8 +2,7 @@ package com.ruben.launcherruby.features.maps
 
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.features.maps.data.RadarRepository
-import com.ruben.launcherruby.features.maps.render.RadarOverlayManager
+import com.ruben.launcherruby.features.maps.radar.MapRadarCoordinator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
@@ -73,10 +72,8 @@ import kotlin.math.abs
  *         Reemplazado por AtomicReference<WeakReference<MapManager>?>,
  *         eliminando el data race sin bloquear.
  *
- *  FIX-RADAR-NULL-MAP  consultarRadaresSiProcede() usaba ZOOM_NORMAL como
- *         fallback si googleMap era null, disparando consultas de radar
- *         antes de que el mapa estuviese listo. Ahora hace early return
- *         si googleMap == null.
+ *  La consulta, el watchdog y la entrega de radares se delegan en
+ *  MapRadarCoordinator; este manager conserva únicamente mapa, GPS y cámara.
  *
  * FIXES heredados de v6.0:
  *
@@ -215,8 +212,6 @@ class MapManager(
     // el throttle y nunca dedupaban → ~60% del log CAN era ruido. Separarlos restaura el límite de 5 s.
     private var ultimoRadarRelevantLogMs: Long = 0L
     private var ultimaFirmaRadarRelevant: String = ""
-    private var ultimoRadarSkippedLogMs: Long = 0L
-    private var ultimaFirmaRadarSkipped: String = ""
 
     // FIX-DISTBUFFER: pre-allocado para Location.distanceBetween en moverCamaraSiNecesario.
     private val distBuffer = FloatArray(1)
@@ -297,9 +292,7 @@ class MapManager(
         })
     }
 
-    private val radarRepo    = RadarRepository()
-    private val radarOverlay = RadarOverlayManager()
-    private var radaresActivos = true
+    private val radarCoordinator = MapRadarCoordinator()
     private val assetLoader = MapAssetLoader()
 
     // FIX-GPS-SNAPSHOT: un único campo @Volatile con snapshot inmutable
@@ -365,12 +358,7 @@ class MapManager(
     }
 
     fun setRadaresActivos(activos: Boolean) {
-        if (radaresActivos == activos) return
-        radaresActivos = activos
-        if (!activos) {
-            radarRepo.cancelar()
-            radarOverlay.limpiar(resetAnchor = true)
-        }
+        radarCoordinator.setEnabled(activos)
     }
 
     // THERMAL-CAM: en WARM/HOT la cámara sigue la posición a ~5 Hz y con umbral de
@@ -382,7 +370,7 @@ class MapManager(
     }
 
     fun setAnimacionesDecorativas(activas: Boolean) {
-        radarOverlay.setAnimacionesDecorativas(activas)
+        radarCoordinator.setDecorativeAnimations(activas)
     }
 
     fun liberar() {
@@ -399,8 +387,7 @@ class MapManager(
         animadorMarcador.removeAllListeners()
         animadorMarcador.cancel()
 
-        radarRepo.cancelar()
-        radarOverlay.liberar()
+        radarCoordinator.release()
         uiHandler.removeCallbacksAndMessages(null)
 
         assetLoader.release()
@@ -423,8 +410,6 @@ class MapManager(
         ultimoGpsDiagnosticLogMs = 0L
         ultimoRadarRelevantLogMs = 0L
         ultimaFirmaRadarRelevant = ""
-        ultimoRadarSkippedLogMs = 0L
-        ultimaFirmaRadarSkipped = ""
     }
 
     override fun onMapReady(map: GoogleMap) {
@@ -435,7 +420,7 @@ class MapManager(
         // FIX-PREFS-GETPREFS: usar prefsManager de instancia en lugar de getPrefs() que abría
         // un SharedPreferences adicional. Consistente con el resto de lecturas de configuración
         // en onMapReady() (FIX-PREFS-ALLOC heredado de v6.2).
-        radaresActivos = prefsManager.getBoolean(Prefs.Key.RADAR_ON, true)
+        radarCoordinator.setEnabled(prefsManager.getBoolean(Prefs.Key.RADAR_ON, true))
 
         map.uiSettings.isCompassEnabled      = false
         map.uiSettings.isMapToolbarEnabled   = false
@@ -467,7 +452,7 @@ class MapManager(
 
         iconoCoche = null
         crearIconoCocheAsync()
-        radarOverlay.inicializar()
+        radarCoordinator.initialize()
         aplicarEstiloMapa()
 
         // FIX-CAMERA-INIT: centrar la cámara en la última posición conocida
@@ -595,11 +580,11 @@ class MapManager(
         miUbicacion = nuevaPosicion
         iniciarInterpolacionMarcador(nuevaPosicion)
 
-        consultarRadaresSiProcede(location, nuevoLat, nuevoLng)
+        radarCoordinator.queryIfNeeded(googleMap, location, nuevoLat, nuevoLng)
         actualizarSafetyState(location, tieneBearing, bearingGps)
 
         googleMap?.let { map ->
-            radarOverlay.animarRadarCercano(map, location)
+            radarCoordinator.animateNearby(map, location)
         }
     }
 
@@ -617,7 +602,7 @@ class MapManager(
 
     private fun actualizarSafetyState(location: Location, tieneBearing: Boolean, bearingGps: Float) {
         val bearing = if (tieneBearing) bearingGps else null
-        val radar = radarOverlay.radarRelevante(location, bearing)
+        val radar = radarCoordinator.relevantRadar(location, bearing)
         MapSafetyState.update(
             headingDegrees = bearing,
             hasHeading = tieneBearing,
@@ -633,62 +618,6 @@ class MapManager(
         // Ahora el primer fix pasa el mismo filtro de precisión; mientras tanto se
         // mantiene la ubicación configurada (centrarEnUbicacionConfigurada).
         return positionController.acceptsLocation(location.hasAccuracy(), location.accuracy)
-    }
-
-    /**
-     * Dispara la consulta de radares si el zoom y la distancia lo requieren.
-     * FIX-RADAR-NULL-MAP: early return si googleMap == null. Antes se usaba
-     * ZOOM_NORMAL como fallback, que está por encima de MIN_ZOOM_LEVEL,
-     * disparando consultas antes de que el mapa estuviese inicializado.
-     *
-     * FIX-SIDEEFFECT-VISIBLE: liberarSiColgado() se llama explícitamente antes
-     * de puedeConsultar(). El watchdog ya no está oculto dentro de puedeConsultar().
-     */
-    private fun consultarRadaresSiProcede(location: Location, lat: Double, lng: Double) {
-        if (!radaresActivos) return
-        val map = googleMap ?: return          // FIX-RADAR-NULL-MAP
-        val zoom = map.cameraPosition.zoom
-        if (!radarOverlay.shouldRefresh(location, zoom)) {
-            registrarRadarQuerySkipped("no_refresh_zoom_or_distance", location, zoom)
-            return
-        }
-
-        // Libera primero si hay una consulta colgada, luego comprueba si podemos lanzar.
-        radarRepo.liberarSiColgado()
-        if (!radarRepo.puedeConsultar()) {
-            registrarRadarQuerySkipped("repo_busy_or_backoff", location, zoom)
-            return
-        }
-        registrarRadarQueryStart(location, zoom)
-
-        // FIX-RADAR-CB-LEAK: el callback corre en el pool de OkHttp (cliente estático de
-        // proceso). Si capturaba `this` fuerte, una consulta en vuelo durante onDestroy mantenía
-        // vivo el MapManager —y con él mapView→Activity— hasta que la respuesta terminara (hasta
-        // ~25s con [timeout:10] + readTimeout 15s). Con WeakReference el GC puede reclamar el
-        // manager destruido de inmediato; si sigue vivo, entrega en Main con los guards habituales.
-        // Tampoco capturamos `map`: se resuelve desde googleMap dentro de entregarRadares.
-        val self = WeakReference(this)
-        radarRepo.consultar(
-            lat = lat,
-            lng = lng,
-            onResultado = { radares ->
-                self.get()?.entregarRadares(radares, location)
-            },
-            onError = { reason ->
-                self.get()?.registrarRadarQueryError(reason, location)
-            }
-        )
-    }
-
-    // AUDIT Codex mapas #3: RadarRepository invoca el callback en el hilo IO de OkHttp.
-    // radarOverlay.actualizar() muta estado de mapa (Main): posteamos a Main.
-    private fun entregarRadares(radares: List<RadarRepository.RadarInfo>, location: Location) {
-        uiHandler.post {
-            if (liberado.get() || !radaresActivos) return@post
-            val map = googleMap ?: return@post
-            registrarRadarQueryResult(radares, location)
-            radarOverlay.actualizar(map, radares, location)
-        }
     }
 
     private fun iniciarInterpolacionMarcador(destino: LatLng) {
@@ -814,50 +743,6 @@ class MapManager(
             )
     }
 
-    private fun registrarRadarQueryResult(radares: List<RadarRepository.RadarInfo>, location: Location) {
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
-        val firstTitle = radares.firstOrNull()?.titulo?.let(::sanitizeLogValue) ?: "--"
-        CanBusDiagnosticLogger.log(
-            "RADAR_QUERY_RESULT detected=${radares.isNotEmpty()} count=${radares.size} " +
-                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)} " +
-                "firstTitle=$firstTitle"
-        )
-    }
-
-    private fun registrarRadarQueryStart(location: Location, zoom: Float) {
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
-        CanBusDiagnosticLogger.log(
-            "RADAR_QUERY_START zoom=${formatFloat(zoom)} activeMarkers=${radarOverlay.activeRadarCount()} " +
-                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
-        )
-    }
-
-    private fun registrarRadarQuerySkipped(reason: String, location: Location, zoom: Float) {
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
-        val signature = "skip:$reason:${radarOverlay.activeRadarCount()}"
-        val now = SystemClock.elapsedRealtime()
-        if (signature == ultimaFirmaRadarSkipped &&
-            now - ultimoRadarSkippedLogMs < RADAR_DIAGNOSTIC_MIN_INTERVAL_MS
-        ) {
-            return
-        }
-        ultimaFirmaRadarSkipped = signature
-        ultimoRadarSkippedLogMs = now
-        CanBusDiagnosticLogger.log(
-            "RADAR_QUERY_SKIPPED reason=$reason zoom=${formatFloat(zoom)} " +
-                "activeMarkers=${radarOverlay.activeRadarCount()} " +
-                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
-        )
-    }
-
-    private fun registrarRadarQueryError(reason: String, location: Location) {
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
-        CanBusDiagnosticLogger.log(
-            "RADAR_QUERY_ERROR reason=${sanitizeLogValue(reason)} " +
-                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
-        )
-    }
-
     private fun registrarRadarDiagnostic(
         location: Location,
         bearing: Float?,
@@ -865,7 +750,7 @@ class MapManager(
     ) {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
 
-        val activeMarkers = radarOverlay.activeRadarCount()
+        val activeMarkers = radarCoordinator.activeRadarCount()
         val reason = when {
             radar != null -> "selected"
             activeMarkers == 0 -> "none_loaded"
