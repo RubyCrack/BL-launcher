@@ -1,0 +1,140 @@
+package com.ruben.launcherruby.features.maps
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.util.Log
+import com.google.android.gms.maps.model.BitmapDescriptor
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
+import com.google.android.gms.maps.model.MapStyleOptions
+import com.ruben.launcherruby.R
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal class MapAssetLoader {
+    companion object {
+        private const val TAG = "MapAssetLoader"
+        private const val COCHE_ANCHO_PX = 48
+        private const val COCHE_ALTO_PX = 80
+    }
+
+    private val gate = MapAssetLoadGate()
+    private val released = AtomicBoolean(false)
+
+    // Caché en memoria protegida por el hilo principal
+    private var cachedOptions: MapStyleOptions? = null
+    private var cachedBitmap: Bitmap? = null
+    private var cachedIcon: BitmapDescriptor? = null
+
+    private var ioThread: HandlerThread? = null
+    private var ioHandler: Handler? = null
+    private val uiHandler = Handler(Looper.getMainLooper())
+
+    @androidx.annotation.MainThread
+    private fun ensureIoHandler(): Handler? {
+        if (released.get()) return null
+        ioHandler?.let { return it }
+
+        val thread = HandlerThread("MapAssetLoader-IO", android.os.Process.THREAD_PRIORITY_BACKGROUND).apply {
+            start()
+        }
+        ioThread = thread
+        return Handler(thread.looper).also { ioHandler = it }
+    }
+
+    @androidx.annotation.MainThread
+    fun loadStyle(resId: Int, context: Context, onLoaded: (MapStyleOptions) -> Unit) {
+        if (released.get()) return
+
+        // 1. Verificamos si ya está cargado y tenemos caché
+        if (!gate.shouldLoadStyle(resId)) {
+            cachedOptions?.let {
+                onLoaded(it)
+                return
+            }
+        }
+
+        val gen = gate.generation
+        val handler = ensureIoHandler() ?: return
+
+        handler.post {
+            if (released.get() || !gate.accepts(gen)) return@post
+            
+            try {
+                val options = MapStyleOptions.loadRawResourceStyle(context, resId)
+                uiHandler.post {
+                    if (released.get() || !gate.accepts(gen)) return@post
+                    
+                    gate.markStyleLoaded(resId)
+                    cachedOptions = options
+                    onLoaded(options)
+                }
+            } catch (e: Exception) {
+                MapDiagnostics.markError("Map style: ${e.message ?: e.javaClass.simpleName}")
+                Log.e(TAG, "No se pudo cargar el estilo JSON: $e")
+            }
+        }
+    }
+
+    @androidx.annotation.MainThread
+    fun loadCarIcon(context: Context, onLoaded: (Bitmap, BitmapDescriptor) -> Unit) {
+        if (released.get()) return
+
+        // 1. Verificamos caché
+        val currentBitmap = cachedBitmap
+        val currentIcon = cachedIcon
+        if (currentBitmap != null && currentIcon != null) {
+            onLoaded(currentBitmap, currentIcon)
+            return
+        }
+
+        val gen = gate.generation
+        val handler = ensureIoHandler() ?: return
+
+        handler.post {
+            if (released.get() || !gate.accepts(gen)) return@post
+
+            val (scaled, desc) = try {
+                val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+                val original = BitmapFactory.decodeResource(context.resources, R.drawable.ic_c4, opts)
+                val bmp = Bitmap.createScaledBitmap(original, COCHE_ANCHO_PX, COCHE_ALTO_PX, true)
+                if (original !== bmp) original.recycle()
+                bmp to BitmapDescriptorFactory.fromBitmap(bmp)
+            } catch (e: Exception) {
+                MapDiagnostics.markError("Map car icon: ${e.message ?: e.javaClass.simpleName}")
+                Log.e(TAG, "No se pudo cargar ic_c4.png: $e")
+                null to null
+            }
+
+            uiHandler.post {
+                if (released.get() || !gate.accepts(gen) || desc == null || scaled == null) {
+                    scaled?.recycle()
+                    return@post
+                }
+                
+                cachedBitmap = scaled
+                cachedIcon = desc
+                onLoaded(scaled, desc)
+            }
+        }
+    }
+
+    @androidx.annotation.MainThread
+    fun release() {
+        if (released.getAndSet(true)) return
+
+        gate.close()
+        
+        ioThread?.quitSafely()
+        ioThread = null
+        ioHandler = null
+        uiHandler.removeCallbacksAndMessages(null)
+
+        cachedBitmap?.recycle()
+        cachedBitmap = null
+        cachedIcon = null
+        cachedOptions = null
+    }
+}

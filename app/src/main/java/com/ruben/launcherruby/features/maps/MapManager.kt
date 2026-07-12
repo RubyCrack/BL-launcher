@@ -187,10 +187,6 @@ class MapManager(
     private var esModoNocheActivo  = true
     private var modoEstiloUsuario  = "auto"
 
-    // FIX-BITMAP-RACE: bitmapCoche solo se asigna y lee en Main thread.
-    private var bitmapCoche: Bitmap? = null
-
-    // Todos los campos siguientes se leen y escriben únicamente en Main thread.
     private var ultimoBearing:        Float  = 0f
     private var ultimoBearingJNI:     Float  = -1f
 
@@ -304,10 +300,7 @@ class MapManager(
     private val radarRepo    = RadarRepository()
     private val radarOverlay = RadarOverlayManager()
     private var radaresActivos = true
-    private var ioThread: HandlerThread? = null
-    private var ioHandler: Handler? = null
-    private var estiloCacheResId: Int = 0
-    private var estiloCacheOptions: MapStyleOptions? = null
+    private val assetLoader = MapAssetLoader()
 
     // FIX-GPS-SNAPSHOT: un único campo @Volatile con snapshot inmutable
     // sustituye los 6 campos @Volatile independientes. La asignación de
@@ -410,12 +403,7 @@ class MapManager(
         radarOverlay.liberar()
         uiHandler.removeCallbacksAndMessages(null)
 
-        // PERF: detener el HandlerThread de IO solo si llegó a crearse.
-        val thread = ioThread
-        ioHandler?.removeCallbacksAndMessages(null)
-        ioHandler = null
-        ioThread = null
-        if (thread?.isAlive == true) thread.quitSafely()
+        assetLoader.release()
 
         mapView?.onDestroy()
         // FIX-MAPVIEW-LEAK: soltar el MapView (y el GoogleMap que cuelga de él) tras onDestroy.
@@ -425,11 +413,7 @@ class MapManager(
         mapView = null
         googleMap = null
 
-        // Orden correcto: anular descriptor antes de reciclar el bitmap.
-        // FIX-BITMAP-RACE: bitmapCoche solo se toca en Main → recycle seguro.
         iconoCoche = null
-        bitmapCoche?.recycle()
-        bitmapCoche = null
         gpsSnapshot = null
         gpsUpdatePending.set(false)
 
@@ -496,56 +480,13 @@ class MapManager(
         }
     }
 
-    // PERF: HandlerThread reutilizable para IO de mapa (estilo JSON + bitmap coche).
-    // FIX-SYNC-INNECESARIO: @Synchronized eliminado. ensureIoHandler() solo se llama
-    // desde postIo(), y postIo() solo se invoca desde Main thread (onMapReady →
-    // aplicarEstiloMapa, crearIconoCocheAsync). El monitor lock sobre `this` era
-    // trabajo innecesario en el hilo más saturado del head unit.
-    @androidx.annotation.MainThread
-    private fun ensureIoHandler(): Handler? {
-        if (liberado.get()) return null
-        ioHandler?.let { return it }
-
-        val thread = HandlerThread("MapManager-IO", android.os.Process.THREAD_PRIORITY_BACKGROUND)
-            .also { it.start() }
-        ioThread = thread
-        return Handler(thread.looper).also { ioHandler = it }
-    }
-
-    private fun postIo(task: () -> Unit) {
-        val handler = ensureIoHandler() ?: return
-        handler.post {
-            if (!liberado.get()) task()
-        }
-    }
-
-    /**
-     * FIX-STYLE-IO: loadRawResourceStyle() lee JSON desde res/raw en eMMC lento.
-     * Movido a ioHandler para no bloquear Main.
-     */
     private fun aplicarEstiloMapa() {
-        val map   = googleMap ?: return
+        val map = googleMap ?: return
         val resId = resolverEstiloMapaResId()
-        if (estiloCacheResId == resId) {
-            estiloCacheOptions?.let { options ->
+        
+        assetLoader.loadStyle(resId, context) { options ->
+            if (!liberado.get() && googleMap === map && resolverEstiloMapaResId() == resId) {
                 aplicarOpcionesEstilo(map, options)
-                return
-            }
-        }
-        val ctx = context
-        postIo {
-            try {
-                val options = MapStyleOptions.loadRawResourceStyle(ctx, resId)
-                uiHandler.post {
-                    if (!liberado.get() && googleMap === map && resolverEstiloMapaResId() == resId) {
-                        estiloCacheResId = resId
-                        estiloCacheOptions = options
-                        aplicarOpcionesEstilo(map, options)
-                    }
-                }
-            } catch (e: Exception) {
-                MapDiagnostics.markError("Map style: ${e.message ?: e.javaClass.simpleName}")
-                Log.e(TAG, "No se pudo cargar el estilo JSON: $e")
             }
         }
     }
@@ -593,35 +534,11 @@ class MapManager(
         }
     }
 
-    /**
-     * FIX-ICON-IO: BitmapFactory en ioHandler para no bloquear Main.
-     * FIX-BITMAP-RACE: bitmapCoche asignado dentro del uiHandler.post final.
-     */
     private fun crearIconoCocheAsync() {
-        val ctx = context
-        postIo {
-            val (scaled, desc) = try {
-                val opts     = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
-                val original = BitmapFactory.decodeResource(ctx.resources, R.drawable.ic_c4, opts)
-                val bmp      = Bitmap.createScaledBitmap(original, COCHE_ANCHO_PX, COCHE_ALTO_PX, true)
-                if (original !== bmp) original.recycle()
-                bmp to BitmapDescriptorFactory.fromBitmap(bmp)
-            } catch (e: Exception) {
-                MapDiagnostics.markError("Map car icon: ${e.message ?: e.javaClass.simpleName}")
-                Log.e(TAG, "No se pudo cargar ic_c4.png: $e")
-                null to null
-            }
-
-            uiHandler.post {
-                if (liberado.get() || desc == null || scaled == null) {
-                    scaled?.recycle()
-                    return@post
-                }
-                // FIX-BITMAP-RACE: ambas asignaciones en Main — recycle en liberar() es seguro.
-                bitmapCoche = scaled
-                iconoCoche  = desc
-                marcadorPosicion?.setIcon(desc)
-            }
+        assetLoader.loadCarIcon(context) { _, desc ->
+            if (liberado.get()) return@loadCarIcon
+            iconoCoche = desc
+            marcadorPosicion?.setIcon(desc)
         }
     }
 
