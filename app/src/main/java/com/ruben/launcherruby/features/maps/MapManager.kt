@@ -80,8 +80,7 @@ import kotlin.math.abs
  *
  * FIXES heredados de v6.0:
  *
- *  FIX-BEARING-RACE   ultimoBearing, duracionAnimacionActual y
- *         ultimoTickGpsTime se escriben dentro de uiHandler.post.
+ *  FIX-BEARING-RACE   Estado de bearing e interpolación se escribe dentro de uiHandler.post.
  *  FIX-BITMAP-RACE    bitmapCoche asignado solo en Main (uiHandler.post).
  *  FIX-ANIM-DEST-NULL animDestino nullable con guard en UpdateListener.
  *  FIX-LATLNG-ALLOC   Comparación Manhattan en lugar de LatLng alloc por frame.
@@ -196,7 +195,6 @@ class MapManager(
     private var ultimoBearingJNI:     Float  = -1f
 
     // FIX-BEARING-RACE: escritura dentro de uiHandler.post en procesarTickGpsEnMain.
-    private var ultimoTickGpsTime:        Long   = 0L
     private var duracionAnimacionActual:  Long   = DURACION_INTERP_MS
 
     private var posDesde:       LatLng? = null
@@ -214,7 +212,6 @@ class MapManager(
     private var ultimaCamaraPosicion: LatLng? = null
     private var ultimoCamaraBearing:  Float   = -1f
     private var autoCenterPausedUntilMs: Long = 0L
-    private var ultimoCameraFollowFrameMs: Long = 0L
     private var ultimaVelocidadMps: Float = 0f
     private var ultimoGpsDiagnosticLogMs: Long = 0L
     // Cada emisor de radar tiene su PROPIO par firma+timestamp. Antes compartían uno solo, así que
@@ -227,6 +224,19 @@ class MapManager(
 
     // FIX-DISTBUFFER: pre-allocado para Location.distanceBetween en moverCamaraSiNecesario.
     private val distBuffer = FloatArray(1)
+    private val positionController = MapPositionController(
+        maxAccuracyM = LOCATION_ACCURACY_MAX_M,
+        movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,
+        stationaryMarkerDeadbandM = MARKER_STATIONARY_DEADBAND_M,
+        cameraMovementThresholdM = UMBRAL_CAM_MOVIMIENTO_M,
+        calmCameraMovementThresholdM = UMBRAL_CAM_MOVIMIENTO_CALMADO_M,
+        cameraBearingThresholdDegrees = UMBRAL_CAM_ROTACION_GRADOS,
+        cameraFrameIntervalMs = CAMERA_FOLLOW_MIN_FRAME_MS,
+        calmCameraFrameIntervalMs = CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS,
+        minAnimationDurationMs = 100L,
+        maxAnimationDurationMs = 2_000L,
+        defaultAnimationDurationMs = DURACION_INTERP_MS
+    )
 
     private val animadorMarcador: ValueAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
         duration     = DURACION_INTERP_MS
@@ -378,12 +388,6 @@ class MapManager(
         camaraCalmadaPorTemperatura = calmada
     }
 
-    private fun umbralCamaraMovimientoM(): Float =
-        if (camaraCalmadaPorTemperatura) UMBRAL_CAM_MOVIMIENTO_CALMADO_M else UMBRAL_CAM_MOVIMIENTO_M
-
-    private fun cameraFollowMinFrameMs(): Long =
-        if (camaraCalmadaPorTemperatura) CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS else CAMERA_FOLLOW_MIN_FRAME_MS
-
     fun setAnimacionesDecorativas(activas: Boolean) {
         radarOverlay.setAnimacionesDecorativas(activas)
     }
@@ -431,7 +435,6 @@ class MapManager(
 
         ultimaCamaraPosicion = null
         ultimoCamaraBearing  = -1f
-        ultimoCameraFollowFrameMs = 0L
         ultimaVelocidadMps = 0f
         ultimoGpsDiagnosticLogMs = 0L
         ultimoRadarRelevantLogMs = 0L
@@ -663,18 +666,11 @@ class MapManager(
         ahoraMs: Long
     ) {
         val velocidadGps = if (location.hasSpeed()) location.speed else 0f
-        val velocidadInferida = calcularVelocidadInferida(nuevoLat, nuevoLng, ahoraMs)
-        ultimaVelocidadMps = maxOf(velocidadGps, velocidadInferida)
+        val distanciaInferida = calcularDistanciaDesdeUltimaPosicion(nuevoLat, nuevoLng)
+        positionController.resolveTick(ahoraMs, velocidadGps, distanciaInferida)
+        ultimaVelocidadMps = positionController.effectiveSpeedMps
+        duracionAnimacionActual = positionController.animationDurationMs
         registrarMuestraGpsDiagnostic(location, nuevoLat, nuevoLng, tieneBearing, bearingGps, ahoraMs)
-
-        if (ultimoTickGpsTime > 0L) {
-            // FIX-INTERPOLATOR-LAG: Permitir tiempos de interpolación bajos (hasta 100ms).
-            // Forzar un mínimo de 700ms causaba que en radios con GPS a 5Hz o 10Hz
-            // el marcador se moviera a 1/7 de su velocidad real, acumulando un lag
-            // progresivo kilométrico a velocidades de autopista.
-            duracionAnimacionActual = (ahoraMs - ultimoTickGpsTime).coerceIn(100L, 2000L)
-        }
-        ultimoTickGpsTime = ahoraMs
 
         if (tieneBearing) ultimoBearing = bearingGps
 
@@ -690,11 +686,8 @@ class MapManager(
         }
     }
 
-    private fun calcularVelocidadInferida(nuevoLat: Double, nuevoLng: Double, ahoraMs: Long): Float {
+    private fun calcularDistanciaDesdeUltimaPosicion(nuevoLat: Double, nuevoLng: Double): Float {
         val posicionAnterior = miUbicacion ?: return 0f
-        val deltaMs = ahoraMs - ultimoTickGpsTime
-        if (deltaMs <= 0L) return 0f
-
         Location.distanceBetween(
             posicionAnterior.latitude,
             posicionAnterior.longitude,
@@ -702,8 +695,7 @@ class MapManager(
             nuevoLng,
             distBuffer
         )
-        val distanciaM = distBuffer[0]
-        return distanciaM / (deltaMs / 1_000f)
+        return distBuffer[0]
     }
 
     private fun actualizarSafetyState(location: Location, tieneBearing: Boolean, bearingGps: Float) {
@@ -723,7 +715,7 @@ class MapManager(
         // accuracy pésima (p.ej. fix de red a varios km) → cámara saltando lejos.
         // Ahora el primer fix pasa el mismo filtro de precisión; mientras tanto se
         // mantiene la ubicación configurada (centrarEnUbicacionConfigurada).
-        return !location.hasAccuracy() || location.accuracy <= LOCATION_ACCURACY_MAX_M
+        return positionController.acceptsLocation(location.hasAccuracy(), location.accuracy)
     }
 
     /**
@@ -816,7 +808,7 @@ class MapManager(
                     destino.latitude, destino.longitude,
                     distBuffer
                 )
-                if (distBuffer[0] < MARKER_STATIONARY_DEADBAND_M) return
+                if (!positionController.shouldAnimateMarker(ultimaVelocidadMps, distBuffer[0])) return
             }
         }
 
@@ -836,32 +828,26 @@ class MapManager(
         if (isAutoCenterPaused()) return
 
         if (ultimaVelocidadMps >= CAMERA_SMOOTH_MIN_SPEED_MPS) {
-            seguirCamaraSuave(posicion, bearing)
+            val now = SystemClock.elapsedRealtime()
+            if (!positionController.shouldFollowMovingCamera(
+                    now,
+                    camaraCalmadaPorTemperatura,
+                    hasPreviousPosition = ultimaCamaraPosicion != null
+                )
+            ) return
+            ultimaCamaraPosicion = posicion
+            ultimoCamaraBearing = bearing
+            actualizarCamaraEnVivo(posicion, bearing)
             return
         }
 
-        val posicionCambioSuficiente = ultimaCamaraPosicion == null ||
-                distanciaLatLng(posicion, ultimaCamaraPosicion!!) >= umbralCamaraMovimientoM()
+        val shouldMove = ultimaCamaraPosicion == null || positionController.shouldMoveStationaryCamera(
+            distanceM = distanciaLatLng(posicion, ultimaCamaraPosicion!!),
+            bearingDeltaDegrees = distanciaAngularAbs(bearing, ultimoCamaraBearing),
+            calm = camaraCalmadaPorTemperatura
+        )
+        if (!shouldMove) return
 
-        val bearingCambioSuficiente = distanciaAngularAbs(bearing, ultimoCamaraBearing) >=
-                UMBRAL_CAM_ROTACION_GRADOS
-
-        if (!posicionCambioSuficiente && !bearingCambioSuficiente) return
-
-        ultimaCamaraPosicion = posicion
-        ultimoCamaraBearing  = bearing
-        actualizarCamaraEnVivo(posicion, bearing)
-    }
-
-    private fun seguirCamaraSuave(posicion: LatLng, bearing: Float) {
-        val now = SystemClock.elapsedRealtime()
-        if (ultimaCamaraPosicion != null &&
-            now - ultimoCameraFollowFrameMs < cameraFollowMinFrameMs()
-        ) {
-            return
-        }
-
-        ultimoCameraFollowFrameMs = now
         ultimaCamaraPosicion = posicion
         ultimoCamaraBearing  = bearing
         actualizarCamaraEnVivo(posicion, bearing)
