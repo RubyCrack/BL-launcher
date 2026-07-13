@@ -28,7 +28,8 @@ import com.ruben.launcherruby.databinding.ActivityMainBinding
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.ui.common.AlertUtils
-import com.ruben.launcherruby.core.startup.BootSessionPolicy
+import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
+import com.ruben.launcherruby.core.startup.SharedPreferencesProfileSessionStore
 import com.ruben.launcherruby.ui.common.image.ImageDecode
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.core.prefs.getSafeFloat
@@ -60,6 +61,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: SharedPreferences
     private val profilePrefs by lazy { ProfilePrefsManager(this) }
+    private val profileSessionCoordinator by lazy {
+        ProfileSessionCoordinator(SharedPreferencesProfileSessionStore(prefs))
+    }
 
     private var esPrimerInicio = true
     private var animando = false
@@ -138,38 +142,18 @@ class MainActivity : AppCompatActivity() {
 
         val tieneHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
 
-        // FIX-BOOT-SESSION: la sesión solo vale dentro del mismo arranque de la radio.
-        // Antes SESION_ACTIVA sobrevivía al reinicio → al encender el coche se saltaba
-        // el selector de perfil directo a HomeActivity (pantalla negra de por medio).
-        val sesionDeEsteArranque = BootSessionPolicy.esMismoArranque(
-            prefs.getString(Prefs.Key.SESION_BOOT_ID, null),
-            BootSessionPolicy.leerBootIdActual()
-        )
-        if (!sesionDeEsteArranque) {
-            prefs.edit {
-                remove(Prefs.Key.SESION_ACTIVA)
-                remove(Prefs.Key.SESION_CONFIRMADA)
-                remove(Prefs.Key.SESION_BOOT_ID)
+        when (
+            val action = profileSessionCoordinator.resolveStartup(
+                openedFromDrawer = esAperturaDesdeCajon(intent),
+                hasHomeCategory = tieneHome
+            )
+        ) {
+            ProfileSessionCoordinator.StartupAction.ShowSelector -> inflarUI()
+            is ProfileSessionCoordinator.StartupAction.LaunchProfile -> {
+                profilePrefs.setActiveProfile(action.profile)
+                lanzarLauncherDePerfil(action.profile, action.reuseHome)
             }
         }
-        val sesion          = if (sesionDeEsteArranque) prefs.getString(Prefs.Key.SESION_ACTIVA, null) else null
-        val sesionConfirmada = sesionDeEsteArranque && prefs.getBoolean(Prefs.Key.SESION_CONFIRMADA, false)
-
-        if (esAperturaDesdeCajon(intent)) {
-            cerrarSesionDesdeLauncher(showToast = false)
-            return
-        }
-
-        // FIX-HOME-RECREATE: al volver a Home en mitad de la sesión (mismo perfil) se
-        // reutiliza la HomeActivity existente (SINGLE_TOP) en vez de destruirla y
-        // recrearla; ver lanzarHomeInterno.
-        if (tieneHome && sesion != null) { profilePrefs.setActiveProfile(sesion); lanzarLauncherDePerfil(sesion, reutilizarHome = true); return }
-        if (sesionConfirmada) {
-            prefs.edit { remove(Prefs.Key.SESION_CONFIRMADA) }
-            if (sesion != null) { profilePrefs.setActiveProfile(sesion); lanzarLauncherDePerfil(sesion); return }
-        }
-
-        inflarUI()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -189,11 +173,7 @@ class MainActivity : AppCompatActivity() {
     private fun cerrarSesionDesdeLauncher(showToast: Boolean) {
         cancelarNavegacionPendiente()
         detenerGPS()
-        prefs.edit {
-            remove(Prefs.Key.SESION_ACTIVA)
-            remove(Prefs.Key.SESION_CONFIRMADA)
-            remove(Prefs.Key.SESION_BOOT_ID)
-        }
+        profileSessionCoordinator.clear()
         if (showToast) {
             android.widget.Toast.makeText(this, "Sesión cerrada", android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -615,12 +595,7 @@ class MainActivity : AppCompatActivity() {
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Main.profileLaunch:$perfil")
         cancelarAutoLaunchCountdown()
         profilePrefs.setActiveProfile(perfil)
-        prefs.edit {
-            putString(Prefs.Key.SESION_ACTIVA, perfil)
-            putBoolean(Prefs.Key.SESION_CONFIRMADA, true)
-            // FIX-BOOT-SESSION: la sesión queda ligada a este arranque de la radio.
-            putString(Prefs.Key.SESION_BOOT_ID, BootSessionPolicy.leerBootIdActual())
-        }
+        profileSessionCoordinator.activate(perfil)
         lanzarLauncherDePerfil(perfil)
     }
 
@@ -653,11 +628,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun manejarAppNoEncontrada(keyPaquete: String, paquete: String) {
-        prefs.edit {
-            remove(Prefs.Key.SESION_ACTIVA)
-            remove(Prefs.Key.SESION_CONFIRMADA)
-            remove(Prefs.Key.SESION_BOOT_ID)
-        }
+        profileSessionCoordinator.clear()
         if (!::binding.isInitialized) inflarUI()
         mostrarSelectorLauncherPerfil(keyPaquete, paquete)
     }
