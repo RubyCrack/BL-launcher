@@ -408,11 +408,13 @@ class WeatherManager(
         lastFetchCoordinates = WeatherLocationPolicy.Coordinates(lat, lon)
 
         val city = resolverCiudad(lat, lon)
-        val newState = crearEstadoApi(
+        val newState = WeatherStateFactory.fromApi(
             tempCelsius = rawData.tempCelsius,
             emoji = emojiDeWeathercode(rawData.weatherCode),
             weathercode = rawData.weatherCode,
-            cityName = city
+            cityName = city,
+            fahrenheit = usarFahrenheit,
+            nowMs = System.currentTimeMillis()
         )
 
         guardarEnCache(rawData.tempCelsius, newState)
@@ -649,46 +651,16 @@ class WeatherManager(
         val apiTemp = ultimaTempApiCelsius
         if (apiTemp != null) {
             val base = ultimoEstadoApi ?: WeatherState()
-            ultimoEstadoApi = crearEstadoApi(apiTemp, base.emoji, base.weathercode, base.cityName)
+            ultimoEstadoApi = WeatherStateFactory.redisplay(base, apiTemp, usarFahrenheit)
         }
 
         val next = ultimaTempCanbusVista?.let(::crearEstadoCanbus) ?: ultimoEstadoApi
         publicarEstadoSiCambia(next)
     }
 
-    private fun crearEstadoApi(tempCelsius: Int, emoji: String, weathercode: Int, cityName: String): WeatherState {
-        val (displayTemp, displayUnit) = convertirTemp(tempCelsius)
-        val now = System.currentTimeMillis()
-        return WeatherState(
-            temperatura = displayTemp,
-            emoji = emoji,
-            textoCorto = "$displayTemp$displayUnit",
-            weathercode = weathercode,
-            unidad = displayUnit,
-            fuenteCanbus = false,
-            updatedAtMs = now,
-            stale = false,
-            fromCache = false,
-            cityName = cityName,
-            tempCelsius = tempCelsius
-        )
-    }
-
     private fun crearEstadoCanbus(tempCelsius: Int): WeatherState {
         val base = ultimoEstadoApi ?: _state.value
-        val (displayTemp, displayUnit) = convertirTemp(tempCelsius)
-        return WeatherState(
-            temperatura = displayTemp,
-            emoji = base.emoji,
-            textoCorto = "$displayTemp$displayUnit",
-            weathercode = base.weathercode,
-            unidad = displayUnit,
-            fuenteCanbus = true,
-            updatedAtMs = base.updatedAtMs,
-            stale = base.stale,
-            fromCache = base.fromCache,
-            tempCelsius = tempCelsius
-        )
+        return WeatherStateFactory.fromCanbus(tempCelsius, base, usarFahrenheit)
     }
 
     private fun isTimestampStale(timestampMs: Long): Boolean =
