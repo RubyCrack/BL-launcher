@@ -264,7 +264,6 @@ class WeatherManager(
             if (!isActive || !validarPeticion(ignorarThrottle)) return@launch
             registrarIntento()
             try {
-                lastFetchCoordinates = WeatherLocationPolicy.Coordinates(lat, lon)
                 realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
             } catch (e: CancellationException) {
                 throw e
@@ -368,7 +367,6 @@ class WeatherManager(
 
     private suspend fun ejecutarPeticion(lat: Double, lon: Double) {
         try {
-            lastFetchCoordinates = WeatherLocationPolicy.Coordinates(lat, lon)
             realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
         } catch (e: CancellationException) {
             throw e
@@ -405,20 +403,21 @@ class WeatherManager(
         // y se descartaba el resultado en ese caso).
         val url     = String.format(java.util.Locale.US, URL_TEMPLATE, lat, lon)
         val request = Request.Builder().url(url).build()
-        val rawData = ejecutarConsultaAsync(client, request) ?: return
+        val rawData = ejecutarConsultaAsync(client, request).getOrThrow()
         if (!scope.isActive) return
+        lastFetchCoordinates = WeatherLocationPolicy.Coordinates(lat, lon)
 
         val city = resolverCiudad(lat, lon)
         val newState = crearEstadoApi(
-            tempCelsius = rawData.first,
-            emoji = emojiDeWeathercode(rawData.second),
-            weathercode = rawData.second,
+            tempCelsius = rawData.tempCelsius,
+            emoji = emojiDeWeathercode(rawData.weatherCode),
+            weathercode = rawData.weatherCode,
             cityName = city
         )
 
-        guardarEnCache(rawData.first, newState)
+        guardarEnCache(rawData.tempCelsius, newState)
         withContext(mainDispatcher) {
-            aplicarNuevoEstadoApi(rawData.first, newState)
+            aplicarNuevoEstadoApi(rawData.tempCelsius, newState)
         }
     }
 
@@ -473,7 +472,7 @@ class WeatherManager(
 
     private fun redondear2(v: Double): Double = Math.round(v * 100.0) / 100.0
 
-    private suspend fun ejecutarConsultaAsync(client: OkHttpClient, request: Request): Pair<Int, Int>? =
+    private suspend fun ejecutarConsultaAsync(client: OkHttpClient, request: Request): WeatherFetchResult =
         suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
@@ -488,10 +487,18 @@ class WeatherManager(
             })
         }
 
-    private fun reanudarConRespuesta(continuation: CancellableContinuation<Pair<Int, Int>?>, response: Response) {
+    private fun reanudarConRespuesta(
+        continuation: CancellableContinuation<WeatherFetchResult>,
+        response: Response
+    ) {
         response.use {
-            val parsed = if (it.isSuccessful) parsearRespuestaClima(it) else null
-            if (continuation.isActive) continuation.resume(parsed)
+            val reading = if (it.isSuccessful) {
+                parsearRespuestaClima(it)?.let { parsed -> WeatherReading(parsed.first, parsed.second) }
+            } else {
+                null
+            }
+            val result = WeatherFetchResult.fromHttp(it.isSuccessful, reading)
+            if (continuation.isActive) continuation.resume(result)
         }
     }
 
