@@ -3,7 +3,6 @@ package com.ruben.launcherruby.features.maps
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.maps.radar.MapRadarCoordinator
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -16,7 +15,6 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import android.view.animation.LinearInterpolator
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.MapView
@@ -77,7 +75,7 @@ import kotlin.math.abs
  *
  *  FIX-BEARING-RACE   Estado de bearing e interpolación se escribe dentro de uiHandler.post.
  *  FIX-BITMAP-RACE    bitmapCoche asignado solo en Main (uiHandler.post).
- *  FIX-ANIM-DEST-NULL animDestino nullable con guard en UpdateListener.
+ *  La creación e interpolación del marcador se delegan en MapMarkerMotionController.
  *  FIX-LATLNG-ALLOC   Comparación Manhattan en lugar de LatLng alloc por frame.
  *  FIX-SETFLOATVALUES setFloatValues eliminado del tick GPS.
  *  FIX-DISTBUFFER     FloatArray(1) pre-allocado para distanceBetween.
@@ -101,13 +99,6 @@ class MapManager(
         // → fill-rate limitado causa drops de frame sostenidos.
         private const val TILT                       = 0f
 
-        private const val UMBRAL_ROTACION_GRADOS     = 2.0f
-
-        // FIX-LATLNG-ALLOC: umbral en grados para comparación Manhattan.
-        // 0.3m / 111_000 m/grado ≈ 2.7e-6 grados. Se usa abs(dLat)+abs(dLng)
-        // como métrica Manhattan — válida y suficiente para 0.3m.
-        private const val UMBRAL_MOVIMIENTO_DEG      = 2.7e-6
-
         // PERF: fallback conservador cuando el coche está casi parado.
         private const val UMBRAL_CAM_MOVIMIENTO_M    = 2.0f
         // THERMAL-CAM: cadencia calmada en WARM/HOT. Cada moveCamera fuerza un redraw GL
@@ -125,7 +116,6 @@ class MapManager(
         private const val CAMERA_SMOOTH_MIN_SPEED_MPS = 1.0f
 
         private const val DURACION_INTERP_MS         = 950L
-        private const val DELTA_FRACTION_MIN         = 0.04f
         private const val GPS_DIAGNOSTIC_MIN_INTERVAL_MS = 5_000L
         private const val RADAR_DIAGNOSTIC_MIN_INTERVAL_MS = 30_000L
         private const val MPS_TO_KMH                 = 3.6f
@@ -175,29 +165,11 @@ class MapManager(
 
     private var marcadorDestino:  Marker? = null
     private var miUbicacion:      LatLng? = null
-    private var marcadorPosicion: Marker? = null
-    private var iconoCoche:       BitmapDescriptor? = null
 
     private var esModoNocheActivo  = true
     private var modoEstiloUsuario  = "auto"
 
     private var ultimoBearing:        Float  = 0f
-    private var ultimoBearingJNI:     Float  = -1f
-
-    // FIX-BEARING-RACE: escritura dentro de uiHandler.post en procesarTickGpsEnMain.
-    private var duracionAnimacionActual:  Long   = DURACION_INTERP_MS
-
-    private var posDesde:       LatLng? = null
-    // FIX-ANIM-DEST-NULL: nullable — el UpdateListener comprueba null antes de usar.
-    private var animDestino:    LatLng? = null
-    private var bearingDesde:   Float   = 0f
-    private var bearingFinAnim: Float   = 0f
-    private var ultimoFraction: Float   = 0f
-
-    // ultimaPosicionAnim: separados en dos Double para evitar LatLng alloc.
-    // FIX-LATLNG-ALLOC: reemplaza ultimaPosicionJNI: LatLng?
-    private var ultimaPosAnimLat: Double = Double.MAX_VALUE
-    private var ultimaPosAnimLng: Double = Double.MAX_VALUE
 
     private var ultimaCamaraPosicion: LatLng? = null
     private var ultimoCamaraBearing:  Float   = -1f
@@ -226,68 +198,15 @@ class MapManager(
         defaultAnimationDurationMs = DURACION_INTERP_MS
     )
 
-    private val animadorMarcador: ValueAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration     = DURACION_INTERP_MS
-        interpolator = LinearInterpolator()
-
-        addUpdateListener { va ->
-            val fraction = va.animatedFraction
-            if (fraction - ultimoFraction < DELTA_FRACTION_MIN) return@addUpdateListener
-            ultimoFraction = fraction
-
-            val marker  = marcadorPosicion ?: return@addUpdateListener
-            val desde   = posDesde         ?: return@addUpdateListener
-            // FIX-ANIM-DEST-NULL: guard nullable
-            val destino = animDestino       ?: return@addUpdateListener
-
-            val lat = desde.latitude  + (destino.latitude  - desde.latitude)  * fraction
-            val lng = desde.longitude + (destino.longitude - desde.longitude) * fraction
-
-            var delta = bearingFinAnim - bearingDesde
-            if (delta > 180f)  delta -= 360f
-            if (delta < -180f) delta += 360f
-            val rotationActual = bearingDesde + delta * fraction
-
-            if (abs(rotationActual - ultimoBearingJNI) >= UMBRAL_ROTACION_GRADOS) {
-                marker.rotation  = rotationActual
-                ultimoBearingJNI = rotationActual
-            }
-
-            // FIX-LATLNG-ALLOC: comparación Manhattan en grados — cero alloc,
-            // cero Haversine. Suficiente para umbral de 0.3m.
-            val dLat = lat - ultimaPosAnimLat
-            val dLng = lng - ultimaPosAnimLng
-            val movido = (if (dLat < 0) -dLat else dLat) +
-                    (if (dLng < 0) -dLng else dLng) > UMBRAL_MOVIMIENTO_DEG
-
-            if (movido) {
-                // Esta alloc de LatLng sigue siendo necesaria para marker.position.
-                // Solo ocurre cuando el marcador realmente se mueve, no en cada frame.
-                val posicionActual = LatLng(lat, lng)
-                marker.position    = posicionActual
-                ultimaPosAnimLat   = lat
-                ultimaPosAnimLng   = lng
-
-                if (marcadorDestino == null) {
-                    moverCamaraSiNecesario(posicionActual, rotationActual)
-                }
-            }
-        }
-
-        addListener(object : android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) {
-                animDestino?.let { posDesde = it }
-                bearingDesde   = bearingFinAnim
-                ultimoFraction = 0f
-            }
-            override fun onAnimationCancel(animation: android.animation.Animator) {
-                val marker = marcadorPosicion
-                if (marker != null) posDesde = marker.position
-                bearingDesde   = marcadorPosicion?.rotation ?: bearingDesde
-                ultimoFraction = 0f
-            }
-        })
-    }
+    private val markerMotionController = MapMarkerMotionController(
+        mapProvider = { googleMap },
+        positionController = positionController,
+        shouldFollowCamera = { marcadorDestino == null },
+        onInitialPosition = ::actualizarCamaraEnVivo,
+        onCameraFrame = ::moverCamaraSiNecesario,
+        movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,
+        defaultAnimationDurationMs = DURACION_INTERP_MS
+    )
 
     private val radarCoordinator = MapRadarCoordinator()
     private val assetLoader = MapAssetLoader()
@@ -372,10 +291,7 @@ class MapManager(
             null
         )
 
-        // FIX-ANIMATOR-LEAK: limpiar listeners ANTES de cancel().
-        animadorMarcador.removeAllUpdateListeners()
-        animadorMarcador.removeAllListeners()
-        animadorMarcador.cancel()
+        markerMotionController.release()
 
         radarCoordinator.release()
         gpsUpdateCoordinator.release()
@@ -390,8 +306,6 @@ class MapManager(
         // Activity aunque el manager sobreviva unos ms a un callback de OkHttp en curso.
         mapView = null
         googleMap = null
-
-        iconoCoche = null
 
         ultimaCamaraPosicion = null
         ultimoCamaraBearing  = -1f
@@ -439,7 +353,7 @@ class MapManager(
             Log.e(TAG, "Permiso ubicación no concedido")
         }
 
-        iconoCoche = null
+        markerMotionController.setIcon(null)
         crearIconoCocheAsync()
         radarCoordinator.initialize()
         aplicarEstiloMapa()
@@ -511,8 +425,7 @@ class MapManager(
     private fun crearIconoCocheAsync() {
         assetLoader.loadCarIcon(context) { _, desc ->
             if (liberado.get()) return@loadCarIcon
-            iconoCoche = desc
-            marcadorPosicion?.setIcon(desc)
+            markerMotionController.setIcon(desc)
         }
     }
 
@@ -554,14 +467,18 @@ class MapManager(
         val distanciaInferida = calcularDistanciaDesdeUltimaPosicion(nuevoLat, nuevoLng)
         positionController.resolveTick(ahoraMs, velocidadGps, distanciaInferida)
         ultimaVelocidadMps = positionController.effectiveSpeedMps
-        duracionAnimacionActual = positionController.animationDurationMs
         registrarMuestraGpsDiagnostic(location, nuevoLat, nuevoLng, tieneBearing, bearingGps, ahoraMs)
 
         if (tieneBearing) ultimoBearing = bearingGps
 
         val nuevaPosicion = LatLng(nuevoLat, nuevoLng)
         miUbicacion = nuevaPosicion
-        iniciarInterpolacionMarcador(nuevaPosicion)
+        markerMotionController.update(
+            destination = nuevaPosicion,
+            bearing = ultimoBearing,
+            speedMps = ultimaVelocidadMps,
+            animationDurationMs = positionController.animationDurationMs
+        )
 
         radarCoordinator.queryIfNeeded(googleMap, location, nuevoLat, nuevoLng)
         actualizarSafetyState(location, tieneBearing, bearingGps)
@@ -603,56 +520,6 @@ class MapManager(
         return positionController.acceptsLocation(location.hasAccuracy(), location.accuracy)
     }
 
-    private fun iniciarInterpolacionMarcador(destino: LatLng) {
-        val map   = googleMap ?: return
-        val icono = iconoCoche
-
-        if (marcadorPosicion == null) {
-            val opts = MarkerOptions()
-                .position(destino)
-                .anchor(0.5f, 0.5f)
-                .flat(true)
-                .zIndex(50f)
-            if (icono != null) opts.icon(icono)
-            marcadorPosicion  = map.addMarker(opts)
-            posDesde          = destino
-            animDestino       = destino
-            bearingDesde      = ultimoBearing
-            ultimoFraction    = 0f
-            ultimaPosAnimLat  = destino.latitude
-            ultimaPosAnimLng  = destino.longitude
-            actualizarCamaraEnVivo(destino, ultimoBearing)
-            return
-        }
-
-        // DEADBAND PARADO: con el coche detenido el GPS sigue emitiendo fixes que oscilan ~1-2 m.
-        // Sin esto cada fix relanzaba el ValueAnimator, animando el icono en el sitio y quemando
-        // GPU/redibujado del marcador en vano. Si vamos por debajo del umbral de "en marcha" y el
-        // destino cae dentro del deadband respecto al último destino, no animamos. El primer marcador
-        // (marcadorPosicion == null) ya retornó arriba, así que esto nunca bloquea la aparición inicial.
-        animDestino?.let { ultimoDestino ->
-            if (ultimaVelocidadMps < CAMERA_SMOOTH_MIN_SPEED_MPS) {
-                Location.distanceBetween(
-                    ultimoDestino.latitude, ultimoDestino.longitude,
-                    destino.latitude, destino.longitude,
-                    distBuffer
-                )
-                if (!positionController.shouldAnimateMarker(ultimaVelocidadMps, distBuffer[0])) return
-            }
-        }
-
-        posDesde       = posDesde ?: destino
-        animDestino    = destino
-        bearingFinAnim = ultimoBearing
-        ultimoFraction = 0f
-
-        animadorMarcador.cancel()
-        animadorMarcador.duration = duracionAnimacionActual
-        // FIX-SETFLOATVALUES: los valores 0f,1f ya están fijados en ofFloat(0f,1f).
-        // start() los reutiliza sin allocar PropertyValuesHolder.
-        animadorMarcador.start()
-    }
-
     private fun moverCamaraSiNecesario(posicion: LatLng, bearing: Float) {
         if (isAutoCenterPaused()) return
 
@@ -684,8 +551,8 @@ class MapManager(
 
     private fun actualizarCamaraEnVivo(posicion: LatLng, bearing: Float) {
         // moveCamera en lugar de animateCamera: Maps ya recibe posiciones
-        // interpoladas por animadorMarcador. animateCamera añadiría un segundo
-        // ValueAnimator que compite por GPU con el nuestro.
+        // interpoladas por MapMarkerMotionController. animateCamera añadiría un segundo
+        // ValueAnimator que competiría por GPU con el del marcador.
 
         // FIX-DICTATORIAL-ZOOM: Respetar el zoom manual del usuario.
         // Si forzamos ZOOM_NORMAL en cada tick, el usuario no puede hacer
