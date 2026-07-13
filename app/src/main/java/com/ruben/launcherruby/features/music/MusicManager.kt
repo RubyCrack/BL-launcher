@@ -540,7 +540,7 @@ class MusicManager(
     private fun reemitirConOptimismo(nowMs: Long) {
         val mostrado = optimisticPlayPause.resolveDisplayedPlaying(reproduciendoReal, nowMs)
         if (_state.value.reproduciendo != mostrado) {
-            _state.value = _state.value.copy(reproduciendo = mostrado)
+            _state.update { it.copy(reproduciendo = mostrado) }
         }
     }
 

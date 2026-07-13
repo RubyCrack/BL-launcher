@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -316,18 +317,20 @@ object JancarMediaSourceClient {
     }
 
     private fun onMediaChange(event: MediaChangeEvent) {
-        _metadata.value = _metadata.value.copy(
-            mediaType = event.mediaType,
-            name = event.name,
-            info = event.info,
-            artWidth = event.artWidth,
-            artHeight = event.artHeight,
-            artPixels = event.artPixels,
-            index = event.index,
-            totalCount = event.totalCount,
-            lastUpdateAtMs = android.os.SystemClock.elapsedRealtime(),
-            lastEvent = "media_change"
-        )
+        _metadata.update {
+            it.copy(
+                mediaType = event.mediaType,
+                name = event.name,
+                info = event.info,
+                artWidth = event.artWidth,
+                artHeight = event.artHeight,
+                artPixels = event.artPixels,
+                index = event.index,
+                totalCount = event.totalCount,
+                lastUpdateAtMs = android.os.SystemClock.elapsedRealtime(),
+                lastEvent = "media_change"
+            )
+        }
         if (CanBusDiagnosticLogger.state.value.active) {
             CanBusDiagnosticLogger.log(
                 "IMEDIA_CB_MEDIA type=${event.mediaType} name=${event.name.ifBlank { "--" }} " +
@@ -339,14 +342,16 @@ object JancarMediaSourceClient {
     }
 
     private fun onPlayStateChange(mediaType: Int, playState: Int, position: Int, duration: Int) {
-        _metadata.value = _metadata.value.copy(
-            mediaType = mediaType,
-            playState = playState,
-            positionMs = position,
-            durationMs = duration,
-            lastUpdateAtMs = android.os.SystemClock.elapsedRealtime(),
-            lastEvent = "play_state"
-        )
+        _metadata.update {
+            it.copy(
+                mediaType = mediaType,
+                playState = playState,
+                positionMs = position,
+                durationMs = duration,
+                lastUpdateAtMs = android.os.SystemClock.elapsedRealtime(),
+                lastEvent = "play_state"
+            )
+        }
         if (CanBusDiagnosticLogger.state.value.active) {
             CanBusDiagnosticLogger.log(
                 "IMEDIA_CB_STATE type=$mediaType state=${playStateName(playState)} pos=$position dur=$duration"
