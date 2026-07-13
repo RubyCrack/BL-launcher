@@ -9,8 +9,8 @@ import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnecti
 import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnectionListener
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.policy.CanHealthRecoveryPolicy
-import com.ruben.launcherruby.hardware.canbus.policy.classifyIcarSample
 import com.ruben.launcherruby.hardware.canbus.state.CarTelemetryStateReducer
+import com.ruben.launcherruby.hardware.canbus.state.IcarTelemetryReducer
 import com.ruben.launcherruby.hardware.canbus.state.NativeCanTelemetryReducer
 import com.ruben.launcherruby.hardware.canbus.state.TorqueTelemetryParser
 import android.content.Context
@@ -21,7 +21,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlin.math.roundToInt
 
 /**
  * CarTelemetryManager v4.1 — BlackBird Launcher
@@ -520,44 +519,12 @@ class CarTelemetryManager(
 
         val old = currentState()
         val now = android.os.SystemClock.elapsedRealtime()
-        val hasDriveData =
-            carServiceState.rpm != UNKNOWN_INT ||
-                carServiceState.speed != UNKNOWN_INT
-        val hasCanBodyData =
-            carServiceState.doorMask != UNKNOWN_INT ||
-                carServiceState.lightMask != UNKNOWN_INT ||
-                carServiceState.headLightOn != null ||
-                decodeJancarOutsideTempC(carServiceState.outsideTempRaw) != null
-        val classification = classifyIcarSample(
-            hasDriveData = hasDriveData,
-            hasCanBodyData = hasCanBodyData,
-            hasBatteryData = carServiceState.batteryVoltage.isFinite()
-        )
+        val reduction = IcarTelemetryReducer.reduce(old, carServiceState) ?: return
 
-        if (!classification.hasAnyTelemetry) return
+        if (reduction.refreshesCanHealth) lastCanEventMs = now
+        if (reduction.hasDriveData) lastCanDriveEventMs = now
 
-        if (classification.refreshesCanHealth) lastCanEventMs = now
-        if (hasDriveData) lastCanDriveEventMs = now
-        val jancarOutsideTemp = decodeJancarOutsideTempC(carServiceState.outsideTempRaw)
-
-        val new = CarTelemetryStateReducer.resolvePriorities(old.copy(
-            canRpm = carServiceState.rpm.takeIf { it != UNKNOWN_INT } ?: old.canRpm,
-            canSpeed = carServiceState.speed.takeIf { it != UNKNOWN_INT } ?: old.canSpeed,
-            temperaturaExterior = jancarOutsideTemp ?: old.temperaturaExterior,
-            puertaAbierta = carServiceState.doorMask.takeIf { it != UNKNOWN_INT && it != 0 }?.let { 1 }
-                ?: carServiceState.doorMask.takeIf { it == 0 }
-                ?: old.puertaAbierta,
-            doorMask = carServiceState.doorMask.takeIf { it != UNKNOWN_INT } ?: old.doorMask,
-            lightMask = carServiceState.lightMask.takeIf { it != UNKNOWN_INT } ?: old.lightMask,
-            lucesEncendidas = carServiceState.headLightOn.toTelemetryInt(old.lucesEncendidas),
-            lucesLargasActivas = old.lucesLargasActivas,
-            // Solo pisa la tensión previa (que puede venir de Torque OBD) cuando ICar
-            // trae una lectura válida; si el getExtraState falla, conserva la última.
-            batteryVoltage = carServiceState.batteryVoltage.takeIf { it.isFinite() }
-                ?: old.batteryVoltage,
-            canTimedOut = old.canTimedOut && !classification.refreshesCanHealth,
-            everReceivedCan = old.everReceivedCan || classification.refreshesCanHealth
-        ), telemetrySource)
+        val new = CarTelemetryStateReducer.resolvePriorities(reduction.state, telemetrySource)
 
         if (new != old) emitCoalesced(new)
     }
@@ -600,27 +567,6 @@ class CarTelemetryManager(
     private fun isValidExteriorTempC(value: Int): Boolean =
         value in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C
 
-    private fun decodeJancarOutsideTempC(rawValue: Int): Int? {
-        if (rawValue == UNKNOWN_INT || rawValue == JANCAR_OUTSIDE_TEMP_UNKNOWN) return null
-
-        val high = (rawValue and JANCAR_TEMP_HIGH_MASK) shr JANCAR_TEMP_HIGH_SHIFT
-        val low = rawValue and JANCAR_TEMP_LOW_MASK
-        val dotType = (low and JANCAR_TEMP_DOT_MASK) shr JANCAR_TEMP_DOT_SHIFT
-        val celsiusRaw = if ((low and JANCAR_TEMP_UNIT_F_FLAG) == 0) {
-            high - JANCAR_TEMP_SIGN_BASE_C.toFloat()
-        } else {
-            val fahrenheit = high - JANCAR_TEMP_SIGN_BASE_F.toFloat()
-            (fahrenheit - FAHRENHEIT_FREEZING_POINT) * CELSIUS_NUMERATOR / CELSIUS_DENOMINATOR
-        }
-        val offset = if (dotType == JANCAR_TEMP_HALF_DOT) {
-            if (celsiusRaw < 0f) -JANCAR_TEMP_HALF_OFFSET else JANCAR_TEMP_HALF_OFFSET
-        } else {
-            0f
-        }
-        val rounded = (celsiusRaw + offset).roundToInt()
-        return rounded.takeIf(::isValidExteriorTempC)
-    }
-
     private fun normalizeTelemetrySource(value: String): String =
         when (value.lowercase()) {
             SOURCE_AUTOAI -> SOURCE_AUTOAI
@@ -644,19 +590,5 @@ class CarTelemetryManager(
         private const val NATIVE_CAN_RECOVERY_GRACE_MS = 15_000L
         private const val NATIVE_CAN_RECOVERY_INTERVAL_MS = 30_000L
         private const val NATIVE_CAN_RECOVERY_MAX_ATTEMPTS = 3
-        private const val JANCAR_OUTSIDE_TEMP_UNKNOWN = 255
-        private const val JANCAR_TEMP_HIGH_MASK = 0xFF00
-        private const val JANCAR_TEMP_HIGH_SHIFT = 8
-        private const val JANCAR_TEMP_LOW_MASK = 0xFF
-        private const val JANCAR_TEMP_DOT_MASK = 0x40
-        private const val JANCAR_TEMP_DOT_SHIFT = 6
-        private const val JANCAR_TEMP_HALF_DOT = 2
-        private const val JANCAR_TEMP_UNIT_F_FLAG = 1
-        private const val JANCAR_TEMP_SIGN_BASE_C = 100
-        private const val JANCAR_TEMP_SIGN_BASE_F = 60
-        private const val JANCAR_TEMP_HALF_OFFSET = 0.5f
-        private const val FAHRENHEIT_FREEZING_POINT = 32f
-        private const val CELSIUS_NUMERATOR = 5f
-        private const val CELSIUS_DENOMINATOR = 9f
     }
 }
