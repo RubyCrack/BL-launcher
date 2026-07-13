@@ -11,6 +11,7 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.policy.CanHealthRecoveryPolicy
 import com.ruben.launcherruby.hardware.canbus.policy.classifyIcarSample
 import com.ruben.launcherruby.hardware.canbus.state.CarTelemetryStateReducer
+import com.ruben.launcherruby.hardware.canbus.state.NativeCanTelemetryReducer
 import com.ruben.launcherruby.hardware.canbus.state.TorqueTelemetryParser
 import android.content.Context
 import android.content.Intent
@@ -498,41 +499,13 @@ class CarTelemetryManager(
         if (nativeState.lastDashboardAtMs <= 0L) return
 
         val old = currentState()
-        val hasDriveData =
-            nativeState.rpm != UNKNOWN_INT ||
-                nativeState.speed != UNKNOWN_INT
-        val hasAnyData =
-            hasDriveData ||
-                nativeState.rangeKm != UNKNOWN_INT ||
-                nativeState.ambientTemp != UNKNOWN_INT ||
-                nativeState.coolantTemp != UNKNOWN_INT
-
-        if (!hasAnyData) return
+        val reduction = NativeCanTelemetryReducer.reduce(old, nativeState) ?: return
         nativeCanRecoveryPolicy.observeUsefulData(now)
 
         lastCanEventMs = now
-        if (hasDriveData) lastCanDriveEventMs = now
+        if (reduction.hasDriveData) lastCanDriveEventMs = now
 
-        val canCoolant = nativeState.coolantTemp
-            .takeIf { old.obdTimedOut && it != UNKNOWN_INT }
-            ?: old.coolantTemp
-        val nativeAmbient = nativeState.ambientTemp.takeIf(::isValidExteriorTempC)
-
-        val new = CarTelemetryStateReducer.resolvePriorities(old.copy(
-            canRpm = nativeState.rpm.takeIf { it != UNKNOWN_INT } ?: old.canRpm,
-            canSpeed = nativeState.speed.takeIf { it != UNKNOWN_INT } ?: old.canSpeed,
-            rangeKm = nativeState.rangeKm.takeIf(::isValidRangeKm) ?: old.rangeKm,
-            temperaturaExterior = nativeAmbient ?: old.temperaturaExterior,
-            // AutoAI nativo NO expone faros: leftTurn/rightTurn/hazard son intermitentes/emergencia
-            // y van a lightMask. Derivar lucesEncendidas de ellos encendía el tema oscuro con cada
-            // intermitente. Los faros reales llegan por JancarCarService (headLightOn) y por el path
-            // de intents (extraerLucesCortas), así que aquí se preserva el valor previo.
-            lucesEncendidas = old.lucesEncendidas,
-            lightMask = buildAutoAiLightMask(nativeState, old.lightMask),
-            coolantTemp = canCoolant,
-            canTimedOut = false,
-            everReceivedCan = true
-        ), telemetrySource)
+        val new = CarTelemetryStateReducer.resolvePriorities(reduction.state, telemetrySource)
 
         if (new != old) emitCoalesced(new)
     }
@@ -624,24 +597,8 @@ class CarTelemetryManager(
     private fun allowsIcar(): Boolean =
         telemetrySource.let { it == SOURCE_AUTO || it == SOURCE_ICAR }
 
-    private fun buildAutoAiLightMask(nativeState: JancarCanBusClient.NativeCanState, fallback: Int): Int {
-        if (nativeState.leftTurn == UNKNOWN_INT &&
-            nativeState.rightTurn == UNKNOWN_INT &&
-            nativeState.hazard == UNKNOWN_INT
-        ) return fallback
-
-        var mask = 0
-        if (nativeState.leftTurn > 0) mask = mask or LIGHT_MASK_LEFT
-        if (nativeState.rightTurn > 0) mask = mask or LIGHT_MASK_RIGHT
-        if (nativeState.hazard > 0) mask = mask or LIGHT_MASK_HAZARD
-        return mask
-    }
-
     private fun isValidExteriorTempC(value: Int): Boolean =
         value in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C
-
-    private fun isValidRangeKm(value: Int): Boolean =
-        value in RANGE_KM_MIN..RANGE_KM_MAX
 
     private fun decodeJancarOutsideTempC(rawValue: Int): Int? {
         if (rawValue == UNKNOWN_INT || rawValue == JANCAR_OUTSIDE_TEMP_UNKNOWN) return null
@@ -684,8 +641,6 @@ class CarTelemetryManager(
         const val LIGHT_MASK_HAZARD = 1 shl 2
         private const val EXTERIOR_TEMP_MIN_C = -45
         private const val EXTERIOR_TEMP_MAX_C = 65
-        private const val RANGE_KM_MIN = 0
-        private const val RANGE_KM_MAX = 2_000
         private const val NATIVE_CAN_RECOVERY_GRACE_MS = 15_000L
         private const val NATIVE_CAN_RECOVERY_INTERVAL_MS = 30_000L
         private const val NATIVE_CAN_RECOVERY_MAX_ATTEMPTS = 3
