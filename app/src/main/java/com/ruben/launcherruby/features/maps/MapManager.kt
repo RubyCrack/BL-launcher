@@ -61,11 +61,9 @@ import kotlin.math.abs
  *         bufferLocation) se escribían individualmente desde el hilo GPS
  *         y se leían desde Main. @Volatile garantiza visibilidad individual
  *         pero NO consistencia de conjunto: un tick GPS en vuelo podía
- *         dejar procesadorGpsRunnable leyendo lat nuevo con bearing viejo.
- *         Solución: un único campo @Volatile gpsSnapshot: GpsSnapshot?
- *         (data class inmutable). Un solo write atómico de referencia,
- *         un solo read. Cero coste adicional — las referencias en JVM
- *         son atómicas por especificación.
+ *         dejar el consumidor leyendo lat nuevo con bearing viejo.
+ *         Solución: MapGpsUpdateCoordinator conserva un GpsSnapshot inmutable
+ *         en una referencia atómica y entrega solo el último fix pendiente.
  *
  *  FIX-INSTANCIA-RACE  instanciaActiva era un WeakReference estático var
  *         modificado desde inicializar() y liberar() sin sincronización.
@@ -148,8 +146,7 @@ class MapManager(
         fun getInstancia(): MapManager? = instanciaActiva.get()?.get()
     }
 
-    // FIX-GPS-SNAPSHOT: snapshot inmutable de todos los campos GPS.
-    // Un único write atómico de referencia sustituye los 6 @Volatile independientes.
+    // Snapshot inmutable transferido de hilo GPS a Main como una sola unidad coherente.
     private data class GpsSnapshot(
         val location:     Location,
         val lat:          Double,
@@ -295,28 +292,21 @@ class MapManager(
     private val radarCoordinator = MapRadarCoordinator()
     private val assetLoader = MapAssetLoader()
 
-    // FIX-GPS-SNAPSHOT: un único campo @Volatile con snapshot inmutable
-    // sustituye los 6 campos @Volatile independientes. La asignación de
-    // referencia en JVM es atómica, por lo que lectura y escritura concurrentes
-    // nunca producen un snapshot parcialmente actualizado.
-    @Volatile private var gpsSnapshot: GpsSnapshot? = null
-    private val gpsUpdatePending = AtomicBoolean(false)
-
-    private val procesadorGpsRunnable = Runnable {
-        gpsUpdatePending.set(false)
-        if (liberado.get()) return@Runnable
-        // Lectura atómica del snapshot: garantiza que todos los campos
-        // pertenecen al mismo tick GPS.
-        val snap = gpsSnapshot ?: return@Runnable
-        procesarTickGpsEnMain(
-            snap.location,
-            snap.lat,
-            snap.lng,
-            snap.tieneBearing,
-            snap.bearingGps,
-            snap.ahoraMs
-        )
-    }
+    private val gpsUpdateCoordinator = MapGpsUpdateCoordinator<GpsSnapshot>(
+        schedule = uiHandler::post,
+        deliver = { snapshot ->
+            if (!liberado.get()) {
+                procesarTickGpsEnMain(
+                    snapshot.location,
+                    snapshot.lat,
+                    snapshot.lng,
+                    snapshot.tieneBearing,
+                    snapshot.bearingGps,
+                    snapshot.ahoraMs
+                )
+            }
+        }
+    )
 
     fun inicializar(savedInstanceState: Bundle?) {
         // FIX-INSTANCIA-RACE: AtomicReference.set() es thread-safe.
@@ -388,6 +378,7 @@ class MapManager(
         animadorMarcador.cancel()
 
         radarCoordinator.release()
+        gpsUpdateCoordinator.release()
         uiHandler.removeCallbacksAndMessages(null)
 
         assetLoader.release()
@@ -401,8 +392,6 @@ class MapManager(
         googleMap = null
 
         iconoCoche = null
-        gpsSnapshot = null
-        gpsUpdatePending.set(false)
 
         ultimaCamaraPosicion = null
         ultimoCamaraBearing  = -1f
@@ -531,10 +520,8 @@ class MapManager(
         if (liberado.get()) return
         if (!debeAceptarUbicacion(location)) return
 
-        // FIX-GPS-SNAPSHOT: write atómico de referencia. Un único snapshot
-        // inmutable sustituye los 6 campos @Volatile independientes, eliminando
-        // la posibilidad de leer un conjunto de campos parcialmente actualizado.
-        gpsSnapshot = GpsSnapshot(
+        // El coordinador conserva solo el snapshot más reciente mientras Main está ocupado.
+        gpsUpdateCoordinator.submit(GpsSnapshot(
             location     = Location(location),
             lat          = location.latitude,
             lng          = location.longitude,
@@ -547,11 +534,7 @@ class MapManager(
             // boot; un salto atrás dejaría deltaMs<=0 (velocidad inferida clavada en 0) y
             // uno adelante inflaría el dt. Mismo contrato que LocationFusionEngine.
             ahoraMs      = SystemClock.elapsedRealtime()
-        )
-
-        if (gpsUpdatePending.compareAndSet(false, true)) {
-            uiHandler.post(procesadorGpsRunnable)
-        }
+        ))
     }
 
     /**
