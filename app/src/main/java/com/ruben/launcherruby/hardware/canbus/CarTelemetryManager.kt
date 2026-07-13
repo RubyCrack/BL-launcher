@@ -10,7 +10,9 @@ import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnecti
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.policy.CanHealthRecoveryPolicy
 import com.ruben.launcherruby.hardware.canbus.state.CarTelemetryStateReducer
+import com.ruben.launcherruby.hardware.canbus.state.CanBroadcastTelemetryReducer
 import com.ruben.launcherruby.hardware.canbus.state.IcarTelemetryReducer
+import com.ruben.launcherruby.hardware.canbus.state.IntentCanTelemetryExtras
 import com.ruben.launcherruby.hardware.canbus.state.NativeCanTelemetryReducer
 import com.ruben.launcherruby.hardware.canbus.state.TorqueTelemetryParser
 import android.content.Context
@@ -267,118 +269,6 @@ class CarTelemetryManager(
         return extras.getBoolean(key, false).takeIf { it }
     }
 
-    @Suppress("DEPRECATION")
-    private fun Intent.safeFloatExtra(key: String): Float? {
-        if (!hasExtra(key)) return null
-        val raw = runCatching { extras?.get(key) }.getOrNull() ?: return null
-        val value = when (raw) {
-            is Float  -> raw
-            is Double -> raw.toFloat()
-            is Int    -> raw.toFloat()
-            is Long   -> raw.toFloat()
-            is Short  -> raw.toFloat()
-            is Byte   -> raw.toFloat()
-            is String -> raw.trim().replace(',', '.').toFloatOrNull()
-            else      -> null
-        } ?: return null
-        return value.takeIf { it.isFinite() }
-    }
-
-    private fun Intent.safeIntExtra(key: String): Int? =
-        safeFloatExtra(key)?.toInt()
-
-    @Suppress("DEPRECATION")
-    private fun Intent.safeBooleanExtra(key: String): Boolean? {
-        if (!hasExtra(key)) return null
-        val raw = runCatching { extras?.get(key) }.getOrNull() ?: return null
-        return when (raw) {
-            is Boolean -> raw
-            is Number  -> raw.toInt() != 0
-            is String  -> when (raw.trim().lowercase()) {
-                "1", "true", "on", "yes"   -> true
-                "0", "false", "off", "no"  -> false
-                else                       -> null
-            }
-            else -> null
-        }
-    }
-
-    private fun extraerVelocidad(intent: Intent, fallback: Int): Int {
-        return when {
-            intent.hasExtra("speed")         -> intent.safeIntExtra("speed")        ?: fallback
-            intent.hasExtra("vehicle_speed") -> intent.safeIntExtra("vehicle_speed") ?: fallback
-            intent.hasExtra("car_speed")     -> intent.safeIntExtra("car_speed")     ?: fallback
-            intent.hasExtra("speedFloat")    -> intent.safeIntExtra("speedFloat")    ?: fallback
-            else                             -> fallback
-        }
-    }
-
-    private fun extraerRpm(intent: Intent, fallback: Int): Int {
-        return when {
-            intent.hasExtra("rpm")        -> intent.safeIntExtra("rpm")        ?: fallback
-            intent.hasExtra("engine_rpm") -> intent.safeIntExtra("engine_rpm") ?: fallback
-            intent.hasExtra("engineRpm")  -> intent.safeIntExtra("engineRpm")  ?: fallback
-            else                          -> fallback
-        }
-    }
-
-    private fun extraerLucesCortas(intent: Intent, fallback: Int): Int {
-        return when {
-            intent.hasExtra("light_near") -> intent.safeBooleanExtra("light_near").toTelemetryInt(fallback)
-            intent.hasExtra("headlight")  -> intent.safeBooleanExtra("headlight").toTelemetryInt(fallback)
-            else                          -> fallback
-        }
-    }
-
-    private fun extraerLucesLargas(intent: Intent, fallback: Int): Int {
-        return when {
-            intent.hasExtra("light_far") -> intent.safeBooleanExtra("light_far").toTelemetryInt(fallback)
-            intent.hasExtra("highBeam")  -> intent.safeBooleanExtra("highBeam").toTelemetryInt(fallback)
-            else                         -> fallback
-        }
-    }
-
-    private fun extraerFreno(intent: Intent, fallback: Int): Int {
-        return when {
-            intent.hasExtra("brake")      -> intent.safeBooleanExtra("brake").toTelemetryInt(fallback)
-            intent.hasExtra("brakeLight") -> intent.safeBooleanExtra("brakeLight").toTelemetryInt(fallback)
-            else                          -> fallback
-        }
-    }
-
-    private fun extraerPuertas(intent: Intent, fallback: Int): Int {
-        return when {
-            intent.hasExtra("door")     -> intent.safeBooleanExtra("door").toTelemetryInt(fallback)
-            intent.hasExtra("door_all") -> intent.safeBooleanExtra("door_all").toTelemetryInt(fallback)
-            else                        -> fallback
-        }
-    }
-
-    private fun Boolean?.toTelemetryInt(fallback: Int): Int =
-        when (this) {
-            true  -> 1
-            false -> 0
-            null  -> fallback
-        }
-
-    private fun extraerTemperaturaExterior(intent: Intent, fallback: Int): Int {
-        val raw: Float? = when {
-            intent.hasExtra("out_temp")      -> intent.safeFloatExtra("out_temp")
-            intent.hasExtra("exterior_temp") -> intent.safeFloatExtra("exterior_temp")
-            else                             -> null
-        }
-        return raw?.toInt()?.takeIf(::isValidExteriorTempC) ?: fallback
-    }
-
-    private fun extraerTempHvacConductor(intent: Intent, fallback: Float): Float {
-        val raw: Float? = when {
-            intent.hasExtra("driver_temp") -> intent.safeFloatExtra("driver_temp")
-            intent.hasExtra("hvac_temp_l") -> intent.safeFloatExtra("hvac_temp_l")
-            else                           -> null
-        }
-        return if (raw == null || raw <= -500f) fallback else raw
-    }
-
     private fun procesarCarinfo(intent: Intent) {
         if (telemetrySource != SOURCE_AUTO) return
         val old = currentState()
@@ -386,19 +276,11 @@ class CarTelemetryManager(
         // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile (fuente del watchdog).
         lastCanEventMs = now
         lastCanDriveEventMs = now
-        val new = CarTelemetryStateReducer.resolvePriorities(old.copy(
-            canSpeed           = extraerVelocidad(intent, old.canSpeed),
-            canRpm             = extraerRpm(intent, old.canRpm),
-            lucesEncendidas    = extraerLucesCortas(intent, old.lucesEncendidas),
-            lucesLargasActivas = extraerLucesLargas(intent, old.lucesLargasActivas),
-            frenoActivo        = extraerFreno(intent, old.frenoActivo),
-            puertaAbierta      = extraerPuertas(intent, old.puertaAbierta),
-            doorMask           = old.doorMask,
-            lightMask          = old.lightMask,
-            temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
-            canTimedOut        = false,
-            everReceivedCan    = true
-        ), telemetrySource)
+        val parsed = CanBroadcastTelemetryReducer.reduceCarInfo(
+            old,
+            IntentCanTelemetryExtras(intent)
+        )
+        val new = CarTelemetryStateReducer.resolvePriorities(parsed, telemetrySource)
         if (new != old) emitCoalesced(new)
     }
 
@@ -408,12 +290,11 @@ class CarTelemetryManager(
         val now = android.os.SystemClock.elapsedRealtime()
         // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile.
         lastCanEventMs = now
-        val new = CarTelemetryStateReducer.resolvePriorities(old.copy(
-            temperaturaExterior = extraerTemperaturaExterior(intent, old.temperaturaExterior),
-            tempHvacConductor   = extraerTempHvacConductor(intent, old.tempHvacConductor),
-            canTimedOut         = false,
-            everReceivedCan     = true
-        ), telemetrySource)
+        val parsed = CanBroadcastTelemetryReducer.reduceHvac(
+            old,
+            IntentCanTelemetryExtras(intent)
+        )
+        val new = CarTelemetryStateReducer.resolvePriorities(parsed, telemetrySource)
         if (new != old) emitCoalesced(new)
     }
 
@@ -564,9 +445,6 @@ class CarTelemetryManager(
     private fun allowsIcar(): Boolean =
         telemetrySource.let { it == SOURCE_AUTO || it == SOURCE_ICAR }
 
-    private fun isValidExteriorTempC(value: Int): Boolean =
-        value in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C
-
     private fun normalizeTelemetrySource(value: String): String =
         when (value.lowercase()) {
             SOURCE_AUTOAI -> SOURCE_AUTOAI
@@ -585,8 +463,6 @@ class CarTelemetryManager(
         const val LIGHT_MASK_LEFT = 1
         const val LIGHT_MASK_RIGHT = 1 shl 1
         const val LIGHT_MASK_HAZARD = 1 shl 2
-        private const val EXTERIOR_TEMP_MIN_C = -45
-        private const val EXTERIOR_TEMP_MAX_C = 65
         private const val NATIVE_CAN_RECOVERY_GRACE_MS = 15_000L
         private const val NATIVE_CAN_RECOVERY_INTERVAL_MS = 30_000L
         private const val NATIVE_CAN_RECOVERY_MAX_ATTEMPTS = 3
