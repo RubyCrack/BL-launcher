@@ -31,7 +31,7 @@ class HomeMusicAppSelectorController(
 
     fun openActiveOrSelector(anchor: View) {
         val packageName = musicManager.getPaqueteActivo()
-        if (packageName == null || !musicManager.seleccionarApp(packageName)) {
+        if (packageName == null || !musicManager.abrirAppManualmente(packageName)) {
             showSelector(anchor)
         }
     }
@@ -61,7 +61,7 @@ class HomeMusicAppSelectorController(
         binding.txtDialogTitle.text = "Seleccionar música"
         binding.rvAppList.layoutManager = LinearLayoutManager(activity)
         binding.rvAppList.adapter = AppSelectionAdapter(apps, activity.packageManager) { _, packageName ->
-            musicManager.seleccionarApp(packageName)
+            musicManager.abrirAppManualmente(packageName)
             dialog.dismiss()
         }
         dialog.setOnDismissListener {

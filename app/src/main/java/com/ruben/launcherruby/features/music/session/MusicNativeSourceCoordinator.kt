@@ -90,6 +90,10 @@ internal class MusicNativeSourceCoordinator(
         return true
     }
 
+    fun cancelNativeRadioAutoReturn() {
+        autoReturnGate.clear()
+    }
+
     internal fun onMediaSourceChanged(generation: Long, source: Int) {
         if (!isCurrentGeneration(generation)) return
         evaluateContinuity(source)

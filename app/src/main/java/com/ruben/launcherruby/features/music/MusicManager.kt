@@ -408,6 +408,20 @@ class MusicManager(
         onNativeRadioContinuityRequired = JancarRadioClient::reopenForContinuity,
         onDiagnostic = CanBusDiagnosticLogger::log
     )
+    private val appLaunchCoordinator = MusicAppLaunchCoordinator(
+        selectPackage = { packageName ->
+            paquetePreferido = packageName
+            precargarNombreApp(packageName)
+        },
+        launchPackage = { packageName ->
+            JancarAppCatalog.launch(context, packageName, Intent.FLAG_ACTIVITY_NEW_TASK)
+        },
+        armAutoResume = ::markAutoResumeLaunch,
+        cancelAutoResume = { packageName ->
+            autoResumeLaunchRequests.clear(packageName)
+            nativeSourceCoordinator.cancelNativeRadioAutoReturn()
+        }
+    )
 
     var paquetePreferido: String?
         get() = paquetePreferidoCached
@@ -609,13 +623,11 @@ class MusicManager(
     }
 
     fun seleccionarApp(paquete: String): Boolean {
-        paquetePreferido = paquete
-        precargarNombreApp(paquete)
-        val launched = JancarAppCatalog.launch(context, paquete, Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (launched) {
-            markAutoResumeLaunch(paquete)
-        }
-        return launched
+        return appLaunchCoordinator.launch(paquete, MusicAppLaunchMode.AUTO_RESUME)
+    }
+
+    fun abrirAppManualmente(paquete: String): Boolean {
+        return appLaunchCoordinator.launch(paquete, MusicAppLaunchMode.MANUAL_OPEN)
     }
 
     fun markAutoResumeLaunch(packageName: String) {

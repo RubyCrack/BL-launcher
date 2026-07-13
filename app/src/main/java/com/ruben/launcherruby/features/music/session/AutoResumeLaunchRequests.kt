@@ -21,4 +21,8 @@ internal class AutoResumeLaunchRequests(private val windowMs: Long) {
         requests.remove(packageName)
         return true
     }
+
+    fun clear(packageName: String) {
+        requests.remove(packageName)
+    }
 }

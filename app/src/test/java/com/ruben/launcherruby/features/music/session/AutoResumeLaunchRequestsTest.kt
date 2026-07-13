@@ -37,4 +37,13 @@ class AutoResumeLaunchRequestsTest {
 
         assertFalse(requests.isPending("", nowMs = 2_000L))
     }
+
+    @Test fun clearCancelsPendingRequest() {
+        val requests = AutoResumeLaunchRequests(windowMs = 30_000L)
+        requests.mark("com.spotify.music", nowMs = 1_000L)
+
+        requests.clear("com.spotify.music")
+
+        assertFalse(requests.isPending("com.spotify.music", nowMs = 2_000L))
+    }
 }
