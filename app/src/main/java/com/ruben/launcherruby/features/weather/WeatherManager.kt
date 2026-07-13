@@ -66,7 +66,7 @@ import kotlin.coroutines.resumeWithException
  *   el estado visible se reconstruye con la unidad actual sin pedir de nuevo
  *   a la API ni consultar preferencias en cada actualización CANbus.
  *
- * FIX-MEMORY-THROTTLE: validarPeticion() compara timestamps en memoria,
+ * FIX-MEMORY-THROTTLE: el coordinador compara timestamps en memoria,
  *   inicializados desde preferencias y actualizados al registrar intentos y
  *   respuestas correctas.
  *
@@ -120,7 +120,7 @@ class WeatherManager(
     @Volatile private var ultimaConsultaOkMs = 0L
     @Volatile private var ultimoIntentoMs = 0L
 
-    private val consultaEnCurso = AtomicBoolean(false)
+    private val requestCoordinator = WeatherRequestCoordinator()
     private val inicializacion = CompletableDeferred<Unit>()
 
     @Volatile private var lastGpsCoordinates: WeatherLocationPolicy.Coordinates? = null
@@ -129,7 +129,7 @@ class WeatherManager(
     // Caché de ciudad por celda gruesa (~1 km). El geocoder es el eslabón lento y propenso a
     // colgarse del AC8257 (FIX-GEOCODER-ASYNC); con esto solo se invoca al cambiar de celda, y
     // si falla se reutiliza la última ciudad buena en lugar de borrarla a "--". Solo se toca dentro
-    // de la consulta en curso, serializada por consultaEnCurso → sin concurrencia real.
+    // de la consulta en curso, serializada por requestCoordinator → sin concurrencia real.
     private var cachedCityName: String? = null
     private var cachedCityLatKey = Double.NaN
     private var cachedCityLngKey = Double.NaN
@@ -230,37 +230,9 @@ class WeatherManager(
     }
 
     fun pedir(lat: Double, lon: Double, ignorarThrottle: Boolean = false) {
-        if (liberado.get()) return
-
-        // FIX-SCOPE-GUARD: reconstruir solo si no se ha liberado definitivamente
-        if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + ioDispatcher)
-
-        scope.launch {
-            inicializacion.await()
-            refrescarPreferenciasInterno()
-            if (!isActive || !validarPeticion(ignorarThrottle)) return@launch
-            registrarIntento()
-            try {
-                realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
-                marcarEstadoActualComoCacheSiViejo()
-            } finally {
-                consultaEnCurso.set(false)
-            }
+        lanzarPeticion(ignorarThrottle) {
+            WeatherLocationPolicy.Coordinates(lat, lon)
         }
-    }
-
-    private fun validarPeticion(ignorarThrottle: Boolean): Boolean {
-        val ahora = System.currentTimeMillis()
-        // Decisión temporal pura en WeatherPolicy; el CAS de "consulta en curso" (concurrencia)
-        // se queda aquí porque es estado, no política.
-        if (!WeatherPolicy.puedePedir(ahora, ultimaConsultaOkMs, ultimoIntentoMs, THROTTLE_MS, ignorarThrottle)) return false
-        if (!consultaEnCurso.compareAndSet(false, true)) return false
-
-        return true
     }
 
     private fun marcarEstadoActualComoCacheSiViejo() {
@@ -298,20 +270,10 @@ class WeatherManager(
 
     /** Lee coordenadas y valida el throttle dentro del scope de IO. */
     fun pedirConPrefs(ignorarThrottle: Boolean = false) {
-        if (liberado.get()) return
-
-        if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + ioDispatcher)
-
-        scope.launch {
-            inicializacion.await()
-            refrescarPreferenciasInterno()
-            if (!isActive || !validarPeticion(ignorarThrottle)) return@launch
-            registrarIntento()
-
+        lanzarPeticion(ignorarThrottle) {
             val gps = lastGpsCoordinates
             if (gps != null) {
-                ejecutarPeticion(gps.latitude, gps.longitude)
-                return@launch
+                return@lanzarPeticion gps
             }
 
             // I/O de prefs en ioDispatcher, fuera del UI thread.
@@ -325,20 +287,40 @@ class WeatherManager(
                 Prefs.Key.LON_DEFAULT_STR,
                 Prefs.Default.LON_DEFAULT
             )
-            ejecutarPeticion(lat, lon)
+            WeatherLocationPolicy.Coordinates(lat, lon)
         }
     }
 
-    private suspend fun ejecutarPeticion(lat: Double, lon: Double) {
-        try {
-            realizarConsultaOkHttp(HTTP_CLIENT, lat, lon)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
-            marcarEstadoActualComoCacheSiViejo()
-        } finally {
-            consultaEnCurso.set(false)
+    private fun lanzarPeticion(
+        ignorarThrottle: Boolean,
+        coordinates: suspend () -> WeatherLocationPolicy.Coordinates
+    ) {
+        if (liberado.get()) return
+        if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + ioDispatcher)
+
+        scope.launch {
+            inicializacion.await()
+            refrescarPreferenciasInterno()
+            if (!isActive) return@launch
+            val lease = requestCoordinator.tryStart(
+                nowMs = System.currentTimeMillis(),
+                lastOkMs = ultimaConsultaOkMs,
+                lastAttemptMs = ultimoIntentoMs,
+                throttleMs = THROTTLE_MS,
+                ignoreThrottle = ignorarThrottle
+            ) ?: return@launch
+            try {
+                registrarIntento()
+                val target = coordinates()
+                realizarConsultaOkHttp(HTTP_CLIENT, target.latitude, target.longitude)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
+                marcarEstadoActualComoCacheSiViejo()
+            } finally {
+                lease.close()
+            }
         }
     }
 
@@ -547,7 +529,7 @@ class WeatherManager(
     fun liberar() {
         liberado.set(true)
         scope.cancel()
-        consultaEnCurso.set(false)
+        requestCoordinator.reset()
     }
 
     private suspend fun cargarPreferenciasIniciales() {
