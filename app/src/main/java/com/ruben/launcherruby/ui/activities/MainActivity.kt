@@ -1,15 +1,11 @@
 package com.ruben.launcherruby.ui.activities
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Outline
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.view.View
@@ -41,6 +37,8 @@ import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.features.weather.WeatherManager
+import com.ruben.launcherruby.ui.main.location.AndroidSpeedLocationSource
+import com.ruben.launcherruby.ui.main.location.MainSpeedController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -51,7 +49,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.ceil
@@ -74,7 +71,7 @@ class MainActivity : AppCompatActivity() {
     private val fmtDiaSemana by lazy { SimpleDateFormat("EEEE", Locale.getDefault()) }
     private val fmtMes       by lazy { SimpleDateFormat("MMMM",    Locale.getDefault()) }
 
-    private var locationManager: LocationManager? = null
+    private var speedController: MainSpeedController? = null
     private lateinit var musicManager: MusicManager
     private lateinit var weatherManager: WeatherManager
     private var velocimetroVisible = true
@@ -91,42 +88,6 @@ class MainActivity : AppCompatActivity() {
     private var cachedBitmapPapa:  Pair<String, Bitmap>? = null
     private var cachedBitmapRuben: Pair<String, Bitmap>? = null
 
-    /**
-     * FIX LEAK: Listener estático con WeakReference para evitar que LocationManager
-     * retenga la instancia de MainActivity.
-     *
-     * FIX #10: onLocationChanged ya NO usa runOnUiThread.
-     * LocationManager entrega el callback en el mismo hilo que invocó
-     * requestLocationUpdates(). Como la llamada se realiza desde el Main Thread
-     * (en iniciarGPS()), onLocationChanged ya llega en Main Thread. El wrapper
-     * runOnUiThread anterior era un dispatch redundante que añadía latencia
-     * innecesaria sin ningún beneficio de seguridad de hilo.
-     */
-    private class SafeLocationListener(activity: MainActivity) : LocationListener {
-        private val activityRef = WeakReference(activity)
-
-        override fun onLocationChanged(location: Location) {
-            val act = activityRef.get() ?: return
-            if (act.isDestroyed || act.isFinishing) return
-            // Acceso directo: ya estamos en Main Thread (ver comentario de clase).
-            val velocidad = (location.speed * 3.6f).toInt().toString()
-            if (act.velocimetroVisible) act.binding.txtVelocidad.text = velocidad
-        }
-        @Suppress("OVERRIDE_DEPRECATION")
-        override fun onStatusChanged(p0: String?, p1: Int, p2: Bundle?) {
-            // Requerido por API 28 aunque esté depreciado en versiones superiores.
-            // Se mantiene para garantizar compatibilidad con radios Android 9.
-        }
-        override fun onProviderEnabled(p0: String) {
-            // No action needed
-        }
-        override fun onProviderDisabled(p0: String) {
-            // No action needed
-        }
-    }
-
-    private var locationListener: SafeLocationListener? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_LauncherRuby)
         super.onCreate(savedInstanceState)
@@ -137,7 +98,6 @@ class MainActivity : AppCompatActivity() {
         LauncherBackgrounds.applyCustomSplash(this, window, profilePrefs)
 
         prefs = getSharedPreferences(Prefs.FILE, MODE_PRIVATE)
-        locationListener = SafeLocationListener(this)
         configurarBackBloqueado()
 
         val tieneHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
@@ -210,13 +170,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop()  { super.onStop(); cancelarNavegacionPendiente() }
 
     private fun detenerGPS() {
-        try {
-            val lm = locationManager ?: (applicationContext.getSystemService(LOCATION_SERVICE) as LocationManager)
-            locationListener?.let { lm.removeUpdates(it) }
-        } catch (_: Exception) {
-            // Ignorado: el listener puede no estar registrado o ya removido.
-            // Se silencia para evitar crashes en el ciclo de vida de la Activity.
-        }
+        speedController?.stop()
     }
 
     private fun observarFlujosDeDatos() {
@@ -244,8 +198,7 @@ class MainActivity : AppCompatActivity() {
         profileSelectorDialog?.takeIf { it.isShowing }?.dismiss()
         profileSelectorDialog = null
         detenerGPS()
-        locationListener = null
-        locationManager = null
+        speedController = null
 
         tts?.let {
             try { it.stop(); it.shutdown() }
@@ -692,33 +645,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun iniciarGPSSiTienePermiso() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) iniciarGPS()
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun iniciarGPS() {
-        if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)) {
-            if (::binding.isInitialized) binding.txtVelocidad.text = "--"
+        if (
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            detenerGPS()
             return
         }
-        val lm = locationManager ?: (applicationContext.getSystemService(LOCATION_SERVICE) as LocationManager).also { locationManager = it }
-        val prov = when {
-            lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            else -> null
-        }
-        if (prov != null) {
-            // Llamada desde Main Thread — onLocationChanged llegará en Main Thread.
-            // SafeLocationListener no necesita runOnUiThread internamente.
-            // Piso 1000ms para honrar el default de 1 Hz (GPS_INTERVALO). El 2000ms anterior
-            // forzaba 0.5 Hz aquí aunque el usuario pidiera 1 Hz (misma trampa que el clamp de
-            // SettingsActivity que cazó Codex).
-            val intervalo = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, Prefs.Default.GPS_INTERVALO)
-                .coerceIn(1_000L, 10_000L)
-            val distancia = prefs.getSafeFloat(Prefs.Key.GPS_DISTANCIA_M, Prefs.Default.GPS_DISTANCIA)
-                .coerceIn(0f, 50f)
-            locationListener?.let { lm.removeUpdates(it); lm.requestLocationUpdates(prov, intervalo, distancia, it) }
-        }
+
+        val controller = speedController ?: MainSpeedController(
+            AndroidSpeedLocationSource(applicationContext)
+        ).also { speedController = it }
+        controller.start(
+            enabled = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true),
+            visible = velocimetroVisible,
+            onSpeedText = { speedText ->
+                if (::binding.isInitialized && !isFinishing && !isDestroyed) {
+                    binding.txtVelocidad.text = speedText
+                }
+            },
+            intervalMs = prefs.getLong(
+                Prefs.Key.GPS_INTERVALO_MS,
+                Prefs.Default.GPS_INTERVALO
+            ).coerceIn(1_000L, 10_000L),
+            minDistanceMeters = prefs.getSafeFloat(
+                Prefs.Key.GPS_DISTANCIA_M,
+                Prefs.Default.GPS_DISTANCIA
+            ).coerceIn(0f, 50f)
+        )
     }
 
     private fun iniciarTTS() {
