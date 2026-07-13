@@ -11,6 +11,7 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.policy.CanHealthRecoveryPolicy
 import com.ruben.launcherruby.hardware.canbus.policy.classifyIcarSample
 import com.ruben.launcherruby.hardware.canbus.state.CarTelemetryStateReducer
+import com.ruben.launcherruby.hardware.canbus.state.TorqueTelemetryParser
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -156,27 +157,6 @@ class CarTelemetryManager(
     private val MODO_BUSQUEDA: Boolean
         get() = Log.isLoggable("BBird_Sniffer", Log.DEBUG)
 
-    private val TORQUE_PID_RPM      = "ff100c"
-    private val TORQUE_PID_SPEED    = "ff100d"
-    private val TORQUE_PID_COOLANT  = "ff1005"
-    private val TORQUE_PID_LOAD     = "ff1004"
-    private val TORQUE_PID_BOOST    = "ff1102"
-    private val TORQUE_PID_VOLTAGE  = "ff1042"
-    // Torque codifica los PID estándar Mode-01 como "ff10" + PID hex:
-    //   0x0F Intake Air Temp -> ff100f   |   0x5C Engine Oil Temp -> ff105c
-    private val TORQUE_PID_INTAKE   = "ff100f"
-    private val TORQUE_PID_OIL      = "ff105c"
-    // Estándar Mode-01: 0x11 Throttle Position -> ff1011  |  0x0B Intake MAP -> ff100b.
-    // Candidatos SIN confirmar por captura para este vehículo (ver doc de PIDs Torque).
-    private val TORQUE_PID_THROTTLE = "ff1011"
-    private val TORQUE_PID_MAP      = "ff100b"
-    // Consumo: PIDs CALCULADOS por Torque (rango ff12xx), no OBD estándar. El hash
-    // exacto y la unidad dependen de la config de Torque, así que estos son
-    // candidatos POR CONFIRMAR con la captura TORQUE_PIDS del vehículo. Torque debe
-    // estar en L/100km para que el valor tenga sentido en el gauge. Si el hash real
-    // difiere, es un cambio de una línea aquí.
-    private val TORQUE_PID_INST_CONS = "ff125a"   // L/100km instantáneo (candidato)
-    private val TORQUE_PID_AVG_CONS  = "ff125c"   // L/100km medio de viaje (candidato)
     private val TORQUE_PACKAGE       = "org.prowl.torque"
     private val EMIT_FRAME_MS       = 40L
     private val SOURCE_TIMEOUT_MS   = 10_000L
@@ -246,19 +226,7 @@ class CarTelemetryManager(
         val sb = StringBuilder().appendLine("════ TORQUE PIDs ($count) ════")
         for (i in 0 until count) {
             val key = keys[i]
-            val name = when (key.lowercase()) {
-                TORQUE_PID_RPM     -> "RPM"
-                TORQUE_PID_SPEED   -> "SPEED"
-                TORQUE_PID_COOLANT -> "COOLANT"
-                TORQUE_PID_LOAD    -> "LOAD"
-                TORQUE_PID_BOOST   -> "BOOST"
-                TORQUE_PID_VOLTAGE -> "VOLTAGE"
-                TORQUE_PID_INTAKE  -> "INTAKE"
-                TORQUE_PID_OIL     -> "OIL"
-                TORQUE_PID_THROTTLE -> "THROTTLE"
-                TORQUE_PID_MAP     -> "MAP"
-                else               -> "?"
-            }
+            val name = TorqueTelemetryParser.nameFor(key) ?: "?"
             sb.appendLine("  $key\t[$name]\t= ${values[i]}")
         }
         Log.d("BBird_Sniffer", sb.toString())
@@ -468,61 +436,7 @@ class CarTelemetryManager(
         // antes del bucle. La asignación duplicada al final del bucle que
         // existía en v4.0 era redundante y se elimina.
         lastObdEventMs = now
-        var obdRpm = old.obdRpm
-        var obdSpeed = old.obdSpeed
-        var coolantTemp = old.coolantTemp
-        var engineLoad = old.engineLoad
-        var turboBoost = old.turboBoost
-        var batteryVoltage = old.batteryVoltage
-        var intakeTemp = old.intakeTemp
-        var oilTemp = old.oilTemp
-        var instConsumption = old.instantConsumption
-        var avgConsumption = old.avgConsumption
-        var throttlePosition = old.throttlePosition
-        var mapPressure = old.mapPressure
-        var lastPidName = old.lastObdPidName
-
-        for (i in 0 until count) {
-            val key = keys[i]
-            val v   = values[i]
-            if (!v.isFinite()) continue
-            var matchedName: String? = null
-            when {
-                key.equals(TORQUE_PID_RPM, ignoreCase = true) -> { obdRpm = v.toInt(); matchedName = "RPM" }
-                key.equals(TORQUE_PID_SPEED, ignoreCase = true) -> { obdSpeed = v.toInt(); matchedName = "SPEED" }
-                key.equals(TORQUE_PID_COOLANT, ignoreCase = true) -> { coolantTemp = v.toInt(); matchedName = "COOLANT" }
-                key.equals(TORQUE_PID_LOAD, ignoreCase = true) -> { engineLoad = v; matchedName = "LOAD" }
-                key.equals(TORQUE_PID_BOOST, ignoreCase = true) -> { turboBoost = v; matchedName = "BOOST" }
-                key.equals(TORQUE_PID_VOLTAGE, ignoreCase = true) -> { batteryVoltage = v; matchedName = "VOLTAGE" }
-                key.equals(TORQUE_PID_INTAKE, ignoreCase = true) -> { intakeTemp = v.toInt(); matchedName = "INTAKE" }
-                key.equals(TORQUE_PID_OIL, ignoreCase = true) -> { oilTemp = v.toInt(); matchedName = "OIL" }
-                key.equals(TORQUE_PID_INST_CONS, ignoreCase = true) -> { instConsumption = v; matchedName = "INST_CONS" }
-                key.equals(TORQUE_PID_AVG_CONS, ignoreCase = true) -> { avgConsumption = v; matchedName = "AVG_CONS" }
-                key.equals(TORQUE_PID_THROTTLE, ignoreCase = true) -> { throttlePosition = v; matchedName = "THROTTLE" }
-                key.equals(TORQUE_PID_MAP, ignoreCase = true) -> { mapPressure = v; matchedName = "MAP" }
-            }
-            if (matchedName != null) {
-                lastPidName = matchedName
-            }
-        }
-        val new = old.copy(
-            torqueInstalled = true,
-            obdTimedOut = false,
-            everReceivedObd = true,
-            obdRpm = obdRpm,
-            obdSpeed = obdSpeed,
-            coolantTemp = coolantTemp,
-            engineLoad = engineLoad,
-            turboBoost = turboBoost,
-            batteryVoltage = batteryVoltage,
-            intakeTemp = intakeTemp,
-            oilTemp = oilTemp,
-            instantConsumption = instConsumption,
-            avgConsumption = avgConsumption,
-            throttlePosition = throttlePosition,
-            mapPressure = mapPressure,
-            lastObdPidName = lastPidName
-        )
+        val new = TorqueTelemetryParser.apply(old, keys, values)
         val resolved = CarTelemetryStateReducer.resolvePriorities(new, telemetrySource)
         if (resolved != old) emitCoalesced(resolved)
     }
