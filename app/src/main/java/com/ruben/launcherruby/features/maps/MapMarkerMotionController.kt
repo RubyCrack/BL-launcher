@@ -28,6 +28,7 @@ internal class MapMarkerMotionController(
         rotationThresholdDegrees = rotationThresholdDegrees,
         movementThresholdDegrees = movementThresholdDegrees
     )
+    private val reusableFrame = MapMarkerFrame()
     private val animationEndGate = MapMarkerAnimationEndGate()
     private val distanceBuffer = FloatArray(1)
 
@@ -136,7 +137,8 @@ internal class MapMarkerMotionController(
         val currentMarker = marker ?: return
         val start = from ?: return
         val destination = target ?: return
-        val frame = frameResolver.resolve(
+        frameResolver.resolveInto(
+            output = reusableFrame,
             fromLatitude = start.latitude,
             fromLongitude = start.longitude,
             toLatitude = destination.latitude,
@@ -149,16 +151,16 @@ internal class MapMarkerMotionController(
             lastRenderedLongitude = lastRenderedLongitude
         )
 
-        if (frame.updateBearing) {
-            currentMarker.rotation = frame.bearing
-            lastRenderedBearing = frame.bearing
+        if (reusableFrame.updateBearing) {
+            currentMarker.rotation = reusableFrame.bearing
+            lastRenderedBearing = reusableFrame.bearing
         }
-        if (frame.updatePosition) {
-            val position = LatLng(frame.latitude, frame.longitude)
+        if (reusableFrame.updatePosition) {
+            val position = LatLng(reusableFrame.latitude, reusableFrame.longitude)
             currentMarker.position = position
-            lastRenderedLatitude = frame.latitude
-            lastRenderedLongitude = frame.longitude
-            if (shouldFollowCamera()) onCameraFrame(position, frame.bearing)
+            lastRenderedLatitude = reusableFrame.latitude
+            lastRenderedLongitude = reusableFrame.longitude
+            if (shouldFollowCamera()) onCameraFrame(position, reusableFrame.bearing)
         }
     }
 }

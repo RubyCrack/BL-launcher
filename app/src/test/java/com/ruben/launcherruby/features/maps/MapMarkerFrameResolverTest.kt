@@ -12,8 +12,52 @@ class MapMarkerFrameResolverTest {
     )
 
     @Test
+    fun resolveInto_reusesCallerOwnedFrame() {
+        val frame = MapMarkerFrame()
+
+        resolver.resolveInto(
+            output = frame,
+            fromLatitude = 0.0,
+            fromLongitude = 0.0,
+            toLatitude = 1.0,
+            toLongitude = 1.0,
+            fromBearing = 0f,
+            toBearing = 90f,
+            fraction = 0.5f,
+            lastRenderedBearing = 0f,
+            lastRenderedLatitude = 0.0,
+            lastRenderedLongitude = 0.0
+        )
+
+        assertEquals(0.5, frame.latitude, 0.000001)
+        assertEquals(0.5, frame.longitude, 0.000001)
+        assertEquals(45f, frame.bearing, 0.001f)
+        assertTrue(frame.updatePosition)
+        assertTrue(frame.updateBearing)
+
+        resolver.resolveInto(
+            output = frame,
+            fromLatitude = 40.0,
+            fromLongitude = -3.0,
+            toLatitude = 40.000001,
+            toLongitude = -3.000001,
+            fromBearing = 10f,
+            toBearing = 11f,
+            fraction = 1f,
+            lastRenderedBearing = 10f,
+            lastRenderedLatitude = 40.0,
+            lastRenderedLongitude = -3.0
+        )
+
+        assertFalse(frame.updatePosition)
+        assertFalse(frame.updateBearing)
+    }
+
+    @Test
     fun bearingUsesShortestPathAcrossNorth() {
-        val frame = resolver.resolve(
+        val frame = MapMarkerFrame()
+        resolver.resolveInto(
+            output = frame,
             fromLatitude = 0.0,
             fromLongitude = 0.0,
             toLatitude = 1.0,
@@ -33,7 +77,9 @@ class MapMarkerFrameResolverTest {
 
     @Test
     fun tinyMovementAndRotationDoNotRequestMarkerWrites() {
-        val frame = resolver.resolve(
+        val frame = MapMarkerFrame()
+        resolver.resolveInto(
+            output = frame,
             fromLatitude = 40.0,
             fromLongitude = -3.0,
             toLatitude = 40.000001,

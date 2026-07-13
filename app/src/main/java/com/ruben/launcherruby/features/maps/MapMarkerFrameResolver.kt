@@ -2,13 +2,13 @@ package com.ruben.launcherruby.features.maps
 
 import kotlin.math.abs
 
-internal data class MapMarkerFrame(
-    val latitude: Double,
-    val longitude: Double,
-    val bearing: Float,
-    val updatePosition: Boolean,
-    val updateBearing: Boolean
-)
+internal class MapMarkerFrame {
+    var latitude: Double = 0.0
+    var longitude: Double = 0.0
+    var bearing: Float = 0f
+    var updatePosition: Boolean = false
+    var updateBearing: Boolean = false
+}
 
 /** Pure interpolation and write-throttling policy for a map marker frame. */
 internal class MapMarkerFrameResolver(
@@ -19,7 +19,8 @@ internal class MapMarkerFrameResolver(
         fraction >= 1f || fraction - lastFraction >= minDelta
 
     @Suppress("LongParameterList")
-    fun resolve(
+    fun resolveInto(
+        output: MapMarkerFrame,
         fromLatitude: Double,
         fromLongitude: Double,
         toLatitude: Double,
@@ -30,7 +31,7 @@ internal class MapMarkerFrameResolver(
         lastRenderedBearing: Float,
         lastRenderedLatitude: Double,
         lastRenderedLongitude: Double
-    ): MapMarkerFrame {
+    ) {
         val latitude = fromLatitude + (toLatitude - fromLatitude) * fraction
         val longitude = fromLongitude + (toLongitude - fromLongitude) * fraction
 
@@ -39,13 +40,11 @@ internal class MapMarkerFrameResolver(
         if (bearingDelta < -180f) bearingDelta += 360f
         val bearing = fromBearing + bearingDelta * fraction
 
-        return MapMarkerFrame(
-            latitude = latitude,
-            longitude = longitude,
-            bearing = bearing,
-            updatePosition = abs(latitude - lastRenderedLatitude) +
-                abs(longitude - lastRenderedLongitude) > movementThresholdDegrees,
-            updateBearing = abs(bearing - lastRenderedBearing) >= rotationThresholdDegrees
-        )
+        output.latitude = latitude
+        output.longitude = longitude
+        output.bearing = bearing
+        output.updatePosition = abs(latitude - lastRenderedLatitude) +
+            abs(longitude - lastRenderedLongitude) > movementThresholdDegrees
+        output.updateBearing = abs(bearing - lastRenderedBearing) >= rotationThresholdDegrees
     }
 }
