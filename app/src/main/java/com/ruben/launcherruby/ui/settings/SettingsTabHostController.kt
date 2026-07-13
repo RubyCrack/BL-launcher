@@ -1,0 +1,149 @@
+package com.ruben.launcherruby.ui.settings
+
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ScrollView
+import androidx.core.widget.NestedScrollView
+import androidx.recyclerview.widget.RecyclerView
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.theme.MotionSettingsManager
+import kotlinx.coroutines.Job
+
+internal class SettingsTabHostController(
+    private val activity: android.app.Activity,
+    private val profilePrefs: ProfilePrefsManager,
+    private val styler: SettingsUiStyler,
+    cacheCapacity: Int = DEFAULT_CACHE_CAPACITY
+) {
+    private val policy = SettingsTabCachePolicy(cacheCapacity)
+    private val views = mutableMapOf<String, View>()
+    private val hosts = mutableMapOf<String, View>()
+    private var activeJob: Job? = null
+
+    fun show(
+        container: FrameLayout,
+        cacheKey: String,
+        layoutRes: Int,
+        onShow: (View) -> Job? = { null },
+        init: (View) -> Unit
+    ) {
+        cancelActiveJob()
+        val view = views[cacheKey] ?: activity.layoutInflater
+            .inflate(layoutRes, container, false)
+            .also {
+                styler.applyCommonTabStyle(it)
+                init(it)
+                views[cacheKey] = it
+            }
+
+        policy.recordAccess(cacheKey)?.let(::evict)
+        activeJob = onShow(view)
+        val host = hosts[cacheKey] ?: createHost(view).also { hosts[cacheKey] = it }
+        if (host.parent !== container) {
+            (host.parent as? ViewGroup)?.removeView(host)
+            container.removeAllViews()
+            container.addView(host)
+            animateEntry(host)
+        }
+        styler.applyLightThemeContrast(host)
+    }
+
+    fun invalidate(cacheKey: String) {
+        policy.remove(cacheKey)
+        evict(cacheKey)
+    }
+
+    fun cancelActiveJob() {
+        activeJob?.cancel()
+        activeJob = null
+    }
+
+    fun clear() {
+        cancelActiveJob()
+        hosts.values.forEach(::detach)
+        hosts.clear()
+        views.clear()
+        policy.clear()
+    }
+
+    private fun evict(cacheKey: String) {
+        hosts.remove(cacheKey)?.let(::detach)
+        views.remove(cacheKey)?.let(::detach)
+    }
+
+    private fun detach(view: View) {
+        view.animate().cancel()
+        (view.parent as? ViewGroup)?.removeView(view)
+    }
+
+    private fun createHost(content: View): View {
+        if (content.isSelfScrollingTab()) {
+            (content as? ScrollView)?.isFillViewport = true
+            (content as? NestedScrollView)?.isFillViewport = true
+            return content.apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+                (this as? ViewGroup)?.clipToPadding = false
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                if (this is ScrollView || this is NestedScrollView) {
+                    setPadding(paddingLeft, paddingTop, paddingRight, styler.dp(28))
+                }
+            }
+        }
+
+        return NestedScrollView(activity).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            setPadding(0, 0, 0, styler.dp(28))
+            (content.parent as? ViewGroup)?.removeView(content)
+            addView(
+                content,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+    }
+
+    private fun animateEntry(host: View) {
+        if (!MotionSettingsManager.config(profilePrefs).transitions) {
+            host.animate().cancel()
+            host.alpha = 1f
+            host.translationX = 0f
+            return
+        }
+        host.alpha = 0f
+        host.translationX = 80f
+        host.animate()
+            .alpha(1f)
+            .translationX(0f)
+            .setDuration(300)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
+            .withLayer()
+            .start()
+    }
+
+    private fun View.isSelfScrollingTab(): Boolean =
+        this is ScrollView || this is NestedScrollView || containsRecyclerView()
+
+    private fun View.containsRecyclerView(): Boolean {
+        if (this is RecyclerView) return true
+        val group = this as? ViewGroup ?: return false
+        for (index in 0 until group.childCount) {
+            if (group.getChildAt(index).containsRecyclerView()) return true
+        }
+        return false
+    }
+
+    private companion object {
+        const val DEFAULT_CACHE_CAPACITY = 6
+    }
+}

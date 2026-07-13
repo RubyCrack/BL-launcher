@@ -86,9 +86,12 @@ import com.ruben.launcherruby.ui.settings.SettingsHealthStatusController
 import com.ruben.launcherruby.ui.settings.SettingsImageController
 import com.ruben.launcherruby.ui.settings.SettingsMusicController
 import com.ruben.launcherruby.ui.settings.SettingsNavigationPolicy
+import com.ruben.launcherruby.ui.settings.SettingsPermissionAction
+import com.ruben.launcherruby.ui.settings.SettingsPermissionCoordinator
 import com.ruben.launcherruby.ui.settings.SettingsRoute
 import com.ruben.launcherruby.ui.settings.SettingsSection
 import com.ruben.launcherruby.ui.settings.SettingsPermissionsController
+import com.ruben.launcherruby.ui.settings.SettingsTabHostController
 import com.ruben.launcherruby.ui.settings.SettingsUiStyler
 import com.ruben.launcherruby.ui.settings.SettingsUserController
 import com.ruben.launcherruby.ui.settings.SettingsWifiController
@@ -133,10 +136,7 @@ class SettingsActivity : AppCompatActivity() {
     private val profilePrefs by lazy { ProfilePrefsManager(this) }
     private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.io
 
-    private val viewCache = mutableMapOf<String, java.lang.ref.SoftReference<View>>()
-    private val tabHostCache = mutableMapOf<String, java.lang.ref.SoftReference<View>>()
-
-    private var sectionStateJob: Job? = null
+    private val permissionCoordinator = SettingsPermissionCoordinator()
     private val settingsCanLogController by lazy {
         SettingsCanLogController(
             applicationContext,
@@ -158,15 +158,18 @@ class SettingsActivity : AppCompatActivity() {
     private val settingsPermissionsController by lazy {
         SettingsPermissionsController(this)
     }
-    private val settingsAppSelectorController by lazy {
+    private val settingsAppSelectorControllerDelegate = lazy {
         SettingsAppSelectorController(this, profilePrefs, lifecycleScope, ioDispatcher)
     }
-    private val settingsMusicController by lazy {
+    private val settingsAppSelectorController by settingsAppSelectorControllerDelegate
+    private val settingsMusicControllerDelegate = lazy {
         SettingsMusicController(this, profilePrefs, ::actualizarEstadoBoton, ::mostrarPopupInfo)
     }
-    private val settingsWifiController by lazy {
+    private val settingsMusicController by settingsMusicControllerDelegate
+    private val settingsWifiControllerDelegate = lazy {
         SettingsWifiController(this, ::actualizarEstadoBoton)
     }
+    private val settingsWifiController by settingsWifiControllerDelegate
     private val settingsImageController by lazy {
         SettingsImageController(
             this,
@@ -176,24 +179,23 @@ class SettingsActivity : AppCompatActivity() {
             ::isDestroyed,
             onWallpaperSaved = {
                 backgroundSubtab = "wallpaper"
-                viewCache.remove("theme_wall")
-                tabHostCache.remove("theme_wall")
-                viewCache.remove("appearance_backgrounds")
-                tabHostCache.remove("appearance_backgrounds")
+                tabHostController.invalidate("theme_wall")
+                tabHostController.invalidate("appearance_backgrounds")
                 mostrarSeccionAppearance("backgrounds")
             },
             onSplashSaved = {
                 backgroundSubtab = "splash"
-                viewCache.remove("theme_spl")
-                tabHostCache.remove("theme_spl")
-                viewCache.remove("appearance_backgrounds")
-                tabHostCache.remove("appearance_backgrounds")
+                tabHostController.invalidate("theme_spl")
+                tabHostController.invalidate("appearance_backgrounds")
                 mostrarSeccionAppearance("backgrounds")
             }
         )
     }
     private val settingsUiStyler by lazy {
         SettingsUiStyler(this, profilePrefs)
+    }
+    private val tabHostController by lazy {
+        SettingsTabHostController(this, profilePrefs, settingsUiStyler)
     }
     private val settingsUserController by lazy {
         SettingsUserController(this, prefs, profilePrefs, ::cargarImagenAsync, ::dpSettings)
@@ -244,9 +246,6 @@ class SettingsActivity : AppCompatActivity() {
             ::mostrarPopupThermal
         )
     }
-    private var pendingStopCanLogAfterPermission = false
-    private var pendingExportDiagnosticsAfterPermission = false
-    private var pendingOemLogcatAfterPermission = false
     // FIX-DIALOG-LEAK: diálogo modal vivo (setCancelable(false)) debe cerrarse en
     // onDestroy o Android lanza WindowLeaked si la Activity muere con él abierto.
     private var dialogoActivo: AlertDialog? = null
@@ -311,7 +310,7 @@ class SettingsActivity : AppCompatActivity() {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
             CanBusDiagnosticLogger.setExportFolder(applicationContext, uri)
-            viewCache.remove("advanced_logs")
+            tabHostController.invalidate("advanced_logs")
             mostrarSeccionAdvanced("logs")
         }.onFailure {
             AlertUtils.show(this, "No se pudo guardar el acceso a la carpeta")
@@ -335,6 +334,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putString("seccion", ultimaSeccion)
         outState.putString("tab",     ultimoTab)
+        outState.putString("permission_action", permissionCoordinator.pendingAction()?.name)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -344,6 +344,7 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(binding.root)
         window.ocultarBarrasSistema()
         configurarSidebar()
+        permissionCoordinator.restore(savedInstanceState?.getString("permission_action"))
 
         val route = SettingsNavigationPolicy.restore(
             savedInstanceState?.getString("seccion") ?: ultimaSeccion,
@@ -374,7 +375,7 @@ class SettingsActivity : AppCompatActivity() {
 
         // Refrescar la pestaña de permisos si estamos en ella
         if (ultimaSeccion == SettingsSection.SYSTEM.key && ultimoTab == "permissions") {
-            viewCache.remove("gen_permisos")
+            tabHostController.invalidate("gen_permisos")
             mostrarSeccionSystem(ultimoTab)
         }
         if (ultimaSeccion == SettingsSection.ADVANCED.key && ultimoTab == "tweaks") {
@@ -393,11 +394,16 @@ class SettingsActivity : AppCompatActivity() {
         dialogoActivo = null
         // FIX-AUDIT-4: cerrar diálogos modales que viven en controllers para no
         // filtrar ventanas si la Activity se destruye/recrea con uno abierto.
-        settingsMusicController.dismissDialogs()
-        settingsAppSelectorController.dismissDialogs()
-        settingsWifiController.destroy()
-        viewCache.clear()
-        tabHostCache.clear()
+        if (settingsMusicControllerDelegate.isInitialized()) {
+            settingsMusicControllerDelegate.value.dismissDialogs()
+        }
+        if (settingsAppSelectorControllerDelegate.isInitialized()) {
+            settingsAppSelectorControllerDelegate.value.dismissDialogs()
+        }
+        if (settingsWifiControllerDelegate.isInitialized()) {
+            settingsWifiControllerDelegate.value.destroy()
+        }
+        tabHostController.clear()
     }
 
     private fun applySettingsVisualTheme() {
@@ -412,11 +418,10 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun limpiarRecursosSeccionActual() {
-        sectionStateJob?.cancel()
-        sectionStateJob = null
+        tabHostController.cancelActiveJob()
         if (ultimaSeccion != "connections") return
         settingsWifiController.clearSection()
-        viewCache.remove("conn_wifi")
+        tabHostController.invalidate("conn_wifi")
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -472,113 +477,10 @@ class SettingsActivity : AppCompatActivity() {
         contenedor: FrameLayout,
         cacheKey: String,
         layoutRes: Int,
-        // FIX-AUDIT-1: onShow corre en CADA entrada (también cache hit), después de
-        // cancelar el sectionStateJob anterior. Las tabs con collectors (Health) los
-        // relanzan aquí; antes solo se levantaban en `init`, que no corre al reusar
-        // la vista cacheada → Health/CAN Log quedaba congelado al volver.
-        onShow: (View) -> Unit = {},
+        onShow: (View) -> Job? = { null },
         init: (View) -> Unit
     ) {
-        // Cancelar jobs reactivos del tab anterior para evitar fugas de memoria
-        sectionStateJob?.cancel()
-        sectionStateJob = null
-
-        var vista = viewCache[cacheKey]?.get()
-        if (vista == null) {
-            vista = layoutInflater.inflate(layoutRes, contenedor, false).also {
-                settingsUiStyler.applyCommonTabStyle(it)
-                init(it)
-            }
-            viewCache[cacheKey] = java.lang.ref.SoftReference(vista)
-            tabHostCache.remove(cacheKey)
-        }
-        onShow(vista)
-        val host = tabHostCache[cacheKey]?.get() ?: crearTabHost(cacheKey, vista)
-        if (host.parent === contenedor) return
-        (host.parent as? ViewGroup)?.removeView(host)
-        
-        // Animacion de salida (opcional pero complejo con recycle, mejor vaciamos y animamos entrada)
-        contenedor.removeAllViews()
-        contenedor.addView(host)
-        
-        if (MotionSettingsManager.config(profilePrefs).transitions) {
-            // WoW Factor: Transición fluida estilo iOS/MBUX
-            host.alpha = 0f
-            host.translationX = 80f
-            host.animate()
-                .alpha(1f)
-                .translationX(0f)
-                .setDuration(300)
-                .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
-                .withLayer()
-                .start()
-        } else {
-            host.animate().cancel()
-            host.alpha = 1f
-            host.translationX = 0f
-        }
-
-        settingsUiStyler.applyLightThemeContrast(host)
-    }
-
-    private fun crearTabHost(cacheKey: String, contenido: View): View {
-        // FIX-AUDIT-2: casi todas las tabs ya son ScrollView en su XML. Envolverlas
-        // en otro NestedScrollView creaba doble contenedor de scroll vertical
-        // (gestos/rebotes raros, contenido que parece cortado según densidad).
-        // Si la tab ya hace scroll vertical o contiene una lista que gestiona su
-        // propio scroll, se usa tal cual como host; solo las tabs planas se envuelven.
-        val host: View = if (contenido.isSelfScrollingSettingsTab()) {
-            (contenido as? ScrollView)?.isFillViewport = true
-            (contenido as? NestedScrollView)?.isFillViewport = true
-            contenido.apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-                (this as? ViewGroup)?.clipToPadding = false
-                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-                // Padding inferior común (absoluto, no acumulativo: crearTabHost puede
-                // re-ejecutarse sobre la misma vista si el host cacheado fue liberado
-                // por el SoftReference mientras la vista sobrevivía).
-                if (this is ScrollView || this is NestedScrollView) {
-                    setPadding(paddingLeft, paddingTop, paddingRight, dpSettings(28))
-                }
-            }
-        } else {
-            NestedScrollView(this).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-                isFillViewport = true
-                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-                setPadding(0, 0, 0, dpSettings(28))
-                if (contenido.parent != null) {
-                    (contenido.parent as? ViewGroup)?.removeView(contenido)
-                }
-                addView(
-                    contenido,
-                    ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    )
-                )
-            }
-        }
-        tabHostCache[cacheKey] = java.lang.ref.SoftReference(host)
-        return host
-    }
-
-    private fun View.isSelfScrollingSettingsTab(): Boolean =
-        this is ScrollView || this is NestedScrollView || containsRecyclerView()
-
-    private fun View.containsRecyclerView(): Boolean {
-        if (this is RecyclerView) return true
-        val group = this as? ViewGroup ?: return false
-        for (i in 0 until group.childCount) {
-            if (group.getChildAt(i).containsRecyclerView()) return true
-        }
-        return false
+        tabHostController.show(contenedor, cacheKey, layoutRes, onShow, init)
     }
 
     private fun dpSettings(value: Int): Int =
@@ -967,7 +869,10 @@ class SettingsActivity : AppCompatActivity() {
             c,
             "advanced_tweaks",
             R.layout.tab_advanced_android_tweaks,
-            onShow = { settingsAndroidTweaksController.refresh() },
+            onShow = {
+                settingsAndroidTweaksController.refresh()
+                null
+            },
             init = { settingsAndroidTweaksController.bind(TabAdvancedAndroidTweaksBinding.bind(it)) }
         )
     }
@@ -989,7 +894,7 @@ class SettingsActivity : AppCompatActivity() {
                     settingsCanLogController.bind(tabBinding)
                 }
                 settingsHealthStatusController.showOnlySection(v, tabBinding, page)
-                sectionStateJob = settingsHealthStatusController.startLiveUpdates(tabBinding) { state ->
+                settingsHealthStatusController.startLiveUpdates(tabBinding) { state ->
                     settingsCanLogController.updateCanLogState(tabBinding, state)
                     settingsHealthStatusController.showOnlySection(v, tabBinding, page)
                 }
@@ -1003,19 +908,11 @@ class SettingsActivity : AppCompatActivity() {
      * fallaba siempre. Se reutiliza el mismo request code con un pending propio.
      */
     private fun solicitarExportDiagnosticoConPermiso() {
-        pendingExportDiagnosticsAfterPermission = true
-        requestPermissions(
-            arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
-            REQ_CAN_LOG_WRITE_STORAGE
-        )
+        solicitarPermisoEscritura(SettingsPermissionAction.EXPORT_DIAGNOSTICS)
     }
 
     private fun solicitarOemLogcatConPermiso() {
-        pendingOemLogcatAfterPermission = true
-        requestPermissions(
-            arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
-            REQ_CAN_LOG_WRITE_STORAGE
-        )
+        solicitarPermisoEscritura(SettingsPermissionAction.CAPTURE_OEM_LOGCAT)
     }
 
     private fun detenerRegistroCanConPermiso() {
@@ -1024,7 +921,11 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
 
-        pendingStopCanLogAfterPermission = true
+        solicitarPermisoEscritura(SettingsPermissionAction.STOP_LOGS)
+    }
+
+    private fun solicitarPermisoEscritura(action: SettingsPermissionAction) {
+        if (!permissionCoordinator.begin(action)) return
         requestPermissions(
             arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
             REQ_CAN_LOG_WRITE_STORAGE
@@ -1235,7 +1136,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun restablecerConfig() {
         profilePrefs.clearAllProfiles()
         getSharedPreferences(Prefs.FILE, MODE_PRIVATE).edit(commit = true) { clear() }
-        viewCache.clear()
+        tabHostController.clear()
         AlertUtils.show(this, "Reset ✓")
         startActivity(Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -1265,18 +1166,15 @@ class SettingsActivity : AppCompatActivity() {
         }
         if (rc == REQ_CAN_LOG_WRITE_STORAGE) {
             val granted = gr.firstOrNull() == PackageManager.PERMISSION_GRANTED
-            val stopPending = pendingStopCanLogAfterPermission
-            val exportPending = pendingExportDiagnosticsAfterPermission
-            val oemLogcatPending = pendingOemLogcatAfterPermission
-            pendingStopCanLogAfterPermission = false
-            pendingExportDiagnosticsAfterPermission = false
-            pendingOemLogcatAfterPermission = false
-            when {
-                granted && stopPending -> detenerRegistrosCanYPerf()
-                granted && exportPending -> settingsCanLogController.exportDiagnostics()
-                granted && oemLogcatPending -> settingsCanLogController.captureOemLogcat()
-                else ->
-                    AlertUtils.show(this, "Permiso denegado. Usa Elegir carpeta para guardar el log.")
+            val completion = permissionCoordinator.complete(granted) ?: return
+            if (!completion.granted) {
+                AlertUtils.show(this, "Permiso denegado. Usa Elegir carpeta para guardar el log.")
+                return
+            }
+            when (completion.action) {
+                SettingsPermissionAction.STOP_LOGS -> detenerRegistrosCanYPerf()
+                SettingsPermissionAction.EXPORT_DIAGNOSTICS -> settingsCanLogController.exportDiagnostics()
+                SettingsPermissionAction.CAPTURE_OEM_LOGCAT -> settingsCanLogController.captureOemLogcat()
             }
         }
     }
