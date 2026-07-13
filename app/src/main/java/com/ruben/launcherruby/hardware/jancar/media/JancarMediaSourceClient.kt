@@ -14,22 +14,16 @@ import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_DV
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_MUSIC
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_NONE
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_RADIO
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.content.ServiceConnection
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -127,13 +121,6 @@ object JancarMediaSourceClient {
 
     fun isNoMediaSource(source: Int): Boolean = MediaSourceCatalog.isNoMediaSource(source)
 
-    @Volatile
-    private var bound = false
-    @Volatile
-    private var binder: IBinder? = null
-    private var appContext: Context? = null
-    private var pollJob: Job? = null
-
     // Stub binder que el servicio OEM invoca para empujar metadata/estado de la fuente activa.
     // Wire format verificado contra IMediaInfoCallback.Stub (MUSICA export): onMediaChange=1,
     // onPlayStateChange=2, onMediaZoneChanged=3, onCurrentShownMediaTypeChanged=4; cada uno
@@ -206,77 +193,25 @@ object JancarMediaSourceClient {
         }
     }
 
-    private val deathRecipient = IBinder.DeathRecipient {
-        CanBusDiagnosticLogger.log("IMEDIA_BINDER_DIED")
-        binder = null
-        publishSource(SOURCE_NONE, "binder_died")
-    }
+    private val connectionController = JancarMediaConnectionController(
+        scope = scope,
+        onBinderReady = ::registerInfoCallback,
+        onBinderLost = { event -> publishSource(SOURCE_NONE, event) },
+        onPoll = ::readSource,
+        onDiagnostic = CanBusDiagnosticLogger::log
+    )
 
-    private val connection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, service: IBinder) {
-            CanBusDiagnosticLogger.log("IMEDIA_SERVICE_CONNECTED component=$name")
-            binder = service
-            runCatching { service.linkToDeath(deathRecipient, 0) }
-            startPolling()
-            // Registrar el callback fuera del hilo main (onServiceConnected corre en main y el
-            // transact es IPC síncrono). Cada conexión es un servicio nuevo, así que registrar
-            // fresco en cada onServiceConnected es correcto y no duplica.
-            scope.launch { registerInfoCallback(service) }
-        }
-
-        override fun onServiceDisconnected(name: ComponentName) {
-            CanBusDiagnosticLogger.log("IMEDIA_SERVICE_DISCONNECTED component=$name")
-            binder = null
-            publishSource(SOURCE_NONE, "service_disconnected")
-        }
-
-        override fun onBindingDied(name: ComponentName) {
-            CanBusDiagnosticLogger.log("IMEDIA_BINDING_DIED component=$name")
-            binder = null
-            publishSource(SOURCE_NONE, "binding_died")
-            appContext?.let { context -> runCatching { context.unbindService(this) } }
-            bound = false
-            appContext?.let { start(it) }
-        }
-
-        override fun onNullBinding(name: ComponentName) {
-            CanBusDiagnosticLogger.log("IMEDIA_NULL_BINDING component=$name")
-            appContext?.let { context -> runCatching { context.unbindService(this) } }
-            bound = false
-        }
-    }
-
-    fun start(context: Context) {
-        if (bound) return
-        val contextApp = context.applicationContext
-        appContext = contextApp
-        val intent = Intent(SERVICE_ACTION).setComponent(ComponentName(SERVICE_PACKAGE, SERVICE_CLASS))
-        bound = runCatching {
-            contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        }.onFailure { error ->
-            CanBusDiagnosticLogger.log("IMEDIA_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
-        }.getOrDefault(false)
-        CanBusDiagnosticLogger.log("IMEDIA_BIND_REQUEST accepted=$bound component=$SERVICE_PACKAGE/$SERVICE_CLASS")
-    }
+    fun start(context: Context) = connectionController.start(context)
 
     fun captureSnapshot() {
-        scope.launch { readSource() }
+        scope.launch {
+            connectionController.activeBinder()?.let(::readSource)
+        }
     }
 
     fun sourceName(source: Int): String = MediaSourceCatalog.sourceName(source)
 
-    private fun startPolling() {
-        if (pollJob?.isActive == true) return
-        pollJob = scope.launch {
-            while (isActive) {
-                readSource()
-                delay(POLL_INTERVAL_MS)
-            }
-        }
-    }
-
-    private fun readSource() {
-        val currentBinder = binder ?: return
+    private fun readSource(currentBinder: IBinder) {
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         try {
@@ -389,9 +324,6 @@ object JancarMediaSourceClient {
         }
     }
 
-    private const val SERVICE_PACKAGE = "com.jancar.services"
-    private const val SERVICE_CLASS = "com.jancar.services.media.MediaService"
-    private const val SERVICE_ACTION = "com.jancar.services.action.media"
     private const val MEDIA_DESCRIPTOR = "com.jancar.services.media.IMedia"
     private const val MEDIA_CALLBACK_DESCRIPTOR = "com.jancar.services.media.IMediaInfoCallback"
 
@@ -413,5 +345,4 @@ object JancarMediaSourceClient {
     // IVIMedia.MediaState (playState) e IVIMedia.Source viven ahora en MediaSourceCatalog,
     // importados por miembro arriba. Fuente única de verdad, y testables sin Binder.
 
-    private const val POLL_INTERVAL_MS = 1_000L
 }
