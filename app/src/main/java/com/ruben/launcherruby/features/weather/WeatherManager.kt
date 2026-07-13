@@ -6,11 +6,9 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import android.content.Context
 import android.location.Location
 import android.location.Geocoder
-import android.content.SharedPreferences
 import java.util.Locale
 import android.util.JsonReader
 import android.util.Log
-import androidx.core.content.edit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -107,7 +105,9 @@ class WeatherManager(
     )
 
     private val appContext: Context        = context.applicationContext
-    private val prefs: SharedPreferences? = appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+    private val cacheStore = WeatherCacheStore(
+        appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+    )
 
     private var scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val _state = MutableStateFlow(WeatherState())
@@ -159,16 +159,6 @@ class WeatherManager(
         private const val URL_TEMPLATE     = "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current_weather=true"
         private const val THROTTLE_MS      = 900_000L
         private const val STALE_AFTER_MS   = 3_600_000L
-        private const val KEY_LAST_FETCH   = "last_weather_fetch"
-        private const val KEY_LAST_ATTEMPT = "last_weather_attempt"
-        private const val KEY_CACHE_TEMP   = "weather_cache_temp"
-        private const val KEY_CACHE_TEMP_C = "weather_cache_temp_celsius"
-        private const val KEY_CACHE_EMOJI  = "weather_cache_emoji"
-        private const val KEY_CACHE_TEXTO  = "weather_cache_texto"
-        private const val KEY_CACHE_CODE   = "weather_cache_code"
-        private const val KEY_CACHE_UNIT   = "weather_cache_unit"
-        private const val KEY_CACHE_CITY   = "weather_cache_city"
-
         private val HTTP_CLIENT: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
@@ -180,24 +170,14 @@ class WeatherManager(
 
         fun cachedSnapshot(context: Context): WeatherSnapshot {
             val prefs = context.applicationContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-            if (!prefs.contains(KEY_CACHE_TEMP) && !prefs.contains(KEY_CACHE_TEMP_C)) {
-                return WeatherSnapshot(available = false)
-            }
-            val updatedAt = prefs.getLong(KEY_LAST_FETCH, 0L)
-            val tempText = if (prefs.contains(KEY_CACHE_TEMP_C)) {
-                val temp = prefs.getInt(KEY_CACHE_TEMP_C, 0)
-                "$temp°C"
-            } else {
-                val temp = prefs.getInt(KEY_CACHE_TEMP, 0)
-                val unit = prefs.getString(KEY_CACHE_UNIT, "°C") ?: "°C"
-                "$temp$unit"
-            }
+            val record = WeatherCacheStore(prefs).load()
+                ?: return WeatherSnapshot(available = false)
             return WeatherSnapshot(
                 available = true,
-                tempText = tempText,
-                emoji = prefs.getString(KEY_CACHE_EMOJI, "☁️") ?: "☁️",
-                updatedAtMs = updatedAt,
-                stale = isWeatherTimestampStale(updatedAt)
+                tempText = record.diagnosticTempText,
+                emoji = record.emoji,
+                updatedAtMs = record.lastFetchMs,
+                stale = isWeatherTimestampStale(record.lastFetchMs)
             )
         }
 
@@ -206,9 +186,6 @@ class WeatherManager(
     }
 
     private data class CachedWeather(val tempCelsius: Int, val state: WeatherState)
-
-    private fun convertirTemp(celsius: Int): Pair<Int, String> =
-        WeatherFormat.aDisplay(celsius, usarFahrenheit)
 
     fun actualizarTemperaturaCanbus(tempCanbus: Int?) {
         if (liberado.get()) return
@@ -293,22 +270,9 @@ class WeatherManager(
         // Leemos directamente KEY_CACHE_TEMP_C (valor Celsius raw guardado por guardarEnCache())
         // en lugar de parsear el texto formateado: evita ambigüedad Fahrenheit/Celsius y es O(1).
         if (current == WeatherState()) {
-            val p = prefs ?: return
-            if (p.contains(KEY_CACHE_TEMP_C)) {
-                val tempCelsius = p.getInt(KEY_CACHE_TEMP_C, 0)
-                val emoji       = p.getString(KEY_CACHE_EMOJI, "☁️") ?: "☁️"
-                val city        = p.getString(KEY_CACHE_CITY, "--") ?: "--"
-                val (displayTemp, displayUnit) = convertirTemp(tempCelsius)
-                val rescued = WeatherState(
-                    temperatura  = displayTemp,
-                    emoji        = emoji,
-                    textoCorto   = "Offline",
-                    unidad       = displayUnit,
-                    stale        = true,
-                    fromCache    = true,
-                    cityName     = city,
-                    tempCelsius  = tempCelsius
-                )
+            cacheStore.load()?.let { record ->
+                val rescued = WeatherStateFactory.fromCache(record, usarFahrenheit, stale = true)
+                    .copy(textoCorto = "Offline")
                 scope.launch(mainDispatcher) {
                     publicarEstadoSiCambia(rescued)
                 }
@@ -565,24 +529,14 @@ class WeatherManager(
     private fun registrarIntento() {
         val now = System.currentTimeMillis()
         ultimoIntentoMs = now
-        prefs?.edit { putLong(KEY_LAST_ATTEMPT, now) }
+        cacheStore.recordAttempt(now)
     }
 
     private fun guardarEnCache(tempCelsius: Int, newState: WeatherState) {
         val now = System.currentTimeMillis()
         ultimaConsultaOkMs = now
         ultimoIntentoMs = now
-        prefs?.edit {
-            putLong(KEY_LAST_FETCH,    now)
-            putLong(KEY_LAST_ATTEMPT,  now)
-            putInt(KEY_CACHE_TEMP,     newState.temperatura)
-            putInt(KEY_CACHE_TEMP_C,   tempCelsius)
-            putString(KEY_CACHE_EMOJI, newState.emoji)
-            putString(KEY_CACHE_TEXTO, newState.textoCorto)
-            putInt(KEY_CACHE_CODE,     newState.weathercode)
-            putString(KEY_CACHE_UNIT,  newState.unidad)
-            putString(KEY_CACHE_CITY,  newState.cityName)
-        }
+        cacheStore.saveSuccess(now, tempCelsius, newState)
     }
 
     /**
@@ -599,8 +553,8 @@ class WeatherManager(
     private suspend fun cargarPreferenciasIniciales() {
         usarFahrenheit =
             profilePrefs.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
-        ultimaConsultaOkMs = prefs?.getLong(KEY_LAST_FETCH, 0L) ?: 0L
-        ultimoIntentoMs = prefs?.getLong(KEY_LAST_ATTEMPT, 0L) ?: 0L
+        ultimaConsultaOkMs = cacheStore.lastFetchMs()
+        ultimoIntentoMs = cacheStore.lastAttemptMs()
         val cached = cargarUltimoEstado()
 
         withContext(mainDispatcher) {
@@ -620,31 +574,13 @@ class WeatherManager(
     }
 
     private fun cargarUltimoEstado(): CachedWeather? {
-        val p = prefs ?: return null
-        if (!p.contains(KEY_CACHE_TEMP) && !p.contains(KEY_CACHE_TEMP_C)) return null
-
-        val tempCelsius = if (p.contains(KEY_CACHE_TEMP_C)) {
-            p.getInt(KEY_CACHE_TEMP_C, 0)
-        } else {
-            val oldTemp = p.getInt(KEY_CACHE_TEMP, 0)
-            val oldUnit = p.getString(KEY_CACHE_UNIT, "°C")
-            if (oldUnit == "°F") WeatherFormat.fahrenheitACelsius(oldTemp) else oldTemp
-        }
-        val (displayTemp, displayUnit) = convertirTemp(tempCelsius)
-        val state = WeatherState(
-            temperatura  = displayTemp,
-            emoji        = p.getString(KEY_CACHE_EMOJI, "☁️") ?: "☁️",
-            textoCorto   = "$displayTemp$displayUnit",
-            weathercode  = p.getInt(KEY_CACHE_CODE, 0),
-            unidad       = displayUnit,
-            fuenteCanbus = false,
-            updatedAtMs  = ultimaConsultaOkMs,
-            stale        = isTimestampStale(ultimaConsultaOkMs),
-            fromCache    = true,
-            cityName     = p.getString(KEY_CACHE_CITY, "--") ?: "--",
-            tempCelsius  = tempCelsius
+        val record = cacheStore.load() ?: return null
+        val state = WeatherStateFactory.fromCache(
+            record = record,
+            fahrenheit = usarFahrenheit,
+            stale = isTimestampStale(record.lastFetchMs)
         )
-        return CachedWeather(tempCelsius, state)
+        return CachedWeather(record.tempCelsius, state)
     }
 
     private fun reaplicarUnidadActual() {

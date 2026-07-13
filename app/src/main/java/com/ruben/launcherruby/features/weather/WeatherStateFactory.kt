@@ -33,6 +33,23 @@ internal object WeatherStateFactory {
         fahrenheit: Boolean
     ): WeatherState = redisplay(base, tempCelsius, fahrenheit).copy(fuenteCanbus = true)
 
+    fun fromCache(
+        record: WeatherCacheRecord,
+        fahrenheit: Boolean,
+        stale: Boolean
+    ): WeatherState {
+        val base = WeatherState(
+            emoji = record.emoji,
+            weathercode = record.weathercode,
+            fuenteCanbus = false,
+            updatedAtMs = record.lastFetchMs,
+            stale = stale,
+            fromCache = true,
+            cityName = record.cityName
+        )
+        return redisplay(base, record.tempCelsius, fahrenheit)
+    }
+
     fun redisplay(
         state: WeatherState,
         tempCelsius: Int,
