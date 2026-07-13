@@ -157,7 +157,7 @@ class HomeAutoLaunchController(
             if (firstLaunched || secondLaunched) {
                 scheduleAutoReturn(returnMode)
             }
-        }, AUTO_LAUNCH_BETWEEN_APPS_DELAY_MS)
+        }, AutoLaunchTimingPolicy.BETWEEN_APPS_DELAY_MS)
     }
 
     private fun launchPackage(packageName: String?): Boolean {
@@ -235,7 +235,6 @@ class HomeAutoLaunchController(
 
     private companion object {
         private const val AUTO_LAUNCH_INITIAL_DELAY_MS      = 4_500L
-        private const val AUTO_LAUNCH_BETWEEN_APPS_DELAY_MS = 1_000L
         private const val AUTO_RETURN_30S_MS = 30_000L
         private const val AUTO_RETURN_1M_MS  = 60_000L
         // FIX-A3: mutableSetOf no es thread-safe. schedulePostStartup().add()

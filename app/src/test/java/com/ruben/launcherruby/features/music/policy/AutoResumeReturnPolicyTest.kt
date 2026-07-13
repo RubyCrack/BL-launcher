@@ -17,7 +17,7 @@ class AutoResumeReturnPolicyTest {
 
     @Test fun autoResumeWithPackage_schedulesFastReturn() {
         assertTrue(AutoResumeReturnPolicy.shouldReturnHome(autoResumeTriggered = true, packageName = "com.spotify.music"))
-        assertEquals(2_000L, AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS)
+        assertEquals(3_000L, AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS)
     }
 
     @Test fun readinessReturnReplacesGeneralReturn() {
