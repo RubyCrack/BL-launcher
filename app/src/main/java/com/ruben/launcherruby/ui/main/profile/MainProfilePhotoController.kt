@@ -1,0 +1,115 @@
+package com.ruben.launcherruby.ui.main.profile
+
+import android.graphics.Bitmap
+import android.widget.ImageView
+import androidx.annotation.DrawableRes
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.ui.common.image.ImageDecode
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal class MainProfilePhotoController(
+    private val scope: CoroutineScope
+) {
+    private data class CacheEntry(
+        val source: ProfilePhotoSource,
+        val bitmap: Bitmap
+    )
+
+    private val gate = MainProfilePhotoRequestGate()
+    private val jobs = arrayOfNulls<Job>(ProfilePhotoSlot.values().size)
+    private val cache = arrayOfNulls<CacheEntry>(ProfilePhotoSlot.values().size)
+
+    fun show(
+        slot: ProfilePhotoSlot,
+        path: String?,
+        targetPx: Int,
+        imageView: ImageView,
+        @DrawableRes fallbackRes: Int,
+        targetIsCurrent: () -> Boolean
+    ) {
+        val source = sourceFor(path, targetPx)
+        if (source == null) {
+            cancel(slot)
+            if (targetIsCurrent()) imageView.setImageResource(fallbackRes)
+            return
+        }
+
+        val cached = cache[slot.ordinal]
+        if (cached != null && cached.source == source && !cached.bitmap.isRecycled) {
+            if (targetIsCurrent()) imageView.setImageBitmap(cached.bitmap)
+            return
+        }
+
+        jobs[slot.ordinal]?.cancel()
+        val ticket = gate.begin(slot, source)
+        jobs[slot.ordinal] = scope.launch {
+            val bitmap = withContext(DispatcherProvider.io) {
+                ImageDecode.decodeForDisplay(source.path, source.targetPx)
+            }
+            val currentSource = sourceFor(path, targetPx)
+            if (bitmap == null) {
+                if (gate.isCurrent(ticket, currentSource) && targetIsCurrent()) {
+                    replaceWithFallback(slot, imageView, fallbackRes)
+                }
+                return@launch
+            }
+            if (!gate.isCurrent(ticket, currentSource) || !targetIsCurrent()) {
+                bitmap.recycle()
+                return@launch
+            }
+
+            val previous = cache[slot.ordinal]
+            cache[slot.ordinal] = CacheEntry(source, bitmap)
+            imageView.setImageBitmap(bitmap)
+            previous?.bitmap
+                ?.takeIf { it !== bitmap && !it.isRecycled }
+                ?.recycle()
+        }
+    }
+
+    fun release() {
+        ProfilePhotoSlot.values().forEach { slot ->
+            jobs[slot.ordinal]?.cancel()
+            jobs[slot.ordinal] = null
+            gate.cancel(slot)
+            recycleCache(slot)
+        }
+    }
+
+    private fun cancel(slot: ProfilePhotoSlot) {
+        jobs[slot.ordinal]?.cancel()
+        jobs[slot.ordinal] = null
+        gate.cancel(slot)
+        recycleCache(slot)
+    }
+
+    private fun replaceWithFallback(
+        slot: ProfilePhotoSlot,
+        imageView: ImageView,
+        @DrawableRes fallbackRes: Int
+    ) {
+        imageView.setImageResource(fallbackRes)
+        recycleCache(slot)
+    }
+
+    private fun recycleCache(slot: ProfilePhotoSlot) {
+        cache[slot.ordinal]?.bitmap?.takeIf { !it.isRecycled }?.recycle()
+        cache[slot.ordinal] = null
+    }
+
+    private fun sourceFor(path: String?, targetPx: Int): ProfilePhotoSource? {
+        if (path == null || targetPx <= 0) return null
+        val file = File(path)
+        if (!file.isFile) return null
+        return ProfilePhotoSource(
+            path = path,
+            modifiedMs = file.lastModified(),
+            sizeBytes = file.length(),
+            targetPx = targetPx
+        )
+    }
+}

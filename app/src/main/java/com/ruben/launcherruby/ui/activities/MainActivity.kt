@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.graphics.Outline
 import android.os.Bundle
 import android.view.View
@@ -26,10 +25,10 @@ import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
 import com.ruben.launcherruby.core.startup.SharedPreferencesProfileSessionStore
 import com.ruben.launcherruby.ui.common.image.ImageDecode
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.core.prefs.getSafeFloat
 import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
-import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.MusicManager
@@ -38,7 +37,9 @@ import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.features.weather.WeatherManager
 import com.ruben.launcherruby.ui.main.location.AndroidSpeedLocationSource
 import com.ruben.launcherruby.ui.main.location.MainSpeedController
+import com.ruben.launcherruby.ui.main.profile.MainProfilePhotoController
 import com.ruben.launcherruby.ui.main.profile.ProfileLaunchGate
+import com.ruben.launcherruby.ui.main.profile.ProfilePhotoSlot
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -48,7 +49,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.ceil
@@ -74,22 +74,17 @@ class MainActivity : AppCompatActivity() {
     private var speedController: MainSpeedController? = null
     private lateinit var musicManager: MusicManager
     private lateinit var weatherManager: WeatherManager
+    private lateinit var profilePhotoController: MainProfilePhotoController
     private var velocimetroVisible = true
     private var autoLaunchJob: Job? = null
     private var ultimoPaqueteIconoMusica: String? = null
     private var iconJob: Job? = null
     private var profileSelectorDialog: AlertDialog? = null
 
-    // FIX-PHOTO-CACHE: caché en memoria de bitmaps de perfil por path.
-    // cargarDatos() se llama en cada onResume(), que antes decodificaba siempre
-    // de disco aunque la imagen no hubiera cambiado. En eMMC lento esto supone
-    // un spike de IO en cada vuelta. El caché solo decodifica si el path cambia.
-    private var cachedBitmapPapa:  Pair<String, Bitmap>? = null
-    private var cachedBitmapRuben: Pair<String, Bitmap>? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_LauncherRuby)
         super.onCreate(savedInstanceState)
+        profilePhotoController = MainProfilePhotoController(lifecycleScope)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.attachFrames(this, "Main") // PerfProbe (temporary diagnostic)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Splash personalizado: setTheme(Theme_LauncherRuby) deja windowBackground=@null, así que sin
@@ -199,11 +194,7 @@ class MainActivity : AppCompatActivity() {
         detenerGPS()
         speedController = null
 
-        // FIX-PHOTO-CACHE: reciclar bitmaps cacheados para liberar memoria nativa.
-        cachedBitmapPapa?.second?.takeIf { !it.isRecycled }?.recycle()
-        cachedBitmapPapa = null
-        cachedBitmapRuben?.second?.takeIf { !it.isRecycled }?.recycle()
-        cachedBitmapRuben = null
+        if (::profilePhotoController.isInitialized) profilePhotoController.release()
 
         super.onDestroy()
     }
@@ -677,8 +668,16 @@ class MainActivity : AppCompatActivity() {
     private fun cargarDatos() {
         binding.txtNombrePapa.text  = prefs.getString(Prefs.Key.NOMBRE_PAPA,  getString(R.string.nombre_papa_default))
         binding.txtNombreRuben.text = prefs.getString(Prefs.Key.NOMBRE_RUBEN, getString(R.string.nombre_ruben_default))
-        cargarFotoLocal(prefs.getString(Prefs.Key.FOTO_PAPA, null),  binding.imgPerfilPapa,  isPapa = true)
-        cargarFotoLocal(prefs.getString(Prefs.Key.FOTO_RUBEN, null), binding.imgPerfilRuben, isPapa = false)
+        cargarFotoLocal(
+            prefs.getString(Prefs.Key.FOTO_PAPA, null),
+            binding.imgPerfilPapa,
+            ProfilePhotoSlot.PAPA
+        )
+        cargarFotoLocal(
+            prefs.getString(Prefs.Key.FOTO_RUBEN, null),
+            binding.imgPerfilRuben,
+            ProfilePhotoSlot.RUBEN
+        )
     }
 
     /**
@@ -690,74 +689,33 @@ class MainActivity : AppCompatActivity() {
      * onResume() supone ~20-50ms de IO bloqueante en el dispatcher IO además
      * de presión GC por los allocations del bitmap.
      */
-    private fun getCachedBitmap(isPapa: Boolean): Pair<String, android.graphics.Bitmap>? =
-        if (isPapa) cachedBitmapPapa else cachedBitmapRuben
-
-    private fun setCachedBitmap(isPapa: Boolean, pair: Pair<String, android.graphics.Bitmap>) {
-        if (isPapa) cachedBitmapPapa = pair else cachedBitmapRuben = pair
-    }
-
-    private fun clearCachedBitmap(isPapa: Boolean) {
-        val cached = getCachedBitmap(isPapa)
-        cached?.second?.takeIf { !it.isRecycled }?.recycle()
-        if (isPapa) cachedBitmapPapa = null else cachedBitmapRuben = null
-    }
-
-    private fun recycleOldBitmap(isPapa: Boolean, newBmp: android.graphics.Bitmap) {
-        val prev = getCachedBitmap(isPapa)
-        prev?.second?.takeIf { !it.isRecycled && it !== newBmp }?.recycle()
-    }
-
-    private fun isCurrentProfileImageView(imageView: ImageView, isPapa: Boolean): Boolean =
+    private fun isCurrentProfileImageView(imageView: ImageView, slot: ProfilePhotoSlot): Boolean =
         ::binding.isInitialized &&
-                imageView === if (isPapa) binding.imgPerfilPapa else binding.imgPerfilRuben
+            imageView === if (slot == ProfilePhotoSlot.PAPA) {
+                binding.imgPerfilPapa
+            } else {
+                binding.imgPerfilRuben
+            }
 
-    private fun currentProfilePhotoPath(isPapa: Boolean): String? =
-        prefs.getString(if (isPapa) Prefs.Key.FOTO_PAPA else Prefs.Key.FOTO_RUBEN, null)
-
-    private fun cargarFotoLocal(path: String?, imageView: ImageView, isPapa: Boolean) {
-        if (path == null) {
-            clearCachedBitmap(isPapa)
-            imageView.setImageResource(R.drawable.ic_sidebar_user)
-            return
-        }
-
-        val cached = getCachedBitmap(isPapa)
-        if (cached != null && cached.first == path && !cached.second.isRecycled) {
-            imageView.setImageBitmap(cached.second)
-            return
-        }
-
+    private fun cargarFotoLocal(path: String?, imageView: ImageView, slot: ProfilePhotoSlot) {
         // Tamaño real de la vista (avatar 180dp) → decodificar a px de pantalla, no a un fijo
         // que se pixela en densidades altas. Se calcula en Main antes de saltar a IO. Se multiplica
         // por la escala de selección (1.15x) para no perder nitidez cuando el perfil está elegido;
         // decodeForDisplay nunca hace upscaling, así que una foto pequeña no inventa detalle.
         val anchoVista = ImageDecode.anchoObjetivo(imageView, fallbackDp = AVATAR_FALLBACK_DP)
         val reqPx = ceil(anchoVista * PROFILE_SELECTED_SCALE).toInt()
-        lifecycleScope.launch {
-            val bmp = withContext(DispatcherProvider.io) {
-                if (File(path).exists()) ImageDecode.decodeForDisplay(path, reqPx) else null
+        profilePhotoController.show(
+            slot = slot,
+            path = path,
+            targetPx = reqPx,
+            imageView = imageView,
+            fallbackRes = R.drawable.ic_sidebar_user,
+            targetIsCurrent = {
+                !isFinishing &&
+                    !isDestroyed &&
+                    isCurrentProfileImageView(imageView, slot)
             }
-            if (bmp == null) {
-                if (!isFinishing && !isDestroyed && isCurrentProfileImageView(imageView, isPapa)) {
-                    imageView.setImageResource(R.drawable.ic_sidebar_user)
-                }
-                return@launch
-            }
-            if (
-                isFinishing ||
-                isDestroyed ||
-                !isCurrentProfileImageView(imageView, isPapa) ||
-                currentProfilePhotoPath(isPapa) != path
-            ) {
-                bmp.recycle()
-                return@launch
-            }
-
-            recycleOldBitmap(isPapa, bmp)
-            setCachedBitmap(isPapa, path to bmp)
-            imageView.setImageBitmap(bmp)
-        }
+        )
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) window.ocultarBarrasSistema() }
