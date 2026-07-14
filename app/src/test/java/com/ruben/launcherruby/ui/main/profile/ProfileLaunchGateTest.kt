@@ -7,26 +7,61 @@ import org.junit.Test
 class ProfileLaunchGateTest {
     @Test
     fun activeResumedSelectionCanLaunch() {
-        assertTrue(ProfileLaunchGate.canLaunch(true, false, false, true))
+        val gate = ProfileLaunchGate()
+        val token = gate.beginSelection()
+
+        assertTrue(gate.canLaunch(token, true, false, false, true))
     }
 
     @Test
     fun pausedActivityCannotLaunch() {
-        assertFalse(ProfileLaunchGate.canLaunch(false, false, false, true))
+        val gate = ProfileLaunchGate()
+        val token = gate.beginSelection()
+
+        assertFalse(gate.canLaunch(token, false, false, false, true))
     }
 
     @Test
     fun finishingActivityCannotLaunch() {
-        assertFalse(ProfileLaunchGate.canLaunch(true, true, false, true))
+        val gate = ProfileLaunchGate()
+        val token = gate.beginSelection()
+
+        assertFalse(gate.canLaunch(token, true, true, false, true))
     }
 
     @Test
     fun destroyedActivityCannotLaunch() {
-        assertFalse(ProfileLaunchGate.canLaunch(true, false, true, true))
+        val gate = ProfileLaunchGate()
+        val token = gate.beginSelection()
+
+        assertFalse(gate.canLaunch(token, true, false, true, true))
     }
 
     @Test
     fun cancelledSelectionCannotLaunch() {
-        assertFalse(ProfileLaunchGate.canLaunch(true, false, false, false))
+        val gate = ProfileLaunchGate()
+        val token = gate.beginSelection()
+
+        assertFalse(gate.canLaunch(token, true, false, false, false))
+    }
+
+    @Test
+    fun cancellationInvalidatesPendingSelection() {
+        val gate = ProfileLaunchGate()
+        val token = gate.beginSelection()
+
+        gate.cancelSelection()
+
+        assertFalse(gate.canLaunch(token, true, false, false, true))
+    }
+
+    @Test
+    fun reselectionInvalidatesPreviousSelection() {
+        val gate = ProfileLaunchGate()
+        val staleToken = gate.beginSelection()
+        val currentToken = gate.beginSelection()
+
+        assertFalse(gate.canLaunch(staleToken, true, false, false, true))
+        assertTrue(gate.canLaunch(currentToken, true, false, false, true))
     }
 }

@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private val profileSessionCoordinator by lazy {
         ProfileSessionCoordinator(SharedPreferencesProfileSessionStore(prefs))
     }
+    private val profileLaunchGate = ProfileLaunchGate()
 
     private var esPrimerInicio = true
     private var animando = false
@@ -422,10 +423,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun cancelarNavegacionPendiente() {
         cancelarAutoLaunchCountdown()
+        profileLaunchGate.cancelSelection()
+        animando = false
+        if (::binding.isInitialized) {
+            binding.btnPapa.animate().cancel()
+            binding.btnRuben.animate().cancel()
+            binding.glowPapa.animate().cancel()
+            binding.glowRuben.animate().cancel()
+        }
     }
 
-    private fun launchSelectedProfileIfAllowed(perfil: String) {
-        val canLaunch = ProfileLaunchGate.canLaunch(
+    private fun launchSelectedProfileIfAllowed(perfil: String, selectionToken: Long) {
+        val canLaunch = profileLaunchGate.canLaunch(
+            token = selectionToken,
             isResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
             isFinishing = isFinishing,
             isDestroyed = isDestroyed,
@@ -497,7 +507,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun animarSeleccion(vElegida: View, vOculta: View, glow: ImageView, perfil: String) {
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("profileTap:$perfil") // PerfProbe (temporary diagnostic)
-        animando = true; pararRespiracion()
+        val selectionToken = profileLaunchGate.beginSelection()
+        animando = true
+        pararRespiracion()
         if (!motionConfig().transitions) {
             // Sin transiciones: fijamos el estado final de forma instantánea (no es
             // movimiento) para que el toque tenga confirmación visual, no solo TTS.
@@ -507,13 +519,13 @@ class MainActivity : AppCompatActivity() {
             vOculta.alpha = 0f
             vElegida.scaleX = PROFILE_SELECTED_SCALE
             vElegida.scaleY = PROFILE_SELECTED_SCALE
-            launchSelectedProfileIfAllowed(perfil)
+            launchSelectedProfileIfAllowed(perfil, selectionToken)
             return
         }
         glow.animate().alpha(0.8f).setDuration(300).start()
         vOculta.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(400).start()
         vElegida.animate().scaleX(PROFILE_SELECTED_SCALE).scaleY(PROFILE_SELECTED_SCALE).setDuration(500).withEndAction {
-            launchSelectedProfileIfAllowed(perfil)
+            launchSelectedProfileIfAllowed(perfil, selectionToken)
         }.start()
     }
 
