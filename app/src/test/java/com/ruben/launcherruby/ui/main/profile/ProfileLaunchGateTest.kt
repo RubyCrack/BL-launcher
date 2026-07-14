@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.main.profile
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -8,7 +9,7 @@ class ProfileLaunchGateTest {
     @Test
     fun activeResumedSelectionCanLaunch() {
         val gate = ProfileLaunchGate()
-        val token = gate.beginSelection()
+        val token = requireNotNull(gate.beginSelection())
 
         assertTrue(gate.canLaunch(token, true, false, false, true))
     }
@@ -16,7 +17,7 @@ class ProfileLaunchGateTest {
     @Test
     fun pausedActivityCannotLaunch() {
         val gate = ProfileLaunchGate()
-        val token = gate.beginSelection()
+        val token = requireNotNull(gate.beginSelection())
 
         assertFalse(gate.canLaunch(token, false, false, false, true))
     }
@@ -24,7 +25,7 @@ class ProfileLaunchGateTest {
     @Test
     fun finishingActivityCannotLaunch() {
         val gate = ProfileLaunchGate()
-        val token = gate.beginSelection()
+        val token = requireNotNull(gate.beginSelection())
 
         assertFalse(gate.canLaunch(token, true, true, false, true))
     }
@@ -32,7 +33,7 @@ class ProfileLaunchGateTest {
     @Test
     fun destroyedActivityCannotLaunch() {
         val gate = ProfileLaunchGate()
-        val token = gate.beginSelection()
+        val token = requireNotNull(gate.beginSelection())
 
         assertFalse(gate.canLaunch(token, true, false, true, true))
     }
@@ -40,7 +41,7 @@ class ProfileLaunchGateTest {
     @Test
     fun cancelledSelectionCannotLaunch() {
         val gate = ProfileLaunchGate()
-        val token = gate.beginSelection()
+        val token = requireNotNull(gate.beginSelection())
 
         assertFalse(gate.canLaunch(token, true, false, false, false))
     }
@@ -48,7 +49,7 @@ class ProfileLaunchGateTest {
     @Test
     fun cancellationInvalidatesPendingSelection() {
         val gate = ProfileLaunchGate()
-        val token = gate.beginSelection()
+        val token = requireNotNull(gate.beginSelection())
 
         gate.cancelSelection()
 
@@ -56,10 +57,20 @@ class ProfileLaunchGateTest {
     }
 
     @Test
-    fun reselectionInvalidatesPreviousSelection() {
+    fun activeSelectionRejectsReselection() {
         val gate = ProfileLaunchGate()
-        val staleToken = gate.beginSelection()
-        val currentToken = gate.beginSelection()
+        gate.beginSelection()
+
+        assertNull(gate.beginSelection())
+    }
+
+    @Test
+    fun selectionCanRestartAfterCancellation() {
+        val gate = ProfileLaunchGate()
+        val staleToken = requireNotNull(gate.beginSelection())
+
+        gate.cancelSelection()
+        val currentToken = requireNotNull(gate.beginSelection())
 
         assertFalse(gate.canLaunch(staleToken, true, false, false, true))
         assertTrue(gate.canLaunch(currentToken, true, false, false, true))

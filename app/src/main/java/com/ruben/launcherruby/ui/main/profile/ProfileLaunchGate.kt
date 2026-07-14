@@ -2,11 +2,16 @@ package com.ruben.launcherruby.ui.main.profile
 
 internal class ProfileLaunchGate {
     private var generation = 0L
+    private var activeToken: Long? = null
 
-    fun beginSelection(): Long = ++generation
+    fun beginSelection(): Long? {
+        if (activeToken != null) return null
+        return (++generation).also { activeToken = it }
+    }
 
     fun cancelSelection() {
         generation++
+        activeToken = null
     }
 
     fun canLaunch(
@@ -15,7 +20,7 @@ internal class ProfileLaunchGate {
         isFinishing: Boolean,
         isDestroyed: Boolean,
         selectionActive: Boolean
-    ): Boolean = token == generation &&
+    ): Boolean = token == activeToken &&
         isResumed &&
         !isFinishing &&
         !isDestroyed &&

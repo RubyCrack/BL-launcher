@@ -325,12 +325,10 @@ class MainActivity : AppCompatActivity() {
         binding.imgPerfilPapa.outlineProvider = redondeo; binding.imgPerfilPapa.clipToOutline = true
         binding.imgPerfilRuben.outlineProvider = redondeo; binding.imgPerfilRuben.clipToOutline = true
         binding.btnPapa.setOnClickListener {
-            cancelarNavegacionPendiente()
-            if (!animando) animarSeleccion(it, binding.btnRuben, binding.glowPapa, "PAPA")
+            beginProfileSelection(it, binding.btnRuben, binding.glowPapa, "PAPA")
         }
         binding.btnRuben.setOnClickListener {
-            cancelarNavegacionPendiente()
-            if (!animando) animarSeleccion(it, binding.btnPapa, binding.glowRuben, "RUBEN")
+            beginProfileSelection(it, binding.btnPapa, binding.glowRuben, "RUBEN")
         }
         binding.iconoMusica.setOnClickListener { musicManager.togglePlayPause() }
         binding.btnMusicaAnterior.setOnClickListener { musicManager.anterior() }
@@ -505,9 +503,25 @@ class MainActivity : AppCompatActivity() {
         binding.contenedorPerfiles.scaleY = 1f
     }
 
-    private fun animarSeleccion(vElegida: View, vOculta: View, glow: ImageView, perfil: String) {
+    private fun beginProfileSelection(
+        selectedView: View,
+        hiddenView: View,
+        glow: ImageView,
+        profile: String
+    ) {
+        val selectionToken = profileLaunchGate.beginSelection() ?: return
+        cancelarAutoLaunchCountdown()
+        animarSeleccion(selectedView, hiddenView, glow, profile, selectionToken)
+    }
+
+    private fun animarSeleccion(
+        vElegida: View,
+        vOculta: View,
+        glow: ImageView,
+        perfil: String,
+        selectionToken: Long
+    ) {
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("profileTap:$perfil") // PerfProbe (temporary diagnostic)
-        val selectionToken = profileLaunchGate.beginSelection()
         animando = true
         pararRespiracion()
         if (!motionConfig().transitions) {
