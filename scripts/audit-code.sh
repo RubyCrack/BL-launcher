@@ -197,7 +197,7 @@ if [[ "$can_scan" -eq 1 ]]; then
         app/src/main/java --glob '*.kt'
     scan_warning \
         "Kotlin force unwraps require review" \
-        '^[[:space:]]*[^*/].*!!' \
+        '^[[:space:]]*[^[:space:]*/].*!!' \
         app/src/main/java --glob '*.kt'
     scan_warning \
         "Debug stack traces remain in production source" \

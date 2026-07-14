@@ -45,6 +45,17 @@ assert_output() {
     fi
 }
 
+assert_not_output() {
+    unexpected="$1"
+    label="$2"
+    if printf '%s\n' "$case_output" | grep -Fq "$unexpected"; then
+        fail "$label (unexpected: $unexpected)"
+        printf '%s\n' "$case_output"
+    else
+        pass "$label"
+    fi
+}
+
 assert_file_contains() {
     file="$1"
     expected="$2"
@@ -94,10 +105,13 @@ assert_output "Usage:" "invalid mode prints usage"
 new_fixture warning-only
 printf '%s\n' 'class Demo { fun start() = kotlinx.coroutines.GlobalScope.launch { } }' \
     > "$fixture/app/src/main/java/com/example/Demo.kt"
+printf '%s\n' '/**' ' * commentOnly!! must not be reported' ' */' \
+    > "$fixture/app/src/main/java/com/example/Comment.kt"
 run_audit "$fixture" quick
 assert_status 0 "heuristic warning does not fail quick mode"
 assert_output "WARN" "heuristic match is reported as warning"
 assert_output "GlobalScope" "warning includes matched risky API"
+assert_not_output "commentOnly!!" "force unwrap scan ignores KDoc comments"
 
 new_fixture conflict-marker
 printf '%s\n' '<<<<<<< HEAD' 'val value = 1' '=======' 'val value = 2' '>>>>>>> branch' \
