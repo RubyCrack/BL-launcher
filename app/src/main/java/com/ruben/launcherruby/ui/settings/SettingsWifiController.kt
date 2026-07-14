@@ -99,8 +99,9 @@ class SettingsWifiController(
 
     private fun ensureThread() {
         if (wifiThread == null) {
-            wifiThread = HandlerThread(WIFI_THREAD_NAME).apply { start() }
-            wifiHandler = Handler(wifiThread!!.looper)
+            val thread = HandlerThread(WIFI_THREAD_NAME).apply { start() }
+            wifiThread = thread
+            wifiHandler = Handler(thread.looper)
         }
     }
 

@@ -537,8 +537,9 @@ class MapManager(
             return
         }
 
-        val shouldMove = ultimaCamaraPosicion == null || positionController.shouldMoveStationaryCamera(
-            distanceM = distanciaLatLng(posicion, ultimaCamaraPosicion!!),
+        val previousPosition = ultimaCamaraPosicion
+        val shouldMove = previousPosition == null || positionController.shouldMoveStationaryCamera(
+            distanceM = distanciaLatLng(posicion, previousPosition),
             bearingDeltaDegrees = distanciaAngularAbs(bearing, ultimoCamaraBearing),
             calm = camaraCalmadaPorTemperatura
         )

@@ -10,6 +10,7 @@ import android.renderscript.Allocation
 import android.renderscript.Element
 import android.renderscript.RenderScript
 import android.renderscript.ScriptIntrinsicBlur
+import android.util.Log
 
 /**
  * BlurUtils — Creador de auras de alto rendimiento (Glassmorphism)
@@ -59,32 +60,38 @@ object BlurUtils {
         if (original.width == 0 || original.height == 0) return null
 
         synchronized(lock) {
-            if (cachedDownscaled == null) {
-                cachedDownscaled = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-            }
-            if (outputBitmaps == null) {
-                outputBitmaps = Array(2) { Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888) }
-            }
-
-            val downscaled = cachedDownscaled!!
+            val downscaled = cachedDownscaled
+                ?: Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).also {
+                    cachedDownscaled = it
+                }
+            val outputs = outputBitmaps
+                ?: Array(2) { Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888) }.also {
+                    outputBitmaps = it
+                }
             val canvas = Canvas(downscaled)
             canvas.drawBitmap(original, null, RectF(0f, 0f, 64f, 64f), SCALE_PAINT)
 
             try {
                 if (rs == null) {
-                    rs = RenderScript.create(context.applicationContext)
-                    scriptBlur = ScriptIntrinsicBlur.create(rs, Element.U8_4(rs))
-                    scriptBlur?.setRadius(25f)
-                    allocIn = Allocation.createFromBitmap(rs, downscaled)
+                    val renderScript = RenderScript.create(context.applicationContext)
+                    val blur = ScriptIntrinsicBlur.create(
+                        renderScript,
+                        Element.U8_4(renderScript)
+                    ).apply { setRadius(25f) }
+                    val input = Allocation.createFromBitmap(renderScript, downscaled)
                     
                     // allocOut se crea con el mismo tipo/dimensiones que allocIn, pero NO asociado
                     // a un bitmap, lo que previene que scriptBlur contamine el búfer en uso por la UI.
-                    allocOut = Allocation.createTyped(rs, allocIn!!.type)
+                    val output = Allocation.createTyped(renderScript, input.type)
+                    rs = renderScript
+                    scriptBlur = blur
+                    allocIn = input
+                    allocOut = output
                 }
 
                 // Alternar buffer de salida
                 outputIndex = (outputIndex + 1) % 2
-                val currentOutput = outputBitmaps!![outputIndex]
+                val currentOutput = outputs[outputIndex]
 
                 allocIn?.copyFrom(downscaled)
                 scriptBlur?.setInput(allocIn)
@@ -95,9 +102,11 @@ object BlurUtils {
                 
                 return currentOutput
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.w(TAG, "RenderScript blur failed; using unblurred fallback", e)
                 return downscaled.copy(Bitmap.Config.ARGB_8888, false)
             }
         }
     }
+
+    private const val TAG = "BlurUtils"
 }

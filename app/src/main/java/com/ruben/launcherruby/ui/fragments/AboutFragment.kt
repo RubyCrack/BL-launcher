@@ -11,10 +11,10 @@ import com.ruben.launcherruby.databinding.FragmentAboutBinding
 class AboutFragment : Fragment() {
 
     private var _binding: FragmentAboutBinding? = null
-    private val binding get() = _binding!!
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        _binding = FragmentAboutBinding.inflate(inflater, container, false)
+        val binding = FragmentAboutBinding.inflate(inflater, container, false)
+        _binding = binding
 
         binding.infoModel.text = "Modelo: ${Build.MODEL}"
         binding.infoAndroid.text = "Android: ${Build.VERSION.RELEASE}"

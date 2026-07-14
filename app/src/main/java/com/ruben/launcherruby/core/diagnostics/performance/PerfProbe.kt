@@ -388,8 +388,9 @@ object PerfProbe {
 
     private fun ensureFrameThreadLocked() {
         if (frameThread != null) return
-        frameThread = HandlerThread("perfprobe-frames").apply { start() }
-        frameHandler = Handler(frameThread!!.looper)
+        val thread = HandlerThread("perfprobe-frames").apply { start() }
+        frameThread = thread
+        frameHandler = Handler(thread.looper)
     }
 
     private fun maybeQuitFrameThreadLocked() {
