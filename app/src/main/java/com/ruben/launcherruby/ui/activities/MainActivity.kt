@@ -11,17 +11,10 @@ import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.ImageView
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
-import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.R
-import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.ActivityMainBinding
-import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
-import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
-import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
 import com.ruben.launcherruby.core.startup.SharedPreferencesProfileSessionStore
 import com.ruben.launcherruby.ui.common.image.ImageDecode
@@ -37,6 +30,7 @@ import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.features.weather.WeatherManager
 import com.ruben.launcherruby.ui.main.location.AndroidSpeedLocationSource
 import com.ruben.launcherruby.ui.main.location.MainSpeedController
+import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchController
 import com.ruben.launcherruby.ui.main.profile.MainProfilePhotoController
 import com.ruben.launcherruby.ui.main.profile.ProfileLaunchGate
 import com.ruben.launcherruby.ui.main.profile.ProfilePhotoSlot
@@ -79,7 +73,7 @@ class MainActivity : AppCompatActivity() {
     private var autoLaunchJob: Job? = null
     private var ultimoPaqueteIconoMusica: String? = null
     private var iconJob: Job? = null
-    private var profileSelectorDialog: AlertDialog? = null
+    private lateinit var profileLaunchController: MainProfileLaunchController
 
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_LauncherRuby)
@@ -92,6 +86,14 @@ class MainActivity : AppCompatActivity() {
         LauncherBackgrounds.applyCustomSplash(this, window, profilePrefs)
 
         prefs = getSharedPreferences(Prefs.FILE, MODE_PRIVATE)
+        profileLaunchController = MainProfileLaunchController(
+            activity = this,
+            prefs = prefs,
+            profilePrefs = profilePrefs,
+            sessionCoordinator = profileSessionCoordinator,
+            scope = lifecycleScope,
+            ensureSelectorUi = { if (!::binding.isInitialized) inflarUI() }
+        )
         configurarBackBloqueado()
 
         val tieneHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
@@ -104,8 +106,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             ProfileSessionCoordinator.StartupAction.ShowSelector -> inflarUI()
             is ProfileSessionCoordinator.StartupAction.LaunchProfile -> {
-                profilePrefs.setActiveProfile(action.profile)
-                lanzarLauncherDePerfil(action.profile, action.reuseHome)
+                profileLaunchController.launchProfile(action.profile, action.reuseHome)
             }
         }
     }
@@ -189,8 +190,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (::musicManager.isInitialized)   musicManager.liberar()
         if (::weatherManager.isInitialized) weatherManager.liberar()
-        profileSelectorDialog?.takeIf { it.isShowing }?.dismiss()
-        profileSelectorDialog = null
+        if (::profileLaunchController.isInitialized) profileLaunchController.release()
         detenerGPS()
         speedController = null
 
@@ -537,101 +537,7 @@ class MainActivity : AppCompatActivity() {
     private fun ejecutarLanzamiento(perfil: String) {
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Main.profileLaunch:$perfil")
         cancelarAutoLaunchCountdown()
-        profilePrefs.setActiveProfile(perfil)
-        profileSessionCoordinator.activate(perfil)
-        lanzarLauncherDePerfil(perfil)
-    }
-
-    /**
-     * @param reutilizarHome true solo al restaurar la sesión del mismo arranque (pulsación
-     * de HOME a mitad de sesión, mismo perfil): reutiliza la HomeActivity viva con
-     * SINGLE_TOP. Tras una selección explícita de perfil se mantiene el recreate completo
-     * (false) para que tema/wallpaper del nuevo perfil se apliquen desde cero.
-     */
-    private fun lanzarLauncherDePerfil(perfil: String, reutilizarHome: Boolean = false) {
-        val keyPaquete = if (perfil == "PAPA") Prefs.Key.PKG_PAPA else Prefs.Key.PKG_RUBEN
-        val paquete = prefs.getString(keyPaquete, null)
-        if (paquete == packageName || paquete.isNullOrEmpty()) { lanzarHomeInterno(reutilizarHome); return }
-        packageManager.getLaunchIntentForPackage(paquete)?.let {
-            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP); startActivity(it); finish()
-        } ?: manejarAppNoEncontrada(keyPaquete, paquete)
-    }
-
-    private fun lanzarHomeInterno(reutilizarHome: Boolean = false) {
-        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("startHome") // PerfProbe (temporary diagnostic)
-        // FIX-HOME-RECREATE: sin SINGLE_TOP, CLEAR_TOP destruye la HomeActivity existente y
-        // crea otra en CADA pulsación de HOME → re-init completo del MapView GMS (churn
-        // térmico en el AC8257) y actividades destruidas retenidas por el hilo
-        // androidmapsapi-TilePrep del SDK (leak de 1,8 MB por instancia visto en LeakCanary).
-        // Mismo patrón que ya usaba HomeAutoLaunchController para el auto-return.
-        var flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        if (reutilizarHome) flags = flags or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        startActivity(Intent(this, HomeActivity::class.java).addFlags(flags))
-        finish()
-    }
-
-    private fun manejarAppNoEncontrada(keyPaquete: String, paquete: String) {
-        profileSessionCoordinator.clear()
-        if (!::binding.isInitialized) inflarUI()
-        mostrarSelectorLauncherPerfil(keyPaquete, paquete)
-    }
-
-    private fun mostrarSelectorLauncherPerfil(keyPaquete: String, paquete: String) {
-        lifecycleScope.launch {
-            val apps = withContext(DispatcherProvider.io) { obtenerAppsLauncherParaPerfil() }
-            if (isFinishing || isDestroyed) return@launch
-
-            val dialogBinding = DialogAppSelectionBinding.inflate(layoutInflater)
-            val dialog = AlertDialog.Builder(this@MainActivity)
-                .setView(dialogBinding.root)
-                .setOnCancelListener {
-                    prefs.edit { putString(keyPaquete, packageName) }
-                    AlertUtils.show(this@MainActivity, getString(R.string.app_no_instalada_fallback, paquete))
-                    lanzarHomeInterno()
-                }
-                .create()
-            profileSelectorDialog = dialog
-            dialog.setOnDismissListener { profileSelectorDialog = null }
-
-            AppSelectionDialogStyler.apply(
-                dialogBinding,
-                profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-            )
-            dialogBinding.txtDialogTitle.text = "App de perfil no encontrada"
-            dialogBinding.rvAppList.layoutManager = LinearLayoutManager(this@MainActivity)
-            dialogBinding.rvAppList.adapter = AppSelectionAdapter(apps, packageManager) { _, selectedPackage ->
-                onAppSeleccionada(keyPaquete, selectedPackage, dialog)
-            }
-            dialog.show()
-            AppSelectionDialogStyler.prepareWindow(dialog.window)
-        }
-    }
-
-    private fun onAppSeleccionada(keyPaquete: String, selectedPackage: String, dialog: AlertDialog) {
-        prefs.edit { putString(keyPaquete, selectedPackage) }
-        dialog.dismiss()
-        if (selectedPackage == packageName) {
-            lanzarHomeInterno()
-            return
-        }
-        val launchIntent = packageManager.getLaunchIntentForPackage(selectedPackage)
-        if (launchIntent != null) {
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            startActivity(launchIntent)
-            finish()
-        } else {
-            lanzarHomeInterno()
-        }
-    }
-
-    private fun obtenerAppsLauncherParaPerfil(): List<Pair<String, String>> {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(intent, 0)
-            .map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
-            .distinctBy { it.second }
-            .filterNot { it.second == packageName }
-            .sortedBy { it.first.lowercase(Locale.getDefault()) }
-        return listOf("BlackBird Home" to packageName) + apps
+        profileLaunchController.launchProfile(perfil, activateSession = true)
     }
 
     private fun iniciarGPSSiTienePermiso() {
