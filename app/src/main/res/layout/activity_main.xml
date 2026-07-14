@@ -21,7 +21,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- INFO BLOQUE: saludo + reloj + fecha -->
+    <!-- INFO BLOQUE: reloj + fecha -->
     <LinearLayout
         android:id="@+id/bloqueInfo"
         android:layout_width="0dp"
@@ -33,16 +33,6 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
-
-        <TextView
-            android:id="@+id/txtSaludo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="@font/montserrat"
-            android:letterSpacing="0.05"
-            android:text="Buenas tardes,"
-            android:textColor="#CCFFFFFF"
-            android:textSize="22sp" />
 
         <TextClock
             android:id="@+id/reloj"

@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Outline
 import android.os.Bundle
-import android.speech.tts.TextToSpeech
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
@@ -39,6 +38,7 @@ import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.features.weather.WeatherManager
 import com.ruben.launcherruby.ui.main.location.AndroidSpeedLocationSource
 import com.ruben.launcherruby.ui.main.location.MainSpeedController
+import com.ruben.launcherruby.ui.main.profile.ProfileLaunchGate
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -64,7 +64,6 @@ class MainActivity : AppCompatActivity() {
 
     private var esPrimerInicio = true
     private var animando = false
-    private var tts: TextToSpeech? = null
     private var respirandoActivo = false
     private var animadorRespiracion: android.animation.ObjectAnimator? = null
 
@@ -76,7 +75,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var weatherManager: WeatherManager
     private var velocimetroVisible = true
     private var autoLaunchJob: Job? = null
-    private var delayedProfileLaunchJob: Job? = null
     private var ultimoPaqueteIconoMusica: String? = null
     private var iconJob: Job? = null
     private var profileSelectorDialog: AlertDialog? = null
@@ -157,7 +155,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         cargarDatos()
-        actualizarSaludo()
+        actualizarFecha()
         aplicarTemaGlobal()
         if (::musicManager.isInitialized) musicManager.iniciar()
         if (::weatherManager.isInitialized) {
@@ -199,14 +197,6 @@ class MainActivity : AppCompatActivity() {
         profileSelectorDialog = null
         detenerGPS()
         speedController = null
-
-        tts?.let {
-            try { it.stop(); it.shutdown() }
-            catch (_: Exception) {
-                // Silenciamos excepciones durante el apagado del TTS
-            }
-            finally { tts = null }
-        }
 
         // FIX-PHOTO-CACHE: reciclar bitmaps cacheados para liberar memoria nativa.
         cachedBitmapPapa?.second?.takeIf { !it.isRecycled }?.recycle()
@@ -288,7 +278,6 @@ class MainActivity : AppCompatActivity() {
             weatherManager = WeatherManager(applicationContext, profilePrefs)
             observarFlujosDeDatos()
         }
-        binding.root.post { if (!isDestroyed) iniciarTTS() }
         iniciarGPSSiTienePermiso()
         weatherManager.pedirConPrefs()
         configurarUI()
@@ -297,15 +286,7 @@ class MainActivity : AppCompatActivity() {
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Main.ui.ready")
     }
 
-    private fun actualizarSaludo() {
-        val hora = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val saludo = when (hora) {
-            in 6..12 -> getString(R.string.saludo_manana)
-            in 13..20 -> getString(R.string.saludo_tarde)
-            else -> getString(R.string.saludo_noche)
-        }
-        val saludoFinal = "$saludo,"
-        binding.txtSaludo.text = saludoFinal
+    private fun actualizarFecha() {
         val cal = Calendar.getInstance()
         val diaNum = cal.get(Calendar.DAY_OF_MONTH)
         val fechaStr = "${fmtDiaSemana.format(cal.time)}, $diaNum ${fmtMes.format(cal.time)}"
@@ -377,7 +358,8 @@ class MainActivity : AppCompatActivity() {
         binding.btnRuben.apply { alpha = 1f; scaleX = 1f; scaleY = 1f; translationX = 0f }
         binding.glowPapa.alpha = 0f; binding.glowRuben.alpha = 0f
         binding.bloqueInfo.alpha = 1f; binding.bloqueInfo.translationY = 0f
-        binding.txtSaludo.alpha = 1f; binding.reloj.alpha = 1f; binding.fecha.alpha = 1f
+        binding.reloj.alpha = 1f
+        binding.fecha.alpha = 1f
         binding.widgetMusica.alpha = 1f; binding.widgetMusica.translationY = 0f
         binding.txtAutoLaunchCountdown.visibility = View.GONE
         pararRespiracion()
@@ -438,25 +420,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun cancelarLanzamientoPerfilPendiente() {
-        delayedProfileLaunchJob?.cancel()
-        delayedProfileLaunchJob = null
-    }
-
     private fun cancelarNavegacionPendiente() {
         cancelarAutoLaunchCountdown()
-        cancelarLanzamientoPerfilPendiente()
     }
 
-    private fun programarLanzamientoPerfil(perfil: String) {
-        cancelarLanzamientoPerfilPendiente()
-        delayedProfileLaunchJob = lifecycleScope.launch {
-            delay(TTS_EXIT_GRACE_MS)
-            if (isActive && !isFinishing && !isDestroyed && animando) {
-                delayedProfileLaunchJob = null
-                ejecutarLanzamiento(perfil)
-            }
-        }
+    private fun launchSelectedProfileIfAllowed(perfil: String) {
+        val canLaunch = ProfileLaunchGate.canLaunch(
+            isResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+            isFinishing = isFinishing,
+            isDestroyed = isDestroyed,
+            selectionActive = animando
+        )
+        if (canLaunch) ejecutarLanzamiento(perfil)
     }
 
     private fun resolverPerfilPorDefectoAutoLaunch(): String =
@@ -532,16 +507,14 @@ class MainActivity : AppCompatActivity() {
             vOculta.alpha = 0f
             vElegida.scaleX = PROFILE_SELECTED_SCALE
             vElegida.scaleY = PROFILE_SELECTED_SCALE
-            hablar(if (perfil == "PAPA") getString(R.string.hola_papa) else getString(R.string.hola_ruben))
-            programarLanzamientoPerfil(perfil)
+            launchSelectedProfileIfAllowed(perfil)
             return
         }
         glow.animate().alpha(0.8f).setDuration(300).start()
         vOculta.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(400).start()
         vElegida.animate().scaleX(PROFILE_SELECTED_SCALE).scaleY(PROFILE_SELECTED_SCALE).setDuration(500).withEndAction {
-            programarLanzamientoPerfil(perfil)
+            launchSelectedProfileIfAllowed(perfil)
         }.start()
-        hablar(if (perfil == "PAPA") getString(R.string.hola_papa) else getString(R.string.hola_ruben))
     }
 
     private fun ejecutarLanzamiento(perfil: String) {
@@ -675,18 +648,6 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun iniciarTTS() {
-        tts?.shutdown()
-        tts = TextToSpeech(applicationContext) {
-            if (it == TextToSpeech.SUCCESS) {
-                tts?.language = Locale("es", "ES")
-                tts?.setSpeechRate(TTS_SPEECH_RATE)
-            }
-        }
-    }
-
-    private fun hablar(texto: String) { tts?.speak(texto, TextToSpeech.QUEUE_FLUSH, null, null) }
-
     private fun cargarDatos() {
         binding.txtNombrePapa.text  = prefs.getString(Prefs.Key.NOMBRE_PAPA,  getString(R.string.nombre_papa_default))
         binding.txtNombreRuben.text = prefs.getString(Prefs.Key.NOMBRE_RUBEN, getString(R.string.nombre_ruben_default))
@@ -782,7 +743,5 @@ class MainActivity : AppCompatActivity() {
         // escala máxima (con o sin animación) en vez de dejar que la GPU amplíe el bitmap en reposo.
         private const val PROFILE_SELECTED_SCALE = 1.15f
         private const val AUTO_LAUNCH_SECONDS = 5
-        private const val TTS_EXIT_GRACE_MS = 350L
-        private const val TTS_SPEECH_RATE = 1.12f
     }
 }
