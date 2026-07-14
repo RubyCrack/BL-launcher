@@ -45,6 +45,18 @@ assert_output() {
     fi
 }
 
+assert_file_contains() {
+    file="$1"
+    expected="$2"
+    label="$3"
+    if [[ -f "$file" ]] && grep -Fq "$expected" "$file"; then
+        pass "$label"
+    else
+        fail "$label (missing '$expected' in $file)"
+        [[ -f "$file" ]] && cat "$file"
+    fi
+}
+
 new_fixture() {
     name="$1"
     fixture="$TEMP_ROOT/$name"
@@ -94,6 +106,39 @@ run_audit "$fixture" quick
 assert_status 1 "merge conflict marker fails quick mode"
 assert_output "FAIL" "deterministic conflict is reported as failure"
 assert_output "Conflict.kt" "conflict report includes file location"
+
+new_fixture full-success
+cat > "$fixture/gradlew" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> gradle-calls.log
+if [[ "$*" == *assembleDebug* ]]; then
+    mkdir -p app/build/outputs/apk/debug
+    printf 'test-apk' > app/build/outputs/apk/debug/app-debug.apk
+fi
+exit 0
+EOF
+chmod +x "$fixture/gradlew"
+run_audit "$fixture" full
+assert_status 0 "full mode succeeds when every Gradle stage succeeds"
+assert_output "PASS Unit tests" "full mode reports unit-test success"
+assert_output "PASS Android Lint" "full mode reports lint success"
+assert_output "PASS Debug APK assembly" "full mode reports assembly success"
+assert_output "PASS Debug APK exists" "full mode validates generated APK"
+assert_file_contains "$fixture/gradle-calls.log" "testDebugUnitTest" "full mode invokes unit tests"
+assert_file_contains "$fixture/gradle-calls.log" "lintDebug" "full mode invokes Android Lint"
+assert_file_contains "$fixture/gradle-calls.log" "assembleDebug" "full mode invokes debug assembly"
+
+new_fixture full-failure
+cat > "$fixture/gradlew" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> gradle-calls.log
+exit 9
+EOF
+chmod +x "$fixture/gradlew"
+run_audit "$fixture" full
+assert_status 1 "full mode propagates Gradle failure"
+assert_output "FAIL Unit tests" "failed Gradle stage is reported"
+assert_output "FAIL:" "summary includes deterministic failures"
 
 printf '\nSummary: %d passed, %d failed\n' "$passes" "$failures"
 [[ "$failures" -eq 0 ]]

@@ -224,7 +224,27 @@ scan_large_files \
 
 if [[ "$MODE" == "full" ]]; then
     heading "Full Android verification"
-    warn "Full Gradle verification is not implemented yet"
+    if [[ ! -x ./gradlew ]]; then
+        fail "Executable Gradle wrapper is unavailable: ./gradlew"
+    else
+        run_required_check \
+            "Unit tests" \
+            ./gradlew testDebugUnitTest --console=plain
+        run_required_check \
+            "Android Lint" \
+            ./gradlew lintDebug --console=plain
+        if run_required_check \
+            "Debug APK assembly" \
+            ./gradlew assembleDebug --console=plain; then
+            if [[ -s app/build/outputs/apk/debug/app-debug.apk ]]; then
+                pass "Debug APK exists and is non-empty"
+            else
+                fail "Debug APK is missing or empty after assembly"
+            fi
+        else
+            fail "Debug APK validation skipped because assembly failed"
+        fi
+    fi
 fi
 
 heading "Summary"
