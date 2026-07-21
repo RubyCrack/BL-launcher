@@ -17,6 +17,7 @@ import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.core.diagnostics.crash.OfflineCrashReporter
 import com.ruben.launcherruby.core.diagnostics.performance.MainThreadWatchdog
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
+import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
 import com.ruben.launcherruby.core.startup.DeferredStartupGate
 
 class BlackBirdApplication : Application() {
@@ -24,6 +25,7 @@ class BlackBirdApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        PerfProbe.startupMilestone(StartupMilestone.PROCESS_STARTED)
         PerfProbe.mark("App.onCreate.start")
         // Lo PRIMERO: fijar la zona horaria del proceso antes de cualquier formateo de fecha o log,
         // que ya usan LocalDateTime.now()/Date() (zona por defecto del proceso).
@@ -73,6 +75,7 @@ class BlackBirdApplication : Application() {
         JancarRadioClient.start(this)
         JancarBluetoothClient.start(this)
         JancarSystemClient.start(this)
+        PerfProbe.startupMilestone(StartupMilestone.DEFERRED_CLIENTS_READY)
         PerfProbe.mark("App.deferredClients.end")
     }
 

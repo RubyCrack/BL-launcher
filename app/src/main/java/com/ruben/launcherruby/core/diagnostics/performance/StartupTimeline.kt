@@ -2,16 +2,16 @@ package com.ruben.launcherruby.core.diagnostics.performance
 
 import java.util.EnumMap
 
-internal enum class StartupMilestone {
-    PROCESS_STARTED,
-    HOME_STARTED,
-    DASHBOARD_READY,
-    FIRST_FRAME_PRESENTED,
-    FIRST_FRAME_PRESENTED_ESTIMATED,
-    MAP_INITIALIZED,
-    POST_FRAME_WORK_READY,
-    DEFERRED_CLIENTS_READY,
-    OPERATIONAL
+internal enum class StartupMilestone(val reportName: String) {
+    PROCESS_STARTED("process_started"),
+    HOME_STARTED("home_started"),
+    DASHBOARD_READY("dashboard_ready"),
+    FIRST_FRAME_PRESENTED("first_frame_presented"),
+    FIRST_FRAME_PRESENTED_ESTIMATED("first_frame_presented_estimated"),
+    MAP_INITIALIZED("map_initialized"),
+    POST_FRAME_WORK_READY("post_frame_work_ready"),
+    DEFERRED_CLIENTS_READY("deferred_clients_ready"),
+    OPERATIONAL("operational")
 }
 
 internal data class StartupTimelineSnapshot(

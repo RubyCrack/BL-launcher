@@ -72,6 +72,8 @@ import com.ruben.launcherruby.ui.home.telemetry.HomeThermalBudgetController
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
+import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
+import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingPolicy
 import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
@@ -454,7 +456,9 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PerfProbe.startupMilestone(StartupMilestone.HOME_STARTED)
         if (routeSystemEntry()) return
+        PerfProbe.attachFrames(this, "Home") // PerfProbe (temporary diagnostic)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.binding.start")
         val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
         dashboardActual = tipo
@@ -467,7 +471,6 @@ class HomeActivity : AppCompatActivity() {
             else -> Binding.Classic(ActivityHomeBinding.inflate(layoutInflater).also { setContentView(it.root) })
         }
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.contentView.ready:$tipo")
-        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.attachFrames(this, "Home") // PerfProbe (temporary diagnostic)
 
         // PERF: el windowBackground (@color/home_launch_bg) solo sirve para evitar
         // el flash blanco durante el arranque en frío. Una vez inflado el contenido
@@ -484,6 +487,7 @@ class HomeActivity : AppCompatActivity() {
         scheduleMapInitializationAfterFirstFrame(savedInstanceState)
 
         limpiarFondoArranqueTrasPrimerFrame()
+        PerfProbe.startupMilestone(StartupMilestone.DASHBOARD_READY)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.shell.ready")
     }
 
@@ -583,6 +587,7 @@ class HomeActivity : AppCompatActivity() {
         autoLaunchController.schedulePostStartup()
         startupHealthController.scheduleCheck()
         if (!performanceSafetyWidgetActive) needleSweepController.start()
+        PerfProbe.startupMilestone(StartupMilestone.POST_FRAME_WORK_READY)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.postFrame.end")
     }
 
@@ -615,6 +620,7 @@ class HomeActivity : AppCompatActivity() {
         // ultimoEstadoNoche, el mapa nunca recibiría el estado real de noche al arrancar (en estilo
         // "auto" se quedaba con el default esModoNocheActivo=true). reaplicar resetea esa guarda.
         reaplicarModoNochePostInflate()
+        PerfProbe.startupMilestone(StartupMilestone.MAP_INITIALIZED)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.init.end")
         publishFrameMetricsSection()
         return true

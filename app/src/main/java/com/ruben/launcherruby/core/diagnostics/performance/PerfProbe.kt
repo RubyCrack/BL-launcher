@@ -37,6 +37,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * PerfProbe — TEMPORARY diagnostic to explain why BlackBird behaves/renders
@@ -96,6 +97,7 @@ object PerfProbe {
     // ── always-on collection ──
     private class Mark(val name: String, val nanos: Long, val over16: Long, val over33: Long)
     private val marks = ArrayList<Mark>(64)
+    private val startupTimeline = StartupTimeline()
 
     private class Decode(val label: String, val w: Int, val h: Int, val fmt: String, val ms: Long)
     private val decodes = ArrayList<Decode>(16)
@@ -172,6 +174,14 @@ object PerfProbe {
         }
     }
 
+    internal fun startupMilestone(milestone: StartupMilestone) {
+        if (!ENABLED) return
+        val now = SystemClock.elapsedRealtimeNanos()
+        if (startupTimeline.record(milestone, now)) {
+            mark("startup.${milestone.reportName}")
+        }
+    }
+
     fun decode(label: String, w: Int, h: Int, fmt: String, ms: Long) {
         if (!ENABLED) return
         synchronized(decodes) {
@@ -195,25 +205,55 @@ object PerfProbe {
      * listener per Activity, no Window leak, frame thread quit when idle.
      */
     fun attachFrames(activity: Activity, label: String) {
-        if (!ENABLED || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        if (!ENABLED) return
         val cold = !processEntryClassified
         processEntryClassified = true
         mark("$label.onCreate [${if (cold) "COLD" else "WARM"} ${launchPath(activity)}]")
         currentActivity = label
 
-        val handler = synchronized(frameLock) {
-            attachedActivities++
-            ensureFrameThreadLocked()
-            frameHandler
-        } ?: return
-
-        val window = activity.window
-        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ -> recordFrame(metrics) }
-        runCatching { window.addOnFrameMetricsAvailableListener(listener, handler) }
-
-        val decor = window.decorView
+        val decor = activity.window.decorView
         decor.post { hwAccelerated = decor.isHardwareAccelerated }
         decor.doOnPreDraw { mark("$label.firstFrame") }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            if (label == HOME_ACTIVITY_LABEL) {
+                decor.doOnPreDraw {
+                    startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED)
+                }
+            }
+            return
+        }
+
+        val handler = synchronized(frameLock) {
+            ensureFrameThreadLocked()
+            frameHandler?.also { attachedActivities++ }
+        }
+        if (handler == null) {
+            if (label == HOME_ACTIVITY_LABEL) {
+                decor.doOnPreDraw {
+                    startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED)
+                }
+            }
+            return
+        }
+
+        val window = activity.window
+        val firstHomeFrame = AtomicBoolean(false)
+        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            if (label == HOME_ACTIVITY_LABEL && firstHomeFrame.compareAndSet(false, true)) {
+                startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED)
+            }
+            recordFrame(metrics)
+        }
+        val listenerAttached = runCatching {
+            window.addOnFrameMetricsAvailableListener(listener, handler)
+        }.isSuccess
+
+        if (!listenerAttached && label == HOME_ACTIVITY_LABEL) {
+            decor.doOnPreDraw {
+                startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED)
+            }
+        }
 
         observeLifecycle(activity, label, window, listener)
     }
@@ -699,4 +739,6 @@ object PerfProbe {
             appendLine("%-24s %-10s %-8s %d ms".format(d.label, dims, d.fmt, d.ms))
         }
     }
+
+    private const val HOME_ACTIVITY_LABEL = "Home"
 }
