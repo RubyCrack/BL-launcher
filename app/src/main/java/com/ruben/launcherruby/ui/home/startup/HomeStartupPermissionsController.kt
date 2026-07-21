@@ -29,7 +29,10 @@ internal class HomeStartupPermissionsController(
 
         val missingPermissions = missingRuntimePermissions()
         if (missingPermissions.isEmpty()) {
-            prefs.edit { putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true) }
+            prefs.edit {
+                putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true)
+                putBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, true)
+            }
             return false
         }
 
@@ -40,15 +43,24 @@ internal class HomeStartupPermissionsController(
                     "micrófono para el visualizador reactivo y almacenamiento en Android antiguo para logs."
             )
             .setPositiveButton("CONTINUAR") { _, _ ->
-                prefs.edit { putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true) }
+                prefs.edit {
+                    putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true)
+                    putBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, false)
+                }
                 activity.requestPermissions(missingPermissions.toTypedArray(), REQ_STARTUP_PERMISSIONS)
             }
             .setNegativeButton("AHORA NO") { _, _ ->
-                prefs.edit { putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true) }
+                prefs.edit {
+                    putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true)
+                    putBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, false)
+                }
                 onRuntimePermissionsHandled(StartupPermissionResult.SKIPPED)
             }
             .setOnCancelListener {
-                prefs.edit { putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true) }
+                prefs.edit {
+                    putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true)
+                    putBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, false)
+                }
                 onRuntimePermissionsHandled(StartupPermissionResult.SKIPPED)
             }
             .create()
@@ -60,9 +72,19 @@ internal class HomeStartupPermissionsController(
 
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
         if (requestCode != REQ_STARTUP_PERMISSIONS) return false
-        onRuntimePermissionsHandled(StartupPermissionResultPolicy.fromGrantResults(grantResults))
+        val result = StartupPermissionResultPolicy.fromGrantResults(grantResults)
+        prefs.edit {
+            putBoolean(
+                KEY_STARTUP_FOLLOW_UP_ALLOWED,
+                StartupPermissionResultPolicy.allowsFollowUpPrompt(result)
+            )
+        }
+        onRuntimePermissionsHandled(result)
         return true
     }
+
+    fun canContinueWithFollowUpPrompts(): Boolean =
+        prefs.getBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, missingRuntimePermissions().isEmpty())
 
     private fun missingRuntimePermissions(): List<String> = buildList {
         add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -87,5 +109,6 @@ internal class HomeStartupPermissionsController(
     companion object {
         private const val REQ_STARTUP_PERMISSIONS = 1010
         private const val KEY_STARTUP_PERMISSIONS_PROMPTED = "startup_permissions_prompted_v1"
+        private const val KEY_STARTUP_FOLLOW_UP_ALLOWED = "startup_follow_up_allowed_v1"
     }
 }

@@ -51,10 +51,12 @@ class StartupPermissionResultPolicyTest {
     }
 
     @Test
-    fun audioPromptGateAllowsRequestsWhenStartupDialogIsNotNeeded() {
+    fun audioPromptGateRestoresPersistedDecisionAfterRecreation() {
         val gate = StartupPermissionFollowUpGate()
 
-        gate.onStartupPromptNotNeeded()
+        gate.restoreFollowUpAllowed(false)
+        assertFalse(gate.canRequestAudioPermission())
+        gate.restoreFollowUpAllowed(true)
 
         assertTrue(gate.canRequestAudioPermission())
     }

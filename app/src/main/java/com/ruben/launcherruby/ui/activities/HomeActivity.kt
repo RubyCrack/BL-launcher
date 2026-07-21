@@ -595,8 +595,9 @@ class HomeActivity : AppCompatActivity() {
         finishDeferredViewBindings()
         configurarBotones()
         if (!startupPermissionsController.requestIfNeeded()) {
-            startupPermissionFollowUpGate.onStartupPromptNotNeeded()
-            solicitarPermisoSiNecesario()
+            val followUpAllowed = startupPermissionsController.canContinueWithFollowUpPrompts()
+            startupPermissionFollowUpGate.restoreFollowUpAllowed(followUpAllowed)
+            if (followUpAllowed) solicitarPermisoSiNecesario()
         }
         iniciarRelojCoroutine()
         viewModel.weatherManager.pedirConPrefs()

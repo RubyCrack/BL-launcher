@@ -21,8 +21,8 @@ internal object StartupPermissionResultPolicy {
 internal class StartupPermissionFollowUpGate {
     private var audioPermissionPromptAllowed = false
 
-    fun onStartupPromptNotNeeded() {
-        audioPermissionPromptAllowed = true
+    fun restoreFollowUpAllowed(allowed: Boolean) {
+        audioPermissionPromptAllowed = allowed
     }
 
     fun onPermissionResult(result: StartupPermissionResult) {
