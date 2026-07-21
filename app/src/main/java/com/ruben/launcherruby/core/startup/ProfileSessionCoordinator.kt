@@ -39,7 +39,11 @@ internal class ProfileSessionCoordinator(
             return StartupAction.ShowSelector
         }
 
-        val profile = store.activeProfile
+        val storedProfile = store.activeProfile
+        val profile = storedProfile?.takeIf { it in ProfilePrefsManager.PROFILES }
+        if (storedProfile != null && profile == null) {
+            store.clear()
+        }
         if (hasHomeCategory && profile != null) {
             return StartupAction.LaunchProfile(profile, reuseHome = true)
         }
@@ -57,6 +61,10 @@ internal class ProfileSessionCoordinator(
     }
 
     fun activate(profile: String) {
+        if (profile !in ProfilePrefsManager.PROFILES) {
+            store.clear()
+            return
+        }
         store.save(profile, currentBootId())
     }
 

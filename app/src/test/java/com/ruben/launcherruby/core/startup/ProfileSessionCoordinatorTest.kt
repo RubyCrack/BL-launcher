@@ -115,6 +115,43 @@ class ProfileSessionCoordinatorTest {
         assertEquals("boot-2", store.bootId)
     }
 
+    @Test
+    fun invalidStoredProfileFallsBackToValidDefault() {
+        val store = FakeProfileSessionStore("UNKNOWN", true, "boot-1")
+        val coordinator = ProfileSessionCoordinator(store) { "boot-1" }
+
+        assertEquals(
+            ProfileSessionCoordinator.StartupAction.LaunchProfile("RUBEN", reuseHome = false),
+            coordinator.resolveStartup(false, true, defaultProfile = "RUBEN")
+        )
+        assertNull(store.activeProfile)
+        assertEquals(false, store.confirmed)
+    }
+
+    @Test
+    fun invalidStoredProfileShowsSelectorWithoutValidDefault() {
+        val store = FakeProfileSessionStore("UNKNOWN", true, "boot-1")
+        val coordinator = ProfileSessionCoordinator(store) { "boot-1" }
+
+        assertEquals(
+            ProfileSessionCoordinator.StartupAction.ShowSelector,
+            coordinator.resolveStartup(false, true, defaultProfile = "NONE")
+        )
+        assertNull(store.activeProfile)
+    }
+
+    @Test
+    fun invalidActivationClearsSession() {
+        val store = FakeProfileSessionStore("PAPA", true, "boot-1")
+        val coordinator = ProfileSessionCoordinator(store) { "boot-1" }
+
+        coordinator.activate("UNKNOWN")
+
+        assertNull(store.activeProfile)
+        assertEquals(false, store.confirmed)
+        assertNull(store.bootId)
+    }
+
     private class FakeProfileSessionStore(
         override var activeProfile: String? = null,
         override var confirmed: Boolean = false,
