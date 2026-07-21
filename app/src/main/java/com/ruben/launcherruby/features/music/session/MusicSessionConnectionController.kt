@@ -28,6 +28,7 @@ internal class MusicSessionConnectionController(
     private val context: Context = context.applicationContext
     private var mediaSessionManager: MediaSessionManager? = null
     private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
+    private val callbackGate = MusicSessionCallbackGate()
 
     var activeController: MediaController? = null
         private set
@@ -60,13 +61,14 @@ internal class MusicSessionConnectionController(
 
     fun start() {
         if (isStarted) return
+        val generation = callbackGate.start()
 
         val manager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
         mediaSessionManager = manager
 
         val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
             mainHandler.post {
-                if (isStarted) {
+                if (isStarted && callbackGate.isCurrent(generation)) {
                     connect(controllers ?: emptyList())
                 }
             }
@@ -84,6 +86,7 @@ internal class MusicSessionConnectionController(
     }
 
     fun stop() {
+        callbackGate.stop()
         activeController?.unregisterCallback(mediaCallback)
         activeController = null
 
