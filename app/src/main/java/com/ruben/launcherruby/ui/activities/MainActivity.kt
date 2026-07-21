@@ -90,9 +90,7 @@ class MainActivity : AppCompatActivity() {
             activity = this,
             prefs = prefs,
             profilePrefs = profilePrefs,
-            sessionCoordinator = profileSessionCoordinator,
-            scope = lifecycleScope,
-            ensureSelectorUi = { if (!::binding.isInitialized) inflarUI() }
+            sessionCoordinator = profileSessionCoordinator
         )
         configurarBackBloqueado()
 
@@ -197,7 +195,6 @@ class MainActivity : AppCompatActivity() {
         }
         if (::musicManager.isInitialized)   musicManager.liberar()
         if (::weatherManager.isInitialized) weatherManager.liberar()
-        if (::profileLaunchController.isInitialized) profileLaunchController.release()
         detenerGPS()
         speedController = null
 
