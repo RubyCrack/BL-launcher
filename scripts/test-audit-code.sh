@@ -164,6 +164,20 @@ assert_status 1 "merge conflict marker fails quick mode"
 assert_output "FAIL" "deterministic conflict is reported as failure"
 assert_output "Conflict.kt" "conflict report includes file location"
 
+new_fixture manifest-warning
+cat > "$fixture/app/src/main/AndroidManifest.xml" <<'EOF'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <receiver android:name=".DemoReceiver">
+      <intent-filter><action android:name="example.ACTION" /></intent-filter>
+    </receiver>
+  </application>
+</manifest>
+EOF
+run_audit "$fixture" quick
+assert_status 0 "implicit exported component remains advisory"
+assert_output "Manifest component exported state requires review" "manifest warning is labelled"
+
 new_fixture full-success
 cat > "$fixture/gradlew" <<'EOF'
 #!/usr/bin/env bash

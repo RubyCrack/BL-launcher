@@ -163,6 +163,60 @@ scan_large_files() {
     fi
 }
 
+scan_manifest_implicit_exported() {
+    manifest_file="$1"
+    : > "$TEMP_FILE"
+    if [[ ! -f "$manifest_file" ]]; then
+        pass "Android manifest unavailable; exported-state review skipped"
+        return
+    fi
+
+    awk '
+        function is_component_start(line) {
+            return line ~ /<(activity|activity-alias|service|receiver|provider)([[:space:]>])/
+        }
+
+        function is_component_end(line) {
+            return line ~ /<\/(activity|activity-alias|service|receiver|provider)[[:space:]]*>/
+        }
+
+        function report_if_implicit() {
+            if (component ~ /<intent-filter([[:space:]>])/ &&
+                component !~ /android:exported[[:space:]]*=/) {
+                printf "%s:%d\n", FILENAME, component_start
+            }
+        }
+
+        {
+            if (!inside && is_component_start($0)) {
+                inside = 1
+                component_start = NR
+                component = $0 "\n"
+                if ($0 ~ /\/>/) {
+                    report_if_implicit()
+                    inside = 0
+                }
+                next
+            }
+
+            if (inside) {
+                component = component $0 "\n"
+                if (is_component_end($0)) {
+                    report_if_implicit()
+                    inside = 0
+                }
+            }
+        }
+    ' "$manifest_file" > "$TEMP_FILE"
+
+    if [[ -s "$TEMP_FILE" ]]; then
+        warn "Manifest component exported state requires review"
+        print_matches
+    else
+        pass "Manifest components declare exported state when required"
+    fi
+}
+
 if [[ "$#" -gt 1 || ( "$MODE" != "quick" && "$MODE" != "full" ) ]]; then
     usage
     exit 2
@@ -238,6 +292,8 @@ if [[ "$can_scan" -eq 1 ]]; then
 else
     fail "Advisory scans skipped because rg is unavailable"
 fi
+
+scan_manifest_implicit_exported app/src/main/AndroidManifest.xml
 
 scan_large_files \
     app/src/main/java "$CODE_LINE_LIMIT" "Kotlin/Java source" \
