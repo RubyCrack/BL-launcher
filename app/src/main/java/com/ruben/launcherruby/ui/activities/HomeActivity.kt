@@ -571,6 +571,7 @@ class HomeActivity : AppCompatActivity() {
 
         postFrameStartupRan = true
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.postFrame.start")
+        finishDeferredViewBindings()
         configurarBotones()
         if (!startupPermissionsController.requestIfNeeded()) {
             solicitarPermisoSiNecesario()
@@ -969,6 +970,10 @@ class HomeActivity : AppCompatActivity() {
                 views.txtKmh = b.root.findViewById(R.id.txtKmh)
             }
         }
+    }
+
+    /** Presentation-only bindings intentionally wait until the dashboard is visible. */
+    private fun finishDeferredViewBindings() {
         cacheMusicUiDefaults()
         locationStatusController.bindIcons(views.iconGps, views.iconBluetooth)
         musicUiController.bindViews(
