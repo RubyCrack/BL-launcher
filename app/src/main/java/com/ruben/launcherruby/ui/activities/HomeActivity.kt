@@ -540,6 +540,9 @@ class HomeActivity : AppCompatActivity() {
                     finish()
                     return true
                 }
+                // MainActivity aplicaba este fondo antes de que Home fuese la entrada pública.
+                // Solo es necesario para el destino interno y debe usar el perfil ya resuelto.
+                LauncherBackgrounds.applyCustomSplash(this, window, profilePrefs)
             }
         }
         return false
