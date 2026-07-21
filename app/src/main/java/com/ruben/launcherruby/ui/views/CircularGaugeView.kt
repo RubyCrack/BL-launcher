@@ -399,7 +399,9 @@ class CircularGaugeView @JvmOverloads constructor(
         needlePath.close()
 
         rebuildSweepGradient()
-        rebuildStaticLayer()   // EXPERIMENT-STATIC-CACHE
+        if (GaugeStaticLayerPolicy.shouldBuild(configureWasCalled, hasSize = true)) {
+            rebuildStaticLayer()
+        }
     }
 
     /**
@@ -412,7 +414,7 @@ class CircularGaugeView @JvmOverloads constructor(
     private fun rebuildStaticLayer() {
         val w = width
         val h = height
-        if (w <= 0 || h <= 0 || radius <= 0f) return
+        if (!GaugeStaticLayerPolicy.shouldBuild(configureWasCalled, w > 0 && h > 0) || radius <= 0f) return
         val existing = staticLayer
         val bmp = if (existing != null && existing.width == w && existing.height == h) {
             existing.eraseColor(Color.TRANSPARENT)
@@ -527,7 +529,9 @@ class CircularGaugeView @JvmOverloads constructor(
         // EXPERIMENT-STATIC-CACHE: estáticos (arco track + label + unit) desde la capa
         // cacheada en un solo blit. Fallback al dibujo directo si la capa aún no existe
         // (p.ej. primer frame antes de onSizeChanged, o tras detach/recycle).
-        if (staticLayer == null && radius > 0f) rebuildStaticLayer()  // self-heal tras re-attach
+        if (staticLayer == null && GaugeStaticLayerPolicy.shouldBuild(configureWasCalled, radius > 0f)) {
+            rebuildStaticLayer()  // self-heal tras re-attach, solo tras configure()
+        }
         val cache = staticLayer
         if (cache != null) {
             canvas.drawBitmap(cache, 0f, 0f, null)
