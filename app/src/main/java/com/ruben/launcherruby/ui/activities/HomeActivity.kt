@@ -370,8 +370,12 @@ class HomeActivity : AppCompatActivity() {
         HomeStartupPermissionsController(this, prefs) { result ->
             iniciarGPS()
             actualizarIconosEstado()
-            if (StartupPermissionResultPolicy.allowsFollowUpPrompt(result)) {
-                radioWaveController.gestionar(musicManager.state.value)
+            val allowsFollowUp = StartupPermissionResultPolicy.allowsFollowUpPrompt(result)
+            radioWaveController.gestionar(
+                musicManager.state.value,
+                requestPermissionIfMissing = allowsFollowUp
+            )
+            if (allowsFollowUp) {
                 solicitarPermisoSiNecesario()
             }
         }
