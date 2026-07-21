@@ -62,6 +62,48 @@ class ProfileSessionCoordinatorTest {
     }
 
     @Test
+    fun defaultProfileLaunchesWhenThereIsNoCurrentSession() {
+        val coordinator = ProfileSessionCoordinator(FakeProfileSessionStore()) { "boot-1" }
+
+        assertEquals(
+            ProfileSessionCoordinator.StartupAction.LaunchProfile("RUBEN", reuseHome = false),
+            coordinator.resolveStartup(
+                openedFromDrawer = false,
+                hasHomeCategory = true,
+                defaultProfile = "RUBEN"
+            )
+        )
+    }
+
+    @Test
+    fun drawerOpenStillShowsSelectorWhenDefaultProfileIsConfigured() {
+        val coordinator = ProfileSessionCoordinator(FakeProfileSessionStore()) { "boot-1" }
+
+        assertEquals(
+            ProfileSessionCoordinator.StartupAction.ShowSelector,
+            coordinator.resolveStartup(
+                openedFromDrawer = true,
+                hasHomeCategory = false,
+                defaultProfile = "PAPA"
+            )
+        )
+    }
+
+    @Test
+    fun disabledOrUnknownDefaultKeepsSelectorVisible() {
+        val coordinator = ProfileSessionCoordinator(FakeProfileSessionStore()) { "boot-1" }
+
+        assertEquals(
+            ProfileSessionCoordinator.StartupAction.ShowSelector,
+            coordinator.resolveStartup(false, true, defaultProfile = "NONE")
+        )
+        assertEquals(
+            ProfileSessionCoordinator.StartupAction.ShowSelector,
+            coordinator.resolveStartup(false, true, defaultProfile = "UNKNOWN")
+        )
+    }
+
+    @Test
     fun activatePersistsProfileForCurrentBoot() {
         val store = FakeProfileSessionStore()
         val coordinator = ProfileSessionCoordinator(store) { "boot-2" }

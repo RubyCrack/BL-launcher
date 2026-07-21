@@ -96,17 +96,24 @@ class MainActivity : AppCompatActivity() {
         )
         configurarBackBloqueado()
 
-        val tieneHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
-
-        when (
-            val action = profileSessionCoordinator.resolveStartup(
-                openedFromDrawer = esAperturaDesdeCajon(intent),
-                hasHomeCategory = tieneHome
-            )
-        ) {
-            ProfileSessionCoordinator.StartupAction.ShowSelector -> inflarUI()
-            is ProfileSessionCoordinator.StartupAction.LaunchProfile -> {
-                profileLaunchController.launchProfile(action.profile, action.reuseHome)
+        val requestedProfile = intent.getStringExtra(EXTRA_LAUNCH_PROFILE)
+        when {
+            intent.getBooleanExtra(EXTRA_FORCE_PROFILE_SELECTOR, false) -> inflarUI()
+            requestedProfile != null -> profileLaunchController.launchProfile(requestedProfile)
+            else -> {
+                val tieneHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
+                when (
+                    val action = profileSessionCoordinator.resolveStartup(
+                        openedFromDrawer = esAperturaDesdeCajon(intent),
+                        hasHomeCategory = tieneHome,
+                        defaultProfile = perfilPorDefecto()
+                    )
+                ) {
+                    ProfileSessionCoordinator.StartupAction.ShowSelector -> inflarUI()
+                    is ProfileSessionCoordinator.StartupAction.LaunchProfile -> {
+                        profileLaunchController.launchProfile(action.profile, action.reuseHome)
+                    }
+                }
             }
         }
     }
@@ -381,6 +388,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun iniciarCuentaAtrasAutoLaunch() {
+        if (intent.getBooleanExtra(EXTRA_FORCE_PROFILE_SELECTOR, false)) {
+            cancelarAutoLaunchCountdown()
+            return
+        }
         val perfilPredeterminado = resolverPerfilPorDefectoAutoLaunch()
         if (perfilPredeterminado == ProfilePrefsManager.PROFILE_NONE) {
             cancelarAutoLaunchCountdown()
@@ -434,6 +445,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resolverPerfilPorDefectoAutoLaunch(): String =
+        perfilPorDefecto()
+
+    private fun perfilPorDefecto(): String =
         when (prefs.getString(Prefs.Key.PERFIL_POR_DEFECTO, Prefs.Default.PERFIL_POR_DEFECTO)) {
             ProfilePrefsManager.PROFILE_PAPA -> ProfilePrefsManager.PROFILE_PAPA
             ProfilePrefsManager.PROFILE_RUBEN -> ProfilePrefsManager.PROFILE_RUBEN
@@ -626,12 +640,24 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) window.ocultarBarrasSistema() }
 
-    private companion object {
+    companion object {
+        private const val EXTRA_FORCE_PROFILE_SELECTOR =
+            "com.ruben.launcherruby.extra.FORCE_PROFILE_SELECTOR"
+        private const val EXTRA_LAUNCH_PROFILE =
+            "com.ruben.launcherruby.extra.LAUNCH_PROFILE"
         // Avatares de perfil = 180dp en activity_main.xml. Fallback si la vista aún no está medida.
         private const val AVATAR_FALLBACK_DP = 180
         // El perfil elegido se escala a 1.15x; se decodifica a ese tamaño para que esté nítido a
         // escala máxima (con o sin animación) en vez de dejar que la GPU amplíe el bitmap en reposo.
         private const val PROFILE_SELECTED_SCALE = 1.15f
         private const val AUTO_LAUNCH_SECONDS = 5
+
+        fun profileSelectorIntent(context: android.content.Context): Intent =
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_FORCE_PROFILE_SELECTOR, true)
+
+        fun launchProfileIntent(context: android.content.Context, profile: String): Intent =
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_LAUNCH_PROFILE, profile)
     }
 }

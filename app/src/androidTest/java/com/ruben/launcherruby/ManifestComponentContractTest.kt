@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.notifications.NotificationReceiver
+import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.activities.MainActivity
 import com.ruben.launcherruby.ui.activities.SettingsActivity
 import org.junit.Assert.assertEquals
@@ -20,11 +21,13 @@ class ManifestComponentContractTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val packageManager get() = context.packageManager
 
-    @Test fun launcherEntryIsPublicButSettingsStaysPrivate() {
-        val launcher = packageManager.getActivityInfo(ComponentName(context, MainActivity::class.java), 0)
+    @Test fun homeLauncherEntryIsPublicButInternalActivitiesStayPrivate() {
+        val launcher = packageManager.getActivityInfo(ComponentName(context, HomeActivity::class.java), 0)
+        val main = packageManager.getActivityInfo(ComponentName(context, MainActivity::class.java), 0)
         val settings = packageManager.getActivityInfo(ComponentName(context, SettingsActivity::class.java), 0)
 
         assertTrue(launcher.exported)
+        assertFalse(main.exported)
         assertFalse(settings.exported)
     }
 

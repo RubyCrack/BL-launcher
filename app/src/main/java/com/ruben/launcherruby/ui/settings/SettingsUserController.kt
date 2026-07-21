@@ -101,7 +101,7 @@ class SettingsUserController(
     }
 
     private fun openProfileSelection() {
-        context.startActivity(Intent(context, MainActivity::class.java).apply {
+        context.startActivity(MainActivity.profileSelectorIntent(context).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         })
     }

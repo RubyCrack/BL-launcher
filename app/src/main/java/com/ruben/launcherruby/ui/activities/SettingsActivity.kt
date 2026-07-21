@@ -727,7 +727,7 @@ class SettingsActivity : AppCompatActivity() {
         getSharedPreferences(Prefs.FILE, MODE_PRIVATE).edit(commit = true) { clear() }
         tabHostController.clear()
         AlertUtils.show(this, "Reset ✓")
-        startActivity(Intent(this, MainActivity::class.java).apply {
+        startActivity(MainActivity.profileSelectorIntent(this).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         })
     }

@@ -70,13 +70,23 @@
 
         <activity
             android:name=".ui.activities.MainActivity"
-            android:exported="true"
-            android:launchMode="singleTask"
+            android:exported="false"
             android:stateNotNeeded="true"
             android:theme="@style/Theme.LauncherRuby.Splash"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:windowSoftInputMode="stateAlwaysHidden"
+            tools:ignore="LockedOrientationActivity" />
+
+        <activity
+            android:name=".ui.activities.HomeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:screenOrientation="landscape"
+            android:windowSoftInputMode="adjustPan"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:theme="@style/Theme.LauncherRuby.Home"
             tools:ignore="LockedOrientationActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -88,15 +98,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-
-        <activity
-            android:name=".ui.activities.HomeActivity"
-            android:exported="false"
-            android:screenOrientation="landscape"
-            android:windowSoftInputMode="adjustPan"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
-            android:theme="@style/Theme.LauncherRuby.Home"
-            tools:ignore="LockedOrientationActivity" />
 
         <activity
             android:name=".ui.activities.AppsActivity"

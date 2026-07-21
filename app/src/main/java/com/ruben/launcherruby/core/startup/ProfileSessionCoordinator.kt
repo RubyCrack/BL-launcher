@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.core.startup
 
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+
 internal interface ProfileSessionStore {
     val activeProfile: String?
     val confirmed: Boolean
@@ -23,7 +25,11 @@ internal class ProfileSessionCoordinator(
         ) : StartupAction
     }
 
-    fun resolveStartup(openedFromDrawer: Boolean, hasHomeCategory: Boolean): StartupAction {
+    fun resolveStartup(
+        openedFromDrawer: Boolean,
+        hasHomeCategory: Boolean,
+        defaultProfile: String = ProfilePrefsManager.PROFILE_NONE
+    ): StartupAction {
         if (!BootSessionPolicy.esMismoArranque(store.bootId, currentBootId())) {
             store.clear()
         }
@@ -45,7 +51,9 @@ internal class ProfileSessionCoordinator(
             }
         }
 
-        return StartupAction.ShowSelector
+        return defaultProfile.takeIf { it in ProfilePrefsManager.PROFILES }
+            ?.let { StartupAction.LaunchProfile(it, reuseHome = false) }
+            ?: StartupAction.ShowSelector
     }
 
     fun activate(profile: String) {

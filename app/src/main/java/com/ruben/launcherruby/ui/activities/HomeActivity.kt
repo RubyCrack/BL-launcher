@@ -59,6 +59,8 @@ import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupHealthController
+import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchPolicy
+import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchTarget
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
@@ -76,6 +78,8 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
+import com.ruben.launcherruby.core.startup.SharedPreferencesProfileSessionStore
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapFallbackPolicy
 import com.ruben.launcherruby.features.maps.MapManager
@@ -144,6 +148,9 @@ class HomeActivity : AppCompatActivity() {
     // ── Variables Globales ──────────────────────────────────────────────────
     private val prefs: SharedPreferences by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
     private val profilePrefs by lazy { ProfilePrefsManager(this) }
+    private val profileSessionCoordinator by lazy {
+        ProfileSessionCoordinator(SharedPreferencesProfileSessionStore(prefs))
+    }
     private val clockFormatter by lazy { HomeClockFormatter() }
     private val autoLaunchController by lazy {
         HomeAutoLaunchController(
@@ -445,6 +452,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (routeSystemEntry()) return
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.binding.start")
         val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
         dashboardActual = tipo
@@ -486,6 +494,55 @@ class HomeActivity : AppCompatActivity() {
         if (!performanceSafetyWidgetActive) needleSweepController.start()
         limpiarFondoArranqueTrasPrimerFrame()
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.shell.ready")
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        routeSystemEntry()
+    }
+
+    /** Routes only public HOME/LAUNCHER intents; internal Home intents keep their state. */
+    private fun routeSystemEntry(): Boolean {
+        val launchIntent = intent ?: return false
+        if (launchIntent.action != Intent.ACTION_MAIN) return false
+
+        val hasHomeCategory = launchIntent.hasCategory(Intent.CATEGORY_HOME)
+        val openedFromDrawer = launchIntent.hasCategory(Intent.CATEGORY_LAUNCHER) && !hasHomeCategory
+        if (!hasHomeCategory && !openedFromDrawer) return false
+
+        when (
+            val action = profileSessionCoordinator.resolveStartup(
+                openedFromDrawer = openedFromDrawer,
+                hasHomeCategory = hasHomeCategory,
+                defaultProfile = prefs.getString(
+                    Prefs.Key.PERFIL_POR_DEFECTO,
+                    Prefs.Default.PERFIL_POR_DEFECTO
+                ).orEmpty()
+            )
+        ) {
+            ProfileSessionCoordinator.StartupAction.ShowSelector -> {
+                startActivity(MainActivity.profileSelectorIntent(this))
+                finish()
+                return true
+            }
+            is ProfileSessionCoordinator.StartupAction.LaunchProfile -> {
+                profilePrefs.setActiveProfile(action.profile)
+                val configuredPackage = prefs.getString(
+                    MainProfileLaunchPolicy.packagePreferenceKey(action.profile),
+                    null
+                )
+                if (
+                    MainProfileLaunchPolicy.resolveTarget(configuredPackage, packageName) is
+                    MainProfileLaunchTarget.ExternalApp
+                ) {
+                    startActivity(MainActivity.launchProfileIntent(this, action.profile))
+                    finish()
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private fun scheduleMapInitializationAfterFirstFrame(savedInstanceState: Bundle?) {
