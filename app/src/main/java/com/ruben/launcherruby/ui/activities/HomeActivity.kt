@@ -45,6 +45,7 @@ import com.ruben.launcherruby.ui.home.telemetry.HomeNeedleSweepController
 import com.ruben.launcherruby.ui.home.telemetry.NeedleSweepReading
 import com.ruben.launcherruby.ui.home.map.HomeLocationStatusController
 import com.ruben.launcherruby.ui.home.map.HomeMapStartupGate
+import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.map.HomeMapFusionController
 import com.ruben.launcherruby.ui.home.music.HomeMusicAppSelectorController
 import com.ruben.launcherruby.ui.home.music.HomeMusicProgressController
@@ -602,24 +603,31 @@ class HomeActivity : AppCompatActivity() {
         if (!canInitialize) return false
 
         mapInitializationPending = false
-        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.start")
-        if (dashboardActual == "card") {
-            inflarComponentesPesados()
-        } else {
-            val stub = views.stubMapView
-            if (stub != null) {
-                stub.inflate()
-                mapInflated = true
+        if (HomeMapSurfacePolicy.requiresMap(dashboardActual)) {
+            com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.start")
+            if (dashboardActual == "card") {
+                inflarComponentesPesados()
+            } else {
+                val stub = views.stubMapView
+                if (stub != null) {
+                    stub.inflate()
+                    mapInflated = true
+                }
             }
+            com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.end")
+            inicializarMapaPostLaunch(pendingMapSavedState)
+            pendingMapSavedState = null
+            // DESPUÉS de crear mapManager: así aplicarModoNoche() ejecuta setModoNoche() sobre el mapa
+            // VIVO. Si se llamara antes (mapManager == null) sería no-op y, con la guarda de
+            // ultimoEstadoNoche, el mapa nunca recibiría el estado real de noche al arrancar (en estilo
+            // "auto" se quedaba con el default esModoNocheActivo=true). reaplicar resetea esa guarda.
+            reaplicarModoNochePostInflate()
+        } else {
+            pendingMapSavedState = null
+            com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark(
+                "Home.map.skipped:$dashboardActual"
+            )
         }
-        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.end")
-        inicializarMapaPostLaunch(pendingMapSavedState)
-        pendingMapSavedState = null
-        // DESPUÉS de crear mapManager: así aplicarModoNoche() ejecuta setModoNoche() sobre el mapa
-        // VIVO. Si se llamara antes (mapManager == null) sería no-op y, con la guarda de
-        // ultimoEstadoNoche, el mapa nunca recibiría el estado real de noche al arrancar (en estilo
-        // "auto" se quedaba con el default esModoNocheActivo=true). reaplicar resetea esa guarda.
-        reaplicarModoNochePostInflate()
         PerfProbe.startupMilestone(StartupMilestone.MAP_INITIALIZED)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.init.end")
         publishFrameMetricsSection()
