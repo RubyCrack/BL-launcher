@@ -25,10 +25,12 @@ class SettingsWifiController(
     private val uiHandler = Handler(Looper.getMainLooper())
     private var wifiScanReceiver: BroadcastReceiver? = null
     private var wifiAdapter: WifiAdapter? = null
+    private val updateGate = SettingsWifiUpdateGate()
 
     @Suppress("DEPRECATION")
     fun bind(binding: TabConnectionsWifiBinding) {
         ensureThread()
+        updateGate.activate()
 
         val wifiManager = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val recyclerView = binding.listaRedes
@@ -74,6 +76,8 @@ class SettingsWifiController(
     }
 
     fun clearSection() {
+        updateGate.clear()
+        uiHandler.removeCallbacksAndMessages(null)
         unregisterReceiver()
         wifiHandler?.removeCallbacksAndMessages(null)
         wifiAdapter = null
@@ -109,11 +113,13 @@ class SettingsWifiController(
     private fun updateNetworks(wifiManager: WifiManager, recyclerView: RecyclerView, emptyView: View) {
         val worker = wifiHandler ?: return
         if (wifiThread?.isAlive != true) return
+        val generation = updateGate.activate()
         worker.post {
             val networks = getScanResults(wifiManager)
             val connectedSsid = getConnectedSsid(wifiManager)
 
             uiHandler.post {
+                if (!updateGate.isActive(generation)) return@post
                 if (activity.isDestroyed) return@post
                 if (!recyclerView.isAttachedToWindow) return@post
                 if (showEmptyState(networks, recyclerView, emptyView)) return@post
