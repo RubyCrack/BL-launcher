@@ -16,10 +16,15 @@ import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.core.diagnostics.crash.OfflineCrashReporter
 import com.ruben.launcherruby.core.diagnostics.performance.MainThreadWatchdog
+import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
+import com.ruben.launcherruby.core.startup.DeferredStartupGate
 
 class BlackBirdApplication : Application() {
+    private val deferredStartupGate = DeferredStartupGate()
+
     override fun onCreate() {
         super.onCreate()
+        PerfProbe.mark("App.onCreate.start")
         // Lo PRIMERO: fijar la zona horaria del proceso antes de cualquier formateo de fecha o log,
         // que ya usan LocalDateTime.now()/Date() (zona por defecto del proceso).
         aplicarZonaHorariaForzada()
@@ -36,15 +41,17 @@ class BlackBirdApplication : Application() {
         // autoarranque esté desactivado. startSession comparte el mismo executor y
         // queda ordenado después de esta recuperación.
         CanBusDiagnosticLogger.initialize(this)
-        AppRegistryManager.prewarm(this)
+        // Estos cuatro clientes alimentan seguridad y telemetría del dashboard; deben estar
+        // listos incluso antes de que Home llegue a dibujarse.
         JancarCanBusClient.start(this)
         JancarCarServiceClient.start(this)
         JancarExternCanClient.start(this)
-        JancarMediaSourceClient.start(this)
-        JancarRadioClient.start(this)
-        JancarBluetoothClient.start(this)
-        JancarSystemClient.start(this)
         JancarMcuEventMonitor.start(this)
+        PerfProbe.mark("App.criticalClients.ready")
+
+        // Catálogo y fuentes multimedia no cambian el primer frame del launcher. Se inician
+        // cuando Home ya ha enviado su primer dibujo para no competir con la pantalla inicial.
+        PerfProbe.mark("App.deferredClients.pending")
 
         val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         if (prefs.getBoolean(Prefs.Key.AUTO_START_CAN_LOG, Prefs.Default.AUTO_START_CAN_LOG)) {
@@ -54,6 +61,19 @@ class BlackBirdApplication : Application() {
                 com.ruben.launcherruby.ui.common.AlertUtils.show(this, "Registro CAN Auto-Iniciado")
             }, 5000)
         }
+        PerfProbe.mark("App.onCreate.end")
+    }
+
+    /** Called from Home only after its initial frame has been submitted to the renderer. */
+    fun startDeferredClientsAfterHomeFrame() {
+        if (!deferredStartupGate.tryRelease()) return
+        PerfProbe.mark("App.deferredClients.start")
+        AppRegistryManager.prewarm(this)
+        JancarMediaSourceClient.start(this)
+        JancarRadioClient.start(this)
+        JancarBluetoothClient.start(this)
+        JancarSystemClient.start(this)
+        PerfProbe.mark("App.deferredClients.end")
     }
 
     /**

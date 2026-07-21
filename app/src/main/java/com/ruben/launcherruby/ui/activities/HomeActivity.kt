@@ -495,7 +495,15 @@ class HomeActivity : AppCompatActivity() {
         window.decorView.doOnPreDraw {
             mapFirstFrameReached = true
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.shell.preDraw")
-            window.decorView.post(mapInitializationRunnable)
+            window.decorView.post {
+                mapInitializationRunnable.run()
+                // Un turno más tarde: ni el primer frame ni el arranque del mapa compiten
+                // con las conexiones OEM que solo enriquecen contenido secundario.
+                window.decorView.post {
+                    (application as com.ruben.launcherruby.BlackBirdApplication)
+                        .startDeferredClientsAfterHomeFrame()
+                }
+            }
         }
     }
 
@@ -798,6 +806,10 @@ class HomeActivity : AppCompatActivity() {
         super.onLowMemory()
         mapManager?.bajaMemoria()
         com.ruben.launcherruby.ui.views.BlurUtils.release()
+        // En presión severa también soltamos cachés regenerables aunque Home siga visible.
+        // No reciclamos drawables ni bitmaps asignados a las Views actuales.
+        AppIconCache.trim()
+        albumArtController.onTrimMemory()
     }
 
     private fun initViews() {
