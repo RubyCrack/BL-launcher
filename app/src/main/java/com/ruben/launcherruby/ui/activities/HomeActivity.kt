@@ -58,6 +58,7 @@ import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
+import com.ruben.launcherruby.ui.home.startup.HomeEntryPresentationPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
 import com.ruben.launcherruby.ui.home.startup.StartupPermissionResultPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupHealthController
@@ -186,6 +187,18 @@ class HomeActivity : AppCompatActivity() {
     private var postFrameStartupRan = false
     private var pendingMapSavedState: Bundle? = null
     private val mapInitializationRunnable = Runnable { initializePendingMapIfSafe() }
+    private val postFrameStartupRunnable = Runnable {
+        if (runPostFirstFrameStartupIfSafe()) {
+            (application as com.ruben.launcherruby.BlackBirdApplication)
+                .startDeferredClientsAfterHomeFrame()
+        }
+    }
+    private val postMapStartupRunnable = Runnable {
+        mapInitializationRunnable.run()
+        // Un turno más tarde: ni el primer frame ni el arranque del mapa compiten
+        // con las conexiones OEM que solo enriquecen contenido secundario.
+        window.decorView.post(postFrameStartupRunnable)
+    }
 
     // ── Estado interno y Caché de UI (v4.4 Efficiency) ─────────────────────
     private var cacheUltimasRpm:      String? = null
@@ -461,7 +474,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PerfProbe.startupMilestone(StartupMilestone.HOME_STARTED)
-        if (routeSystemEntry()) return
+        if (routeSystemEntry(initialCreate = true)) return
         PerfProbe.attachFrames(this, "Home") // PerfProbe (temporary diagnostic)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.binding.start")
         val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
@@ -498,11 +511,11 @@ class HomeActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        routeSystemEntry()
+        routeSystemEntry(initialCreate = false)
     }
 
     /** Routes only public HOME/LAUNCHER intents; internal Home intents keep their state. */
-    private fun routeSystemEntry(): Boolean {
+    private fun routeSystemEntry(initialCreate: Boolean): Boolean {
         val launchIntent = intent ?: return false
         if (launchIntent.action != Intent.ACTION_MAIN) return false
 
@@ -541,7 +554,9 @@ class HomeActivity : AppCompatActivity() {
                 }
                 // MainActivity aplicaba este fondo antes de que Home fuese la entrada pública.
                 // Solo es necesario para el destino interno y debe usar el perfil ya resuelto.
-                LauncherBackgrounds.applyCustomSplash(this, window, profilePrefs)
+                if (HomeEntryPresentationPolicy.shouldApplySplash(initialCreate)) {
+                    LauncherBackgrounds.applyCustomSplash(this, window, profilePrefs)
+                }
             }
         }
         return false
@@ -554,20 +569,11 @@ class HomeActivity : AppCompatActivity() {
         window.decorView.doOnPreDraw {
             mapFirstFrameReached = true
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.shell.preDraw")
-            window.decorView.post {
-                mapInitializationRunnable.run()
-                // Un turno más tarde: ni el primer frame ni el arranque del mapa compiten
-                // con las conexiones OEM que solo enriquecen contenido secundario.
-                window.decorView.post {
-                    runPostFirstFrameStartupIfSafe()
-                    (application as com.ruben.launcherruby.BlackBirdApplication)
-                        .startDeferredClientsAfterHomeFrame()
-                }
-            }
+            window.decorView.post(postMapStartupRunnable)
         }
     }
 
-    private fun runPostFirstFrameStartupIfSafe() {
+    private fun runPostFirstFrameStartupIfSafe(): Boolean {
         if (!HomePostFrameStartupGate.canRun(
                 firstFrameReached = mapFirstFrameReached,
                 lifecycleStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
@@ -575,7 +581,7 @@ class HomeActivity : AppCompatActivity() {
                 finishing = isFinishing,
                 destroyed = isDestroyed
             )
-        ) return
+        ) return false
 
         postFrameStartupRan = true
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.postFrame.start")
@@ -593,6 +599,7 @@ class HomeActivity : AppCompatActivity() {
         if (!performanceSafetyWidgetActive) needleSweepController.start()
         PerfProbe.startupMilestone(StartupMilestone.POST_FRAME_WORK_READY)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.postFrame.end")
+        return true
     }
 
     private fun initializePendingMapIfSafe(): Boolean {
@@ -754,6 +761,9 @@ class HomeActivity : AppCompatActivity() {
         super.onStart()
         val mapInitializedNow = initializePendingMapIfSafe()
         if (!mapInitializedNow) mapManager?.iniciar()
+        if (mapFirstFrameReached && !postFrameStartupRan) {
+            window.decorView.post(postFrameStartupRunnable)
+        }
         viewModel.registrarTelemetria()
     }
 
@@ -863,6 +873,8 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         window.decorView.removeCallbacks(mapInitializationRunnable)
+        window.decorView.removeCallbacks(postMapStartupRunnable)
+        window.decorView.removeCallbacks(postFrameStartupRunnable)
         mapInitializationPending = false
         pendingMapSavedState = null
         needleSweepController.cancel()
