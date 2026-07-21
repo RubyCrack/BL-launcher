@@ -8,7 +8,16 @@ MODE="${1:-quick}"
 CODE_LINE_LIMIT="${AUDIT_CODE_LINE_LIMIT:-500}"
 XML_LINE_LIMIT="${AUDIT_XML_LINE_LIMIT:-800}"
 TEMP_FILE="$(mktemp "${TMPDIR:-/tmp}/bl-code-audit.XXXXXX")"
-trap 'rm -f "$TEMP_FILE"' EXIT
+TEMP_FILES_FILE="$TEMP_FILE.files"
+trap 'rm -f "$TEMP_FILE" "$TEMP_FILES_FILE"' EXIT
+
+SOURCE_SCAN_ARGS=(
+    --glob '!**/build/**'
+    --glob '!**/.gradle/**'
+    --glob '!**/.git/**'
+    --glob '!**/src/test/**'
+    --glob '!**/src/androidTest/**'
+)
 
 passes=0
 warnings=0
@@ -133,15 +142,18 @@ scan_large_files() {
     shift 3
     : > "$TEMP_FILE"
     if [[ -d "$source_root" ]]; then
-        find "$source_root" -type f "$@" -print | sort > "$TEMP_FILE.files"
+        find "$source_root" \
+            -path '*/build/*' -prune -o \
+            -path '*/.gradle/*' -prune -o \
+            -type f "$@" -print | sort > "$TEMP_FILES_FILE"
         while IFS= read -r source_file; do
             [[ -z "$source_file" ]] && continue
             line_count="$(wc -l < "$source_file" | tr -d ' ')"
             if [[ "$line_count" -gt "$limit" ]]; then
                 printf '%s:%s lines\n' "$source_file" "$line_count" >> "$TEMP_FILE"
             fi
-        done < "$TEMP_FILE.files"
-        rm -f "$TEMP_FILE.files"
+        done < "$TEMP_FILES_FILE"
+        rm -f "$TEMP_FILES_FILE"
     fi
     if [[ -s "$TEMP_FILE" ]]; then
         warn "$kind files exceed $limit lines"
@@ -176,7 +188,7 @@ if [[ "$can_scan" -eq 1 ]]; then
     scan_failure \
         "No unresolved merge conflict markers" \
         '^(<<<<<<< .+|=======|>>>>>>> .+)$' \
-        app/src --glob '*.kt' --glob '*.java' --glob '*.xml' --glob '*.gradle' --glob '*.kts'
+        app/src --glob '*.kt' --glob '*.java' --glob '*.xml' --glob '*.gradle' --glob '*.kts' "${SOURCE_SCAN_ARGS[@]}"
 else
     fail "Conflict-marker scan skipped because rg is unavailable"
 fi
@@ -194,23 +206,35 @@ if [[ "$can_scan" -eq 1 ]]; then
     scan_warning \
         "Blocking or unstructured coroutine APIs require review" \
         'GlobalScope|runBlocking[[:space:]]*\(|Thread\.sleep[[:space:]]*\(|System\.gc[[:space:]]*\(' \
-        app/src/main/java --glob '*.kt'
+        app/src/main/java --glob '*.kt' "${SOURCE_SCAN_ARGS[@]}"
+    scan_warning \
+        "Handler delayed callbacks require lifecycle review" \
+        '\.(postDelayed|postAtTime)[[:space:]]*\(' \
+        app/src/main/java --glob '*.kt' --glob '*.java' "${SOURCE_SCAN_ARGS[@]}"
+    scan_warning \
+        "Deprecated Android APIs require migration review" \
+        '(@Suppress[[:space:]]*\([[:space:]]*"DEPRECATION"|@Deprecated)' \
+        app/src/main/java --glob '*.kt' --glob '*.java' "${SOURCE_SCAN_ARGS[@]}"
+    scan_warning \
+        "BroadcastReceiver async work requires completion review" \
+        'goAsync[[:space:]]*\(' \
+        app/src/main/java --glob '*.kt' --glob '*.java' "${SOURCE_SCAN_ARGS[@]}"
     scan_warning \
         "Kotlin force unwraps require review" \
         '^[[:space:]]*[^[:space:]*/].*!!' \
-        app/src/main/java --glob '*.kt'
+        app/src/main/java --glob '*.kt' "${SOURCE_SCAN_ARGS[@]}"
     scan_warning \
         "Debug stack traces remain in production source" \
         'printStackTrace[[:space:]]*\(' \
-        app/src/main/java --glob '*.kt' --glob '*.java'
+        app/src/main/java --glob '*.kt' --glob '*.java' "${SOURCE_SCAN_ARGS[@]}"
     scan_warning \
         "Static Android framework references may retain UI objects" \
         '(@JvmStatic|static[[:space:]]+).*(Activity|Context|View|Bitmap|Drawable|Dialog)' \
-        app/src/main/java --glob '*.kt' --glob '*.java'
+        app/src/main/java --glob '*.kt' --glob '*.java' "${SOURCE_SCAN_ARGS[@]}"
     scan_warning \
         "Bitmap or Drawable map caches require an eviction policy" \
         '(mutableMapOf|HashMap|ConcurrentHashMap).*<(Bitmap|Drawable)|(Bitmap|Drawable).*(mutableMapOf|HashMap|ConcurrentHashMap)' \
-        app/src/main/java --glob '*.kt' --glob '*.java'
+        app/src/main/java --glob '*.kt' --glob '*.java' "${SOURCE_SCAN_ARGS[@]}"
 else
     fail "Advisory scans skipped because rg is unavailable"
 fi
