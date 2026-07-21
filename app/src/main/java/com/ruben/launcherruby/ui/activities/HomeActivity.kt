@@ -59,6 +59,7 @@ import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupHealthController
+import com.ruben.launcherruby.ui.home.startup.HomePostFrameStartupGate
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchPolicy
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchTarget
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
@@ -178,6 +179,7 @@ class HomeActivity : AppCompatActivity() {
     private var mapManager: MapManager? = null
     private var mapFirstFrameReached = false
     private var mapInitializationPending = false
+    private var postFrameStartupRan = false
     private var pendingMapSavedState: Bundle? = null
     private val mapInitializationRunnable = Runnable { initializePendingMapIfSafe() }
 
@@ -478,20 +480,10 @@ class HomeActivity : AppCompatActivity() {
         aplicarPerformanceTachoWidget()
         window.ocultarBarrasSistema()
         configurarBotones()
-        if (!startupPermissionsController.requestIfNeeded()) {
-            solicitarPermisoSiNecesario()
-        }
-        iniciarRelojCoroutine()
         aplicarModoNoche()
-        viewModel.weatherManager.pedirConPrefs()
 
         scheduleMapInitializationAfterFirstFrame(savedInstanceState)
 
-        observarFlujosDeDatos()
-        musicManager.onAutoResumeReady = { pkg -> autoLaunchController.scheduleReturnAfterAutoResume(pkg) }
-        autoLaunchController.schedulePostStartup()
-        startupHealthController.scheduleCheck()
-        if (!performanceSafetyWidgetActive) needleSweepController.start()
         limpiarFondoArranqueTrasPrimerFrame()
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.shell.ready")
     }
@@ -560,11 +552,37 @@ class HomeActivity : AppCompatActivity() {
                 // Un turno más tarde: ni el primer frame ni el arranque del mapa compiten
                 // con las conexiones OEM que solo enriquecen contenido secundario.
                 window.decorView.post {
+                    runPostFirstFrameStartupIfSafe()
                     (application as com.ruben.launcherruby.BlackBirdApplication)
                         .startDeferredClientsAfterHomeFrame()
                 }
             }
         }
+    }
+
+    private fun runPostFirstFrameStartupIfSafe() {
+        if (!HomePostFrameStartupGate.canRun(
+                firstFrameReached = mapFirstFrameReached,
+                lifecycleStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                alreadyRan = postFrameStartupRan,
+                finishing = isFinishing,
+                destroyed = isDestroyed
+            )
+        ) return
+
+        postFrameStartupRan = true
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.postFrame.start")
+        if (!startupPermissionsController.requestIfNeeded()) {
+            solicitarPermisoSiNecesario()
+        }
+        iniciarRelojCoroutine()
+        viewModel.weatherManager.pedirConPrefs()
+        observarFlujosDeDatos()
+        musicManager.onAutoResumeReady = { pkg -> autoLaunchController.scheduleReturnAfterAutoResume(pkg) }
+        autoLaunchController.schedulePostStartup()
+        startupHealthController.scheduleCheck()
+        if (!performanceSafetyWidgetActive) needleSweepController.start()
+        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.postFrame.end")
     }
 
     private fun initializePendingMapIfSafe(): Boolean {
