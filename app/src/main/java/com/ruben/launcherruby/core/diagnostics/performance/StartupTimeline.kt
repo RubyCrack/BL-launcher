@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.core.diagnostics.performance
 
 import java.util.EnumMap
+import java.util.Locale
 
 internal enum class StartupMilestone(val reportName: String) {
     PROCESS_STARTED("process_started"),
@@ -59,5 +60,42 @@ internal class StartupTimeline {
             StartupMilestone.POST_FRAME_WORK_READY,
             StartupMilestone.DEFERRED_CLIENTS_READY
         )
+    }
+}
+
+internal object StartupTimelineReport {
+    fun lines(snapshot: StartupTimelineSnapshot): List<String> {
+        val exactFrame = snapshot.timestampNanos(StartupMilestone.FIRST_FRAME_PRESENTED) != null
+        val estimatedFrame = snapshot.timestampNanos(
+            StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED
+        ) != null
+        val firstFrameSource = when {
+            exactFrame -> "exact"
+            estimatedFrame -> "estimated"
+            else -> "missing"
+        }
+        val operational = snapshot.elapsedMillis(StartupMilestone.OPERATIONAL)
+            ?.let { String.format(Locale.US, "%.1f", it) }
+            ?: "incomplete"
+        val milestoneRows = StartupMilestone.values()
+            .filterNot { it == StartupMilestone.OPERATIONAL }
+            .map { milestone -> formatMilestone(snapshot, milestone) }
+
+        return listOf(
+            "firstFrameSource=$firstFrameSource",
+            "operationalMs=$operational"
+        ) + milestoneRows
+    }
+
+    private fun formatMilestone(
+        snapshot: StartupTimelineSnapshot,
+        milestone: StartupMilestone
+    ): String {
+        if (snapshot.timestampNanos(milestone) == null) {
+            return "${milestone.reportName}=missing"
+        }
+        val elapsed = snapshot.elapsedMillis(milestone)
+            ?: return "${milestone.reportName}=n/a"
+        return "${milestone.reportName}=${String.format(Locale.US, "%.1fms", elapsed)}"
     }
 }

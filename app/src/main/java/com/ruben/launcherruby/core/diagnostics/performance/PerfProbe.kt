@@ -156,6 +156,7 @@ object PerfProbe {
     /** Immutable copy of session data, taken in stop() so a new start() can't race it. */
     private class Snapshot(
         val sessionId: String?, val canFile: String?, val hwAccel: Boolean?,
+        val startupTimeline: StartupTimelineSnapshot,
         val marks: List<Mark>, val samples: List<Sample>, val dropped: Int, val cpuBase: Long, val decodes: List<Decode>,
         val lifeTotal: Long, val life16: Long, val life33: Long, val life50: Long, val life100: Long,
         val lifeWorstNs: Long, val sesTotal: Long, val ses16: Long, val ses33: Long,
@@ -383,6 +384,7 @@ object PerfProbe {
             canFile = CanBusDiagnosticLogger.state.value.fileName
                 .takeIf { CanBusDiagnosticLogger.isAcceptingEvents },
             hwAccel = hwAccelerated,
+            startupTimeline = startupTimeline.snapshot(),
             marks = synchronized(marks) { marks.toList() },
             samples = synchronized(samples) { samples.toList() },
             dropped = synchronized(samples) { droppedSamples },
@@ -556,6 +558,7 @@ object PerfProbe {
         }
         appendDevice(context, s)
         appendAnimation(context)
+        appendStartupTimeline(s.startupTimeline)
         appendStartup(s)
         appendFrames(s)
         appendSamples(s)
@@ -663,6 +666,12 @@ object PerfProbe {
             appendLine("%-34s +%9.1f ms%s".format(m.name, ms, delta))
             prev = m
         }
+    }
+
+    private fun StringBuilder.appendStartupTimeline(snapshot: StartupTimelineSnapshot) {
+        appendLine()
+        appendLine("=== STARTUP TIMELINE ===")
+        StartupTimelineReport.lines(snapshot).forEach(::appendLine)
     }
 
     private fun StringBuilder.appendFrames(s: Snapshot) {
