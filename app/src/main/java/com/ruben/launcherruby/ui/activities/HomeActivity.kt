@@ -479,7 +479,6 @@ class HomeActivity : AppCompatActivity() {
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.views.ready")
         aplicarPerformanceTachoWidget()
         window.ocultarBarrasSistema()
-        configurarBotones()
         aplicarModoNoche()
 
         scheduleMapInitializationAfterFirstFrame(savedInstanceState)
@@ -572,6 +571,7 @@ class HomeActivity : AppCompatActivity() {
 
         postFrameStartupRan = true
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.postFrame.start")
+        configurarBotones()
         if (!startupPermissionsController.requestIfNeeded()) {
             solicitarPermisoSiNecesario()
         }
