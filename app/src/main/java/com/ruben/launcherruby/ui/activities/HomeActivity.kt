@@ -59,6 +59,7 @@ import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardControll
 import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
+import com.ruben.launcherruby.ui.home.startup.StartupPermissionResultPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupHealthController
 import com.ruben.launcherruby.ui.home.startup.HomePostFrameStartupGate
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchPolicy
@@ -353,11 +354,13 @@ class HomeActivity : AppCompatActivity() {
         )
     }
     private val startupPermissionsController by lazy {
-        HomeStartupPermissionsController(this, prefs) {
+        HomeStartupPermissionsController(this, prefs) { result ->
             iniciarGPS()
             actualizarIconosEstado()
-            radioWaveController.gestionar(musicManager.state.value)
-            solicitarPermisoSiNecesario()
+            if (StartupPermissionResultPolicy.allowsFollowUpPrompt(result)) {
+                radioWaveController.gestionar(musicManager.state.value)
+                solicitarPermisoSiNecesario()
+            }
         }
     }
     private val startupHealthController by lazy {
@@ -1533,7 +1536,7 @@ class HomeActivity : AppCompatActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (startupPermissionsController.onRequestPermissionsResult(requestCode)) return
+        if (startupPermissionsController.onRequestPermissionsResult(requestCode, grantResults)) return
         when (requestCode) {
             REQ_RECORD_AUDIO -> {
                 val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED

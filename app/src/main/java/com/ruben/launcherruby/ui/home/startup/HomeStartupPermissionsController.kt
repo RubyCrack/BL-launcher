@@ -9,10 +9,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 
-class HomeStartupPermissionsController(
+internal class HomeStartupPermissionsController(
     private val activity: AppCompatActivity,
     private val prefs: SharedPreferences,
-    private val onRuntimePermissionsHandled: () -> Unit
+    private val onRuntimePermissionsHandled: (StartupPermissionResult) -> Unit
 ) {
 
     // FIX-AUDIT-4: diálogo de arranque rastreado para cerrarlo en onDestroy (WindowLeaked).
@@ -45,11 +45,11 @@ class HomeStartupPermissionsController(
             }
             .setNegativeButton("AHORA NO") { _, _ ->
                 prefs.edit { putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true) }
-                onRuntimePermissionsHandled()
+                onRuntimePermissionsHandled(StartupPermissionResult.SKIPPED)
             }
             .setOnCancelListener {
                 prefs.edit { putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true) }
-                onRuntimePermissionsHandled()
+                onRuntimePermissionsHandled(StartupPermissionResult.SKIPPED)
             }
             .create()
         dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
@@ -58,9 +58,9 @@ class HomeStartupPermissionsController(
         return true
     }
 
-    fun onRequestPermissionsResult(requestCode: Int): Boolean {
+    fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
         if (requestCode != REQ_STARTUP_PERMISSIONS) return false
-        onRuntimePermissionsHandled()
+        onRuntimePermissionsHandled(StartupPermissionResultPolicy.fromGrantResults(grantResults))
         return true
     }
 
