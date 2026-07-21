@@ -92,6 +92,14 @@ run_audit() {
     case_status=$?
 }
 
+run_audit_with_env() {
+    fixture="$1"
+    assignment="$2"
+    shift 2
+    case_output="$(cd "$fixture" && env "$assignment" NO_COLOR=1 ./scripts/audit-code.sh "$@" 2>&1)"
+    case_status=$?
+}
+
 if [[ ! -f "$AUDIT_SCRIPT" ]]; then
     printf 'FAIL audit script does not exist: %s\n' "$AUDIT_SCRIPT"
     exit 1
@@ -101,6 +109,19 @@ new_fixture invalid-mode
 run_audit "$fixture" invalid
 assert_status 2 "invalid mode uses exit code 2"
 assert_output "Usage:" "invalid mode prints usage"
+
+new_fixture invalid-limit
+run_audit_with_env "$fixture" 'AUDIT_CODE_LINE_LIMIT=zero' quick
+assert_status 1 "invalid code line limit fails quick mode"
+assert_output "AUDIT_CODE_LINE_LIMIT must be a positive integer" "invalid limit is explained"
+
+new_fixture generated-output
+mkdir -p "$fixture/app/src/main/java/build/generated"
+printf '%s\n' 'class Generated { fun start() = kotlinx.coroutines.GlobalScope.launch { } }' \
+    > "$fixture/app/src/main/java/build/generated/Generated.kt"
+run_audit "$fixture" quick
+assert_status 0 "generated source does not affect quick mode"
+assert_not_output "Generated.kt" "generated source is excluded from advisory scans"
 
 new_fixture warning-only
 printf '%s\n' 'class Demo { fun start() = kotlinx.coroutines.GlobalScope.launch { } }' \
@@ -112,6 +133,28 @@ assert_status 0 "heuristic warning does not fail quick mode"
 assert_output "WARN" "heuristic match is reported as warning"
 assert_output "GlobalScope" "warning includes matched risky API"
 assert_not_output "commentOnly!!" "force unwrap scan ignores KDoc comments"
+
+new_fixture lifecycle-warning
+printf '%s\n' 'class Demo { fun delayed() { Handler().postDelayed({}, 10) } }' \
+    > "$fixture/app/src/main/java/com/example/Demo.kt"
+run_audit "$fixture" quick
+assert_status 0 "lifecycle heuristic stays advisory"
+assert_output "Handler delayed callbacks require lifecycle review" "handler warning is labelled"
+assert_output "Demo.kt" "handler warning includes source location"
+
+new_fixture deprecated-warning
+printf '%s\n' '@Suppress("DEPRECATION")' 'class Demo' \
+    > "$fixture/app/src/main/java/com/example/DeprecatedDemo.kt"
+run_audit "$fixture" quick
+assert_status 0 "deprecated API heuristic stays advisory"
+assert_output "Deprecated Android APIs require migration review" "deprecation warning is labelled"
+
+new_fixture receiver-async-warning
+printf '%s\n' 'class Demo : BroadcastReceiver() { fun receive() = goAsync() }' \
+    > "$fixture/app/src/main/java/com/example/ReceiverDemo.kt"
+run_audit "$fixture" quick
+assert_status 0 "receiver async heuristic stays advisory"
+assert_output "BroadcastReceiver async work requires completion review" "receiver warning is labelled"
 
 new_fixture conflict-marker
 printf '%s\n' '<<<<<<< HEAD' 'val value = 1' '=======' 'val value = 2' '>>>>>>> branch' \
@@ -153,6 +196,8 @@ run_audit "$fixture" full
 assert_status 1 "full mode propagates Gradle failure"
 assert_output "FAIL Unit tests" "failed Gradle stage is reported"
 assert_output "FAIL:" "summary includes deterministic failures"
+assert_file_contains "$fixture/gradle-calls.log" "lintDebug" "full mode continues to lint after test failure"
+assert_file_contains "$fixture/gradle-calls.log" "assembleDebug" "full mode continues to assemble after test failure"
 
 printf '\nSummary: %d passed, %d failed\n' "$passes" "$failures"
 [[ "$failures" -eq 0 ]]
