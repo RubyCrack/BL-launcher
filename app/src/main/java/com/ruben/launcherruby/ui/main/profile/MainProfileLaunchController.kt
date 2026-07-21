@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.main.profile
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.SharedPreferences
 import androidx.appcompat.app.AppCompatActivity
@@ -16,6 +17,21 @@ internal class MainProfileLaunchController(
     private val profilePrefs: ProfilePrefsManager,
     private val sessionCoordinator: ProfileSessionCoordinator
 ) {
+    private val recoveryExecutor = MainProfileLaunchRecoveryExecutor(
+        persistInternalPackage = { preferenceKey ->
+            prefs.edit(commit = true) {
+                putString(preferenceKey, activity.packageName)
+            }
+        },
+        showMissingPackageWarning = { missingPackage ->
+            AlertUtils.show(
+                activity,
+                activity.getString(R.string.app_no_instalada_fallback, missingPackage)
+            )
+        },
+        launchInternalHome = ::launchHome
+    )
+
     fun launchProfile(
         profile: String,
         reuseHome: Boolean = false,
@@ -46,20 +62,21 @@ internal class MainProfileLaunchController(
             MainProfileLaunchRecoveryPolicy.resolve(launchIntentAvailable = launchIntent != null)
         ) {
             MainProfileLaunchRecoveryAction.LAUNCH_EXTERNAL -> {
-                launchIntent ?: return
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                activity.startActivity(launchIntent)
-                activity.finish()
+                launchIntent ?: return recoveryExecutor.recover(preferenceKey, packageName)
+                try {
+                    launchIntent.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    )
+                    activity.startActivity(launchIntent)
+                    activity.finish()
+                } catch (_: ActivityNotFoundException) {
+                    recoveryExecutor.recover(preferenceKey, packageName)
+                } catch (_: SecurityException) {
+                    recoveryExecutor.recover(preferenceKey, packageName)
+                }
             }
             MainProfileLaunchRecoveryAction.FALLBACK_INTERNAL_HOME -> {
-                prefs.edit(commit = true) {
-                    putString(preferenceKey, activity.packageName)
-                }
-                AlertUtils.show(
-                    activity,
-                    activity.getString(R.string.app_no_instalada_fallback, packageName)
-                )
-                launchHome()
+                recoveryExecutor.recover(preferenceKey, packageName)
             }
         }
     }

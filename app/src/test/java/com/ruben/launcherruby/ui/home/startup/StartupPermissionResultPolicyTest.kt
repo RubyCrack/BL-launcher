@@ -36,4 +36,26 @@ class StartupPermissionResultPolicyTest {
             StartupPermissionResultPolicy.allowsFollowUpPrompt(StartupPermissionResult.SKIPPED)
         )
     }
+
+    @Test
+    fun audioPromptGateSuppressesEveryCallerUntilStartupAllowsIt() {
+        val gate = StartupPermissionFollowUpGate()
+
+        assertFalse(gate.canRequestAudioPermission())
+        gate.onPermissionResult(StartupPermissionResult.SKIPPED)
+        assertFalse(gate.canRequestAudioPermission())
+        gate.onPermissionResult(StartupPermissionResult.DENIED)
+        assertFalse(gate.canRequestAudioPermission())
+        gate.onPermissionResult(StartupPermissionResult.GRANTED)
+        assertTrue(gate.canRequestAudioPermission())
+    }
+
+    @Test
+    fun audioPromptGateAllowsRequestsWhenStartupDialogIsNotNeeded() {
+        val gate = StartupPermissionFollowUpGate()
+
+        gate.onStartupPromptNotNeeded()
+
+        assertTrue(gate.canRequestAudioPermission())
+    }
 }

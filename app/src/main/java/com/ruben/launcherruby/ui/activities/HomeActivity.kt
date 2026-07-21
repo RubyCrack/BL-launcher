@@ -59,6 +59,7 @@ import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardControll
 import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.startup.HomeEntryPresentationPolicy
+import com.ruben.launcherruby.ui.home.startup.StartupPermissionFollowUpGate
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
 import com.ruben.launcherruby.ui.home.startup.StartupPermissionResultPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupHealthController
@@ -186,6 +187,7 @@ class HomeActivity : AppCompatActivity() {
     private var mapInitializationPending = false
     private var postFrameStartupRan = false
     private var pendingMapSavedState: Bundle? = null
+    private val startupPermissionFollowUpGate = StartupPermissionFollowUpGate()
     private val mapInitializationRunnable = Runnable { initializePendingMapIfSafe() }
     private val postFrameStartupRunnable = Runnable {
         if (runPostFirstFrameStartupIfSafe()) {
@@ -346,7 +348,10 @@ class HomeActivity : AppCompatActivity() {
             },
             audioSessionId = { musicManager.getAudioSessionId() },
             requestAudioPermissionOnce = {
-                if (!prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)) {
+                if (
+                    startupPermissionFollowUpGate.canRequestAudioPermission() &&
+                    !prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)
+                ) {
                     prefs.edit { putBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, true) }
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
                 }
@@ -370,11 +375,9 @@ class HomeActivity : AppCompatActivity() {
         HomeStartupPermissionsController(this, prefs) { result ->
             iniciarGPS()
             actualizarIconosEstado()
+            startupPermissionFollowUpGate.onPermissionResult(result)
             val allowsFollowUp = StartupPermissionResultPolicy.allowsFollowUpPrompt(result)
-            radioWaveController.gestionar(
-                musicManager.state.value,
-                requestPermissionIfMissing = allowsFollowUp
-            )
+            radioWaveController.gestionar(musicManager.state.value)
             if (allowsFollowUp) {
                 solicitarPermisoSiNecesario()
             }
@@ -592,6 +595,7 @@ class HomeActivity : AppCompatActivity() {
         finishDeferredViewBindings()
         configurarBotones()
         if (!startupPermissionsController.requestIfNeeded()) {
+            startupPermissionFollowUpGate.onStartupPromptNotNeeded()
             solicitarPermisoSiNecesario()
         }
         iniciarRelojCoroutine()

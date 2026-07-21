@@ -17,3 +17,17 @@ internal object StartupPermissionResultPolicy {
     fun allowsFollowUpPrompt(result: StartupPermissionResult): Boolean =
         result == StartupPermissionResult.GRANTED
 }
+
+internal class StartupPermissionFollowUpGate {
+    private var audioPermissionPromptAllowed = false
+
+    fun onStartupPromptNotNeeded() {
+        audioPermissionPromptAllowed = true
+    }
+
+    fun onPermissionResult(result: StartupPermissionResult) {
+        audioPermissionPromptAllowed = StartupPermissionResultPolicy.allowsFollowUpPrompt(result)
+    }
+
+    fun canRequestAudioPermission(): Boolean = audioPermissionPromptAllowed
+}

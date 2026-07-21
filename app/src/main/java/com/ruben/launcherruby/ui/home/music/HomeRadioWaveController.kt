@@ -42,10 +42,7 @@ class HomeRadioWaveController(
     private var stopJob: Job? = null
     private var thermalLevel = ThermalLevel.NORMAL
 
-    fun gestionar(
-        state: MusicManager.MusicState,
-        requestPermissionIfMissing: Boolean = true
-    ) {
+    fun gestionar(state: MusicManager.MusicState) {
         val wv = views.radioWaveView ?: return
         val frameIntervalMs = ThermalRenderBudget.intervalMs(thermalLevel)
         if (frameIntervalMs == null) {
@@ -75,11 +72,7 @@ class HomeRadioWaveController(
         stopJob?.cancel()
         stopJob = null
         wv.visibility = View.VISIBLE
-        if (modo == "reactive") {
-            iniciarReactivo(wv, requestPermissionIfMissing)
-        } else {
-            wv.iniciar()
-        }
+        if (modo == "reactive") iniciarReactivo(wv) else wv.iniciar()
     }
 
     /** Oculta la onda (también lo usa el path reduce-motion por velocidad). */
@@ -121,13 +114,13 @@ class HomeRadioWaveController(
         }
     }
 
-    private fun iniciarReactivo(wv: RadioWaveView, requestPermissionIfMissing: Boolean) {
+    private fun iniciarReactivo(wv: RadioWaveView) {
         if (hasAudioPermission()) {
             wv.iniciarConVisualizer(audioSessionId())
             return
         }
         wv.iniciar()
-        if (requestPermissionIfMissing) requestAudioPermissionOnce()
+        requestAudioPermissionOnce()
     }
 
     private companion object {
