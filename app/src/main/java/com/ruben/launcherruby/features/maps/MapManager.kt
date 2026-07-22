@@ -241,7 +241,7 @@ class MapManager(
             mapView?.getMapAsync(this)
             startupPhaseEmitter.emit(StartupMapPhase.GET_MAP_ASYNC_END)
         }.onFailure { error ->
-            MapDiagnostics.markError("MapView init: ${error.message ?: error.javaClass.simpleName}")
+            MapDiagnostics.markFatalError("MapView init: ${error.message ?: error.javaClass.simpleName}")
             startupPhaseEmitter.fail(error)
             Log.e(TAG, "No se pudo inicializar MapView: $error")
         }
@@ -328,7 +328,6 @@ class MapManager(
         if (liberado.get()) return
         startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_START)
         try {
-            MapDiagnostics.markMapReady()
             googleMap = map
 
             // FIX-PREFS-GETPREFS: reutilizar el manager cacheado en esta ruta del hilo principal.
@@ -372,10 +371,11 @@ class MapManager(
                 startupPhaseEmitter.emit(StartupMapPhase.MAP_LOADED)
                 onMapLoaded?.invoke()
             }
+            MapDiagnostics.markMapReady()
             startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
         } catch (error: Exception) {
             googleMap = null
-            MapDiagnostics.markError("Map ready config: ${error.javaClass.simpleName}")
+            MapDiagnostics.markFatalError("Map ready config: ${error.javaClass.simpleName}")
             startupPhaseEmitter.fail(error)
             Log.e(TAG, "No se pudo configurar GoogleMap", error)
         }

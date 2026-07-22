@@ -272,6 +272,7 @@ object LauncherDiagnostics {
         appendLine("internetLikelyOk=${snapshot.maps.internetLikelyOk}")
         appendLine("lastMapReadyAgeMs=${snapshot.maps.lastMapReadyAgeMs ?: "--"}")
         appendLine("lastError=${snapshot.maps.lastError ?: "--"}")
+        appendLine("lastErrorFatal=${snapshot.maps.lastErrorFatal}")
         appendLine()
         appendLine("[startup_map_trace]")
         PerfProbe.startupMapTraceLines().forEach(::appendLine)

@@ -641,7 +641,7 @@ class HomeActivity : AppCompatActivity() {
                 true
             } catch (error: Exception) {
                 val failureClass = error.javaClass.simpleName
-                MapDiagnostics.markError("Home map inflate: $failureClass")
+                MapDiagnostics.markFatalError("Home map inflate: $failureClass")
                 PerfProbe.mapPhase(this, StartupMapPhase.FAILED, failureClass)
                 android.util.Log.e("HomeActivity", "No se pudo inflar la superficie del mapa", error)
                 actualizarFallbackMapa()
@@ -725,7 +725,7 @@ class HomeActivity : AppCompatActivity() {
 
         if (mv == null) {
             PerfProbe.mapPhase(this, StartupMapPhase.UNAVAILABLE)
-            MapDiagnostics.markError("Home mapView null; mapInflated=$mapInflated")
+            MapDiagnostics.markFatalError("Home mapView null; mapInflated=$mapInflated")
             actualizarFallbackMapa()
             android.util.Log.e("HomeActivity", "inicializarMapaPostLaunch: mapView es null — " +
                     "stub no inflado o id incorrecto. mapInflated=$mapInflated")

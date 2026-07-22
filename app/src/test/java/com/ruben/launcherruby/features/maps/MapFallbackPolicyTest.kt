@@ -30,6 +30,15 @@ class MapFallbackPolicyTest {
         )
     }
 
+    @Test fun falloFatalDeArranque_tapaInclusoUnMapaListoAnterior() {
+        assertEquals(
+            MapFallbackPolicy.Mode.FATAL,
+            MapFallbackPolicy.resolve(
+                state(lastError = "Map ready config", lastErrorFatal = true)
+            )
+        )
+    }
+
     @Test fun faltaDePlayServices_esFatalAunqueHayaRed() {
         assertEquals(
             MapFallbackPolicy.Mode.FATAL,
@@ -42,13 +51,15 @@ class MapFallbackPolicyTest {
         playServicesOk: Boolean = true,
         internetLikelyOk: Boolean = true,
         lastMapReadyAgeMs: Long? = 1_000L,
-        lastError: String? = null
+        lastError: String? = null,
+        lastErrorFatal: Boolean = false
     ) = MapDiagnostics.State(
         apiKeyPresent = apiKeyPresent,
         playServicesOk = playServicesOk,
         playServicesStatus = if (playServicesOk) "OK" else "SERVICE_MISSING",
         internetLikelyOk = internetLikelyOk,
         lastMapReadyAgeMs = lastMapReadyAgeMs,
-        lastError = lastError
+        lastError = lastError,
+        lastErrorFatal = lastErrorFatal
     )
 }

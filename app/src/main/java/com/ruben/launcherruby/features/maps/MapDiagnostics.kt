@@ -14,28 +14,52 @@ object MapDiagnostics {
         val playServicesStatus: String,
         val internetLikelyOk: Boolean,
         val lastMapReadyAgeMs: Long?,
-        val lastError: String?
+        val lastError: String?,
+        val lastErrorFatal: Boolean = false
     ) {
         val usable: Boolean
             get() = apiKeyPresent && playServicesOk && internetLikelyOk
     }
 
-    @Volatile private var lastMapReadyAtMs: Long = 0L
-    @Volatile private var lastError: String? = null
+    private data class RuntimeEvidence(
+        val lastMapReadyAtMs: Long = 0L,
+        val lastError: String? = null,
+        val lastErrorFatal: Boolean = false
+    )
+
+    private val evidenceLock = Any()
+    private var runtimeEvidence = RuntimeEvidence()
 
     fun markMapReady() {
-        lastMapReadyAtMs = SystemClock.elapsedRealtime()
-        lastError = null
+        synchronized(evidenceLock) {
+            runtimeEvidence = RuntimeEvidence(lastMapReadyAtMs = SystemClock.elapsedRealtime())
+        }
     }
 
     fun markError(message: String) {
-        lastError = message.take(MAX_ERROR_LENGTH)
+        synchronized(evidenceLock) {
+            if (runtimeEvidence.lastErrorFatal) return
+            runtimeEvidence = runtimeEvidence.copy(
+                lastError = message.take(MAX_ERROR_LENGTH),
+                lastErrorFatal = false
+            )
+        }
+    }
+
+    fun markFatalError(message: String) {
+        synchronized(evidenceLock) {
+            runtimeEvidence = runtimeEvidence.copy(
+                lastError = message.take(MAX_ERROR_LENGTH),
+                lastErrorFatal = true
+            )
+        }
     }
 
     fun inspect(context: Context): State {
         val appContext = context.applicationContext
         val playStatusCode = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(appContext)
-        val mapReadyAt = lastMapReadyAtMs
+        val evidence = synchronized(evidenceLock) { runtimeEvidence }
+        val mapReadyAt = evidence.lastMapReadyAtMs
         return State(
             apiKeyPresent = hasApiKey(appContext),
             playServicesOk = playStatusCode == ConnectionResult.SUCCESS,
@@ -44,7 +68,8 @@ object MapDiagnostics {
             lastMapReadyAgeMs = mapReadyAt.takeIf { it > 0L }?.let {
                 (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L)
             },
-            lastError = lastError
+            lastError = evidence.lastError,
+            lastErrorFatal = evidence.lastErrorFatal
         )
     }
 
