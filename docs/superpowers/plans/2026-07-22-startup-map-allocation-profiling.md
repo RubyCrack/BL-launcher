@@ -440,7 +440,7 @@ Expected: `BUILD SUCCESSFUL`.
 
 - [ ] **Step 6: Run project guards without building an APK**
 
-Run: `./scripts/check-concurrency-guards.sh`
+Run: `./scripts/check-concurrency-patterns.sh`
 
 Expected: exit code 0.
 
