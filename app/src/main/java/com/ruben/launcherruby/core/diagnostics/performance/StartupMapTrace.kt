@@ -3,7 +3,7 @@ package com.ruben.launcherruby.core.diagnostics.performance
 import java.util.EnumMap
 import java.util.Locale
 
-internal enum class StartupMapPhase {
+enum class StartupMapPhase {
     DEFERRED,
     INFLATE_START,
     INFLATE_END,

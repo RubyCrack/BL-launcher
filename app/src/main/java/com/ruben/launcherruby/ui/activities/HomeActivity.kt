@@ -78,6 +78,7 @@ import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
+import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingPolicy
 import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
@@ -572,6 +573,7 @@ class HomeActivity : AppCompatActivity() {
     private fun scheduleMapInitializationAfterFirstFrame(savedInstanceState: Bundle?) {
         mapInitializationPending = true
         pendingMapSavedState = savedInstanceState
+        PerfProbe.mapPhase(this, StartupMapPhase.DEFERRED)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.deferred")
         window.decorView.doOnPreDraw {
             mapFirstFrameReached = true
@@ -623,6 +625,7 @@ class HomeActivity : AppCompatActivity() {
 
         mapInitializationPending = false
         if (HomeMapSurfacePolicy.requiresMap(dashboardActual)) {
+            PerfProbe.mapPhase(this, StartupMapPhase.INFLATE_START)
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.start")
             if (dashboardActual == "card") {
                 inflarComponentesPesados()
@@ -633,6 +636,7 @@ class HomeActivity : AppCompatActivity() {
                     mapInflated = true
                 }
             }
+            PerfProbe.mapPhase(this, StartupMapPhase.INFLATE_END)
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.end")
             inicializarMapaPostLaunch(pendingMapSavedState)
             pendingMapSavedState = null
@@ -643,6 +647,7 @@ class HomeActivity : AppCompatActivity() {
             reaplicarModoNochePostInflate()
         } else {
             pendingMapSavedState = null
+            PerfProbe.mapPhase(this, StartupMapPhase.UNAVAILABLE)
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark(
                 "Home.map.skipped:$dashboardActual"
             )
@@ -709,6 +714,7 @@ class HomeActivity : AppCompatActivity() {
         actualizarFallbackMapa()
 
         if (mv == null) {
+            PerfProbe.mapPhase(this, StartupMapPhase.UNAVAILABLE)
             MapDiagnostics.markError("Home mapView null; mapInflated=$mapInflated")
             actualizarFallbackMapa()
             android.util.Log.e("HomeActivity", "inicializarMapaPostLaunch: mapView es null — " +
@@ -729,7 +735,10 @@ class HomeActivity : AppCompatActivity() {
                     shield?.visibility = View.GONE
                 }
             },
-            onNavegacion = { d, c -> activarNavegacionUI(d, c) }
+            onNavegacion = { d, c -> activarNavegacionUI(d, c) },
+            onStartupPhase = { phase, failureClass ->
+                PerfProbe.mapPhase(applicationContext, phase, failureClass)
+            }
         ).also {
             it.inicializar(savedInstanceState)
             it.setPreferenciaEstilo(
@@ -886,6 +895,7 @@ class HomeActivity : AppCompatActivity() {
         window.decorView.removeCallbacks(postFrameStartupRunnable)
         mapInitializationPending = false
         pendingMapSavedState = null
+        PerfProbe.cancelStartupMapTrace()
         needleSweepController.cancel()
         super.onDestroy()
         // FIX-A4+M1: Cancelar animators INFINITE para liberar referencias a views.

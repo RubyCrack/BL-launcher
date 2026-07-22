@@ -21,6 +21,7 @@ import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.OnMapReadyCallback
 import com.google.android.gms.maps.model.*
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import java.lang.ref.WeakReference
 import java.util.Locale
@@ -89,7 +90,8 @@ class MapManager(
     context: Context,
     mapView: MapView,
     private val onMapLoaded: (() -> Unit)? = null,
-    private val onNavegacion: ((distancia: String, calle: String) -> Unit)? = null
+    private val onNavegacion: ((distancia: String, calle: String) -> Unit)? = null,
+    onStartupPhase: (StartupMapPhase, String?) -> Unit = { _, _ -> }
 ) : OnMapReadyCallback {
 
     companion object {
@@ -162,6 +164,7 @@ class MapManager(
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val liberado   = AtomicBoolean(false)
+    private val startupPhaseEmitter = MapStartupPhaseEmitter(onStartupPhase)
 
     private var marcadorDestino:  Marker? = null
     private var miUbicacion:      LatLng? = null
@@ -231,9 +234,14 @@ class MapManager(
         // FIX-INSTANCIA-RACE: AtomicReference.set() es thread-safe.
         instanciaActiva.set(WeakReference(this))
         runCatching {
+            startupPhaseEmitter.emit(StartupMapPhase.MAP_VIEW_CREATE_START)
             mapView?.onCreate(savedInstanceState)
+            startupPhaseEmitter.emit(StartupMapPhase.MAP_VIEW_CREATE_END)
+            startupPhaseEmitter.emit(StartupMapPhase.GET_MAP_ASYNC_START)
             mapView?.getMapAsync(this)
+            startupPhaseEmitter.emit(StartupMapPhase.GET_MAP_ASYNC_END)
         }.onFailure { error ->
+            startupPhaseEmitter.fail(error)
             MapDiagnostics.markError("MapView init: ${error.message ?: error.javaClass.simpleName}")
             Log.e(TAG, "No se pudo inicializar MapView: $error")
         }
@@ -284,6 +292,7 @@ class MapManager(
 
     fun liberar() {
         liberado.set(true)
+        startupPhaseEmitter.release()
         // FIX-INSTANCIA-RACE: CAS para no borrar una instancia nueva si se
         // creó otra antes de que esta completase liberar().
         instanciaActiva.compareAndSet(
@@ -317,6 +326,7 @@ class MapManager(
 
     override fun onMapReady(map: GoogleMap) {
         if (liberado.get()) return
+        startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_START)
         MapDiagnostics.markMapReady()
         googleMap = map
 
@@ -364,8 +374,10 @@ class MapManager(
 
         map.setOnMapLoadedCallback {
             if (liberado.get()) return@setOnMapLoadedCallback
+            startupPhaseEmitter.emit(StartupMapPhase.MAP_LOADED)
             onMapLoaded?.invoke()
         }
+        startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
     }
 
     private fun aplicarEstiloMapa() {
