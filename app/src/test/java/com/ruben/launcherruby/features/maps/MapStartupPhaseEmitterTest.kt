@@ -2,6 +2,8 @@ package com.ruben.launcherruby.features.maps
 
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MapStartupPhaseEmitterTest {
@@ -32,5 +34,11 @@ class MapStartupPhaseEmitterTest {
 
         assertEquals(StartupMapPhase.FAILED, phase)
         assertEquals("IllegalStateException", failure)
+    }
+
+    @Test
+    fun onlyFailurePhaseRequiresFallbackRefresh() {
+        assertTrue(MapStartupUiPolicy.shouldRefreshFallback(StartupMapPhase.FAILED))
+        assertFalse(MapStartupUiPolicy.shouldRefreshFallback(StartupMapPhase.MAP_LOADED))
     }
 }

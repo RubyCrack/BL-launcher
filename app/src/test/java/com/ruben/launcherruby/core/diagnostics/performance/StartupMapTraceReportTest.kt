@@ -10,9 +10,9 @@ class StartupMapTraceReportTest {
     fun reportAttributesGcAndJankDeltasToActivePhase() {
         val trace = StartupMapTrace()
         trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordSample(raw(1_000L, java = 900L, native = 450L, pss = 9_800L, gc = 3L))
         trace.recordPhase(StartupMapPhase.INFLATE_END, 1_075L)
         trace.recordPhase(StartupMapPhase.MAP_VIEW_CREATE_START, 1_100L)
-        trace.recordSample(raw(1_100L, java = 1_000L, native = 500L, pss = 10_000L, gc = 4L, over33 = 1L, over100 = 0L))
         trace.recordSample(raw(1_350L, java = 1_300L, native = 620L, pss = 10_500L, gc = 6L, over33 = 3L, over100 = 1L))
         trace.recordPhase(StartupMapPhase.MAP_LOADED, 2_000L)
         trace.recordSample(raw(2_000L, java = 1_300L, native = 620L, pss = 10_500L, gc = 6L, over33 = 3L, over100 = 1L))
@@ -23,11 +23,11 @@ class StartupMapTraceReportTest {
 
         assertTrue(lines.contains("result=allocation_churn"))
         assertTrue(lines.contains("phaseDuration=inflate_start->inflate_end durationMs=75"))
-        assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("gcDelta=2") })
+        assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("gcDelta=3") })
         assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("over100Delta=1") })
-        assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("javaDeltaKb=300") })
-        assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("nativeDeltaKb=120") })
-        assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("pssDeltaKb=500") })
+        assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("javaDeltaKb=400") })
+        assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("nativeDeltaKb=170") })
+        assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("pssDeltaKb=700") })
     }
 
     @Test
@@ -60,6 +60,33 @@ class StartupMapTraceReportTest {
         trace.advanceTime(17_000L)
 
         assertTrue(StartupMapTraceReport.lines(trace.snapshot()).contains("result=stable"))
+    }
+
+    @Test
+    fun stabilizationUsesFirstPostLoadSampleAsCounterBaseline() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordSample(raw(1_900L, gc = 1L))
+        trace.recordPhase(StartupMapPhase.MAP_LOADED, 2_000L)
+        trace.recordSample(raw(2_100L, gc = 8L))
+        trace.recordSample(raw(3_100L, gc = 8L))
+        trace.recordSample(raw(4_100L, gc = 8L))
+        trace.advanceTime(17_000L)
+
+        assertTrue(StartupMapTraceReport.lines(trace.snapshot()).contains("result=stable"))
+    }
+
+    @Test
+    fun durationsFollowObservedEventsIncludingTerminalFailure() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordPhase(StartupMapPhase.GET_MAP_ASYNC_START, 1_500L)
+        trace.recordPhase(StartupMapPhase.FAILED, 1_700L, "IllegalStateException")
+
+        val lines = StartupMapTraceReport.lines(trace.snapshot())
+
+        assertTrue(lines.contains("phaseDuration=inflate_start->get_map_async_start durationMs=500"))
+        assertTrue(lines.contains("phaseDuration=get_map_async_start->failed durationMs=200"))
     }
 
     @Test

@@ -80,6 +80,17 @@ class StartupMapTraceTest {
     }
 
     @Test
+    fun sampleUsesPhaseActiveAtItsTimestampInsteadOfLatestRecordedPhase() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordPhase(StartupMapPhase.MAP_VIEW_CREATE_START, 1_200L)
+
+        trace.recordSample(raw(atMs = 1_100L))
+
+        assertEquals(StartupMapPhase.INFLATE_START, trace.snapshot().samples.single().phase)
+    }
+
+    @Test
     fun delayedFirstSampleKeepsGcAndFrameDeltasFromSynchronousBaseline() {
         val trace = StartupMapTrace()
         trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)

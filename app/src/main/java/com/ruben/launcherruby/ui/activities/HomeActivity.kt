@@ -92,6 +92,7 @@ import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapFallbackPolicy
 import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.features.maps.MapSafetyState
+import com.ruben.launcherruby.features.maps.MapStartupUiPolicy
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.policy.MusicAccessPolicy
@@ -748,6 +749,10 @@ class HomeActivity : AppCompatActivity() {
             onNavegacion = { d, c -> activarNavegacionUI(d, c) },
             onStartupPhase = { phase, failureClass ->
                 PerfProbe.mapPhase(applicationContext, phase, failureClass)
+                if (MapStartupUiPolicy.shouldRefreshFallback(phase)) {
+                    bindingRoot.findViewById<View>(R.id.mapFlashbangShield)?.visibility = View.GONE
+                    actualizarFallbackMapa()
+                }
             }
         ).also {
             it.inicializar(savedInstanceState)

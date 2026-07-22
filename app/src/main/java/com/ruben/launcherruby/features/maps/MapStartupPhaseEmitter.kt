@@ -3,6 +3,10 @@ package com.ruben.launcherruby.features.maps
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
 import java.util.EnumSet
 
+internal object MapStartupUiPolicy {
+    fun shouldRefreshFallback(phase: StartupMapPhase): Boolean = phase == StartupMapPhase.FAILED
+}
+
 internal class MapStartupPhaseEmitter(
     private val callback: (StartupMapPhase, String?) -> Unit = { _, _ -> }
 ) {

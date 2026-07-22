@@ -49,6 +49,9 @@ internal data class StartupMapSample(
     val javaCapacityKb: Long,
     val nativeAllocatedKb: Long,
     val pssKb: Long?,
+    val javaDeltaKb: Long?,
+    val nativeDeltaKb: Long?,
+    val pssDeltaKb: Long?,
     val gcDelta: Long,
     val frameOver33Delta: Long,
     val frameOver100Delta: Long,
@@ -68,6 +71,10 @@ internal data class StartupMapTraceSnapshot(
 
     fun phaseAtMs(phase: StartupMapPhase): Long? = phases[phase]
 
+    fun orderedPhaseEvents(): List<Pair<StartupMapPhase, Long>> = phases.entries
+        .sortedWith(compareBy<Map.Entry<StartupMapPhase, Long>> { it.value }.thenBy { it.key.ordinal })
+        .map { it.key to it.value }
+
     fun elapsedMs(phase: StartupMapPhase): Long? {
         val start = startedAtMs ?: return null
         val timestamp = phases[phase] ?: return null
@@ -76,6 +83,13 @@ internal data class StartupMapTraceSnapshot(
 }
 
 internal class StartupMapTrace {
+    private data class CounterBaseline(
+        val atMs: Long,
+        val gcCount: Long,
+        val frameOver33Count: Long,
+        val frameOver100Count: Long
+    )
+
     private val phases = EnumMap<StartupMapPhase, Long>(StartupMapPhase::class.java)
     private val samples = ArrayList<StartupMapSample>(MAX_SAMPLES)
     private var state = StartupMapTraceState.WAITING
@@ -83,6 +97,8 @@ internal class StartupMapTrace {
     private var startedAtMs: Long? = null
     private var stabilizationDeadlineMs: Long? = null
     private var previousRawSample: StartupMapRawSample? = null
+    private var counterBaseline: CounterBaseline? = null
+    private var previousPssKb: Long? = null
     private var lastPssAttemptAtMs: Long? = null
     private var failureClass: String? = null
     private var droppedSamples = 0
@@ -121,26 +137,37 @@ internal class StartupMapTrace {
     fun recordSample(raw: StartupMapRawSample): Boolean {
         if (!captureActive()) return false
         if (raw.pssReadAttempted) lastPssAttemptAtMs = raw.atMs
-        if (samples.size >= MAX_SAMPLES) {
-            droppedSamples++
-            previousRawSample = raw
-            return false
-        }
-
         val previous = previousRawSample
-        samples += StartupMapSample(
+        val baseline = counterBaseline?.takeIf { it.atMs <= raw.atMs }
+        val sample = StartupMapSample(
             atMs = raw.atMs,
-            phase = currentPhase,
+            phase = phaseAt(raw.atMs),
             javaUsedKb = raw.javaUsedKb,
             javaCapacityKb = raw.javaCapacityKb,
             nativeAllocatedKb = raw.nativeAllocatedKb,
             pssKb = raw.pssKb,
-            gcDelta = counterDelta(raw.gcCount, previous?.gcCount),
-            frameOver33Delta = counterDelta(raw.frameOver33Count, previous?.frameOver33Count),
-            frameOver100Delta = counterDelta(raw.frameOver100Count, previous?.frameOver100Count),
+            javaDeltaKb = previous?.let { raw.javaUsedKb - it.javaUsedKb },
+            nativeDeltaKb = previous?.let { raw.nativeAllocatedKb - it.nativeAllocatedKb },
+            pssDeltaKb = raw.pssKb?.let { current -> previousPssKb?.let { current - it } },
+            gcDelta = counterDelta(raw.gcCount, previous?.gcCount ?: baseline?.gcCount),
+            frameOver33Delta = counterDelta(
+                raw.frameOver33Count,
+                previous?.frameOver33Count ?: baseline?.frameOver33Count
+            ),
+            frameOver100Delta = counterDelta(
+                raw.frameOver100Count,
+                previous?.frameOver100Count ?: baseline?.frameOver100Count
+            ),
             activity = raw.activity
         )
         previousRawSample = raw
+        counterBaseline = null
+        if (raw.pssKb != null) previousPssKb = raw.pssKb
+        if (samples.size >= MAX_SAMPLES) {
+            droppedSamples++
+            return false
+        }
+        samples += sample
         return true
     }
 
@@ -151,18 +178,12 @@ internal class StartupMapTrace {
         frameOver33Count: Long,
         frameOver100Count: Long
     ): Boolean {
-        if (!captureActive() || previousRawSample != null) return false
-        previousRawSample = StartupMapRawSample(
+        if (!captureActive() || previousRawSample != null || counterBaseline != null) return false
+        counterBaseline = CounterBaseline(
             atMs = atMs,
-            javaUsedKb = 0L,
-            javaCapacityKb = 0L,
-            nativeAllocatedKb = 0L,
-            pssKb = null,
             gcCount = gcCount,
             frameOver33Count = frameOver33Count,
-            frameOver100Count = frameOver100Count,
-            activity = "",
-            pssReadAttempted = false
+            frameOver100Count = frameOver100Count
         )
         return true
     }
@@ -245,6 +266,13 @@ internal class StartupMapTrace {
     private fun counterDelta(current: Long, previous: Long?): Long =
         if (previous == null) 0L else (current - previous).coerceAtLeast(0L)
 
+    private fun phaseAt(atMs: Long): StartupMapPhase = phases.entries
+        .asSequence()
+        .filter { it.value <= atMs }
+        .maxWithOrNull(compareBy<Map.Entry<StartupMapPhase, Long>> { it.value }.thenBy { it.key.ordinal })
+        ?.key
+        ?: currentPhase
+
     private companion object {
         const val FAST_SAMPLE_MS = 250L
         const val SLOW_SAMPLE_MS = 1_000L
@@ -265,32 +293,26 @@ internal object StartupMapTraceReport {
         add("peakJavaKb=${snapshot.samples.maxOfOrNull(StartupMapSample::javaUsedKb) ?: "n/a"}")
         add("peakNativeKb=${snapshot.samples.maxOfOrNull(StartupMapSample::nativeAllocatedKb) ?: "n/a"}")
         add("peakPssKb=${snapshot.samples.mapNotNull(StartupMapSample::pssKb).maxOrNull() ?: "n/a"}")
+        add("deltaAttribution=interval_end_phase")
         if (snapshot.samples.isEmpty()) add("pssKb=n/a")
 
         StartupMapPhase.values().forEach { phase ->
             add("phase.${phase.name.reportName()}=${snapshot.elapsedMs(phase)?.let { "${it}ms" } ?: "missing"}")
         }
-        StartupMapPhase.values().asList().zipWithNext().forEach { (start, end) ->
-            val startAtMs = snapshot.phaseAtMs(start)
-            val endAtMs = snapshot.phaseAtMs(end)
-            if (startAtMs != null && endAtMs != null) {
-                add(
-                    "phaseDuration=${start.name.reportName()}->${end.name.reportName()} " +
-                        "durationMs=${(endAtMs - startAtMs).coerceAtLeast(0L)}"
-                )
-            }
+        snapshot.orderedPhaseEvents().zipWithNext().forEach { (start, end) ->
+            add(
+                "phaseDuration=${start.first.name.reportName()}->${end.first.name.reportName()} " +
+                    "durationMs=${end.second - start.second}"
+            )
         }
 
         snapshot.samples.groupBy(StartupMapSample::phase).forEach { (phase, samples) ->
-            val first = samples.first()
-            val last = samples.last()
-            val pssValues = samples.mapNotNull(StartupMapSample::pssKb)
             add(
                 "phaseSummary=${phase.name.reportName()} " +
                     "samples=${samples.size} " +
-                    "javaDeltaKb=${last.javaUsedKb - first.javaUsedKb} " +
-                    "nativeDeltaKb=${last.nativeAllocatedKb - first.nativeAllocatedKb} " +
-                    "pssDeltaKb=${pssValues.takeIf { it.size >= 2 }?.let { it.last() - it.first() } ?: "n/a"} " +
+                    "javaDeltaKb=${samples.map(StartupMapSample::javaDeltaKb).sumOrNa()} " +
+                    "nativeDeltaKb=${samples.map(StartupMapSample::nativeDeltaKb).sumOrNa()} " +
+                    "pssDeltaKb=${samples.map(StartupMapSample::pssDeltaKb).sumOrNa()} " +
                     "gcDelta=${samples.sumOf(StartupMapSample::gcDelta)} " +
                     "over33Delta=${samples.sumOf(StartupMapSample::frameOver33Delta)} " +
                     "over100Delta=${samples.sumOf(StartupMapSample::frameOver100Delta)}"
@@ -319,7 +341,7 @@ internal object StartupMapTraceReport {
         if (samples.size < 2) return "incomplete"
         return when {
             hasMonotonicGrowth(samples) -> "monotonic_growth"
-            samples.sumOf(StartupMapSample::gcDelta) >= 2L -> "allocation_churn"
+            samples.drop(1).sumOf(StartupMapSample::gcDelta) >= 2L -> "allocation_churn"
             else -> "stable"
         }
     }
@@ -342,8 +364,15 @@ internal object StartupMapTraceReport {
         val elapsed = startedAtMs?.let { (atMs - it).coerceAtLeast(0L) }
         return "sampleMs=${elapsed ?: "n/a"} phase=${phase.name.reportName()} " +
             "javaKb=$javaUsedKb javaCapacityKb=$javaCapacityKb nativeKb=$nativeAllocatedKb " +
-            "pssKb=${pssKb ?: "n/a"} gcDelta=$gcDelta over33Delta=$frameOver33Delta " +
+            "pssKb=${pssKb ?: "n/a"} javaDeltaKb=${javaDeltaKb ?: "n/a"} " +
+            "nativeDeltaKb=${nativeDeltaKb ?: "n/a"} pssDeltaKb=${pssDeltaKb ?: "n/a"} " +
+            "gcDelta=$gcDelta over33Delta=$frameOver33Delta " +
             "over100Delta=$frameOver100Delta activity=$activity"
+    }
+
+    private fun List<Long?>.sumOrNa(): String {
+        val values = mapNotNull { it }
+        return values.takeIf(List<Long>::isNotEmpty)?.sum()?.toString() ?: "n/a"
     }
 
     private fun String.reportName(): String = lowercase(Locale.US)
