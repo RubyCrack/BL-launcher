@@ -80,6 +80,25 @@ class StartupMapTraceTest {
     }
 
     @Test
+    fun delayedFirstSampleKeepsGcAndFrameDeltasFromSynchronousBaseline() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordCounterBaseline(
+            atMs = 1_000L,
+            gcCount = 4L,
+            frameOver33Count = 2L,
+            frameOver100Count = 1L
+        )
+
+        trace.recordSample(raw(atMs = 2_000L, gc = 7L, over33 = 6L, over100 = 3L))
+
+        val sample = trace.snapshot().samples.single()
+        assertEquals(3L, sample.gcDelta)
+        assertEquals(4L, sample.frameOver33Delta)
+        assertEquals(2L, sample.frameOver100Delta)
+    }
+
+    @Test
     fun pssSamplingIsLimitedToOneSecondCadence() {
         val trace = StartupMapTrace()
         trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
@@ -120,6 +139,18 @@ class StartupMapTraceTest {
         assertTrue(trace.recordPhase(StartupMapPhase.DEFERRED, 700L))
         assertTrue(trace.recordPhase(StartupMapPhase.INFLATE_START, 800L))
         assertEquals(StartupMapTraceState.CAPTURING, trace.snapshot().state)
+    }
+
+    @Test
+    fun samplerFailureStopsCaptureWithSanitizedClass() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+
+        trace.recordSamplingFailure(1_250L, IllegalArgumentException("private details"))
+
+        assertEquals(StartupMapTraceState.FAILED, trace.snapshot().state)
+        assertEquals("IllegalArgumentException", trace.snapshot().failureClass)
+        assertFalse(trace.isCapturing())
     }
 
     private fun raw(

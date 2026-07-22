@@ -145,6 +145,33 @@ internal class StartupMapTrace {
     }
 
     @Synchronized
+    fun recordCounterBaseline(
+        atMs: Long,
+        gcCount: Long,
+        frameOver33Count: Long,
+        frameOver100Count: Long
+    ): Boolean {
+        if (!captureActive() || previousRawSample != null) return false
+        previousRawSample = StartupMapRawSample(
+            atMs = atMs,
+            javaUsedKb = 0L,
+            javaCapacityKb = 0L,
+            nativeAllocatedKb = 0L,
+            pssKb = null,
+            gcCount = gcCount,
+            frameOver33Count = frameOver33Count,
+            frameOver100Count = frameOver100Count,
+            activity = "",
+            pssReadAttempted = false
+        )
+        return true
+    }
+
+    @Synchronized
+    fun recordSamplingFailure(nowMs: Long, error: Exception): Boolean =
+        recordPhase(StartupMapPhase.FAILED, nowMs, error.javaClass.simpleName)
+
+    @Synchronized
     fun nextDelayMs(nowMs: Long): Long? {
         advanceTime(nowMs)
         return when (state) {
@@ -243,17 +270,34 @@ internal object StartupMapTraceReport {
         StartupMapPhase.values().forEach { phase ->
             add("phase.${phase.name.reportName()}=${snapshot.elapsedMs(phase)?.let { "${it}ms" } ?: "missing"}")
         }
+        StartupMapPhase.values().asList().zipWithNext().forEach { (start, end) ->
+            val startAtMs = snapshot.phaseAtMs(start)
+            val endAtMs = snapshot.phaseAtMs(end)
+            if (startAtMs != null && endAtMs != null) {
+                add(
+                    "phaseDuration=${start.name.reportName()}->${end.name.reportName()} " +
+                        "durationMs=${(endAtMs - startAtMs).coerceAtLeast(0L)}"
+                )
+            }
+        }
 
         snapshot.samples.groupBy(StartupMapSample::phase).forEach { (phase, samples) ->
+            val first = samples.first()
+            val last = samples.last()
+            val pssValues = samples.mapNotNull(StartupMapSample::pssKb)
             add(
                 "phaseSummary=${phase.name.reportName()} " +
                     "samples=${samples.size} " +
+                    "javaDeltaKb=${last.javaUsedKb - first.javaUsedKb} " +
+                    "nativeDeltaKb=${last.nativeAllocatedKb - first.nativeAllocatedKb} " +
+                    "pssDeltaKb=${pssValues.takeIf { it.size >= 2 }?.let { it.last() - it.first() } ?: "n/a"} " +
                     "gcDelta=${samples.sumOf(StartupMapSample::gcDelta)} " +
                     "over33Delta=${samples.sumOf(StartupMapSample::frameOver33Delta)} " +
                     "over100Delta=${samples.sumOf(StartupMapSample::frameOver100Delta)}"
             )
         }
 
+        add("reportedSamples=${minOf(snapshot.samples.size, MAX_REPORT_SAMPLES)}/${snapshot.samples.size}")
         snapshot.samples.take(MAX_REPORT_SAMPLES).forEach { sample ->
             add(sample.toReportLine(snapshot.startedAtMs))
         }
@@ -266,9 +310,16 @@ internal object StartupMapTraceReport {
         StartupMapTraceState.CAPTURING,
         StartupMapTraceState.STABILIZING,
         StartupMapTraceState.INCOMPLETE -> "incomplete"
-        StartupMapTraceState.STABILIZED -> when {
-            hasMonotonicGrowth(snapshot.samples) -> "monotonic_growth"
-            snapshot.samples.sumOf(StartupMapSample::gcDelta) >= 2L -> "allocation_churn"
+        StartupMapTraceState.STABILIZED -> classifyStabilization(snapshot)
+    }
+
+    private fun classifyStabilization(snapshot: StartupMapTraceSnapshot): String {
+        val loadedAtMs = snapshot.phaseAtMs(StartupMapPhase.MAP_LOADED) ?: return "incomplete"
+        val samples = snapshot.samples.filter { it.atMs >= loadedAtMs }
+        if (samples.size < 2) return "incomplete"
+        return when {
+            hasMonotonicGrowth(samples) -> "monotonic_growth"
+            samples.sumOf(StartupMapSample::gcDelta) >= 2L -> "allocation_churn"
             else -> "stable"
         }
     }
@@ -277,14 +328,14 @@ internal object StartupMapTraceReport {
         if (samples.size < 3) return false
         val first = samples.first()
         val last = samples.last()
-        val exceedsThreshold = last.javaUsedKb - first.javaUsedKb >= GROWTH_THRESHOLD_KB ||
-            last.nativeAllocatedKb - first.nativeAllocatedKb >= GROWTH_THRESHOLD_KB
-        if (!exceedsThreshold) return false
         val tail = samples.takeLast(3)
-        return tail.zipWithNext().all { (before, after) ->
-            after.javaUsedKb >= before.javaUsedKb &&
+        val javaGrowth = last.javaUsedKb - first.javaUsedKb >= GROWTH_THRESHOLD_KB &&
+            tail.zipWithNext().all { (before, after) -> after.javaUsedKb >= before.javaUsedKb }
+        val nativeGrowth = last.nativeAllocatedKb - first.nativeAllocatedKb >= GROWTH_THRESHOLD_KB &&
+            tail.zipWithNext().all { (before, after) ->
                 after.nativeAllocatedKb >= before.nativeAllocatedKb
-        }
+            }
+        return javaGrowth || nativeGrowth
     }
 
     private fun StartupMapSample.toReportLine(startedAtMs: Long?): String {
@@ -298,5 +349,5 @@ internal object StartupMapTraceReport {
     private fun String.reportName(): String = lowercase(Locale.US)
 
     private const val GROWTH_THRESHOLD_KB = 1_024L
-    private const val MAX_REPORT_SAMPLES = 120
+    private const val MAX_REPORT_SAMPLES = 100
 }

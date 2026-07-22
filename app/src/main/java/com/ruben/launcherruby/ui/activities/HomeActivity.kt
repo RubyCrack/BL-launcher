@@ -627,24 +627,33 @@ class HomeActivity : AppCompatActivity() {
         if (HomeMapSurfacePolicy.requiresMap(dashboardActual)) {
             PerfProbe.mapPhase(this, StartupMapPhase.INFLATE_START)
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.start")
-            if (dashboardActual == "card") {
-                inflarComponentesPesados()
-            } else {
-                val stub = views.stubMapView
-                if (stub != null) {
-                    stub.inflate()
-                    mapInflated = true
+            val inflationSucceeded = try {
+                if (dashboardActual == "card") {
+                    inflarComponentesPesados()
+                } else {
+                    val stub = views.stubMapView
+                    if (stub != null) {
+                        stub.inflate()
+                        mapInflated = true
+                    }
                 }
+                true
+            } catch (error: Exception) {
+                val failureClass = error.javaClass.simpleName
+                MapDiagnostics.markError("Home map inflate: $failureClass")
+                PerfProbe.mapPhase(this, StartupMapPhase.FAILED, failureClass)
+                android.util.Log.e("HomeActivity", "No se pudo inflar la superficie del mapa", error)
+                actualizarFallbackMapa()
+                false
             }
-            PerfProbe.mapPhase(this, StartupMapPhase.INFLATE_END)
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.end")
-            inicializarMapaPostLaunch(pendingMapSavedState)
+            val mapInitialized = inflationSucceeded && inicializarMapaPostLaunch(pendingMapSavedState)
             pendingMapSavedState = null
             // DESPUÉS de crear mapManager: así aplicarModoNoche() ejecuta setModoNoche() sobre el mapa
             // VIVO. Si se llamara antes (mapManager == null) sería no-op y, con la guarda de
             // ultimoEstadoNoche, el mapa nunca recibiría el estado real de noche al arrancar (en estilo
             // "auto" se quedaba con el default esModoNocheActivo=true). reaplicar resetea esa guarda.
-            reaplicarModoNochePostInflate()
+            if (mapInitialized) reaplicarModoNochePostInflate()
         } else {
             pendingMapSavedState = null
             PerfProbe.mapPhase(this, StartupMapPhase.UNAVAILABLE)
@@ -694,7 +703,7 @@ class HomeActivity : AppCompatActivity() {
         accentViews = buildAccentViews()
     }
 
-    private fun inicializarMapaPostLaunch(savedInstanceState: Bundle?) {
+    private fun inicializarMapaPostLaunch(savedInstanceState: Bundle?): Boolean {
         // FIX-FINDVIEWBYID-ROOT: NO usar window.decorView.rootView.
         // En ROMs de head unit Android 9 el DecorView añade capas intermedias
         // (status bar, navigation bar stubs) que en algunos casos no propagan
@@ -719,8 +728,9 @@ class HomeActivity : AppCompatActivity() {
             actualizarFallbackMapa()
             android.util.Log.e("HomeActivity", "inicializarMapaPostLaunch: mapView es null — " +
                     "stub no inflado o id incorrecto. mapInflated=$mapInflated")
-            return
+            return false
         }
+        PerfProbe.mapPhase(this, StartupMapPhase.INFLATE_END)
 
         mapManager = MapManager(
             context = this,
@@ -752,6 +762,7 @@ class HomeActivity : AppCompatActivity() {
             }
         }
         actualizarFallbackMapa()
+        return true
     }
 
     private fun actualizarFallbackMapa() {

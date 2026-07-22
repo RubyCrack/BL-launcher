@@ -10,17 +10,24 @@ class StartupMapTraceReportTest {
     fun reportAttributesGcAndJankDeltasToActivePhase() {
         val trace = StartupMapTrace()
         trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordPhase(StartupMapPhase.INFLATE_END, 1_075L)
         trace.recordPhase(StartupMapPhase.MAP_VIEW_CREATE_START, 1_100L)
-        trace.recordSample(raw(1_100L, gc = 4L, over33 = 1L, over100 = 0L))
-        trace.recordSample(raw(1_350L, gc = 6L, over33 = 3L, over100 = 1L))
+        trace.recordSample(raw(1_100L, java = 1_000L, native = 500L, pss = 10_000L, gc = 4L, over33 = 1L, over100 = 0L))
+        trace.recordSample(raw(1_350L, java = 1_300L, native = 620L, pss = 10_500L, gc = 6L, over33 = 3L, over100 = 1L))
         trace.recordPhase(StartupMapPhase.MAP_LOADED, 2_000L)
+        trace.recordSample(raw(2_000L, java = 1_300L, native = 620L, pss = 10_500L, gc = 6L, over33 = 3L, over100 = 1L))
+        trace.recordSample(raw(3_000L, java = 1_250L, native = 600L, pss = 10_400L, gc = 8L, over33 = 5L, over100 = 2L))
         trace.advanceTime(17_000L)
 
         val lines = StartupMapTraceReport.lines(trace.snapshot())
 
         assertTrue(lines.contains("result=allocation_churn"))
+        assertTrue(lines.contains("phaseDuration=inflate_start->inflate_end durationMs=75"))
         assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("gcDelta=2") })
         assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("over100Delta=1") })
+        assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("javaDeltaKb=300") })
+        assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("nativeDeltaKb=120") })
+        assertTrue(lines.any { it.contains("phaseSummary=map_view_create_start") && it.contains("pssDeltaKb=500") })
     }
 
     @Test
@@ -30,8 +37,39 @@ class StartupMapTraceReportTest {
         trace.recordSample(raw(1_000L, java = 1_000L, native = 500L, gc = 1L))
         trace.recordSample(raw(1_250L, java = 1_400L, native = 700L, gc = 2L))
         trace.recordSample(raw(1_500L, java = 1_800L, native = 900L, gc = 3L))
-        trace.recordSample(raw(1_750L, java = 2_100L, native = 1_100L, gc = 4L))
         trace.recordPhase(StartupMapPhase.MAP_LOADED, 2_000L)
+        trace.recordSample(raw(2_000L, java = 1_000L, native = 500L, gc = 4L))
+        trace.recordSample(raw(3_000L, java = 1_400L, native = 700L, gc = 5L))
+        trace.recordSample(raw(4_000L, java = 1_800L, native = 900L, gc = 6L))
+        trace.recordSample(raw(5_000L, java = 2_100L, native = 1_100L, gc = 7L))
+        trace.advanceTime(17_000L)
+
+        assertTrue(StartupMapTraceReport.lines(trace.snapshot()).contains("result=monotonic_growth"))
+    }
+
+    @Test
+    fun stabilizationClassificationIgnoresNormalPreloadChurn() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordSample(raw(1_000L, java = 1_000L, native = 500L, gc = 1L))
+        trace.recordSample(raw(1_250L, java = 3_000L, native = 2_500L, gc = 8L))
+        trace.recordPhase(StartupMapPhase.MAP_LOADED, 2_000L)
+        trace.recordSample(raw(2_000L, java = 2_000L, native = 1_500L, gc = 8L))
+        trace.recordSample(raw(3_000L, java = 1_950L, native = 1_450L, gc = 8L))
+        trace.recordSample(raw(4_000L, java = 1_900L, native = 1_400L, gc = 8L))
+        trace.advanceTime(17_000L)
+
+        assertTrue(StartupMapTraceReport.lines(trace.snapshot()).contains("result=stable"))
+    }
+
+    @Test
+    fun monotonicJavaGrowthDoesNotRequireNativeHeapToAlsoGrow() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordPhase(StartupMapPhase.MAP_LOADED, 2_000L)
+        trace.recordSample(raw(2_000L, java = 1_000L, native = 900L))
+        trace.recordSample(raw(3_000L, java = 1_500L, native = 920L))
+        trace.recordSample(raw(4_000L, java = 2_100L, native = 880L))
         trace.advanceTime(17_000L)
 
         assertTrue(StartupMapTraceReport.lines(trace.snapshot()).contains("result=monotonic_growth"))
@@ -73,6 +111,7 @@ class StartupMapTraceReportTest {
         atMs: Long,
         java: Long = 1_000L,
         native: Long = 500L,
+        pss: Long? = null,
         gc: Long = 0L,
         over33: Long = 0L,
         over100: Long = 0L
@@ -81,7 +120,7 @@ class StartupMapTraceReportTest {
         javaUsedKb = java,
         javaCapacityKb = 4_000L,
         nativeAllocatedKb = native,
-        pssKb = null,
+        pssKb = pss,
         gcCount = gc,
         frameOver33Count = over33,
         frameOver100Count = over100,

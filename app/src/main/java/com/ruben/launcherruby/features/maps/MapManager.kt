@@ -241,8 +241,8 @@ class MapManager(
             mapView?.getMapAsync(this)
             startupPhaseEmitter.emit(StartupMapPhase.GET_MAP_ASYNC_END)
         }.onFailure { error ->
-            startupPhaseEmitter.fail(error)
             MapDiagnostics.markError("MapView init: ${error.message ?: error.javaClass.simpleName}")
+            startupPhaseEmitter.fail(error)
             Log.e(TAG, "No se pudo inicializar MapView: $error")
         }
     }
@@ -327,57 +327,58 @@ class MapManager(
     override fun onMapReady(map: GoogleMap) {
         if (liberado.get()) return
         startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_START)
-        MapDiagnostics.markMapReady()
-        googleMap = map
-
-        // FIX-PREFS-GETPREFS: usar prefsManager de instancia en lugar de getPrefs() que abría
-        // un SharedPreferences adicional. Consistente con el resto de lecturas de configuración
-        // en onMapReady() (FIX-PREFS-ALLOC heredado de v6.2).
-        radarCoordinator.setEnabled(prefsManager.getBoolean(Prefs.Key.RADAR_ON, true))
-
-        map.uiSettings.isCompassEnabled      = false
-        map.uiSettings.isMapToolbarEnabled   = false
-        map.uiSettings.isZoomControlsEnabled = false
-        map.isTrafficEnabled                 = false
-        map.isBuildingsEnabled               = false
-        map.isIndoorEnabled                  = false
-        map.setOnCameraMoveStartedListener { reason ->
-            if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
-                autoCenterPausedUntilMs = SystemClock.elapsedRealtime() + AUTO_CENTER_PAUSE_MS
-            }
-        }
-        // WOW Factor: Smart Padding. Movemos el "centro" del mapa a la derecha
-        // solo si el dashboard tiene el dock lateral gigante (classic o performance).
-        // En "card", el padding arruina el centrado porque el widget flotante es muy pequeño.
-        // FIX-PREFS-ALLOC: usa prefsManager de instancia, no un ProfilePrefsManager nuevo.
-        val tipoDashboard = prefsManager.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
-        if (tipoDashboard != "card") {
-            val leftPaddingPx = (300 * context.resources.displayMetrics.density).toInt()
-            map.setPadding(leftPaddingPx, 0, 0, 0)
-        }
-
         try {
-            map.isMyLocationEnabled = false
-        } catch (e: SecurityException) {
-            MapDiagnostics.markError("Map location permission: ${e.message ?: "SecurityException"}")
-            Log.e(TAG, "Permiso ubicación no concedido")
+            MapDiagnostics.markMapReady()
+            googleMap = map
+
+            // FIX-PREFS-GETPREFS: reutilizar el manager cacheado en esta ruta del hilo principal.
+            radarCoordinator.setEnabled(prefsManager.getBoolean(Prefs.Key.RADAR_ON, true))
+
+            map.uiSettings.isCompassEnabled = false
+            map.uiSettings.isMapToolbarEnabled = false
+            map.uiSettings.isZoomControlsEnabled = false
+            map.isTrafficEnabled = false
+            map.isBuildingsEnabled = false
+            map.isIndoorEnabled = false
+            map.setOnCameraMoveStartedListener { reason ->
+                if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
+                    autoCenterPausedUntilMs = SystemClock.elapsedRealtime() + AUTO_CENTER_PAUSE_MS
+                }
+            }
+            // El dashboard card no tiene el dock lateral que justifica este desplazamiento.
+            val tipoDashboard = prefsManager.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
+            if (tipoDashboard != "card") {
+                val leftPaddingPx = (300 * context.resources.displayMetrics.density).toInt()
+                map.setPadding(leftPaddingPx, 0, 0, 0)
+            }
+
+            try {
+                map.isMyLocationEnabled = false
+            } catch (e: SecurityException) {
+                MapDiagnostics.markError("Map location permission: ${e.message ?: "SecurityException"}")
+                Log.e(TAG, "Permiso ubicación no concedido")
+            }
+
+            markerMotionController.setIcon(null)
+            crearIconoCocheAsync()
+            radarCoordinator.initialize()
+            aplicarEstiloMapa()
+
+            // Centrar la cámara si el GPS ya emitió antes de que el mapa estuviera listo.
+            miUbicacion?.let(::centrarCamaraInicial) ?: centrarEnUbicacionConfigurada()
+
+            map.setOnMapLoadedCallback {
+                if (liberado.get()) return@setOnMapLoadedCallback
+                startupPhaseEmitter.emit(StartupMapPhase.MAP_LOADED)
+                onMapLoaded?.invoke()
+            }
+            startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
+        } catch (error: Exception) {
+            googleMap = null
+            MapDiagnostics.markError("Map ready config: ${error.javaClass.simpleName}")
+            startupPhaseEmitter.fail(error)
+            Log.e(TAG, "No se pudo configurar GoogleMap", error)
         }
-
-        markerMotionController.setIcon(null)
-        crearIconoCocheAsync()
-        radarCoordinator.initialize()
-        aplicarEstiloMapa()
-
-        // FIX-CAMERA-INIT: centrar la cámara en la última posición conocida
-        // si el GPS ya emitió antes de que el mapa estuviera listo.
-        miUbicacion?.let(::centrarCamaraInicial) ?: centrarEnUbicacionConfigurada()
-
-        map.setOnMapLoadedCallback {
-            if (liberado.get()) return@setOnMapLoadedCallback
-            startupPhaseEmitter.emit(StartupMapPhase.MAP_LOADED)
-            onMapLoaded?.invoke()
-        }
-        startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
     }
 
     private fun aplicarEstiloMapa() {

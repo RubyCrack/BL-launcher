@@ -199,6 +199,12 @@ object PerfProbe {
         if (!startupMapTrace.recordPhase(phase, nowMs, failureClass)) return
         mark("Home.map.phase.${phase.name.lowercase(Locale.US)}")
         if (phase == StartupMapPhase.INFLATE_START) {
+            startupMapTrace.recordCounterBaseline(
+                atMs = nowMs,
+                gcCount = readGcCount(),
+                frameOver33Count = startupMapFrameOver33,
+                frameOver100Count = startupMapFrameOver100
+            )
             startStartupMapSampler(context.applicationContext)
         } else if (!startupMapTrace.isCapturing()) {
             stopStartupMapSampler()
@@ -491,41 +497,44 @@ object PerfProbe {
     }
 
     private fun runStartupMapSample(context: Context, executor: ScheduledExecutorService) {
-        val nowMs = SystemClock.elapsedRealtime()
-        startupMapTrace.advanceTime(nowMs)
-        if (!startupMapTrace.isCapturing()) {
-            stopStartupMapSampler(executor)
-            return
-        }
+        try {
+            val nowMs = SystemClock.elapsedRealtime()
+            startupMapTrace.advanceTime(nowMs)
+            if (!startupMapTrace.isCapturing()) {
+                stopStartupMapSampler(executor)
+                return
+            }
 
-        val readPss = startupMapTrace.shouldReadPss(nowMs)
-        val runtime = Runtime.getRuntime()
-        startupMapTrace.recordSample(
-            StartupMapRawSample(
-                atMs = nowMs,
-                javaUsedKb = (runtime.totalMemory() - runtime.freeMemory()) / 1024L,
-                javaCapacityKb = runtime.totalMemory() / 1024L,
-                nativeAllocatedKb = Debug.getNativeHeapAllocatedSize() / 1024L,
-                pssKb = if (readPss) runCatching { Debug.getPss() }.getOrNull() else null,
-                gcCount = readGcCount(),
-                frameOver33Count = startupMapFrameOver33,
-                frameOver100Count = startupMapFrameOver100,
-                activity = currentActivity,
-                pssReadAttempted = readPss
+            val readPss = startupMapTrace.shouldReadPss(nowMs)
+            val runtime = Runtime.getRuntime()
+            startupMapTrace.recordSample(
+                StartupMapRawSample(
+                    atMs = nowMs,
+                    javaUsedKb = (runtime.totalMemory() - runtime.freeMemory()) / 1024L,
+                    javaCapacityKb = runtime.totalMemory() / 1024L,
+                    nativeAllocatedKb = Debug.getNativeHeapAllocatedSize() / 1024L,
+                    pssKb = if (readPss) runCatching { Debug.getPss() }.getOrNull() else null,
+                    gcCount = readGcCount(),
+                    frameOver33Count = startupMapFrameOver33,
+                    frameOver100Count = startupMapFrameOver100,
+                    activity = currentActivity,
+                    pssReadAttempted = readPss
+                )
             )
-        )
 
-        val delayMs = startupMapTrace.nextDelayMs(nowMs)
-        if (delayMs == null) {
-            stopStartupMapSampler(executor)
-        } else {
-            runCatching {
+            val delayMs = startupMapTrace.nextDelayMs(nowMs)
+            if (delayMs == null) {
+                stopStartupMapSampler(executor)
+            } else {
                 executor.schedule(
                     { runStartupMapSample(context, executor) },
                     delayMs,
                     TimeUnit.MILLISECONDS
                 )
-            }.onFailure { stopStartupMapSampler(executor) }
+            }
+        } catch (error: Exception) {
+            startupMapTrace.recordSamplingFailure(SystemClock.elapsedRealtime(), error)
+            stopStartupMapSampler(executor)
         }
     }
 
