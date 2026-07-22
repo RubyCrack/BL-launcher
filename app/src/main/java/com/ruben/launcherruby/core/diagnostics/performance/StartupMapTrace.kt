@@ -119,7 +119,7 @@ internal class StartupMapTrace {
 
     @Synchronized
     fun recordSample(raw: StartupMapRawSample): Boolean {
-        if (!isCapturing()) return false
+        if (!captureActive()) return false
         if (raw.pssReadAttempted) lastPssAttemptAtMs = raw.atMs
         if (samples.size >= MAX_SAMPLES) {
             droppedSamples++
@@ -156,7 +156,10 @@ internal class StartupMapTrace {
 
     @Synchronized
     fun shouldReadPss(nowMs: Long): Boolean =
-        isCapturing() && (lastPssAttemptAtMs?.let { nowMs - it >= PSS_SAMPLE_MS } != false)
+        captureActive() && (lastPssAttemptAtMs?.let { nowMs - it >= PSS_SAMPLE_MS } != false)
+
+    @Synchronized
+    fun isCapturing(): Boolean = captureActive()
 
     @Synchronized
     fun advanceTime(nowMs: Long): Boolean {
@@ -200,7 +203,7 @@ internal class StartupMapTrace {
         droppedSamples = droppedSamples
     )
 
-    private fun isCapturing(): Boolean =
+    private fun captureActive(): Boolean =
         state == StartupMapTraceState.CAPTURING || state == StartupMapTraceState.STABILIZING
 
     private fun isTerminal(): Boolean = when (state) {

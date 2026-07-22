@@ -25,8 +25,28 @@ class PerformanceReportPolicyTest {
     }
 
     @Test fun frameMetricsSoloSeProcesanDuranteUnaSesionActiva() {
-        assertFalse(PerformanceReportPolicy.shouldCaptureFrame(perfActive = false, fpsActive = false))
-        assertTrue(PerformanceReportPolicy.shouldCaptureFrame(perfActive = true, fpsActive = false))
-        assertTrue(PerformanceReportPolicy.shouldCaptureFrame(perfActive = false, fpsActive = true))
+        assertFalse(PerformanceReportPolicy.shouldCaptureFrame(
+            perfActive = false,
+            fpsActive = false,
+            startupMapActive = false
+        ))
+        assertTrue(PerformanceReportPolicy.shouldCaptureFrame(
+            perfActive = true,
+            fpsActive = false,
+            startupMapActive = false
+        ))
+        assertTrue(PerformanceReportPolicy.shouldCaptureFrame(
+            perfActive = false,
+            fpsActive = true,
+            startupMapActive = false
+        ))
+    }
+
+    @Test fun startupMapTraceCapturesFramesWithoutManualSession() {
+        assertTrue(PerformanceReportPolicy.shouldCaptureFrame(
+            perfActive = false,
+            fpsActive = false,
+            startupMapActive = true
+        ))
     }
 }

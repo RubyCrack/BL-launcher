@@ -8,7 +8,11 @@ internal object PerformanceReportPolicy {
 
     fun isTooShort(durationMs: Long): Boolean = durationMs < MIN_USEFUL_SESSION_MS
 
-    fun shouldCaptureFrame(perfActive: Boolean, fpsActive: Boolean): Boolean = perfActive || fpsActive
+    fun shouldCaptureFrame(
+        perfActive: Boolean,
+        fpsActive: Boolean,
+        startupMapActive: Boolean
+    ): Boolean = perfActive || fpsActive || startupMapActive
 
     private const val DEFAULT_REFRESH_RATE_HZ = 60f
     private const val MIN_USEFUL_SESSION_MS = 60_000L

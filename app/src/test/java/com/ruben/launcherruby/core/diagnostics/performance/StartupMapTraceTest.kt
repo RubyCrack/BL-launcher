@@ -23,6 +23,7 @@ class StartupMapTraceTest {
         val trace = StartupMapTrace()
         trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
 
+        assertTrue(trace.isCapturing())
         assertEquals(StartupMapTraceState.CAPTURING, trace.snapshot().state)
         assertEquals(250L, trace.nextDelayMs(1_000L))
 
@@ -34,6 +35,7 @@ class StartupMapTraceTest {
         assertEquals(StartupMapTraceState.STABILIZED, trace.snapshot().state)
         assertEquals(2_000L, trace.snapshot().phaseAtMs(StartupMapPhase.MAP_LOADED))
         assertEquals(17_000L, trace.snapshot().phaseAtMs(StartupMapPhase.STABILIZED))
+        assertFalse(trace.isCapturing())
         assertNull(trace.nextDelayMs(17_000L))
     }
 

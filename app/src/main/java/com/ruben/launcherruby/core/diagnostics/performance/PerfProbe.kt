@@ -98,6 +98,9 @@ object PerfProbe {
     private class Mark(val name: String, val nanos: Long, val over16: Long, val over33: Long)
     private val marks = ArrayList<Mark>(64)
     private val startupTimeline = StartupTimeline()
+    private val startupMapTrace = StartupMapTrace()
+    private val startupMapSamplerLock = Any()
+    private var startupMapSampler: ScheduledExecutorService? = null
 
     private class Decode(val label: String, val w: Int, val h: Int, val fmt: String, val ms: Long)
     private val decodes = ArrayList<Decode>(16)
@@ -110,6 +113,8 @@ object PerfProbe {
     @Volatile private var frameOver100 = 0L
     @Volatile private var frameWorstNs = 0L
     @Volatile private var sessionWorstNs = 0L
+    @Volatile private var startupMapFrameOver33 = 0L
+    @Volatile private var startupMapFrameOver100 = 0L
 
     @Volatile private var currentActivity: String = "?"
     @Volatile private var processEntryClassified = false
@@ -182,6 +187,30 @@ object PerfProbe {
             mark("startup.${milestone.reportName}")
         }
     }
+
+    internal fun mapPhase(
+        context: Context,
+        phase: StartupMapPhase,
+        failureClass: String? = null
+    ) {
+        if (!ENABLED) return
+        val nowMs = SystemClock.elapsedRealtime()
+        if (!startupMapTrace.recordPhase(phase, nowMs, failureClass)) return
+        mark("Home.map.phase.${phase.name.lowercase(Locale.US)}")
+        if (phase == StartupMapPhase.INFLATE_START) {
+            startStartupMapSampler(context.applicationContext)
+        } else if (!startupMapTrace.isCapturing()) {
+            stopStartupMapSampler()
+        }
+    }
+
+    internal fun cancelStartupMapTrace() {
+        startupMapTrace.cancel(SystemClock.elapsedRealtime())
+        stopStartupMapSampler()
+    }
+
+    internal fun startupMapTraceLines(): List<String> =
+        StartupMapTraceReport.lines(startupMapTrace.snapshot())
 
     fun decode(label: String, w: Int, h: Int, fmt: String, ms: Long) {
         if (!ENABLED) return
@@ -262,9 +291,14 @@ object PerfProbe {
     private fun recordFrame(metrics: FrameMetrics) {
         val perfActive = active
         val fpsActive = FrameMetricsLogger.isActive
-        if (!PerformanceReportPolicy.shouldCaptureFrame(perfActive, fpsActive)) return
+        val startupMapActive = startupMapTrace.isCapturing()
+        if (!PerformanceReportPolicy.shouldCaptureFrame(perfActive, fpsActive, startupMapActive)) return
 
         val ns = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+        if (startupMapActive) {
+            if (ns > 33_300_000L) startupMapFrameOver33++
+            if (ns > 100_000_000L) startupMapFrameOver100++
+        }
         if (perfActive) {
             frameTotal++
             if (ns > 16_700_000L) frameOver16++
@@ -440,6 +474,65 @@ object PerfProbe {
             frameThread?.quitSafely()
             frameThread = null
             frameHandler = null
+        }
+    }
+
+    private fun startStartupMapSampler(context: Context) {
+        synchronized(startupMapSamplerLock) {
+            if (startupMapSampler != null || !startupMapTrace.isCapturing()) return
+            val executor = Executors.newSingleThreadScheduledExecutor { runnable ->
+                Thread(runnable, "startup-map-sampler").apply { isDaemon = true }
+            }
+            startupMapSampler = executor
+            executor.schedule({ runStartupMapSample(context, executor) }, 0L, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    private fun runStartupMapSample(context: Context, executor: ScheduledExecutorService) {
+        val nowMs = SystemClock.elapsedRealtime()
+        startupMapTrace.advanceTime(nowMs)
+        if (!startupMapTrace.isCapturing()) {
+            stopStartupMapSampler(executor)
+            return
+        }
+
+        val readPss = startupMapTrace.shouldReadPss(nowMs)
+        val runtime = Runtime.getRuntime()
+        startupMapTrace.recordSample(
+            StartupMapRawSample(
+                atMs = nowMs,
+                javaUsedKb = (runtime.totalMemory() - runtime.freeMemory()) / 1024L,
+                javaCapacityKb = runtime.totalMemory() / 1024L,
+                nativeAllocatedKb = Debug.getNativeHeapAllocatedSize() / 1024L,
+                pssKb = if (readPss) runCatching { Debug.getPss() }.getOrNull() else null,
+                gcCount = readGcCount(),
+                frameOver33Count = startupMapFrameOver33,
+                frameOver100Count = startupMapFrameOver100,
+                activity = currentActivity,
+                pssReadAttempted = readPss
+            )
+        )
+
+        val delayMs = startupMapTrace.nextDelayMs(nowMs)
+        if (delayMs == null) {
+            stopStartupMapSampler(executor)
+        } else {
+            runCatching {
+                executor.schedule(
+                    { runStartupMapSample(context, executor) },
+                    delayMs,
+                    TimeUnit.MILLISECONDS
+                )
+            }.onFailure { stopStartupMapSampler(executor) }
+        }
+    }
+
+    private fun stopStartupMapSampler(expected: ScheduledExecutorService? = null) {
+        synchronized(startupMapSamplerLock) {
+            val current = startupMapSampler ?: return
+            if (expected != null && current !== expected) return
+            startupMapSampler = null
+            current.shutdownNow()
         }
     }
 
