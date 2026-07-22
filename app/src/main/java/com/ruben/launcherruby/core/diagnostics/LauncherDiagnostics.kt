@@ -273,6 +273,9 @@ object LauncherDiagnostics {
         appendLine("lastMapReadyAgeMs=${snapshot.maps.lastMapReadyAgeMs ?: "--"}")
         appendLine("lastError=${snapshot.maps.lastError ?: "--"}")
         appendLine()
+        appendLine("[startup_map_trace]")
+        PerfProbe.startupMapTraceLines().forEach(::appendLine)
+        appendLine()
         appendLine("[permissions]")
         snapshot.permissionStates.forEach { (label, granted) -> appendLine("$label=$granted") }
         appendLine("notificationListener=${snapshot.notificationListenerEnabled}")

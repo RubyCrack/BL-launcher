@@ -162,6 +162,7 @@ object PerfProbe {
     private class Snapshot(
         val sessionId: String?, val canFile: String?, val hwAccel: Boolean?,
         val startupTimeline: StartupTimelineSnapshot,
+        val startupMapTrace: StartupMapTraceSnapshot,
         val marks: List<Mark>, val samples: List<Sample>, val dropped: Int, val cpuBase: Long, val decodes: List<Decode>,
         val lifeTotal: Long, val life16: Long, val life33: Long, val life50: Long, val life100: Long,
         val lifeWorstNs: Long, val sesTotal: Long, val ses16: Long, val ses33: Long,
@@ -419,6 +420,7 @@ object PerfProbe {
                 .takeIf { CanBusDiagnosticLogger.isAcceptingEvents },
             hwAccel = hwAccelerated,
             startupTimeline = startupTimeline.snapshot(),
+            startupMapTrace = startupMapTrace.snapshot(),
             marks = synchronized(marks) { marks.toList() },
             samples = synchronized(samples) { samples.toList() },
             dropped = synchronized(samples) { droppedSamples },
@@ -652,6 +654,7 @@ object PerfProbe {
         appendDevice(context, s)
         appendAnimation(context)
         appendStartupTimeline(s.startupTimeline)
+        appendStartupMapTrace(s.startupMapTrace)
         appendStartup(s)
         appendFrames(s)
         appendSamples(s)
@@ -662,6 +665,12 @@ object PerfProbe {
             appendRenderCheck(context)
             appendDecodes(s)
         }
+    }
+
+    private fun StringBuilder.appendStartupMapTrace(snapshot: StartupMapTraceSnapshot) {
+        appendLine()
+        appendLine("=== STARTUP MAP TRACE ===")
+        StartupMapTraceReport.lines(snapshot).forEach(::appendLine)
     }
 
     private fun StringBuilder.appendDevice(context: Context, s: Snapshot) {
