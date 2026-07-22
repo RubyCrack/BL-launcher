@@ -187,6 +187,7 @@ internal class StartupMapTrace {
 
     @Synchronized
     fun cancel(nowMs: Long) {
+        if (state == StartupMapTraceState.WAITING && phases.isEmpty()) return
         if (!isTerminal()) {
             advanceTime(nowMs)
             if (!isTerminal()) state = StartupMapTraceState.INCOMPLETE

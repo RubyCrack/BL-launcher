@@ -110,6 +110,18 @@ class StartupMapTraceTest {
         assertEquals(StartupMapTraceState.INCOMPLETE, cancelled.snapshot().state)
     }
 
+    @Test
+    fun cancelBeforeMapSchedulingLeavesFirstRealHomeEligible() {
+        val trace = StartupMapTrace()
+
+        trace.cancel(600L)
+
+        assertEquals(StartupMapTraceState.WAITING, trace.snapshot().state)
+        assertTrue(trace.recordPhase(StartupMapPhase.DEFERRED, 700L))
+        assertTrue(trace.recordPhase(StartupMapPhase.INFLATE_START, 800L))
+        assertEquals(StartupMapTraceState.CAPTURING, trace.snapshot().state)
+    }
+
     private fun raw(
         atMs: Long,
         pss: Long? = null,
