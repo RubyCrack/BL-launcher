@@ -1,0 +1,128 @@
+package com.ruben.launcherruby.core.diagnostics.performance
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StartupMapTraceTest {
+
+    @Test
+    fun phaseTimestampsAreFirstWriteWins() {
+        val trace = StartupMapTrace()
+
+        assertTrue(trace.recordPhase(StartupMapPhase.DEFERRED, 100L))
+        assertFalse(trace.recordPhase(StartupMapPhase.DEFERRED, 900L))
+
+        assertEquals(100L, trace.snapshot().phaseAtMs(StartupMapPhase.DEFERRED))
+    }
+
+    @Test
+    fun captureChangesFromFastToStabilizationCadence() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+
+        assertEquals(StartupMapTraceState.CAPTURING, trace.snapshot().state)
+        assertEquals(250L, trace.nextDelayMs(1_000L))
+
+        trace.recordPhase(StartupMapPhase.MAP_LOADED, 2_000L)
+
+        assertEquals(StartupMapTraceState.STABILIZING, trace.snapshot().state)
+        assertEquals(1_000L, trace.nextDelayMs(2_000L))
+        assertTrue(trace.advanceTime(17_000L))
+        assertEquals(StartupMapTraceState.STABILIZED, trace.snapshot().state)
+        assertEquals(2_000L, trace.snapshot().phaseAtMs(StartupMapPhase.MAP_LOADED))
+        assertEquals(17_000L, trace.snapshot().phaseAtMs(StartupMapPhase.STABILIZED))
+        assertNull(trace.nextDelayMs(17_000L))
+    }
+
+    @Test
+    fun captureTimesOutWithoutMapLoaded() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+
+        assertFalse(trace.advanceTime(20_999L))
+        assertTrue(trace.advanceTime(21_000L))
+
+        assertEquals(StartupMapTraceState.INCOMPLETE, trace.snapshot().state)
+        assertNull(trace.nextDelayMs(21_000L))
+    }
+
+    @Test
+    fun sampleBufferKeepsFirstColdTraceBounded() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+
+        repeat(200) { index -> trace.recordSample(raw(atMs = 1_000L + index)) }
+
+        val samples = trace.snapshot().samples
+        assertEquals(128, samples.size)
+        assertEquals(1_000L, samples.first().atMs)
+        assertEquals(1_127L, samples.last().atMs)
+    }
+
+    @Test
+    fun samplesDeriveCounterDeltasAndUseCurrentPhase() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordSample(raw(atMs = 1_000L, gc = 4L, over33 = 2L, over100 = 1L))
+        trace.recordPhase(StartupMapPhase.MAP_VIEW_CREATE_START, 1_100L)
+        trace.recordSample(raw(atMs = 1_250L, gc = 6L, over33 = 5L, over100 = 2L))
+
+        val sample = trace.snapshot().samples.last()
+        assertEquals(StartupMapPhase.MAP_VIEW_CREATE_START, sample.phase)
+        assertEquals(2L, sample.gcDelta)
+        assertEquals(3L, sample.frameOver33Delta)
+        assertEquals(1L, sample.frameOver100Delta)
+    }
+
+    @Test
+    fun pssSamplingIsLimitedToOneSecondCadence() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+
+        assertTrue(trace.shouldReadPss(1_000L))
+        trace.recordSample(raw(atMs = 1_000L, pss = 10_000L))
+        assertFalse(trace.shouldReadPss(1_999L))
+        assertTrue(trace.shouldReadPss(2_000L))
+    }
+
+    @Test
+    fun terminalStatesStopCaptureAndCannotBeOverwritten() {
+        val unavailable = StartupMapTrace()
+        unavailable.recordPhase(StartupMapPhase.UNAVAILABLE, 500L)
+        unavailable.recordPhase(StartupMapPhase.INFLATE_START, 600L)
+        assertEquals(StartupMapTraceState.UNAVAILABLE, unavailable.snapshot().state)
+        assertNull(unavailable.nextDelayMs(600L))
+
+        val failed = StartupMapTrace()
+        failed.recordPhase(StartupMapPhase.INFLATE_START, 500L)
+        failed.recordPhase(StartupMapPhase.FAILED, 600L, "IllegalStateException")
+        assertEquals(StartupMapTraceState.FAILED, failed.snapshot().state)
+        assertEquals("IllegalStateException", failed.snapshot().failureClass)
+
+        val cancelled = StartupMapTrace()
+        cancelled.recordPhase(StartupMapPhase.INFLATE_START, 500L)
+        cancelled.cancel(600L)
+        assertEquals(StartupMapTraceState.INCOMPLETE, cancelled.snapshot().state)
+    }
+
+    private fun raw(
+        atMs: Long,
+        pss: Long? = null,
+        gc: Long = 0L,
+        over33: Long = 0L,
+        over100: Long = 0L
+    ) = StartupMapRawSample(
+        atMs = atMs,
+        javaUsedKb = 1_000L,
+        javaCapacityKb = 2_000L,
+        nativeAllocatedKb = 500L,
+        pssKb = pss,
+        gcCount = gc,
+        frameOver33Count = over33,
+        frameOver100Count = over100,
+        activity = "Home"
+    )
+}
