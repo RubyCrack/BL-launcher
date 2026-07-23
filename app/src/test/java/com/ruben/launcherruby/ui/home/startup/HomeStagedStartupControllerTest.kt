@@ -72,7 +72,7 @@ class HomeStagedStartupControllerTest {
         assertTrue(scheduler.tasks.isEmpty())
 
         controller.onResumed()
-        assertEquals(180L, scheduler.tasks.single().delayMs)
+        assertEquals(listOf(180L), scheduler.remainingDelays())
         scheduler.runNext(180)
         assertTrue(events.contains("permissions"))
     }
@@ -90,7 +90,7 @@ class HomeStagedStartupControllerTest {
         assertTrue(scheduler.tasks.isEmpty())
 
         controller.onStarted()
-        assertEquals(500L, scheduler.tasks.single().delayMs)
+        assertEquals(listOf(500L), scheduler.remainingDelays())
         scheduler.runNext(500)
         scheduler.runNext(0)
 
@@ -143,6 +143,113 @@ class HomeStagedStartupControllerTest {
         assertTrue(events.contains("secondary:map_unavailable"))
     }
 
+    @Test fun `stale timeout before deadline cannot release secondary`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        scheduler.runNext(0)
+        scheduler.advanceBy(400)
+        controller.onPaused()
+        controller.onResumed()
+
+        scheduler.runStaleAt(900)
+
+        assertEquals(listOf("essentials"), events)
+        assertEquals(listOf(500L), scheduler.remainingDelays())
+        scheduler.runNext(500)
+        scheduler.runNext(0)
+        assertEquals(listOf("essentials", "secondary:timeout"), events)
+    }
+
+    @Test fun `stale stage callback after pause and rearm is ignored`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+        scheduler.runNext(0)
+        scheduler.runNext(0)
+        controller.onPaused()
+        controller.onResumed()
+
+        scheduler.runStaleAt(300)
+
+        assertEquals(listOf("essentials", "secondary:map_configured"), events)
+        scheduler.runNext(300)
+        assertEquals(
+            listOf("essentials", "secondary:map_configured", "permissions"),
+            events
+        )
+    }
+
+    @Test fun `canRun false stale callback preserves rearmed delay`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        var canRun = true
+        val controller = controller(scheduler, events, canRun = { canRun })
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+        scheduler.runNext(0)
+        scheduler.runNext(0)
+        scheduler.advanceBy(120)
+        controller.onPaused()
+        canRun = false
+        controller.onResumed()
+
+        scheduler.runStaleAt(300)
+
+        assertEquals(listOf(180L), scheduler.remainingDelays())
+        canRun = true
+        controller.onResumed()
+        assertEquals(listOf(180L), scheduler.remainingDelays())
+        scheduler.runNext(180)
+        assertTrue(events.contains("permissions"))
+    }
+
+    @Test fun `map signal before submission is ignored`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+        controller.onMapSubmitted()
+        scheduler.runNext(0)
+        scheduler.runNext(900)
+        scheduler.runNext(0)
+
+        assertEquals(listOf("essentials", "secondary:timeout"), events)
+    }
+
+    @Test fun `duplicate decorative callbacks complete exactly once`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+        scheduler.runNext(0)
+        scheduler.runNext(0)
+        scheduler.runNext(300)
+        controller.onPaused()
+        controller.onResumed()
+
+        scheduler.runStaleAt(600)
+        scheduler.runNext(300)
+
+        assertEquals(1, events.count { it == "decorative" })
+        assertEquals(1, events.count { it == "complete" })
+        assertTrue(controller.isSettled)
+    }
+
     private fun controller(
         scheduler: FakeHomeStartupScheduler,
         events: MutableList<String>,
@@ -162,16 +269,18 @@ class HomeStagedStartupControllerTest {
 }
 
 private class FakeHomeStartupScheduler : HomeStartupScheduler {
-    data class Scheduled(val runnable: Runnable, val delayMs: Long)
+    data class Scheduled(val runnable: Runnable, val dueAtMs: Long)
 
     val tasks = mutableListOf<Scheduled>()
+    private val staleTasks = mutableListOf<Scheduled>()
     private var clockMs = 0L
 
     override fun postOnAnimation(runnable: Runnable, delayMs: Long) {
-        tasks += Scheduled(runnable, delayMs)
+        tasks += Scheduled(runnable, clockMs + delayMs)
     }
 
     override fun remove(runnable: Runnable) {
+        tasks.filterTo(staleTasks) { it.runnable === runnable }
         tasks.removeAll { it.runnable === runnable }
     }
 
@@ -181,11 +290,20 @@ private class FakeHomeStartupScheduler : HomeStartupScheduler {
         clockMs += delayMs
     }
 
+    fun remainingDelays(): List<Long> = tasks.map { it.dueAtMs - clockMs }.sorted()
+
     fun runNext(delayMs: Long) {
-        val index = tasks.indexOfFirst { it.delayMs == delayMs }
-        check(index >= 0) { "No task with delay $delayMs; tasks=$tasks" }
+        val dueAtMs = clockMs + delayMs
+        val index = tasks.indexOfFirst { it.dueAtMs == dueAtMs }
+        check(index >= 0) { "No task due at $dueAtMs; tasks=$tasks" }
         val task = tasks.removeAt(index)
-        clockMs += task.delayMs
+        clockMs = task.dueAtMs
         task.runnable.run()
+    }
+
+    fun runStaleAt(dueAtMs: Long) {
+        val index = staleTasks.indexOfFirst { it.dueAtMs == dueAtMs }
+        check(index >= 0) { "No stale task due at $dueAtMs; staleTasks=$staleTasks" }
+        staleTasks.removeAt(index).runnable.run()
     }
 }

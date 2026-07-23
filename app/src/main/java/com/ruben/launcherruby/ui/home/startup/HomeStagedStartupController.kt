@@ -38,62 +38,16 @@ internal class HomeStagedStartupController(
     private var active = false
     private var destroyed = false
     private var releaseReason: HomeSecondaryReleaseReason? = null
-    private var stagePosted = false
     private var stageNotBeforeMs = 0L
-    private var timeoutPosted = false
     private var mapDeadlineMs: Long? = null
     private var mapSignalReceived = false
+    private var stageGeneration = 0L
+    private var timeoutGeneration = 0L
+    private var stageRunnable: Runnable? = null
+    private var timeoutRunnable: Runnable? = null
 
     val isSettled: Boolean
         get() = pending == Pending.COMPLETE
-
-    private val timeoutRunnable = Runnable {
-        timeoutPosted = false
-        onMapSignal(HomeSecondaryReleaseReason.TIMEOUT)
-    }
-
-    private val essentialsRunnable = Runnable {
-        stagePosted = false
-        stageNotBeforeMs = 0L
-        if (!canExecute()) return@Runnable
-        runStage(HomeStartupStage.ESSENTIALS, runEssentials)
-        val reason = gate.onEssentialsReady()
-        if (reason == null) {
-            pending = Pending.WAITING_MAP
-        } else {
-            releaseReason = reason
-            pending = Pending.SECONDARY
-            schedulePending()
-        }
-    }
-
-    private val secondaryRunnable = Runnable {
-        stagePosted = false
-        stageNotBeforeMs = 0L
-        if (!canExecute()) return@Runnable
-        val reason = requireNotNull(releaseReason)
-        runStage(HomeStartupStage.SECONDARY) { runSecondary(reason) }
-        pending = Pending.PERMISSIONS
-        schedulePending(STAGE_DELAY_MS)
-    }
-
-    private val permissionRunnable = Runnable {
-        stagePosted = false
-        stageNotBeforeMs = 0L
-        if (!canExecute()) return@Runnable
-        runStage(HomeStartupStage.PERMISSIONS, runPermissions)
-        pending = Pending.DECORATIVE
-        schedulePending(STAGE_DELAY_MS)
-    }
-
-    private val decorativeRunnable = Runnable {
-        stagePosted = false
-        stageNotBeforeMs = 0L
-        if (!canExecute()) return@Runnable
-        runStage(HomeStartupStage.DECORATIVE, runDecorative)
-        pending = Pending.COMPLETE
-        onCompleted()
-    }
 
     fun onStarted() {
         activate()
@@ -126,10 +80,9 @@ internal class HomeStagedStartupController(
     }
 
     fun onMapSignal(reason: HomeSecondaryReleaseReason) {
-        if (destroyed || pending == Pending.COMPLETE) return
+        if (destroyed || pending == Pending.NONE || pending == Pending.COMPLETE) return
         mapSignalReceived = true
-        scheduler.remove(timeoutRunnable)
-        timeoutPosted = false
+        cancelTimeout()
         val released = gate.onMapSignal(reason) ?: return
         releaseReason = released
         pending = Pending.SECONDARY
@@ -149,44 +102,129 @@ internal class HomeStagedStartupController(
     }
 
     private fun scheduleTimeoutIfNeeded() {
-        if (!active || destroyed || mapSignalReceived || timeoutPosted) return
+        if (!active || destroyed || mapSignalReceived || timeoutRunnable != null) return
         val deadline = mapDeadlineMs ?: return
         val remainingMs = (deadline - scheduler.nowMs()).coerceAtLeast(0L)
-        timeoutPosted = true
-        scheduler.postOnAnimation(timeoutRunnable, remainingMs)
+        val token = ++timeoutGeneration
+        lateinit var runnable: Runnable
+        runnable = Runnable {
+            if (
+                token != timeoutGeneration ||
+                timeoutRunnable !== runnable ||
+                !active ||
+                destroyed ||
+                mapSignalReceived
+            ) {
+                return@Runnable
+            }
+            if (scheduler.nowMs() < deadline) {
+                timeoutRunnable = null
+                scheduleTimeoutIfNeeded()
+                return@Runnable
+            }
+            timeoutRunnable = null
+            onMapSignal(HomeSecondaryReleaseReason.TIMEOUT)
+        }
+        timeoutRunnable = runnable
+        scheduler.postOnAnimation(runnable, remainingMs)
     }
 
     private fun schedulePending(delayMs: Long? = null) {
-        if (!active || destroyed || stagePosted) return
+        if (!active || destroyed || stageRunnable != null) return
+        val expectedPending = pending
+        val stage = expectedPending.toStage() ?: return
         if (delayMs != null) {
             stageNotBeforeMs = scheduler.nowMs() + delayMs
         }
-        val runnable = when (pending) {
-            Pending.ESSENTIALS -> essentialsRunnable
-            Pending.SECONDARY -> secondaryRunnable
-            Pending.PERMISSIONS -> permissionRunnable
-            Pending.DECORATIVE -> decorativeRunnable
-            else -> return
-        }
-        stagePosted = true
         val remainingMs = (stageNotBeforeMs - scheduler.nowMs()).coerceAtLeast(0L)
+        val token = ++stageGeneration
+        lateinit var runnable: Runnable
+        runnable = Runnable {
+            if (
+                token != stageGeneration ||
+                stageRunnable !== runnable ||
+                pending != expectedPending
+            ) {
+                return@Runnable
+            }
+            if (!canExecute()) {
+                stageRunnable = null
+                return@Runnable
+            }
+            stageRunnable = null
+            stageNotBeforeMs = 0L
+            runPendingStage(expectedPending, stage)
+        }
+        stageRunnable = runnable
         scheduler.postOnAnimation(runnable, remainingMs)
     }
 
     private fun canExecute(): Boolean = active && !destroyed && canRun()
+
+    private fun runPendingStage(pending: Pending, stage: HomeStartupStage) {
+        when (pending) {
+            Pending.ESSENTIALS -> {
+                runStage(stage, runEssentials)
+                val reason = gate.onEssentialsReady()
+                if (reason == null) {
+                    this.pending = Pending.WAITING_MAP
+                } else {
+                    releaseReason = reason
+                    this.pending = Pending.SECONDARY
+                    schedulePending()
+                }
+            }
+
+            Pending.SECONDARY -> {
+                val reason = requireNotNull(releaseReason)
+                runStage(stage) { runSecondary(reason) }
+                this.pending = Pending.PERMISSIONS
+                schedulePending(STAGE_DELAY_MS)
+            }
+
+            Pending.PERMISSIONS -> {
+                runStage(stage, runPermissions)
+                this.pending = Pending.DECORATIVE
+                schedulePending(STAGE_DELAY_MS)
+            }
+
+            Pending.DECORATIVE -> {
+                runStage(stage, runDecorative)
+                this.pending = Pending.COMPLETE
+                onCompleted()
+            }
+
+            else -> Unit
+        }
+    }
 
     private inline fun runStage(stage: HomeStartupStage, block: () -> Unit) {
         runCatching(block).onFailure { onStageFailed(stage, it) }
     }
 
     private fun removeCallbacks() {
-        scheduler.remove(timeoutRunnable)
-        scheduler.remove(essentialsRunnable)
-        scheduler.remove(secondaryRunnable)
-        scheduler.remove(permissionRunnable)
-        scheduler.remove(decorativeRunnable)
-        stagePosted = false
-        timeoutPosted = false
+        cancelTimeout()
+        cancelStage()
+    }
+
+    private fun cancelTimeout() {
+        ++timeoutGeneration
+        timeoutRunnable?.let(scheduler::remove)
+        timeoutRunnable = null
+    }
+
+    private fun cancelStage() {
+        ++stageGeneration
+        stageRunnable?.let(scheduler::remove)
+        stageRunnable = null
+    }
+
+    private fun Pending.toStage(): HomeStartupStage? = when (this) {
+        Pending.ESSENTIALS -> HomeStartupStage.ESSENTIALS
+        Pending.SECONDARY -> HomeStartupStage.SECONDARY
+        Pending.PERMISSIONS -> HomeStartupStage.PERMISSIONS
+        Pending.DECORATIVE -> HomeStartupStage.DECORATIVE
+        else -> null
     }
 
     private companion object {
