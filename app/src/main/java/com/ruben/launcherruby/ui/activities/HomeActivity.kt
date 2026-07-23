@@ -67,6 +67,10 @@ import com.ruben.launcherruby.ui.home.startup.HomeStartupPhasePolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationOwner
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeShellPresentationController
+import com.ruben.launcherruby.ui.home.startup.HomeStartupOperations
+import com.ruben.launcherruby.ui.home.startup.HomeEssentialStartupActions
+import com.ruben.launcherruby.ui.home.startup.HomeSecondaryStartupActions
+import com.ruben.launcherruby.ui.home.startup.HomeDecorativeStartupActions
 import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
 import com.ruben.launcherruby.ui.home.startup.HomeStartupResumeMode
 import com.ruben.launcherruby.ui.home.startup.HomeStartupResumePolicy
@@ -244,6 +248,7 @@ class HomeActivity : AppCompatActivity() {
         )
         Log.e("HomeActivity", "Startup operation $name failed", error)
     }
+    private val startupOperations = HomeStartupOperations(startupOperationRunner)
     private val shellPresentationController by lazy(LazyThreadSafetyMode.NONE) {
         HomeShellPresentationController(
             refreshPreferences = prefsCache::refresh,
@@ -659,71 +664,52 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun runStartupEssentials() {
-        startupOperationRunner.run(
-            listOf(
-                startupOperation("essentials.start_mark") {
-                    PerfProbe.mark("Home.startup.essentials.start")
-                },
-                startupOperation("essentials.presentation_owner") {
+        startupOperations.runEssentials(
+            HomeEssentialStartupActions(
+                startMark = { PerfProbe.mark("Home.startup.essentials.start") },
+                claimPresentation = {
                     startupPresentationOwner = HomeStartupPresentationOwner.ESSENTIALS
                 },
-                startupOperation("essentials.deferred_bindings") {
-                    finishDeferredViewBindings()
-                },
-                startupOperation("essentials.buttons") { configurarBotones() },
-                startupOperation("essentials.clock") { iniciarRelojCoroutine() },
-                startupOperation("essentials.observers") { observarFlujosDeDatos() },
-                startupOperation("essentials.telemetry") {
-                    viewModel.registrarTelemetria()
-                }
-            ) + essentialRuntimeOperations("essentials") + listOf(
-                startupOperation("essentials.auto_resume_callback") {
+                finishBindings = ::finishDeferredViewBindings,
+                configureButtons = ::configurarBotones,
+                startClock = ::iniciarRelojCoroutine,
+                observeData = ::observarFlujosDeDatos,
+                registerTelemetry = viewModel::registrarTelemetria,
+                runtimeOperations = essentialRuntimeOperations("essentials"),
+                installAutoResume = {
                     musicManager.onAutoResumeReady = { pkg ->
                         autoLaunchController.scheduleReturnAfterAutoResume(pkg)
                     }
                 },
-                startupOperation("essentials.auto_launch") {
-                    autoLaunchController.schedulePostStartup()
-                },
-                startupOperation("essentials.health") {
-                    startupHealthController.scheduleCheck()
-                },
-                startupOperation("essentials.milestone") {
+                scheduleAutoLaunch = autoLaunchController::schedulePostStartup,
+                scheduleHealth = startupHealthController::scheduleCheck,
+                publishMilestone = {
                     PerfProbe.startupMilestone(StartupMilestone.HOME_ESSENTIALS_READY)
                 },
-                startupOperation("essentials.end_mark") {
-                    PerfProbe.mark("Home.startup.essentials.end")
-                }
+                endMark = { PerfProbe.mark("Home.startup.essentials.end") }
             )
         )
     }
 
     private fun runStartupSecondary(reason: HomeSecondaryReleaseReason) {
-        startupOperationRunner.run(
-            listOf(
-                startupOperation("secondary.start_mark") {
+        startupOperations.runSecondary(
+            HomeSecondaryStartupActions(
+                startMark = {
                     PerfProbe.mark("Home.startup.secondary.start:${reason.reportName}")
                 },
-                startupOperation("secondary.weather_preferences") {
-                    viewModel.weatherManager.refrescarPreferencias()
-                },
-                startupOperation("secondary.weather_request") {
-                    viewModel.weatherManager.pedirConPrefs()
-                },
-                startupOperation("secondary.map_fusion") {
-                    mapFusionController.start()
-                },
-                startupOperation("secondary.phone_card") {
-                    phoneCardController.start(lifecycleScope)
-                },
-                startupOperation("secondary.deferred_clients") {
+                refreshWeatherPreferences =
+                    viewModel.weatherManager::refrescarPreferencias,
+                requestWeather = viewModel.weatherManager::pedirConPrefs,
+                startMapFusion = mapFusionController::start,
+                startPhoneCard = { phoneCardController.start(lifecycleScope) },
+                startDeferredClients = {
                     (application as BlackBirdApplication)
                         .startDeferredClientsAfterHomeFrame()
                 },
-                startupOperation("secondary.milestone") {
+                publishMilestone = {
                     PerfProbe.startupMilestone(StartupMilestone.SECONDARY_STARTUP_RELEASED)
                 },
-                startupOperation("secondary.end_mark") {
+                endMark = {
                     PerfProbe.mark("Home.startup.secondary.end:${reason.reportName}")
                 }
             )
@@ -731,44 +717,38 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun runStartupPermissions() {
-        startupOperationRunner.run(
-            listOf(
-                startupOperation("permissions.flow") {
-                    if (!startupPermissionsController.requestIfNeeded()) {
-                        val followUpAllowed =
-                            startupPermissionsController.canContinueWithFollowUpPrompts()
-                        startupPermissionFollowUpGate.restoreFollowUpAllowed(followUpAllowed)
-                        if (followUpAllowed) solicitarPermisoSiNecesario()
-                    }
-                },
-                startupOperation("permissions.milestone") {
-                    PerfProbe.startupMilestone(StartupMilestone.PERMISSION_FLOW_READY)
+        startupOperations.runPermissions(
+            flow = {
+                if (!startupPermissionsController.requestIfNeeded()) {
+                    val followUpAllowed =
+                        startupPermissionsController.canContinueWithFollowUpPrompts()
+                    startupPermissionFollowUpGate.restoreFollowUpAllowed(followUpAllowed)
+                    if (followUpAllowed) solicitarPermisoSiNecesario()
                 }
-            )
+            },
+            milestone = {
+                PerfProbe.startupMilestone(StartupMilestone.PERMISSION_FLOW_READY)
+            }
         )
     }
 
     private fun runStartupDecorative() {
-        startupOperationRunner.run(
-            listOf(
-                startupOperation("decorative.presentation_owner") {
+        startupOperations.runDecorative(
+            HomeDecorativeStartupActions(
+                claimPresentation = {
                     startupPresentationOwner = HomeStartupPresentationOwner.DECORATIVE
                 },
-                startupOperation("decorative.thermal_motion") {
-                    thermalBudgetController.reaplicar()
-                },
-                startupOperation("decorative.theme_motion") {
+                applyThermalMotion = thermalBudgetController::reaplicar,
+                applyThemeMotion = {
                     aplicarTemaSeleccionado(HomeThemeApplyReason.COLD_DECORATIVE)
                 },
-                startupOperation("decorative.album_art") {
-                    albumArtController.reaplicarFondoMusicalActual()
-                },
-                startupOperation("decorative.effects") { aplicarWowModeEfectos() },
-                startupOperation("decorative.needle_sweep") {
+                applyAlbumArt = albumArtController::reaplicarFondoMusicalActual,
+                applyEffects = ::aplicarWowModeEfectos,
+                startNeedleSweep = {
                     if (!performanceSafetyWidgetActive) needleSweepController.start()
                 },
-                startupOperation("decorative.leds") { sincronizarLedsFisicos(null) },
-                startupOperation("decorative.milestone") {
+                syncLeds = { sincronizarLedsFisicos(null) },
+                publishMilestone = {
                     PerfProbe.startupMilestone(StartupMilestone.DECORATIVE_STARTUP_READY)
                 }
             )
@@ -1040,28 +1020,18 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun restoreStartupEssentialsState() {
-        startupOperationRunner.run(
-            listOf(
-                startupOperation("resume.essentials.auto_launch") {
-                    autoLaunchController.schedulePostStartup()
-                }
-            ) + essentialRuntimeOperations("resume.essentials")
+        startupOperations.runRestoreEssentials(
+            scheduleAutoLaunch = autoLaunchController::schedulePostStartup,
+            runtimeOperations = essentialRuntimeOperations("resume.essentials")
         )
     }
 
     private fun restoreStartupSecondaryState() {
-        startupOperationRunner.run(
-            listOf(
-                startupOperation("resume.secondary.weather_preferences") {
-                    viewModel.weatherManager.refrescarPreferencias()
-                },
-                startupOperation("resume.secondary.map_fusion") {
-                    mapFusionController.start()
-                },
-                startupOperation("resume.secondary.phone_card") {
-                    phoneCardController.start(lifecycleScope)
-                }
-            )
+        startupOperations.runRestoreSecondary(
+            refreshWeatherPreferences =
+                viewModel.weatherManager::refrescarPreferencias,
+            startMapFusion = mapFusionController::start,
+            startPhoneCard = { phoneCardController.start(lifecycleScope) }
         )
     }
 
