@@ -6,27 +6,29 @@ import org.junit.Test
 class MapFallbackPolicyTest {
 
     @Test fun mapaListoConRed_ocultaAvisos() {
-        assertEquals(MapFallbackPolicy.Mode.HIDDEN, MapFallbackPolicy.resolve(state()))
+        assertEquals(MapFallbackPolicy.Mode.HIDDEN, MapFallbackPolicy.resolve(state()).mode)
     }
 
     @Test fun mapaListoSinRed_muestraAvisoNoBloqueante() {
         assertEquals(
             MapFallbackPolicy.Mode.NETWORK_WARNING,
-            MapFallbackPolicy.resolve(state(internetLikelyOk = false))
+            MapFallbackPolicy.resolve(state(internetLikelyOk = false)).mode
         )
     }
 
     @Test fun errorAntesDePrimerMapa_muestraFallbackFatal() {
         assertEquals(
             MapFallbackPolicy.Mode.FATAL,
-            MapFallbackPolicy.resolve(state(lastMapReadyAgeMs = null, lastError = "MapView init"))
+            MapFallbackPolicy.resolve(
+                state(lastMapReadyAgeMs = null, lastError = "MapView init")
+            ).mode
         )
     }
 
     @Test fun errorNoFatalTrasMapaListo_noTapaElMapa() {
         assertEquals(
             MapFallbackPolicy.Mode.HIDDEN,
-            MapFallbackPolicy.resolve(state(lastError = "Map style"))
+            MapFallbackPolicy.resolve(state(lastError = "Map style")).mode
         )
     }
 
@@ -35,14 +37,37 @@ class MapFallbackPolicyTest {
             MapFallbackPolicy.Mode.FATAL,
             MapFallbackPolicy.resolve(
                 state(lastError = "Map ready config", lastErrorFatal = true)
-            )
+            ).mode
         )
     }
 
     @Test fun faltaDePlayServices_esFatalAunqueHayaRed() {
         assertEquals(
             MapFallbackPolicy.Mode.FATAL,
-            MapFallbackPolicy.resolve(state(playServicesOk = false))
+            MapFallbackPolicy.resolve(state(playServicesOk = false)).mode
+        )
+    }
+
+    @Test fun faltaDeApiKey_exponeMotivoDeConfiguracion() {
+        assertEquals(
+            MapFallbackPolicy.FatalReason.MISSING_CONFIGURATION,
+            MapFallbackPolicy.resolve(state(apiKeyPresent = false)).fatalReason
+        )
+    }
+
+    @Test fun faltaDePlayServices_exponeMotivoDeServicios() {
+        assertEquals(
+            MapFallbackPolicy.FatalReason.PLAY_SERVICES,
+            MapFallbackPolicy.resolve(state(playServicesOk = false)).fatalReason
+        )
+    }
+
+    @Test fun falloFatalExponeMotivoDeArranque() {
+        assertEquals(
+            MapFallbackPolicy.FatalReason.STARTUP_FAILURE,
+            MapFallbackPolicy.resolve(
+                state(lastMapReadyAgeMs = null, lastError = "MapView init")
+            ).fatalReason
         )
     }
 

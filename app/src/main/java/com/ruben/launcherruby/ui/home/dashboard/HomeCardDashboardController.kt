@@ -82,8 +82,6 @@ class HomeCardDashboardController(
         views.txtKmh = root.findViewById(R.id.txtKmh)
         views.iconGps = root.findViewById(R.id.iconGps)
         views.iconBluetooth = root.findViewById(R.id.iconBluetooth)
-        views.mapFallbackText = root.findViewById(R.id.mapFallbackText)
-        views.mapNetworkBanner = root.findViewById(R.id.mapNetworkBanner)
         views.navInfoCard = root.findViewById(R.id.navInfoCard)
         views.navProgressBar = root.findViewById(R.id.navProgressBar)
         views.txtNavDist = root.findViewById(R.id.txtNavDist)

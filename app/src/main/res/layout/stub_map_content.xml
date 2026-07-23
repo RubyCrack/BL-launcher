@@ -36,19 +36,36 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"/>
 
-    <TextView
-        android:id="@+id/mapFallbackText"
+    <LinearLayout
+        android:id="@+id/mapFallbackContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#D0101010"
-        android:fontFamily="@font/montserrat"
         android:gravity="center"
+        android:orientation="vertical"
         android:padding="24dp"
-        android:text="MAPA NO DISPONIBLE"
-        android:textColor="#FFFFFFFF"
-        android:textSize="18sp"
-        android:textStyle="bold"
-        android:visibility="gone"/>
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/mapFallbackText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/montserrat"
+            android:text="MAPA NO DISPONIBLE"
+            android:textColor="#FFFFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/mapFallbackReason"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="@font/montserrat"
+            android:gravity="center"
+            android:textColor="#CCFFFFFF"
+            android:textSize="14sp" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/mapNetworkBanner"
@@ -58,7 +75,6 @@
         android:layout_marginTop="12dp"
         android:background="#E61A1A1A"
         android:clickable="false"
-        android:elevation="4dp"
         android:fontFamily="@font/montserrat"
         android:gravity="center"
         android:importantForAccessibility="no"

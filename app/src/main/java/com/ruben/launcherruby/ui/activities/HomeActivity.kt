@@ -101,7 +101,6 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
 import com.ruben.launcherruby.core.startup.SharedPreferencesProfileSessionStore
 import com.ruben.launcherruby.features.maps.MapDiagnostics
-import com.ruben.launcherruby.features.maps.MapFallbackPolicy
 import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.MapStartupUiPolicy
@@ -118,6 +117,7 @@ import com.ruben.launcherruby.ui.views.RadioWaveView
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import com.ruben.launcherruby.ui.views.AutoResizeTextView
+import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import java.util.Calendar
@@ -197,6 +197,7 @@ class HomeActivity : AppCompatActivity() {
         ViewModelProvider(this)[HomeViewModel::class.java]
     }
     private var mapManager: MapManager? = null
+    private val mapPresentationController = HomeMapPresentationController()
     private var mapFirstFrameReached = false
     private var mapInitializationPending = false
     private var startupPresentationOwner = HomeStartupPresentationOwner.SHELL
@@ -888,8 +889,7 @@ class HomeActivity : AppCompatActivity() {
         }
 
         val mv: com.google.android.gms.maps.MapView? = bindingRoot.findViewById(R.id.mapView)
-        views.mapFallbackText = bindingRoot.findViewById(R.id.mapFallbackText)
-        views.mapNetworkBanner = bindingRoot.findViewById(R.id.mapNetworkBanner)
+        mapPresentationController.bind(bindingRoot)
         actualizarFallbackMapa()
 
         if (mv == null) {
@@ -941,24 +941,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun actualizarFallbackMapa() {
-        val fallback = views.mapFallbackText ?: return
-        val state = MapDiagnostics.inspect(this)
-        val networkBanner = views.mapNetworkBanner
-        when (MapFallbackPolicy.resolve(state)) {
-            MapFallbackPolicy.Mode.HIDDEN -> {
-                fallback.visibility = View.GONE
-                networkBanner?.visibility = View.GONE
-            }
-            MapFallbackPolicy.Mode.NETWORK_WARNING -> {
-                fallback.visibility = View.GONE
-                networkBanner?.visibility = View.VISIBLE
-            }
-            MapFallbackPolicy.Mode.FATAL -> {
-                networkBanner?.visibility = View.GONE
-                fallback.text = "MAPA NO DISPONIBLE\n${MapDiagnostics.compactStatus(state)}"
-                fallback.visibility = View.VISIBLE
-            }
-        }
+        mapPresentationController.render(MapDiagnostics.inspect(this))
     }
 
     override fun onStart() {
@@ -1161,6 +1144,7 @@ class HomeActivity : AppCompatActivity() {
         mapFusionController.stop()
         detenerGPS()
         mapManager?.liberar()
+        mapPresentationController.clear()
         // FIX: cerrar selector de música para que coroutines pendientes no
         // accedan a un PopupWindow ya dismissed.
         musicAppSelectorController.dismiss()
