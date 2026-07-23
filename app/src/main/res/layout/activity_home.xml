@@ -92,7 +92,7 @@
             <TextView
                 android:id="@+id/txtThermalWarningGlobal"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="36dp"
                 android:layout_gravity="start|top"
                 android:layout_marginStart="14dp"
                 android:layout_marginTop="14dp"
@@ -100,11 +100,11 @@
                 android:backgroundTint="#CC2A0B00"
                 android:gravity="center"
                 android:includeFontPadding="false"
-                android:minWidth="86dp"
+                android:minWidth="96dp"
                 android:paddingHorizontal="10dp"
                 android:text="THERMAL"
                 android:textColor="#FFFF7043"
-                android:textSize="11sp"
+                android:textSize="14sp"
                 android:textStyle="bold"
                 android:visibility="gone"/>
 
@@ -148,7 +148,7 @@
 
             <!-- Botones de zoom + mi ubicación -->
             <LinearLayout
-                android:layout_width="48dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:layout_gravity="end|bottom"
                 android:layout_marginEnd="14dp"
@@ -160,8 +160,8 @@
 
                 <ImageButton
                     android:id="@+id/btnMiUbicacion"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:src="@android:drawable/ic_menu_mylocation"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Mi ubicación"
@@ -177,8 +177,8 @@
 
                 <ImageButton
                     android:id="@+id/btnZoomIn"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:src="@android:drawable/ic_input_add"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:padding="8dp"
@@ -193,8 +193,8 @@
 
                 <ImageButton
                     android:id="@+id/btnZoomOut"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:src="@android:drawable/ic_input_add"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:padding="8dp"
@@ -542,10 +542,10 @@
                 <androidx.cardview.widget.CardView
                     android:id="@+id/btnSelectorMusica"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="48dp"
                     android:layout_margin="12dp"
                     app:cardBackgroundColor="#44FFFFFF"
-                    app:cardCornerRadius="17dp"
+                    app:cardCornerRadius="24dp"
                     app:cardElevation="0dp"
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintEnd_toEndOf="parent">
@@ -822,7 +822,7 @@
                     android:layout_marginStart="12dp"
                     android:text="Artista"
                     android:textColor="#BBFFFFFF"
-                    android:textSize="12sp"
+                    android:textSize="14sp"
                     app:layout_constraintStart_toEndOf="@id/cardMiniAlbum"
                     app:layout_constraintEnd_toStartOf="@id/imgAppMini"
                     app:layout_constraintTop_toBottomOf="@id/txtMiniTitulo"/>
