@@ -20,9 +20,12 @@ class DeferredClientStartupController(
         override fun run() {
             val step = DeferredClientStep.values().getOrNull(nextIndex) ?: return
             onMark(step, "start")
-            runCatching { execute(step) }
-                .onSuccess { onMark(step, "end") }
-                .onFailure { onMark(step, "failed:${it.javaClass.simpleName}") }
+            try {
+                execute(step)
+                onMark(step, "end")
+            } catch (error: Exception) {
+                onMark(step, "failed:${error.javaClass.simpleName}")
+            }
             nextIndex++
             if (nextIndex == DeferredClientStep.values().size) {
                 onCompleted()

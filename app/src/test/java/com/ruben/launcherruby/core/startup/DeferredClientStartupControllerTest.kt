@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class DeferredClientStartupControllerTest {
+    private class FatalClientError : Error("fatal")
 
     @Test
     fun `clients run once in declared order with spacing`() {
@@ -86,5 +87,33 @@ class DeferredClientStartupControllerTest {
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    @Test
+    fun `fatal client error propagates without scheduling later clients`() {
+        val scheduled = ArrayDeque<Runnable>()
+        val attempted = mutableListOf<DeferredClientStep>()
+        var completed = false
+        val controller = DeferredClientStartupController(
+            schedule = { task, _ -> scheduled.add(task) },
+            execute = { step ->
+                attempted += step
+                throw FatalClientError()
+            },
+            onMark = { _, _ -> },
+            onCompleted = { completed = true }
+        )
+
+        controller.start()
+        try {
+            scheduled.removeFirst().run()
+            throw AssertionError("Expected FatalClientError")
+        } catch (_: FatalClientError) {
+            // Expected fatal propagation.
+        }
+
+        assertEquals(listOf(DeferredClientStep.APP_REGISTRY), attempted)
+        assertTrue(scheduled.isEmpty())
+        assertFalse(completed)
     }
 }
