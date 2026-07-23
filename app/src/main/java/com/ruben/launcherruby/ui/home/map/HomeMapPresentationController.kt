@@ -11,6 +11,9 @@ class HomeMapPresentationController {
     private var fallbackReason: TextView? = null
     private var networkBanner: TextView? = null
 
+    val isBound: Boolean
+        get() = fallbackContainer != null && fallbackReason != null && networkBanner != null
+
     fun bind(root: View) {
         fallbackContainer = root.findViewById(R.id.mapFallbackContainer)
         fallbackReason = root.findViewById(R.id.mapFallbackReason)
@@ -18,6 +21,7 @@ class HomeMapPresentationController {
     }
 
     fun render(state: MapDiagnostics.State) {
+        if (!isBound) return
         val presentation = MapFallbackPolicy.resolve(state)
         when (presentation.mode) {
             MapFallbackPolicy.Mode.HIDDEN -> {

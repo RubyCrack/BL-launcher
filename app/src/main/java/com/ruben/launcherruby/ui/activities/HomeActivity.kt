@@ -941,6 +941,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun actualizarFallbackMapa() {
+        if (!mapPresentationController.isBound) return
         mapPresentationController.render(MapDiagnostics.inspect(this))
     }
 
