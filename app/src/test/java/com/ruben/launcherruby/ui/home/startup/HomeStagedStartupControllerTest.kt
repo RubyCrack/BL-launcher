@@ -6,6 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeStagedStartupControllerTest {
+    private class FatalStartupError : Error("fatal")
+
     @Test fun `progress flags stay false until their stages complete`() {
         val scheduler = FakeHomeStartupScheduler()
         val events = mutableListOf<String>()
@@ -178,6 +180,36 @@ class HomeStagedStartupControllerTest {
 
         assertEquals(listOf(HomeStartupStage.ESSENTIALS), failures)
         assertTrue(events.contains("secondary:map_unavailable"))
+    }
+
+    @Test fun `fatal stage error propagates without advancing startup`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(
+            scheduler = scheduler,
+            events = events,
+            runEssentials = {
+                events += "essentials"
+                throw FatalStartupError()
+            },
+            onStageFailed = { _, _ ->
+                error("fatal errors must not be reported as recoverable")
+            }
+        )
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+
+        try {
+            scheduler.runNext(0)
+            throw AssertionError("Expected FatalStartupError")
+        } catch (_: FatalStartupError) {
+            // Expected fatal propagation.
+        }
+
+        assertEquals(listOf("essentials"), events)
+        assertFalse(controller.hasCompletedEssentials)
+        assertFalse(controller.isSettled)
     }
 
     @Test fun `stale timeout before deadline cannot release secondary`() {

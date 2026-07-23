@@ -221,7 +221,15 @@ internal class HomeStagedStartupController(
     }
 
     private inline fun runStage(stage: HomeStartupStage, block: () -> Unit) {
-        runCatching(block).onFailure { onStageFailed(stage, it) }
+        try {
+            block()
+        } catch (error: Exception) {
+            try {
+                onStageFailed(stage, error)
+            } catch (_: Exception) {
+                // A recoverable reporting failure must not stop later startup stages.
+            }
+        }
     }
 
     private fun removeCallbacks() {

@@ -66,6 +66,7 @@ import com.ruben.launcherruby.ui.home.startup.HomeStagedStartupController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPhasePolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationOwner
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationPolicy
+import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
 import com.ruben.launcherruby.ui.home.startup.HomeStartupResumeMode
 import com.ruben.launcherruby.ui.home.startup.HomeStartupResumePolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupScheduler
@@ -741,7 +742,7 @@ class HomeActivity : AppCompatActivity() {
                     thermalBudgetController.reaplicar()
                 },
                 startupOperation("decorative.theme_motion") {
-                    aplicarTemaSeleccionado()
+                    aplicarTemaSeleccionado(HomeThemeApplyReason.COLD_DECORATIVE)
                 },
                 startupOperation("decorative.album_art") {
                     albumArtController.reaplicarFondoMusicalActual()
@@ -1015,7 +1016,11 @@ class HomeActivity : AppCompatActivity() {
     private fun applyShellPresentation() {
         prefsCache.refresh()
         accentViews = buildAccentViews()
-        aplicarTemaSeleccionadoManual(prefsCache.uiTheme, applyMotion = false)
+        aplicarTemaSeleccionadoManual(
+            prefsCache.uiTheme,
+            applyMotion = false,
+            reason = HomeThemeApplyReason.COLD_SHELL
+        )
         applyStaticProfileState()
     }
 
@@ -1925,10 +1930,16 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun aplicarTemaSeleccionado() { aplicarTemaSeleccionadoManual(prefsCache.uiTheme) }
+    private fun aplicarTemaSeleccionado(
+        reason: HomeThemeApplyReason = HomeThemeApplyReason.REGULAR
+    ) {
+        aplicarTemaSeleccionadoManual(prefsCache.uiTheme, reason = reason)
+    }
+
     private fun aplicarTemaSeleccionadoManual(
         tema: String,
-        applyMotion: Boolean = true
+        applyMotion: Boolean = true,
+        reason: HomeThemeApplyReason = HomeThemeApplyReason.REGULAR
     ) {
         val accent = accentViews
         // Wallpaper personalizado: si está activo, lo pintamos sobre backgroundGradient (con scrim)
@@ -1936,9 +1947,14 @@ class HomeActivity : AppCompatActivity() {
         // que el caso "sin wallpaper" restaure el degradado + limpie el scrim previo, y el tema
         // reaplique su tint. Ver core/common/LauncherBackgrounds.
         val wallpaperActivo = LauncherBackgrounds.isWallpaperActive(profilePrefs)
-        LauncherBackgrounds.renderWallpaper(
-            lifecycleScope, views.backgroundGradient, profilePrefs, R.drawable.bg_map_gradient
-        ) { !isFinishing && !isDestroyed }
+        if (HomeStartupPresentationPolicy.shouldRenderWallpaper(reason)) {
+            LauncherBackgrounds.renderWallpaper(
+                lifecycleScope,
+                views.backgroundGradient,
+                profilePrefs,
+                R.drawable.bg_map_gradient
+            ) { !isFinishing && !isDestroyed }
+        }
         ThemeManager.applyTheme(
             tema,
             views.animatedBackground,

@@ -23,4 +23,23 @@ class HomeStartupPresentationPolicyTest {
             )
         )
     }
+
+    @Test
+    fun `only cold decorative theme reapply skips wallpaper rendering`() {
+        assertTrue(
+            HomeStartupPresentationPolicy.shouldRenderWallpaper(
+                HomeThemeApplyReason.COLD_SHELL
+            )
+        )
+        assertFalse(
+            HomeStartupPresentationPolicy.shouldRenderWallpaper(
+                HomeThemeApplyReason.COLD_DECORATIVE
+            )
+        )
+        assertTrue(
+            HomeStartupPresentationPolicy.shouldRenderWallpaper(
+                HomeThemeApplyReason.REGULAR
+            )
+        )
+    }
 }

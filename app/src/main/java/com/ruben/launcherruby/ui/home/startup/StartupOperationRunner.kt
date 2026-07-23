@@ -6,14 +6,18 @@ internal data class StartupOperation(
 )
 
 internal class StartupOperationRunner(
-    private val onFailure: (name: String, error: Throwable) -> Unit
+    private val onFailure: (name: String, error: Exception) -> Unit
 ) {
     fun run(operations: List<StartupOperation>) {
         operations.forEach { operation ->
             try {
                 operation.action()
-            } catch (error: Throwable) {
-                runCatching { onFailure(operation.name, error) }
+            } catch (error: Exception) {
+                try {
+                    onFailure(operation.name, error)
+                } catch (_: Exception) {
+                    // Reporting must not prevent the remaining recoverable operations.
+                }
             }
         }
     }

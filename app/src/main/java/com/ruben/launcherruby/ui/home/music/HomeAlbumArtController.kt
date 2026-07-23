@@ -115,7 +115,10 @@ class HomeAlbumArtController(
     fun reaplicarFondoMusicalActual() {
         if (prefsCache.animatedBgMode != Prefs.BG_MODE_MUSIC) return
         if (stateProvider()?.esCaratulaParaPalette == true) {
-            musicManager.caratulaFlow.value?.let(::aplicarFondoDinamico)
+            musicManager.caratulaFlow.value?.let { bitmap ->
+                aplicarFondoDinamico(bitmap)
+                aplicarEfectoAura(bitmap)
+            }
         }
     }
 
