@@ -1,0 +1,191 @@
+package com.ruben.launcherruby.ui.home.startup
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HomeStagedStartupControllerTest {
+    @Test fun `runs stages in order with chained delays`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+        scheduler.runNext(0)
+        scheduler.runNext(0)
+        scheduler.runNext(300)
+        scheduler.runNext(300)
+
+        assertEquals(
+            listOf("essentials", "secondary:map_configured", "permissions", "decorative", "complete"),
+            events
+        )
+        assertTrue(controller.isSettled)
+    }
+
+    @Test fun `timeout releases secondary once and late map callback is ignored`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        scheduler.runNext(0)
+        scheduler.runNext(900)
+        scheduler.runNext(0)
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+
+        assertEquals(1, events.count { it.startsWith("secondary:") })
+        assertTrue(events.contains("secondary:timeout"))
+    }
+
+    @Test fun `stop cancels callbacks and start rearms only pending stage`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        controller.onStopped()
+        assertTrue(scheduler.tasks.isEmpty())
+
+        controller.onStarted()
+        scheduler.runNext(0)
+        assertEquals(listOf("essentials"), events)
+    }
+
+    @Test fun `pause and resume preserve remaining chained delay`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onResumed()
+        controller.onMapSubmitted()
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+        scheduler.runNext(0)
+        scheduler.runNext(0)
+        scheduler.advanceBy(120)
+        controller.onPaused()
+        assertTrue(scheduler.tasks.isEmpty())
+
+        controller.onResumed()
+        assertEquals(180L, scheduler.tasks.single().delayMs)
+        scheduler.runNext(180)
+        assertTrue(events.contains("permissions"))
+    }
+
+    @Test fun `stop and restart preserve remaining map timeout`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        scheduler.runNext(0)
+        scheduler.advanceBy(400)
+        controller.onStopped()
+        assertTrue(scheduler.tasks.isEmpty())
+
+        controller.onStarted()
+        assertEquals(500L, scheduler.tasks.single().delayMs)
+        scheduler.runNext(500)
+        scheduler.runNext(0)
+
+        assertEquals(listOf("essentials", "secondary:timeout"), events)
+    }
+
+    @Test fun `stopped host does not execute a pending stage`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events, canRun = { false })
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        scheduler.runNext(0)
+
+        assertTrue(events.isEmpty())
+    }
+
+    @Test fun `destroy prevents pending callbacks`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        controller.onDestroyed()
+
+        assertTrue(scheduler.tasks.isEmpty())
+        assertTrue(events.isEmpty())
+    }
+
+    @Test fun `stage failure is reported and later stages continue`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val failures = mutableListOf<HomeStartupStage>()
+        val controller = controller(
+            scheduler = scheduler,
+            events = events,
+            runEssentials = { throw IllegalStateException("test") },
+            onStageFailed = { stage, _ -> failures += stage }
+        )
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_UNAVAILABLE)
+        scheduler.runNext(0)
+        scheduler.runNext(0)
+
+        assertEquals(listOf(HomeStartupStage.ESSENTIALS), failures)
+        assertTrue(events.contains("secondary:map_unavailable"))
+    }
+
+    private fun controller(
+        scheduler: FakeHomeStartupScheduler,
+        events: MutableList<String>,
+        canRun: () -> Boolean = { true },
+        runEssentials: () -> Unit = { events += "essentials" },
+        onStageFailed: (HomeStartupStage, Throwable) -> Unit = { _, _ -> }
+    ) = HomeStagedStartupController(
+        scheduler = scheduler,
+        canRun = canRun,
+        runEssentials = runEssentials,
+        runSecondary = { events += "secondary:${it.reportName}" },
+        runPermissions = { events += "permissions" },
+        runDecorative = { events += "decorative" },
+        onStageFailed = onStageFailed,
+        onCompleted = { events += "complete" }
+    )
+}
+
+private class FakeHomeStartupScheduler : HomeStartupScheduler {
+    data class Scheduled(val runnable: Runnable, val delayMs: Long)
+
+    val tasks = mutableListOf<Scheduled>()
+    private var clockMs = 0L
+
+    override fun postOnAnimation(runnable: Runnable, delayMs: Long) {
+        tasks += Scheduled(runnable, delayMs)
+    }
+
+    override fun remove(runnable: Runnable) {
+        tasks.removeAll { it.runnable === runnable }
+    }
+
+    override fun nowMs(): Long = clockMs
+
+    fun advanceBy(delayMs: Long) {
+        clockMs += delayMs
+    }
+
+    fun runNext(delayMs: Long) {
+        val index = tasks.indexOfFirst { it.delayMs == delayMs }
+        check(index >= 0) { "No task with delay $delayMs; tasks=$tasks" }
+        val task = tasks.removeAt(index)
+        clockMs += task.delayMs
+        task.runnable.run()
+    }
+}
