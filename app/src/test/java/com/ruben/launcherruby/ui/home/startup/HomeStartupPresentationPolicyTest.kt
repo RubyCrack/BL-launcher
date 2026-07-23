@@ -25,13 +25,13 @@ class HomeStartupPresentationPolicyTest {
     }
 
     @Test
-    fun `only cold decorative theme reapply skips wallpaper rendering`() {
-        assertTrue(
+    fun `cold shell skips asynchronous wallpaper rendering`() {
+        assertFalse(
             HomeStartupPresentationPolicy.shouldRenderWallpaper(
                 HomeThemeApplyReason.COLD_SHELL
             )
         )
-        assertFalse(
+        assertTrue(
             HomeStartupPresentationPolicy.shouldRenderWallpaper(
                 HomeThemeApplyReason.COLD_DECORATIVE
             )

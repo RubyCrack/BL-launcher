@@ -46,6 +46,7 @@ class SettingsImageController(
                 // el render cae al original nuevo con decode legacy. Fase 1.2.
                 profilePrefs.remove(preparedKey)
                 profilePrefs.putString(prefKey, path)
+                if (isWallpaper) LauncherBackgrounds.invalidateWallpaperCache()
                 val prepared = withContext(ioDispatcher) {
                     LauncherBackgrounds.prepareForFramebuffer(context, path)
                 }

@@ -17,5 +17,5 @@ internal object HomeStartupPresentationPolicy {
         owner == HomeStartupPresentationOwner.DECORATIVE
 
     fun shouldRenderWallpaper(reason: HomeThemeApplyReason): Boolean =
-        reason != HomeThemeApplyReason.COLD_DECORATIVE
+        reason != HomeThemeApplyReason.COLD_SHELL
 }

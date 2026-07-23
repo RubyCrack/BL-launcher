@@ -66,6 +66,7 @@ import com.ruben.launcherruby.ui.home.startup.HomeStagedStartupController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPhasePolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationOwner
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationPolicy
+import com.ruben.launcherruby.ui.home.startup.HomeShellPresentationController
 import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
 import com.ruben.launcherruby.ui.home.startup.HomeStartupResumeMode
 import com.ruben.launcherruby.ui.home.startup.HomeStartupResumePolicy
@@ -242,6 +243,20 @@ class HomeActivity : AppCompatActivity() {
             "Home.startup.operation.failed:$name:${error.javaClass.simpleName}"
         )
         Log.e("HomeActivity", "Startup operation $name failed", error)
+    }
+    private val shellPresentationController by lazy(LazyThreadSafetyMode.NONE) {
+        HomeShellPresentationController(
+            refreshPreferences = prefsCache::refresh,
+            rebuildAccentViews = { accentViews = buildAccentViews() },
+            applyStaticTheme = {
+                aplicarTemaSeleccionadoManual(
+                    prefsCache.uiTheme,
+                    applyMotion = false,
+                    reason = HomeThemeApplyReason.COLD_SHELL
+                )
+            },
+            applyStaticProfile = ::applyStaticProfileState
+        )
     }
     private val mapInitializationRunnable = Runnable { initializePendingMapIfSafe() }
     private val postMapStartupRunnable = Runnable {
@@ -998,14 +1013,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun applyShellPresentation() {
-        prefsCache.refresh()
-        accentViews = buildAccentViews()
-        aplicarTemaSeleccionadoManual(
-            prefsCache.uiTheme,
-            applyMotion = false,
-            reason = HomeThemeApplyReason.COLD_SHELL
-        )
-        applyStaticProfileState()
+        shellPresentationController.apply()
     }
 
     private fun refreshFunctionalHomeState() {
@@ -1931,7 +1939,17 @@ class HomeActivity : AppCompatActivity() {
         // y NO dejamos que el tema lo tinte (filterImg=null). render() va ANTES de applyTheme para
         // que el caso "sin wallpaper" restaure el degradado + limpie el scrim previo, y el tema
         // reaplique su tint. Ver core/common/LauncherBackgrounds.
-        val wallpaperActivo = LauncherBackgrounds.isWallpaperActive(profilePrefs)
+        val coldShell = reason == HomeThemeApplyReason.COLD_SHELL
+        val wallpaperActivo = !coldShell &&
+            LauncherBackgrounds.isWallpaperActive(profilePrefs)
+        val wallpaperVisible = if (coldShell) {
+            LauncherBackgrounds.renderCachedWallpaper(
+                views.backgroundGradient,
+                profilePrefs
+            )
+        } else {
+            wallpaperActivo
+        }
         if (HomeStartupPresentationPolicy.shouldRenderWallpaper(reason)) {
             LauncherBackgrounds.renderWallpaper(
                 lifecycleScope,
@@ -1943,7 +1961,7 @@ class HomeActivity : AppCompatActivity() {
         ThemeManager.applyTheme(
             tema,
             views.animatedBackground,
-            if (wallpaperActivo) null else views.backgroundGradient,
+            if (wallpaperVisible) null else views.backgroundGradient,
             accent
         )
         views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE

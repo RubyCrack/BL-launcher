@@ -21,6 +21,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
+internal object LauncherBackgroundCachePolicy {
+    fun canRender(
+        requestedKey: String,
+        cachedKey: String,
+        cachedBitmapRecycled: Boolean
+    ): Boolean = requestedKey == cachedKey && !cachedBitmapRecycled
+}
+
 /**
  * Render del wallpaper y el splash personalizados del perfil activo.
  *
@@ -53,7 +61,11 @@ object LauncherBackgrounds {
     // Main); @Volatile por visibilidad. No reciclamos el bitmap anterior a propósito: el mismo
     // bitmap puede estar pintándose en otra Activity (Home/Main) y el GC ya libera el nativo
     // cuando deja de referenciarse; reciclarlo arriesgaría un "trying to use a recycled bitmap".
-    private data class WallpaperCache(val clave: String, val bitmap: Bitmap)
+    private data class WallpaperCache(
+        val clave: String,
+        val path: String,
+        val bitmap: Bitmap
+    )
     @Volatile private var cachedWallpaper: WallpaperCache? = null
 
     /** Clave de caché que invalida al reemplazar el archivo (mismo path, distinto timestamp). */
@@ -68,6 +80,12 @@ object LauncherBackgrounds {
     private fun wallpaperPath(profilePrefs: ProfilePrefsManager): String? =
         existingPath(profilePrefs, Prefs.Key.WALLPAPER_PATH)
 
+    private fun configuredWallpaperPath(profilePrefs: ProfilePrefsManager): String? =
+        profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH)
+            ?.takeIf(String::isNotBlank)
+            ?: profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH)
+                ?.takeIf(String::isNotBlank)
+
     /**
      * Resuelve el fondo a pintar: prefiere la copia preparada al framebuffer; si no existe (wallpaper
      * antiguo aún sin migrar, o preparación fallida), cae al original con decode legacy.
@@ -80,6 +98,34 @@ object LauncherBackgrounds {
     /** ¿Hay wallpaper personalizado activo? Síncrono — para decidir si saltar el tint de tema. */
     fun isWallpaperActive(profilePrefs: ProfilePrefsManager): Boolean =
         wallpaperPath(profilePrefs) != null
+
+    /**
+     * Applies only a live process-cache hit. This is safe in the first-frame
+     * shell because it never decodes an image or launches asynchronous work.
+     */
+    fun renderCachedWallpaper(
+        target: ImageView?,
+        profilePrefs: ProfilePrefsManager
+    ): Boolean {
+        val img = target ?: return false
+        val requestedPath = configuredWallpaperPath(profilePrefs) ?: return false
+        val cache = cachedWallpaper ?: return false
+        if (
+            !LauncherBackgroundCachePolicy.canRender(
+                requestedKey = requestedPath,
+                cachedKey = cache.path,
+                cachedBitmapRecycled = cache.bitmap.isRecycled
+            )
+        ) {
+            return false
+        }
+        aplicarWallpaper(img, cache.bitmap)
+        return true
+    }
+
+    fun invalidateWallpaperCache() {
+        cachedWallpaper = null
+    }
 
     /**
      * Pinta el wallpaper (con scrim) sobre [target], o restaura [defaultRes] si no hay wallpaper.
@@ -104,11 +150,15 @@ object LauncherBackgrounds {
             return
         }
         val path = resolved.path
-        // Camino rápido síncrono: si ya tenemos este wallpaper decodificado (mismo path y
-        // timestamp), lo pintamos sin decodificar ni lanzar corrutina (cero IO de imagen).
         val clave = claveCache(path)
         cachedWallpaper?.let { cache ->
-            if (cache.clave == clave && !cache.bitmap.isRecycled) {
+            if (
+                LauncherBackgroundCachePolicy.canRender(
+                    requestedKey = clave,
+                    cachedKey = cache.clave,
+                    cachedBitmapRecycled = cache.bitmap.isRecycled
+                )
+            ) {
                 aplicarWallpaper(img, cache.bitmap)
                 return
             }
@@ -125,7 +175,7 @@ object LauncherBackgrounds {
             }
             // Cacheamos aunque la vista haya muerto: el bitmap sirve para el próximo render
             // (otra Activity viva lo reusará por el camino rápido).
-            cachedWallpaper = WallpaperCache(clave, bmp)
+            cachedWallpaper = WallpaperCache(clave, path, bmp)
             if (alive()) aplicarWallpaper(img, bmp)
         }
     }
