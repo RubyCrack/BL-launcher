@@ -56,7 +56,6 @@ internal object StartupHealthSummaryPolicy {
 
     fun resolve(snapshot: StartupTimelineSnapshot): StartupHealthSummary {
         val firstFrameMs = snapshot.elapsedMillis(StartupMilestone.FIRST_FRAME_PRESENTED)
-            ?: snapshot.elapsedMillis(StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED)
         val essentialsMs = snapshot.elapsedMillis(StartupMilestone.HOME_ESSENTIALS_READY)
         val mapMs = snapshot.elapsedMillis(StartupMilestone.MAP_INITIALIZED)
         val missing = buildList {

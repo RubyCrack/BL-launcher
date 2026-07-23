@@ -48,6 +48,41 @@ class StartupHealthSummaryPolicyTest {
         )
     }
 
+    @Test
+    fun estimatedFrameDoesNotReplaceRequiredExactFrame() {
+        val timeline = StartupTimeline().apply {
+            record(StartupMilestone.PROCESS_STARTED, nanos(0))
+            record(StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED, nanos(700))
+            record(StartupMilestone.HOME_ESSENTIALS_READY, nanos(1_400))
+            record(StartupMilestone.MAP_INITIALIZED, nanos(2_200))
+        }
+
+        val summary = StartupHealthSummaryPolicy.resolve(timeline.snapshot())
+
+        assertEquals(StartupHealthStatus.INCOMPLETE, summary.status)
+        assertEquals(
+            listOf(StartupMilestone.FIRST_FRAME_PRESENTED),
+            summary.missingMilestones
+        )
+    }
+
+    @Test
+    fun missingMapIsReportedAsIncomplete() {
+        val timeline = StartupTimeline().apply {
+            record(StartupMilestone.PROCESS_STARTED, nanos(0))
+            record(StartupMilestone.FIRST_FRAME_PRESENTED, nanos(700))
+            record(StartupMilestone.HOME_ESSENTIALS_READY, nanos(1_400))
+        }
+
+        val summary = StartupHealthSummaryPolicy.resolve(timeline.snapshot())
+
+        assertEquals(StartupHealthStatus.INCOMPLETE, summary.status)
+        assertEquals(
+            listOf(StartupMilestone.MAP_INITIALIZED),
+            summary.missingMilestones
+        )
+    }
+
     private fun timeline(
         firstFrameMs: Long,
         essentialsMs: Long,
