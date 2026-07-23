@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.location.Location
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewTreeObserver
@@ -32,6 +33,7 @@ import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.MusicUiState
 import com.google.android.gms.maps.CameraUpdateFactory
+import com.ruben.launcherruby.BlackBirdApplication
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
@@ -59,11 +61,15 @@ import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardControll
 import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.startup.HomeEntryPresentationPolicy
+import com.ruben.launcherruby.ui.home.startup.HomeInitialResumePolicy
+import com.ruben.launcherruby.ui.home.startup.HomeSecondaryReleaseReason
+import com.ruben.launcherruby.ui.home.startup.HomeStagedStartupController
+import com.ruben.launcherruby.ui.home.startup.HomeStartupPhasePolicy
+import com.ruben.launcherruby.ui.home.startup.HomeStartupScheduler
 import com.ruben.launcherruby.ui.home.startup.StartupPermissionFollowUpGate
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
 import com.ruben.launcherruby.ui.home.startup.StartupPermissionResultPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupHealthController
-import com.ruben.launcherruby.ui.home.startup.HomePostFrameStartupGate
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchPolicy
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchTarget
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
@@ -187,21 +193,46 @@ class HomeActivity : AppCompatActivity() {
     private var mapManager: MapManager? = null
     private var mapFirstFrameReached = false
     private var mapInitializationPending = false
-    private var postFrameStartupRan = false
     private var pendingMapSavedState: Bundle? = null
     private val startupPermissionFollowUpGate = StartupPermissionFollowUpGate()
-    private val mapInitializationRunnable = Runnable { initializePendingMapIfSafe() }
-    private val postFrameStartupRunnable = Runnable {
-        if (runPostFirstFrameStartupIfSafe()) {
-            (application as com.ruben.launcherruby.BlackBirdApplication)
-                .startDeferredClientsAfterHomeFrame()
-        }
+    private val stagedStartupController by lazy(LazyThreadSafetyMode.NONE) {
+        HomeStagedStartupController(
+            scheduler = object : HomeStartupScheduler {
+                override fun postOnAnimation(runnable: Runnable, delayMs: Long) {
+                    window.decorView.postOnAnimationDelayed(runnable, delayMs)
+                }
+
+                override fun remove(runnable: Runnable) {
+                    window.decorView.removeCallbacks(runnable)
+                }
+
+                override fun nowMs(): Long = SystemClock.elapsedRealtime()
+            },
+            canRun = {
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    !isFinishing && !isDestroyed
+            },
+            runEssentials = ::runStartupEssentials,
+            runSecondary = ::runStartupSecondary,
+            runPermissions = ::runStartupPermissions,
+            runDecorative = ::runStartupDecorative,
+            onStageFailed = { stage, error ->
+                PerfProbe.mark(
+                    "Home.startup.${stage.name.lowercase()}.failed:" +
+                        error.javaClass.simpleName
+                )
+                Log.e("HomeActivity", "Startup stage $stage failed", error)
+            },
+            onCompleted = {
+                PerfProbe.startupMilestone(StartupMilestone.POST_FRAME_WORK_READY)
+                PerfProbe.mark("Home.startup.complete")
+            }
+        )
     }
+    private val mapInitializationRunnable = Runnable { initializePendingMapIfSafe() }
     private val postMapStartupRunnable = Runnable {
+        stagedStartupController.onMapSubmitted()
         mapInitializationRunnable.run()
-        // Un turno más tarde: ni el primer frame ni el arranque del mapa compiten
-        // con las conexiones OEM que solo enriquecen contenido secundario.
-        window.decorView.post(postFrameStartupRunnable)
     }
 
     // ── Estado interno y Caché de UI (v4.4 Efficiency) ─────────────────────
@@ -574,7 +605,7 @@ class HomeActivity : AppCompatActivity() {
     private fun scheduleMapInitializationAfterFirstFrame(savedInstanceState: Bundle?) {
         mapInitializationPending = true
         pendingMapSavedState = savedInstanceState
-        PerfProbe.mapPhase(this, StartupMapPhase.DEFERRED)
+        publishStartupMapPhase(StartupMapPhase.DEFERRED)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.deferred")
         window.decorView.doOnPreDraw {
             mapFirstFrameReached = true
@@ -583,35 +614,63 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun runPostFirstFrameStartupIfSafe(): Boolean {
-        if (!HomePostFrameStartupGate.canRun(
-                firstFrameReached = mapFirstFrameReached,
-                lifecycleStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
-                alreadyRan = postFrameStartupRan,
-                finishing = isFinishing,
-                destroyed = isDestroyed
-            )
-        ) return false
+    private fun publishStartupMapPhase(
+        phase: StartupMapPhase,
+        failureClass: String? = null
+    ) {
+        PerfProbe.mapPhase(applicationContext, phase, failureClass)
+        HomeStartupPhasePolicy.releaseReason(phase)
+            ?.let(stagedStartupController::onMapSignal)
+    }
 
-        postFrameStartupRan = true
-        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.postFrame.start")
+    private fun runStartupEssentials() {
+        PerfProbe.mark("Home.startup.essentials.start")
         finishDeferredViewBindings()
         configurarBotones()
+        iniciarRelojCoroutine()
+        observarFlujosDeDatos()
+        viewModel.registrarTelemetria()
+        prefsCache.refresh()
+        musicManager.iniciar()
+        viewModel.refreshMusicPresentation()
+        musicManager.onHomeForegroundChanged(true)
+        iniciarGPS()
+        actualizarIconosEstado()
+        musicManager.onAutoResumeReady = { pkg ->
+            autoLaunchController.scheduleReturnAfterAutoResume(pkg)
+        }
+        autoLaunchController.schedulePostStartup()
+        startupHealthController.scheduleCheck()
+        PerfProbe.startupMilestone(StartupMilestone.HOME_ESSENTIALS_READY)
+        PerfProbe.mark("Home.startup.essentials.end")
+    }
+
+    private fun runStartupSecondary(reason: HomeSecondaryReleaseReason) {
+        PerfProbe.mark("Home.startup.secondary.start:${reason.reportName}")
+        viewModel.weatherManager.refrescarPreferencias()
+        viewModel.weatherManager.pedirConPrefs()
+        mapFusionController.start()
+        phoneCardController.start(lifecycleScope)
+        (application as BlackBirdApplication).startDeferredClientsAfterHomeFrame()
+        PerfProbe.startupMilestone(StartupMilestone.SECONDARY_STARTUP_RELEASED)
+        PerfProbe.mark("Home.startup.secondary.end:${reason.reportName}")
+    }
+
+    private fun runStartupPermissions() {
         if (!startupPermissionsController.requestIfNeeded()) {
             val followUpAllowed = startupPermissionsController.canContinueWithFollowUpPrompts()
             startupPermissionFollowUpGate.restoreFollowUpAllowed(followUpAllowed)
             if (followUpAllowed) solicitarPermisoSiNecesario()
         }
-        iniciarRelojCoroutine()
-        viewModel.weatherManager.pedirConPrefs()
-        observarFlujosDeDatos()
-        musicManager.onAutoResumeReady = { pkg -> autoLaunchController.scheduleReturnAfterAutoResume(pkg) }
-        autoLaunchController.schedulePostStartup()
-        startupHealthController.scheduleCheck()
+        PerfProbe.startupMilestone(StartupMilestone.PERMISSION_FLOW_READY)
+    }
+
+    private fun runStartupDecorative() {
+        aplicarTemaSeleccionado()
+        albumArtController.reaplicarFondoMusicalActual()
+        aplicarWowModeEfectos()
         if (!performanceSafetyWidgetActive) needleSweepController.start()
-        PerfProbe.startupMilestone(StartupMilestone.POST_FRAME_WORK_READY)
-        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.postFrame.end")
-        return true
+        PerfProbe.startupMilestone(StartupMilestone.DECORATIVE_STARTUP_READY)
     }
 
     private fun initializePendingMapIfSafe(): Boolean {
@@ -626,7 +685,7 @@ class HomeActivity : AppCompatActivity() {
 
         mapInitializationPending = false
         if (HomeMapSurfacePolicy.requiresMap(dashboardActual)) {
-            PerfProbe.mapPhase(this, StartupMapPhase.INFLATE_START)
+            publishStartupMapPhase(StartupMapPhase.INFLATE_START)
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.start")
             val inflationSucceeded = try {
                 if (dashboardActual == "card") {
@@ -642,7 +701,7 @@ class HomeActivity : AppCompatActivity() {
             } catch (error: Exception) {
                 val failureClass = error.javaClass.simpleName
                 MapDiagnostics.markFatalError("Home map inflate: $failureClass")
-                PerfProbe.mapPhase(this, StartupMapPhase.FAILED, failureClass)
+                publishStartupMapPhase(StartupMapPhase.FAILED, failureClass)
                 android.util.Log.e("HomeActivity", "No se pudo inflar la superficie del mapa", error)
                 actualizarFallbackMapa()
                 false
@@ -657,7 +716,7 @@ class HomeActivity : AppCompatActivity() {
             if (mapInitialized) reaplicarModoNochePostInflate()
         } else {
             pendingMapSavedState = null
-            PerfProbe.mapPhase(this, StartupMapPhase.UNAVAILABLE)
+            publishStartupMapPhase(StartupMapPhase.UNAVAILABLE)
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark(
                 "Home.map.skipped:$dashboardActual"
             )
@@ -724,14 +783,14 @@ class HomeActivity : AppCompatActivity() {
         actualizarFallbackMapa()
 
         if (mv == null) {
-            PerfProbe.mapPhase(this, StartupMapPhase.UNAVAILABLE)
+            publishStartupMapPhase(StartupMapPhase.UNAVAILABLE)
             MapDiagnostics.markFatalError("Home mapView null; mapInflated=$mapInflated")
             actualizarFallbackMapa()
             android.util.Log.e("HomeActivity", "inicializarMapaPostLaunch: mapView es null — " +
                     "stub no inflado o id incorrecto. mapInflated=$mapInflated")
             return false
         }
-        PerfProbe.mapPhase(this, StartupMapPhase.INFLATE_END)
+        publishStartupMapPhase(StartupMapPhase.INFLATE_END)
 
         mapManager = MapManager(
             context = this,
@@ -748,7 +807,7 @@ class HomeActivity : AppCompatActivity() {
             },
             onNavegacion = { d, c -> activarNavegacionUI(d, c) },
             onStartupPhase = { phase, failureClass ->
-                PerfProbe.mapPhase(applicationContext, phase, failureClass)
+                publishStartupMapPhase(phase, failureClass)
                 if (MapStartupUiPolicy.shouldRefreshFallback(phase)) {
                     bindingRoot.findViewById<View>(R.id.mapFlashbangShield)?.visibility = View.GONE
                     actualizarFallbackMapa()
@@ -793,15 +852,14 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        stagedStartupController.onStarted()
         val mapInitializedNow = initializePendingMapIfSafe()
         if (!mapInitializedNow) mapManager?.iniciar()
-        if (mapFirstFrameReached && !postFrameStartupRan) {
-            window.decorView.post(postFrameStartupRunnable)
-        }
-        viewModel.registrarTelemetria()
+        if (stagedStartupController.isSettled) viewModel.registrarTelemetria()
     }
 
     override fun onStop() {
+        stagedStartupController.onStopped()
         // FIX-PROGRESS-BG: el loop de progreso (1 Hz) vivía en lifecycleScope y
         // seguía despertando el Main Thread con la Activity invisible (música en
         // otra app encima). Se cancela aquí; al volver, repeatOnLifecycle re-colecta
@@ -814,13 +872,24 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        stagedStartupController.onResumed()
         autoLaunchController.cancelPendingReturn()
-        // Reintento del auto-launch pospuesto: si al vencer el delay de arranque el usuario
-        // estaba en otra app (p.ej. Ajustes), el lanzamiento se difirió hasta volver aquí.
-        // Idempotente: guardado por perfil-ejecutado + job activo.
-        autoLaunchController.schedulePostStartup()
-        if (profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO) != dashboardActual) { recreate(); return }
+        if (profilePrefs.getString(
+                Prefs.Key.DASHBOARD_TIPO,
+                Prefs.Default.DASHBOARD_TIPO
+            ) != dashboardActual
+        ) {
+            recreate()
+            return
+        }
+        mapManager?.reanudar()
+        if (HomeInitialResumePolicy.shouldApplyImmediately(stagedStartupController.isSettled)) {
+            applyWarmResumeState()
+        }
+    }
 
+    private fun applyWarmResumeState() {
+        autoLaunchController.schedulePostStartup()
         // Cachear preferencias para evitar lectura en Main Thread en paths calientes
         // FIX-PREFSCACHE: snapshot único de las prefs de hot-path (antes ~11 asignaciones cached*).
         prefsCache.refresh()
@@ -838,7 +907,6 @@ class HomeActivity : AppCompatActivity() {
         iniciarGPS()
         mapFusionController.start()
         phoneCardController.start(lifecycleScope)
-        mapManager?.reanudar()
         publishFrameMetricsSection()
         // Re-evaluar día/noche al volver a Home: sin esto, cruzar la frontera horaria con el coche
         // parado (sin GPS ni eventos MCU que disparen aplicarModoNoche) dejaba el mapa con el estilo
@@ -870,6 +938,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        stagedStartupController.onPaused()
         musicManager.onHomeForegroundChanged(false)
         super.onPause()
         views.animatedBackground?.pausarAnimador()
@@ -906,9 +975,9 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        stagedStartupController.onDestroyed()
         window.decorView.removeCallbacks(mapInitializationRunnable)
         window.decorView.removeCallbacks(postMapStartupRunnable)
-        window.decorView.removeCallbacks(postFrameStartupRunnable)
         mapInitializationPending = false
         pendingMapSavedState = null
         PerfProbe.cancelStartupMapTrace()
