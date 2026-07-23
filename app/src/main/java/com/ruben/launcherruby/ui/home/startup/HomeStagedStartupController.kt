@@ -80,7 +80,7 @@ internal class HomeStagedStartupController(
     }
 
     fun onMapSignal(reason: HomeSecondaryReleaseReason) {
-        if (destroyed || pending == Pending.NONE || pending == Pending.COMPLETE) return
+        if (destroyed || pending == Pending.COMPLETE) return
         mapSignalReceived = true
         cancelTimeout()
         val released = gate.onMapSignal(reason) ?: return

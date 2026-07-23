@@ -213,7 +213,33 @@ class HomeStagedStartupControllerTest {
         assertTrue(events.contains("permissions"))
     }
 
-    @Test fun `map signal before submission is ignored`() {
+    @Test fun `current delayed callback with canRun false rearms at its deadline once`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        var canRun = true
+        val controller = controller(scheduler, events, canRun = { canRun })
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+        scheduler.runNext(0)
+        scheduler.runNext(0)
+        canRun = false
+
+        scheduler.runNext(300)
+
+        assertEquals(listOf("essentials", "secondary:map_configured"), events)
+        assertTrue(scheduler.tasks.isEmpty())
+        canRun = true
+        controller.onResumed()
+        controller.onResumed()
+        assertEquals(listOf(0L), scheduler.remainingDelays())
+        scheduler.runNext(0)
+
+        assertEquals(1, events.count { it == "permissions" })
+    }
+
+    @Test fun `map signal before submission releases after essentials`() {
         val scheduler = FakeHomeStartupScheduler()
         val events = mutableListOf<String>()
         val controller = controller(scheduler, events)
@@ -222,10 +248,9 @@ class HomeStagedStartupControllerTest {
         controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
         controller.onMapSubmitted()
         scheduler.runNext(0)
-        scheduler.runNext(900)
         scheduler.runNext(0)
 
-        assertEquals(listOf("essentials", "secondary:timeout"), events)
+        assertEquals(listOf("essentials", "secondary:map_configured"), events)
     }
 
     @Test fun `duplicate decorative callbacks complete exactly once`() {
