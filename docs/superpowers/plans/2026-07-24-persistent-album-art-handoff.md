@@ -30,11 +30,11 @@
 - Produces: `AlbumArtSnapshotKey(profileId: String, packageName: String)`.
 - Produces: `AlbumArtSnapshotPolicy.isFresh(lastModifiedMs: Long, nowMs: Long): Boolean`.
 - Produces: `AlbumArtSnapshotPolicy.accepts(requested, active, realArtworkVersionAtRequest, currentRealArtworkVersion): Boolean`.
-- Produces: `AlbumArtSnapshotPolicy.missingArtworkDelay(hasVisibleArtwork: Boolean, isPlaying: Boolean): Long`.
+- Produces: `AlbumArtSnapshotPolicy.missingArtworkDelay(hasVisibleArtwork: Boolean, isPlaying: Boolean): Long?` (`null` means keep visible artwork while paused).
 
 - [ ] **Step 1: Write failing JVM tests**
 
-Cover normalized keys, 30-day expiry, rejection after profile/package changes, rejection after real artwork wins, 1.5-second initial grace, and 8-second handoff while playing with visible artwork.
+Cover normalized key equality, 30-day expiry, rejection after profile/package changes, rejection after real artwork wins, 1.5-second initial grace, 8-second handoff while playing with visible artwork, and no replacement while paused with visible artwork.
 
 ```kotlin
 @Test fun realArtworkArrivingWhileDiskLoads_rejectsSnapshot() {
@@ -66,6 +66,12 @@ data class AlbumArtSnapshotKey(val profileId: String, val packageName: String) {
     val normalizedProfile = profileId.trim().uppercase()
     val normalizedPackage = packageName.trim().lowercase()
     val isValid get() = normalizedProfile.isNotEmpty() && normalizedPackage.isNotEmpty()
+
+    override fun equals(other: Any?) = other is AlbumArtSnapshotKey &&
+        normalizedProfile == other.normalizedProfile &&
+        normalizedPackage == other.normalizedPackage
+
+    override fun hashCode() = 31 * normalizedProfile.hashCode() + normalizedPackage.hashCode()
 }
 
 object AlbumArtSnapshotPolicy {
@@ -84,8 +90,11 @@ object AlbumArtSnapshotPolicy {
     ) = requested.isValid && requested == active &&
         realArtworkVersionAtRequest == currentRealArtworkVersion
 
-    fun missingArtworkDelay(hasVisibleArtwork: Boolean, isPlaying: Boolean) =
-        if (hasVisibleArtwork && isPlaying) HANDOFF_TIMEOUT_MS else INITIAL_PLACEHOLDER_GRACE_MS
+    fun missingArtworkDelay(hasVisibleArtwork: Boolean, isPlaying: Boolean): Long? = when {
+        hasVisibleArtwork && !isPlaying -> null
+        hasVisibleArtwork -> HANDOFF_TIMEOUT_MS
+        else -> INITIAL_PLACEHOLDER_GRACE_MS
+    }
 }
 ```
 
@@ -179,7 +188,7 @@ In `HomeActivity.onMusicStateChanged`, call `albumArtController.onMusicStateChan
 
 - [ ] **Step 4: Wire missing-art delays and persistence**
 
-Replace immediate placeholder application with a job delayed by `AlbumArtSnapshotPolicy.missingArtworkDelay`. A real bitmap cancels fallback/read jobs, marks the version, renders immediately, and persists only when `esCaratulaParaPalette`, package and profile are valid. Deduplicate writes by key plus bitmap identity/generation. Cancel read/write/fallback jobs in `onDestroy`.
+Replace immediate placeholder application with a job delayed by `AlbumArtSnapshotPolicy.missingArtworkDelay`; a `null` delay keeps visible artwork unchanged while paused. A real bitmap cancels fallback/read jobs, marks the version, renders immediately, and persists only when `esCaratulaParaPalette`, package and profile are valid. Deduplicate writes by key plus bitmap identity/generation. Cancel read/write/fallback jobs in `onDestroy`.
 
 - [ ] **Step 5: Verify focused tests and compile**
 
