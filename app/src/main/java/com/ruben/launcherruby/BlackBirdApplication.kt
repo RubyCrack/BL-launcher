@@ -5,6 +5,8 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import android.app.Application
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
@@ -18,10 +20,32 @@ import com.ruben.launcherruby.core.diagnostics.crash.OfflineCrashReporter
 import com.ruben.launcherruby.core.diagnostics.performance.MainThreadWatchdog
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
-import com.ruben.launcherruby.core.startup.DeferredStartupGate
+import com.ruben.launcherruby.core.startup.DeferredClientStartupController
+import com.ruben.launcherruby.core.startup.DeferredClientStep
 
 class BlackBirdApplication : Application() {
-    private val deferredStartupGate = DeferredStartupGate()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val deferredClients by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DeferredClientStartupController(
+            schedule = { task, delayMs -> mainHandler.postDelayed(task, delayMs) },
+            execute = { step ->
+                when (step) {
+                    DeferredClientStep.APP_REGISTRY -> AppRegistryManager.prewarm(this)
+                    DeferredClientStep.MEDIA_SOURCE -> JancarMediaSourceClient.start(this)
+                    DeferredClientStep.RADIO -> JancarRadioClient.start(this)
+                    DeferredClientStep.BLUETOOTH -> JancarBluetoothClient.start(this)
+                    DeferredClientStep.SYSTEM -> JancarSystemClient.start(this)
+                }
+            },
+            onMark = { step, event ->
+                PerfProbe.mark("App.deferredClient.${step.reportName}.$event")
+            },
+            onCompleted = {
+                PerfProbe.startupMilestone(StartupMilestone.DEFERRED_CLIENTS_READY)
+                PerfProbe.mark("App.deferredClients.end")
+            }
+        )
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -68,15 +92,9 @@ class BlackBirdApplication : Application() {
 
     /** Called from Home only after its initial frame has been submitted to the renderer. */
     fun startDeferredClientsAfterHomeFrame() {
-        if (!deferredStartupGate.tryRelease()) return
-        PerfProbe.mark("App.deferredClients.start")
-        AppRegistryManager.prewarm(this)
-        JancarMediaSourceClient.start(this)
-        JancarRadioClient.start(this)
-        JancarBluetoothClient.start(this)
-        JancarSystemClient.start(this)
-        PerfProbe.startupMilestone(StartupMilestone.DEFERRED_CLIENTS_READY)
-        PerfProbe.mark("App.deferredClients.end")
+        if (deferredClients.start()) {
+            PerfProbe.mark("App.deferredClients.start")
+        }
     }
 
     /**
