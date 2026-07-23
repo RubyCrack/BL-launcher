@@ -35,6 +35,9 @@ import kotlinx.coroutines.launch
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
+import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
+import com.ruben.launcherruby.core.diagnostics.performance.StartupHealthStatus
+import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -58,6 +61,7 @@ class SettingsHealthStatusController(
         val diagnostics = LauncherDiagnostics.collect(activity, prefs, profilePrefs, health)
         binding.rowProfileValue.text = diagnostics.profile
         binding.rowAppValue.text = diagnostics.appSummary
+        binding.rowStartupValue.text = formatStartupSummary()
         binding.rowSystemValue.text = diagnostics.systemSummary
         binding.rowStorageValue.text = diagnostics.storageSummary
         binding.rowPermissionsValue.text = diagnostics.permissionsSummary
@@ -87,6 +91,33 @@ class SettingsHealthStatusController(
         binding.rowAppsValue.text = resolveAppsState(diagnostics)
         configureAlertsButton(binding.btnShowDiagnosticAlerts, diagnostics)
         configureRadioMode(binding)
+    }
+
+    private fun formatStartupSummary(): String {
+        val summary = PerfProbe.startupHealthSummary()
+        val status = when (summary.status) {
+            StartupHealthStatus.HEALTHY -> "CORRECTO"
+            StartupHealthStatus.SLOW -> "LENTO"
+            StartupHealthStatus.INCOMPLETE -> "INCOMPLETO"
+        }
+        if (summary.status == StartupHealthStatus.INCOMPLETE) {
+            val missing = when (summary.missingMilestones.firstOrNull()) {
+                StartupMilestone.FIRST_FRAME_PRESENTED -> "pantalla"
+                StartupMilestone.HOME_ESSENTIALS_READY -> "funciones"
+                StartupMilestone.MAP_INITIALIZED -> "mapa"
+                else -> "datos"
+            }
+            return "$status · Falta $missing"
+        }
+        val frame = summary.firstFrameMs?.toLong() ?: 0L
+        val mapSeconds = (summary.mapMs ?: 0.0) / 1_000.0
+        return String.format(
+            java.util.Locale.getDefault(),
+            "%s · Pantalla %d ms · Mapa %.1f s",
+            status,
+            frame,
+            mapSeconds
+        )
     }
 
     /**

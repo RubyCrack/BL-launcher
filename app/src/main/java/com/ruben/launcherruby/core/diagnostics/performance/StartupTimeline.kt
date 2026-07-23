@@ -35,6 +35,52 @@ internal data class StartupTimelineSnapshot(
     }
 }
 
+internal enum class StartupHealthStatus {
+    HEALTHY,
+    SLOW,
+    INCOMPLETE
+}
+
+internal data class StartupHealthSummary(
+    val status: StartupHealthStatus,
+    val firstFrameMs: Double?,
+    val essentialsMs: Double?,
+    val mapMs: Double?,
+    val missingMilestones: List<StartupMilestone>
+)
+
+internal object StartupHealthSummaryPolicy {
+    private const val FIRST_FRAME_SLOW_MS = 1_500.0
+    private const val ESSENTIALS_SLOW_MS = 2_500.0
+    private const val MAP_SLOW_MS = 5_000.0
+
+    fun resolve(snapshot: StartupTimelineSnapshot): StartupHealthSummary {
+        val firstFrameMs = snapshot.elapsedMillis(StartupMilestone.FIRST_FRAME_PRESENTED)
+            ?: snapshot.elapsedMillis(StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED)
+        val essentialsMs = snapshot.elapsedMillis(StartupMilestone.HOME_ESSENTIALS_READY)
+        val mapMs = snapshot.elapsedMillis(StartupMilestone.MAP_INITIALIZED)
+        val missing = buildList {
+            if (firstFrameMs == null) add(StartupMilestone.FIRST_FRAME_PRESENTED)
+            if (essentialsMs == null) add(StartupMilestone.HOME_ESSENTIALS_READY)
+            if (mapMs == null) add(StartupMilestone.MAP_INITIALIZED)
+        }
+        val status = when {
+            missing.isNotEmpty() -> StartupHealthStatus.INCOMPLETE
+            firstFrameMs!! > FIRST_FRAME_SLOW_MS ||
+                essentialsMs!! > ESSENTIALS_SLOW_MS ||
+                mapMs!! > MAP_SLOW_MS -> StartupHealthStatus.SLOW
+            else -> StartupHealthStatus.HEALTHY
+        }
+        return StartupHealthSummary(
+            status = status,
+            firstFrameMs = firstFrameMs,
+            essentialsMs = essentialsMs,
+            mapMs = mapMs,
+            missingMilestones = missing
+        )
+    }
+}
+
 internal class StartupTimeline {
     private val timestamps = EnumMap<StartupMilestone, Long>(StartupMilestone::class.java)
 

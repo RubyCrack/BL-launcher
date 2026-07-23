@@ -255,6 +255,9 @@ object PerfProbe {
     internal fun startupTimelineLines(): List<String> =
         StartupTimelineReport.lines(startupTimeline.snapshot())
 
+    internal fun startupHealthSummary(): StartupHealthSummary =
+        StartupHealthSummaryPolicy.resolve(startupTimeline.snapshot())
+
     internal fun startupStageMarkLines(): List<String> {
         val origin = startupTimeline.snapshot()
             .timestampNanos(StartupMilestone.PROCESS_STARTED)
