@@ -58,4 +58,24 @@ class PerformanceReportPolicyTest {
             startupStageActive = true
         ))
     }
+
+    @Test fun manualAndMapCaptureRemainActiveAfterStartupStageCaptureStops() {
+        val startupState = StartupFrameCaptureState()
+        startupState.requestStop()
+        startupState.recordFrame(isHomeFrame = true) { 10_000_000L }
+        assertFalse(startupState.snapshot().active)
+
+        assertTrue(PerformanceReportPolicy.shouldCaptureFrame(
+            perfActive = true,
+            fpsActive = false,
+            startupMapActive = false,
+            startupStageActive = false
+        ))
+        assertTrue(PerformanceReportPolicy.shouldCaptureFrame(
+            perfActive = false,
+            fpsActive = false,
+            startupMapActive = true,
+            startupStageActive = false
+        ))
+    }
 }

@@ -122,13 +122,7 @@ object PerfProbe {
     @Volatile private var sessionWorstNs = 0L
     @Volatile private var startupMapFrameOver33 = 0L
     @Volatile private var startupMapFrameOver100 = 0L
-    @Volatile private var startupStageFrameCaptureActive = true
-    @Volatile private var startupStageFrameStopRequested = false
-    @Volatile private var startupStageFrameTotal = 0L
-    @Volatile private var startupStageFrameOver16 = 0L
-    @Volatile private var startupStageFrameOver33 = 0L
-    @Volatile private var startupStageFrameOver100 = 0L
-    @Volatile private var startupStageFrameWorstNs = 0L
+    private val startupFrameCaptureState = StartupFrameCaptureState()
 
     @Volatile private var currentActivity: String = "?"
     @Volatile private var processEntryClassified = false
@@ -189,6 +183,7 @@ object PerfProbe {
 
     fun mark(name: String) {
         if (!ENABLED) return
+        val startupFrames = startupFrameCaptureState.snapshot()
         synchronized(marks) {
             if (marks.size >= MAX_MARKS) marks.removeAt(0)
             marks.add(
@@ -197,8 +192,8 @@ object PerfProbe {
                     SystemClock.elapsedRealtimeNanos(),
                     frameOver16,
                     frameOver33,
-                    startupStageFrameOver16,
-                    startupStageFrameOver33
+                    startupFrames.markFrameOver16,
+                    startupFrames.markFrameOver33
                 )
             )
         }
@@ -223,7 +218,7 @@ object PerfProbe {
                     snapshot.timestampNanos(StartupMilestone.DEFERRED_CLIENTS_READY) != null
             )
         ) {
-            startupStageFrameStopRequested = true
+            startupFrameCaptureState.requestStop()
         }
     }
 
@@ -278,13 +273,7 @@ object PerfProbe {
 
     internal fun startupFrameSummaryLines(): List<String> =
         StartupFrameSummaryReport.lines(
-            StartupFrameSummary(
-                total = startupStageFrameTotal,
-                over16 = startupStageFrameOver16,
-                over33 = startupStageFrameOver33,
-                over100 = startupStageFrameOver100,
-                worstNanos = startupStageFrameWorstNs
-            )
+            startupFrameCaptureState.snapshot().summary
         )
 
     fun decode(label: String, w: Int, h: Int, fmt: String, ms: Long) {
@@ -364,10 +353,13 @@ object PerfProbe {
     }
 
     private fun recordFrame(metrics: FrameMetrics, isHomeFrame: Boolean) {
+        val startupFrameNanos = startupFrameCaptureState.recordFrame(isHomeFrame) {
+            metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+        }
         val perfActive = active
         val fpsActive = FrameMetricsLogger.isActive
         val startupMapActive = startupMapTrace.isCapturing()
-        val startupStageActive = isHomeFrame && startupStageFrameCaptureActive
+        val startupStageActive = startupFrameNanos != null
         if (
             !PerformanceReportPolicy.shouldCaptureFrame(
                 perfActive,
@@ -379,15 +371,7 @@ object PerfProbe {
             return
         }
 
-        val ns = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
-        if (startupStageActive) {
-            startupStageFrameTotal++
-            if (ns > 16_700_000L) startupStageFrameOver16++
-            if (ns > 33_300_000L) startupStageFrameOver33++
-            if (ns > 100_000_000L) startupStageFrameOver100++
-            if (ns > startupStageFrameWorstNs) startupStageFrameWorstNs = ns
-            if (startupStageFrameStopRequested) startupStageFrameCaptureActive = false
-        }
+        val ns = startupFrameNanos ?: metrics.getMetric(FrameMetrics.TOTAL_DURATION)
         if (startupMapActive) {
             if (ns > 33_300_000L) startupMapFrameOver33++
             if (ns > 100_000_000L) startupMapFrameOver100++
