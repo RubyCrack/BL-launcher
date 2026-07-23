@@ -41,6 +41,15 @@ class AlbumArtSnapshotFilePolicyTest {
         )
     }
 
+    @Test fun temporaryFileName_isUniquePerOperationAndPathSafe() {
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val first = AlbumArtSnapshotFilePolicy.temporaryFileName(key, "operation-one")
+        val second = AlbumArtSnapshotFilePolicy.temporaryFileName(key, "operation-two")
+
+        assertTrue(first.matches(Regex("[a-z0-9_-]+\\.tmp")))
+        assertNotEquals(first, second)
+    }
+
     @Test fun expiryBoundary_keepsThirtyDaySnapshotAndRejectsOlderOne() {
         val writtenAt = 1_000L
 

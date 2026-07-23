@@ -11,11 +11,17 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 object AlbumArtSnapshotFilePolicy {
     fun fileStem(key: AlbumArtSnapshotKey): String =
         "album_art_${sha256(key.normalizedProfile)}_${sha256(key.normalizedPackage)}"
+
+    fun temporaryFileName(key: AlbumArtSnapshotKey, operationId: String): String =
+        "${fileStem(key)}_${sha256(operationId)}.tmp"
 
     private fun sha256(value: String): String =
         MessageDigest.getInstance("SHA-256")
@@ -28,11 +34,11 @@ class AlbumArtSnapshotStore(context: Context) {
     private val directory = File(context.applicationContext.filesDir, DIRECTORY_NAME)
 
     suspend fun read(key: AlbumArtSnapshotKey): Bitmap? = withContext(DispatcherProvider.io) {
-        readBlocking(key)
+        snapshotMutex.withLock { readBlocking(key) }
     }
 
     suspend fun write(key: AlbumArtSnapshotKey, bitmap: Bitmap): Boolean =
-        withContext(DispatcherProvider.io) { writeBlocking(key, bitmap) }
+        withContext(DispatcherProvider.io) { snapshotMutex.withLock { writeBlocking(key, bitmap) } }
 
     private fun readBlocking(key: AlbumArtSnapshotKey): Bitmap? = runCatching {
         if (!key.isValid) return@runCatching null
@@ -61,8 +67,10 @@ class AlbumArtSnapshotStore(context: Context) {
         if (!directory.isDirectory) return@runCatching false
 
         val snapshot = snapshotFile(key)
-        val temporary = File(directory, "${AlbumArtSnapshotFilePolicy.fileStem(key)}.tmp")
-        temporary.delete()
+        val temporary = File(
+            directory,
+            AlbumArtSnapshotFilePolicy.temporaryFileName(key, UUID.randomUUID().toString())
+        )
         val prepared = scaleForSnapshot(bitmap)
 
         try {
@@ -119,5 +127,6 @@ class AlbumArtSnapshotStore(context: Context) {
         const val MAX_SNAPSHOT_SIDE_PX = 512
         const val JPEG_QUALITY = 82
         val SCALE_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
+        val snapshotMutex = Mutex()
     }
 }
