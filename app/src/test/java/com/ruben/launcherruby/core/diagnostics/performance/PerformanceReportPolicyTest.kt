@@ -49,4 +49,13 @@ class PerformanceReportPolicyTest {
             startupMapActive = true
         ))
     }
+
+    @Test fun startupStageCaptureKeepsFrameListenerActiveWithoutManualSession() {
+        assertTrue(PerformanceReportPolicy.shouldCaptureFrame(
+            perfActive = false,
+            fpsActive = false,
+            startupMapActive = false,
+            startupStageActive = true
+        ))
+    }
 }

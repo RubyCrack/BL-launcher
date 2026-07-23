@@ -10,6 +10,10 @@ internal enum class StartupMilestone(val reportName: String) {
     FIRST_FRAME_PRESENTED("first_frame_presented"),
     FIRST_FRAME_PRESENTED_ESTIMATED("first_frame_presented_estimated"),
     MAP_INITIALIZED("map_initialized"),
+    HOME_ESSENTIALS_READY("home_essentials_ready"),
+    SECONDARY_STARTUP_RELEASED("secondary_startup_released"),
+    PERMISSION_FLOW_READY("permission_flow_ready"),
+    DECORATIVE_STARTUP_READY("decorative_startup_ready"),
     POST_FRAME_WORK_READY("post_frame_work_ready"),
     DEFERRED_CLIENTS_READY("deferred_clients_ready"),
     OPERATIONAL("operational")

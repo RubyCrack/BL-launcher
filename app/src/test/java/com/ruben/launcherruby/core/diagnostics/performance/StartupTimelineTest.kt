@@ -77,6 +77,20 @@ class StartupTimelineTest {
         assertNull(timeline.snapshot().timestampNanos(StartupMilestone.OPERATIONAL))
     }
 
+    @Test
+    fun `stage milestones are reported explicitly`() {
+        val timeline = StartupTimeline()
+        timeline.record(StartupMilestone.PROCESS_STARTED, 1_000_000L)
+        timeline.record(StartupMilestone.HOME_ESSENTIALS_READY, 4_000_000L)
+
+        val lines = StartupTimelineReport.lines(timeline.snapshot())
+
+        assertTrue(lines.contains("home_essentials_ready=3.0ms"))
+        assertTrue(lines.contains("secondary_startup_released=missing"))
+        assertTrue(lines.contains("permission_flow_ready=missing"))
+        assertTrue(lines.contains("decorative_startup_ready=missing"))
+    }
+
     private fun completeExceptForFirstFrame() = StartupTimeline().apply {
         record(StartupMilestone.PROCESS_STARTED, 1_000_000L)
         record(StartupMilestone.DASHBOARD_READY, 3_000_000L)

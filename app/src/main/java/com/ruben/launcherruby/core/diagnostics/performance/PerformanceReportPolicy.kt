@@ -11,8 +11,9 @@ internal object PerformanceReportPolicy {
     fun shouldCaptureFrame(
         perfActive: Boolean,
         fpsActive: Boolean,
-        startupMapActive: Boolean
-    ): Boolean = perfActive || fpsActive || startupMapActive
+        startupMapActive: Boolean,
+        startupStageActive: Boolean = false
+    ): Boolean = perfActive || fpsActive || startupMapActive || startupStageActive
 
     private const val DEFAULT_REFRESH_RATE_HZ = 60f
     private const val MIN_USEFUL_SESSION_MS = 60_000L
