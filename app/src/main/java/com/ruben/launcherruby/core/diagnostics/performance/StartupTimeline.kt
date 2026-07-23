@@ -63,11 +63,12 @@ internal object StartupHealthSummaryPolicy {
             if (essentialsMs == null) add(StartupMilestone.HOME_ESSENTIALS_READY)
             if (mapMs == null) add(StartupMilestone.MAP_INITIALIZED)
         }
+        val slow = firstFrameMs?.let { it > FIRST_FRAME_SLOW_MS } == true ||
+            essentialsMs?.let { it > ESSENTIALS_SLOW_MS } == true ||
+            mapMs?.let { it > MAP_SLOW_MS } == true
         val status = when {
             missing.isNotEmpty() -> StartupHealthStatus.INCOMPLETE
-            firstFrameMs!! > FIRST_FRAME_SLOW_MS ||
-                essentialsMs!! > ESSENTIALS_SLOW_MS ||
-                mapMs!! > MAP_SLOW_MS -> StartupHealthStatus.SLOW
+            slow -> StartupHealthStatus.SLOW
             else -> StartupHealthStatus.HEALTHY
         }
         return StartupHealthSummary(
