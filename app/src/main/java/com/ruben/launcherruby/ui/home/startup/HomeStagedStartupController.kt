@@ -49,6 +49,28 @@ internal class HomeStagedStartupController(
     val isSettled: Boolean
         get() = pending == Pending.COMPLETE
 
+    val hasCompletedEssentials: Boolean
+        get() = when (pending) {
+            Pending.WAITING_MAP,
+            Pending.SECONDARY,
+            Pending.PERMISSIONS,
+            Pending.DECORATIVE,
+            Pending.COMPLETE -> true
+            Pending.NONE,
+            Pending.ESSENTIALS -> false
+        }
+
+    val hasCompletedSecondary: Boolean
+        get() = when (pending) {
+            Pending.PERMISSIONS,
+            Pending.DECORATIVE,
+            Pending.COMPLETE -> true
+            Pending.NONE,
+            Pending.ESSENTIALS,
+            Pending.WAITING_MAP,
+            Pending.SECONDARY -> false
+        }
+
     fun onStarted() {
         activate()
     }

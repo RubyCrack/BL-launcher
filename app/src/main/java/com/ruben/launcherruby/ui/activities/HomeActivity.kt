@@ -61,10 +61,11 @@ import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardControll
 import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.startup.HomeEntryPresentationPolicy
-import com.ruben.launcherruby.ui.home.startup.HomeInitialResumePolicy
 import com.ruben.launcherruby.ui.home.startup.HomeSecondaryReleaseReason
 import com.ruben.launcherruby.ui.home.startup.HomeStagedStartupController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPhasePolicy
+import com.ruben.launcherruby.ui.home.startup.HomeStartupResumeMode
+import com.ruben.launcherruby.ui.home.startup.HomeStartupResumePolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupScheduler
 import com.ruben.launcherruby.ui.home.startup.StartupPermissionFollowUpGate
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
@@ -630,12 +631,7 @@ class HomeActivity : AppCompatActivity() {
         iniciarRelojCoroutine()
         observarFlujosDeDatos()
         viewModel.registrarTelemetria()
-        prefsCache.refresh()
-        musicManager.iniciar()
-        viewModel.refreshMusicPresentation()
-        musicManager.onHomeForegroundChanged(true)
-        iniciarGPS()
-        actualizarIconosEstado()
+        applyEssentialRuntimeState()
         musicManager.onAutoResumeReady = { pkg ->
             autoLaunchController.scheduleReturnAfterAutoResume(pkg)
         }
@@ -670,6 +666,7 @@ class HomeActivity : AppCompatActivity() {
         albumArtController.reaplicarFondoMusicalActual()
         aplicarWowModeEfectos()
         if (!performanceSafetyWidgetActive) needleSweepController.start()
+        sincronizarLedsFisicos(null)
         PerfProbe.startupMilestone(StartupMilestone.DECORATIVE_STARTUP_READY)
     }
 
@@ -855,7 +852,9 @@ class HomeActivity : AppCompatActivity() {
         stagedStartupController.onStarted()
         val mapInitializedNow = initializePendingMapIfSafe()
         if (!mapInitializedNow) mapManager?.iniciar()
-        if (stagedStartupController.isSettled) viewModel.registrarTelemetria()
+        if (stagedStartupController.hasCompletedEssentials) {
+            viewModel.registrarTelemetria()
+        }
     }
 
     override fun onStop() {
@@ -883,37 +882,68 @@ class HomeActivity : AppCompatActivity() {
             return
         }
         mapManager?.reanudar()
-        if (HomeInitialResumePolicy.shouldApplyImmediately(stagedStartupController.isSettled)) {
-            applyWarmResumeState()
+        when (
+            HomeStartupResumePolicy.resolve(
+                isSettled = stagedStartupController.isSettled,
+                essentialsCompleted = stagedStartupController.hasCompletedEssentials,
+                secondaryCompleted = stagedStartupController.hasCompletedSecondary
+            )
+        ) {
+            HomeStartupResumeMode.INITIAL -> Unit
+            HomeStartupResumeMode.RESTORE_ESSENTIALS -> restoreStartupEssentialsState()
+            HomeStartupResumeMode.RESTORE_SECONDARY -> {
+                restoreStartupEssentialsState()
+                restoreStartupSecondaryState()
+            }
+            HomeStartupResumeMode.WARM -> applyWarmResumeState()
         }
     }
 
-    private fun applyWarmResumeState() {
-        autoLaunchController.schedulePostStartup()
+    private fun refreshFunctionalHomeState() {
         // Cachear preferencias para evitar lectura en Main Thread en paths calientes
         // FIX-PREFSCACHE: snapshot único de las prefs de hot-path (antes ~11 asignaciones cached*).
         prefsCache.refresh()
         aplicarPerformanceTachoWidget()
-        val showSpeed = prefsCache.velocimetroVisible && !(performanceUi != null && performanceSafetyWidgetActive)
+        val showSpeed = prefsCache.velocimetroVisible &&
+            !(performanceUi != null && performanceSafetyWidgetActive)
         views.txtVelocidad?.visibility = if (showSpeed) View.VISIBLE else View.GONE
         views.txtKmh?.visibility = if (showSpeed) View.VISIBLE else View.GONE
-        _modoNocheForzado = profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
+        _modoNocheForzado = profilePrefs.getString(
+            Prefs.Key.MODO_NOCHE,
+            Prefs.Default.MODO_NOCHE
+        )
         window.ocultarBarrasSistema()
         thermalBudgetController.reaplicar()
+        // Re-evaluar día/noche al volver a Home o completar Essentials. Es no-op
+        // cuando el estado no cambió y actualiza Maps si ya terminó su inflate.
+        aplicarModoNoche()
+    }
+
+    private fun applyEssentialRuntimeState() {
+        refreshFunctionalHomeState()
         musicManager.iniciar()
         viewModel.refreshMusicPresentation()
         musicManager.onHomeForegroundChanged(true)
-        viewModel.weatherManager.refrescarPreferencias()
         iniciarGPS()
+        actualizarIconosEstado()
+    }
+
+    private fun restoreStartupEssentialsState() {
+        autoLaunchController.schedulePostStartup()
+        applyEssentialRuntimeState()
+    }
+
+    private fun restoreStartupSecondaryState() {
+        viewModel.weatherManager.refrescarPreferencias()
         mapFusionController.start()
         phoneCardController.start(lifecycleScope)
+    }
+
+    private fun applyWarmResumeState() {
+        restoreStartupEssentialsState()
+        restoreStartupSecondaryState()
         publishFrameMetricsSection()
-        // Re-evaluar día/noche al volver a Home: sin esto, cruzar la frontera horaria con el coche
-        // parado (sin GPS ni eventos MCU que disparen aplicarModoNoche) dejaba el mapa con el estilo
-        // del estado anterior. aplicarModoNoche() es no-op si el estado no cambió.
-        aplicarModoNoche()
         actualizarFallbackMapa()
-        actualizarIconosEstado()
         aplicarTemaSeleccionado()
         albumArtController.reaplicarFondoMusicalActual()
         aplicarWowModeEfectos()

@@ -1,10 +1,47 @@
 package com.ruben.launcherruby.ui.home.startup
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeStagedStartupControllerTest {
+    @Test fun `progress flags stay false until their stages complete`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+
+        assertFalse(controller.hasCompletedEssentials)
+        assertFalse(controller.hasCompletedSecondary)
+        assertFalse(controller.isSettled)
+
+        scheduler.runNext(0)
+
+        assertTrue(controller.hasCompletedEssentials)
+        assertFalse(controller.hasCompletedSecondary)
+        assertFalse(controller.isSettled)
+    }
+
+    @Test fun `secondary completion is exposed before startup settles`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+        scheduler.runNext(0)
+        scheduler.runNext(0)
+
+        assertTrue(controller.hasCompletedEssentials)
+        assertTrue(controller.hasCompletedSecondary)
+        assertFalse(controller.isSettled)
+    }
+
     @Test fun `runs stages in order with chained delays`() {
         val scheduler = FakeHomeStartupScheduler()
         val events = mutableListOf<String>()
