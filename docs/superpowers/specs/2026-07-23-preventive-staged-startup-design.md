@@ -85,7 +85,7 @@ phase callback.
 
 ### 3. Essentials
 
-On the animation frame after map submission, while Home is at least `STARTED`,
+On the animation frame after map submission, while Home is `RESUMED`,
 Home performs:
 
 - deferred view bindings and button listeners;
@@ -174,8 +174,9 @@ lifecycle rules can be tested without Android framework objects.
 
 ## Lifecycle and Recovery
 
-- `onStop()` cancels pending Activity callbacks but preserves incomplete stage
-  state. `onStart()`/`onResume()` re-arms only the next pending stage.
+- `onPause()` and `onStop()` cancel pending Activity callbacks but preserve
+  incomplete stage state. `onStart()`/`onResume()` re-arm only the next pending
+  stage and preserve any remaining chained delay.
 - `onDestroy()` permanently cancels the Activity sequence and removes every
   callback from the DecorView.
 - Activity recreation creates a fresh Home sequence. The Application client
@@ -204,9 +205,16 @@ The existing `POST_FRAME_WORK_READY`, `DEFERRED_CLIENTS_READY` and
 Each deferred client records start/end marks. `PerfProbe` exposes immutable
 startup-timeline and bounded startup-mark report lines, and
 `LauncherDiagnostics` includes them as `[startup_timeline]` and
-`[startup_stage_marks]`. Existing frame counters and `[startup_map_trace]`
-remain authoritative for map phases and jank. No extra file IO, thread
-enumeration or unbounded storage is added.
+`[startup_stage_marks]`.
+
+The existing Home `FrameMetrics` listener also keeps a dedicated bounded
+startup counter from the first Home frame until both `POST_FRAME_WORK_READY`
+and `DEFERRED_CLIENTS_READY` have been recorded, independent of manual
+Performance/FPS sessions. It records total frames, frames over 16/33/100 ms and
+the worst frame, then stops after the next delivered frame so final-stage work
+is included. `LauncherDiagnostics` exports it as `[startup_frame_summary]`.
+`[startup_map_trace]` remains authoritative for map-phase correlation. No extra
+file IO, thread enumeration or unbounded storage is added.
 
 The later car procedure is:
 
@@ -215,7 +223,8 @@ The later car procedure is:
    least 20 seconds.
 3. Export diagnostics once.
 4. Inspect the startup timeline, stage marks, `[startup_map_trace]`, worst frame,
-   frames over 33/100 ms, GC deltas and terminal map classification.
+   `[startup_frame_summary]`, frames over 33/100 ms, GC deltas and terminal map
+   classification.
 
 This one report must show whether the remaining dominant cost belongs to the
 shell, map, Home stages or an OEM client.
