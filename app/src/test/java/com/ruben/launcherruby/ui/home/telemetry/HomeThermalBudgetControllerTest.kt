@@ -93,6 +93,34 @@ class HomeThermalBudgetControllerTest {
         assertEquals(1, recorder.calmCount)
     }
 
+    @Test
+    fun initialBudgetUpdatesLevelWithoutRestoringDecorations() {
+        val recorder = Recorder(thermalLevel = ThermalLevel.WARM)
+        val controller = recorder.controller()
+
+        controller.reaplicarSinMovimiento()
+
+        assertEquals(ThermalLevel.WARM, controller.level)
+        assertEquals(listOf(ThermalLevel.WARM), recorder.appliedLevels)
+        assertEquals(0, recorder.calmCount)
+        assertEquals(0, recorder.restoreCount)
+        assertEquals(0, recorder.refreshCount)
+    }
+
+    @Test
+    fun initialHotBudgetStillCalmsDecorations() {
+        val recorder = Recorder(thermalLevel = ThermalLevel.HOT)
+        val controller = recorder.controller()
+
+        controller.reaplicarSinMovimiento()
+
+        assertEquals(ThermalLevel.HOT, controller.level)
+        assertEquals(listOf(ThermalLevel.HOT), recorder.appliedLevels)
+        assertEquals(1, recorder.calmCount)
+        assertEquals(0, recorder.restoreCount)
+        assertEquals(0, recorder.refreshCount)
+    }
+
     private class Recorder(
         var thermalLevel: ThermalLevel = ThermalLevel.NORMAL,
         var reverse: Boolean = false,

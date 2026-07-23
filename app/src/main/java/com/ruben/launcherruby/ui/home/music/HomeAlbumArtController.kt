@@ -55,7 +55,8 @@ class HomeAlbumArtController(
     private val onApplyProgressColor: (Int) -> Unit,
     private val onSyncLeds: (Int?) -> Unit,
     private val onShowRadioIcon: (String) -> Unit,
-    private val accentColor: () -> Int
+    private val accentColor: () -> Int,
+    private val decorativeEffectsAllowed: () -> Boolean = { true }
 ) {
     private val appContext = context.applicationContext
 
@@ -87,7 +88,8 @@ class HomeAlbumArtController(
         val isNewSong = currentTitle != cacheUltimoTituloCaratula
         cacheUltimoTituloCaratula = currentTitle
 
-        val doCrossfade = isNewSong &&
+        val doCrossfade = decorativeEffectsAllowed() &&
+            isNewSong &&
             stateProvider()?.reproduciendo == true &&
             !fmTunerActive() &&
             views.imgAlbum?.drawable != null
@@ -159,7 +161,11 @@ class HomeAlbumArtController(
 
     private fun aplicarEfectoAura(bitmap: Bitmap) {
         blurJob?.cancel()
-        if (prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC && prefsCache.motion.glow) {
+        if (
+            decorativeEffectsAllowed() &&
+            prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC &&
+            prefsCache.motion.glow
+        ) {
             blurJob = lifecycleScope.launch(DispatcherProvider.default) {
                 val blurred = BlurUtils.createGlassmorphismAura(appContext, bitmap)
                 withContext(DispatcherProvider.mainImmediate) {
@@ -259,14 +265,14 @@ class HomeAlbumArtController(
             }
             onApplyProgressColor(result.vibrant)
             views.radioWaveView?.setColor(result.vibrant)
-            onSyncLeds(result.led)
+            if (decorativeEffectsAllowed()) onSyncLeds(result.led)
         } else {
             dynamicMusicPaletteApplied = false
             onApplyTheme()
             val themeColor = accentColor()
             onApplyProgressColor(themeColor)
             views.radioWaveView?.setColor(themeColor)
-            onSyncLeds(themeColor)
+            if (decorativeEffectsAllowed()) onSyncLeds(themeColor)
         }
     }
 

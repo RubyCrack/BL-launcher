@@ -69,6 +69,12 @@ class HomeThermalBudgetController(
         aplicarPresupuesto(level)
     }
 
+    /** Reaplica límites y calmado HOT sin habilitar movimiento decorativo. */
+    fun reaplicarSinMovimiento() {
+        level = currentThermalLevel()
+        aplicarPresupuesto(level, restoreMotion = false)
+    }
+
     fun onSpeedChanged(velocidadCanObd: Int) {
         // Sin telemetría CAN/OBD, usar GPS solo para la preferencia que reduce
         // animaciones decorativas durante la conducción.
@@ -87,7 +93,10 @@ class HomeThermalBudgetController(
         }
     }
 
-    private fun aplicarPresupuesto(nivel: ThermalLevel) {
+    private fun aplicarPresupuesto(
+        nivel: ThermalLevel,
+        restoreMotion: Boolean = true
+    ) {
         aplicarNivelesTermicos(nivel)
 
         if (nivel == ThermalLevel.HOT) {
@@ -95,7 +104,7 @@ class HomeThermalBudgetController(
             return
         }
 
-        if (!isReverseActive() && !motionSuppressedBySpeed) {
+        if (restoreMotion && !isReverseActive() && !motionSuppressedBySpeed) {
             restaurarPreferenciaMovimiento()
             refrescarDecoracionesMusica()
         }

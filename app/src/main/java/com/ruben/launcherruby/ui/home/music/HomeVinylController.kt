@@ -38,7 +38,8 @@ class HomeVinylController(
     private val cardProvider: () -> MaterialCardView?,
     private val stateProvider: () -> MusicManager.MusicState?,
     private val timestampProvider: () -> Long,
-    private val isActivityDestroyed: () -> Boolean
+    private val isActivityDestroyed: () -> Boolean,
+    private val motionAllowed: () -> Boolean = { true }
 ) {
     private var vinylSpinJob: Job? = null
     private var vinylEaseBackJob: Job? = null
@@ -99,6 +100,10 @@ class HomeVinylController(
 
     private fun actualizarEfectoVinilo(reproduciendo: Boolean) {
         val card = cardProvider() ?: return
+        if (!motionAllowed()) {
+            pausarVinylSpin(card)
+            return
+        }
         if (thermalLevel == ThermalLevel.HOT) {
             pausarVinylSpin(card)
             return

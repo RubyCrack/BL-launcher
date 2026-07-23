@@ -64,9 +64,13 @@ import com.ruben.launcherruby.ui.home.startup.HomeEntryPresentationPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeSecondaryReleaseReason
 import com.ruben.launcherruby.ui.home.startup.HomeStagedStartupController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPhasePolicy
+import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationOwner
+import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupResumeMode
 import com.ruben.launcherruby.ui.home.startup.HomeStartupResumePolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupScheduler
+import com.ruben.launcherruby.ui.home.startup.StartupOperation
+import com.ruben.launcherruby.ui.home.startup.StartupOperationRunner
 import com.ruben.launcherruby.ui.home.startup.StartupPermissionFollowUpGate
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
 import com.ruben.launcherruby.ui.home.startup.StartupPermissionResultPolicy
@@ -194,6 +198,7 @@ class HomeActivity : AppCompatActivity() {
     private var mapManager: MapManager? = null
     private var mapFirstFrameReached = false
     private var mapInitializationPending = false
+    private var startupPresentationOwner = HomeStartupPresentationOwner.SHELL
     private var pendingMapSavedState: Bundle? = null
     private val startupPermissionFollowUpGate = StartupPermissionFollowUpGate()
     private val stagedStartupController by lazy(LazyThreadSafetyMode.NONE) {
@@ -229,6 +234,12 @@ class HomeActivity : AppCompatActivity() {
                 PerfProbe.mark("Home.startup.complete")
             }
         )
+    }
+    private val startupOperationRunner = StartupOperationRunner { name, error ->
+        PerfProbe.mark(
+            "Home.startup.operation.failed:$name:${error.javaClass.simpleName}"
+        )
+        Log.e("HomeActivity", "Startup operation $name failed", error)
     }
     private val mapInitializationRunnable = Runnable { initializePendingMapIfSafe() }
     private val postMapStartupRunnable = Runnable {
@@ -401,7 +412,9 @@ class HomeActivity : AppCompatActivity() {
             primaryProvider = { views.txtPhonePrimary },
             secondaryProvider = { views.txtPhoneSecondary },
             themeNameProvider = { prefsCache.uiTheme },
-            motionAmbientProvider = { prefsCache.motion.ambient },
+            motionAmbientProvider = {
+                isStartupMotionAllowed() && prefsCache.motion.ambient
+            },
             onVisibilityChanged = { publishFrameMetricsSection() }
         )
     }
@@ -411,7 +424,11 @@ class HomeActivity : AppCompatActivity() {
             actualizarIconosEstado()
             startupPermissionFollowUpGate.onPermissionResult(result)
             val allowsFollowUp = StartupPermissionResultPolicy.allowsFollowUpPrompt(result)
-            radioWaveController.gestionar(musicManager.state.value)
+            if (isStartupMotionAllowed()) {
+                radioWaveController.gestionar(musicManager.state.value)
+            } else {
+                radioWaveController.ocultar()
+            }
             if (allowsFollowUp) {
                 solicitarPermisoSiNecesario()
             }
@@ -459,7 +476,8 @@ class HomeActivity : AppCompatActivity() {
             cardProvider     = { views.albumCard as? com.google.android.material.card.MaterialCardView },
             stateProvider    = { ultimoEstado },
             timestampProvider = { ultimoTimestamp },
-            isActivityDestroyed = { isDestroyed || isFinishing }
+            isActivityDestroyed = { isDestroyed || isFinishing },
+            motionAllowed = ::isStartupMotionAllowed
         )
     }
     private val albumArtController: HomeAlbumArtController by lazy {
@@ -479,7 +497,8 @@ class HomeActivity : AppCompatActivity() {
             onApplyProgressColor = ::aplicarColorProgreso,
             onSyncLeds          = ::sincronizarLedsFisicos,
             onShowRadioIcon     = ::mostrarIconoRadioEnCaratula,
-            accentColor         = ::colorAcentoActual
+            accentColor         = ::colorAcentoActual,
+            decorativeEffectsAllowed = ::isStartupMotionAllowed
         )
     }
     private var ultimoTimestamp    = 0L
@@ -538,9 +557,7 @@ class HomeActivity : AppCompatActivity() {
 
         initViews()
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.views.ready")
-        aplicarPerformanceTachoWidget()
-        window.ocultarBarrasSistema()
-        aplicarModoNoche()
+        applyShellPresentation()
 
         scheduleMapInitializationAfterFirstFrame(savedInstanceState)
 
@@ -625,50 +642,145 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun runStartupEssentials() {
-        PerfProbe.mark("Home.startup.essentials.start")
-        finishDeferredViewBindings()
-        configurarBotones()
-        iniciarRelojCoroutine()
-        observarFlujosDeDatos()
-        viewModel.registrarTelemetria()
-        applyEssentialRuntimeState()
-        musicManager.onAutoResumeReady = { pkg ->
-            autoLaunchController.scheduleReturnAfterAutoResume(pkg)
-        }
-        autoLaunchController.schedulePostStartup()
-        startupHealthController.scheduleCheck()
-        PerfProbe.startupMilestone(StartupMilestone.HOME_ESSENTIALS_READY)
-        PerfProbe.mark("Home.startup.essentials.end")
+        startupOperationRunner.run(
+            listOf(
+                startupOperation("essentials.start_mark") {
+                    PerfProbe.mark("Home.startup.essentials.start")
+                },
+                startupOperation("essentials.presentation_owner") {
+                    startupPresentationOwner = HomeStartupPresentationOwner.ESSENTIALS
+                },
+                startupOperation("essentials.deferred_bindings") {
+                    finishDeferredViewBindings()
+                },
+                startupOperation("essentials.buttons") { configurarBotones() },
+                startupOperation("essentials.clock") { iniciarRelojCoroutine() },
+                startupOperation("essentials.observers") { observarFlujosDeDatos() },
+                startupOperation("essentials.telemetry") {
+                    viewModel.registrarTelemetria()
+                }
+            ) + essentialRuntimeOperations("essentials") + listOf(
+                startupOperation("essentials.auto_resume_callback") {
+                    musicManager.onAutoResumeReady = { pkg ->
+                        autoLaunchController.scheduleReturnAfterAutoResume(pkg)
+                    }
+                },
+                startupOperation("essentials.auto_launch") {
+                    autoLaunchController.schedulePostStartup()
+                },
+                startupOperation("essentials.health") {
+                    startupHealthController.scheduleCheck()
+                },
+                startupOperation("essentials.milestone") {
+                    PerfProbe.startupMilestone(StartupMilestone.HOME_ESSENTIALS_READY)
+                },
+                startupOperation("essentials.end_mark") {
+                    PerfProbe.mark("Home.startup.essentials.end")
+                }
+            )
+        )
     }
 
     private fun runStartupSecondary(reason: HomeSecondaryReleaseReason) {
-        PerfProbe.mark("Home.startup.secondary.start:${reason.reportName}")
-        viewModel.weatherManager.refrescarPreferencias()
-        viewModel.weatherManager.pedirConPrefs()
-        mapFusionController.start()
-        phoneCardController.start(lifecycleScope)
-        (application as BlackBirdApplication).startDeferredClientsAfterHomeFrame()
-        PerfProbe.startupMilestone(StartupMilestone.SECONDARY_STARTUP_RELEASED)
-        PerfProbe.mark("Home.startup.secondary.end:${reason.reportName}")
+        startupOperationRunner.run(
+            listOf(
+                startupOperation("secondary.start_mark") {
+                    PerfProbe.mark("Home.startup.secondary.start:${reason.reportName}")
+                },
+                startupOperation("secondary.weather_preferences") {
+                    viewModel.weatherManager.refrescarPreferencias()
+                },
+                startupOperation("secondary.weather_request") {
+                    viewModel.weatherManager.pedirConPrefs()
+                },
+                startupOperation("secondary.map_fusion") {
+                    mapFusionController.start()
+                },
+                startupOperation("secondary.phone_card") {
+                    phoneCardController.start(lifecycleScope)
+                },
+                startupOperation("secondary.deferred_clients") {
+                    (application as BlackBirdApplication)
+                        .startDeferredClientsAfterHomeFrame()
+                },
+                startupOperation("secondary.milestone") {
+                    PerfProbe.startupMilestone(StartupMilestone.SECONDARY_STARTUP_RELEASED)
+                },
+                startupOperation("secondary.end_mark") {
+                    PerfProbe.mark("Home.startup.secondary.end:${reason.reportName}")
+                }
+            )
+        )
     }
 
     private fun runStartupPermissions() {
-        if (!startupPermissionsController.requestIfNeeded()) {
-            val followUpAllowed = startupPermissionsController.canContinueWithFollowUpPrompts()
-            startupPermissionFollowUpGate.restoreFollowUpAllowed(followUpAllowed)
-            if (followUpAllowed) solicitarPermisoSiNecesario()
-        }
-        PerfProbe.startupMilestone(StartupMilestone.PERMISSION_FLOW_READY)
+        startupOperationRunner.run(
+            listOf(
+                startupOperation("permissions.flow") {
+                    if (!startupPermissionsController.requestIfNeeded()) {
+                        val followUpAllowed =
+                            startupPermissionsController.canContinueWithFollowUpPrompts()
+                        startupPermissionFollowUpGate.restoreFollowUpAllowed(followUpAllowed)
+                        if (followUpAllowed) solicitarPermisoSiNecesario()
+                    }
+                },
+                startupOperation("permissions.milestone") {
+                    PerfProbe.startupMilestone(StartupMilestone.PERMISSION_FLOW_READY)
+                }
+            )
+        )
     }
 
     private fun runStartupDecorative() {
-        aplicarTemaSeleccionado()
-        albumArtController.reaplicarFondoMusicalActual()
-        aplicarWowModeEfectos()
-        if (!performanceSafetyWidgetActive) needleSweepController.start()
-        sincronizarLedsFisicos(null)
-        PerfProbe.startupMilestone(StartupMilestone.DECORATIVE_STARTUP_READY)
+        startupOperationRunner.run(
+            listOf(
+                startupOperation("decorative.presentation_owner") {
+                    startupPresentationOwner = HomeStartupPresentationOwner.DECORATIVE
+                },
+                startupOperation("decorative.thermal_motion") {
+                    thermalBudgetController.reaplicar()
+                },
+                startupOperation("decorative.theme_motion") {
+                    aplicarTemaSeleccionado()
+                },
+                startupOperation("decorative.album_art") {
+                    albumArtController.reaplicarFondoMusicalActual()
+                },
+                startupOperation("decorative.effects") { aplicarWowModeEfectos() },
+                startupOperation("decorative.needle_sweep") {
+                    if (!performanceSafetyWidgetActive) needleSweepController.start()
+                },
+                startupOperation("decorative.leds") { sincronizarLedsFisicos(null) },
+                startupOperation("decorative.milestone") {
+                    PerfProbe.startupMilestone(StartupMilestone.DECORATIVE_STARTUP_READY)
+                }
+            )
+        )
     }
+
+    private fun startupOperation(
+        name: String,
+        action: () -> Unit
+    ) = StartupOperation(name, action)
+
+    private fun isStartupMotionAllowed(): Boolean =
+        HomeStartupPresentationPolicy.allowsMotion(startupPresentationOwner)
+
+    private fun essentialRuntimeOperations(prefix: String): List<StartupOperation> = listOf(
+        startupOperation("$prefix.functional_state") { refreshFunctionalHomeState() },
+        startupOperation("$prefix.thermal_budget") {
+            thermalBudgetController.reaplicarSinMovimiento()
+        },
+        startupOperation("$prefix.music_start") { musicManager.iniciar() },
+        startupOperation("$prefix.music_presentation") {
+            viewModel.refreshMusicPresentation()
+        },
+        startupOperation("$prefix.music_foreground") {
+            musicManager.onHomeForegroundChanged(true)
+        },
+        startupOperation("$prefix.gps") { iniciarGPS() },
+        startupOperation("$prefix.status_icons") { actualizarIconosEstado() }
+    )
 
     private fun initializePendingMapIfSafe(): Boolean {
         val canInitialize = HomeMapStartupGate.canInitialize(
@@ -795,7 +907,8 @@ class HomeActivity : AppCompatActivity() {
             onMapLoaded = {
                 com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.loaded")
                 val shield = bindingRoot.findViewById<View>(R.id.mapFlashbangShield)
-                val allowsMotion = prefsCache.motion.transitions
+                val allowsMotion =
+                    isStartupMotionAllowed() && prefsCache.motion.transitions
                 if (allowsMotion) {
                     shield?.animate()?.alpha(0f)?.setDuration(500)?.withEndAction { shield.visibility = View.GONE }
                 } else {
@@ -899,10 +1012,21 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyShellPresentation() {
+        prefsCache.refresh()
+        accentViews = buildAccentViews()
+        aplicarTemaSeleccionadoManual(prefsCache.uiTheme, applyMotion = false)
+        applyStaticProfileState()
+    }
+
     private fun refreshFunctionalHomeState() {
         // Cachear preferencias para evitar lectura en Main Thread en paths calientes
         // FIX-PREFSCACHE: snapshot único de las prefs de hot-path (antes ~11 asignaciones cached*).
         prefsCache.refresh()
+        applyStaticProfileState()
+    }
+
+    private fun applyStaticProfileState() {
         aplicarPerformanceTachoWidget()
         val showSpeed = prefsCache.velocimetroVisible &&
             !(performanceUi != null && performanceSafetyWidgetActive)
@@ -913,30 +1037,35 @@ class HomeActivity : AppCompatActivity() {
             Prefs.Default.MODO_NOCHE
         )
         window.ocultarBarrasSistema()
-        thermalBudgetController.reaplicar()
         // Re-evaluar día/noche al volver a Home o completar Essentials. Es no-op
         // cuando el estado no cambió y actualiza Maps si ya terminó su inflate.
         aplicarModoNoche()
     }
 
-    private fun applyEssentialRuntimeState() {
-        refreshFunctionalHomeState()
-        musicManager.iniciar()
-        viewModel.refreshMusicPresentation()
-        musicManager.onHomeForegroundChanged(true)
-        iniciarGPS()
-        actualizarIconosEstado()
-    }
-
     private fun restoreStartupEssentialsState() {
-        autoLaunchController.schedulePostStartup()
-        applyEssentialRuntimeState()
+        startupOperationRunner.run(
+            listOf(
+                startupOperation("resume.essentials.auto_launch") {
+                    autoLaunchController.schedulePostStartup()
+                }
+            ) + essentialRuntimeOperations("resume.essentials")
+        )
     }
 
     private fun restoreStartupSecondaryState() {
-        viewModel.weatherManager.refrescarPreferencias()
-        mapFusionController.start()
-        phoneCardController.start(lifecycleScope)
+        startupOperationRunner.run(
+            listOf(
+                startupOperation("resume.secondary.weather_preferences") {
+                    viewModel.weatherManager.refrescarPreferencias()
+                },
+                startupOperation("resume.secondary.map_fusion") {
+                    mapFusionController.start()
+                },
+                startupOperation("resume.secondary.phone_card") {
+                    phoneCardController.start(lifecycleScope)
+                }
+            )
+        )
     }
 
     private fun applyWarmResumeState() {
@@ -944,6 +1073,7 @@ class HomeActivity : AppCompatActivity() {
         restoreStartupSecondaryState()
         publishFrameMetricsSection()
         actualizarFallbackMapa()
+        thermalBudgetController.reaplicar()
         aplicarTemaSeleccionado()
         albumArtController.reaplicarFondoMusicalActual()
         aplicarWowModeEfectos()
@@ -1156,7 +1286,6 @@ class HomeActivity : AppCompatActivity() {
         )
         if (ui is Binding.Card) inflarSlots()
         accentViews = buildAccentViews()
-        aplicarWowModeEfectos()
     }
 
     private fun buildAccentViews(): List<View> = buildList {
@@ -1353,7 +1482,9 @@ class HomeActivity : AppCompatActivity() {
             mapManager?.pausar()
         } else {
             aplicarPreferenciaMovimiento()
-            radioWaveController.gestionar(musicManager.state.value)
+            if (isStartupMotionAllowed()) {
+                radioWaveController.gestionar(musicManager.state.value)
+            }
             // FIX-MCU-LIFECYCLE: el collector sigue vivo entre onPause y onStop
             // (repeatOnLifecycle STARTED). Sin esta guardia podíamos hacer
             // mapView.onResume() con la Activity pausada — violación de ciclo de
@@ -1566,7 +1697,11 @@ class HomeActivity : AppCompatActivity() {
         ultimoEstado = state; ultimoTimestamp = SystemClock.elapsedRealtime()
         actualizarVisibilidadControles(state)
         actualizarModoRadioFmNativa(state)
-        if (thermalBudgetController.level != ThermalLevel.HOT && !thermalBudgetController.motionSuppressedBySpeed) {
+        if (
+            isStartupMotionAllowed() &&
+            thermalBudgetController.level != ThermalLevel.HOT &&
+            !thermalBudgetController.motionSuppressedBySpeed
+        ) {
             radioWaveController.gestionar(state)
         } else {
             radioWaveController.ocultar()
@@ -1636,7 +1771,8 @@ class HomeActivity : AppCompatActivity() {
     // Canvas controla el fondo animado especial; el aura de carátula conserva
     // el comportamiento previo para no apagar efectos en perfiles existentes.
     private fun actualizarGlowAnimador(state: MusicManager.MusicState) {
-        if (state.reproduciendo && !fmTunerModeActive && prefsCache.motion.glow &&
+        if (isStartupMotionAllowed() &&
+            state.reproduciendo && !fmTunerModeActive && prefsCache.motion.glow &&
             thermalBudgetController.level != ThermalLevel.HOT && !thermalBudgetController.motionSuppressedBySpeed
         ) {
             if (albumGlowAnimator == null && views.albumGlowView != null) {
@@ -1686,7 +1822,7 @@ class HomeActivity : AppCompatActivity() {
         when (requestCode) {
             REQ_RECORD_AUDIO -> {
                 val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-                if (granted) {
+                if (granted && isStartupMotionAllowed()) {
                     radioWaveController.gestionar(musicManager.state.value)
                 }
             }
@@ -1712,7 +1848,8 @@ class HomeActivity : AppCompatActivity() {
         if (textKey == cacheUltimoTitulo) return
 
         val isPlaying = ultimoEstado?.reproduciendo == true
-        val doSlide = isPlaying && !cacheUltimoTitulo.isNullOrEmpty()
+        val doSlide =
+            isStartupMotionAllowed() && isPlaying && !cacheUltimoTitulo.isNullOrEmpty()
 
         if (doSlide) {
             animarCambioTexto(views.txtSongName) { views.txtSongName?.text = titulo }
@@ -1789,7 +1926,10 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun aplicarTemaSeleccionado() { aplicarTemaSeleccionadoManual(prefsCache.uiTheme) }
-    private fun aplicarTemaSeleccionadoManual(tema: String) {
+    private fun aplicarTemaSeleccionadoManual(
+        tema: String,
+        applyMotion: Boolean = true
+    ) {
         val accent = accentViews
         // Wallpaper personalizado: si está activo, lo pintamos sobre backgroundGradient (con scrim)
         // y NO dejamos que el tema lo tinte (filterImg=null). render() va ANTES de applyTheme para
@@ -1806,13 +1946,26 @@ class HomeActivity : AppCompatActivity() {
             accent
         )
         views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
+        mapManager?.notificarCambioTemaLauncher()
+        if (!applyMotion) {
+            views.animatedBackground?.pausarAnimador()
+            return
+        }
         albumArtController.clearDynamicPalette()
         aplicarModoCanvasMusical()
         aplicarPreferenciaMovimiento()
-        mapManager?.notificarCambioTemaLauncher()
     }
 
     private fun aplicarPreferenciaMovimiento() {
+        if (!isStartupMotionAllowed()) {
+            views.animatedBackground?.pausarAnimador()
+            albumGlowAnimator?.cancel()
+            views.albumGlowView?.alpha = 0f
+            views.albumGlowView?.visibility = View.GONE
+            radioWaveController.ocultar()
+            mapManager?.setAnimacionesDecorativas(false)
+            return
+        }
         val m = prefsCache.motion
         val decorativeMotionAllowed = thermalBudgetController.level != ThermalLevel.HOT &&
             !thermalBudgetController.motionSuppressedBySpeed && ultimoReverseActive != true
@@ -1849,7 +2002,8 @@ class HomeActivity : AppCompatActivity() {
      * La propia view ya se pausa también al ocultarse la ventana.
      */
     private fun actualizarAnimadorFondoMusical() {
-        val debeAnimar = prefsCache.motion.ambient && musicManager.estaReproduciendo() &&
+        val debeAnimar = isStartupMotionAllowed() &&
+            prefsCache.motion.ambient && musicManager.estaReproduciendo() &&
             thermalBudgetController.level != ThermalLevel.HOT && !thermalBudgetController.motionSuppressedBySpeed &&
             ultimoReverseActive != true
         if (debeAnimar) {
