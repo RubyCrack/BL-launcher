@@ -1662,7 +1662,9 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun onMusicStateChanged(state: MusicManager.MusicState) {
-        ultimoEstado = state; ultimoTimestamp = SystemClock.elapsedRealtime()
+        ultimoEstado = state
+        albumArtController.onMusicStateChanged(state)
+        ultimoTimestamp = SystemClock.elapsedRealtime()
         actualizarVisibilidadControles(state)
         actualizarModoRadioFmNativa(state)
         if (

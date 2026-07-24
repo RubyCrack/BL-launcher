@@ -17,6 +17,9 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotKey
+import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotPolicy
+import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotStore
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViews
 import kotlinx.coroutines.Job
@@ -24,6 +27,35 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal class HomeAlbumArtHandoffState {
+    data class Request(
+        val key: AlbumArtSnapshotKey,
+        val realArtworkVersionAtRequest: Long
+    )
+
+    var activeKey: AlbumArtSnapshotKey? = null
+        private set
+
+    private var realArtworkVersion = 0L
+
+    fun activate(key: AlbumArtSnapshotKey): Request {
+        activeKey = key
+        return Request(key, realArtworkVersion)
+    }
+
+    fun onRealArtwork() {
+        realArtworkVersion++
+    }
+
+    fun accepts(request: Request): Boolean =
+        AlbumArtSnapshotPolicy.accepts(
+            requested = request.key,
+            active = activeKey,
+            realArtworkVersionAtRequest = request.realArtworkVersionAtRequest,
+            currentRealArtworkVersion = realArtworkVersion
+        )
+}
 
 /**
  * HomeAlbumArtController — gestiona el ciclo de vida de la carátula musical.
@@ -64,11 +96,17 @@ class HomeAlbumArtController(
     private var cachePaletteResult: HomePaletteExtractor.Result? = null
     private var paletteSolicitadaKey: Long = -1L
     private var dynamicMusicPaletteApplied = false
-    private var hasRealAlbumArt = false
+    private var hasVisibleAlbumArt = false
     private var albumFallbackJob: Job? = null
+    private var albumSnapshotReadJob: Job? = null
+    private var albumSnapshotWriteJob: Job? = null
     private var blurJob: Job? = null
     private var paletteJob: Job? = null
     private var cacheUltimoTituloCaratula: String? = null
+    private val handoffState = HomeAlbumArtHandoffState()
+    private val snapshotStore = AlbumArtSnapshotStore(appContext)
+    private var visibleArtworkKey: AlbumArtSnapshotKey? = null
+    private var lastSnapshotWrite: SnapshotWrite? = null
 
     // ── Puntos de entrada públicos ────────────────────────────────────────
 
@@ -81,6 +119,41 @@ class HomeAlbumArtController(
 
     fun clearDynamicPalette() {
         dynamicMusicPaletteApplied = false
+    }
+
+    fun onMusicStateChanged(state: MusicManager.MusicState) {
+        val key = snapshotKeyFor(state)
+        val previousKey = handoffState.activeKey
+        if (previousKey == key) {
+            if (state.esRadioNativaSinCaratula) procesarNuevaCaratula(null)
+            return
+        }
+
+        val request = handoffState.activate(key)
+        albumSnapshotReadJob?.cancel()
+        albumSnapshotReadJob = null
+        albumFallbackJob?.cancel()
+        albumFallbackJob = null
+        clearArtworkFromDifferentSource(key)
+
+        if (state.esRadioNativaSinCaratula) {
+            procesarNuevaCaratula(null)
+            return
+        }
+
+        programarFallbackCaratula()
+        if (!key.isValid) return
+
+        albumSnapshotReadJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+            val cached = snapshotStore.read(key) ?: return@launch
+            if (isActivityDestroyed() || !handoffState.accepts(request)) {
+                if (!cached.isRecycled) cached.recycle()
+                return@launch
+            }
+            procesarNuevaCaratula(cached, isRealArtwork = false)
+            visibleArtworkKey = key
+            programarFallbackCaratula()
+        }
     }
 
     fun onAlbumArtReceived(bitmap: Bitmap?) {
@@ -130,7 +203,11 @@ class HomeAlbumArtController(
         paletteJob?.cancel()
         blurJob?.cancel()
         albumFallbackJob?.cancel()
+        albumSnapshotReadJob?.cancel()
+        albumSnapshotWriteJob?.cancel()
         albumFallbackJob = null
+        albumSnapshotReadJob = null
+        albumSnapshotWriteJob = null
     }
 
     fun onTrimMemory() {
@@ -141,10 +218,23 @@ class HomeAlbumArtController(
 
     // ── Lógica interna ────────────────────────────────────────────────────
 
-    private fun procesarNuevaCaratula(bitmap: Bitmap?, setBitmap: Boolean = true) {
+    private fun procesarNuevaCaratula(
+        bitmap: Bitmap?,
+        setBitmap: Boolean = true,
+        isRealArtwork: Boolean = true
+    ) {
         if (bitmap != null) {
             albumFallbackJob?.cancel()
-            hasRealAlbumArt = true
+            albumFallbackJob = null
+            hasVisibleAlbumArt = true
+            if (isRealArtwork) {
+                albumSnapshotReadJob?.cancel()
+                albumSnapshotReadJob = null
+                handoffState.onRealArtwork()
+                val key = snapshotKeyFor(stateProvider() ?: musicManager.state.value)
+                visibleArtworkKey = key.takeIf { it.isValid }
+                persistSnapshotIfEligible(key, bitmap)
+            }
             if (setBitmap) views.imgAlbum?.setImageBitmap(bitmap)
             // FIX-AUDIT-5: solo extraer Palette si el fondo dinámico está activo en modo música.
             if (stateProvider()?.esCaratulaParaPalette == true && prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC) {
@@ -183,28 +273,32 @@ class HomeAlbumArtController(
     private fun manejarSinCaratula() {
         if (musicManager.esRadioActiva()) {
             albumFallbackJob?.cancel()
-            hasRealAlbumArt = false
+            albumFallbackJob = null
+            hasVisibleAlbumArt = false
+            visibleArtworkKey = null
             onShowRadioIcon(musicManager.state.value.paqueteApp)
             return
         }
-        if (debeMantenerCaratulaDuranteTransicion()) {
-            programarFallbackCaratula()
-            return
-        }
-        aplicarPlaceholderMusica()
+        programarFallbackCaratula()
     }
-
-    private fun debeMantenerCaratulaDuranteTransicion(): Boolean =
-        stateProvider()?.reproduciendo == true &&
-            hasRealAlbumArt &&
-            !fmTunerActive() &&
-            views.imgAlbum?.drawable != null
 
     private fun programarFallbackCaratula() {
         albumFallbackJob?.cancel()
+        val delayMs = AlbumArtSnapshotPolicy.missingArtworkDelay(
+            hasVisibleArtwork = hasVisibleAlbumArt && views.imgAlbum?.drawable != null,
+            isPlaying = stateProvider()?.reproduciendo == true
+        )
+        if (delayMs == null) {
+            albumFallbackJob = null
+            return
+        }
         albumFallbackJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            delay(ALBUM_ART_HANDOFF_TIMEOUT_MS)
-            if (isActive && !isActivityDestroyed() && debeMantenerCaratulaDuranteTransicion()) {
+            delay(delayMs)
+            val keepVisibleWhilePaused = AlbumArtSnapshotPolicy.missingArtworkDelay(
+                hasVisibleArtwork = hasVisibleAlbumArt && views.imgAlbum?.drawable != null,
+                isPlaying = stateProvider()?.reproduciendo == true
+            ) == null
+            if (isActive && !isActivityDestroyed() && !keepVisibleWhilePaused) {
                 aplicarPlaceholderMusica()
             }
         }
@@ -212,7 +306,9 @@ class HomeAlbumArtController(
 
     private fun aplicarPlaceholderMusica() {
         albumFallbackJob?.cancel()
-        hasRealAlbumArt = false
+        albumFallbackJob = null
+        hasVisibleAlbumArt = false
+        visibleArtworkKey = null
         paletteJob?.cancel()
         blurJob?.cancel()
         dynamicMusicPaletteApplied = false
@@ -220,6 +316,47 @@ class HomeAlbumArtController(
         views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         onApplyTheme()
         views.albumGlowView?.setImageDrawable(null)
+    }
+
+    private fun clearArtworkFromDifferentSource(nextKey: AlbumArtSnapshotKey) {
+        if (visibleArtworkKey == null || visibleArtworkKey == nextKey) return
+        hasVisibleAlbumArt = false
+        visibleArtworkKey = null
+        paletteJob?.cancel()
+        blurJob?.cancel()
+        dynamicMusicPaletteApplied = false
+        views.imgAlbum?.setImageDrawable(null)
+        views.albumGlowView?.setImageDrawable(null)
+        views.animatedBackground?.visibility =
+            if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
+        onApplyTheme()
+        vinylController.onNewAlbumArt(hasBitmap = false)
+    }
+
+    private fun snapshotKeyFor(state: MusicManager.MusicState): AlbumArtSnapshotKey {
+        val packageName = state.paqueteApp.ifBlank {
+            profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, "")
+        }
+        return AlbumArtSnapshotKey(profilePrefs.activeProfile, packageName)
+    }
+
+    private fun persistSnapshotIfEligible(
+        key: AlbumArtSnapshotKey,
+        bitmap: Bitmap
+    ) {
+        if (stateProvider()?.esCaratulaParaPalette != true || !key.isValid) return
+        val write = SnapshotWrite(
+            key = key,
+            bitmapIdentity = System.identityHashCode(bitmap),
+            bitmapGeneration = bitmap.generationId
+        )
+        if (write == lastSnapshotWrite) return
+
+        lastSnapshotWrite = write
+        albumSnapshotWriteJob?.cancel()
+        albumSnapshotWriteJob = lifecycleScope.launch(DispatcherProvider.io) {
+            snapshotStore.write(key, bitmap)
+        }
     }
 
     private fun aplicarFondoDinamico(bitmap: Bitmap) {
@@ -279,7 +416,9 @@ class HomeAlbumArtController(
         }
     }
 
-    companion object {
-        private const val ALBUM_ART_HANDOFF_TIMEOUT_MS = 8_000L
-    }
+    private data class SnapshotWrite(
+        val key: AlbumArtSnapshotKey,
+        val bitmapIdentity: Int,
+        val bitmapGeneration: Int
+    )
 }
