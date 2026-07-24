@@ -15,9 +15,12 @@ internal class MusicStatePublicationController(
     private val currentGeneration: () -> Long,
     private val stateSink: MutableStateFlow<MusicManager.MusicState>,
     private val artworkSink: MutableStateFlow<android.graphics.Bitmap?>,
+    private val publicationSink: MutableStateFlow<MusicArtworkPublication>,
     private val applyOptimism: (MusicManager.MusicState) -> MusicManager.MusicState,
     private val logMetadataTransition: (String, MetadataOrigin, PlaybackStatus) -> Unit
 ) {
+    private var publicationRevision = 0L
+
     fun publishController(
         generation: Long,
         packageName: String,
@@ -30,6 +33,7 @@ internal class MusicStatePublicationController(
             val publishedState = applyOptimism(result.state)
             stateSink.value = publishedState
             artworkSink.value = result.caratula
+            publishArtwork(packageName, publishedState, result.caratula)
             logMetadataTransition(packageName, publishedState.metadataOrigin, publishedState.playbackStatus)
         }
     }
@@ -45,6 +49,7 @@ internal class MusicStatePublicationController(
             val publishedState = applyOptimism(state)
             stateSink.value = publishedState
             artworkSink.value = null
+            publishArtwork(packageName, publishedState, null)
             logMetadataTransition(packageName, publishedState.metadataOrigin, publishedState.playbackStatus)
         }
     }
@@ -56,6 +61,35 @@ internal class MusicStatePublicationController(
         synchronized(publicationLock) {
             if (generation != currentGeneration()) return
             stateSink.value = state
+            publishArtwork(state.paqueteApp, state, null)
         }
+    }
+
+    fun clear() {
+        synchronized(publicationLock) {
+            val state = MusicManager.MusicState()
+            stateSink.value = state
+            artworkSink.value = null
+            publishArtwork("", state, null)
+        }
+    }
+
+    private fun publishArtwork(
+        packageName: String,
+        state: MusicManager.MusicState,
+        artwork: android.graphics.Bitmap?
+    ) {
+        publicationRevision++
+        publicationSink.value = MusicArtworkPublication(
+            source = MusicArtworkSource(
+                packageName = state.paqueteApp.ifBlank { packageName },
+                title = state.titulo,
+                artist = state.artista,
+                album = state.album,
+                revision = publicationRevision
+            ),
+            state = state,
+            artwork = artwork
+        )
     }
 }

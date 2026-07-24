@@ -1,7 +1,9 @@
 package com.ruben.launcherruby.features.music.artwork
 
+import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,14 +57,40 @@ class AlbumArtSnapshotPolicyTest {
     }
 
     @Test fun coldStartWithoutVisibleArtwork_usesShortGrace() {
-        assertEquals(1_500L, AlbumArtSnapshotPolicy.missingArtworkDelay(false, true))
+        PlaybackStatus.entries.forEach { status ->
+            assertEquals(
+                status.name,
+                1_500L,
+                AlbumArtSnapshotPolicy.missingArtworkDelay(false, status)
+            )
+        }
     }
 
-    @Test fun playingWithVisibleArtwork_usesHandoffTimeout() {
-        assertEquals(8_000L, AlbumArtSnapshotPolicy.missingArtworkDelay(true, true))
+    @Test fun playingOrBufferingWithVisibleArtwork_usesHandoffTimeout() {
+        assertEquals(
+            8_000L,
+            AlbumArtSnapshotPolicy.missingArtworkDelay(true, PlaybackStatus.PLAYING)
+        )
+        assertEquals(
+            8_000L,
+            AlbumArtSnapshotPolicy.missingArtworkDelay(true, PlaybackStatus.BUFFERING)
+        )
     }
 
     @Test fun pausedWithVisibleArtwork_doesNotReplaceIt() {
-        assertEquals(null, AlbumArtSnapshotPolicy.missingArtworkDelay(true, false))
+        assertNull(
+            AlbumArtSnapshotPolicy.missingArtworkDelay(true, PlaybackStatus.PAUSED)
+        )
+    }
+
+    @Test fun inactiveOrDisconnectedWithVisibleArtwork_usesShortGrace() {
+        assertEquals(
+            1_500L,
+            AlbumArtSnapshotPolicy.missingArtworkDelay(true, PlaybackStatus.IDLE)
+        )
+        assertEquals(
+            1_500L,
+            AlbumArtSnapshotPolicy.missingArtworkDelay(true, PlaybackStatus.DISCONNECTED)
+        )
     }
 }

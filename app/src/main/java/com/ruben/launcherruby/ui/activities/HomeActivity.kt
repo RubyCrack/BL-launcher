@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.location.Location
@@ -510,7 +509,6 @@ class HomeActivity : AppCompatActivity() {
             profilePrefs     = profilePrefs,
             views            = views,
             musicManager     = musicManager,
-            stateProvider    = { ultimoEstado },
             vinylController  = vinylController,
             fmTunerActive    = { fmTunerModeActive },
             isActivityDestroyed = { isDestroyed || isFinishing },
@@ -518,7 +516,6 @@ class HomeActivity : AppCompatActivity() {
             onApplyCanvasMode   = ::aplicarModoCanvasMusical,
             onApplyProgressColor = ::aplicarColorProgreso,
             onSyncLeds          = ::sincronizarLedsFisicos,
-            onShowRadioIcon     = ::mostrarIconoRadioEnCaratula,
             accentColor         = ::colorAcentoActual,
             decorativeEffectsAllowed = ::isStartupMotionAllowed
         )
@@ -533,7 +530,6 @@ class HomeActivity : AppCompatActivity() {
     // radio que cambia de paquete en ráfaga se acumulaban varios decodes simultáneos aunque
     // solo el último se usara. Job único: se cancela el anterior antes de lanzar el nuevo.
     private var iconJob: Job? = null
-    private var radioArtJob: Job? = null
 
     // FIX v3.4.5: Gating de Telemetría.
     private var ultimoUpdateVisualTacho = 0L
@@ -620,6 +616,7 @@ class HomeActivity : AppCompatActivity() {
             }
             is ProfileSessionCoordinator.StartupAction.LaunchProfile -> {
                 profilePrefs.setActiveProfile(action.profile)
+                if (!initialCreate) albumArtController.onActiveProfileChanged()
                 val configuredPackage = prefs.getString(
                     MainProfileLaunchPolicy.packagePreferenceKey(action.profile),
                     null
@@ -974,6 +971,7 @@ class HomeActivity : AppCompatActivity() {
             recreate()
             return
         }
+        albumArtController.onActiveProfileChanged()
         mapManager?.reanudar()
         when (
             HomeStartupResumePolicy.resolve(
@@ -1119,7 +1117,6 @@ class HomeActivity : AppCompatActivity() {
         radioWaveController.detener()
         phoneCardController.stop() // Limpieza defensiva explícita (también está en onPause)
         iconJob?.cancel()
-        radioArtJob?.cancel()
         mapFusionController.stop()
         detenerGPS()
         mapManager?.liberar()
@@ -1301,8 +1298,8 @@ class HomeActivity : AppCompatActivity() {
         fmTunerModeActive = activar
 
         // La radio nativa sin carátula se muestra como una pista normal: el icono de la app
-        // de radio ocupa el hueco de la carátula (lo carga mostrarIconoRadioEnCaratula /
-        // manejarSinCaratula), con el nombre RDS como título, la frecuencia como subtítulo,
+        // de radio ocupa el hueco de la carátula (lo carga HomeAlbumArtController), con el
+        // nombre RDS como título, la frecuencia como subtítulo,
         // su onda y los controles de emisora. (Antes este modo ocultaba la carátula y mostraba
         // texto gigante de sintonizador.)
         views.albumCard?.apply { animate().cancel(); visibility = View.VISIBLE; alpha = 1f }
@@ -1320,7 +1317,6 @@ class HomeActivity : AppCompatActivity() {
 
         restablecerTextoCancion()
         configurarRadioWaveSintonizador(activar)
-        if (activar) mostrarIconoRadioEnCaratula(state.paqueteApp)
     }
 
     /** Restaura tipografía/tamaño normales del título y artista (sin modo tuner gigante). */
@@ -1333,28 +1329,6 @@ class HomeActivity : AppCompatActivity() {
         }
         if (artistTextNormalSizePx > 0f) {
             views.txtArtistAndAlbum?.setTextSize(TypedValue.COMPLEX_UNIT_PX, artistTextNormalSizePx)
-        }
-    }
-
-    /** Carga el icono de la app de radio en el hueco de la carátula (radio sin artwork real). */
-    private fun mostrarIconoRadioEnCaratula(paquete: String) {
-        val img = views.imgAlbum ?: return
-        AppIconCache[paquete]?.let { img.setImageDrawable(it); return }
-        if (paquete.isEmpty()) {
-            img.setImageResource(R.drawable.ic_music_note)
-            return
-        }
-        radioArtJob?.cancel()
-        radioArtJob = lifecycleScope.launch {
-            val icon = withContext(DispatcherProvider.io) {
-                AppIconCache.load(applicationContext, paquete)
-            }
-            if (isDestroyed || !musicManager.esRadioActiva()) return@launch
-            if (icon != null) {
-                img.setImageDrawable(icon)
-            } else {
-                img.setImageResource(R.drawable.ic_music_note)
-            }
         }
     }
 
@@ -1398,8 +1372,8 @@ class HomeActivity : AppCompatActivity() {
                 launch { musicManager.state.collectLatest { onMusicStateChanged(it) } }
                 launch { viewModel.weatherUiState.collectLatest { onWeatherUiStateChanged(it) } }
                 launch { viewModel.telemetryUiState.collectLatest { onTelemetryUiStateChanged(it) } }
-                launch { musicManager.caratulaFlow.collectLatest { bitmap ->
-                    albumArtController.onAlbumArtReceived(bitmap)
+                launch { musicManager.artworkPublicationFlow.collectLatest { publication ->
+                    albumArtController.onMusicPublication(publication)
                     if (ui is Binding.Card) (views.btnPlayPause as? android.widget.ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.BLACK)
                 }}
                 launch { com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }
@@ -1662,7 +1636,6 @@ class HomeActivity : AppCompatActivity() {
 
     private fun onMusicStateChanged(state: MusicManager.MusicState) {
         ultimoEstado = state
-        albumArtController.onMusicStateChanged(state)
         ultimoTimestamp = SystemClock.elapsedRealtime()
         actualizarVisibilidadControles(state)
         actualizarModoRadioFmNativa(state)

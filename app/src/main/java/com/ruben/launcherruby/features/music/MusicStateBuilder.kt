@@ -175,6 +175,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
                 paqueteApp = inp.paqueteVisual,
                 appName = inp.appName,
                 esCaratulaParaPalette = false,
+                esRadio = true,
                 esRadioNativaSinCaratula = true,
                 frecuenciaRadio = frecuencia,
                 radioSeeking = inp.nativeRadioSeeking,
@@ -192,6 +193,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
                 paqueteApp = inp.paqueteVisual,
                 appName = inp.appName,
                 esCaratulaParaPalette = !esGenerica,
+                esRadio = true,
                 playbackStatus = inp.playbackStatus,
                 metadataOrigin = inp.metadataOrigin
             ).also { ultimoEstadoRadioValido = it }
@@ -207,6 +209,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
                     paqueteApp = inp.paqueteVisual,
                     appName = inp.appName,
                     esCaratulaParaPalette = false,
+                    esRadio = true,
                     playbackStatus = inp.playbackStatus,
                     metadataOrigin = inp.metadataOrigin
                 )

@@ -1,6 +1,6 @@
 # Continuidad persistente de carátulas en Home
 
-**Fecha:** 2026-07-24  
+**Fecha:** 2026-07-24
 **Estado:** Diseño aprobado
 
 ## Objetivo

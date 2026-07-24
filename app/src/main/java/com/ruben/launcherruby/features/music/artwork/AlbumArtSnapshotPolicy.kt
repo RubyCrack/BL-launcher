@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.features.music.artwork
 
+import com.ruben.launcherruby.features.music.policy.PlaybackStatus
+
 data class AlbumArtSnapshotKey(val profileId: String, val packageName: String) {
     val normalizedProfile = profileId.trim().uppercase()
     val normalizedPackage = packageName.trim().lowercase()
@@ -28,9 +30,14 @@ object AlbumArtSnapshotPolicy {
     ) = requested.isValid && requested == active &&
         realArtworkVersionAtRequest == currentRealArtworkVersion
 
-    fun missingArtworkDelay(hasVisibleArtwork: Boolean, isPlaying: Boolean): Long? = when {
-        hasVisibleArtwork && !isPlaying -> null
-        hasVisibleArtwork -> HANDOFF_TIMEOUT_MS
+    fun missingArtworkDelay(
+        hasVisibleArtwork: Boolean,
+        playbackStatus: PlaybackStatus
+    ): Long? = when {
+        !hasVisibleArtwork -> INITIAL_PLACEHOLDER_GRACE_MS
+        playbackStatus == PlaybackStatus.PAUSED -> null
+        playbackStatus == PlaybackStatus.PLAYING ||
+            playbackStatus == PlaybackStatus.BUFFERING -> HANDOFF_TIMEOUT_MS
         else -> INITIAL_PLACEHOLDER_GRACE_MS
     }
 }

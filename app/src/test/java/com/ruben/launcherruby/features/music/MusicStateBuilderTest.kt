@@ -17,6 +17,7 @@ class MusicStateBuilderTest {
         assertEquals("Rock FM", state.titulo)
         assertEquals("100.3 MHz", state.artista)
         assertEquals("100.3 MHz", state.frecuenciaRadio)
+        assertEquals(true, state.esRadio)
     }
 
     @Test fun nativeRadio_withoutRds_promotesFrequencyToTitle() {

@@ -134,7 +134,8 @@ class MusicManager(
         val repeatMode: Int = android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE,
         val soportaShuffle: Boolean = false,
         val soportaRepeat: Boolean = false,
-        val soportaSeek: Boolean = false
+        val soportaSeek: Boolean = false,
+        val esRadio: Boolean = false
     )
 
     companion object {
@@ -322,6 +323,10 @@ class MusicManager(
     private val _caratula = MutableStateFlow<Bitmap?>(null)
     val caratulaFlow: StateFlow<Bitmap?> = _caratula.asStateFlow()
 
+    private val _artworkPublication = MutableStateFlow(MusicArtworkPublication())
+    val artworkPublicationFlow: StateFlow<MusicArtworkPublication> =
+        _artworkPublication.asStateFlow()
+
     private var scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
 
     private val updateSignal = MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -339,6 +344,7 @@ class MusicManager(
         currentGeneration = { lifecycleGeneration.get() },
         stateSink = _state,
         artworkSink = _caratula,
+        publicationSink = _artworkPublication,
         applyOptimism = ::conOptimismoPlayPause,
         logMetadataTransition = ::logMetadataTransition
     )
@@ -500,8 +506,7 @@ class MusicManager(
         scope.cancel()
 
         synchronized(publicationLock) {
-            _state.value    = MusicState()
-            _caratula.value = null
+            statePublisher.clear()
             stateBuilder.reset()
             playbackSnapshotResolver.reset()
             optimisticPlayPause.reset()
@@ -1031,11 +1036,13 @@ class MusicManager(
             } ?: ""
             // Cambiar a Main para escribir en _state y publicar al UI
             withContext(DispatcherProvider.main) {
+                val nativeRadioActive = fuenteEsRadioNativa(packageName)
                 statePublisher.publishNoControllerFallback(
                     generation = generation,
                     state = MusicState(
                         paqueteApp = packageName,
-                        appName = packageName.takeIf { it.isNotBlank() }?.let(::obtenerNombreApp).orEmpty()
+                        appName = packageName.takeIf { it.isNotBlank() }?.let(::obtenerNombreApp).orEmpty(),
+                        esRadio = nativeRadioActive
                     )
                 )
             }

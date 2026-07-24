@@ -66,4 +66,70 @@ class AlbumArtSnapshotFilePolicyTest {
             )
         )
     }
+
+    @Test fun cleanup_deletesExpiredSnapshotAndKeepsFreshSnapshot() {
+        val nowMs = 50_000L + AlbumArtSnapshotPolicy.MAX_AGE_MS
+        val snapshotName = "${AlbumArtSnapshotFilePolicy.fileStem(
+            AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        )}.jpg"
+
+        assertTrue(
+            AlbumArtSnapshotFilePolicy.shouldDeleteDuringSweep(
+                fileName = snapshotName,
+                lastModifiedMs = nowMs - AlbumArtSnapshotPolicy.MAX_AGE_MS - 1L,
+                nowMs = nowMs,
+                activeTemporaryFileName = null
+            )
+        )
+        assertFalse(
+            AlbumArtSnapshotFilePolicy.shouldDeleteDuringSweep(
+                fileName = snapshotName,
+                lastModifiedMs = nowMs - AlbumArtSnapshotPolicy.MAX_AGE_MS,
+                nowMs = nowMs,
+                activeTemporaryFileName = null
+            )
+        )
+    }
+
+    @Test fun cleanup_keepsUnrelatedFiles() {
+        assertFalse(
+            AlbumArtSnapshotFilePolicy.shouldDeleteDuringSweep(
+                fileName = "diagnostic.jpg",
+                lastModifiedMs = 1L,
+                nowMs = AlbumArtSnapshotPolicy.MAX_AGE_MS + 2L,
+                activeTemporaryFileName = null
+            )
+        )
+        assertFalse(
+            AlbumArtSnapshotFilePolicy.shouldDeleteDuringSweep(
+                fileName = "notes.txt",
+                lastModifiedMs = 1L,
+                nowMs = AlbumArtSnapshotPolicy.MAX_AGE_MS + 2L,
+                activeTemporaryFileName = null
+            )
+        )
+    }
+
+    @Test fun cleanup_deletesOrphanTemporaryButKeepsActiveOperationTemporary() {
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val orphan = AlbumArtSnapshotFilePolicy.temporaryFileName(key, "old-operation")
+        val active = AlbumArtSnapshotFilePolicy.temporaryFileName(key, "active-operation")
+
+        assertTrue(
+            AlbumArtSnapshotFilePolicy.shouldDeleteDuringSweep(
+                fileName = orphan,
+                lastModifiedMs = 1L,
+                nowMs = 2L,
+                activeTemporaryFileName = active
+            )
+        )
+        assertFalse(
+            AlbumArtSnapshotFilePolicy.shouldDeleteDuringSweep(
+                fileName = active,
+                lastModifiedMs = 1L,
+                nowMs = 2L,
+                activeTemporaryFileName = active
+            )
+        )
+    }
 }

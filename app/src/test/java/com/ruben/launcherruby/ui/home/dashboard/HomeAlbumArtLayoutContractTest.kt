@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -29,6 +30,45 @@ class HomeAlbumArtLayoutContractTest {
             "Home artwork collector delegates to a second writer",
             homeActivity.contains("cruisePanel?.onAlbumArt(bitmap)")
         )
+    }
+
+    @Test
+    fun homeConsumesTheImmutableArtworkPublicationInsteadOfTheBitmapFlow() {
+        val homeActivity = File(
+            "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+        ).readText()
+
+        assertTrue(homeActivity.contains("musicManager.artworkPublicationFlow.collectLatest"))
+        assertFalse(homeActivity.contains("musicManager.caratulaFlow.collectLatest"))
+    }
+
+    @Test
+    fun albumArtControllerOwnsRadioIconRendering() {
+        val homeActivity = File(
+            "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+        ).readText()
+        val controller = File(
+            "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
+        ).readText()
+
+        assertFalse(homeActivity.contains("mostrarIconoRadioEnCaratula"))
+        assertFalse(controller.contains("onShowRadioIcon"))
+        assertTrue(controller.contains("AppIconCache.load(appContext"))
+    }
+
+    @Test
+    fun trimMemoryCancelsAndReleasesSnapshotJobsWithoutRecyclingViewBitmaps() {
+        val controller = File(
+            "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
+        ).readText()
+        val trimMemory = controller.substringAfter("fun onTrimMemory()")
+            .substringBefore("// ── Lógica interna")
+
+        assertTrue(trimMemory.contains("albumSnapshotReadJob?.cancel()"))
+        assertTrue(trimMemory.contains("albumSnapshotWriteJob?.cancel()"))
+        assertTrue(trimMemory.contains("albumSnapshotReadJob = null"))
+        assertTrue(trimMemory.contains("albumSnapshotWriteJob = null"))
+        assertFalse(trimMemory.contains(".recycle()"))
     }
 
     private fun openingTag(layout: String, id: String): String {

@@ -23,10 +23,27 @@ object AlbumArtSnapshotFilePolicy {
     fun temporaryFileName(key: AlbumArtSnapshotKey, operationId: String): String =
         "${fileStem(key)}_${sha256(operationId)}.tmp"
 
+    fun shouldDeleteDuringSweep(
+        fileName: String,
+        lastModifiedMs: Long,
+        nowMs: Long,
+        activeTemporaryFileName: String?
+    ): Boolean = when {
+        fileName == activeTemporaryFileName -> false
+        fileName.startsWith(FILE_PREFIX) && fileName.endsWith(TEMPORARY_SUFFIX) -> true
+        fileName.startsWith(FILE_PREFIX) && fileName.endsWith(SNAPSHOT_SUFFIX) ->
+            !AlbumArtSnapshotPolicy.isFresh(lastModifiedMs, nowMs)
+        else -> false
+    }
+
     private fun sha256(value: String): String =
         MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(StandardCharsets.UTF_8))
             .joinToString("") { byte -> "%02x".format(byte) }
+
+    private const val FILE_PREFIX = "album_art_"
+    private const val SNAPSHOT_SUFFIX = ".jpg"
+    private const val TEMPORARY_SUFFIX = ".tmp"
 }
 
 class AlbumArtSnapshotStore(context: Context) {
@@ -71,6 +88,7 @@ class AlbumArtSnapshotStore(context: Context) {
             directory,
             AlbumArtSnapshotFilePolicy.temporaryFileName(key, UUID.randomUUID().toString())
         )
+        sweepExpiredAndTemporaryFiles(temporary.name)
         val prepared = scaleForSnapshot(bitmap)
 
         try {
@@ -86,6 +104,23 @@ class AlbumArtSnapshotStore(context: Context) {
 
     private fun snapshotFile(key: AlbumArtSnapshotKey): File =
         File(directory, "${AlbumArtSnapshotFilePolicy.fileStem(key)}.jpg")
+
+    private fun sweepExpiredAndTemporaryFiles(activeTemporaryFileName: String) {
+        val nowMs = System.currentTimeMillis()
+        directory.listFiles()?.forEach { file ->
+            if (
+                file.isFile &&
+                AlbumArtSnapshotFilePolicy.shouldDeleteDuringSweep(
+                    fileName = file.name,
+                    lastModifiedMs = file.lastModified(),
+                    nowMs = nowMs,
+                    activeTemporaryFileName = activeTemporaryFileName
+                )
+            ) {
+                file.delete()
+            }
+        }
+    }
 
     private fun decodeSnapshot(snapshot: File): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
