@@ -56,7 +56,7 @@ class HomeAlbumArtHandoffStateTest {
         val initial = state.onPublication(pausedSource, key, PlaybackStatus.PAUSED)!!
         val replay = state.onPublication(pausedSource, key, PlaybackStatus.PAUSED)!!
         val resumed = state.onPublication(
-            source(revision = 2L),
+            pausedSource,
             key,
             PlaybackStatus.PLAYING
         )!!
@@ -66,6 +66,19 @@ class HomeAlbumArtHandoffStateTest {
         assertFalse(replay.playbackStatusChanged)
         assertTrue(resumed.playbackStatusChanged)
         assertFalse(resumed.trackChanged)
+    }
+
+    @Test fun identicalIdlePublication_isReplay() {
+        val state = HomeAlbumArtHandoffState()
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val idleSource = source(revision = 1L)
+
+        state.onPublication(idleSource, key, PlaybackStatus.IDLE)
+        val replay = state.onPublication(idleSource, key, PlaybackStatus.IDLE)!!
+
+        assertTrue(replay.isReplay)
+        assertFalse(replay.playbackStatusChanged)
+        assertFalse(replay.trackChanged)
     }
 
     @Test fun currentRequest_isAcceptedAndTracksActiveKey() {
@@ -183,23 +196,122 @@ class HomeAlbumArtHandoffStateTest {
         )
     }
 
-    @Test fun nullArtwork_doesNotAdvanceAcceptedTitleForLaterCrossfade() {
-        val titles = HomeAcceptedArtworkTitleState()
+    @Test fun nullArtwork_doesNotAdvanceAcceptedTrackForLaterCrossfade() {
+        val tracks = HomeAcceptedArtworkTrackState()
 
-        assertTrue(titles.onArtwork("First", acceptedRealArtwork = true))
-        assertFalse(titles.onArtwork("Second", acceptedRealArtwork = false))
-        assertTrue(titles.onArtwork("Second", acceptedRealArtwork = true))
+        assertTrue(tracks.onArtwork(source(1L, title = "First"), acceptedRealArtwork = true))
+        assertFalse(tracks.onArtwork(source(2L, title = "Second"), acceptedRealArtwork = false))
+        assertTrue(tracks.onArtwork(source(3L, title = "Second"), acceptedRealArtwork = true))
+    }
+
+    @Test fun sameTitleWithDifferentSourceArtistOrAlbum_isANewTrackForCrossfade() {
+        val original = source(
+            revision = 1L,
+            title = "Intro",
+            artist = "Artist A",
+            album = "Album A"
+        )
+        val changes = listOf(
+            original.copy(packageName = "deezer.android.app", revision = 2L),
+            original.copy(artist = "Artist B", revision = 2L),
+            original.copy(album = "Album B", revision = 2L)
+        )
+
+        changes.forEach { changed ->
+            val tracks = HomeAcceptedArtworkTrackState()
+            assertTrue(tracks.onArtwork(original, acceptedRealArtwork = true))
+            assertTrue(tracks.onArtwork(changed, acceptedRealArtwork = true))
+        }
+    }
+
+    @Test fun pausedHandoff_preservesAbsoluteDeadlineOnResume() {
+        val deadline = HomeAlbumArtDeadlineState()
+
+        assertEquals(
+            8_000L,
+            deadline.nextDelay(
+                hasVisibleArtwork = true,
+                playbackStatus = PlaybackStatus.PLAYING,
+                nowMs = 1_000L,
+                restart = true
+            )
+        )
+        assertEquals(
+            null,
+            deadline.nextDelay(
+                hasVisibleArtwork = true,
+                playbackStatus = PlaybackStatus.PAUSED,
+                nowMs = 4_000L,
+                restart = false
+            )
+        )
+        assertEquals(
+            2_500L,
+            deadline.nextDelay(
+                hasVisibleArtwork = true,
+                playbackStatus = PlaybackStatus.PLAYING,
+                nowMs = 6_500L,
+                restart = false
+            )
+        )
+    }
+
+    @Test fun handoffExpiredWhilePaused_resumesWithNoRemainingDelay() {
+        val deadline = HomeAlbumArtDeadlineState()
+        deadline.nextDelay(true, PlaybackStatus.PLAYING, nowMs = 1_000L, restart = true)
+        deadline.nextDelay(true, PlaybackStatus.PAUSED, nowMs = 4_000L, restart = false)
+
+        assertEquals(
+            0L,
+            deadline.nextDelay(
+                hasVisibleArtwork = true,
+                playbackStatus = PlaybackStatus.PLAYING,
+                nowMs = 10_000L,
+                restart = false
+            )
+        )
+    }
+
+    @Test fun repeatedIdleCheck_doesNotRearmDeadline() {
+        val deadline = HomeAlbumArtDeadlineState()
+
+        assertEquals(
+            1_500L,
+            deadline.nextDelay(true, PlaybackStatus.IDLE, nowMs = 1_000L, restart = true)
+        )
+        assertEquals(
+            1_000L,
+            deadline.nextDelay(true, PlaybackStatus.IDLE, nowMs = 1_500L, restart = false)
+        )
+    }
+
+    @Test fun trimMemory_allowsSameBitmapSnapshotToBeRetried() {
+        val writes = HomeAlbumArtSnapshotWriteState()
+        val candidate = HomeAlbumArtSnapshotWrite(
+            key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music"),
+            bitmapIdentity = 12,
+            bitmapGeneration = 7
+        )
+
+        assertTrue(writes.shouldPersist(candidate))
+        assertFalse(writes.shouldPersist(candidate))
+
+        writes.onTrimMemory()
+
+        assertTrue(writes.shouldPersist(candidate))
     }
 
     private fun source(
         revision: Long,
         packageName: String = "com.spotify.music",
-        title: String = "Track"
+        title: String = "Track",
+        artist: String = "Artist",
+        album: String = "Album"
     ) = MusicArtworkSource(
         packageName = packageName,
         title = title,
-        artist = "Artist",
-        album = "Album",
+        artist = artist,
+        album = album,
         revision = revision
     )
 }

@@ -29,14 +29,77 @@ internal object HomeAlbumArtTransitionPolicy {
     }
 }
 
-internal class HomeAcceptedArtworkTitleState {
-    private var acceptedTitle: String? = null
+internal data class HomeAlbumArtTrackIdentity(
+    val packageName: String,
+    val title: String,
+    val artist: String,
+    val album: String
+)
 
-    fun onArtwork(title: String, acceptedRealArtwork: Boolean): Boolean {
+internal class HomeAcceptedArtworkTrackState {
+    private var acceptedTrack: HomeAlbumArtTrackIdentity? = null
+
+    fun onArtwork(source: MusicArtworkSource, acceptedRealArtwork: Boolean): Boolean {
         if (!acceptedRealArtwork) return false
-        val changed = title != acceptedTitle
-        acceptedTitle = title
+        val nextTrack = source.trackIdentity()
+        val changed = nextTrack != acceptedTrack
+        acceptedTrack = nextTrack
         return changed
+    }
+}
+
+internal class HomeAlbumArtDeadlineState {
+    private var deadlineMs: Long? = null
+
+    fun nextDelay(
+        hasVisibleArtwork: Boolean,
+        playbackStatus: PlaybackStatus,
+        nowMs: Long,
+        restart: Boolean
+    ): Long? {
+        val nominalDelay = AlbumArtSnapshotPolicy.missingArtworkDelay(
+            hasVisibleArtwork = hasVisibleArtwork,
+            playbackStatus = playbackStatus
+        )
+        if (nominalDelay == null) {
+            if (restart) deadlineMs = null
+            return null
+        }
+
+        val candidateDeadline = nowMs + nominalDelay
+        val currentDeadline = deadlineMs
+        val nextDeadline = when {
+            restart || currentDeadline == null -> candidateDeadline
+            nominalDelay == AlbumArtSnapshotPolicy.INITIAL_PLACEHOLDER_GRACE_MS ->
+                minOf(currentDeadline, candidateDeadline)
+            else -> currentDeadline
+        }
+        deadlineMs = nextDeadline
+        return (nextDeadline - nowMs).coerceAtLeast(0L)
+    }
+
+    fun clear() {
+        deadlineMs = null
+    }
+}
+
+internal data class HomeAlbumArtSnapshotWrite(
+    val key: AlbumArtSnapshotKey,
+    val bitmapIdentity: Int,
+    val bitmapGeneration: Int
+)
+
+internal class HomeAlbumArtSnapshotWriteState {
+    private var lastWrite: HomeAlbumArtSnapshotWrite? = null
+
+    fun shouldPersist(write: HomeAlbumArtSnapshotWrite): Boolean {
+        if (write == lastWrite) return false
+        lastWrite = write
+        return true
+    }
+
+    fun onTrimMemory() {
+        lastWrite = null
     }
 }
 
@@ -125,8 +188,12 @@ internal class HomeAlbumArtHandoffState {
         )
 
     private fun MusicArtworkSource.isSameTrack(other: MusicArtworkSource): Boolean =
-        packageName == other.packageName &&
-            title == other.title &&
-            artist == other.artist &&
-            album == other.album
+        trackIdentity() == other.trackIdentity()
 }
+
+private fun MusicArtworkSource.trackIdentity() = HomeAlbumArtTrackIdentity(
+    packageName = packageName,
+    title = title,
+    artist = artist,
+    album = album
+)

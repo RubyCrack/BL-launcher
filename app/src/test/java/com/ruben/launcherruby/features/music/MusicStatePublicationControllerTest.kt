@@ -135,4 +135,57 @@ class MusicStatePublicationControllerTest {
         assertEquals("optimistic:Second", second.source.title)
         assertEquals(first.source.revision + 1L, second.source.revision)
     }
+
+    @Test fun identicalIdleCallbacks_keepRevisionStableForReplay() {
+        val idle = MusicStateBuilder.Result(
+            state = MusicManager.MusicState(
+                titulo = "Track",
+                artista = "Artist",
+                album = "Album",
+                paqueteApp = "com.spotify.music",
+                playbackStatus = PlaybackStatus.IDLE
+            ),
+            caratula = null
+        )
+
+        publisher.publishController(7L, "com.spotify.music", idle)
+        val first = publicationFlow.value
+        publisher.publishController(7L, "com.spotify.music", idle)
+        val replay = publicationFlow.value
+
+        assertEquals(first.source, replay.source)
+        assertEquals(first.source.revision, replay.source.revision)
+    }
+
+    @Test fun artworkIdentityChanges_incrementRevisionIncludingNullTransitions() {
+        val revisions = MusicArtworkRevisionState()
+        val withoutArtwork = semanticIdentity(artwork = null)
+        val firstArtwork = semanticIdentity(
+            artwork = MusicArtworkBitmapIdentity(instanceId = 11, generationId = 4)
+        )
+        val changedGeneration = semanticIdentity(
+            artwork = MusicArtworkBitmapIdentity(instanceId = 11, generationId = 5)
+        )
+        val differentArtwork = semanticIdentity(
+            artwork = MusicArtworkBitmapIdentity(instanceId = 12, generationId = 5)
+        )
+
+        assertEquals(1L, revisions.revisionFor(withoutArtwork))
+        assertEquals(1L, revisions.revisionFor(withoutArtwork))
+        assertEquals(2L, revisions.revisionFor(firstArtwork))
+        assertEquals(2L, revisions.revisionFor(firstArtwork))
+        assertEquals(3L, revisions.revisionFor(changedGeneration))
+        assertEquals(4L, revisions.revisionFor(differentArtwork))
+        assertEquals(5L, revisions.revisionFor(withoutArtwork))
+    }
+
+    private fun semanticIdentity(
+        artwork: MusicArtworkBitmapIdentity?
+    ) = MusicArtworkSemanticIdentity(
+        packageName = "com.spotify.music",
+        title = "Track",
+        artist = "Artist",
+        album = "Album",
+        artwork = artwork
+    )
 }

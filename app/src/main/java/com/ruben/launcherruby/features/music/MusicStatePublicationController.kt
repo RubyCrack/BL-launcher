@@ -19,7 +19,7 @@ internal class MusicStatePublicationController(
     private val applyOptimism: (MusicManager.MusicState) -> MusicManager.MusicState,
     private val logMetadataTransition: (String, MetadataOrigin, PlaybackStatus) -> Unit
 ) {
-    private var publicationRevision = 0L
+    private val artworkRevisionState = MusicArtworkRevisionState()
 
     fun publishController(
         generation: Long,
@@ -79,14 +79,28 @@ internal class MusicStatePublicationController(
         state: MusicManager.MusicState,
         artwork: android.graphics.Bitmap?
     ) {
-        publicationRevision++
-        publicationSink.value = MusicArtworkPublication(
-            source = MusicArtworkSource(
-                packageName = state.paqueteApp.ifBlank { packageName },
+        val resolvedPackageName = state.paqueteApp.ifBlank { packageName }
+        val revision = artworkRevisionState.revisionFor(
+            MusicArtworkSemanticIdentity(
+                packageName = resolvedPackageName,
                 title = state.titulo,
                 artist = state.artista,
                 album = state.album,
-                revision = publicationRevision
+                artwork = artwork?.let {
+                    MusicArtworkBitmapIdentity(
+                        instanceId = System.identityHashCode(it),
+                        generationId = it.generationId
+                    )
+                }
+            )
+        )
+        publicationSink.value = MusicArtworkPublication(
+            source = MusicArtworkSource(
+                packageName = resolvedPackageName,
+                title = state.titulo,
+                artist = state.artista,
+                album = state.album,
+                revision = revision
             ),
             state = state,
             artwork = artwork

@@ -7,6 +7,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.TransitionDrawable
+import android.os.SystemClock
 import android.view.View
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.R
@@ -18,7 +19,6 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicArtworkPublication
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotKey
-import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotPolicy
 import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotStore
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.hardware.apps.AppIconCache
@@ -75,7 +75,9 @@ class HomeAlbumArtController(
     private var blurJob: Job? = null
     private var paletteJob: Job? = null
     private val handoffState = HomeAlbumArtHandoffState()
-    private val acceptedArtworkTitles = HomeAcceptedArtworkTitleState()
+    private val acceptedArtworkTracks = HomeAcceptedArtworkTrackState()
+    private val albumArtDeadline = HomeAlbumArtDeadlineState()
+    private val snapshotWriteState = HomeAlbumArtSnapshotWriteState()
     private val snapshotStore = AlbumArtSnapshotStore(appContext)
     private var visibleArtworkKey: AlbumArtSnapshotKey? = null
     private var visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
@@ -83,7 +85,6 @@ class HomeAlbumArtController(
     private var currentPublicationToken: HomeAlbumArtHandoffState.PublicationToken? = null
     private var pendingRadioIconKey: AlbumArtSnapshotKey? = null
     private var lastRenderedArtwork: RenderedArtwork? = null
-    private var lastSnapshotWrite: SnapshotWrite? = null
 
     // ── Puntos de entrada públicos ────────────────────────────────────────
 
@@ -106,7 +107,13 @@ class HomeAlbumArtController(
             nextPlaybackStatus = publication.state.playbackStatus,
             hasRealArtwork = publication.artwork != null
         ) ?: return
-        if (transition.isReplay) return
+        if (transition.isReplay) {
+            latestPublication = publication
+            publication.artwork?.let { bitmap ->
+                persistSnapshotIfEligible(key, publication.state, bitmap)
+            }
+            return
+        }
 
         latestPublication = publication
         currentPublicationToken = transition.token
@@ -129,6 +136,7 @@ class HomeAlbumArtController(
             albumSnapshotReadJob = null
             albumFallbackJob?.cancel()
             albumFallbackJob = null
+            albumArtDeadline.clear()
             handoffState.invalidateSnapshotRequests()
             showRadioIcon(
                 packageName = publication.source.packageName.ifBlank { key.packageName },
@@ -157,7 +165,7 @@ class HomeAlbumArtController(
             albumSnapshotReadJob = null
         }
         if (startsNewHandoff || transition.playbackStatusChanged) {
-            programarFallbackCaratula()
+            programarFallbackCaratula(restartDeadline = startsNewHandoff)
         }
         if (startsNewHandoff && !hasVisibleAlbumArt) {
             loadSnapshot(key)
@@ -190,12 +198,14 @@ class HomeAlbumArtController(
             albumSnapshotReadJob?.cancel()
             albumSnapshotReadJob = null
             handoffState.onRealArtwork()
+            albumArtDeadline.clear()
+            persistSnapshotIfEligible(key, publication.state, bitmap)
             scheduleInactiveFallback(publication.state.playbackStatus)
             return
         }
         lastRenderedArtwork = renderedArtwork
-        val isNewSong = acceptedArtworkTitles.onArtwork(
-            title = publication.source.title,
+        val isNewSong = acceptedArtworkTracks.onArtwork(
+            source = publication.source,
             acceptedRealArtwork = true
         )
         val doCrossfade = decorativeEffectsAllowed() &&
@@ -242,7 +252,7 @@ class HomeAlbumArtController(
             playbackStatus == PlaybackStatus.IDLE ||
             playbackStatus == PlaybackStatus.DISCONNECTED
         ) {
-            programarFallbackCaratula()
+            programarFallbackCaratula(restartDeadline = true)
         }
     }
 
@@ -279,7 +289,7 @@ class HomeAlbumArtController(
         albumSnapshotWriteJob?.cancel()
         albumSnapshotReadJob = null
         albumSnapshotWriteJob = null
-        lastSnapshotWrite = null
+        snapshotWriteState.onTrimMemory()
         cachePaletteResult = null
         cachePaletteKey = -1L
         dynamicMusicPaletteApplied = false
@@ -305,6 +315,7 @@ class HomeAlbumArtController(
             albumSnapshotReadJob?.cancel()
             albumSnapshotReadJob = null
             handoffState.onRealArtwork()
+            albumArtDeadline.clear()
             persistSnapshotIfEligible(key, state, bitmap)
         }
         if (setBitmap) views.imgAlbum?.setImageBitmap(bitmap)
@@ -362,7 +373,7 @@ class HomeAlbumArtController(
                 token = token,
                 isRealArtwork = false
             )
-            programarFallbackCaratula()
+            programarFallbackCaratula(restartDeadline = true)
         }
     }
 
@@ -427,11 +438,13 @@ class HomeAlbumArtController(
         vinylController.onNewAlbumArt(hasBitmap = false)
     }
 
-    private fun programarFallbackCaratula() {
+    private fun programarFallbackCaratula(restartDeadline: Boolean = false) {
         albumFallbackJob?.cancel()
-        val delayMs = AlbumArtSnapshotPolicy.missingArtworkDelay(
+        val delayMs = albumArtDeadline.nextDelay(
             hasVisibleArtwork = hasVisibleAlbumArt && views.imgAlbum?.drawable != null,
-            playbackStatus = latestPublication.state.playbackStatus
+            playbackStatus = latestPublication.state.playbackStatus,
+            nowMs = SystemClock.elapsedRealtime(),
+            restart = restartDeadline
         )
         if (delayMs == null) {
             albumFallbackJob = null
@@ -439,10 +452,10 @@ class HomeAlbumArtController(
         }
         albumFallbackJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
             delay(delayMs)
-            val keepVisibleWhilePaused = AlbumArtSnapshotPolicy.missingArtworkDelay(
-                hasVisibleArtwork = hasVisibleAlbumArt && views.imgAlbum?.drawable != null,
-                playbackStatus = latestPublication.state.playbackStatus
-            ) == null
+            val keepVisibleWhilePaused =
+                hasVisibleAlbumArt &&
+                    views.imgAlbum?.drawable != null &&
+                    latestPublication.state.playbackStatus == PlaybackStatus.PAUSED
             if (isActive && !isActivityDestroyed() && !keepVisibleWhilePaused) {
                 aplicarPlaceholderMusica()
             }
@@ -456,6 +469,7 @@ class HomeAlbumArtController(
         visibleArtworkKey = null
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
         lastRenderedArtwork = null
+        albumArtDeadline.clear()
         paletteJob?.cancel()
         blurJob?.cancel()
         dynamicMusicPaletteApplied = false
@@ -470,6 +484,7 @@ class HomeAlbumArtController(
         visibleArtworkKey = null
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
         lastRenderedArtwork = null
+        albumArtDeadline.clear()
         paletteJob?.cancel()
         blurJob?.cancel()
         dynamicMusicPaletteApplied = false
@@ -495,14 +510,13 @@ class HomeAlbumArtController(
         bitmap: Bitmap
     ) {
         if (!state.esCaratulaParaPalette || !key.isValid) return
-        val write = SnapshotWrite(
+        val write = HomeAlbumArtSnapshotWrite(
             key = key,
             bitmapIdentity = System.identityHashCode(bitmap),
             bitmapGeneration = bitmap.generationId
         )
-        if (write == lastSnapshotWrite) return
+        if (!snapshotWriteState.shouldPersist(write)) return
 
-        lastSnapshotWrite = write
         albumSnapshotWriteJob?.cancel()
         albumSnapshotWriteJob = lifecycleScope.launch(DispatcherProvider.io) {
             snapshotStore.write(key, bitmap)
@@ -569,12 +583,6 @@ class HomeAlbumArtController(
             if (decorativeEffectsAllowed()) onSyncLeds(themeColor)
         }
     }
-
-    private data class SnapshotWrite(
-        val key: AlbumArtSnapshotKey,
-        val bitmapIdentity: Int,
-        val bitmapGeneration: Int
-    )
 
     private data class RenderedArtwork(
         val key: AlbumArtSnapshotKey,
