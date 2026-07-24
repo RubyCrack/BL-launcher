@@ -103,6 +103,11 @@ internal class HomeAlbumArtSnapshotWriteState {
     }
 }
 
+internal data class HomeAlbumArtRenderSignature(
+    val usesRadioIcon: Boolean = false,
+    val esCaratulaParaPalette: Boolean = false
+)
+
 internal class HomeAlbumArtHandoffState {
     data class Request(
         val key: AlbumArtSnapshotKey,
@@ -120,6 +125,7 @@ internal class HomeAlbumArtHandoffState {
         val trackChanged: Boolean,
         val playbackStatusChanged: Boolean,
         val artworkPresenceChanged: Boolean,
+        val renderSignatureChanged: Boolean,
         val isReplay: Boolean
     )
 
@@ -130,6 +136,7 @@ internal class HomeAlbumArtHandoffState {
     private var publicationToken: PublicationToken? = null
     private var playbackStatus: PlaybackStatus? = null
     private var hasRealArtwork: Boolean? = null
+    private var renderSignature: HomeAlbumArtRenderSignature? = null
 
     fun activate(key: AlbumArtSnapshotKey): Request {
         activeKey = key
@@ -140,7 +147,8 @@ internal class HomeAlbumArtHandoffState {
         source: MusicArtworkSource,
         key: AlbumArtSnapshotKey,
         nextPlaybackStatus: PlaybackStatus,
-        hasRealArtwork: Boolean = false
+        hasRealArtwork: Boolean = false,
+        renderSignature: HomeAlbumArtRenderSignature = HomeAlbumArtRenderSignature()
     ): PublicationTransition? {
         val previousToken = publicationToken
         if (previousToken != null) {
@@ -158,14 +166,17 @@ internal class HomeAlbumArtHandoffState {
                 !previousToken.source.isSameTrack(source),
             playbackStatusChanged = playbackStatus != nextPlaybackStatus,
             artworkPresenceChanged = this.hasRealArtwork != hasRealArtwork,
+            renderSignatureChanged = this.renderSignature != renderSignature,
             isReplay = previousToken == nextToken &&
                 playbackStatus == nextPlaybackStatus &&
-                this.hasRealArtwork == hasRealArtwork
+                this.hasRealArtwork == hasRealArtwork &&
+                this.renderSignature == renderSignature
         )
         activeKey = key
         publicationToken = nextToken
         playbackStatus = nextPlaybackStatus
         this.hasRealArtwork = hasRealArtwork
+        this.renderSignature = renderSignature
         return transition
     }
 

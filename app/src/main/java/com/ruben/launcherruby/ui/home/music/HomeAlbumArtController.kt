@@ -101,11 +101,16 @@ class HomeAlbumArtController(
 
     fun onMusicPublication(publication: MusicArtworkPublication) {
         val key = snapshotKeyFor(publication)
+        val renderSignature = HomeAlbumArtRenderSignature(
+            usesRadioIcon = publication.state.esRadio && publication.artwork == null,
+            esCaratulaParaPalette = publication.state.esCaratulaParaPalette
+        )
         val transition = handoffState.onPublication(
             source = publication.source,
             key = key,
             nextPlaybackStatus = publication.state.playbackStatus,
-            hasRealArtwork = publication.artwork != null
+            hasRealArtwork = publication.artwork != null,
+            renderSignature = renderSignature
         ) ?: return
         if (transition.isReplay) {
             latestPublication = publication
@@ -117,7 +122,7 @@ class HomeAlbumArtController(
 
         latestPublication = publication
         currentPublicationToken = transition.token
-        val usesRadioIcon = publication.state.esRadio && publication.artwork == null
+        val usesRadioIcon = renderSignature.usesRadioIcon
         val clearedVisible = HomeAlbumArtTransitionPolicy.shouldClearVisible(
             previousKey = visibleArtworkKey,
             nextKey = key,
@@ -190,7 +195,8 @@ class HomeAlbumArtController(
             artist = publication.source.artist,
             album = publication.source.album,
             bitmapIdentity = System.identityHashCode(bitmap),
-            bitmapGeneration = bitmap.generationId
+            bitmapGeneration = bitmap.generationId,
+            esCaratulaParaPalette = publication.state.esCaratulaParaPalette
         )
         if (renderedArtwork == lastRenderedArtwork) {
             albumFallbackJob?.cancel()
@@ -591,6 +597,7 @@ class HomeAlbumArtController(
         val artist: String,
         val album: String,
         val bitmapIdentity: Int,
-        val bitmapGeneration: Int
+        val bitmapGeneration: Int,
+        val esCaratulaParaPalette: Boolean
     )
 }

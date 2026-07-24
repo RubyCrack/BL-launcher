@@ -72,13 +72,86 @@ class HomeAlbumArtHandoffStateTest {
         val state = HomeAlbumArtHandoffState()
         val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
         val idleSource = source(revision = 1L)
+        val renderSignature = HomeAlbumArtRenderSignature(
+            usesRadioIcon = false,
+            esCaratulaParaPalette = true
+        )
 
-        state.onPublication(idleSource, key, PlaybackStatus.IDLE)
-        val replay = state.onPublication(idleSource, key, PlaybackStatus.IDLE)!!
+        state.onPublication(
+            idleSource,
+            key,
+            PlaybackStatus.IDLE,
+            renderSignature = renderSignature
+        )
+        val replay = state.onPublication(
+            idleSource,
+            key,
+            PlaybackStatus.IDLE,
+            renderSignature = renderSignature
+        )!!
 
         assertTrue(replay.isReplay)
         assertFalse(replay.playbackStatusChanged)
         assertFalse(replay.trackChanged)
+        assertFalse(replay.renderSignatureChanged)
+    }
+
+    @Test fun samePublicationWithChangedRadioIconMode_isNotReplay() {
+        val state = HomeAlbumArtHandoffState()
+        val key = AlbumArtSnapshotKey("RUBEN", "com.jancar.radio")
+        val source = source(revision = 1L, packageName = "com.jancar.radio")
+
+        state.onPublication(
+            source,
+            key,
+            PlaybackStatus.IDLE,
+            renderSignature = HomeAlbumArtRenderSignature(
+                usesRadioIcon = false,
+                esCaratulaParaPalette = false
+            )
+        )
+        val changed = state.onPublication(
+            source,
+            key,
+            PlaybackStatus.IDLE,
+            renderSignature = HomeAlbumArtRenderSignature(
+                usesRadioIcon = true,
+                esCaratulaParaPalette = false
+            )
+        )!!
+
+        assertFalse(changed.isReplay)
+        assertTrue(changed.renderSignatureChanged)
+    }
+
+    @Test fun samePublicationWithChangedPaletteMode_isNotReplay() {
+        val state = HomeAlbumArtHandoffState()
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val source = source(revision = 1L)
+
+        state.onPublication(
+            source,
+            key,
+            PlaybackStatus.PLAYING,
+            hasRealArtwork = true,
+            renderSignature = HomeAlbumArtRenderSignature(
+                usesRadioIcon = false,
+                esCaratulaParaPalette = false
+            )
+        )
+        val changed = state.onPublication(
+            source,
+            key,
+            PlaybackStatus.PLAYING,
+            hasRealArtwork = true,
+            renderSignature = HomeAlbumArtRenderSignature(
+                usesRadioIcon = false,
+                esCaratulaParaPalette = true
+            )
+        )!!
+
+        assertFalse(changed.isReplay)
+        assertTrue(changed.renderSignatureChanged)
     }
 
     @Test fun currentRequest_isAcceptedAndTracksActiveKey() {
