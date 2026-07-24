@@ -1400,7 +1400,6 @@ class HomeActivity : AppCompatActivity() {
                 launch { viewModel.telemetryUiState.collectLatest { onTelemetryUiStateChanged(it) } }
                 launch { musicManager.caratulaFlow.collectLatest { bitmap ->
                     albumArtController.onAlbumArtReceived(bitmap)
-                    cruisePanel?.onAlbumArt(bitmap)
                     if (ui is Binding.Card) (views.btnPlayPause as? android.widget.ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.BLACK)
                 }}
                 launch { com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }

@@ -4,7 +4,6 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.support.v4.media.session.PlaybackStateCompat
@@ -21,8 +20,8 @@ import com.ruben.launcherruby.ui.home.WeatherUiState
  * música (mini-player) y la de tiempo (temp + hora + fuente + estado de conectividad).
  *
  * Reutiliza la infra existente en vez de reconstruirla: música desde los mismos colectores
- * globales que el widget "card" (musicUiState → [onMusicUi]; MusicState → [onMusicState];
- * caratulaFlow → [onAlbumArt]); tiempo desde weatherUiState ([onWeatherUi]); acciones directas
+ * globales que el widget "card" (musicUiState → [onMusicUi]; MusicState → [onMusicState]);
+ * tiempo desde weatherUiState ([onWeatherUi]); acciones directas
  * a [MusicManager]. La hora la pinta el ticker compartido vía views.txtClock. Sigue el patrón
  * Home*Controller (regla #5).
  */
@@ -95,15 +94,6 @@ class HomeCruisePanelController(
             }
         }
         cacheExtras = key
-    }
-
-    /** Carátula desde musicManager.caratulaFlow (ya decodificada fuera del hilo principal). */
-    fun onAlbumArt(bitmap: Bitmap?) {
-        if (bitmap != null) {
-            binding.albumArtCruise.setImageBitmap(bitmap)
-        } else {
-            binding.albumArtCruise.setImageDrawable(null)
-        }
     }
 
     /** Tiempo + fuente desde el mismo WeatherUiState que el widget card. */
