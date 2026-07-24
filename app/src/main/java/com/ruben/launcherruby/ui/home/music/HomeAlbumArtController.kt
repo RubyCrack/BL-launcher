@@ -38,6 +38,7 @@ internal class HomeAlbumArtHandoffState {
         private set
 
     private var realArtworkVersion = 0L
+    private var previousPlaying: Boolean? = null
 
     fun activate(key: AlbumArtSnapshotKey): Request {
         activeKey = key
@@ -45,7 +46,17 @@ internal class HomeAlbumArtHandoffState {
     }
 
     fun onRealArtwork() {
+        invalidateSnapshotRequests()
+    }
+
+    fun invalidateSnapshotRequests() {
         realArtworkVersion++
+    }
+
+    fun onPlaybackChanged(isPlaying: Boolean): Boolean {
+        val shouldRearmFallback = previousPlaying == false && isPlaying
+        previousPlaying = isPlaying
+        return shouldRearmFallback
     }
 
     fun accepts(request: Request): Boolean =
@@ -124,8 +135,22 @@ class HomeAlbumArtController(
     fun onMusicStateChanged(state: MusicManager.MusicState) {
         val key = snapshotKeyFor(state)
         val previousKey = handoffState.activeKey
+        val shouldRearmFallback = handoffState.onPlaybackChanged(state.reproduciendo)
         if (previousKey == key) {
-            if (state.esRadioNativaSinCaratula) procesarNuevaCaratula(null)
+            if (state.esRadioNativaSinCaratula) {
+                albumSnapshotReadJob?.cancel()
+                albumSnapshotReadJob = null
+                handoffState.invalidateSnapshotRequests()
+                procesarNuevaCaratula(null)
+            } else if (
+                shouldRearmFallback &&
+                hasVisibleAlbumArt &&
+                views.imgAlbum?.drawable != null &&
+                musicManager.caratulaFlow.value == null &&
+                albumFallbackJob?.isActive != true
+            ) {
+                programarFallbackCaratula()
+            }
             return
         }
 
