@@ -344,6 +344,36 @@ class HomeStagedStartupControllerTest {
         assertTrue(controller.isSettled)
     }
 
+    @Test fun `destroyed instance callbacks stay silent while recreated instance completes once`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val destroyedEvents = mutableListOf<String>()
+        val recreatedEvents = mutableListOf<String>()
+        val destroyed = controller(scheduler, destroyedEvents)
+
+        destroyed.onStarted()
+        destroyed.onMapSubmitted()
+        destroyed.onDestroyed()
+
+        val recreated = controller(scheduler, recreatedEvents)
+        recreated.onStarted()
+        recreated.onMapSubmitted()
+        recreated.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+
+        scheduler.runRemovedCallbacks()
+        scheduler.runNext(0)
+        scheduler.runNext(0)
+        scheduler.runNext(300)
+        scheduler.runNext(300)
+
+        assertTrue(destroyedEvents.isEmpty())
+        assertEquals(
+            listOf("essentials", "secondary:map_configured", "permissions", "decorative", "complete"),
+            recreatedEvents
+        )
+        assertEquals(1, recreatedEvents.count { it == "complete" })
+        assertTrue(recreated.isSettled)
+    }
+
     private fun controller(
         scheduler: FakeHomeStartupScheduler,
         events: MutableList<String>,
@@ -399,5 +429,11 @@ private class FakeHomeStartupScheduler : HomeStartupScheduler {
         val index = staleTasks.indexOfFirst { it.dueAtMs == dueAtMs }
         check(index >= 0) { "No stale task due at $dueAtMs; staleTasks=$staleTasks" }
         staleTasks.removeAt(index).runnable.run()
+    }
+
+    fun runRemovedCallbacks() {
+        val removed = staleTasks.toList()
+        staleTasks.clear()
+        removed.forEach { it.runnable.run() }
     }
 }
