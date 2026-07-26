@@ -16,7 +16,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 class HomeReleaseCandidateScenarioTest {
     @Test
@@ -137,27 +136,26 @@ class HomeReleaseCandidateScenarioTest {
     }
 
     @Test
-    fun snapshotKeyFor_readsProfileAndUsesPreferredPackageOnlyAsFallback() {
-        val controller = File(
-            "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
-        ).readText()
-        val methodMarker = "private fun snapshotKeyFor("
-        assertTrue(controller.contains(methodMarker))
-        val body = controller.substringAfter(methodMarker)
-            .substringBefore("private fun persistSnapshotIfEligible(")
+    fun snapshotKeyFor_bytecodeReadsProfileAndUsesPreferredPackageOnlyAsFallback() {
+        val method = JavapBytecode.method(
+            "com.ruben.launcherruby.ui.home.music.HomeAlbumArtController",
+            "private final com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotKey " +
+                "snapshotKeyFor(com.ruben.launcherruby.features.music.MusicArtworkPublication);"
+        )
 
-        assertTrue(body.contains("val profileId = profilePrefs.activeProfile"))
-        assertTrue(
-            body.contains(
-                "val packageName = publication.source.packageName.ifBlank {"
-            )
+        JavapBytecode.assertInOrder(
+            method,
+            "ProfilePrefsManager.getActiveProfile:",
+            "MusicArtworkPublication.getSource:",
+            "MusicArtworkSource.getPackageName:",
+            "StringsKt.isBlank:",
+            "ProfilePrefsManager.getString:",
+            "AlbumArtSnapshotKey.\"<init>\":"
         )
         assertTrue(
-            body.contains(
-                "profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, \"\")"
-            )
+            "Expected the inlined preferred-package key in compiled snapshotKeyFor:\n$method",
+            method.contains("String musica_paquete_preferido")
         )
-        assertTrue(body.contains("return AlbumArtSnapshotKey(profileId, packageName)"))
     }
 
     @Test

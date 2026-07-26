@@ -3,98 +3,133 @@ package com.ruben.launcherruby.ui.home
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.util.spi.ToolProvider
 
 class HomeLifecycleContractTest {
-    private val source = File(
-        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
-    ).readText()
 
     @Test
     fun onStop_releasesInvisibleWorkBeforeSuper() {
-        assertInOrder(
-            section("onStop()", "onResume()"),
-            "stagedStartupController.onStopped()",
-            "musicProgressController.detener()",
-            "viewModel.desregistrarTelemetria()",
-            "mapManager?.detener()",
-            "super.onStop()"
+        JavapBytecode.assertInOrder(
+            homeMethod("protected void onStop();"),
+            "HomeStagedStartupController.onStopped:",
+            "HomeMusicProgressController.detener:",
+            "HomeViewModel.desregistrarTelemetria:",
+            "MapManager.detener:",
+            "AppCompatActivity.onStop:"
         )
     }
 
     @Test
     fun onPause_preservesControllerOrderingAroundSuper() {
-        assertInOrder(
-            section("onPause()", "onTrimMemory(level: Int)"),
-            "stagedStartupController.onPaused()",
-            "musicManager.onHomeForegroundChanged(false)",
-            "super.onPause()",
-            "vinylController.onPause()",
-            "albumArtController.onPause()",
-            "mapFusionController.stop()",
-            "phoneCardController.stop()",
-            "radioWaveController.detener()",
-            "mapManager?.pausar()"
+        JavapBytecode.assertInOrder(
+            homeMethod("protected void onPause();"),
+            "HomeStagedStartupController.onPaused:",
+            "MusicManager.onHomeForegroundChanged:",
+            "AppCompatActivity.onPause:",
+            "HomeVinylController.onPause:",
+            "HomeAlbumArtController.onPause:",
+            "HomeMapFusionController.stop:",
+            "HomePhoneCardController.stop:",
+            "HomeRadioWaveController.detener:",
+            "MapManager.pausar:"
         )
     }
 
     @Test
     fun onTrimMemory_releasesUiResourcesOnlyInsideHiddenGate() {
-        assertInOrder(
-            section("onTrimMemory(level: Int)", "onDestroy()"),
-            "super.onTrimMemory(level)",
-            "mapManager?.bajaMemoria()",
-            "if (level >= TRIM_MEMORY_UI_HIDDEN)",
-            "BlurUtils.release()",
-            "AppIconCache.trim()",
-            "albumArtController.onTrimMemory()"
+        JavapBytecode.assertInOrder(
+            homeMethod("public void onTrimMemory(int);"),
+            "AppCompatActivity.onTrimMemory:",
+            "MapManager.bajaMemoria:",
+            "if_icmplt",
+            "BlurUtils.release:",
+            "AppIconCache.trim:",
+            "HomeAlbumArtController.onTrimMemory:"
         )
     }
 
     @Test
     fun onDestroy_releasesOwnersAroundSuper() {
-        assertInOrder(
-            section("onDestroy()", "onLowMemory()"),
-            "stagedStartupController.onDestroyed()",
-            "window.decorView.removeCallbacks(mapInitializationRunnable)",
-            "PerfProbe.cancelStartupMapTrace()",
-            "needleSweepController.cancel()",
-            "super.onDestroy()",
-            "vinylController.onDestroy()",
-            "albumArtController.onDestroy()",
-            "mapManager?.liberar()",
-            "mapPresentationController.clear()",
-            "musicAppSelectorController.dismiss()",
-            "startupPermissionsController.dismissDialogs()",
-            "musicManager.onAutoResumeReady = null",
-            "autoLaunchController.destroy()"
+        JavapBytecode.assertInOrder(
+            homeMethod("protected void onDestroy();"),
+            "HomeStagedStartupController.onDestroyed:",
+            "View.removeCallbacks:",
+            "PerfProbe.cancelStartupMapTrace\$app:",
+            "HomeNeedleSweepController.cancel:",
+            "AppCompatActivity.onDestroy:",
+            "HomeVinylController.onDestroy:",
+            "HomeAlbumArtController.onDestroy:",
+            "MapManager.liberar:",
+            "HomeMapPresentationController.clear:",
+            "HomeMusicAppSelectorController.dismiss:",
+            "HomeStartupPermissionsController.dismissDialogs:",
+            "MusicManager.setOnAutoResumeReady:",
+            "HomeAutoLaunchController.destroy:"
         )
     }
 
     @Test
     fun onLowMemory_releasesRegenerableResourcesAfterSuper() {
-        assertInOrder(
-            section("onLowMemory()", "onRequestPermissionsResult("),
-            "super.onLowMemory()",
-            "mapManager?.bajaMemoria()",
-            "BlurUtils.release()",
-            "AppIconCache.trim()",
-            "albumArtController.onTrimMemory()"
+        JavapBytecode.assertInOrder(
+            homeMethod("public void onLowMemory();"),
+            "AppCompatActivity.onLowMemory:",
+            "MapManager.bajaMemoria:",
+            "BlurUtils.release:",
+            "AppIconCache.trim:",
+            "HomeAlbumArtController.onTrimMemory:"
         )
     }
 
-    private fun section(start: String, end: String): String {
-        val startMarker = "\n    override fun $start"
-        val endMarker = "\n    override fun $end"
-        assertTrue("Missing $startMarker", source.contains(startMarker))
-        assertTrue("Missing $endMarker after $start", source.substringAfter(startMarker).contains(endMarker))
-        return source.substringAfter(startMarker).substringBefore(endMarker)
+    private fun homeMethod(signature: String) =
+        JavapBytecode.method(HOME_ACTIVITY, signature)
+
+    private companion object {
+        const val HOME_ACTIVITY = "com.ruben.launcherruby.ui.activities.HomeActivity"
+    }
+}
+
+internal object JavapBytecode {
+    fun method(className: String, signature: String): String {
+        val output = StringWriter()
+        val errors = StringWriter()
+        val outWriter = PrintWriter(output)
+        val errorWriter = PrintWriter(errors)
+        val javap = ToolProvider.findFirst("javap")
+            .orElseThrow { IllegalStateException("The JDK javap tool is unavailable") }
+        val exitCode = javap.run(
+            outWriter,
+            errorWriter,
+            "-c",
+            "-p",
+            "-classpath",
+            System.getProperty("java.class.path"),
+            className
+        )
+        outWriter.flush()
+        errorWriter.flush()
+        check(exitCode == 0) { "javap failed for $className: $errors" }
+
+        val lines = output.toString().lines()
+        val start = lines.indexOfFirst { it.trim() == signature }
+        check(start >= 0) { "Missing compiled method '$signature' in $className\n$output" }
+        val end = ((start + 1) until lines.size).firstOrNull { isMethodDeclaration(lines[it]) }
+            ?: lines.size
+        return lines.subList(start, end).joinToString("\n")
     }
 
-    private fun assertInOrder(section: String, vararg calls: String) {
-        val positions = calls.map { call ->
-            section.indexOf(call).also { assertTrue("Missing $call", it >= 0) }
+    fun assertInOrder(method: String, vararg tokens: String) {
+        val positions = tokens.map { token ->
+            method.indexOf(token).also {
+                assertTrue("Missing '$token' in compiled method:\n$method", it >= 0)
+            }
         }
-        assertEquals("Lifecycle calls are out of order", positions.sorted(), positions)
+        assertEquals("Invocation order changed in:\n$method", positions.sorted(), positions)
     }
+
+    private fun isMethodDeclaration(line: String): Boolean =
+        line.startsWith("  ") &&
+            !line.startsWith("   ") &&
+            line.trimEnd().endsWith(";")
 }
