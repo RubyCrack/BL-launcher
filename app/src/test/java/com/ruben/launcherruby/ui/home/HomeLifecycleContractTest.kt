@@ -1,77 +1,100 @@
 package com.ruben.launcherruby.ui.home
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class HomeLifecycleContractTest {
+    private val source = File(
+        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+    ).readText()
+
     @Test
-    fun stopAndPause_preserveSuperCallOrdering() {
-        val events = mutableListOf<String>()
-        val lifecycle = lifecycle(events)
-
-        lifecycle.onStop { events += "stop:super" }
-        lifecycle.onPause { events += "pause:super" }
-
-        assertEquals(
-            listOf(
-                "stop:before",
-                "stop:super",
-                "pause:before",
-                "pause:super",
-                "pause:after"
-            ),
-            events
+    fun onStop_releasesInvisibleWorkBeforeSuper() {
+        assertInOrder(
+            section("onStop()", "onResume()"),
+            "stagedStartupController.onStopped()",
+            "musicProgressController.detener()",
+            "viewModel.desregistrarTelemetria()",
+            "mapManager?.detener()",
+            "super.onStop()"
         )
     }
 
     @Test
-    fun destroy_preservesPreAndPostSuperReleaseOrdering() {
-        val events = mutableListOf<String>()
-        val lifecycle = lifecycle(events)
-
-        lifecycle.onDestroy { events += "destroy:super" }
-
-        assertEquals(
-            listOf("destroy:before", "destroy:super", "destroy:after"),
-            events
+    fun onPause_preservesControllerOrderingAroundSuper() {
+        assertInOrder(
+            section("onPause()", "onTrimMemory(level: Int)"),
+            "stagedStartupController.onPaused()",
+            "musicManager.onHomeForegroundChanged(false)",
+            "super.onPause()",
+            "vinylController.onPause()",
+            "albumArtController.onPause()",
+            "mapFusionController.stop()",
+            "phoneCardController.stop()",
+            "radioWaveController.detener()",
+            "mapManager?.pausar()"
         )
     }
 
     @Test
-    fun memoryCallbacks_releaseUiResourcesOnlyWhenRequired() {
-        val events = mutableListOf<String>()
-        val lifecycle = lifecycle(events)
+    fun onTrimMemory_releasesUiResourcesOnlyInsideHiddenGate() {
+        assertInOrder(
+            section("onTrimMemory(level: Int)", "onDestroy()"),
+            "super.onTrimMemory(level)",
+            "mapManager?.bajaMemoria()",
+            "if (level >= TRIM_MEMORY_UI_HIDDEN)",
+            "BlurUtils.release()",
+            "AppIconCache.trim()",
+            "albumArtController.onTrimMemory()"
+        )
+    }
 
-        lifecycle.onTrimMemory(releaseUiResources = false) {
-            events += "trim-visible:super"
+    @Test
+    fun onDestroy_releasesOwnersAroundSuper() {
+        assertInOrder(
+            section("onDestroy()", "onLowMemory()"),
+            "stagedStartupController.onDestroyed()",
+            "window.decorView.removeCallbacks(mapInitializationRunnable)",
+            "PerfProbe.cancelStartupMapTrace()",
+            "needleSweepController.cancel()",
+            "super.onDestroy()",
+            "vinylController.onDestroy()",
+            "albumArtController.onDestroy()",
+            "mapManager?.liberar()",
+            "mapPresentationController.clear()",
+            "musicAppSelectorController.dismiss()",
+            "startupPermissionsController.dismissDialogs()",
+            "musicManager.onAutoResumeReady = null",
+            "autoLaunchController.destroy()"
+        )
+    }
+
+    @Test
+    fun onLowMemory_releasesRegenerableResourcesAfterSuper() {
+        assertInOrder(
+            section("onLowMemory()", "onRequestPermissionsResult("),
+            "super.onLowMemory()",
+            "mapManager?.bajaMemoria()",
+            "BlurUtils.release()",
+            "AppIconCache.trim()",
+            "albumArtController.onTrimMemory()"
+        )
+    }
+
+    private fun section(start: String, end: String): String {
+        val startMarker = "\n    override fun $start"
+        val endMarker = "\n    override fun $end"
+        assertTrue("Missing $startMarker", source.contains(startMarker))
+        assertTrue("Missing $endMarker after $start", source.substringAfter(startMarker).contains(endMarker))
+        return source.substringAfter(startMarker).substringBefore(endMarker)
+    }
+
+    private fun assertInOrder(section: String, vararg calls: String) {
+        val positions = calls.map { call ->
+            section.indexOf(call).also { assertTrue("Missing $call", it >= 0) }
         }
-        lifecycle.onTrimMemory(releaseUiResources = true) {
-            events += "trim-hidden:super"
-        }
-        lifecycle.onLowMemory { events += "low:super" }
-
-        assertEquals(
-            listOf(
-                "trim-visible:super",
-                "memory",
-                "trim-hidden:super",
-                "memory",
-                "release-ui",
-                "low:super",
-                "memory",
-                "release-ui"
-            ),
-            events
-        )
+        assertEquals("Lifecycle calls are out of order", positions.sorted(), positions)
     }
-
-    private fun lifecycle(events: MutableList<String>) = HomeLifecycleDelegate(
-        stopBeforeSuper = { events += "stop:before" },
-        pauseBeforeSuper = { events += "pause:before" },
-        pauseAfterSuper = { events += "pause:after" },
-        destroyBeforeSuper = { events += "destroy:before" },
-        destroyAfterSuper = { events += "destroy:after" },
-        memoryPressure = { events += "memory" },
-        releaseUiResources = { events += "release-ui" }
-    )
 }

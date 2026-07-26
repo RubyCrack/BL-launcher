@@ -28,7 +28,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.ViewModelProvider
 import com.ruben.launcherruby.ui.home.HomeViewModel
-import com.ruben.launcherruby.ui.home.HomeLifecycleDelegate
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.MusicUiState
@@ -508,10 +507,6 @@ class HomeActivity : AppCompatActivity() {
             lifecycleScope   = lifecycleScope,
             prefsCache       = prefsCache,
             profilePrefs     = profilePrefs,
-            activeProfile    = { profilePrefs.activeProfile },
-            preferredPackage = {
-                profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, "")
-            },
             views            = views,
             musicManager     = musicManager,
             vinylController  = vinylController,
@@ -523,74 +518,6 @@ class HomeActivity : AppCompatActivity() {
             onSyncLeds          = ::sincronizarLedsFisicos,
             accentColor         = ::colorAcentoActual,
             decorativeEffectsAllowed = ::isStartupMotionAllowed
-        )
-    }
-    private val homeLifecycleDelegate by lazy(LazyThreadSafetyMode.NONE) {
-        HomeLifecycleDelegate(
-            stopBeforeSuper = {
-                stagedStartupController.onStopped()
-                musicProgressController.detener()
-                viewModel.desregistrarTelemetria()
-                mapManager?.detener()
-            },
-            pauseBeforeSuper = {
-                stagedStartupController.onPaused()
-                musicManager.onHomeForegroundChanged(false)
-            },
-            pauseAfterSuper = {
-                views.animatedBackground?.pausarAnimador()
-                FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
-                albumGlowAnimator?.cancel()
-                views.albumGlowView?.alpha = 0f
-                views.albumGlowView?.visibility = View.GONE
-                vinylController.onPause()
-                albumArtController.onPause()
-                mapFusionController.stop()
-                phoneCardController.stop()
-                detenerGPS()
-                radioWaveController.detener()
-                mapManager?.pausar()
-            },
-            destroyBeforeSuper = {
-                stagedStartupController.onDestroyed()
-                window.decorView.removeCallbacks(mapInitializationRunnable)
-                window.decorView.removeCallbacks(postMapStartupRunnable)
-                mapInitializationPending = false
-                pendingMapSavedState = null
-                PerfProbe.cancelStartupMapTrace()
-                needleSweepController.cancel()
-            },
-            destroyAfterSuper = {
-                albumGlowAnimator?.cancel()
-                albumGlowAnimator = null
-                vinylController.onDestroy()
-                albumArtController.onDestroy()
-                musicProgressController.detener()
-                radioWaveController.detener()
-                phoneCardController.stop()
-                iconJob?.cancel()
-                mapFusionController.stop()
-                detenerGPS()
-                mapManager?.liberar()
-                mapPresentationController.clear()
-                musicAppSelectorController.dismiss()
-                appFallbackController.dismissDialogs()
-                startupPermissionsController.dismissDialogs()
-                musicManager.onAutoResumeReady = null
-                com.ruben.launcherruby.ui.views.BlurUtils.release()
-                if (isFinishing) {
-                    autoLaunchController.clearProfile(profilePrefs.activeProfile)
-                }
-                autoLaunchController.destroy()
-            },
-            memoryPressure = {
-                mapManager?.bajaMemoria()
-            },
-            releaseUiResources = {
-                com.ruben.launcherruby.ui.views.BlurUtils.release()
-                AppIconCache.trim()
-                albumArtController.onTrimMemory()
-            }
         )
     }
     private var ultimoTimestamp    = 0L
@@ -1021,7 +948,15 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        homeLifecycleDelegate.onStop { super.onStop() }
+        stagedStartupController.onStopped()
+        // FIX-PROGRESS-BG: el loop de progreso (1 Hz) vivía en lifecycleScope y
+        // seguía despertando el Main Thread con la Activity invisible (música en
+        // otra app encima). Se cancela aquí; al volver, repeatOnLifecycle re-colecta
+        // musicManager.state → onMusicStateChanged → actualizarProgreso lo relanza.
+        musicProgressController.detener()
+        viewModel.desregistrarTelemetria()
+        mapManager?.detener()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -1128,19 +1063,90 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        homeLifecycleDelegate.onPause { super.onPause() }
+        stagedStartupController.onPaused()
+        musicManager.onHomeForegroundChanged(false)
+        super.onPause()
+        views.animatedBackground?.pausarAnimador()
+        FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
+        // FIX-A4: Pausar/cancelar animators INFINITE para que no mantengan
+        // referencias fuertes a views de la Activity mientras está en background.
+        // Sin esto, el LMK del AC8257 no puede reclamar la Activity.
+        albumGlowAnimator?.cancel()
+        views.albumGlowView?.alpha = 0f
+        views.albumGlowView?.visibility = View.GONE
+        vinylController.onPause()
+        albumArtController.onPause()
+        mapFusionController.stop()
+        phoneCardController.stop()
+        detenerGPS()
+        radioWaveController.detener()
+        mapManager?.pausar()
     }
 
     override fun onTrimMemory(level: Int) {
-        homeLifecycleDelegate.onTrimMemory(level >= TRIM_MEMORY_UI_HIDDEN) { super.onTrimMemory(level) }
+        super.onTrimMemory(level)
+        mapManager?.bajaMemoria()
+        // FIX-TRIM-CACHES: con UI oculta y el LMK del AC8257 presionando, soltar recursos
+        // regenerables: el contexto RenderScript del aura (memoria nativa + worker thread),
+        // iconos (hasta 512 KB de Drawables) y el último resultado de Palette. Se regeneran
+        // solos al volver. La presión severa en primer plano la cubre onLowMemory().
+        // TRIM_MEMORY_UI_HIDDEN es el único nivel no obsoleto en API 34 (los RUNNING_* lo están).
+        // No se toca cacheUltimoPaquete: la view sigue reteniendo el icono visible.
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            com.ruben.launcherruby.ui.views.BlurUtils.release()
+            AppIconCache.trim()
+            albumArtController.onTrimMemory()
+        }
     }
 
     override fun onDestroy() {
-        homeLifecycleDelegate.onDestroy { super.onDestroy() }
+        stagedStartupController.onDestroyed()
+        window.decorView.removeCallbacks(mapInitializationRunnable)
+        window.decorView.removeCallbacks(postMapStartupRunnable)
+        mapInitializationPending = false
+        pendingMapSavedState = null
+        PerfProbe.cancelStartupMapTrace()
+        needleSweepController.cancel()
+        super.onDestroy()
+        // FIX-A4+M1: Cancelar animators INFINITE para liberar referencias a views.
+        albumGlowAnimator?.cancel()
+        albumGlowAnimator = null
+        vinylController.onDestroy()
+        albumArtController.onDestroy()
+        musicProgressController.detener()
+        radioWaveController.detener()
+        phoneCardController.stop() // Limpieza defensiva explícita (también está en onPause)
+        iconJob?.cancel()
+        mapFusionController.stop()
+        detenerGPS()
+        mapManager?.liberar()
+        mapPresentationController.clear()
+        // FIX: cerrar selector de música para que coroutines pendientes no
+        // accedan a un PopupWindow ya dismissed.
+        musicAppSelectorController.dismiss()
+        // FIX-AUDIT-4: cerrar diálogos modales de los controllers para no filtrar
+        // ventanas si la Activity se destruye/recrea con uno abierto.
+        appFallbackController.dismissDialogs()
+        startupPermissionsController.dismissDialogs()
+        musicManager.onAutoResumeReady = null
+        com.ruben.launcherruby.ui.views.BlurUtils.release() // Limpiar caché RenderScript
+        // Solo limpiar el guard de auto-launch en un cierre REAL (isFinishing). En un recreate
+        // (p.ej. cambio de dashboard) isFinishing es false: mantener el guard evita re-lanzar
+        // Spotify/Deezer y re-armar el auto-resume de una música que el usuario pudo pausar.
+        // autoLaunchExecutedProfiles vive en companion (ámbito de proceso), así que un arranque
+        // nuevo del proceso ya empieza vacío y vuelve a lanzar cuando corresponde.
+        if (isFinishing) autoLaunchController.clearProfile(profilePrefs.activeProfile)
+        autoLaunchController.destroy()
     }
 
     override fun onLowMemory() {
-        homeLifecycleDelegate.onLowMemory { super.onLowMemory() }
+        super.onLowMemory()
+        mapManager?.bajaMemoria()
+        com.ruben.launcherruby.ui.views.BlurUtils.release()
+        // En presión severa también soltamos cachés regenerables aunque Home siga visible.
+        // No reciclamos drawables ni bitmaps asignados a las Views actuales.
+        AppIconCache.trim()
+        albumArtController.onTrimMemory()
     }
 
     private fun initViews() {

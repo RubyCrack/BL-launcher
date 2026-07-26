@@ -11,19 +11,20 @@ import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.ui.home.music.HomeAcceptedArtworkTrackState
 import com.ruben.launcherruby.ui.home.music.HomeAlbumArtDeadlineState
 import com.ruben.launcherruby.ui.home.music.HomeAlbumArtHandoffState
-import com.ruben.launcherruby.ui.home.music.HomeAlbumArtSnapshotKeyProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class HomeReleaseCandidateScenarioTest {
     @Test
     fun coldStartDelayedArtwork_recreationKeepsOnlyCurrentSnapshotRequest() {
-        val profile = ProfileFixture().apply { activate("RUBEN") }
+        val profile = ProfileFixture()
+        val launch = profile.activate("RUBEN")
         val publications = PublicationFixture()
-        val key = profile.keys.keyFor(sourcePackage = "")
+        val key = AlbumArtSnapshotKey(launch.profile, SPOTIFY)
         val firstHome = HomeAlbumArtHandoffState()
         val missing = publications.source(artwork = null)
         firstHome.onPublication(missing, key, PlaybackStatus.PLAYING)
@@ -45,9 +46,12 @@ class HomeReleaseCandidateScenarioTest {
             PlaybackStatus.PLAYING,
             hasRealArtwork = true
         )!!
-        profile.preferredPackage = RADIO
-        val wrongPackageRequest = recreatedHome.activate(profile.keys.keyFor(""))
-        val currentRequest = recreatedHome.activate(profile.keys.keyFor(SPOTIFY))
+        val wrongPackageRequest = recreatedHome.activate(
+            AlbumArtSnapshotKey(launch.profile, RADIO)
+        )
+        val currentRequest = recreatedHome.activate(
+            AlbumArtSnapshotKey(launch.profile, SPOTIFY)
+        )
 
         assertFalse(firstHome.accepts(delayedRequest))
         assertTrue(recreatedHome.isCurrent(currentPublication.token))
@@ -61,8 +65,11 @@ class HomeReleaseCandidateScenarioTest {
         val publications = PublicationFixture()
         val handoff = HomeAlbumArtHandoffState()
 
-        assertEquals("RUBEN", profile.activate("RUBEN").profile)
-        val rubenKey = profile.keys.keyFor(sourcePackage = "")
+        val rubenLaunch = profile.activate("RUBEN")
+        val rubenKey = AlbumArtSnapshotKey(
+            rubenLaunch.profile,
+            "".ifBlank { SPOTIFY }
+        )
         val source = publications.source()
         val oldToken = handoff.onPublication(
             source,
@@ -71,10 +78,15 @@ class HomeReleaseCandidateScenarioTest {
         )!!.token
         val oldSnapshot = handoff.activate(rubenKey)
 
-        assertEquals("PAPA", profile.activate("PAPA").profile)
-        val papaFallbackKey = profile.keys.keyFor(sourcePackage = "")
-        profile.preferredPackage = RADIO
-        val papaRadioKey = profile.keys.keyFor(sourcePackage = RADIO)
+        val papaLaunch = profile.activate("PAPA")
+        val papaFallbackKey = AlbumArtSnapshotKey(
+            papaLaunch.profile,
+            "".ifBlank { SPOTIFY }
+        )
+        val papaRadioKey = AlbumArtSnapshotKey(
+            papaLaunch.profile,
+            RADIO.ifBlank { SPOTIFY }
+        )
         val currentToken = handoff.onPublication(
             publications.source(packageName = RADIO),
             papaRadioKey,
@@ -91,7 +103,7 @@ class HomeReleaseCandidateScenarioTest {
 
     @Test
     fun spotifyRadioBluetooth_rejectsLateSpotifyPublication() {
-        val profile = ProfileFixture().apply { activate("RUBEN") }
+        val launch = ProfileFixture().activate("RUBEN")
         val publications = PublicationFixture()
         val handoff = HomeAlbumArtHandoffState()
         val spotify = publications.source(packageName = SPOTIFY)
@@ -100,28 +112,52 @@ class HomeReleaseCandidateScenarioTest {
 
         handoff.onPublication(
             spotify,
-            profile.keys.keyFor(SPOTIFY),
+            AlbumArtSnapshotKey(launch.profile, SPOTIFY),
             PlaybackStatus.PLAYING
         )
         handoff.onPublication(
             radio,
-            profile.keys.keyFor(RADIO),
+            AlbumArtSnapshotKey(launch.profile, RADIO),
             PlaybackStatus.PLAYING
         )
         val currentToken = handoff.onPublication(
             bluetooth,
-            profile.keys.keyFor(BLUETOOTH),
+            AlbumArtSnapshotKey(launch.profile, BLUETOOTH),
             PlaybackStatus.PLAYING
         )!!.token
 
         assertNull(
             handoff.onPublication(
                 spotify,
-                profile.keys.keyFor(SPOTIFY),
+                AlbumArtSnapshotKey(launch.profile, SPOTIFY),
                 PlaybackStatus.PLAYING
             )
         )
         assertTrue(handoff.isCurrent(currentToken))
+    }
+
+    @Test
+    fun snapshotKeyFor_readsProfileAndUsesPreferredPackageOnlyAsFallback() {
+        val controller = File(
+            "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
+        ).readText()
+        val methodMarker = "private fun snapshotKeyFor("
+        assertTrue(controller.contains(methodMarker))
+        val body = controller.substringAfter(methodMarker)
+            .substringBefore("private fun persistSnapshotIfEligible(")
+
+        assertTrue(body.contains("val profileId = profilePrefs.activeProfile"))
+        assertTrue(
+            body.contains(
+                "val packageName = publication.source.packageName.ifBlank {"
+            )
+        )
+        assertTrue(
+            body.contains(
+                "profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, \"\")"
+            )
+        )
+        assertTrue(body.contains("return AlbumArtSnapshotKey(profileId, packageName)"))
     }
 
     @Test
@@ -206,11 +242,6 @@ class HomeReleaseCandidateScenarioTest {
     private class ProfileFixture {
         private val store = FakeProfileSessionStore()
         private val coordinator = ProfileSessionCoordinator(store) { "boot-1" }
-        var preferredPackage = SPOTIFY
-        val keys = HomeAlbumArtSnapshotKeyProvider(
-            activeProfile = { store.activeProfile.orEmpty() },
-            preferredPackage = { preferredPackage }
-        )
 
         fun activate(profile: String): ProfileSessionCoordinator.StartupAction.LaunchProfile {
             coordinator.activate(profile)
