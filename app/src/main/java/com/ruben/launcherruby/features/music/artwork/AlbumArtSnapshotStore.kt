@@ -95,13 +95,12 @@ class AlbumArtSnapshotStore(context: Context) {
         val decoded = BitmapFactory.decodeFile(snapshot.path, options) ?: return null
         if (
             decoded.config == Bitmap.Config.RGB_565 &&
-            decoded.width == targetSize.width &&
-            decoded.height == targetSize.height
+            !AlbumArtSnapshotSizingPolicy.requiresCopy(decoded.width, decoded.height, targetSize)
         ) {
             return decoded
         }
         return try {
-            scaleForSnapshot(decoded)
+            scaleForSnapshot(decoded, targetSize)
         } finally {
             if (!decoded.isRecycled) decoded.recycle()
         }
@@ -109,6 +108,10 @@ class AlbumArtSnapshotStore(context: Context) {
 
     private fun scaleForSnapshot(bitmap: Bitmap): Bitmap {
         val targetSize = requireNotNull(AlbumArtSnapshotSizingPolicy.resolve(bitmap.width, bitmap.height))
+        return scaleForSnapshot(bitmap, targetSize)
+    }
+
+    private fun scaleForSnapshot(bitmap: Bitmap, targetSize: AlbumArtSnapshotSize): Bitmap {
         val scaled = Bitmap.createBitmap(targetSize.width, targetSize.height, Bitmap.Config.RGB_565)
         Canvas(scaled).drawBitmap(
             bitmap,

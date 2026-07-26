@@ -35,6 +35,9 @@ object AlbumArtSnapshotSizingPolicy {
         return sampleSize
     }
 
+    fun requiresCopy(decodedWidth: Int, decodedHeight: Int, targetSize: AlbumArtSnapshotSize): Boolean =
+        decodedWidth != targetSize.width || decodedHeight != targetSize.height
+
     private const val MAX_SNAPSHOT_SIDE_PX = 512
     private const val BYTES_PER_PIXEL = 2L
 }

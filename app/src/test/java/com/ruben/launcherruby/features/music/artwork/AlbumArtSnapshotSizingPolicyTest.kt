@@ -28,6 +28,13 @@ class AlbumArtSnapshotSizingPolicyTest {
         assertEquals(4, AlbumArtSnapshotSizingPolicy.sampleSizeFor(2_048, 1_024))
     }
 
+    @Test fun approximateSample_requiresCopyToOriginalBoundsTarget() {
+        val targetSize = AlbumArtSnapshotSizingPolicy.resolve(1_025, 1_024)!!
+
+        assertEquals(AlbumArtSnapshotSize(width = 512, height = 511, estimatedBytes = 523_264), targetSize)
+        assertTrue(AlbumArtSnapshotSizingPolicy.requiresCopy(512, 512, targetSize))
+    }
+
     @Test fun narrowImage_keepsEachSideAtLeastOnePixel() {
         assertEquals(
             AlbumArtSnapshotSize(width = 1, height = 512, estimatedBytes = 1_024),
