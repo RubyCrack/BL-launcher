@@ -145,16 +145,16 @@ class HomeReleaseCandidateScenarioTest {
 
         JavapBytecode.assertInOrder(
             method,
-            "ProfilePrefsManager.getActiveProfile:",
-            "MusicArtworkPublication.getSource:",
-            "MusicArtworkSource.getPackageName:",
-            "StringsKt.isBlank:",
-            "ProfilePrefsManager.getString:",
-            "AlbumArtSnapshotKey.\"<init>\":"
-        )
-        assertTrue(
-            "Expected the inlined preferred-package key in compiled snapshotKeyFor:\n$method",
-            method.contains("String musica_paquete_preferido")
+            JavapBytecode.invocation("ProfilePrefsManager.getActiveProfile:"),
+            JavapBytecode.invocation("MusicArtworkPublication.getSource:"),
+            JavapBytecode.invocation("MusicArtworkSource.getPackageName:"),
+            JavapBytecode.invocation("StringsKt.isBlank:"),
+            JavapBytecode.constant("String musica_paquete_preferido"),
+            JavapBytecode.invocation("ProfilePrefsManager.getString:"),
+            JavapBytecode.invocation(
+                "AlbumArtSnapshotKey.\"<init>\":",
+                opcode = "invokespecial"
+            )
         )
     }
 
