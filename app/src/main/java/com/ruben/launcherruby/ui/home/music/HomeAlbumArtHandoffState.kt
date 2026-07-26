@@ -90,16 +90,27 @@ internal data class HomeAlbumArtSnapshotWrite(
 )
 
 internal class HomeAlbumArtSnapshotWriteState {
-    private var lastWrite: HomeAlbumArtSnapshotWrite? = null
+    private var inFlight: HomeAlbumArtSnapshotWrite? = null
+    private var completed: HomeAlbumArtSnapshotWrite? = null
 
-    fun shouldPersist(write: HomeAlbumArtSnapshotWrite): Boolean {
-        if (write == lastWrite) return false
-        lastWrite = write
+    @Synchronized
+    fun begin(write: HomeAlbumArtSnapshotWrite): Boolean {
+        if (write == inFlight || write == completed) return false
+        inFlight = write
         return true
     }
 
+    @Synchronized
+    fun complete(write: HomeAlbumArtSnapshotWrite, success: Boolean) {
+        if (inFlight != write) return
+        inFlight = null
+        if (success) completed = write
+    }
+
+    @Synchronized
     fun onTrimMemory() {
-        lastWrite = null
+        inFlight = null
+        completed = null
     }
 }
 

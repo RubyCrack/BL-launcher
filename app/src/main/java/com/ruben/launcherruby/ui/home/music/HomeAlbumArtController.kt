@@ -521,11 +521,16 @@ class HomeAlbumArtController(
             bitmapIdentity = System.identityHashCode(bitmap),
             bitmapGeneration = bitmap.generationId
         )
-        if (!snapshotWriteState.shouldPersist(write)) return
+        if (!snapshotWriteState.begin(write)) return
 
         albumSnapshotWriteJob?.cancel()
         albumSnapshotWriteJob = lifecycleScope.launch(DispatcherProvider.io) {
-            snapshotStore.write(key, bitmap)
+            var success = false
+            try {
+                success = snapshotStore.write(key, bitmap)
+            } finally {
+                snapshotWriteState.complete(write, success)
+            }
         }
     }
 

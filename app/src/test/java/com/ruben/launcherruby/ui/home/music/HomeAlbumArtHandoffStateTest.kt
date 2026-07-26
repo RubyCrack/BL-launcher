@@ -358,21 +358,63 @@ class HomeAlbumArtHandoffStateTest {
         )
     }
 
-    @Test fun trimMemory_allowsSameBitmapSnapshotToBeRetried() {
+    @Test fun failedWrite_canRetrySameBitmap() {
         val writes = HomeAlbumArtSnapshotWriteState()
-        val candidate = HomeAlbumArtSnapshotWrite(
-            key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music"),
-            bitmapIdentity = 12,
-            bitmapGeneration = 7
-        )
+        val candidate = snapshotWrite()
 
-        assertTrue(writes.shouldPersist(candidate))
-        assertFalse(writes.shouldPersist(candidate))
+        assertTrue(writes.begin(candidate))
+        writes.complete(candidate, success = false)
+
+        assertTrue(writes.begin(candidate))
+    }
+
+    @Test fun completedWrite_deduplicatesSameBitmap() {
+        val writes = HomeAlbumArtSnapshotWriteState()
+        val candidate = snapshotWrite()
+
+        assertTrue(writes.begin(candidate))
+        writes.complete(candidate, success = true)
+
+        assertFalse(writes.begin(candidate))
+    }
+
+    @Test fun staleCompletion_doesNotClearNewerInFlightWrite() {
+        val writes = HomeAlbumArtSnapshotWriteState()
+        val older = snapshotWrite(bitmapIdentity = 12)
+        val newer = snapshotWrite(bitmapIdentity = 13)
+
+        assertTrue(writes.begin(older))
+        assertTrue(writes.begin(newer))
+        writes.complete(older, success = false)
+
+        assertFalse(writes.begin(newer))
+        writes.complete(newer, success = false)
+        assertTrue(writes.begin(newer))
+    }
+
+    @Test fun trimMemory_forgetsCompletedAndInFlightWrites() {
+        val writes = HomeAlbumArtSnapshotWriteState()
+        val completed = snapshotWrite(bitmapIdentity = 12)
+        val inFlight = snapshotWrite(bitmapIdentity = 13)
+
+        assertTrue(writes.begin(completed))
+        writes.complete(completed, success = true)
+        assertTrue(writes.begin(inFlight))
 
         writes.onTrimMemory()
 
-        assertTrue(writes.shouldPersist(candidate))
+        assertTrue(writes.begin(completed))
+        assertTrue(writes.begin(inFlight))
     }
+
+    private fun snapshotWrite(
+        bitmapIdentity: Int = 12,
+        bitmapGeneration: Int = 7
+    ) = HomeAlbumArtSnapshotWrite(
+        key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music"),
+        bitmapIdentity = bitmapIdentity,
+        bitmapGeneration = bitmapGeneration
+    )
 
     private fun source(
         revision: Long,
