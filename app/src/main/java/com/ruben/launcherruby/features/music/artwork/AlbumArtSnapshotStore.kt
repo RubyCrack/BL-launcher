@@ -11,7 +11,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
-import java.util.UUID
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,6 +48,12 @@ object AlbumArtSnapshotFilePolicy {
 class AlbumArtSnapshotStore(context: Context) {
 
     private val directory = File(context.applicationContext.filesDir, DIRECTORY_NAME)
+    private val bitmapCodec = object : AlbumArtSnapshotCodec<Bitmap> {
+        override fun encode(value: Bitmap, destination: File): Boolean = compressSnapshot(value, destination)
+
+        override fun decode(source: File): Bitmap? = decodeSnapshot(source)
+    }
+    private val diskStore = AlbumArtSnapshotDiskStore(directory, bitmapCodec)
 
     suspend fun read(key: AlbumArtSnapshotKey): Bitmap? = withContext(DispatcherProvider.io) {
         snapshotMutex.withLock { readBlocking(key) }
@@ -57,68 +62,23 @@ class AlbumArtSnapshotStore(context: Context) {
     suspend fun write(key: AlbumArtSnapshotKey, bitmap: Bitmap): Boolean =
         withContext(DispatcherProvider.io) { snapshotMutex.withLock { writeBlocking(key, bitmap) } }
 
-    private fun readBlocking(key: AlbumArtSnapshotKey): Bitmap? = runCatching {
-        if (!key.isValid) return@runCatching null
-
-        val snapshot = snapshotFile(key)
-        if (!snapshot.isFile) {
-            if (snapshot.exists()) snapshot.delete()
-            return@runCatching null
-        }
-        if (!AlbumArtSnapshotPolicy.isFresh(snapshot.lastModified(), System.currentTimeMillis())) {
-            snapshot.delete()
-            return@runCatching null
-        }
-
-        decodeSnapshot(snapshot) ?: run {
-            snapshot.delete()
-            null
-        }
-    }.getOrNull()
+    private fun readBlocking(key: AlbumArtSnapshotKey): Bitmap? = diskStore.read(key)
 
     private fun writeBlocking(key: AlbumArtSnapshotKey, bitmap: Bitmap): Boolean = runCatching {
         if (!key.isValid || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
             return@runCatching false
         }
-        if (!directory.exists() && !directory.mkdirs()) return@runCatching false
-        if (!directory.isDirectory) return@runCatching false
-
-        val snapshot = snapshotFile(key)
-        val temporary = File(
-            directory,
-            AlbumArtSnapshotFilePolicy.temporaryFileName(key, UUID.randomUUID().toString())
-        )
-        sweepExpiredAndTemporaryFiles(temporary.name)
-        val prepared = scaleForSnapshot(bitmap)
-
-        try {
-            val compressed = FileOutputStream(temporary).use { output ->
-                prepared.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
-            }
-            compressed && temporary.renameTo(snapshot)
-        } finally {
-            if (!prepared.isRecycled) prepared.recycle()
-            temporary.delete()
-        }
+        diskStore.write(key, bitmap)
     }.getOrDefault(false)
 
-    private fun snapshotFile(key: AlbumArtSnapshotKey): File =
-        File(directory, "${AlbumArtSnapshotFilePolicy.fileStem(key)}.jpg")
-
-    private fun sweepExpiredAndTemporaryFiles(activeTemporaryFileName: String) {
-        val nowMs = System.currentTimeMillis()
-        directory.listFiles()?.forEach { file ->
-            if (
-                file.isFile &&
-                AlbumArtSnapshotFilePolicy.shouldDeleteDuringSweep(
-                    fileName = file.name,
-                    lastModifiedMs = file.lastModified(),
-                    nowMs = nowMs,
-                    activeTemporaryFileName = activeTemporaryFileName
-                )
-            ) {
-                file.delete()
+    private fun compressSnapshot(bitmap: Bitmap, destination: File): Boolean {
+        val prepared = scaleForSnapshot(bitmap)
+        return try {
+            FileOutputStream(destination).use { output ->
+                prepared.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
             }
+        } finally {
+            if (!prepared.isRecycled) prepared.recycle()
         }
     }
 
