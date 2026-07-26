@@ -353,6 +353,9 @@ class HomeStagedStartupControllerTest {
         destroyed.onStarted()
         destroyed.onMapSubmitted()
         destroyed.onDestroyed()
+        assertFalse(destroyed.hasCompletedEssentials)
+        assertFalse(destroyed.hasCompletedSecondary)
+        assertFalse(destroyed.isSettled)
 
         val recreated = controller(scheduler, recreatedEvents)
         recreated.onStarted()
@@ -360,6 +363,9 @@ class HomeStagedStartupControllerTest {
         recreated.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
 
         scheduler.runRemovedCallbacks()
+        assertFalse(destroyed.hasCompletedEssentials)
+        assertFalse(destroyed.hasCompletedSecondary)
+        assertFalse(destroyed.isSettled)
         scheduler.runNext(0)
         scheduler.runNext(0)
         scheduler.runNext(300)
@@ -372,6 +378,7 @@ class HomeStagedStartupControllerTest {
         )
         assertEquals(1, recreatedEvents.count { it == "complete" })
         assertTrue(recreated.isSettled)
+        assertTrue(scheduler.isEmpty)
     }
 
     private fun controller(
@@ -398,6 +405,8 @@ private class FakeHomeStartupScheduler : HomeStartupScheduler {
     val tasks = mutableListOf<Scheduled>()
     private val staleTasks = mutableListOf<Scheduled>()
     private var clockMs = 0L
+    val isEmpty: Boolean
+        get() = tasks.isEmpty() && staleTasks.isEmpty()
 
     override fun postOnAnimation(runnable: Runnable, delayMs: Long) {
         tasks += Scheduled(runnable, clockMs + delayMs)

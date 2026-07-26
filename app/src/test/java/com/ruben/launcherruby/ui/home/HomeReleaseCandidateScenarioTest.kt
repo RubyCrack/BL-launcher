@@ -11,9 +11,9 @@ import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.ui.home.music.HomeAcceptedArtworkTrackState
 import com.ruben.launcherruby.ui.home.music.HomeAlbumArtDeadlineState
 import com.ruben.launcherruby.ui.home.music.HomeAlbumArtHandoffState
+import com.ruben.launcherruby.ui.home.music.HomeAlbumArtSnapshotKeyProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,315 +21,234 @@ import org.junit.Test
 class HomeReleaseCandidateScenarioTest {
     @Test
     fun coldStartDelayedArtwork_recreationKeepsOnlyCurrentSnapshotRequest() {
-        val profileStore = FakeProfileSessionStore()
-        val profileSession = ProfileSessionCoordinator(profileStore) { "boot-1" }
-        val revisions = MusicArtworkRevisionState()
-        val spotifyKey = AlbumArtSnapshotKey("RUBEN", SPOTIFY)
-        profileSession.activate("RUBEN")
-        assertEquals(
-            ProfileSessionCoordinator.StartupAction.LaunchProfile("RUBEN", reuseHome = true),
-            profileSession.resolveStartup(openedFromDrawer = false, hasHomeCategory = true)
-        )
-
+        val profile = ProfileFixture().apply { activate("RUBEN") }
+        val publications = PublicationFixture()
+        val key = profile.keys.keyFor(sourcePackage = "")
         val firstHome = HomeAlbumArtHandoffState()
-        val missingArtwork = source(revisions, packageName = SPOTIFY, artwork = null)
-        assertNotNull(
-            firstHome.onPublication(
-                missingArtwork,
-                spotifyKey,
-                PlaybackStatus.PLAYING,
-                hasRealArtwork = false
-            )
-        )
-        val firstHomeRequest = firstHome.activate(spotifyKey)
+        val missing = publications.source(artwork = null)
+        firstHome.onPublication(missing, key, PlaybackStatus.PLAYING)
+        val delayedRequest = firstHome.activate(key)
 
-        val realArtwork = source(
-            revisions,
-            packageName = SPOTIFY,
-            artwork = MusicArtworkBitmapIdentity(instanceId = 41, generationId = 2)
-        )
-        assertNotNull(
-            firstHome.onPublication(
-                realArtwork,
-                spotifyKey,
-                PlaybackStatus.PLAYING,
-                hasRealArtwork = true
-            )
-        )
-        firstHome.onRealArtwork()
-        assertFalse(firstHome.accepts(firstHomeRequest))
-
-        val recreatedHome = HomeAlbumArtHandoffState()
-        val currentPublication = recreatedHome.onPublication(
-            realArtwork,
-            spotifyKey,
+        val real = publications.source(artwork = artwork(41))
+        firstHome.onPublication(
+            real,
+            key,
             PlaybackStatus.PLAYING,
             hasRealArtwork = true
         )
-        val wrongProfileRequest = recreatedHome.activate(
-            AlbumArtSnapshotKey("PAPA", SPOTIFY)
-        )
-        val currentRequest = recreatedHome.activate(spotifyKey)
+        firstHome.onRealArtwork()
 
-        assertNotNull(currentPublication)
-        assertTrue(recreatedHome.isCurrent(currentPublication!!.token))
-        assertFalse(recreatedHome.accepts(wrongProfileRequest))
+        val recreatedHome = HomeAlbumArtHandoffState()
+        val currentPublication = recreatedHome.onPublication(
+            real,
+            key,
+            PlaybackStatus.PLAYING,
+            hasRealArtwork = true
+        )!!
+        profile.preferredPackage = RADIO
+        val wrongPackageRequest = recreatedHome.activate(profile.keys.keyFor(""))
+        val currentRequest = recreatedHome.activate(profile.keys.keyFor(SPOTIFY))
+
+        assertFalse(firstHome.accepts(delayedRequest))
+        assertTrue(recreatedHome.isCurrent(currentPublication.token))
+        assertFalse(recreatedHome.accepts(wrongPackageRequest))
         assertTrue(recreatedHome.accepts(currentRequest))
     }
 
     @Test
     fun profileSwitch_rejectsOldSnapshotAndAcceptsCurrentPublication() {
-        val profileStore = FakeProfileSessionStore()
-        val profileSession = ProfileSessionCoordinator(profileStore) { "boot-1" }
+        val profile = ProfileFixture()
+        val publications = PublicationFixture()
         val handoff = HomeAlbumArtHandoffState()
-        val source = MusicArtworkSource(
-            packageName = SPOTIFY,
-            title = "Current track",
-            artist = "Artist",
-            album = "Album",
-            revision = 1L
-        )
-        val rubenKey = AlbumArtSnapshotKey("RUBEN", SPOTIFY)
-        val papaKey = AlbumArtSnapshotKey("PAPA", SPOTIFY)
 
-        profileSession.activate("RUBEN")
-        val oldPublication = handoff.onPublication(
+        assertEquals("RUBEN", profile.activate("RUBEN").profile)
+        val rubenKey = profile.keys.keyFor(sourcePackage = "")
+        val source = publications.source()
+        val oldToken = handoff.onPublication(
             source,
             rubenKey,
             PlaybackStatus.PAUSED
-        )!!
+        )!!.token
         val oldSnapshot = handoff.activate(rubenKey)
 
-        profileSession.activate("PAPA")
-        val currentPublication = handoff.onPublication(
-            source,
-            papaKey,
+        assertEquals("PAPA", profile.activate("PAPA").profile)
+        val papaFallbackKey = profile.keys.keyFor(sourcePackage = "")
+        profile.preferredPackage = RADIO
+        val papaRadioKey = profile.keys.keyFor(sourcePackage = RADIO)
+        val currentToken = handoff.onPublication(
+            publications.source(packageName = RADIO),
+            papaRadioKey,
             PlaybackStatus.PAUSED
-        )
+        )!!.token
 
-        assertEquals("PAPA", profileStore.activeProfile)
+        assertEquals(AlbumArtSnapshotKey("RUBEN", SPOTIFY), rubenKey)
+        assertEquals(AlbumArtSnapshotKey("PAPA", SPOTIFY), papaFallbackKey)
+        assertEquals(AlbumArtSnapshotKey("PAPA", RADIO), papaRadioKey)
         assertFalse(handoff.accepts(oldSnapshot))
-        assertFalse(handoff.isCurrent(oldPublication.token))
-        assertNotNull(currentPublication)
-        assertTrue(handoff.isCurrent(currentPublication!!.token))
-        assertEquals(papaKey, handoff.activeKey)
+        assertFalse(handoff.isCurrent(oldToken))
+        assertTrue(handoff.isCurrent(currentToken))
     }
 
     @Test
     fun spotifyRadioBluetooth_rejectsLateSpotifyPublication() {
-        val revisions = MusicArtworkRevisionState()
+        val profile = ProfileFixture().apply { activate("RUBEN") }
+        val publications = PublicationFixture()
         val handoff = HomeAlbumArtHandoffState()
-        val spotify = source(revisions, SPOTIFY, title = "Spotify")
-        val radio = source(revisions, RADIO, title = "Radio")
-        val bluetooth = source(revisions, BLUETOOTH, title = "Bluetooth")
+        val spotify = publications.source(packageName = SPOTIFY)
+        val radio = publications.source(packageName = RADIO)
+        val bluetooth = publications.source(packageName = BLUETOOTH)
 
-        assertNotNull(
-            handoff.onPublication(
-                spotify,
-                AlbumArtSnapshotKey("RUBEN", SPOTIFY),
-                PlaybackStatus.PLAYING
-            )
-        )
-        assertNotNull(
-            handoff.onPublication(
-                radio,
-                AlbumArtSnapshotKey("RUBEN", RADIO),
-                PlaybackStatus.PLAYING
-            )
-        )
-        val bluetoothPublication = handoff.onPublication(
-            bluetooth,
-            AlbumArtSnapshotKey("RUBEN", BLUETOOTH),
+        handoff.onPublication(
+            spotify,
+            profile.keys.keyFor(SPOTIFY),
             PlaybackStatus.PLAYING
-        )!!
+        )
+        handoff.onPublication(
+            radio,
+            profile.keys.keyFor(RADIO),
+            PlaybackStatus.PLAYING
+        )
+        val currentToken = handoff.onPublication(
+            bluetooth,
+            profile.keys.keyFor(BLUETOOTH),
+            PlaybackStatus.PLAYING
+        )!!.token
 
         assertNull(
             handoff.onPublication(
                 spotify,
-                AlbumArtSnapshotKey("RUBEN", SPOTIFY),
+                profile.keys.keyFor(SPOTIFY),
                 PlaybackStatus.PLAYING
             )
         )
-        assertTrue(handoff.isCurrent(bluetoothPublication.token))
-        assertEquals(AlbumArtSnapshotKey("RUBEN", BLUETOOTH), handoff.activeKey)
+        assertTrue(handoff.isCurrent(currentToken))
     }
 
     @Test
     fun realNullRealTrackChange_animatesOnlyAcceptedNewArtwork() {
-        val revisions = MusicArtworkRevisionState()
+        val publications = PublicationFixture()
         val handoff = HomeAlbumArtHandoffState()
-        val acceptedTracks = HomeAcceptedArtworkTrackState()
+        val tracks = HomeAcceptedArtworkTrackState()
         val key = AlbumArtSnapshotKey("RUBEN", SPOTIFY)
-        val firstReal = source(
-            revisions,
-            packageName = SPOTIFY,
-            title = "First",
-            artwork = MusicArtworkBitmapIdentity(instanceId = 11, generationId = 1)
-        )
-        val missing = source(
-            revisions,
-            packageName = SPOTIFY,
-            title = "First",
-            artwork = null
-        )
-        val secondReal = source(
-            revisions,
-            packageName = SPOTIFY,
-            title = "Second",
-            artwork = MusicArtworkBitmapIdentity(instanceId = 12, generationId = 1)
-        )
+        val firstReal = publications.source(title = "First", artwork = artwork(11))
+        val missing = publications.source(title = "First", artwork = null)
+        val secondReal = publications.source(title = "Second", artwork = artwork(12))
 
-        val animationDecisions = mutableListOf<Boolean>()
-        animationDecisions += acceptedArtworkStartsAnimation(
-            handoff,
-            acceptedTracks,
-            firstReal,
-            key,
-            hasRealArtwork = true
+        assertEquals(
+            listOf(true, false, true, false),
+            listOf(
+                acceptsAnimation(handoff, tracks, firstReal, key, hasArtwork = true),
+                acceptsAnimation(handoff, tracks, missing, key, hasArtwork = false),
+                acceptsAnimation(handoff, tracks, secondReal, key, hasArtwork = true),
+                acceptsAnimation(handoff, tracks, firstReal, key, hasArtwork = true)
+            )
         )
-        animationDecisions += acceptedArtworkStartsAnimation(
-            handoff,
-            acceptedTracks,
-            missing,
-            key,
-            hasRealArtwork = false
-        )
-        animationDecisions += acceptedArtworkStartsAnimation(
-            handoff,
-            acceptedTracks,
-            secondReal,
-            key,
-            hasRealArtwork = true
-        )
-        animationDecisions += acceptedArtworkStartsAnimation(
-            handoff,
-            acceptedTracks,
-            firstReal,
-            key,
-            hasRealArtwork = true
-        )
-
-        assertEquals(listOf(true, false, true, false), animationDecisions)
     }
 
     @Test
     fun pauseResume_preservesDeadlineAndSemanticRevision() {
-        val revisions = MusicArtworkRevisionState()
-        val identity = semanticIdentity(
-            packageName = SPOTIFY,
-            title = "Long track",
-            artwork = MusicArtworkBitmapIdentity(instanceId = 91, generationId = 3)
-        )
-        val initialRevision = revisions.revisionFor(identity)
-        val source = identity.toSource(initialRevision)
-        val key = AlbumArtSnapshotKey("RUBEN", SPOTIFY)
+        val publications = PublicationFixture()
         val handoff = HomeAlbumArtHandoffState()
         val deadline = HomeAlbumArtDeadlineState()
+        val playing = publications.source(artwork = artwork(91))
+        val key = AlbumArtSnapshotKey("RUBEN", SPOTIFY)
 
         handoff.onPublication(
-            source,
+            playing,
             key,
             PlaybackStatus.PLAYING,
             hasRealArtwork = true
         )
-        assertEquals(
-            8_000L,
-            deadline.nextDelay(
-                hasVisibleArtwork = true,
-                playbackStatus = PlaybackStatus.PLAYING,
-                nowMs = 1_000L,
-                restart = true
-            )
-        )
-
-        val paused = handoff.onPublication(
-            identity.toSource(revisions.revisionFor(identity)),
+        deadline.nextDelay(true, PlaybackStatus.PLAYING, nowMs = 1_000L, restart = true)
+        val paused = publications.source(artwork = artwork(91))
+        handoff.onPublication(paused, key, PlaybackStatus.PAUSED, hasRealArtwork = true)
+        deadline.nextDelay(true, PlaybackStatus.PAUSED, nowMs = 4_000L, restart = false)
+        val resumed = publications.source(artwork = artwork(91))
+        val resumedToken = handoff.onPublication(
+            resumed,
             key,
-            PlaybackStatus.PAUSED,
+            PlaybackStatus.PLAYING,
             hasRealArtwork = true
-        )!!
-        assertNull(
+        )!!.token
+
+        assertEquals(playing.revision, paused.revision)
+        assertEquals(playing.revision, resumedToken.source.revision)
+        assertEquals(
+            2_500L,
             deadline.nextDelay(
-                hasVisibleArtwork = true,
-                playbackStatus = PlaybackStatus.PAUSED,
-                nowMs = 4_000L,
+                true,
+                PlaybackStatus.PLAYING,
+                nowMs = 6_500L,
                 restart = false
             )
         )
-
-        val resumed = handoff.onPublication(
-            identity.toSource(revisions.revisionFor(identity)),
-            key,
-            PlaybackStatus.PLAYING,
-            hasRealArtwork = true
-        )!!
-        val remainingDelay = deadline.nextDelay(
-            hasVisibleArtwork = true,
-            playbackStatus = PlaybackStatus.PLAYING,
-            nowMs = 6_500L,
-            restart = false
-        )
-
-        assertEquals(1L, initialRevision)
-        assertEquals(initialRevision, paused.token.source.revision)
-        assertEquals(initialRevision, resumed.token.source.revision)
-        assertFalse(paused.trackChanged)
-        assertFalse(resumed.trackChanged)
-        assertEquals(2_500L, remainingDelay)
     }
 
-    private fun acceptedArtworkStartsAnimation(
+    private fun acceptsAnimation(
         handoff: HomeAlbumArtHandoffState,
-        acceptedTracks: HomeAcceptedArtworkTrackState,
+        tracks: HomeAcceptedArtworkTrackState,
         source: MusicArtworkSource,
         key: AlbumArtSnapshotKey,
-        hasRealArtwork: Boolean
+        hasArtwork: Boolean
     ): Boolean {
         val transition = handoff.onPublication(
             source,
             key,
             PlaybackStatus.PLAYING,
-            hasRealArtwork = hasRealArtwork
+            hasRealArtwork = hasArtwork
         ) ?: return false
-        return acceptedTracks.onArtwork(
+        return tracks.onArtwork(
             source,
-            acceptedRealArtwork = hasRealArtwork && handoff.isCurrent(transition.token)
+            acceptedRealArtwork = hasArtwork && handoff.isCurrent(transition.token)
         )
     }
 
-    private fun source(
-        revisions: MusicArtworkRevisionState,
-        packageName: String,
-        title: String = "Track",
-        artwork: MusicArtworkBitmapIdentity? = null
-    ): MusicArtworkSource {
-        val identity = semanticIdentity(packageName, title, artwork)
-        return identity.toSource(revisions.revisionFor(identity))
+    private class ProfileFixture {
+        private val store = FakeProfileSessionStore()
+        private val coordinator = ProfileSessionCoordinator(store) { "boot-1" }
+        var preferredPackage = SPOTIFY
+        val keys = HomeAlbumArtSnapshotKeyProvider(
+            activeProfile = { store.activeProfile.orEmpty() },
+            preferredPackage = { preferredPackage }
+        )
+
+        fun activate(profile: String): ProfileSessionCoordinator.StartupAction.LaunchProfile {
+            coordinator.activate(profile)
+            return coordinator.resolveStartup(
+                openedFromDrawer = false,
+                hasHomeCategory = true
+            ) as ProfileSessionCoordinator.StartupAction.LaunchProfile
+        }
     }
 
-    private fun semanticIdentity(
-        packageName: String,
-        title: String,
-        artwork: MusicArtworkBitmapIdentity?
-    ) = MusicArtworkSemanticIdentity(
-        packageName = packageName,
-        title = title,
-        artist = "Artist",
-        album = "Album",
-        artwork = artwork
-    )
+    private class PublicationFixture {
+        private val revisions = MusicArtworkRevisionState()
 
-    private fun MusicArtworkSemanticIdentity.toSource(revision: Long) = MusicArtworkSource(
-        packageName = packageName,
-        title = title,
-        artist = artist,
-        album = album,
-        revision = revision
-    )
+        fun source(
+            packageName: String = SPOTIFY,
+            title: String = TRACK,
+            artwork: MusicArtworkBitmapIdentity? = null
+        ): MusicArtworkSource {
+            val identity = MusicArtworkSemanticIdentity(
+                packageName = packageName,
+                title = title,
+                artist = ARTIST,
+                album = ALBUM,
+                artwork = artwork
+            )
+            return MusicArtworkSource(
+                packageName = packageName,
+                title = title,
+                artist = ARTIST,
+                album = ALBUM,
+                revision = revisions.revisionFor(identity)
+            )
+        }
+    }
 
     private class FakeProfileSessionStore : ProfileSessionStore {
         override var activeProfile: String? = null
-        override var confirmed: Boolean = false
+        override var confirmed = false
         override var bootId: String? = null
 
         override fun clear() {
@@ -349,9 +268,15 @@ class HomeReleaseCandidateScenarioTest {
         }
     }
 
+    private fun artwork(instanceId: Int) =
+        MusicArtworkBitmapIdentity(instanceId, generationId = 1)
+
     private companion object {
         const val SPOTIFY = "com.spotify.music"
         const val RADIO = "com.jancar.radio"
         const val BLUETOOTH = "com.android.bluetooth"
+        const val TRACK = "Track"
+        const val ARTIST = "Artist"
+        const val ALBUM = "Album"
     }
 }

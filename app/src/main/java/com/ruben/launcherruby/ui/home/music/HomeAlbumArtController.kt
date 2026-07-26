@@ -49,6 +49,8 @@ class HomeAlbumArtController(
     private val lifecycleScope: LifecycleCoroutineScope,
     private val prefsCache: HomePrefsCache,
     private val profilePrefs: ProfilePrefsManager,
+    activeProfile: () -> String,
+    preferredPackage: () -> String,
     private val views: HomeViews,
     private val musicManager: MusicManager,
     private val vinylController: HomeVinylController,
@@ -62,6 +64,10 @@ class HomeAlbumArtController(
     private val decorativeEffectsAllowed: () -> Boolean = { true }
 ) {
     private val appContext = context.applicationContext
+    private val snapshotKeyProvider = HomeAlbumArtSnapshotKeyProvider(
+        activeProfile = activeProfile,
+        preferredPackage = preferredPackage
+    )
 
     private var cachePaletteKey: Long = -1L
     private var cachePaletteResult: HomePaletteExtractor.Result? = null
@@ -503,11 +509,7 @@ class HomeAlbumArtController(
     }
 
     private fun snapshotKeyFor(publication: MusicArtworkPublication): AlbumArtSnapshotKey {
-        val profileId = profilePrefs.activeProfile
-        val packageName = publication.source.packageName.ifBlank {
-            profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, "")
-        }
-        return AlbumArtSnapshotKey(profileId, packageName)
+        return snapshotKeyProvider.keyFor(publication.source.packageName)
     }
 
     private fun persistSnapshotIfEligible(
