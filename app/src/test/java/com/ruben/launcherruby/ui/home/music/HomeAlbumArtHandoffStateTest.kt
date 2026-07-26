@@ -5,6 +5,8 @@ import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotKey
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -361,50 +363,70 @@ class HomeAlbumArtHandoffStateTest {
     @Test fun failedWrite_canRetrySameBitmap() {
         val writes = HomeAlbumArtSnapshotWriteState()
         val candidate = snapshotWrite()
+        val reservation = writes.begin(candidate)
 
-        assertTrue(writes.begin(candidate))
-        writes.complete(candidate, success = false)
+        assertNotNull(reservation)
+        writes.complete(reservation!!, success = false)
 
-        assertTrue(writes.begin(candidate))
+        assertNotNull(writes.begin(candidate))
     }
 
     @Test fun completedWrite_deduplicatesSameBitmap() {
         val writes = HomeAlbumArtSnapshotWriteState()
         val candidate = snapshotWrite()
+        val reservation = writes.begin(candidate)
 
-        assertTrue(writes.begin(candidate))
-        writes.complete(candidate, success = true)
+        assertNotNull(reservation)
+        writes.complete(reservation!!, success = true)
 
-        assertFalse(writes.begin(candidate))
+        assertNull(writes.begin(candidate))
     }
 
     @Test fun staleCompletion_doesNotClearNewerInFlightWrite() {
         val writes = HomeAlbumArtSnapshotWriteState()
         val older = snapshotWrite(bitmapIdentity = 12)
         val newer = snapshotWrite(bitmapIdentity = 13)
+        val olderReservation = writes.begin(older)
+        val newerReservation = writes.begin(newer)
 
-        assertTrue(writes.begin(older))
-        assertTrue(writes.begin(newer))
-        writes.complete(older, success = false)
+        assertNotNull(olderReservation)
+        assertNotNull(newerReservation)
+        writes.complete(olderReservation!!, success = false)
 
-        assertFalse(writes.begin(newer))
-        writes.complete(newer, success = false)
-        assertTrue(writes.begin(newer))
+        assertNull(writes.begin(newer))
+        writes.complete(newerReservation!!, success = false)
+        assertNotNull(writes.begin(newer))
+    }
+
+    @Test fun staleEqualWriteCompletionAfterTrim_doesNotClearReplacement() {
+        val writes = HomeAlbumArtSnapshotWriteState()
+        val oldWrite = snapshotWrite()
+        val equalReplacement = snapshotWrite()
+        val oldReservation = writes.begin(oldWrite)
+
+        assertNotNull(oldReservation)
+        writes.onTrimMemory()
+        val replacementReservation = writes.begin(equalReplacement)
+        assertNotNull(replacementReservation)
+        writes.complete(oldReservation!!, success = false)
+
+        assertNull(writes.begin(equalReplacement))
     }
 
     @Test fun trimMemory_forgetsCompletedAndInFlightWrites() {
         val writes = HomeAlbumArtSnapshotWriteState()
         val completed = snapshotWrite(bitmapIdentity = 12)
         val inFlight = snapshotWrite(bitmapIdentity = 13)
+        val completedReservation = writes.begin(completed)
 
-        assertTrue(writes.begin(completed))
-        writes.complete(completed, success = true)
-        assertTrue(writes.begin(inFlight))
+        assertNotNull(completedReservation)
+        writes.complete(completedReservation!!, success = true)
+        assertNotNull(writes.begin(inFlight))
 
         writes.onTrimMemory()
 
-        assertTrue(writes.begin(completed))
-        assertTrue(writes.begin(inFlight))
+        assertNotNull(writes.begin(completed))
+        assertNotNull(writes.begin(inFlight))
     }
 
     private fun snapshotWrite(

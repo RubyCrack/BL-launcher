@@ -521,7 +521,7 @@ class HomeAlbumArtController(
             bitmapIdentity = System.identityHashCode(bitmap),
             bitmapGeneration = bitmap.generationId
         )
-        if (!snapshotWriteState.begin(write)) return
+        val reservation = snapshotWriteState.begin(write) ?: return
 
         albumSnapshotWriteJob?.cancel()
         albumSnapshotWriteJob = lifecycleScope.launch(DispatcherProvider.io) {
@@ -529,7 +529,7 @@ class HomeAlbumArtController(
             try {
                 success = snapshotStore.write(key, bitmap)
             } finally {
-                snapshotWriteState.complete(write, success)
+                snapshotWriteState.complete(reservation, success)
             }
         }
     }

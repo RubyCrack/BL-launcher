@@ -90,21 +90,26 @@ internal data class HomeAlbumArtSnapshotWrite(
 )
 
 internal class HomeAlbumArtSnapshotWriteState {
-    private var inFlight: HomeAlbumArtSnapshotWrite? = null
+    internal class Reservation internal constructor(
+        val write: HomeAlbumArtSnapshotWrite,
+        internal val generation: Long
+    )
+
+    private var inFlight: Reservation? = null
     private var completed: HomeAlbumArtSnapshotWrite? = null
+    private var nextReservationGeneration = 0L
 
     @Synchronized
-    fun begin(write: HomeAlbumArtSnapshotWrite): Boolean {
-        if (write == inFlight || write == completed) return false
-        inFlight = write
-        return true
+    fun begin(write: HomeAlbumArtSnapshotWrite): Reservation? {
+        if (write == inFlight?.write || write == completed) return null
+        return Reservation(write, ++nextReservationGeneration).also { inFlight = it }
     }
 
     @Synchronized
-    fun complete(write: HomeAlbumArtSnapshotWrite, success: Boolean) {
-        if (inFlight != write) return
+    fun complete(reservation: Reservation, success: Boolean) {
+        if (inFlight !== reservation) return
         inFlight = null
-        if (success) completed = write
+        if (success) completed = reservation.write
     }
 
     @Synchronized
