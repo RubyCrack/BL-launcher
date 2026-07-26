@@ -85,13 +85,21 @@ class AlbumArtSnapshotStore(context: Context) {
     private fun decodeSnapshot(snapshot: File): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(snapshot.path, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val targetSize = AlbumArtSnapshotSizingPolicy.resolve(bounds.outWidth, bounds.outHeight)
+            ?: return null
 
         val options = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.RGB_565
-            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight)
+            inSampleSize = AlbumArtSnapshotSizingPolicy.sampleSizeFor(bounds.outWidth, bounds.outHeight)
         }
         val decoded = BitmapFactory.decodeFile(snapshot.path, options) ?: return null
+        if (
+            decoded.config == Bitmap.Config.RGB_565 &&
+            decoded.width == targetSize.width &&
+            decoded.height == targetSize.height
+        ) {
+            return decoded
+        }
         return try {
             scaleForSnapshot(decoded)
         } finally {
@@ -100,26 +108,19 @@ class AlbumArtSnapshotStore(context: Context) {
     }
 
     private fun scaleForSnapshot(bitmap: Bitmap): Bitmap {
-        val largestSide = maxOf(bitmap.width, bitmap.height)
-        val scale = minOf(1f, MAX_SNAPSHOT_SIDE_PX.toFloat() / largestSide)
-        val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
-        val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
-        val scaled = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
-        Canvas(scaled).drawBitmap(bitmap, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), SCALE_PAINT)
+        val targetSize = requireNotNull(AlbumArtSnapshotSizingPolicy.resolve(bitmap.width, bitmap.height))
+        val scaled = Bitmap.createBitmap(targetSize.width, targetSize.height, Bitmap.Config.RGB_565)
+        Canvas(scaled).drawBitmap(
+            bitmap,
+            null,
+            RectF(0f, 0f, targetSize.width.toFloat(), targetSize.height.toFloat()),
+            SCALE_PAINT
+        )
         return scaled
-    }
-
-    private fun sampleSizeFor(width: Int, height: Int): Int {
-        var sampleSize = 1
-        while (maxOf(width, height) / (sampleSize * 2) >= MAX_SNAPSHOT_SIDE_PX) {
-            sampleSize *= 2
-        }
-        return sampleSize
     }
 
     private companion object {
         const val DIRECTORY_NAME = "album_art_snapshots"
-        const val MAX_SNAPSHOT_SIDE_PX = 512
         const val JPEG_QUALITY = 82
         val SCALE_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
         val snapshotMutex = Mutex()
