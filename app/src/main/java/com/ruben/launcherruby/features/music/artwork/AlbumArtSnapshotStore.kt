@@ -22,6 +22,9 @@ object AlbumArtSnapshotFilePolicy {
     fun temporaryFileName(key: AlbumArtSnapshotKey, operationId: String): String =
         "${fileStem(key)}_${sha256(operationId)}.tmp"
 
+    fun recoveryFileName(key: AlbumArtSnapshotKey): String =
+        "${fileStem(key)}.recovery"
+
     fun shouldDeleteDuringSweep(
         fileName: String,
         lastModifiedMs: Long,

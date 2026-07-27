@@ -48,6 +48,7 @@ class HomeLifecycleContractTest {
         )
         JavapBytecode.assertGuardedInvocations(
             method,
+            1,
             JavapBytecode.intOperand(20),
             JavapBytecode.branch("if_icmplt"),
             JavapBytecode.invocation("BlurUtils.release:"),
@@ -214,7 +215,7 @@ class JavapBytecodeTest {
 
     @Test
     fun guardedInvocations_rejectWrongThresholdDespiteTokenOrder() {
-        val disassembly = trimGuardFixture(threshold = 19, branchTarget = 14)
+        val disassembly = trimGuardFixture(inputLocalIndex = 1, threshold = 19, branchTarget = 16)
         val branch = JavapBytecode.branch("if_icmplt")
         val guardedInvocations = trimInvocations()
 
@@ -222,6 +223,7 @@ class JavapBytecodeTest {
         assertThrows(AssertionError::class.java) {
             JavapBytecode.assertGuardedInvocations(
                 disassembly,
+                1,
                 JavapBytecode.intOperand(20),
                 branch,
                 *guardedInvocations
@@ -231,7 +233,7 @@ class JavapBytecodeTest {
 
     @Test
     fun guardedInvocations_rejectCallsOutsideBranchTargetDespiteTokenOrder() {
-        val disassembly = trimGuardFixture(threshold = 20, branchTarget = 5)
+        val disassembly = trimGuardFixture(inputLocalIndex = 1, threshold = 20, branchTarget = 7)
         val branch = JavapBytecode.branch("if_icmplt")
         val guardedInvocations = trimInvocations()
 
@@ -239,6 +241,7 @@ class JavapBytecodeTest {
         assertThrows(AssertionError::class.java) {
             JavapBytecode.assertGuardedInvocations(
                 disassembly,
+                1,
                 JavapBytecode.intOperand(20),
                 branch,
                 *guardedInvocations
@@ -246,14 +249,69 @@ class JavapBytecodeTest {
         }
     }
 
-    private fun trimGuardFixture(threshold: Int, branchTarget: Int): String = """
+    @Test
+    fun blankFallback_rejectsDiscardedBranchValueDespiteValidControlFlow() {
+        val disassembly = """
+            Code:
+               0: invokevirtual #1                  // Method MusicArtworkSource.getPackageName:()Ljava/lang/String;
+               3: astore       4
+               5: aload        4
+               7: invokestatic  #2                  // Method kotlin/text/StringsKt.isBlank:(Ljava/lang/CharSequence;)Z
+              10: ifeq         22
+              13: ldc_w         #3                  // String musica_paquete_preferido
+              16: invokevirtual #4                  // Method ProfilePrefsManager.getString:(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+              19: goto          24
+              22: aload        4
+              24: pop
+              25: aload        6
+              27: invokespecial #5                  // Method AlbumArtSnapshotKey."<init>":(Ljava/lang/String;Ljava/lang/String;)V
+              30: return
+        """.trimIndent()
+
+        assertThrows(AssertionError::class.java) {
+            JavapBytecode.assertBlankFallbackFlow(
+                method = disassembly,
+                sourceValue = JavapBytecode.invocation("MusicArtworkSource.getPackageName:"),
+                blankCheck = JavapBytecode.invocation("StringsKt.isBlank:"),
+                branch = JavapBytecode.branch("ifeq"),
+                fallbackConstant = JavapBytecode.constant("String musica_paquete_preferido"),
+                fallbackInvocation = JavapBytecode.invocation("ProfilePrefsManager.getString:"),
+                constructor = JavapBytecode.invocation(
+                    "AlbumArtSnapshotKey.\"<init>\":",
+                    opcode = "invokespecial"
+                )
+            )
+        }
+    }
+
+    @Test
+    fun guardedInvocations_rejectComparisonAgainstAnotherLocal() {
+        val disassembly = trimGuardFixture(inputLocalIndex = 2, threshold = 20, branchTarget = 16)
+
+        assertThrows(AssertionError::class.java) {
+            JavapBytecode.assertGuardedInvocations(
+                disassembly,
+                1,
+                JavapBytecode.intOperand(20),
+                JavapBytecode.branch("if_icmplt"),
+                *trimInvocations()
+            )
+        }
+    }
+
+    private fun trimGuardFixture(
+        inputLocalIndex: Int,
+        threshold: Int,
+        branchTarget: Int
+    ): String = """
         Code:
-           0: bipush        $threshold
-           2: if_icmplt     $branchTarget
-           5: invokevirtual #1                  // Method BlurUtils.release:()V
-           8: invokevirtual #2                  // Method AppIconCache.trim:()V
-          11: invokevirtual #3                  // Method HomeAlbumArtController.onTrimMemory:()V
-          14: return
+           0: iload         $inputLocalIndex
+           2: bipush        $threshold
+           4: if_icmplt     $branchTarget
+           7: invokevirtual #1                  // Method BlurUtils.release:()V
+          10: invokevirtual #2                  // Method AppIconCache.trim:()V
+          13: invokevirtual #3                  // Method HomeAlbumArtController.onTrimMemory:()V
+          16: return
     """.trimIndent()
 
     private fun trimInvocations(): Array<JavapBytecode.Evidence.Invocation> = arrayOf(
@@ -405,26 +463,44 @@ internal object JavapBytecode {
         if (joinIndex <= sourceTargetIndex) {
             throw AssertionError("Fallback join does not follow the source path in:\n$method")
         }
-        evidenceIndex(
+        val packageStoreIndex = (joinIndex until parsed.size).firstOrNull { index ->
+            localIndex(parsed[index], "astore") != null
+        } ?: throw AssertionError("Joined package value is not stored in:\n$method")
+        if (
+            packageStoreIndex != joinIndex + 1 ||
+            parsed[joinIndex].opcode != "checkcast"
+        ) {
+            throw AssertionError("Joined package value is discarded or replaced before storage in:\n$method")
+        }
+        val packageLocal = localIndex(parsed[packageStoreIndex], "astore")
+            ?: throw AssertionError("Joined package local is unavailable in:\n$method")
+        val constructorIndex = evidenceIndex(
             parsed,
             constructor,
-            fromIndex = joinIndex + 1,
+            fromIndex = packageStoreIndex + 1,
             method = method
         )
+        if (localIndex(parsed.getOrNull(constructorIndex - 1), "aload") != packageLocal) {
+            throw AssertionError("Constructor does not consume the joined package local in:\n$method")
+        }
     }
 
     fun assertGuardedInvocations(
         method: String,
+        inputLocalIndex: Int,
         threshold: Evidence.IntOperand,
         branch: Evidence.Branch,
         vararg guardedInvocations: Evidence.Invocation
     ) {
         val parsed = instructions(method)
         val branchIndex = parsed.indices.firstOrNull { index ->
-            index > 0 &&
+            index > 1 &&
+                localIndex(parsed[index - 2], "iload") == inputLocalIndex &&
                 matches(parsed[index - 1], threshold) &&
                 matches(parsed[index], branch)
-        } ?: throw AssertionError("$threshold is not immediately followed by $branch in:\n$method")
+        } ?: throw AssertionError(
+            "Local $inputLocalIndex, $threshold and $branch are not compared in sequence in:\n$method"
+        )
         val targetIndex = targetIndex(parsed, parsed[branchIndex], method)
         if (targetIndex <= branchIndex) {
             throw AssertionError("$branch does not guard a forward interval in:\n$method")
@@ -496,7 +572,8 @@ internal object JavapBytecode {
             ?: throw AssertionError("${branch.opcode} target $target is absent in:\n$method")
     }
 
-    private fun localIndex(instruction: Instruction, opcode: String): Int? = when {
+    private fun localIndex(instruction: Instruction?, opcode: String): Int? = when {
+        instruction == null -> null
         instruction.opcode == opcode -> instruction.operand.substringBefore(' ').toIntOrNull()
         instruction.opcode.startsWith("${opcode}_") ->
             instruction.opcode.substringAfter("${opcode}_").toIntOrNull()
