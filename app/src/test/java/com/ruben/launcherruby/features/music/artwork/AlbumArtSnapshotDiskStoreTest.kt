@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.features.music.artwork
 
 import java.io.File
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +29,26 @@ class AlbumArtSnapshotDiskStoreTest {
 
         assertFalse(orphan.exists())
         assertFalse(expired.exists())
+    }
+
+    @Test fun write_sweepsOrphanTemporaryAndExpiredSnapshotForAnotherKey() {
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val otherKey = AlbumArtSnapshotKey("PAPA", "com.youtube.music")
+        val directory = temporaryFolder.newFolder()
+        val orphan = File(
+            directory,
+            AlbumArtSnapshotFilePolicy.temporaryFileName(otherKey, "interrupted")
+        )
+        val expired = snapshotFile(directory, otherKey)
+        orphan.writeText("orphan")
+        expired.writeText("expired")
+        expired.setLastModified(System.currentTimeMillis() - AlbumArtSnapshotPolicy.MAX_AGE_MS - 1L)
+
+        assertTrue(AlbumArtSnapshotDiskStore(directory, textCodec).write(key, "new"))
+
+        assertFalse(orphan.exists())
+        assertFalse(expired.exists())
+        assertEquals("new", snapshotFile(directory, key).readText())
     }
 
     @Test fun read_deletesCorruptRequestedSnapshot() {
@@ -85,7 +106,72 @@ class AlbumArtSnapshotDiskStoreTest {
         val directory = temporaryFolder.newFolder()
         val snapshot = snapshotFile(directory, key)
         snapshot.writeText("previous")
-        val store = AlbumArtSnapshotDiskStore(directory, textCodec) { _, _ -> false }
+        val store = AlbumArtSnapshotDiskStore(
+            directory = directory,
+            codec = textCodec,
+            moveFile = { _, _ -> false }
+        )
+
+        assertFalse(store.write(key, "new"))
+
+        assertEquals("previous", snapshot.readText())
+        assertNoTemporaryFiles(directory)
+    }
+
+    @Test fun destructiveFailedMove_restoresPreviousSnapshotAndDeletesTemporary() {
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val directory = temporaryFolder.newFolder()
+        val snapshot = snapshotFile(directory, key)
+        snapshot.writeText("previous")
+        val store = AlbumArtSnapshotDiskStore(
+            directory = directory,
+            codec = textCodec,
+            moveFile = { _, destination ->
+                destination.delete()
+                false
+            }
+        )
+
+        assertFalse(store.write(key, "new"))
+
+        assertEquals("previous", snapshot.readText())
+        assertNoTemporaryFiles(directory)
+    }
+
+    @Test fun destructiveThrowingMove_restoresPreviousSnapshotAndDeletesTemporary() {
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val directory = temporaryFolder.newFolder()
+        val snapshot = snapshotFile(directory, key)
+        snapshot.writeText("previous")
+        val store = AlbumArtSnapshotDiskStore(
+            directory,
+            textCodec,
+            moveFile = { _, destination ->
+                destination.writeText("damaged")
+                throw IOException("replacement failed")
+            }
+        )
+
+        assertFalse(store.write(key, "new"))
+
+        assertEquals("previous", snapshot.readText())
+        assertNoTemporaryFiles(directory)
+    }
+
+    @Test fun failedBackupPreparation_preservesPreviousSnapshotAndSkipsReplacement() {
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val directory = temporaryFolder.newFolder()
+        val snapshot = snapshotFile(directory, key)
+        snapshot.writeText("previous")
+        val store = AlbumArtSnapshotDiskStore(
+            directory = directory,
+            codec = textCodec,
+            moveFile = { _, destination ->
+                destination.delete()
+                true
+            },
+            copyFile = { _, _ -> false }
+        )
 
         assertFalse(store.write(key, "new"))
 

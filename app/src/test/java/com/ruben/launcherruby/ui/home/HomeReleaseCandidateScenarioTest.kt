@@ -147,11 +147,16 @@ class HomeReleaseCandidateScenarioTest {
             method,
             JavapBytecode.invocation("ProfilePrefsManager.getActiveProfile:"),
             JavapBytecode.invocation("MusicArtworkPublication.getSource:"),
-            JavapBytecode.invocation("MusicArtworkSource.getPackageName:"),
-            JavapBytecode.invocation("StringsKt.isBlank:"),
-            JavapBytecode.constant("String musica_paquete_preferido"),
-            JavapBytecode.invocation("ProfilePrefsManager.getString:"),
-            JavapBytecode.invocation(
+            JavapBytecode.invocation("MusicArtworkSource.getPackageName:")
+        )
+        JavapBytecode.assertBlankFallbackFlow(
+            method = method,
+            sourceValue = JavapBytecode.invocation("MusicArtworkSource.getPackageName:"),
+            blankCheck = JavapBytecode.invocation("StringsKt.isBlank:"),
+            branch = JavapBytecode.branch("ifeq"),
+            fallbackConstant = JavapBytecode.constant("String musica_paquete_preferido"),
+            fallbackInvocation = JavapBytecode.invocation("ProfilePrefsManager.getString:"),
+            constructor = JavapBytecode.invocation(
                 "AlbumArtSnapshotKey.\"<init>\":",
                 opcode = "invokespecial"
             )

@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,10 +40,15 @@ class HomeLifecycleContractTest {
 
     @Test
     fun onTrimMemory_releasesUiResourcesOnlyInsideHiddenGate() {
+        val method = homeMethod("public void onTrimMemory(int);")
         JavapBytecode.assertInOrder(
-            homeMethod("public void onTrimMemory(int);"),
+            method,
             JavapBytecode.invocation("AppCompatActivity.onTrimMemory:"),
-            JavapBytecode.invocation("MapManager.bajaMemoria:"),
+            JavapBytecode.invocation("MapManager.bajaMemoria:")
+        )
+        JavapBytecode.assertGuardedInvocations(
+            method,
+            JavapBytecode.intOperand(20),
             JavapBytecode.branch("if_icmplt"),
             JavapBytecode.invocation("BlurUtils.release:"),
             JavapBytecode.invocation("AppIconCache.trim:"),
@@ -143,6 +149,118 @@ class JavapBytecodeTest {
             JavapBytecode.invocation("Value.\"<init>\":", opcode = "invokespecial")
         )
     }
+
+    @Test
+    fun parsedInstructionsExposeTypedIntegerOperandAndBranchTarget() {
+        val disassembly = """
+            Code:
+               0: bipush        20
+               2: if_icmplt     12
+               5: return
+        """.trimIndent()
+
+        val instructions = JavapBytecode.instructions(disassembly)
+
+        assertEquals(20, instructions[0].intOperand)
+        assertEquals(12, instructions[1].branchTarget)
+    }
+
+    @Test
+    fun blankFallback_rejectsBranchTargetThatSkipsSourcePathDespiteTokenOrder() {
+        val disassembly = """
+            Code:
+               0: invokevirtual #1                  // Method MusicArtworkSource.getPackageName:()Ljava/lang/String;
+               3: astore       4
+               5: aload        4
+               7: invokestatic  #2                  // Method kotlin/text/StringsKt.isBlank:(Ljava/lang/CharSequence;)Z
+              10: ifeq         27
+              13: ldc_w         #3                  // String musica_paquete_preferido
+              16: invokevirtual #4                  // Method ProfilePrefsManager.getString:(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+              19: goto          27
+              22: aload         4
+              24: nop
+              27: invokespecial #5                  // Method AlbumArtSnapshotKey."<init>":(Ljava/lang/String;Ljava/lang/String;)V
+              30: return
+        """.trimIndent()
+        val source = JavapBytecode.invocation("MusicArtworkSource.getPackageName:")
+        val blankCheck = JavapBytecode.invocation("StringsKt.isBlank:")
+        val fallbackConstant = JavapBytecode.constant("String musica_paquete_preferido")
+        val fallbackInvocation = JavapBytecode.invocation("ProfilePrefsManager.getString:")
+        val constructor = JavapBytecode.invocation(
+            "AlbumArtSnapshotKey.\"<init>\":",
+            opcode = "invokespecial"
+        )
+
+        JavapBytecode.assertInOrder(
+            disassembly,
+            source,
+            blankCheck,
+            fallbackConstant,
+            fallbackInvocation,
+            constructor
+        )
+        assertThrows(AssertionError::class.java) {
+            JavapBytecode.assertBlankFallbackFlow(
+                method = disassembly,
+                sourceValue = source,
+                blankCheck = blankCheck,
+                branch = JavapBytecode.branch("ifeq"),
+                fallbackConstant = fallbackConstant,
+                fallbackInvocation = fallbackInvocation,
+                constructor = constructor
+            )
+        }
+    }
+
+    @Test
+    fun guardedInvocations_rejectWrongThresholdDespiteTokenOrder() {
+        val disassembly = trimGuardFixture(threshold = 19, branchTarget = 14)
+        val branch = JavapBytecode.branch("if_icmplt")
+        val guardedInvocations = trimInvocations()
+
+        JavapBytecode.assertInOrder(disassembly, branch, *guardedInvocations)
+        assertThrows(AssertionError::class.java) {
+            JavapBytecode.assertGuardedInvocations(
+                disassembly,
+                JavapBytecode.intOperand(20),
+                branch,
+                *guardedInvocations
+            )
+        }
+    }
+
+    @Test
+    fun guardedInvocations_rejectCallsOutsideBranchTargetDespiteTokenOrder() {
+        val disassembly = trimGuardFixture(threshold = 20, branchTarget = 5)
+        val branch = JavapBytecode.branch("if_icmplt")
+        val guardedInvocations = trimInvocations()
+
+        JavapBytecode.assertInOrder(disassembly, branch, *guardedInvocations)
+        assertThrows(AssertionError::class.java) {
+            JavapBytecode.assertGuardedInvocations(
+                disassembly,
+                JavapBytecode.intOperand(20),
+                branch,
+                *guardedInvocations
+            )
+        }
+    }
+
+    private fun trimGuardFixture(threshold: Int, branchTarget: Int): String = """
+        Code:
+           0: bipush        $threshold
+           2: if_icmplt     $branchTarget
+           5: invokevirtual #1                  // Method BlurUtils.release:()V
+           8: invokevirtual #2                  // Method AppIconCache.trim:()V
+          11: invokevirtual #3                  // Method HomeAlbumArtController.onTrimMemory:()V
+          14: return
+    """.trimIndent()
+
+    private fun trimInvocations(): Array<JavapBytecode.Evidence.Invocation> = arrayOf(
+        JavapBytecode.invocation("BlurUtils.release:"),
+        JavapBytecode.invocation("AppIconCache.trim:"),
+        JavapBytecode.invocation("HomeAlbumArtController.onTrimMemory:")
+    )
 }
 
 internal object JavapBytecode {
@@ -154,12 +272,15 @@ internal object JavapBytecode {
 
         data class Branch(val opcode: String) : Evidence
         data class Constant(val token: String) : Evidence
+        data class IntOperand(val value: Int) : Evidence
     }
 
-    private data class Instruction(
+    internal data class Instruction(
         val offset: Int,
         val opcode: String,
-        val operand: String
+        val operand: String,
+        val branchTarget: Int?,
+        val intOperand: Int?
     )
 
     private val instructionLine =
@@ -193,16 +314,21 @@ internal object JavapBytecode {
         return lines.subList(start, end).joinToString("\n")
     }
 
-    fun invocation(token: String, opcode: String? = null): Evidence {
+    fun invocation(token: String, opcode: String? = null): Evidence.Invocation {
         require(opcode == null || opcode.startsWith("invoke")) {
             "Invocation opcode must begin with 'invoke': $opcode"
         }
         return Evidence.Invocation(token, opcode)
     }
 
-    fun branch(opcode: String): Evidence = Evidence.Branch(opcode)
+    fun branch(opcode: String): Evidence.Branch {
+        require(isBranchOpcode(opcode)) { "Branch evidence requires a branch opcode: $opcode" }
+        return Evidence.Branch(opcode)
+    }
 
-    fun constant(token: String): Evidence = Evidence.Constant(token)
+    fun constant(token: String): Evidence.Constant = Evidence.Constant(token)
+
+    fun intOperand(value: Int): Evidence.IntOperand = Evidence.IntOperand(value)
 
     fun assertInOrder(method: String, vararg evidence: Evidence) {
         val instructions = instructions(method)
@@ -219,13 +345,115 @@ internal object JavapBytecode {
         }
     }
 
-    private fun instructions(method: String): List<Instruction> =
+    fun assertBlankFallbackFlow(
+        method: String,
+        sourceValue: Evidence.Invocation,
+        blankCheck: Evidence.Invocation,
+        branch: Evidence.Branch,
+        fallbackConstant: Evidence.Constant,
+        fallbackInvocation: Evidence.Invocation,
+        constructor: Evidence.Invocation
+    ) {
+        val parsed = instructions(method)
+        val sourceIndex = evidenceIndex(parsed, sourceValue, method = method)
+        val blankIndex = evidenceIndex(
+            parsed,
+            blankCheck,
+            fromIndex = sourceIndex + 1,
+            method = method
+        )
+        val sourceLocal = ((sourceIndex + 1) until blankIndex)
+            .firstNotNullOfOrNull { index -> localIndex(parsed[index], "astore") }
+            ?: throw AssertionError("Source value is not stored before $blankCheck in:\n$method")
+        val blankInput = parsed.getOrNull(blankIndex - 1)
+        if (blankInput == null || localIndex(blankInput, "aload") != sourceLocal) {
+            throw AssertionError("$blankCheck does not read the source local in:\n$method")
+        }
+
+        val branchIndex = blankIndex + 1
+        val branchInstruction = parsed.getOrNull(branchIndex)
+        if (branchInstruction == null || !matches(branchInstruction, branch)) {
+            throw AssertionError("$branch is not immediately after $blankCheck in:\n$method")
+        }
+        val sourceTargetIndex = targetIndex(parsed, branchInstruction, method)
+        if (
+            sourceTargetIndex <= branchIndex ||
+            localIndex(parsed[sourceTargetIndex], "aload") != sourceLocal
+        ) {
+            throw AssertionError("$branch does not target the non-fallback source path in:\n$method")
+        }
+
+        val fallbackConstantIndex = evidenceIndex(
+            parsed,
+            fallbackConstant,
+            fromIndex = branchIndex + 1,
+            untilIndex = sourceTargetIndex,
+            method = method
+        )
+        val fallbackInvocationIndex = evidenceIndex(
+            parsed,
+            fallbackInvocation,
+            fromIndex = fallbackConstantIndex + 1,
+            untilIndex = sourceTargetIndex,
+            method = method
+        )
+        val joinJump = ((fallbackInvocationIndex + 1) until sourceTargetIndex)
+            .map { index -> parsed[index] }
+            .firstOrNull { instruction -> instruction.opcode in GOTO_OPCODES }
+            ?: throw AssertionError("Fallback does not jump to a join in:\n$method")
+        val joinIndex = targetIndex(parsed, joinJump, method)
+        if (joinIndex <= sourceTargetIndex) {
+            throw AssertionError("Fallback join does not follow the source path in:\n$method")
+        }
+        evidenceIndex(
+            parsed,
+            constructor,
+            fromIndex = joinIndex + 1,
+            method = method
+        )
+    }
+
+    fun assertGuardedInvocations(
+        method: String,
+        threshold: Evidence.IntOperand,
+        branch: Evidence.Branch,
+        vararg guardedInvocations: Evidence.Invocation
+    ) {
+        val parsed = instructions(method)
+        val branchIndex = parsed.indices.firstOrNull { index ->
+            index > 0 &&
+                matches(parsed[index - 1], threshold) &&
+                matches(parsed[index], branch)
+        } ?: throw AssertionError("$threshold is not immediately followed by $branch in:\n$method")
+        val targetIndex = targetIndex(parsed, parsed[branchIndex], method)
+        if (targetIndex <= branchIndex) {
+            throw AssertionError("$branch does not guard a forward interval in:\n$method")
+        }
+
+        var nextInstruction = branchIndex + 1
+        guardedInvocations.forEach { invocation ->
+            val match = evidenceIndex(
+                parsed,
+                invocation,
+                fromIndex = nextInstruction,
+                untilIndex = targetIndex,
+                method = method
+            )
+            nextInstruction = match + 1
+        }
+    }
+
+    internal fun instructions(method: String): List<Instruction> =
         method.lineSequence().mapNotNull { line ->
             val match = instructionLine.matchEntire(line) ?: return@mapNotNull null
+            val opcode = match.groupValues[2]
+            val operand = match.groupValues[3].trim()
             Instruction(
                 offset = match.groupValues[1].toInt(),
-                opcode = match.groupValues[2],
-                operand = match.groupValues[3].trim()
+                opcode = opcode,
+                operand = operand,
+                branchTarget = parseBranchTarget(opcode, operand),
+                intOperand = parseIntOperand(opcode, operand)
             )
         }.toList()
 
@@ -240,10 +468,59 @@ internal object JavapBytecode {
             is Evidence.Constant ->
                 instruction.opcode in setOf("ldc", "ldc_w") &&
                     instruction.operand.contains(evidence.token)
+
+            is Evidence.IntOperand -> instruction.intOperand == evidence.value
         }
+
+    private fun evidenceIndex(
+        instructions: List<Instruction>,
+        evidence: Evidence,
+        fromIndex: Int = 0,
+        untilIndex: Int = instructions.size,
+        method: String
+    ): Int = (fromIndex until untilIndex).firstOrNull { index ->
+        matches(instructions[index], evidence)
+    } ?: throw AssertionError(
+        "Missing $evidence in instruction interval [$fromIndex, $untilIndex) in:\n$method"
+    )
+
+    private fun targetIndex(
+        instructions: List<Instruction>,
+        branch: Instruction,
+        method: String
+    ): Int {
+        val target = branch.branchTarget
+            ?: throw AssertionError("${branch.opcode} has no branch target in:\n$method")
+        return instructions.indexOfFirst { instruction -> instruction.offset == target }
+            .takeIf { index -> index >= 0 }
+            ?: throw AssertionError("${branch.opcode} target $target is absent in:\n$method")
+    }
+
+    private fun localIndex(instruction: Instruction, opcode: String): Int? = when {
+        instruction.opcode == opcode -> instruction.operand.substringBefore(' ').toIntOrNull()
+        instruction.opcode.startsWith("${opcode}_") ->
+            instruction.opcode.substringAfter("${opcode}_").toIntOrNull()
+
+        else -> null
+    }
+
+    private fun parseBranchTarget(opcode: String, operand: String): Int? =
+        operand.substringBefore(' ').toIntOrNull().takeIf { isBranchOpcode(opcode) }
+
+    private fun parseIntOperand(opcode: String, operand: String): Int? = when {
+        opcode == "iconst_m1" -> -1
+        opcode.startsWith("iconst_") -> opcode.substringAfter("iconst_").toIntOrNull()
+        opcode in setOf("bipush", "sipush") -> operand.substringBefore(' ').toIntOrNull()
+        else -> null
+    }
+
+    private fun isBranchOpcode(opcode: String): Boolean =
+        opcode.startsWith("if") || opcode in GOTO_OPCODES
 
     private fun isMethodDeclaration(line: String): Boolean =
         line.startsWith("  ") &&
             !line.startsWith("   ") &&
             line.trimEnd().endsWith(";")
+
+    private val GOTO_OPCODES = setOf("goto", "goto_w")
 }

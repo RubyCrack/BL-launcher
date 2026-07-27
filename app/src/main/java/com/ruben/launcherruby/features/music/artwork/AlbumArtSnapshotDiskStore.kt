@@ -14,6 +14,9 @@ internal interface AlbumArtSnapshotCodec<T> {
 internal class AlbumArtSnapshotDiskStore<T>(
     private val directory: File,
     private val codec: AlbumArtSnapshotCodec<T>,
+    private val copyFile: (File, File) -> Boolean = { source, destination ->
+        copyFileWithReplacement(source, destination)
+    },
     private val moveFile: (File, File) -> Boolean = { source, destination ->
         moveFileWithReplacement(source, destination)
     }
@@ -42,16 +45,38 @@ internal class AlbumArtSnapshotDiskStore<T>(
     fun write(key: AlbumArtSnapshotKey, value: T): Boolean = runCatching {
         if (!key.isValid || !ensureDirectory()) return@runCatching false
 
+        val operationId = UUID.randomUUID().toString()
         val temporary = File(
             directory,
-            AlbumArtSnapshotFilePolicy.temporaryFileName(key, UUID.randomUUID().toString())
+            AlbumArtSnapshotFilePolicy.temporaryFileName(key, "$operationId-write")
+        )
+        val backup = File(
+            directory,
+            AlbumArtSnapshotFilePolicy.temporaryFileName(key, "$operationId-backup")
         )
         sweepExpiredAndTemporaryFiles(activeTemporaryFileName = temporary.name)
 
         try {
-            codec.encode(value, temporary) && moveFile(temporary, snapshotFile(key))
+            if (!codec.encode(value, temporary)) return@runCatching false
+
+            val destination = snapshotFile(key)
+            val hadDestination = destination.exists()
+            if (hadDestination && !prepareBackup(destination, backup)) {
+                return@runCatching false
+            }
+
+            val moved = runCatching { moveFile(temporary, destination) }.getOrDefault(false)
+            if (!moved) {
+                if (hadDestination) {
+                    copyFileWithReplacement(backup, destination)
+                } else {
+                    destination.delete()
+                }
+            }
+            moved
         } finally {
             temporary.delete()
+            backup.delete()
         }
     }.getOrDefault(false)
 
@@ -60,6 +85,11 @@ internal class AlbumArtSnapshotDiskStore<T>(
 
     private fun snapshotFile(key: AlbumArtSnapshotKey): File =
         File(directory, "${AlbumArtSnapshotFilePolicy.fileStem(key)}.jpg")
+
+    private fun prepareBackup(destination: File, backup: File): Boolean =
+        destination.isFile &&
+            runCatching { copyFile(destination, backup) }.getOrDefault(false) &&
+            backup.isFile
 
     private fun sweepExpiredAndTemporaryFiles(activeTemporaryFileName: String?) {
         val nowMs = System.currentTimeMillis()
@@ -79,6 +109,13 @@ internal class AlbumArtSnapshotDiskStore<T>(
     }
 
     private companion object {
+        fun copyFileWithReplacement(source: File, destination: File): Boolean = try {
+            Files.copy(source.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            true
+        } catch (_: Exception) {
+            false
+        }
+
         fun moveFileWithReplacement(source: File, destination: File): Boolean = try {
             Files.move(
                 source.toPath(),
