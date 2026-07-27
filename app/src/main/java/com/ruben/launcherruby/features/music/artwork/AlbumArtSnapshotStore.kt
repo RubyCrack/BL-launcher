@@ -33,6 +33,8 @@ object AlbumArtSnapshotFilePolicy {
     ): Boolean = when {
         fileName == activeTemporaryFileName -> false
         fileName.startsWith(FILE_PREFIX) && fileName.endsWith(TEMPORARY_SUFFIX) -> true
+        fileName.startsWith(FILE_PREFIX) && fileName.endsWith(RECOVERY_SUFFIX) ->
+            !AlbumArtSnapshotPolicy.isFresh(lastModifiedMs, nowMs)
         fileName.startsWith(FILE_PREFIX) && fileName.endsWith(SNAPSHOT_SUFFIX) ->
             !AlbumArtSnapshotPolicy.isFresh(lastModifiedMs, nowMs)
         else -> false
@@ -46,6 +48,7 @@ object AlbumArtSnapshotFilePolicy {
     private const val FILE_PREFIX = "album_art_"
     private const val SNAPSHOT_SUFFIX = ".jpg"
     private const val TEMPORARY_SUFFIX = ".tmp"
+    private const val RECOVERY_SUFFIX = ".recovery"
 }
 
 class AlbumArtSnapshotStore(context: Context) {

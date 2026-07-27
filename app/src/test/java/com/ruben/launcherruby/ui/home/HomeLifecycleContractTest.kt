@@ -285,6 +285,62 @@ class JavapBytecodeTest {
     }
 
     @Test
+    fun blankFallback_rejectsFallbackValueReplacedBeforeJoin() {
+        val disassembly = """
+            Code:
+               0: invokevirtual #1                  // Method MusicArtworkSource.getPackageName:()Ljava/lang/String;
+               3: astore       4
+               5: aload        4
+               7: invokestatic  #2                  // Method kotlin/text/StringsKt.isBlank:(Ljava/lang/CharSequence;)Z
+              10: ifeq         25
+              13: ldc_w         #3                  // String musica_paquete_preferido
+              16: invokevirtual #4                  // Method ProfilePrefsManager.getString:(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+              19: pop
+              20: aload        6
+              22: goto          27
+              25: aload        4
+              27: checkcast     #5                  // class java/lang/String
+              30: astore       3
+              32: aload        2
+              34: aload        3
+              36: invokespecial #6                  // Method AlbumArtSnapshotKey."<init>":(Ljava/lang/String;Ljava/lang/String;)V
+              39: return
+        """.trimIndent()
+
+        assertThrows(AssertionError::class.java) {
+            assertBlankFallback(disassembly)
+        }
+    }
+
+    @Test
+    fun blankFallback_rejectsJoinedLocalReassignmentBeforeConstructor() {
+        val disassembly = """
+            Code:
+               0: invokevirtual #1                  // Method MusicArtworkSource.getPackageName:()Ljava/lang/String;
+               3: astore       4
+               5: aload        4
+               7: invokestatic  #2                  // Method kotlin/text/StringsKt.isBlank:(Ljava/lang/CharSequence;)Z
+              10: ifeq         22
+              13: ldc_w         #3                  // String musica_paquete_preferido
+              16: invokevirtual #4                  // Method ProfilePrefsManager.getString:(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+              19: goto          24
+              22: aload        4
+              24: checkcast     #5                  // class java/lang/String
+              27: astore       3
+              29: aload        6
+              31: astore       3
+              33: aload        2
+              35: aload        3
+              37: invokespecial #6                  // Method AlbumArtSnapshotKey."<init>":(Ljava/lang/String;Ljava/lang/String;)V
+              40: return
+        """.trimIndent()
+
+        assertThrows(AssertionError::class.java) {
+            assertBlankFallback(disassembly)
+        }
+    }
+
+    @Test
     fun guardedInvocations_rejectComparisonAgainstAnotherLocal() {
         val disassembly = trimGuardFixture(inputLocalIndex = 2, threshold = 20, branchTarget = 16)
 
@@ -319,6 +375,21 @@ class JavapBytecodeTest {
         JavapBytecode.invocation("AppIconCache.trim:"),
         JavapBytecode.invocation("HomeAlbumArtController.onTrimMemory:")
     )
+
+    private fun assertBlankFallback(disassembly: String) {
+        JavapBytecode.assertBlankFallbackFlow(
+            method = disassembly,
+            sourceValue = JavapBytecode.invocation("MusicArtworkSource.getPackageName:"),
+            blankCheck = JavapBytecode.invocation("StringsKt.isBlank:"),
+            branch = JavapBytecode.branch("ifeq"),
+            fallbackConstant = JavapBytecode.constant("String musica_paquete_preferido"),
+            fallbackInvocation = JavapBytecode.invocation("ProfilePrefsManager.getString:"),
+            constructor = JavapBytecode.invocation(
+                "AlbumArtSnapshotKey.\"<init>\":",
+                opcode = "invokespecial"
+            )
+        )
+    }
 }
 
 internal object JavapBytecode {
@@ -455,13 +526,19 @@ internal object JavapBytecode {
             untilIndex = sourceTargetIndex,
             method = method
         )
-        val joinJump = ((fallbackInvocationIndex + 1) until sourceTargetIndex)
-            .map { index -> parsed[index] }
-            .firstOrNull { instruction -> instruction.opcode in GOTO_OPCODES }
+        val joinJumpIndex = ((fallbackInvocationIndex + 1) until sourceTargetIndex)
+            .firstOrNull { index -> parsed[index].opcode in GOTO_OPCODES }
             ?: throw AssertionError("Fallback does not jump to a join in:\n$method")
+        if (joinJumpIndex != fallbackInvocationIndex + 1) {
+            throw AssertionError("Fallback value is replaced before the join in:\n$method")
+        }
+        val joinJump = parsed[joinJumpIndex]
         val joinIndex = targetIndex(parsed, joinJump, method)
         if (joinIndex <= sourceTargetIndex) {
             throw AssertionError("Fallback join does not follow the source path in:\n$method")
+        }
+        if (sourceTargetIndex + 1 != joinIndex) {
+            throw AssertionError("Source value is replaced before the join in:\n$method")
         }
         val packageStoreIndex = (joinIndex until parsed.size).firstOrNull { index ->
             localIndex(parsed[index], "astore") != null
@@ -480,6 +557,12 @@ internal object JavapBytecode {
             fromIndex = packageStoreIndex + 1,
             method = method
         )
+        val packageLocalReassigned = ((packageStoreIndex + 1) until constructorIndex).any { index ->
+            localIndex(parsed[index], "astore") == packageLocal
+        }
+        if (packageLocalReassigned) {
+            throw AssertionError("Joined package local is reassigned before construction in:\n$method")
+        }
         if (localIndex(parsed.getOrNull(constructorIndex - 1), "aload") != packageLocal) {
             throw AssertionError("Constructor does not consume the joined package local in:\n$method")
         }

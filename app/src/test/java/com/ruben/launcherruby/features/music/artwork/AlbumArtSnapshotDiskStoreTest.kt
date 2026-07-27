@@ -40,14 +40,20 @@ class AlbumArtSnapshotDiskStoreTest {
             AlbumArtSnapshotFilePolicy.temporaryFileName(otherKey, "interrupted")
         )
         val expired = snapshotFile(directory, otherKey)
+        val expiredRecovery = recoveryFile(directory, otherKey)
         orphan.writeText("orphan")
         expired.writeText("expired")
+        expiredRecovery.writeText("expired recovery")
         expired.setLastModified(System.currentTimeMillis() - AlbumArtSnapshotPolicy.MAX_AGE_MS - 1L)
+        expiredRecovery.setLastModified(
+            System.currentTimeMillis() - AlbumArtSnapshotPolicy.MAX_AGE_MS - 1L
+        )
 
         assertTrue(AlbumArtSnapshotDiskStore(directory, textCodec).write(key, "new"))
 
         assertFalse(orphan.exists())
         assertFalse(expired.exists())
+        assertFalse(expiredRecovery.exists())
         assertEquals("new", snapshotFile(directory, key).readText())
     }
 
@@ -221,6 +227,45 @@ class AlbumArtSnapshotDiskStoreTest {
         assertFalse(store.write(key, "new"))
 
         assertEquals("previous", snapshot.readText())
+        assertNoTemporaryFiles(directory)
+    }
+
+    @Test fun partialBackupCopy_neverPublishesRecovery() {
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val directory = temporaryFolder.newFolder()
+        val snapshot = snapshotFile(directory, key)
+        snapshot.writeText("previous")
+        val store = AlbumArtSnapshotDiskStore(
+            directory = directory,
+            codec = textCodec,
+            copyFile = { _, staging ->
+                staging.writeText("partial")
+                false
+            }
+        )
+
+        assertFalse(store.write(key, "new"))
+
+        assertEquals("previous", snapshot.readText())
+        assertFalse(recoveryFile(directory, key).exists())
+        assertNoTemporaryFiles(directory)
+    }
+
+    @Test fun failedRecoveryPublication_preservesPreviousSnapshot() {
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val directory = temporaryFolder.newFolder()
+        val snapshot = snapshotFile(directory, key)
+        snapshot.writeText("previous")
+        val store = AlbumArtSnapshotDiskStore(
+            directory = directory,
+            codec = textCodec,
+            publishRecoveryFile = { _, _ -> false }
+        )
+
+        assertFalse(store.write(key, "new"))
+
+        assertEquals("previous", snapshot.readText())
+        assertFalse(recoveryFile(directory, key).exists())
         assertNoTemporaryFiles(directory)
     }
 

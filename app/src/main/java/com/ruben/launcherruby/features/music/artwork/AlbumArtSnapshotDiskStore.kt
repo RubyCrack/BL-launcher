@@ -20,6 +20,9 @@ internal class AlbumArtSnapshotDiskStore<T>(
     private val restoreFile: (File, File) -> Boolean = { source, destination ->
         copyFileWithReplacement(source, destination)
     },
+    private val publishRecoveryFile: (File, File) -> Boolean = { source, destination ->
+        moveFileAtomically(source, destination)
+    },
     private val moveFile: (File, File) -> Boolean = { source, destination ->
         moveFileWithReplacement(source, destination)
     }
@@ -54,6 +57,10 @@ internal class AlbumArtSnapshotDiskStore<T>(
             directory,
             AlbumArtSnapshotFilePolicy.temporaryFileName(key, "$operationId-write")
         )
+        val recoveryStaging = File(
+            directory,
+            AlbumArtSnapshotFilePolicy.temporaryFileName(key, "$operationId-recovery")
+        )
         val recovery = recoveryFile(key)
         sweepExpiredAndTemporaryFiles(activeTemporaryFileName = temporary.name)
 
@@ -63,7 +70,7 @@ internal class AlbumArtSnapshotDiskStore<T>(
             if (!codec.encode(value, temporary)) return@runCatching false
 
             val hadDestination = destination.exists()
-            if (hadDestination && !prepareBackup(destination, recovery)) {
+            if (hadDestination && !prepareBackup(destination, recoveryStaging, recovery)) {
                 recovery.delete()
                 return@runCatching false
             }
@@ -83,6 +90,7 @@ internal class AlbumArtSnapshotDiskStore<T>(
             }
         } finally {
             temporary.delete()
+            recoveryStaging.delete()
         }
     }.getOrDefault(false)
 
@@ -95,11 +103,22 @@ internal class AlbumArtSnapshotDiskStore<T>(
     private fun recoveryFile(key: AlbumArtSnapshotKey): File =
         File(directory, AlbumArtSnapshotFilePolicy.recoveryFileName(key))
 
-    private fun prepareBackup(destination: File, backup: File): Boolean =
-        destination.isFile &&
-            runCatching { copyFile(destination, backup) }.getOrDefault(false) &&
-            backup.isFile &&
-            backup.setLastModified(destination.lastModified())
+    private fun prepareBackup(destination: File, staging: File, recovery: File): Boolean {
+        if (!destination.isFile) return false
+        val previousModifiedMs = destination.lastModified()
+        val copied =
+            runCatching { copyFile(destination, staging) }.getOrDefault(false) &&
+                staging.isFile &&
+                staging.setLastModified(previousModifiedMs)
+        if (!copied) return false
+
+        val published =
+            runCatching { publishRecoveryFile(staging, recovery) }.getOrDefault(false) &&
+                recovery.isFile &&
+                recovery.setLastModified(previousModifiedMs)
+        if (!published) recovery.delete()
+        return published
+    }
 
     private fun restorePendingSnapshot(destination: File, recovery: File): Boolean {
         if (!recovery.exists()) return true
@@ -110,8 +129,7 @@ internal class AlbumArtSnapshotDiskStore<T>(
             runCatching { restoreFile(recovery, destination) }.getOrDefault(false) &&
                 destination.isFile &&
                 destination.setLastModified(previousModifiedMs)
-        if (restored) recovery.delete()
-        return restored
+        return restored && (recovery.delete() || !recovery.exists())
     }
 
     private fun sweepExpiredAndTemporaryFiles(activeTemporaryFileName: String?) {
@@ -154,6 +172,18 @@ internal class AlbumArtSnapshotDiskStore<T>(
             true
         } catch (_: AtomicMoveNotSupportedException) {
             Files.move(source.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            true
+        } catch (_: Exception) {
+            false
+        }
+
+        fun moveFileAtomically(source: File, destination: File): Boolean = try {
+            Files.move(
+                source.toPath(),
+                destination.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
             true
         } catch (_: Exception) {
             false
