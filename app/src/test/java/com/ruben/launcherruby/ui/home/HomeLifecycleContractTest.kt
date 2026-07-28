@@ -18,6 +18,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomeMusicProgressController.detener:"),
             JavapBytecode.invocation("HomeViewModel.desregistrarTelemetria:"),
             JavapBytecode.invocation("MapManager.detener:"),
+            JavapBytecode.invocation("HomeMusicTextController.onStop:"),
             JavapBytecode.invocation("AppCompatActivity.onStop:")
         )
     }
@@ -65,6 +66,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("View.removeCallbacks:"),
             JavapBytecode.invocation("PerfProbe.cancelStartupMapTrace\$app:"),
             JavapBytecode.invocation("HomeNeedleSweepController.cancel:"),
+            JavapBytecode.invocation("HomeMusicTextController.clear:"),
             JavapBytecode.invocation("AppCompatActivity.onDestroy:"),
             JavapBytecode.invocation("HomeVinylController.onDestroy:"),
             JavapBytecode.invocation("HomeAlbumArtController.onDestroy:"),
@@ -90,30 +92,23 @@ class HomeLifecycleContractTest {
     }
 
     @Test
-    fun musicTextUpdate_usesIndependentTitleAndSubtitleAnimationDecisions() {
+    fun musicTextUpdate_delegatesToController() {
         val method = homeMethod(
             "private final void onMusicUiStateChanged(com.ruben.launcherruby.ui.home.MusicUiState);"
         )
-        val instructions = JavapBytecode.instructions(method)
 
-        assertEquals(
-            2,
-            instructions.count { instruction ->
-                instruction.opcode.startsWith("invoke") &&
-                    instruction.operand.contains("MusicTextAnimationPolicy.shouldAnimate:")
-            }
+        JavapBytecode.assertInOrder(
+            method,
+            JavapBytecode.invocation("HomeCruisePanelController.onMusicUi:"),
+            JavapBytecode.invocation("HomeMusicTextController.render:")
         )
-        assertTrue(
-            instructions.any { instruction ->
-                instruction.opcode == "putfield" &&
-                    instruction.operand.contains("cacheUltimoTitulo:")
-            }
-        )
-        assertTrue(
-            instructions.any { instruction ->
-                instruction.opcode == "putfield" &&
-                    instruction.operand.contains("cacheUltimoSubtitulo:")
-            }
+    }
+
+    @Test
+    fun deferredViewBinding_bindsMusicTextControllerBeforeObservers() {
+        JavapBytecode.assertInOrder(
+            homeMethod("private final void finishDeferredViewBindings();"),
+            JavapBytecode.invocation("HomeMusicTextController.bindViews:")
         )
     }
 
