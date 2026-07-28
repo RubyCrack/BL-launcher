@@ -50,6 +50,7 @@ import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.map.HomeMapFusionController
 import com.ruben.launcherruby.ui.home.music.HomeMusicAppSelectorController
 import com.ruben.launcherruby.ui.home.music.HomeMusicProgressController
+import com.ruben.launcherruby.ui.home.music.MusicTextAnimationPolicy
 import com.ruben.launcherruby.ui.home.HomePhoneCardController
 import com.ruben.launcherruby.ui.home.music.HomeRadioWaveController
 import com.ruben.launcherruby.ui.home.music.HomeMusicUiController
@@ -277,6 +278,7 @@ class HomeActivity : AppCompatActivity() {
     private var cacheClassicCanTemp:  String? = null
     private var cacheUltimoReloj:     String? = null
     private var cacheUltimoTitulo:    String? = null
+    private var cacheUltimoSubtitulo: String? = null
     private var cacheUltimoPaquete:   String? = null
     private var radioWaveDefaultHeight = 0
     private var songTextNormalSizePx = 0f
@@ -1786,34 +1788,59 @@ class HomeActivity : AppCompatActivity() {
         cruisePanel?.onMusicUi(uiState)   // mini-player del cruise panel (Performance)
         val titulo = uiState.tituloMostrable
         val subtitulo = uiState.subtituloMostrable
-        val textKey = "$titulo|$subtitulo"
-        if (textKey == cacheUltimoTitulo) return
+        val titleChanged = titulo != cacheUltimoTitulo
+        val subtitleChanged = subtitulo != cacheUltimoSubtitulo
+        if (!titleChanged && !subtitleChanged) return
 
+        val motionAllowed = isStartupMotionAllowed()
         val isPlaying = ultimoEstado?.reproduciendo == true
-        val doSlide =
-            isStartupMotionAllowed() && isPlaying && !cacheUltimoTitulo.isNullOrEmpty()
-
-        if (doSlide) {
-            animarCambioTexto(views.txtSongName) { views.txtSongName?.text = titulo }
-            animarCambioTexto(views.txtArtistAndAlbum) {
-                views.txtArtistAndAlbum?.text = subtitulo
-                views.txtArtistAndAlbum?.visibility = if (subtitulo.isBlank()) View.GONE else View.VISIBLE
+        if (titleChanged) {
+            if (MusicTextAnimationPolicy.shouldAnimate(
+                    previousText = cacheUltimoTitulo,
+                    nextText = titulo,
+                    motionAllowed = motionAllowed,
+                    isPlaying = isPlaying
+                )
+            ) {
+                animarCambioTexto(views.txtSongName) { views.txtSongName?.text = titulo }
+            } else {
+                actualizarTextoMusicaSinAnimacion(views.txtSongName) {
+                    views.txtSongName?.text = titulo
+                }
             }
-        } else {
-            listOfNotNull(views.txtSongName, views.txtArtistAndAlbum).forEach { v ->
-                v.animate().cancel()
-                v.alpha = 1f
-                v.translationX = 0f
-            }
-            aplicarTextoMusica(titulo, subtitulo)
         }
-        cacheUltimoTitulo = textKey
+
+        if (subtitleChanged) {
+            if (MusicTextAnimationPolicy.shouldAnimate(
+                    previousText = cacheUltimoSubtitulo,
+                    nextText = subtitulo,
+                    motionAllowed = motionAllowed,
+                    isPlaying = isPlaying
+                )
+            ) {
+                animarCambioTexto(views.txtArtistAndAlbum) {
+                    views.txtArtistAndAlbum?.text = subtitulo
+                    views.txtArtistAndAlbum?.visibility =
+                        if (subtitulo.isBlank()) View.GONE else View.VISIBLE
+                }
+            } else {
+                actualizarTextoMusicaSinAnimacion(views.txtArtistAndAlbum) {
+                    views.txtArtistAndAlbum?.text = subtitulo
+                    views.txtArtistAndAlbum?.visibility =
+                        if (subtitulo.isBlank()) View.GONE else View.VISIBLE
+                }
+            }
+        }
+        cacheUltimoTitulo = titulo
+        cacheUltimoSubtitulo = subtitulo
     }
 
-    private fun aplicarTextoMusica(titulo: String, subtitulo: String) {
-        views.txtSongName?.text = titulo
-        views.txtArtistAndAlbum?.text = subtitulo
-        views.txtArtistAndAlbum?.visibility = if (subtitulo.isBlank()) View.GONE else View.VISIBLE
+    private fun actualizarTextoMusicaSinAnimacion(view: View?, update: () -> Unit) {
+        view ?: return
+        view.animate().cancel()
+        view.alpha = 1f
+        view.translationX = 0f
+        update()
     }
 
     private fun animarCambioTexto(v: View?, onMiddle: () -> Unit) {

@@ -89,6 +89,34 @@ class HomeLifecycleContractTest {
         )
     }
 
+    @Test
+    fun musicTextUpdate_usesIndependentTitleAndSubtitleAnimationDecisions() {
+        val method = homeMethod(
+            "private final void onMusicUiStateChanged(com.ruben.launcherruby.ui.home.MusicUiState);"
+        )
+        val instructions = JavapBytecode.instructions(method)
+
+        assertEquals(
+            2,
+            instructions.count { instruction ->
+                instruction.opcode.startsWith("invoke") &&
+                    instruction.operand.contains("MusicTextAnimationPolicy.shouldAnimate:")
+            }
+        )
+        assertTrue(
+            instructions.any { instruction ->
+                instruction.opcode == "putfield" &&
+                    instruction.operand.contains("cacheUltimoTitulo:")
+            }
+        )
+        assertTrue(
+            instructions.any { instruction ->
+                instruction.opcode == "putfield" &&
+                    instruction.operand.contains("cacheUltimoSubtitulo:")
+            }
+        )
+    }
+
     private fun homeMethod(signature: String) =
         JavapBytecode.method(HOME_ACTIVITY, signature)
 
