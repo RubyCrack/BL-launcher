@@ -133,6 +133,7 @@ class HomeLifecycleContractTest {
                 "private final java.util.Set<java.lang.String> " +
                     "memoryOptimizationProtectedPackages();"
             ),
+            JavapBytecode.invocation("getPackageName:"),
             JavapBytecode.invocation("MusicManager.getState:"),
             JavapBytecode.invocation("MusicManager.getPaquetePreferido:"),
             JavapBytecode.constant("String musica_paquete_preferido"),

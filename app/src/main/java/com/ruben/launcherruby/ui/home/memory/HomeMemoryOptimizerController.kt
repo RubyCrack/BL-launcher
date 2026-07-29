@@ -38,6 +38,9 @@ internal object HomeMemoryOptimizationFeedback {
     private const val BYTES_PER_MB = 1024L * 1024L
 
     fun message(result: HomeMemoryOptimizationResult): String {
+        if (result.requestedPackageCount == 0 && result.failedRequestCount > 0) {
+            return ERROR_MESSAGE
+        }
         val base = when (result.requestedPackageCount) {
             0 -> "No hay aplicaciones en caché para optimizar"
             1 -> "Optimización solicitada para 1 aplicación"

@@ -8,7 +8,8 @@ import kotlinx.coroutines.delay
 
 internal data class HomeMemoryOptimizationResult(
     val requestedPackageCount: Int,
-    val reclaimedBytes: Long
+    val reclaimedBytes: Long,
+    val failedRequestCount: Int = 0
 )
 
 internal interface HomeMemoryOptimizationBackend {
@@ -44,10 +45,13 @@ internal class HomeMemoryOptimizer(
         )
 
         var acceptedRequests = 0
+        var failedRequests = 0
         candidates.forEach { packageName ->
             if (!backend.isPackageStillCached(packageName)) return@forEach
             if (runCatching { backend.requestCleanup(packageName) }.isSuccess) {
                 acceptedRequests += 1
+            } else {
+                failedRequests += 1
             }
         }
         if (acceptedRequests > 0) backend.awaitReclaim()
@@ -58,7 +62,11 @@ internal class HomeMemoryOptimizer(
         } else {
             0L
         }
-        return HomeMemoryOptimizationResult(acceptedRequests, reclaimedBytes)
+        return HomeMemoryOptimizationResult(
+            requestedPackageCount = acceptedRequests,
+            reclaimedBytes = reclaimedBytes,
+            failedRequestCount = failedRequests
+        )
     }
 
     private fun readAvailableMemory(): Long =
@@ -115,9 +123,11 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
     }
 
     override fun isPackageStillCached(packageName: String): Boolean {
-        val matchingProcesses = activityManager.runningAppProcesses
-            ?.filter { process -> packageName in process.pkgList.orEmpty() }
-            .orEmpty()
+        val runningProcesses = checkNotNull(activityManager.runningAppProcesses) {
+            "Running process information is unavailable during revalidation"
+        }
+        val matchingProcesses = runningProcesses
+            .filter { process -> packageName in process.pkgList.orEmpty() }
         return matchingProcesses.isNotEmpty() && matchingProcesses.all { process ->
             process.importance >= cachedImportanceThreshold &&
                 process.pkgList.orEmpty()

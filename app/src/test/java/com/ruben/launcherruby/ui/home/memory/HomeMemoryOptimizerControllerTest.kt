@@ -67,14 +67,21 @@ class HomeMemoryOptimizerControllerTest {
             HomeMemoryOptimizationFeedback.message(
                 HomeMemoryOptimizationResult(
                     requestedPackageCount = 2,
-                    reclaimedBytes = 3L * BYTES_PER_MB
+                    reclaimedBytes = 3L * BYTES_PER_MB,
+                    failedRequestCount = 0
                 )
             )
         )
         assertEquals(
             "No hay aplicaciones en caché para optimizar",
             HomeMemoryOptimizationFeedback.message(
-                HomeMemoryOptimizationResult(0, 0L)
+                HomeMemoryOptimizationResult(0, 0L, 0)
+            )
+        )
+        assertEquals(
+            HomeMemoryOptimizationFeedback.ERROR_MESSAGE,
+            HomeMemoryOptimizationFeedback.message(
+                HomeMemoryOptimizationResult(0, 0L, 1)
             )
         )
     }

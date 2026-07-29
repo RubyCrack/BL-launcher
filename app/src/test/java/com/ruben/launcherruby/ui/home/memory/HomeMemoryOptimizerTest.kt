@@ -54,6 +54,23 @@ class HomeMemoryOptimizerTest {
             backend.requestedPackages
         )
         assertEquals(2, result.requestedPackageCount)
+        assertEquals(1, result.failedRequestCount)
+    }
+
+    @Test
+    fun allPackageRequestFailuresAreReportedInResult() = runBlocking {
+        val backend = FakeMemoryOptimizationBackend(
+            processes = listOf(process("com.example.cached", CACHED_IMPORTANCE)),
+            applications = mapOf(
+                "com.example.cached" to application("com.example.cached")
+            ),
+            failingPackages = setOf("com.example.cached")
+        )
+
+        val result = HomeMemoryOptimizer(backend).optimize(emptySet())
+
+        assertEquals(0, result.requestedPackageCount)
+        assertEquals(1, result.failedRequestCount)
     }
 
     @Test

@@ -75,10 +75,10 @@ out of the already large Activity.
 
 The primary message is `Optimización solicitada para N aplicaciones`. If no
 package qualifies, the message is `No hay aplicaciones en caché para
-optimizar`. Failure to enumerate processes produces an error instead of the
-no-candidates message. A positive measured delta may append `· +N MB
-disponibles`; zero or negative deltas are omitted because available RAM
-naturally fluctuates.
+optimizar`. Failure to enumerate or revalidate processes, and a run where
+every cleanup request throws, produce an error instead of the no-candidates
+message. A positive measured delta may append `· +N MB disponibles`; zero or
+negative deltas are omitted because available RAM naturally fluctuates.
 
 ## Verification
 
