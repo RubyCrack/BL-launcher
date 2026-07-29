@@ -112,6 +112,20 @@ class HomeLifecycleContractTest {
         )
     }
 
+    @Test
+    fun bottomDockOptimizerDelegatesToController() {
+        JavapBytecode.assertInOrder(
+            JavapBytecode.methodContainingInvocation(
+                className = HOME_ACTIVITY,
+                signatureToken = "configurarBotones\$lambda\$",
+                invocation = JavapBytecode.invocation(
+                    "HomeMemoryOptimizerController.optimize:"
+                )
+            ),
+            JavapBytecode.invocation("HomeMemoryOptimizerController.optimize:")
+        )
+    }
+
     private fun homeMethod(signature: String) =
         JavapBytecode.method(HOME_ACTIVITY, signature)
 
@@ -439,6 +453,39 @@ internal object JavapBytecode {
         Regex("""^\s*(\d+):\s+([a-z][a-z0-9_]*)\b(?:\s+(.*))?$""")
 
     fun method(className: String, signature: String): String {
+        val lines = classDisassembly(className).lines()
+        val start = lines.indexOfFirst { it.trim() == signature }
+        check(start >= 0) { "Missing compiled method '$signature' in $className" }
+        val end = ((start + 1) until lines.size).firstOrNull { isMethodDeclaration(lines[it]) }
+            ?: lines.size
+        return lines.subList(start, end).joinToString("\n")
+    }
+
+    fun methodContainingInvocation(
+        className: String,
+        signatureToken: String,
+        invocation: Evidence.Invocation
+    ): String {
+        val lines = classDisassembly(className).lines()
+        val starts = lines.indices.filter { index ->
+            isMethodDeclaration(lines[index]) && lines[index].contains(signatureToken)
+        }
+        val matches = starts.map { start ->
+            val end = ((start + 1) until lines.size)
+                .firstOrNull { isMethodDeclaration(lines[it]) }
+                ?: lines.size
+            lines.subList(start, end).joinToString("\n")
+        }.filter { candidate ->
+            instructions(candidate).any { instruction -> matches(instruction, invocation) }
+        }
+        check(matches.size == 1) {
+            "Expected one '$signatureToken' method invoking $invocation in $className, " +
+                "found ${matches.size}"
+        }
+        return matches.single()
+    }
+
+    private fun classDisassembly(className: String): String {
         val output = StringWriter()
         val errors = StringWriter()
         val outWriter = PrintWriter(output)
@@ -457,13 +504,7 @@ internal object JavapBytecode {
         outWriter.flush()
         errorWriter.flush()
         check(exitCode == 0) { "javap failed for $className: $errors" }
-
-        val lines = output.toString().lines()
-        val start = lines.indexOfFirst { it.trim() == signature }
-        check(start >= 0) { "Missing compiled method '$signature' in $className\n$output" }
-        val end = ((start + 1) until lines.size).firstOrNull { isMethodDeclaration(lines[it]) }
-            ?: lines.size
-        return lines.subList(start, end).joinToString("\n")
+        return output.toString()
     }
 
     fun invocation(token: String, opcode: String? = null): Evidence.Invocation {

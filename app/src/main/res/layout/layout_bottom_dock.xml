@@ -35,12 +35,12 @@
             <ImageButton
                 android:id="@+id/btnHome"
                 android:layout_width="68dp"
-                android:layout_height="42dp"
+                android:layout_height="48dp"
                 android:layout_gravity="center"
                 android:background="@drawable/bg_dock_active"
-                android:contentDescription="@string/app_name"
+                android:contentDescription="@string/optimize_memory"
                 android:padding="8dp"
-                android:src="@android:drawable/ic_menu_today"
+                android:src="@drawable/ic_rocket"
                 app:tint="#FFFFFF"/>
         </FrameLayout>
 

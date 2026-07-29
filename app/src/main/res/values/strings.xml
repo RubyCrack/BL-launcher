@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">BlackBird Launcher</string>
+    <string name="optimize_memory">Optimizar memoria</string>
 
     <string name="titulo_quien_conduce">¿Quién está conduciendo?</string>
     <string name="admin_perfiles_btn">ADMIN. PERFILES</string>

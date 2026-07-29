@@ -48,6 +48,9 @@ import com.ruben.launcherruby.ui.home.map.HomeLocationStatusController
 import com.ruben.launcherruby.ui.home.map.HomeMapStartupGate
 import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.map.HomeMapFusionController
+import com.ruben.launcherruby.ui.home.memory.AndroidHomeMemoryOptimizationBackend
+import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizer
+import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizerController
 import com.ruben.launcherruby.ui.home.music.HomeMusicAppSelectorController
 import com.ruben.launcherruby.ui.home.music.HomeMusicProgressController
 import com.ruben.launcherruby.ui.home.music.HomeMusicTextController
@@ -392,6 +395,17 @@ class HomeActivity : AppCompatActivity() {
     }
     private val musicUiController by lazy { HomeMusicUiController() }
     private val musicTextController by lazy { HomeMusicTextController() }
+    private val memoryOptimizerController by lazy {
+        val optimizer = HomeMemoryOptimizer(
+            AndroidHomeMemoryOptimizationBackend(applicationContext)
+        )
+        HomeMemoryOptimizerController(
+            scope = lifecycleScope,
+            optimizeAction = optimizer::optimize,
+            protectedPackages = ::memoryOptimizationProtectedPackages,
+            feedback = { message -> AlertUtils.show(applicationContext, message) }
+        )
+    }
     private val musicProgressController by lazy {
         HomeMusicProgressController(
             views = views,
@@ -2170,7 +2184,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun configurarBotones() {
-        views.btnHome.setBounceClickListener { mapManager?.limpiarBusqueda(); views.navInfoCard?.visibility = View.GONE; views.navProgressBar?.visibility = View.GONE }
+        views.btnHome.setBounceClickListener { memoryOptimizerController.optimize() }
         views.btnPhone.setBounceClickListener {
             appFallbackController.launchOrSelect(
                 title = "Seleccionar teléfono",
@@ -2228,6 +2242,16 @@ class HomeActivity : AppCompatActivity() {
             b.btnBuscar.setOnClickListener { val q = b.editBusqueda.text.toString(); if (q.isNotBlank()) mapManager?.buscar(q) }
         }
     }
+
+    private fun memoryOptimizationProtectedPackages(): Set<String> = buildSet {
+        add(packageName)
+        add(musicManager.state.value.paqueteApp)
+        musicManager.paquetePreferido?.let(::add)
+        add(profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, ""))
+        add(profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV))
+        add(prefs.getSafeString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE))
+        add(prefs.getSafeString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH))
+    }.filterTo(linkedSetOf()) { it.isNotBlank() }
 
     private fun configurarCanBusLogToggle() {
         views.safeRouteViewCard?.setOnClickListener { alternarRegistroCanBusDesdeHome() }
