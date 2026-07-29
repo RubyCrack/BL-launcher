@@ -9,7 +9,8 @@ internal data class ApplicationSnapshot(
     val packageName: String,
     val isSystemApp: Boolean,
     val isUpdatedSystemApp: Boolean,
-    val enabled: Boolean
+    val enabled: Boolean,
+    val hasDeclaredServices: Boolean
 )
 
 internal object HomeMemoryOptimizationPolicy {
@@ -23,11 +24,16 @@ internal object HomeMemoryOptimizationPolicy {
         val normalizedProtected = protectedPackages
             .mapTo(hashSetOf()) { it.trim() }
         val importanceByPackage = linkedMapOf<String, Int>()
+        val packagesInSharedProcesses = hashSetOf<String>()
 
         processes.forEach { process ->
-            process.packageNames.forEach packageLoop@{ rawPackage ->
-                val packageName = rawPackage.trim()
-                if (packageName.isBlank()) return@packageLoop
+            val processPackages = process.packageNames
+                .mapTo(linkedSetOf()) { it.trim() }
+                .filterTo(linkedSetOf()) { it.isNotBlank() }
+            if (processPackages.size != 1) {
+                packagesInSharedProcesses += processPackages
+            }
+            processPackages.forEach { packageName ->
                 val currentImportance = importanceByPackage[packageName]
                 if (currentImportance == null || process.importance < currentImportance) {
                     importanceByPackage[packageName] = process.importance
@@ -40,11 +46,13 @@ internal object HomeMemoryOptimizationPolicy {
             packageName.takeIf {
                 importance >= cachedImportanceThreshold &&
                     packageName !in normalizedProtected &&
+                    packageName !in packagesInSharedProcesses &&
                     !isVendorPackage(packageName) &&
                     application != null &&
                     application.enabled &&
                     !application.isSystemApp &&
-                    !application.isUpdatedSystemApp
+                    !application.isUpdatedSystemApp &&
+                    !application.hasDeclaredServices
             }
         }
     }

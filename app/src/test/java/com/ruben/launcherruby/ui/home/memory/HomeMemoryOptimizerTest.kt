@@ -27,7 +27,7 @@ class HomeMemoryOptimizerTest {
         )
 
         assertEquals(listOf("com.example.cached"), backend.requestedPackages)
-        assertEquals(1, result.optimizedPackageCount)
+        assertEquals(1, result.requestedPackageCount)
         assertEquals(60L, result.reclaimedBytes)
     }
 
@@ -53,7 +53,40 @@ class HomeMemoryOptimizerTest {
             listOf("com.example.first", "com.example.second", "com.example.third"),
             backend.requestedPackages
         )
-        assertEquals(2, result.optimizedPackageCount)
+        assertEquals(2, result.requestedPackageCount)
+    }
+
+    @Test
+    fun packageThatIsNoLongerCachedIsNotRequested() = runBlocking {
+        val backend = FakeMemoryOptimizationBackend(
+            processes = listOf(
+                process("com.example.changed", CACHED_IMPORTANCE),
+                process("com.example.cached", CACHED_IMPORTANCE)
+            ),
+            applications = mapOf(
+                "com.example.changed" to application("com.example.changed"),
+                "com.example.cached" to application("com.example.cached")
+            ),
+            packagesStillCached = setOf("com.example.cached")
+        )
+
+        val result = HomeMemoryOptimizer(backend).optimize(emptySet())
+
+        assertEquals(listOf("com.example.cached"), backend.requestedPackages)
+        assertEquals(1, result.requestedPackageCount)
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun processEnumerationFailureIsReportedToCaller() {
+        runBlocking {
+            val backend = FakeMemoryOptimizationBackend(
+                processes = emptyList(),
+                applications = emptyMap(),
+                processEnumerationFailure = true
+            )
+
+            HomeMemoryOptimizer(backend).optimize(emptySet())
+        }
     }
 
     @Test
@@ -87,14 +120,19 @@ class HomeMemoryOptimizerTest {
         private val processes: List<ProcessSnapshot>,
         private val applications: Map<String, ApplicationSnapshot>,
         private val memoryReadings: List<Long> = listOf(0L, 0L),
-        private val failingPackages: Set<String> = emptySet()
+        private val failingPackages: Set<String> = emptySet(),
+        private val packagesStillCached: Set<String>? = null,
+        private val processEnumerationFailure: Boolean = false
     ) : HomeMemoryOptimizationBackend {
         val requestedPackages = mutableListOf<String>()
         private var memoryIndex = 0
 
         override val cachedImportanceThreshold: Int = CACHED_IMPORTANCE
 
-        override fun runningProcesses(): List<ProcessSnapshot> = processes
+        override fun runningProcesses(): List<ProcessSnapshot> {
+            if (processEnumerationFailure) error("processes unavailable")
+            return processes
+        }
 
         override fun application(packageName: String): ApplicationSnapshot? =
             applications[packageName]
@@ -107,6 +145,9 @@ class HomeMemoryOptimizerTest {
             if (packageName in failingPackages) error("cleanup failed")
         }
 
+        override fun isPackageStillCached(packageName: String): Boolean =
+            packagesStillCached?.contains(packageName) ?: true
+
         override suspend fun awaitReclaim() = Unit
     }
 
@@ -118,7 +159,8 @@ class HomeMemoryOptimizerTest {
             packageName = packageName,
             isSystemApp = false,
             isUpdatedSystemApp = false,
-            enabled = true
+            enabled = true,
+            hasDeclaredServices = false
         )
 
     private companion object {

@@ -126,6 +126,24 @@ class HomeLifecycleContractTest {
         )
     }
 
+    @Test
+    fun memoryOptimizerProtectionUsesMusicProfileAppsAndOemCatalog() {
+        JavapBytecode.assertInOrder(
+            homeMethod(
+                "private final java.util.Set<java.lang.String> " +
+                    "memoryOptimizationProtectedPackages();"
+            ),
+            JavapBytecode.invocation("MusicManager.getState:"),
+            JavapBytecode.invocation("MusicManager.getPaquetePreferido:"),
+            JavapBytecode.constant("String musica_paquete_preferido"),
+            JavapBytecode.constant("String pkg_navegacion"),
+            JavapBytecode.constant("String pkg_telefono"),
+            JavapBytecode.constant("String pkg_search"),
+            JavapBytecode.invocation("JancarAppCatalog.getMemoryProtectedPackages:"),
+            JavapBytecode.invocation("HomeMemoryProtectedPackages.collect:")
+        )
+    }
+
     private fun homeMethod(signature: String) =
         JavapBytecode.method(HOME_ACTIVITY, signature)
 

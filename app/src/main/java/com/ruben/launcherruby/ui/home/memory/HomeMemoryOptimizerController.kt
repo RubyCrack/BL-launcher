@@ -38,16 +38,28 @@ internal object HomeMemoryOptimizationFeedback {
     private const val BYTES_PER_MB = 1024L * 1024L
 
     fun message(result: HomeMemoryOptimizationResult): String {
-        val base = when (result.optimizedPackageCount) {
-            0 -> "Memoria ya optimizada"
-            1 -> "1 aplicación optimizada"
-            else -> "${result.optimizedPackageCount} aplicaciones optimizadas"
+        val base = when (result.requestedPackageCount) {
+            0 -> "No hay aplicaciones en caché para optimizar"
+            1 -> "Optimización solicitada para 1 aplicación"
+            else -> "Optimización solicitada para ${result.requestedPackageCount} aplicaciones"
         }
         val reclaimedMb = result.reclaimedBytes / BYTES_PER_MB
-        return if (result.optimizedPackageCount > 0 && reclaimedMb > 0L) {
+        return if (result.requestedPackageCount > 0 && reclaimedMb > 0L) {
             "$base · +$reclaimedMb MB disponibles"
         } else {
             base
         }
     }
+}
+
+internal object HomeMemoryProtectedPackages {
+    fun collect(
+        dynamicPackages: Iterable<String>,
+        oemPackages: Iterable<String>
+    ): Set<String> = buildSet {
+        dynamicPackages
+            .mapTo(this) { packageName -> packageName.trim() }
+        oemPackages
+            .mapTo(this) { packageName -> packageName.trim() }
+    }.filterTo(linkedSetOf()) { packageName -> packageName.isNotBlank() }
 }

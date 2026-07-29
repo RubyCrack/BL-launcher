@@ -62,6 +62,7 @@ class HomeMemoryOptimizationPolicyTest {
             "com.example.system",
             "com.example.updated",
             "com.example.disabled",
+            "com.example.service",
             "com.example.unknown"
         )
 
@@ -79,9 +80,33 @@ class HomeMemoryOptimizationPolicyTest {
                 "com.example.disabled" to application(
                     "com.example.disabled",
                     enabled = false
+                ),
+                "com.example.service" to application(
+                    "com.example.service",
+                    hasDeclaredServices = true
                 )
             ),
             protectedPackages = emptySet(),
+            cachedImportanceThreshold = CACHED_IMPORTANCE
+        )
+
+        assertEquals(emptySet<String>(), result)
+    }
+
+    @Test
+    fun everyPackageInSharedProcessIsExcluded() {
+        val result = HomeMemoryOptimizationPolicy.selectCandidates(
+            processes = listOf(
+                ProcessSnapshot(
+                    packageNames = listOf("com.spotify.music", "com.example.shared"),
+                    importance = CACHED_IMPORTANCE
+                )
+            ),
+            applications = mapOf(
+                "com.spotify.music" to application("com.spotify.music"),
+                "com.example.shared" to application("com.example.shared")
+            ),
+            protectedPackages = setOf("com.spotify.music"),
             cachedImportanceThreshold = CACHED_IMPORTANCE
         )
 
@@ -114,12 +139,14 @@ class HomeMemoryOptimizationPolicyTest {
         packageName: String,
         isSystemApp: Boolean = false,
         isUpdatedSystemApp: Boolean = false,
-        enabled: Boolean = true
+        enabled: Boolean = true,
+        hasDeclaredServices: Boolean = false
     ) = ApplicationSnapshot(
         packageName = packageName,
         isSystemApp = isSystemApp,
         isUpdatedSystemApp = isUpdatedSystemApp,
-        enabled = enabled
+        enabled = enabled,
+        hasDeclaredServices = hasDeclaredServices
     )
 
     private companion object {

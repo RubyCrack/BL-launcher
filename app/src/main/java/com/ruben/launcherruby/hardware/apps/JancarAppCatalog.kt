@@ -151,6 +151,16 @@ object JancarAppCatalog {
         PKG_MUSIC
     )
 
+    val memoryProtectedPackages: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildSet {
+            (radioSettings + vehicleInfoShortcuts + frequentApps)
+                .mapTo(this) { entry -> entry.packageName }
+            addAll(nativeRadioPackages)
+            addAll(nativeBluetoothSourcePackages)
+            addAll(oemProxySourcePackages)
+        }
+    }
+
     fun availableRadioSettings(context: Context): List<Entry> =
         (radioSettings + vehicleInfoShortcuts).filter { resolveComponent(context, it) != null }
 

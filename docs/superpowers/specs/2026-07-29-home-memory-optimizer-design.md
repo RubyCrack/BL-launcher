@@ -30,10 +30,11 @@ the Jancar `request_close_all_app` broadcast because the inspected firmware
 eventually calls `forceStopPackage()` and does not protect BlackBird or the
 active music application.
 
-Candidate packages come only from running processes whose importance is
-`IMPORTANCE_CACHED` or less important. Each package must also represent an
-enabled, non-system application. Shared/system UIDs and packages with
-`FLAG_SYSTEM` or `FLAG_UPDATED_SYSTEM_APP` are excluded.
+Candidate packages come only from single-package running processes whose
+importance is `IMPORTANCE_CACHED` or less important. Each package must also
+represent an enabled, non-system application that declares no Android
+services. Shared processes and packages with `FLAG_SYSTEM` or
+`FLAG_UPDATED_SYSTEM_APP` are excluded.
 
 The protected package set always includes:
 
@@ -45,8 +46,10 @@ The protected package set always includes:
   service-important.
 
 Blank package names are ignored. A package is requested at most once per run.
+Its process importance is checked again immediately before the request.
 Failures for one package are isolated and do not abort the remaining cleanup.
-The reported count includes only successful cleanup requests.
+The reported count includes only requests accepted without an exception; the
+void Android API does not confirm that a process was terminated.
 
 ## Architecture
 
@@ -70,10 +73,12 @@ out of the already large Activity.
 
 ## Feedback
 
-The primary message is `N aplicaciones optimizadas`. If no package qualifies,
-the message is `Memoria ya optimizada`. A positive measured delta may append
-`· +N MB disponibles`; zero or negative deltas are omitted because available
-RAM naturally fluctuates.
+The primary message is `Optimización solicitada para N aplicaciones`. If no
+package qualifies, the message is `No hay aplicaciones en caché para
+optimizar`. Failure to enumerate processes produces an error instead of the
+no-candidates message. A positive measured delta may append `· +N MB
+disponibles`; zero or negative deltas are omitted because available RAM
+naturally fluctuates.
 
 ## Verification
 

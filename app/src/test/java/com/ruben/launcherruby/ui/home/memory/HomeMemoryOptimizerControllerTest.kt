@@ -4,7 +4,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeMemoryOptimizerControllerTest {
@@ -29,7 +31,7 @@ class HomeMemoryOptimizerControllerTest {
 
         assertEquals(listOf(setOf("launcher", "music")), protectedSnapshots)
         releaseOptimization.complete(Unit)
-        assertEquals(listOf("1 aplicación optimizada"), feedback)
+        assertEquals(listOf("Optimización solicitada para 1 aplicación"), feedback)
     }
 
     @Test
@@ -61,18 +63,64 @@ class HomeMemoryOptimizerControllerTest {
     @Test
     fun feedbackReportsOnlyPositiveMeasuredMemory() {
         assertEquals(
-            "2 aplicaciones optimizadas · +3 MB disponibles",
+            "Optimización solicitada para 2 aplicaciones · +3 MB disponibles",
             HomeMemoryOptimizationFeedback.message(
                 HomeMemoryOptimizationResult(
-                    optimizedPackageCount = 2,
+                    requestedPackageCount = 2,
                     reclaimedBytes = 3L * BYTES_PER_MB
                 )
             )
         )
         assertEquals(
-            "Memoria ya optimizada",
+            "No hay aplicaciones en caché para optimizar",
             HomeMemoryOptimizationFeedback.message(
                 HomeMemoryOptimizationResult(0, 0L)
+            )
+        )
+    }
+
+    @Test
+    fun protectedPackageCollectorKeepsEveryDynamicSource() {
+        val result = HomeMemoryProtectedPackages.collect(
+            dynamicPackages = listOf(
+                "launcher",
+                "active.music",
+                "preferred.music",
+                "navigation",
+                "phone",
+                "search",
+                "",
+                "  "
+            ),
+            oemPackages = setOf("com.can.activity", "com.autochips.carplayapp")
+        )
+
+        assertEquals(
+            linkedSetOf(
+                "launcher",
+                "active.music",
+                "preferred.music",
+                "navigation",
+                "phone",
+                "search",
+                "com.can.activity",
+                "com.autochips.carplayapp"
+            ),
+            result
+        )
+    }
+
+    @Test
+    fun jancarCatalogProtectsNonJancarOemAliases() {
+        assertTrue(
+            JancarAppCatalog.memoryProtectedPackages.containsAll(
+                setOf(
+                    "com.can.activity",
+                    "com.autochips.carplayapp",
+                    "com.google.android.projection.sink",
+                    "com.zjinnova.zlink",
+                    "net.easyconn"
+                )
             )
         )
     }

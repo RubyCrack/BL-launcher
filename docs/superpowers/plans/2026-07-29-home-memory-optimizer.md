@@ -12,7 +12,7 @@
 
 - Minimum target device is Android 9/API 28.
 - Never send the Jancar `request_close_all_app` broadcast.
-- Never target BlackBird, active music, configured navigation, phone, search, system, updated-system, Android, or Jancar packages.
+- Never target BlackBird, active music, configured navigation, phone, search, system, updated-system, Android, Jancar/OEM, shared-process, or service-declaring packages.
 - Do not clear visible Home caches or force garbage collection.
 - Keep all three dashboards on the shared dock layout.
 - Add no dependencies and generate no APK.
@@ -73,8 +73,9 @@ git commit -m "feat: select safe memory optimization candidates"
 
 - [ ] **Step 1: Write failing adapter contract tests**
 
-Require `KILL_BACKGROUND_PROCESSES`, policy delegation, per-package exception
-isolation, successful-request counting, and positive-only memory deltas.
+Require `KILL_BACKGROUND_PROCESSES`, policy delegation, immediate cached-state
+revalidation, per-package exception isolation, accepted-request counting, and
+positive-only memory deltas.
 
 - [ ] **Step 2: Verify the tests fail**
 
@@ -89,8 +90,10 @@ Expected: failure because the adapter and permission are absent.
 - [ ] **Step 3: Implement the Android adapter and permission**
 
 Map `RunningAppProcessInfo.pkgList`, classify packages with
-`PackageManager.getApplicationInfo`, call `killBackgroundProcesses` once per
-candidate, delay briefly, then return count and non-negative byte delta.
+`PackageManager.getPackageInfo(GET_SERVICES)`, reject shared processes and
+service-declaring APKs, revalidate cached importance, call
+`killBackgroundProcesses` once per remaining candidate, delay briefly, then
+return the accepted-request count and non-negative byte delta.
 
 - [ ] **Step 4: Verify adapter tests and compilation**
 

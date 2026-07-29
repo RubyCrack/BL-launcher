@@ -51,6 +51,7 @@ import com.ruben.launcherruby.ui.home.map.HomeMapFusionController
 import com.ruben.launcherruby.ui.home.memory.AndroidHomeMemoryOptimizationBackend
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizer
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizerController
+import com.ruben.launcherruby.ui.home.memory.HomeMemoryProtectedPackages
 import com.ruben.launcherruby.ui.home.music.HomeMusicAppSelectorController
 import com.ruben.launcherruby.ui.home.music.HomeMusicProgressController
 import com.ruben.launcherruby.ui.home.music.HomeMusicTextController
@@ -119,6 +120,7 @@ import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.hardware.apps.AppIconCache
+import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.views.RadioWaveView
@@ -2243,15 +2245,19 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun memoryOptimizationProtectedPackages(): Set<String> = buildSet {
-        add(packageName)
-        add(musicManager.state.value.paqueteApp)
-        musicManager.paquetePreferido?.let(::add)
-        add(profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, ""))
-        add(profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV))
-        add(prefs.getSafeString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE))
-        add(prefs.getSafeString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH))
-    }.filterTo(linkedSetOf()) { it.isNotBlank() }
+    private fun memoryOptimizationProtectedPackages(): Set<String> =
+        HomeMemoryProtectedPackages.collect(
+            dynamicPackages = listOf(
+                packageName,
+                musicManager.state.value.paqueteApp,
+                musicManager.paquetePreferido.orEmpty(),
+                profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, ""),
+                profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV),
+                prefs.getSafeString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE),
+                prefs.getSafeString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH)
+            ),
+            oemPackages = JancarAppCatalog.memoryProtectedPackages
+        )
 
     private fun configurarCanBusLogToggle() {
         views.safeRouteViewCard?.setOnClickListener { alternarRegistroCanBusDesdeHome() }

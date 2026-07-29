@@ -3,10 +3,11 @@ package com.ruben.launcherruby.ui.home.memory
 import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import kotlinx.coroutines.delay
 
 internal data class HomeMemoryOptimizationResult(
-    val optimizedPackageCount: Int,
+    val requestedPackageCount: Int,
     val reclaimedBytes: Long
 )
 
@@ -16,6 +17,7 @@ internal interface HomeMemoryOptimizationBackend {
     fun runningProcesses(): List<ProcessSnapshot>
     fun application(packageName: String): ApplicationSnapshot?
     fun availableMemoryBytes(): Long
+    fun isPackageStillCached(packageName: String): Boolean
     fun requestCleanup(packageName: String)
     suspend fun awaitReclaim()
 }
@@ -25,7 +27,7 @@ internal class HomeMemoryOptimizer(
 ) {
     suspend fun optimize(protectedPackages: Set<String>): HomeMemoryOptimizationResult {
         val memoryBefore = readAvailableMemory()
-        val processes = runCatching(backend::runningProcesses).getOrDefault(emptyList())
+        val processes = backend.runningProcesses()
         val packageNames = processes
             .flatMapTo(linkedSetOf()) { process -> process.packageNames }
             .mapTo(linkedSetOf()) { packageName -> packageName.trim() }
@@ -41,13 +43,14 @@ internal class HomeMemoryOptimizer(
             cachedImportanceThreshold = backend.cachedImportanceThreshold
         )
 
-        var successfulRequests = 0
+        var acceptedRequests = 0
         candidates.forEach { packageName ->
+            if (!backend.isPackageStillCached(packageName)) return@forEach
             if (runCatching { backend.requestCleanup(packageName) }.isSuccess) {
-                successfulRequests += 1
+                acceptedRequests += 1
             }
         }
-        if (successfulRequests > 0) backend.awaitReclaim()
+        if (acceptedRequests > 0) backend.awaitReclaim()
 
         val memoryAfter = readAvailableMemory()
         val reclaimedBytes = if (memoryBefore > 0L && memoryAfter > memoryBefore) {
@@ -55,7 +58,7 @@ internal class HomeMemoryOptimizer(
         } else {
             0L
         }
-        return HomeMemoryOptimizationResult(successfulRequests, reclaimedBytes)
+        return HomeMemoryOptimizationResult(acceptedRequests, reclaimedBytes)
     }
 
     private fun readAvailableMemory(): Long =
@@ -74,7 +77,9 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
         ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
 
     override fun runningProcesses(): List<ProcessSnapshot> =
-        activityManager.runningAppProcesses.orEmpty().map { process ->
+        checkNotNull(activityManager.runningAppProcesses) {
+            "Running process information is unavailable"
+        }.map { process ->
             ProcessSnapshot(
                 packageNames = process.pkgList?.toList().orEmpty(),
                 importance = process.importance
@@ -83,15 +88,19 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
 
     @Suppress("DEPRECATION")
     override fun application(packageName: String): ApplicationSnapshot? =
-        runCatching { packageManager.getApplicationInfo(packageName, 0) }
+        runCatching {
+            packageManager.getPackageInfo(packageName, PackageManager.GET_SERVICES)
+        }
             .getOrNull()
-            ?.let { info ->
+            ?.let { packageInfo ->
+                val info = packageInfo.applicationInfo ?: return@let null
                 ApplicationSnapshot(
                     packageName = packageName,
                     isSystemApp = info.flags and ApplicationInfo.FLAG_SYSTEM != 0,
                     isUpdatedSystemApp =
                         info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0,
-                    enabled = info.enabled
+                    enabled = info.enabled,
+                    hasDeclaredServices = !packageInfo.services.isNullOrEmpty()
                 )
             }
 
@@ -103,6 +112,18 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
 
     override fun requestCleanup(packageName: String) {
         activityManager.killBackgroundProcesses(packageName)
+    }
+
+    override fun isPackageStillCached(packageName: String): Boolean {
+        val matchingProcesses = activityManager.runningAppProcesses
+            ?.filter { process -> packageName in process.pkgList.orEmpty() }
+            .orEmpty()
+        return matchingProcesses.isNotEmpty() && matchingProcesses.all { process ->
+            process.importance >= cachedImportanceThreshold &&
+                process.pkgList.orEmpty()
+                    .mapTo(hashSetOf()) { it.trim() }
+                    .count { it.isNotBlank() } == 1
+        }
     }
 
     override suspend fun awaitReclaim() {
