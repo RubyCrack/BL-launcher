@@ -25,6 +25,41 @@ class RadarOverlayPolicyTest {
     }
 
     @Test
+    fun `empty delivery cancels pending batches before resolving empty diff`() {
+        val events = mutableListOf<String>()
+
+        val diff = RadarOverlayDeliveryPolicy.resolve(
+            cancelPending = { events += "cancel" },
+            currentRecords = {
+                events += "diff"
+                emptyList()
+            },
+            incoming = emptyList()
+        )
+
+        assertEquals(listOf("cancel", "diff"), events)
+        assertTrue(diff.isEmpty)
+    }
+
+    @Test
+    fun `unchanged delivery cancels pending batches before resolving diff`() {
+        val record = radar(10, 40.0, -3.0, "Radar")
+        val events = mutableListOf<String>()
+
+        val diff = RadarOverlayDeliveryPolicy.resolve(
+            cancelPending = { events += "cancel" },
+            currentRecords = {
+                events += "diff"
+                listOf(record)
+            },
+            incoming = listOf(record)
+        )
+
+        assertEquals(listOf("cancel", "diff"), events)
+        assertTrue(diff.isEmpty)
+    }
+
+    @Test
     fun `persistent title change updates in place without adding or removing marker`() {
         val current = radar(10, 40.0, -3.0, "Radar")
         val incoming = current.copy(title = "Radar · 50 km/h")

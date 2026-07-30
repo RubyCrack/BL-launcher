@@ -183,13 +183,16 @@ class RadarOverlayManager {
         nuevos: List<RadarRecord>,
         anchorLocation: Location?
     ) {
+        val diff = RadarOverlayDeliveryPolicy.resolve(
+            cancelPending = ::cancelarPendientes,
+            currentRecords = { activeRadarRecords.values },
+            incoming = nuevos
+        )
         if (anchorLocation != null) lastAnchorLocation = anchorLocation
 
-        val diff = RadarOverlayDiffPolicy.resolve(activeRadarRecords.values, nuevos)
         if (diff.isEmpty) return
 
         eliminarObsoletos(diff.idsToRemove)
-        cancelarPendientes()
         actualizarPersistentes(diff.recordsToUpdate)
 
         if (Log.isLoggable(TAG, Log.DEBUG)) {

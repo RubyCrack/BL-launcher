@@ -17,6 +17,18 @@ internal data class RadarOverlayDiff(
         get() = idsToRemove.isEmpty() && recordsToAdd.isEmpty() && recordsToUpdate.isEmpty()
 }
 
+internal object RadarOverlayDeliveryPolicy {
+
+    inline fun resolve(
+        cancelPending: () -> Unit,
+        currentRecords: () -> Collection<RadarRecord>,
+        incoming: List<RadarRecord>
+    ): RadarOverlayDiff {
+        cancelPending()
+        return RadarOverlayDiffPolicy.resolve(currentRecords(), incoming)
+    }
+}
+
 internal object RadarOverlayDiffPolicy {
 
     fun resolve(
