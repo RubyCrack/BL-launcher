@@ -36,6 +36,7 @@ internal fun decideRadarQuery(
 internal class MapRadarCoordinator(
     private val repository: RadarRepository = RadarRepository(),
     private val overlay: RadarOverlayManager = RadarOverlayManager(),
+    private val canonicalizer: RadarCanonicalizer = RadarCanonicalizer(),
     private val mainHandler: Handler = Handler(Looper.getMainLooper())
 ) {
     companion object {
@@ -99,11 +100,22 @@ internal class MapRadarCoordinator(
             lat = latitude,
             lng = longitude,
             onResultado = { radars ->
+                val canonical = canonicalizer.canonicalize(
+                    radars.map { radar ->
+                        RadarRecord(
+                            id = radar.id,
+                            latitude = radar.posicion.latitude,
+                            longitude = radar.posicion.longitude,
+                            title = radar.titulo
+                        )
+                    }
+                )
                 mainHandler.post {
                     if (!deliveryGate.accepts(requestGeneration)) return@post
                     val currentMap = mapReference.get() ?: return@post
-                    logResult(radars, location)
-                    overlay.actualizar(currentMap, radars, location)
+                    logCanonicalized(radars.size, canonical.size)
+                    logResult(canonical, location)
+                    overlay.actualizar(currentMap, canonical, location)
                 }
             },
             onError = { reason ->
@@ -118,8 +130,16 @@ internal class MapRadarCoordinator(
         if (enabled && !released) overlay.animarRadarCercano(map, location)
     }
 
-    fun relevantRadar(location: Location, bearingDegrees: Float?): MapSafetyState.RadarInfo? =
-        if (enabled && !released) overlay.radarRelevante(location, bearingDegrees) else null
+    fun relevantRadar(
+        location: Location,
+        bearingDegrees: Float?,
+        speedKmh: Float
+    ): MapSafetyState.RadarInfo? =
+        if (enabled && !released) {
+            overlay.radarRelevante(location, bearingDegrees, speedKmh)
+        } else {
+            null
+        }
 
     fun activeRadarCount(): Int = overlay.activeRadarCount()
 
@@ -133,13 +153,20 @@ internal class MapRadarCoordinator(
         overlay.liberar()
     }
 
-    private fun logResult(radars: List<RadarRepository.RadarInfo>, location: Location) {
+    private fun logResult(radars: List<RadarRecord>, location: Location) {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
-        val firstTitle = radars.firstOrNull()?.titulo?.let(::sanitize) ?: "--"
+        val firstTitle = radars.firstOrNull()?.title?.let(::sanitize) ?: "--"
         CanBusDiagnosticLogger.log(
             "RADAR_QUERY_RESULT detected=${radars.isNotEmpty()} count=${radars.size} " +
                 "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)} " +
                 "firstTitle=$firstTitle"
+        )
+    }
+
+    private fun logCanonicalized(inputCount: Int, outputCount: Int) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        CanBusDiagnosticLogger.log(
+            "RADAR_CANONICALIZED input=$inputCount output=$outputCount"
         )
     }
 

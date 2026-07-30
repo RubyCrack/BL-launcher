@@ -517,7 +517,11 @@ class MapManager(
 
     private fun actualizarSafetyState(location: Location, tieneBearing: Boolean, bearingGps: Float) {
         val bearing = if (tieneBearing) bearingGps else null
-        val radar = radarCoordinator.relevantRadar(location, bearing)
+        val radar = radarCoordinator.relevantRadar(
+            location = location,
+            bearingDegrees = bearing,
+            speedKmh = ultimaVelocidadMps * MPS_TO_KMH
+        )
         MapSafetyState.update(
             headingDegrees = bearing,
             hasHeading = tieneBearing,
