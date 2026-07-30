@@ -24,6 +24,8 @@ class HomeMapPresentationContractTest {
         assertTrue(banner.contains("android:textSize=\"14sp\""))
         assertTrue(banner.contains("android:textStyle=\"bold\""))
         assertTrue(banner.contains("android:visibility=\"gone\""))
+        assertTrue(banner.contains("android:importantForAccessibility=\"yes\""))
+        assertTrue(banner.contains("android:accessibilityLiveRegion=\"polite\""))
         assertTrue(layout.indexOf("@+id/mapAutoCenterPausedBanner") > layout.indexOf("@+id/mapNetworkBanner"))
     }
 
