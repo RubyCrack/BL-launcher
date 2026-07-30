@@ -91,16 +91,11 @@ class MapManager(
     mapView: MapView,
     private val onMapLoaded: (() -> Unit)? = null,
     private val onNavegacion: ((distancia: String, calle: String) -> Unit)? = null,
+    private val onAutoCenterPausedChanged: (Boolean) -> Unit = {},
     onStartupPhase: (StartupMapPhase, String?) -> Unit = { _, _ -> }
 ) : OnMapReadyCallback {
 
     companion object {
-        private const val ZOOM_NORMAL                = 17.0f
-        // TILT=0 OBLIGATORIO para PowerVR GE8300:
-        // Con perspectiva (tilt>0) Maps rasteriza superficie 2-3x mayor
-        // → fill-rate limitado causa drops de frame sostenidos.
-        private const val TILT                       = 0f
-
         // PERF: fallback conservador cuando el coche está casi parado.
         private const val UMBRAL_CAM_MOVIMIENTO_M    = 2.0f
         // THERMAL-CAM: cadencia calmada en WARM/HOT. Cada moveCamera fuerza un redraw GL
@@ -125,7 +120,6 @@ class MapManager(
         private const val COCHE_ANCHO_PX             = 48
         private const val COCHE_ALTO_PX              = 80
         private const val LOCATION_ACCURACY_MAX_M    = 80f
-        private const val AUTO_CENTER_PAUSE_MS        = 15_000L
 
         private const val TAG                        = "MapManager"
 
@@ -176,7 +170,7 @@ class MapManager(
 
     private var ultimaCamaraPosicion: LatLng? = null
     private var ultimoCamaraBearing:  Float   = -1f
-    private var autoCenterPausedUntilMs: Long = 0L
+    private var ultimoBearingEsFiable = false
     private var ultimaVelocidadMps: Float = 0f
     private var ultimoGpsDiagnosticLogMs: Long = 0L
     // Cada emisor de radar tiene su PROPIO par firma+timestamp. Antes compartían uno solo, así que
@@ -200,6 +194,11 @@ class MapManager(
         maxAnimationDurationMs = 2_000L,
         defaultAnimationDurationMs = DURACION_INTERP_MS
     )
+    private val cameraPolicy = MapCameraPolicy()
+    private val autoCenterCoordinator = MapAutoCenterCoordinator(
+        onPausedChanged = onAutoCenterPausedChanged
+    )
+    private val autoCenterResumeRunnable = Runnable(::resumeAutoCenterAtDeadline)
 
     private val markerMotionController = MapMarkerMotionController(
         mapProvider = { googleMap },
@@ -292,6 +291,8 @@ class MapManager(
 
     fun liberar() {
         liberado.set(true)
+        uiHandler.removeCallbacks(autoCenterResumeRunnable)
+        autoCenterCoordinator.release()
         startupPhaseEmitter.release()
         // FIX-INSTANCIA-RACE: CAS para no borrar una instancia nueva si se
         // creó otra antes de que esta completase liberar().
@@ -341,7 +342,7 @@ class MapManager(
             map.isIndoorEnabled = false
             map.setOnCameraMoveStartedListener { reason ->
                 if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
-                    autoCenterPausedUntilMs = SystemClock.elapsedRealtime() + AUTO_CENTER_PAUSE_MS
+                    pauseAutoCenter(SystemClock.elapsedRealtime())
                 }
             }
             // El dashboard card no tiene el dock lateral que justifica este desplazamiento.
@@ -483,6 +484,7 @@ class MapManager(
         registrarMuestraGpsDiagnostic(location, nuevoLat, nuevoLng, tieneBearing, bearingGps, ahoraMs)
 
         if (tieneBearing) ultimoBearing = bearingGps
+        ultimoBearingEsFiable = tieneBearing
 
         val nuevaPosicion = LatLng(nuevoLat, nuevoLng)
         miUbicacion = nuevaPosicion
@@ -568,19 +570,25 @@ class MapManager(
         // interpoladas por MapMarkerMotionController. animateCamera añadiría un segundo
         // ValueAnimator que competiría por GPU con el del marcador.
 
-        // FIX-DICTATORIAL-ZOOM: Respetar el zoom manual del usuario.
-        // Si forzamos ZOOM_NORMAL en cada tick, el usuario no puede hacer
-        // pinch-to-zoom (el mapa volvería violentamente a 17f cada 5 metros).
         if (isAutoCenterPaused()) return
 
-        val currentZoom = googleMap?.cameraPosition?.zoom ?: 0f
-        val zoomAplicar = if (currentZoom > 10f) currentZoom else ZOOM_NORMAL
+        val profile = cameraPolicy.resolve(ultimaVelocidadMps * MPS_TO_KMH)
+        val target = if (profile.usesDirectionalFollow && ultimoBearingEsFiable) {
+            val projected = cameraPolicy.project(
+                position = GeoCoordinate(posicion.latitude, posicion.longitude),
+                bearingDegrees = bearing,
+                distanceM = profile.forwardDistanceM
+            )
+            LatLng(projected.latitude, projected.longitude)
+        } else {
+            posicion
+        }
 
         val camara = CameraPosition.Builder()
-            .target(posicion)
-            .zoom(zoomAplicar)
+            .target(target)
+            .zoom(profile.zoom)
             .bearing(bearing)
-            .tilt(TILT)
+            .tilt(profile.tiltDegrees)
             .build()
         googleMap?.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
     }
@@ -654,15 +662,15 @@ class MapManager(
         value.replace(' ', '_').replace('\n', '_').replace('\r', '_')
 
     private fun isAutoCenterPaused(): Boolean =
-        SystemClock.elapsedRealtime() < autoCenterPausedUntilMs
+        autoCenterCoordinator.isPaused(SystemClock.elapsedRealtime())
 
     private fun centrarCamaraInicial(posicion: LatLng) {
-        autoCenterPausedUntilMs = 0L
+        resumeAutoCenter()
         actualizarCamaraEnVivo(posicion, ultimoBearing)
     }
 
     private fun centrarEnUbicacionConfigurada() {
-        autoCenterPausedUntilMs = 0L
+        resumeAutoCenter()
         val lat = prefsManager.getCoordinate(
             Prefs.Key.LAT_DEFAULT,
             Prefs.Key.LAT_DEFAULT_STR,
@@ -688,9 +696,22 @@ class MapManager(
         miUbicacion?.let { pos ->
             uiHandler.post {
                 if (liberado.get()) return@post
-                autoCenterPausedUntilMs = 0L
+                resumeAutoCenter()
                 actualizarCamaraEnVivo(pos, ultimoBearing)
             }
+        }
+    }
+
+    fun zoomIn() = zoomManually(CameraUpdateFactory.zoomIn())
+
+    fun zoomOut() = zoomManually(CameraUpdateFactory.zoomOut())
+
+    private fun zoomManually(cameraUpdate: com.google.android.gms.maps.CameraUpdate) {
+        if (liberado.get()) return
+        uiHandler.post {
+            if (liberado.get()) return@post
+            pauseAutoCenter(SystemClock.elapsedRealtime())
+            googleMap?.moveCamera(cameraUpdate)
         }
     }
 
@@ -715,10 +736,27 @@ class MapManager(
         miUbicacion?.let { pos ->
             uiHandler.post {
                 if (liberado.get()) return@post
-                autoCenterPausedUntilMs = 0L
+                resumeAutoCenter()
                 actualizarCamaraEnVivo(pos, ultimoBearing)
             }
         }
+    }
+
+    private fun pauseAutoCenter(nowMs: Long) {
+        val deadlineMs = autoCenterCoordinator.pause(nowMs) ?: return
+        uiHandler.removeCallbacks(autoCenterResumeRunnable)
+        uiHandler.postDelayed(autoCenterResumeRunnable, (deadlineMs - nowMs).coerceAtLeast(0L))
+    }
+
+    private fun resumeAutoCenter() {
+        uiHandler.removeCallbacks(autoCenterResumeRunnable)
+        autoCenterCoordinator.resume()
+    }
+
+    private fun resumeAutoCenterAtDeadline() {
+        if (liberado.get()) return
+        if (isAutoCenterPaused()) return
+        miUbicacion?.let { actualizarCamaraEnVivo(it, ultimoBearing) }
     }
 
 
