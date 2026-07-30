@@ -27,4 +27,12 @@ class MapRadarQueryPolicyTest {
             decideRadarQuery(enabled = true, mapAvailable = true, refreshNeeded = true, repositoryReady = true)
         )
     }
+
+    @Test
+    fun networkQueryDiagnosticsDeclareTheirSource() {
+        assertEquals(
+            "RADAR_QUERY_START zoom=12.0 source=network",
+            networkRadarDiagnostic("RADAR_QUERY_START zoom=12.0")
+        )
+    }
 }

@@ -33,6 +33,9 @@ internal fun decideRadarQuery(
     else -> RadarQueryDecision.Query
 }
 
+internal fun networkRadarDiagnostic(message: String): String =
+    "$message source=network"
+
 internal class MapRadarCoordinator(
     private val repository: RadarRepository = RadarRepository(),
     private val overlay: RadarOverlayManager = RadarOverlayManager(),
@@ -157,9 +160,11 @@ internal class MapRadarCoordinator(
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         val firstTitle = radars.firstOrNull()?.title?.let(::sanitize) ?: "--"
         CanBusDiagnosticLogger.log(
-            "RADAR_QUERY_RESULT detected=${radars.isNotEmpty()} count=${radars.size} " +
-                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)} " +
-                "firstTitle=$firstTitle"
+            networkRadarDiagnostic(
+                "RADAR_QUERY_RESULT detected=${radars.isNotEmpty()} count=${radars.size} " +
+                    "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)} " +
+                    "firstTitle=$firstTitle"
+            )
         )
     }
 
@@ -173,8 +178,10 @@ internal class MapRadarCoordinator(
     private fun logStart(location: Location, zoom: Float) {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         CanBusDiagnosticLogger.log(
-            "RADAR_QUERY_START zoom=${formatFloat(zoom)} activeMarkers=${activeRadarCount()} " +
-                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+            networkRadarDiagnostic(
+                "RADAR_QUERY_START zoom=${formatFloat(zoom)} activeMarkers=${activeRadarCount()} " +
+                    "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+            )
         )
     }
 
@@ -186,17 +193,21 @@ internal class MapRadarCoordinator(
         lastSkippedSignature = signature
         lastSkippedLogMs = now
         CanBusDiagnosticLogger.log(
-            "RADAR_QUERY_SKIPPED reason=$reason zoom=${formatFloat(zoom)} " +
-                "activeMarkers=${activeRadarCount()} " +
-                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+            networkRadarDiagnostic(
+                "RADAR_QUERY_SKIPPED reason=$reason zoom=${formatFloat(zoom)} " +
+                    "activeMarkers=${activeRadarCount()} " +
+                    "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+            )
         )
     }
 
     private fun logError(reason: String, location: Location) {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         CanBusDiagnosticLogger.log(
-            "RADAR_QUERY_ERROR reason=${sanitize(reason)} " +
-                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+            networkRadarDiagnostic(
+                "RADAR_QUERY_ERROR reason=${sanitize(reason)} " +
+                    "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+            )
         )
     }
 

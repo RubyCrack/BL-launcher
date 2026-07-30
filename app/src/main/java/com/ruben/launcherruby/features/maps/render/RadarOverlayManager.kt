@@ -40,7 +40,7 @@ internal fun isCloserRadar(distance: Double, currentMinimum: Double, threshold: 
  *         cancela y nulifica ripple) y se han eliminado.
  *
  *
- *  FIX-MAIN-IMMEDIATE  El diff se calcula fuera de Main y las mutaciones del
+ *  FIX-MAIN-IMMEDIATE  El diff compara estado @MainThread y las mutaciones del
  *         mapa se entregan mediante DispatcherProvider.mainImmediate.
  *
  *  FIX-LIBERAR-ASSERT  liberar() tenía un bloque handler.post{ cancelarPendientes() }
@@ -91,8 +91,8 @@ class RadarOverlayManager {
     private val pendientes = mutableListOf<Runnable>()
     private class InfoMarcador(
         val marker: Marker,
-        val record: RadarRecord,
-        val pos: LatLng
+        var record: RadarRecord,
+        var pos: LatLng
     )
     private val marcadores = mutableMapOf<Long, InfoMarcador>()
     private val activeRadarRecords = mutableMapOf<Long, RadarRecord>()
@@ -168,13 +168,9 @@ class RadarOverlayManager {
 
         updateJob?.cancel()
         updateJob = scope.launch {
-            val nuevosMap = nuevos.associateBy { it.id }
-
-            // El diff se prepara fuera de Main y solo la mutación del mapa se
-            // entrega al hilo principal.
             withContext(DispatcherProvider.mainImmediate) {
                 if (liberado.get()) return@withContext
-                aplicarDiffEnMain(map, nuevos, nuevosMap, anchorLocation)
+                aplicarDiffEnMain(map, nuevos, anchorLocation)
             }
         }
     }
@@ -185,38 +181,55 @@ class RadarOverlayManager {
     private fun aplicarDiffEnMain(
         map: GoogleMap,
         nuevos: List<RadarRecord>,
-        nuevosMap: Map<Long, RadarRecord>,
         anchorLocation: Location?
     ) {
         if (anchorLocation != null) lastAnchorLocation = anchorLocation
 
-        if (nuevos.isEmpty()) {
-            cancelarPendientes()
-            eliminarObsoletos(marcadores.keys.toList())
-            return
-        }
+        val diff = RadarOverlayDiffPolicy.resolve(activeRadarRecords.values, nuevos)
+        if (diff.isEmpty) return
 
-        val idsToRemove = marcadores.keys.filter { it !in nuevosMap }
-        val toAdd       = nuevosMap.filter { (id, _) -> id !in marcadores }.values.toList()
-
-        if (idsToRemove.isEmpty() && toAdd.isEmpty()) return
-
-        eliminarObsoletos(idsToRemove)
+        eliminarObsoletos(diff.idsToRemove)
         cancelarPendientes()
-
-        val iconoLocal = icono ?: return
+        actualizarPersistentes(diff.recordsToUpdate)
 
         if (Log.isLoggable(TAG, Log.DEBUG)) {
-            Log.d(TAG, "Sync Radares: Total ${nuevos.size} | +${toAdd.size} | -${idsToRemove.size}")
+            Log.d(
+                TAG,
+                "Sync Radares: Total ${nuevos.size} | +${diff.recordsToAdd.size} " +
+                    "| ~${diff.recordsToUpdate.size} | -${diff.idsToRemove.size}"
+            )
         }
 
+        if (diff.recordsToAdd.isEmpty()) return
+        val iconoLocal = icono ?: return
         var delaySlot = 0
         var startIndex = 0
-        while (startIndex < toAdd.size) {
-            val endIndex = (startIndex + MARCADORES_POR_TICK).coerceAtMost(toAdd.size)
-            encolarMarcadores(map, toAdd.subList(startIndex, endIndex), iconoLocal, delaySlot)
+        while (startIndex < diff.recordsToAdd.size) {
+            val endIndex = (startIndex + MARCADORES_POR_TICK).coerceAtMost(diff.recordsToAdd.size)
+            encolarMarcadores(
+                map,
+                diff.recordsToAdd.subList(startIndex, endIndex),
+                iconoLocal,
+                delaySlot
+            )
             startIndex = endIndex
             delaySlot++
+        }
+    }
+
+    private fun actualizarPersistentes(updates: List<RadarOverlayRecordUpdate>) {
+        for (update in updates) {
+            val record = update.record
+            val markerInfo = marcadores[record.id] ?: continue
+            if (update.positionChanged) {
+                val position = LatLng(record.latitude, record.longitude)
+                markerInfo.marker.position = position
+                markerInfo.pos = position
+                if (currentRippleRadarId == record.id) rippleCircle?.center = position
+            }
+            if (update.titleChanged) markerInfo.marker.title = record.title
+            markerInfo.record = record
+            activeRadarRecords[record.id] = record
         }
     }
 
