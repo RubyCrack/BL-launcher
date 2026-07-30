@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import com.ruben.launcherruby.features.maps.location.LocationFusionAdapter
 import com.ruben.launcherruby.features.maps.location.GnssFixQuality
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 
 /**
  * Dueño de la fusión GPS+velocidad del mapa de Home, extraído de HomeActivity para
@@ -43,8 +44,10 @@ class HomeMapFusionController(
     )
 
     private val ticker = Handler(Looper.getMainLooper())
+    private val transitionGate = FusionStateTransitionGate()
     private val tickRunnable: Runnable = Runnable {
         adapter.predict()?.let(applyPredictedLocation)
+        recordFusionTransition()
         ticker.postDelayed(tickRunnable, TICK_MS)
     }
 
@@ -52,8 +55,10 @@ class HomeMapFusionController(
     fun onGpsLocation(location: Location) {
         if (isFusionEnabled()) {
             adapter.fuse(location)?.let(applyRealLocation)
+            recordFusionTransition()
         } else {
             adapter.reset()
+            transitionGate.reset()
             applyRealLocation(location)
         }
     }
@@ -70,6 +75,18 @@ class HomeMapFusionController(
 
     /** Detiene el ticker (onPause/onDestroy). */
     fun stop() = ticker.removeCallbacks(tickRunnable)
+
+    private fun recordFusionTransition() {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) {
+            transitionGate.reset()
+            return
+        }
+        val fix = adapter.lastFix ?: return
+        if (!transitionGate.shouldReport(fix.state)) return
+        CanBusDiagnosticLogger.log(
+            "MAP_FUSION_STATE state=${fix.state} source=${fix.source}"
+        )
+    }
 
     private companion object {
         // ~10 Hz: por encima del umbral de fluidez para un marcador lento y por debajo

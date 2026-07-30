@@ -488,4 +488,47 @@ class LocationFusionEngineTest {
         assertTrue("recovery moved $movedM m", movedM > 0.0)
         assertTrue("recovery teleported $movedM m", movedM < 100.0)
     }
+
+    @Test
+    fun t24_fullConfidenceLifecycleTransitionsSafely() {
+        val e = engineWithFirstFix(nowMs = 1_000L)
+
+        val weak = e.onGpsFix(
+            baseLat,
+            baseLng,
+            5f,
+            0f,
+            true,
+            2_000L,
+            quality = GnssFixQuality.WEAK
+        )!!
+        val predicting = e.predict(
+            SpeedSample(10f, SpeedSource.CAN, sampledAtMs = 2_500L),
+            null,
+            Long.MAX_VALUE,
+            false,
+            2_500L
+        )!!
+        val lost = e.predict(
+            SpeedSample(10f, SpeedSource.CAN, sampledAtMs = 13_001L),
+            null,
+            Long.MAX_VALUE,
+            false,
+            13_001L
+        )!!
+        val recovered = e.onGpsFix(
+            lost.lat,
+            lost.lng,
+            5f,
+            0f,
+            true,
+            14_000L,
+            quality = GnssFixQuality.LOCKED
+        )!!
+
+        assertEquals(FusionState.GPS_WEAK, weak.state)
+        assertEquals(FusionState.PREDICTING, predicting.state)
+        assertEquals(FusionState.NO_POSITION, lost.state)
+        assertEquals(FusionState.GPS_RELIABLE, recovered.state)
+    }
 }
