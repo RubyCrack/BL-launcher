@@ -932,6 +932,9 @@ class HomeActivity : AppCompatActivity() {
                 }
             },
             onNavegacion = { d, c -> activarNavegacionUI(d, c) },
+            onAutoCenterPausedChanged = { paused ->
+                mapPresentationController.renderAutoCenterPaused(paused)
+            },
             onStartupPhase = { phase, failureClass ->
                 publishStartupMapPhase(phase, failureClass)
                 if (MapStartupUiPolicy.shouldRefreshFallback(phase)) {

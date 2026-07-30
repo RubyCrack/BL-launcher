@@ -86,4 +86,22 @@
         android:textStyle="bold"
         android:visibility="gone"/>
 
+    <TextView
+        android:id="@+id/mapAutoCenterPausedBanner"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="68dp"
+        android:background="#E61A1A1A"
+        android:clickable="false"
+        android:fontFamily="@font/montserrat"
+        android:gravity="center"
+        android:importantForAccessibility="no"
+        android:paddingHorizontal="20dp"
+        android:text="@string/map_auto_center_paused"
+        android:textColor="#FFFFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:visibility="gone"/>
+
 </FrameLayout>
