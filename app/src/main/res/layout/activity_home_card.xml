@@ -838,11 +838,11 @@
                         android:layout_height="wrap_content"
                         android:visibility="gone"
                         android:textColor="#BBFFFFFF"
-                        android:textSize="10sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         android:layout_marginHorizontal="6dp"
-                        android:layout_marginBottom="6dp"
-                        app:layout_constraintBottom_toTopOf="@id/slotCardB"
+                        android:layout_marginBottom="32dp"
+                        app:layout_constraintBottom_toTopOf="@id/controlsLayout"
                         app:layout_constraintStart_toStartOf="parent"/>
 
                     <TextView
@@ -851,11 +851,11 @@
                         android:layout_height="wrap_content"
                         android:visibility="gone"
                         android:textColor="#BBFFFFFF"
-                        android:textSize="10sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         android:layout_marginHorizontal="6dp"
-                        android:layout_marginBottom="6dp"
-                        app:layout_constraintBottom_toTopOf="@id/slotCardB"
+                        android:layout_marginBottom="32dp"
+                        app:layout_constraintBottom_toTopOf="@id/controlsLayout"
                         app:layout_constraintEnd_toEndOf="parent"/>
 
                     <!-- SLOT B — zona modular inferior (sobre los controles) -->

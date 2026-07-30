@@ -33,6 +33,22 @@ class HomeMusicProgressLayoutContractTest {
         }
     }
 
+    @Test
+    fun timeLabelsSitAboveTheTallestProgressStyle() {
+        listOf("txtTimeCurrent", "txtTimeTotal").forEach { id ->
+            val label = openingTag(id)
+
+            assertTrue(label.contains("""android:textSize="12sp""""))
+            assertTrue(label.contains("""android:layout_marginBottom="32dp""""))
+            assertTrue(
+                label.contains(
+                    """app:layout_constraintBottom_toTopOf="@id/controlsLayout""""
+                )
+            )
+            assertFalse(label.contains("""@id/slotCardB""""))
+        }
+    }
+
     private fun openingTag(id: String): String {
         val marker = """android:id="@+id/$id""""
         val markerIndex = layout.indexOf(marker)
