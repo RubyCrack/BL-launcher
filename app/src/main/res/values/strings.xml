@@ -2,6 +2,12 @@
 <resources>
     <string name="app_name">BlackBird Launcher</string>
     <string name="optimize_memory">Optimizar memoria</string>
+    <string name="select_music_app">Seleccionar aplicación de música</string>
+    <string name="music_play_pause">Reproducir o pausar</string>
+    <string name="music_previous">Anterior</string>
+    <string name="music_next">Siguiente</string>
+    <string name="music_shuffle">Reproducción aleatoria</string>
+    <string name="music_repeat">Modo de repetición</string>
 
     <string name="titulo_quien_conduce">¿Quién está conduciendo?</string>
     <string name="admin_perfiles_btn">ADMIN. PERFILES</string>

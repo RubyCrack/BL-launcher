@@ -39,5 +39,6 @@ data class WeatherUiState(
 
 data class MusicUiState(
     val tituloMostrable: String = "",
-    val subtituloMostrable: String = ""
+    val subtituloMostrable: String = "",
+    val isPlaying: Boolean = false
 )

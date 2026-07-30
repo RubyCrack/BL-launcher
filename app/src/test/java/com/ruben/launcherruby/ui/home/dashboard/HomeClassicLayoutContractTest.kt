@@ -31,6 +31,16 @@ class HomeClassicLayoutContractTest {
         assertTextSizeAtLeast("txtVelocidad", 20)
     }
 
+    @Test
+    fun iconOnlyMusicControlsHaveAccessibleDescriptions() {
+        listOf("btnSelectorMusica", "btnPlayPause", "btnPrev", "btnNext").forEach { id ->
+            assertTrue(
+                "$id is missing contentDescription",
+                openingTag(id).contains("""android:contentDescription=""")
+            )
+        }
+    }
+
     private fun assertDimensionAtLeast(id: String, attribute: String, minimum: Int) {
         val value = Regex("""android:$attribute="(\d+)dp"""")
             .find(openingTag(id))

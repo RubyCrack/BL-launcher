@@ -49,6 +49,34 @@ class HomeMusicProgressLayoutContractTest {
         }
     }
 
+    @Test
+    fun musicProgressDoesNotDeclareAFakeInitialPosition() {
+        val progress = openingTag("musicProgress")
+
+        assertFalse(progress.contains("""android:progress="40""""))
+    }
+
+    @Test
+    fun cardMusicButtonsAreAccessibleAndTouchable() {
+        listOf(
+            "btnSelectorMusica",
+            "btnPlayPause",
+            "btnPrev",
+            "btnNext",
+            "btnShuffle",
+            "btnRepeat"
+        ).forEach { id ->
+            val tag = openingTag(id)
+            assertTrue("$id is missing contentDescription", tag.contains("contentDescription"))
+            val width = Regex("""android:layout_width="(\d+)dp"""")
+                .find(tag)?.groupValues?.get(1)?.toInt()
+            val height = Regex("""android:layout_height="(\d+)dp"""")
+                .find(tag)?.groupValues?.get(1)?.toInt()
+            assertTrue("$id width was $width dp", width != null && width >= 48)
+            assertTrue("$id height was $height dp", height != null && height >= 48)
+        }
+    }
+
     private fun openingTag(id: String): String {
         val marker = """android:id="@+id/$id""""
         val markerIndex = layout.indexOf(marker)

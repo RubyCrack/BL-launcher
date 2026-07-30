@@ -135,7 +135,8 @@ class MusicManager(
         val soportaShuffle: Boolean = false,
         val soportaRepeat: Boolean = false,
         val soportaSeek: Boolean = false,
-        val esRadio: Boolean = false
+        val esRadio: Boolean = false,
+        val radioUsesSkip: Boolean = false
     )
 
     companion object {
@@ -1042,7 +1043,8 @@ class MusicManager(
                     state = MusicState(
                         paqueteApp = packageName,
                         appName = packageName.takeIf { it.isNotBlank() }?.let(::obtenerNombreApp).orEmpty(),
-                        esRadio = nativeRadioActive
+                        esRadio = nativeRadioActive,
+                        radioUsesSkip = nativeRadioActive
                     )
                 )
             }

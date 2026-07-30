@@ -1601,9 +1601,9 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun actualizarVisibilidadControles(state: MusicManager.MusicState) {
-        val esRadio = musicManager.esRadioActiva()
+        val esRadio = state.esRadio
         val esRadioNativa = state.esRadioNativaSinCaratula
-        val usaSkip = musicManager.radioUsaSkip()
+        val usaSkip = state.radioUsesSkip
         val style = prefsCache.musicProgressStyle
         // INSTRUMENTACIÓN BUG #3 (controles play/prev/next desaparecen al volver de Spotify) y BUG #2:
         // registra la decisión de visibilidad de controles + la fuente que la dicta. Si tras volver
@@ -1626,6 +1626,7 @@ class HomeActivity : AppCompatActivity() {
             esRadioNativa,
             usaSkip,
             style,
+            state.duracion,
             state.reproduciendo,
             state.radioSeeking
         )
@@ -1808,7 +1809,7 @@ class HomeActivity : AppCompatActivity() {
             title = uiState.tituloMostrable,
             subtitle = uiState.subtituloMostrable,
             motionAllowed = isStartupMotionAllowed(),
-            isPlaying = ultimoEstado?.reproduciendo == true
+            isPlaying = uiState.isPlaying
         )
     }
 

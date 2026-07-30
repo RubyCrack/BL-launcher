@@ -74,7 +74,10 @@ class HomeMusicProgressController(
 
     private fun actualizarBarrasProgreso(s: MusicManager.MusicState, lastMaxDuration: Long): Long {
         if (progressSeekingByUser) return lastMaxDuration
-        if (s.duracion <= 0) return lastMaxDuration
+        if (s.duracion <= 0L) {
+            clearTimeline()
+            return -1L
+        }
         val duracionInt = s.duracion.toInt()
         if (s.duracion != lastMaxDuration) {
             views.musicProgress?.max = duracionInt
@@ -100,6 +103,15 @@ class HomeMusicProgressController(
         views.txtTimeCurrent?.text = formatearTiempo(actual)
         views.txtTimeTotal?.text = formatearTiempo(s.duracion)
         return s.duracion
+    }
+
+    private fun clearTimeline() {
+        pendingSeek.reset()
+        views.musicProgress?.progress = 0
+        views.musicProgressBlock?.progress = 0
+        views.musicProgressRing?.progress = 0
+        views.txtTimeCurrent?.text = ""
+        views.txtTimeTotal?.text = ""
     }
 
     fun actualizarSeekProgreso(state: MusicManager.MusicState) {
@@ -155,11 +167,12 @@ class HomeMusicProgressController(
     }
 
     private fun isSeekProgresoActivo(state: MusicManager.MusicState): Boolean {
-        val style = progressStyle()
-        return state.soportaSeek &&
-                state.duracion > 0L &&
-                !musicManager.esRadioActiva() &&
-                (style == MUSIC_PROGRESS_STYLE_LINE || style == MUSIC_PROGRESS_STYLE_BLOCK)
+        return HomeMusicPresentationPolicy.canSeek(
+            isRadio = state.esRadio,
+            supportsSeek = state.soportaSeek,
+            durationMs = state.duracion,
+            style = progressStyle()
+        )
     }
 
     private fun calcularSeekDesdeTouch(x: Float, width: Int, duracion: Long): Long {
@@ -198,8 +211,6 @@ class HomeMusicProgressController(
     }
 
     private companion object {
-        private const val MUSIC_PROGRESS_STYLE_LINE = "line"
-        private const val MUSIC_PROGRESS_STYLE_BLOCK = "block"
         private const val SEEK_CONFIRM_TIMEOUT_MS = 2_500L
         private const val SEEK_CONFIRM_TOLERANCE_MS = 1_500L
     }

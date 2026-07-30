@@ -158,6 +158,9 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
         esGenerica: Boolean,
         esRadioNativaSinCaratula: Boolean
     ): MusicManager.MusicState {
+        val radioUsesSkip = inp.perfil?.usaSkipParaEmisora == true ||
+            inp.perfil?.esRadioNativa == true ||
+            inp.perfilFallbackEsRadioNativa
         if (esRadioNativaSinCaratula) {
             val frecuencia = inp.nativeRadioFrequency.ifBlank {
                 radioDetector.extraerFrecuencia(inp.titulo)
@@ -176,6 +179,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
                 appName = inp.appName,
                 esCaratulaParaPalette = false,
                 esRadio = true,
+                radioUsesSkip = radioUsesSkip,
                 esRadioNativaSinCaratula = true,
                 frecuenciaRadio = frecuencia,
                 radioSeeking = inp.nativeRadioSeeking,
@@ -194,6 +198,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
                 appName = inp.appName,
                 esCaratulaParaPalette = !esGenerica,
                 esRadio = true,
+                radioUsesSkip = radioUsesSkip,
                 playbackStatus = inp.playbackStatus,
                 metadataOrigin = inp.metadataOrigin
             ).also { ultimoEstadoRadioValido = it }
@@ -210,6 +215,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
                     appName = inp.appName,
                     esCaratulaParaPalette = false,
                     esRadio = true,
+                    radioUsesSkip = radioUsesSkip,
                     playbackStatus = inp.playbackStatus,
                     metadataOrigin = inp.metadataOrigin
                 )

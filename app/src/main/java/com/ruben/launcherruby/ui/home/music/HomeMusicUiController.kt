@@ -51,15 +51,17 @@ class HomeMusicUiController {
         isNativeRadioWithoutArtwork: Boolean,
         usesSkip: Boolean,
         style: String,
+        durationMs: Long,
         playing: Boolean,
         radioSeeking: Boolean
     ) {
-        musicProgress?.visibility = if (isRadio || style != STYLE_LINE) View.GONE else View.VISIBLE
-        musicProgressBlock?.visibility = if (isRadio || style != STYLE_BLOCK) View.GONE else View.VISIBLE
-        musicProgressRing?.visibility = if (isRadio || style != STYLE_RING) View.GONE else View.VISIBLE
-        adjustCardAlbumForStyle(style)
-        txtTimeCurrent?.visibility = if (isRadio) View.GONE else View.VISIBLE
-        txtTimeTotal?.visibility = if (isRadio) View.GONE else View.VISIBLE
+        val timeline = HomeMusicPresentationPolicy.timeline(isRadio, durationMs, style)
+        musicProgress?.visibility = timeline.showLine.toVisibility()
+        musicProgressBlock?.visibility = timeline.showBlock.toVisibility()
+        musicProgressRing?.visibility = timeline.showRing.toVisibility()
+        adjustCardAlbumForRing(timeline.showRing)
+        txtTimeCurrent?.visibility = timeline.showTimes.toVisibility()
+        txtTimeTotal?.visibility = timeline.showTimes.toVisibility()
         btnPlayPause?.visibility = if (isRadio) View.GONE else View.VISIBLE
 
         val playIcon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
@@ -75,10 +77,11 @@ class HomeMusicUiController {
         updateStationButtonsEnabled(isRadio && radioSeeking)
     }
 
-    private fun adjustCardAlbumForStyle(style: String) {
+    private fun adjustCardAlbumForRing(showRing: Boolean) {
         if (!isCardLayout) return
         val params = albumCard?.layoutParams as? androidx.constraintlayout.widget.ConstraintLayout.LayoutParams ?: return
-        val targetPercent = if (style == STYLE_RING) CARD_ALBUM_RING_WIDTH_PERCENT else CARD_ALBUM_DEFAULT_WIDTH_PERCENT
+        val targetPercent =
+            if (showRing) CARD_ALBUM_RING_WIDTH_PERCENT else CARD_ALBUM_DEFAULT_WIDTH_PERCENT
         if (params.matchConstraintPercentWidth == targetPercent) return
         params.matchConstraintPercentWidth = targetPercent
         albumCard?.layoutParams = params
@@ -105,10 +108,9 @@ class HomeMusicUiController {
         }
     }
 
+    private fun Boolean.toVisibility(): Int = if (this) View.VISIBLE else View.GONE
+
     private companion object {
-        private const val STYLE_LINE = "line"
-        private const val STYLE_BLOCK = "block"
-        private const val STYLE_RING = "ring"
         private const val CARD_ALBUM_DEFAULT_WIDTH_PERCENT = 0.44f
         private const val CARD_ALBUM_RING_WIDTH_PERCENT = 0.50f
         private const val SEEKING_BUTTON_ALPHA = 0.45f

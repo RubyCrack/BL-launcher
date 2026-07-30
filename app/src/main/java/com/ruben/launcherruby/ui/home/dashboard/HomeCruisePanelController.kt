@@ -13,6 +13,7 @@ import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.ui.home.MusicUiState
 import com.ruben.launcherruby.ui.home.WeatherUiState
+import com.ruben.launcherruby.ui.home.music.HomeMusicPresentationPolicy
 
 /**
  * Cruise panel del dashboard "performance" (modo safety): bajo el SafeRouteView compacto
@@ -37,7 +38,17 @@ class HomeCruisePanelController(
     /** Cablea los gestos del strip. Llamar una vez tras inflar el binding Performance. */
     fun bind() {
         // Fondo del strip = play/pause. Los ImageButton consumen su propio toque.
-        binding.cruiseMusicStripPerf.setOnClickListener { musicManager.togglePlayPause() }
+        binding.cruiseMusicStripPerf.setOnClickListener {
+            val state = musicManager.state.value
+            if (
+                HomeMusicPresentationPolicy.shouldToggleSurface(
+                    isRadio = state.esRadio,
+                    isPlaying = state.reproduciendo
+                )
+            ) {
+                musicManager.togglePlayPause()
+            }
+        }
         binding.btnPrevCruise.setOnClickListener { musicManager.anterior() }
         binding.btnNextCruise.setOnClickListener { musicManager.siguiente() }
         binding.btnShuffleCruise.setOnClickListener { musicManager.toggleShuffle() }
@@ -65,10 +76,11 @@ class HomeCruisePanelController(
      * → toda la columna aparece; si no, se oculta.
      */
     fun onMusicState(state: MusicManager.MusicState) {
-        val esRadio = musicManager.esRadioActiva()
+        val esRadio = state.esRadio
         val mostrarShuffle = !esRadio && state.soportaShuffle
         val mostrarRepeat = !esRadio && state.soportaRepeat
-        val key = "$esRadio|$mostrarShuffle|$mostrarRepeat|${state.shuffleOn}|${state.repeatMode}"
+        val key = "$esRadio|$mostrarShuffle|$mostrarRepeat|${state.shuffleOn}|" +
+            "${state.repeatMode}|${state.radioSeeking}"
         if (key == cacheExtras) return
 
         binding.musicExtraControlsCruise.visibility =
@@ -93,6 +105,12 @@ class HomeCruisePanelController(
                 binding.btnRepeatCruise.imageTintList = ColorStateList.valueOf(DIM)
             }
         }
+        val stationButtonsEnabled = !(esRadio && state.radioSeeking)
+        binding.btnPrevCruise.isEnabled = stationButtonsEnabled
+        binding.btnNextCruise.isEnabled = stationButtonsEnabled
+        val stationButtonAlpha = if (stationButtonsEnabled) 1f else SEEKING_BUTTON_ALPHA
+        binding.btnPrevCruise.alpha = stationButtonAlpha
+        binding.btnNextCruise.alpha = stationButtonAlpha
         cacheExtras = key
     }
 
@@ -169,5 +187,6 @@ class HomeCruisePanelController(
         private const val ACCENT = 0xFFFFFFFF.toInt()  // activo / conectado
         private const val DIM = 0x80FFFFFF.toInt()     // disponible, inactivo
         private const val OFF = 0x40FFFFFF             // apagado / sin conexión
+        private const val SEEKING_BUTTON_ALPHA = 0.45f
     }
 }

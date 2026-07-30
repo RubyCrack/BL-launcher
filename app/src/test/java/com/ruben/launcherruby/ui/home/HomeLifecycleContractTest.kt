@@ -100,6 +100,7 @@ class HomeLifecycleContractTest {
         JavapBytecode.assertInOrder(
             method,
             JavapBytecode.invocation("HomeCruisePanelController.onMusicUi:"),
+            JavapBytecode.invocation("MusicUiState.isPlaying:"),
             JavapBytecode.invocation("HomeMusicTextController.render:")
         )
     }

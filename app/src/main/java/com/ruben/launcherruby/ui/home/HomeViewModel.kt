@@ -224,7 +224,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         _musicUiState.value = MusicUiState(
             tituloMostrable = tituloMostrable,
-            subtituloMostrable = subtituloMostrable
+            subtituloMostrable = subtituloMostrable,
+            isPlaying = state.reproduciendo
         )
     }
 

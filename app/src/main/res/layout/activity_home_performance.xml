@@ -225,8 +225,8 @@
 
             <ImageButton
                 android:id="@+id/btnShuffleCruise"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginBottom="6dp"
                 android:padding="5dp"
                 android:scaleType="fitCenter"
@@ -237,8 +237,8 @@
 
             <ImageButton
                 android:id="@+id/btnRepeatCruise"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:padding="5dp"
                 android:scaleType="fitCenter"
                 android:background="@android:color/transparent"
