@@ -366,4 +366,126 @@ class LocationFusionEngineTest {
         assertEquals(Source.DEAD_RECKONED, fix.source)
         assertEquals(FusionState.PREDICTING, fix.state)
     }
+
+    @Test
+    fun t20_weakGnssCorrectsLessThanLockedGnss() {
+        val targetLat = baseLat + 20.0 / 111_320.0
+        val locked = engineWithFirstFix()
+        val weak = engineWithFirstFix()
+
+        val lockedFix = locked.onGpsFix(
+            targetLat,
+            baseLng,
+            5f,
+            null,
+            false,
+            2_000L,
+            quality = GnssFixQuality.LOCKED
+        )!!
+        val weakFix = weak.onGpsFix(
+            targetLat,
+            baseLng,
+            5f,
+            null,
+            false,
+            2_000L,
+            quality = GnssFixQuality.WEAK
+        )!!
+
+        val lockedMove = LocationFusionEngine.distanceM(
+            baseLat,
+            baseLng,
+            lockedFix.lat,
+            lockedFix.lng
+        )
+        val weakMove = LocationFusionEngine.distanceM(
+            baseLat,
+            baseLng,
+            weakFix.lat,
+            weakFix.lng
+        )
+        assertEquals(FusionState.GPS_RELIABLE, lockedFix.state)
+        assertEquals(FusionState.GPS_WEAK, weakFix.state)
+        assertTrue("locked=$lockedMove weak=$weakMove", lockedMove > weakMove)
+    }
+
+    @Test
+    fun t21_searchingGnssDoesNotRefreshReliablePredictionWindow() {
+        val e = engineWithFirstFix(nowMs = 1_000L)
+        val searchingFix = e.onGpsFix(
+            baseLat,
+            baseLng,
+            5f,
+            0f,
+            true,
+            12_000L,
+            quality = GnssFixQuality.SEARCHING
+        )!!
+        assertEquals(FusionState.GPS_WEAK, searchingFix.state)
+
+        val prediction = e.predict(
+            speedSample = SpeedSample(10f, SpeedSource.CAN, sampledAtMs = 13_001L),
+            steeringAngleDeg = null,
+            steeringSampleAgeMs = Long.MAX_VALUE,
+            reverse = false,
+            nowMs = 13_001L
+        )!!
+
+        assertEquals(Source.HOLD, prediction.source)
+        assertEquals(FusionState.NO_POSITION, prediction.state)
+    }
+
+    @Test
+    fun t22_inaccurateFixNeitherMovesNorRefreshesPredictionWindow() {
+        val e = engineWithFirstFix(nowMs = 1_000L)
+        val inaccurateLat = baseLat + 200.0 / 111_320.0
+
+        val inaccurate = e.onGpsFix(
+            inaccurateLat,
+            baseLng,
+            80f,
+            0f,
+            true,
+            12_000L,
+            quality = GnssFixQuality.LOCKED
+        )!!
+        assertEquals(Source.HOLD, inaccurate.source)
+        assertEquals(baseLat, inaccurate.lat, 1e-9)
+        assertEquals(baseLng, inaccurate.lng, 1e-9)
+
+        val prediction = e.predict(
+            speedSample = SpeedSample(10f, SpeedSource.CAN, sampledAtMs = 13_001L),
+            steeringAngleDeg = null,
+            steeringSampleAgeMs = Long.MAX_VALUE,
+            reverse = false,
+            nowMs = 13_001L
+        )!!
+        assertEquals(Source.HOLD, prediction.source)
+        assertEquals(FusionState.NO_POSITION, prediction.state)
+    }
+
+    @Test
+    fun t23_recoveryMovesTowardGpsWithoutTeleporting() {
+        val e = engineWithFirstFix(nowMs = 1_000L)
+        val recoveredLat = baseLat + 200.0 / 111_320.0
+
+        val recovered = e.onGpsFix(
+            recoveredLat,
+            baseLng,
+            5f,
+            0f,
+            true,
+            2_000L,
+            quality = GnssFixQuality.LOCKED
+        )!!
+
+        val movedM = LocationFusionEngine.distanceM(
+            baseLat,
+            baseLng,
+            recovered.lat,
+            recovered.lng
+        )
+        assertTrue("recovery moved $movedM m", movedM > 0.0)
+        assertTrue("recovery teleported $movedM m", movedM < 100.0)
+    }
 }

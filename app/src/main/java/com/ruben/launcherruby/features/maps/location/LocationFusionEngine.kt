@@ -69,7 +69,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
     private var lng = 0.0
     private var headingDeg = 0f
     private var lastNowMs = 0L           // monotónico, último evento procesado
-    private var lastGoodGpsMs = 0L       // monotónico, último fix bueno (acota la ventana G5)
+    private var lastReliableGpsMs = 0L   // monotónico, último fix fiable (acota la ventana G5)
 
     // Velocidad de vehículo más reciente (m/s); null = sin fuente válida.
     private var vehicleSpeedMps: Float? = null
@@ -93,12 +93,17 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
      */
     fun onGpsFix(
         lat: Double, lng: Double, accuracyM: Float, bearingDeg: Float?,
-        hasBearing: Boolean, nowMs: Long
+        hasBearing: Boolean, nowMs: Long, quality: GnssFixQuality? = null
     ): Fix? {
         val dtS = deltaSeconds(nowMs)
         lastNowMs = nowMs
 
         val canSpeed = vehicleSpeedMps // velocidad CAN: mejor estimación real de movimiento
+        val gpsState = if (quality == null || quality == GnssFixQuality.LOCKED) {
+            FusionState.GPS_RELIABLE
+        } else {
+            FusionState.GPS_WEAK
+        }
 
         if (!hasState) {
             // AUDIT Codex mapas #2: no anclar el dead-reckoning a un primer fix de
@@ -116,7 +121,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
                 lastBearingAtMs = nowMs
             }
             hasState = true
-            lastGoodGpsMs = nowMs
+            if (gpsState == FusionState.GPS_RELIABLE) lastReliableGpsMs = nowMs
             return Fix(
                 this.lat,
                 this.lng,
@@ -124,7 +129,19 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
                 canSpeed ?: 0f,
                 nowMs,
                 Source.GPS_RAW,
-                FusionState.GPS_RELIABLE
+                gpsState
+            )
+        }
+
+        if (accuracyM > cfg.accuracyTrustCeilM) {
+            return Fix(
+                this.lat,
+                this.lng,
+                headingDeg,
+                0f,
+                nowMs,
+                Source.HOLD,
+                FusionState.NO_POSITION
             )
         }
 
@@ -144,7 +161,13 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         // ── Filtro complementario B: mezcla según accuracy (y veto) ─────────
         val span = (cfg.accuracyTrustCeilM - cfg.accuracyTrustFloorM)
         val t = ((accuracyM - cfg.accuracyTrustFloorM) / span).coerceIn(0f, 1f)
-        val alpha = (lerp(0.9f, 0.1f, t) * trust).coerceIn(0.01f, 0.9f)
+        val confidenceCap = when (quality) {
+            GnssFixQuality.LOCKED, null -> 0.9f
+            GnssFixQuality.WEAK -> 0.25f
+            GnssFixQuality.SEARCHING -> 0.1f
+        }
+        val alpha = (lerp(0.9f, 0.1f, t) * trust)
+            .coerceIn(0.01f, confidenceCap)
 
         this.lat += alpha * (lat - this.lat)
         this.lng += alpha * (lng - this.lng)
@@ -154,7 +177,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         val moving = (canSpeed ?: 0f) > 0.5f || jumpM / max(dtS, 0.001) > 0.5
         updateHeadingAndYawFromGps(hasBearing, bearingDeg, moving, nowMs)
 
-        lastGoodGpsMs = nowMs
+        if (gpsState == FusionState.GPS_RELIABLE) lastReliableGpsMs = nowMs
         return Fix(
             this.lat,
             this.lng,
@@ -162,7 +185,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
             canSpeed ?: 0f,
             nowMs,
             Source.GPS_CORRECTED,
-            FusionState.GPS_RELIABLE
+            gpsState
         )
     }
 
@@ -203,7 +226,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         }
 
         // Ventana acotada G5: sin GPS demasiado tiempo → HOLD, sin punto fugitivo.
-        if (nowMs - lastGoodGpsMs > cfg.maxDeadReckonMs) {
+        if (lastReliableGpsMs == 0L || nowMs - lastReliableGpsMs > cfg.maxDeadReckonMs) {
             return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD, FusionState.NO_POSITION)
         }
 
@@ -294,7 +317,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         lng = 0.0
         headingDeg = 0f
         lastNowMs = 0L
-        lastGoodGpsMs = 0L
+        lastReliableGpsMs = 0L
         vehicleSpeedMps = null
         gpsYawRateDegPerS = 0f
         lastBearingDeg = null
