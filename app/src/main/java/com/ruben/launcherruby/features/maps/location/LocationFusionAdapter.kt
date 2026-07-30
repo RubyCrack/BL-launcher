@@ -37,7 +37,11 @@ class LocationFusionAdapter(
     private var lastRealLocation: Location? = null
     // Última velocidad GPS conocida (m/s), usada como fuente del dead-reckoning
     // cuando el CAN no la entrega.
-    private var lastGpsSpeedMps: Float? = null
+    private var lastGpsSpeed: SpeedSample? = null
+    private var gnssQuality: GnssFixQuality? = null
+
+    var lastFix: LocationFusionEngine.Fix? = null
+        private set
 
     /**
      * Pasa un fix GPS crudo por el motor y devuelve el Location fusionado.
@@ -47,10 +51,15 @@ class LocationFusionAdapter(
     fun fuse(location: Location): Location? {
         val nowMs = SystemClock.elapsedRealtime()
 
-        val gpsSpeedMps = if (location.hasSpeed()) location.speed else null
-        lastGpsSpeedMps = gpsSpeedMps
-        val speedMps = resolveSpeedMps(gpsSpeedMps)
-        engine.onVehicleSpeed(speedMps, valid = speedMps != null, nowMs = nowMs)
+        if (location.hasSpeed()) {
+            lastGpsSpeed = SpeedSample(location.speed, SpeedSource.GPS, nowMs)
+        }
+        val speedSample = resolveSpeedSample(nowMs)
+        engine.onVehicleSpeed(
+            speedSample?.speedMps,
+            valid = speedSample != null,
+            nowMs = nowMs
+        )
 
         val fix = engine.onGpsFix(
             lat = location.latitude,
@@ -58,10 +67,14 @@ class LocationFusionAdapter(
             accuracyM = if (location.hasAccuracy()) location.accuracy else NO_ACCURACY_M,
             bearingDeg = if (location.hasBearing()) location.bearing else null,
             hasBearing = location.hasBearing(),
-            nowMs = nowMs
+            nowMs = nowMs,
+            quality = gnssQuality
         ) ?: return null
+        lastFix = fix
 
-        lastRealLocation = location
+        if (fix.source != LocationFusionEngine.Source.HOLD) {
+            lastRealLocation = location
+        }
         // Copia del original (provider/time/accuracy/speed/bearing intactos);
         // solo la posición es fusionada. MapManager sigue siendo el sink sin cambios.
         return Location(location).apply {
@@ -83,9 +96,9 @@ class LocationFusionAdapter(
         val base = lastRealLocation ?: return null
         val nowMs = SystemClock.elapsedRealtime()
 
-        val speedMps = resolveSpeedMps(lastGpsSpeedMps)
+        val speedSample = resolveSpeedSample(nowMs)
         val fix = engine.predict(
-            inputSpeedMps = speedMps,
+            speedSample = speedSample,
             // Sin steering por CAN en este hardware → el motor mantiene rumbo.
             steeringAngleDeg = null,
             steeringSampleAgeMs = Long.MAX_VALUE,
@@ -94,6 +107,9 @@ class LocationFusionAdapter(
             reverse = isReverse(),
             nowMs = nowMs
         ) ?: return null
+        lastFix = fix
+
+        if (fix.source == LocationFusionEngine.Source.HOLD) return null
 
         return Location(base).apply {
             latitude = fix.lat
@@ -104,20 +120,16 @@ class LocationFusionAdapter(
     fun reset() {
         engine.reset()
         lastRealLocation = null
-        lastGpsSpeedMps = null
+        lastGpsSpeed = null
+        lastFix = null
     }
 
-    /**
-     * CAN/OBD si entrega un valor estrictamente positivo; de lo contrario, velocidad GPS.
-     * Un CAN que devuelve 0 km/h en este hardware (PSA C4) es sentinel, no "coche parado":
-     * el perfil PSA nunca emite speed/rpm reales (ver vehicle_speed_rpm_findings.md).
-     * Permitir que un 0 de CAN suplante al GPS mataría el dead-reckoning en marcha.
-     * Si el coche está de verdad parado, el propio GPS también entrega 0 → mismo resultado.
-     */
-    private fun resolveSpeedMps(gpsSpeedMps: Float?): Float? {
-        val kmh = vehicleSpeedKmh()
-        return if (kmh != null && kmh > 0) kmh / 3.6f else gpsSpeedMps
+    fun updateGnssQuality(quality: GnssFixQuality?) {
+        gnssQuality = quality
     }
+
+    private fun resolveSpeedSample(nowMs: Long): SpeedSample? =
+        LocationFusionSpeedResolver.resolve(vehicleSpeedKmh(), lastGpsSpeed, nowMs)
 
     private companion object {
         // Fix sin accuracy reportada → trátalo como poco fiable (techo de confianza).

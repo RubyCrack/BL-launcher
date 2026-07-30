@@ -4,6 +4,7 @@ import android.location.Location
 import android.os.Handler
 import android.os.Looper
 import com.ruben.launcherruby.features.maps.location.LocationFusionAdapter
+import com.ruben.launcherruby.features.maps.location.GnssFixQuality
 
 /**
  * Dueño de la fusión GPS+velocidad del mapa de Home, extraído de HomeActivity para
@@ -55,6 +56,10 @@ class HomeMapFusionController(
             adapter.reset()
             applyRealLocation(location)
         }
+    }
+
+    fun onGnssQualityChanged(quality: GnssFixQuality?) {
+        adapter.updateGnssQuality(quality)
     }
 
     /** Arranca el ticker de predicción si la fusión está activa (idempotente). */

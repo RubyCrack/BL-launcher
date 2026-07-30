@@ -392,7 +392,8 @@ class HomeActivity : AppCompatActivity() {
             isActivityDestroyed = { isDestroyed || isFinishing },
             updateSpeedText = { views.txtVelocidad?.text = it },
             updateMapPosition = { loc -> mapFusionController.onGpsLocation(loc) },
-            updateWeatherPosition = { viewModel.weatherManager.actualizarPosicionGps(it) }
+            updateWeatherPosition = { viewModel.weatherManager.actualizarPosicionGps(it) },
+            updateGnssQuality = mapFusionController::onGnssQualityChanged
         )
     }
     private val musicUiController by lazy { HomeMusicUiController() }

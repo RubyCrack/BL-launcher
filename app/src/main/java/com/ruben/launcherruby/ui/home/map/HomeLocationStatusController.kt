@@ -42,7 +42,8 @@ class HomeLocationStatusController(
     private val isActivityDestroyed: () -> Boolean,
     private val updateSpeedText: (String) -> Unit,
     private val updateMapPosition: (Location) -> Unit,
-    private val updateWeatherPosition: (Location) -> Unit
+    private val updateWeatherPosition: (Location) -> Unit,
+    private val updateGnssQuality: (GnssFixQuality?) -> Unit
 ) {
     private var locationManager: LocationManager? = null
     private var locationListener: SafeLocationListener? = null
@@ -158,6 +159,7 @@ class HomeLocationStatusController(
         }
         gnssCallback = null
         lastFixQuality = null
+        updateGnssQuality(null)
     }
 
     @SuppressLint("MissingPermission")
@@ -372,6 +374,7 @@ class HomeLocationStatusController(
             val nuevaCalidad = GnssFixQualityResolver.resolve(usados, cn0Max)
             if (nuevaCalidad != controller.lastFixQuality) {
                 controller.lastFixQuality = nuevaCalidad
+                controller.updateGnssQuality(nuevaCalidad)
                 controller.updateStatusIcons()
             }
         }
