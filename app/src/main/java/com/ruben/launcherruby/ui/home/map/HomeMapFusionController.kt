@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.map
 import android.location.Location
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.ruben.launcherruby.features.maps.location.LocationFusionAdapter
 import com.ruben.launcherruby.features.maps.location.GnssFixQuality
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -26,20 +27,20 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
  * Threading: Main-only (callback GPS + ticker en el looper principal).
  *
  * @param isFusionEnabled        relee el flag en caliente (toggle de Settings sin reiniciar).
- * @param vehicleSpeedKmh        velocidad CAN/OBD resuelta (km/h) o null si ambas en timeout.
+ * @param vehicleSpeedSample     velocidad CAN/OBD con timestamp monotónico real, o null.
  * @param isReverse              true si el coche está en marcha atrás; el motor congela (HOLD).
  * @param applyRealLocation      aplica un fix real (p.ej. modo noche + mapa).
  * @param applyPredictedLocation aplica una posición predicha del ticker (solo mapa).
  */
 class HomeMapFusionController(
     private val isFusionEnabled: () -> Boolean,
-    vehicleSpeedKmh: () -> Int?,
+    vehicleSpeedSample: () -> com.ruben.launcherruby.features.maps.location.SpeedSample?,
     isReverse: () -> Boolean = { false },
     private val applyRealLocation: (Location) -> Unit,
     private val applyPredictedLocation: (Location) -> Unit
 ) {
     private val adapter = LocationFusionAdapter(
-        vehicleSpeedKmh = vehicleSpeedKmh,
+        vehicleSpeedSample = vehicleSpeedSample,
         isReverse = isReverse
     )
 
@@ -82,7 +83,7 @@ class HomeMapFusionController(
             return
         }
         val fix = adapter.lastFix ?: return
-        if (!transitionGate.shouldReport(fix.state)) return
+        if (!transitionGate.shouldReport(fix.state, SystemClock.elapsedRealtime())) return
         CanBusDiagnosticLogger.log(
             "MAP_FUSION_STATE state=${fix.state} source=${fix.source}"
         )

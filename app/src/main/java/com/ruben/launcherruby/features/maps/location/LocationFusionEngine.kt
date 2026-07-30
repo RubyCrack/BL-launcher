@@ -70,6 +70,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
     private var headingDeg = 0f
     private var lastNowMs = 0L           // monotónico, último evento procesado
     private var lastReliableGpsMs = 0L   // monotónico, último fix fiable (acota la ventana G5)
+    private var lastGpsSampleAtMs = 0L   // timestamp real del último fix GPS procesado
 
     // Velocidad de vehículo más reciente (m/s); null = sin fuente válida.
     private var vehicleSpeedMps: Float? = null
@@ -93,7 +94,8 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
      */
     fun onGpsFix(
         lat: Double, lng: Double, accuracyM: Float, bearingDeg: Float?,
-        hasBearing: Boolean, nowMs: Long, quality: GnssFixQuality? = null
+        hasBearing: Boolean, nowMs: Long, quality: GnssFixQuality? = null,
+        sampledAtMs: Long = nowMs
     ): Fix? {
         val dtS = deltaSeconds(nowMs)
         lastNowMs = nowMs
@@ -106,6 +108,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         }
 
         if (!hasState) {
+            if (sampledAtMs !in 1..nowMs) return null
             // AUDIT Codex mapas #2: no anclar el dead-reckoning a un primer fix de
             // mala precisión. accuracyTrustCeilM es la peor accuracy que alguna vez
             // mezclaríamos; por encima de eso no merece ser el origen del estado.
@@ -121,7 +124,8 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
                 lastBearingAtMs = nowMs
             }
             hasState = true
-            if (gpsState == FusionState.GPS_RELIABLE) lastReliableGpsMs = nowMs
+            lastGpsSampleAtMs = sampledAtMs
+            updateLastReliableGps(gpsState, sampledAtMs, nowMs)
             return Fix(
                 this.lat,
                 this.lng,
@@ -132,6 +136,19 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
                 gpsState
             )
         }
+
+        if (sampledAtMs !in 1..nowMs || sampledAtMs <= lastGpsSampleAtMs) {
+            return Fix(
+                this.lat,
+                this.lng,
+                headingDeg,
+                0f,
+                nowMs,
+                Source.HOLD,
+                FusionState.NO_POSITION
+            )
+        }
+        lastGpsSampleAtMs = sampledAtMs
 
         if (accuracyM > cfg.accuracyTrustCeilM) {
             return Fix(
@@ -177,7 +194,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         val moving = (canSpeed ?: 0f) > 0.5f || jumpM / max(dtS, 0.001) > 0.5
         updateHeadingAndYawFromGps(hasBearing, bearingDeg, moving, nowMs)
 
-        if (gpsState == FusionState.GPS_RELIABLE) lastReliableGpsMs = nowMs
+        updateLastReliableGps(gpsState, sampledAtMs, nowMs)
         return Fix(
             this.lat,
             this.lng,
@@ -286,6 +303,16 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         return ageMs <= maxAgeMs
     }
 
+    private fun updateLastReliableGps(
+        state: FusionState,
+        sampledAtMs: Long,
+        nowMs: Long
+    ) {
+        if (state != FusionState.GPS_RELIABLE) return
+        if (sampledAtMs !in 1..nowMs) return
+        lastReliableGpsMs = max(lastReliableGpsMs, sampledAtMs)
+    }
+
     /**
      * Actualiza rumbo y yaw-rate GPS desde un fix. El yaw se divide por el intervalo ENTRE FIXES
      * con bearing (lastBearingAtMs), no por dtS (tiempo desde el último evento, incl. ticks de
@@ -318,6 +345,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         headingDeg = 0f
         lastNowMs = 0L
         lastReliableGpsMs = 0L
+        lastGpsSampleAtMs = 0L
         vehicleSpeedMps = null
         gpsYawRateDegPerS = 0f
         lastBearingDeg = null

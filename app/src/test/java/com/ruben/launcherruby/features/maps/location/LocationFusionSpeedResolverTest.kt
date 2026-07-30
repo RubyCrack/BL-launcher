@@ -9,16 +9,15 @@ class LocationFusionSpeedResolverTest {
     @Test
     fun validCanSpeedHasPriorityOverGps() {
         val gps = SpeedSample(10f, SpeedSource.GPS, sampledAtMs = 1_000L)
+        val can = SpeedSample(20f, SpeedSource.CAN, sampledAtMs = 1_900L)
 
         val resolved = LocationFusionSpeedResolver.resolve(
-            canSpeedKmh = 72,
+            canSample = can,
             gpsSample = gps,
             nowMs = 2_000L
         )!!
 
-        assertEquals(SpeedSource.CAN, resolved.source)
-        assertEquals(20f, resolved.speedMps, 0.001f)
-        assertEquals(2_000L, resolved.sampledAtMs)
+        assertEquals(can, resolved)
     }
 
     @Test
@@ -26,7 +25,7 @@ class LocationFusionSpeedResolverTest {
         val gps = SpeedSample(10f, SpeedSource.GPS, sampledAtMs = 1_000L)
 
         val resolved = LocationFusionSpeedResolver.resolve(
-            canSpeedKmh = 0,
+            canSample = null,
             gpsSample = gps,
             nowMs = 2_000L
         )
@@ -37,7 +36,7 @@ class LocationFusionSpeedResolverTest {
     @Test
     fun expiredGpsSpeedIsRejected() {
         val resolved = LocationFusionSpeedResolver.resolve(
-            canSpeedKmh = null,
+            canSample = null,
             gpsSample = SpeedSample(10f, SpeedSource.GPS, sampledAtMs = 1_000L),
             nowMs = 3_001L
         )
@@ -48,7 +47,7 @@ class LocationFusionSpeedResolverTest {
     @Test
     fun futureDatedGpsSpeedIsRejected() {
         val resolved = LocationFusionSpeedResolver.resolve(
-            canSpeedKmh = null,
+            canSample = null,
             gpsSample = SpeedSample(10f, SpeedSource.GPS, sampledAtMs = 2_001L),
             nowMs = 2_000L
         )
@@ -57,13 +56,48 @@ class LocationFusionSpeedResolverTest {
     }
 
     @Test
+    fun expiredCanFallsBackToFreshGps() {
+        val gps = SpeedSample(10f, SpeedSource.GPS, sampledAtMs = 2_000L)
+
+        val resolved = LocationFusionSpeedResolver.resolve(
+            canSample = SpeedSample(20f, SpeedSource.CAN, sampledAtMs = 1_000L),
+            gpsSample = gps,
+            nowMs = 2_501L
+        )
+
+        assertEquals(gps, resolved)
+    }
+
+    @Test
     fun negativeCanAndGpsSpeedsAreRejected() {
         val resolved = LocationFusionSpeedResolver.resolve(
-            canSpeedKmh = -1,
+            canSample = SpeedSample(-1f, SpeedSource.CAN, sampledAtMs = 2_000L),
             gpsSample = SpeedSample(-1f, SpeedSource.GPS, sampledAtMs = 2_000L),
             nowMs = 2_000L
         )
 
         assertNull(resolved)
+    }
+
+    @Test
+    fun gpsTimestampUsesTheFixMonotonicClock() {
+        assertEquals(
+            1_234L,
+            LocationFusionSpeedResolver.gpsSampledAtMs(
+                elapsedRealtimeNanos = 1_234_999_999L,
+                nowMs = 2_000L
+            )
+        )
+    }
+
+    @Test
+    fun futureGpsTimestampIsRejected() {
+        assertEquals(
+            0L,
+            LocationFusionSpeedResolver.gpsSampledAtMs(
+                elapsedRealtimeNanos = 2_001_000_000L,
+                nowMs = 2_000L
+            )
+        )
     }
 }

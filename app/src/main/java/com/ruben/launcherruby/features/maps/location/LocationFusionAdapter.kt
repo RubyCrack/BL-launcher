@@ -18,7 +18,7 @@ import android.os.SystemClock
  * FUENTE DE VELOCIDAD (ver docs/reverse_engineering/gps_findings.md, Fase 0):
  * en esta head unit el CAN NO expone speed/steering ni con el coche en marcha
  * (rpm/speed/steer = centinela a 123 km/h en los logs de ruta). Por eso, cuando
- * `vehicleSpeedKmh()` es null, caemos a la velocidad del propio fix GPS — que sí
+ * la muestra CAN/OBD es null o caduca, caemos a la velocidad del propio fix GPS — que sí
  * es válida en casi todas las muestras a 1 Hz limpio. El dead-reckoning rellena
  * así el hueco de ~1 s entre fixes; NO es una solución de túneles (sin GPS, la
  * velocidad GPS también se vuelve rancia → el motor congela vía maxDeadReckonMs).
@@ -27,8 +27,8 @@ import android.os.SystemClock
  */
 class LocationFusionAdapter(
     private val engine: LocationFusionEngine = LocationFusionEngine(),
-    /** Velocidad CAN/OBD resuelta en km/h, o null si ambas fuentes están en timeout. */
-    private val vehicleSpeedKmh: () -> Int?,
+    /** Velocidad CAN/OBD resuelta con el timestamp real de su última muestra. */
+    private val vehicleSpeedSample: () -> SpeedSample?,
     /** True si el coche está en marcha atrás; el motor congela (HOLD) en vez de dead-reckon. */
     private val isReverse: () -> Boolean = { false }
 ) {
@@ -50,9 +50,13 @@ class LocationFusionAdapter(
      */
     fun fuse(location: Location): Location? {
         val nowMs = SystemClock.elapsedRealtime()
+        val gpsSampledAtMs = LocationFusionSpeedResolver.gpsSampledAtMs(
+            location.elapsedRealtimeNanos,
+            nowMs
+        )
 
-        if (location.hasSpeed()) {
-            lastGpsSpeed = SpeedSample(location.speed, SpeedSource.GPS, nowMs)
+        if (location.hasSpeed() && gpsSampledAtMs > 0L) {
+            lastGpsSpeed = SpeedSample(location.speed, SpeedSource.GPS, gpsSampledAtMs)
         }
         val speedSample = resolveSpeedSample(nowMs)
         engine.onVehicleSpeed(
@@ -68,7 +72,8 @@ class LocationFusionAdapter(
             bearingDeg = if (location.hasBearing()) location.bearing else null,
             hasBearing = location.hasBearing(),
             nowMs = nowMs,
-            quality = gnssQuality
+            quality = gnssQuality,
+            sampledAtMs = gpsSampledAtMs
         ) ?: return null
         lastFix = fix
 
@@ -129,7 +134,7 @@ class LocationFusionAdapter(
     }
 
     private fun resolveSpeedSample(nowMs: Long): SpeedSample? =
-        LocationFusionSpeedResolver.resolve(vehicleSpeedKmh(), lastGpsSpeed, nowMs)
+        LocationFusionSpeedResolver.resolve(vehicleSpeedSample(), lastGpsSpeed, nowMs)
 
     private companion object {
         // Fix sin accuracy reportada → trátalo como poco fiable (techo de confianza).

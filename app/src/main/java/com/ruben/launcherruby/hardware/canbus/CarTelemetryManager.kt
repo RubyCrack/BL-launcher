@@ -124,6 +124,11 @@ class CarTelemetryManager(
         val mapPressure:         Float   = UNKNOWN_FLOAT
     )
 
+    data class VehicleSpeedSnapshot(
+        val speedKmh: Int,
+        val sampledAtMs: Long
+    )
+
     private val _state = MutableStateFlow(CarState())
     val state: StateFlow<CarState> = _state.asStateFlow()
     // FIX-C3: profilePrefs ahora es parámetro del constructor (ver firma de clase).
@@ -150,6 +155,14 @@ class CarTelemetryManager(
     // sin inyectar timestamps en CarState (que romperían la igualdad).
     @Volatile var lastObdEventMs: Long = 0L
         private set
+
+    fun resolvedSpeedSnapshot(): VehicleSpeedSnapshot? =
+        CarTelemetryStateReducer.resolveSpeedSnapshot(
+            state = currentState(),
+            source = telemetrySource,
+            lastCanDriveEventMs = lastCanDriveEventMs,
+            lastObdEventMs = lastObdEventMs
+        )
 
     // Throttle del volcado de PIDs al registro CAN. Solo lo toca receiverThread.
     private var lastTorqueSessionLogMs: Long = 0L

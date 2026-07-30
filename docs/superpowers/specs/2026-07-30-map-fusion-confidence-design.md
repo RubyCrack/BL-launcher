@@ -38,9 +38,11 @@ Vehicle speed samples include their source and monotonic sample timestamp:
 - Invalid, negative, or expired speed is unavailable.
 
 The adapter refreshes GPS speed only from a real location carrying speed. CAN
-speed is sampled independently on every real fix and prediction tick. A stale
-GPS speed must never move the marker for the engine's full dead-reckoning
-window.
+and GPS samples preserve their source timestamps (`lastCanDriveEventMs`,
+`lastObdEventMs`, and `Location.elapsedRealtimeNanos`). Reading a stored value
+must never make it fresh again. Duplicate or out-of-order GPS fixes do not
+correct the fused position. A stale GPS speed must never move the marker for
+the engine's full dead-reckoning window.
 
 ## GPS Acceptance And Correction
 
@@ -80,7 +82,9 @@ to `LocationFusionAdapter`, which forwards it to the pure engine.
 
 The GNSS callback remains lifecycle-safe and no additional background thread is
 introduced. Fusion diagnostics expose state, source, and confidence changes
-through the existing diagnostic logger, gated on transitions to avoid log spam.
+through the existing diagnostic logger. Prediction and hold states must persist
+for 1,500 ms before logging so the normal 1 Hz GPS / 10 Hz prediction cycle does
+not generate continuous I/O.
 
 ## Testing
 

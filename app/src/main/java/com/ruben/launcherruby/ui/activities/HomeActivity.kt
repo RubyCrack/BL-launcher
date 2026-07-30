@@ -111,6 +111,8 @@ import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
 import com.ruben.launcherruby.core.startup.SharedPreferencesProfileSessionStore
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapManager
+import com.ruben.launcherruby.features.maps.location.SpeedSample
+import com.ruben.launcherruby.features.maps.location.SpeedSource
 import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.MapStartupUiPolicy
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
@@ -371,10 +373,14 @@ class HomeActivity : AppCompatActivity() {
     private val mapFusionController by lazy {
         HomeMapFusionController(
             isFusionEnabled = { prefsCache.mapFusionOn },
-            vehicleSpeedKmh = {
-                val s = viewModel.carManager.state.value
-                // velocidad = CAN/OBD ya resuelta (km/h); inválida si ambas en timeout.
-                if (s.canTimedOut && s.obdTimedOut) null else s.velocidad
+            vehicleSpeedSample = {
+                viewModel.carManager.resolvedSpeedSnapshot()?.let { snapshot ->
+                    SpeedSample(
+                        speedMps = snapshot.speedKmh / 3.6f,
+                        source = SpeedSource.CAN,
+                        sampledAtMs = snapshot.sampledAtMs
+                    )
+                }
             },
             isReverse = { ultimoReverseActive == true },
             applyRealLocation = { loc ->

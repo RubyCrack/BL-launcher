@@ -41,6 +41,32 @@ class CarTelemetryStateReducerTest {
     }
 
     @Test
+    fun autoSpeedSnapshotCarriesTheSelectedObdTimestamp() {
+        val snapshot = CarTelemetryStateReducer.resolveSpeedSnapshot(
+            state = stateWithDriveData(),
+            source = CarTelemetryManager.SOURCE_AUTO,
+            lastCanDriveEventMs = 1_000L,
+            lastObdEventMs = 2_000L
+        )!!
+
+        assertEquals(60, snapshot.speedKmh)
+        assertEquals(2_000L, snapshot.sampledAtMs)
+    }
+
+    @Test
+    fun autoSpeedSnapshotFallsBackToCanTimestamp() {
+        val snapshot = CarTelemetryStateReducer.resolveSpeedSnapshot(
+            state = stateWithDriveData().copy(obdTimedOut = true),
+            source = CarTelemetryManager.SOURCE_AUTO,
+            lastCanDriveEventMs = 1_000L,
+            lastObdEventMs = 2_000L
+        )!!
+
+        assertEquals(50, snapshot.speedKmh)
+        assertEquals(1_000L, snapshot.sampledAtMs)
+    }
+
+    @Test
     fun canTimeoutTriggersExactlyAtThresholdAndClearsCanFields() {
         val state = populatedState()
         val before = CarTelemetryStateReducer.applyTimeouts(

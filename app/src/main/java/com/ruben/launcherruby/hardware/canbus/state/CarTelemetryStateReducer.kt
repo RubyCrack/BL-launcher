@@ -4,6 +4,29 @@ import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.CarState
 
 internal object CarTelemetryStateReducer {
+    fun resolveSpeedSnapshot(
+        state: CarState,
+        source: String,
+        lastCanDriveEventMs: Long,
+        lastObdEventMs: Long
+    ): CarTelemetryManager.VehicleSpeedSnapshot? {
+        val canEnabled = source != CarTelemetryManager.SOURCE_TORQUE
+        val torqueEnabled = source == CarTelemetryManager.SOURCE_AUTO ||
+            source == CarTelemetryManager.SOURCE_TORQUE
+        val snapshot = when {
+            torqueEnabled &&
+                !state.obdTimedOut &&
+                state.obdSpeed != CarTelemetryManager.UNKNOWN_INT ->
+                CarTelemetryManager.VehicleSpeedSnapshot(state.obdSpeed, lastObdEventMs)
+            canEnabled &&
+                !state.canTimedOut &&
+                state.canSpeed != CarTelemetryManager.UNKNOWN_INT ->
+                CarTelemetryManager.VehicleSpeedSnapshot(state.canSpeed, lastCanDriveEventMs)
+            else -> null
+        }
+        return snapshot?.takeIf { it.speedKmh > 0 && it.sampledAtMs > 0L }
+    }
+
     fun resolvePriorities(state: CarState, source: String): CarState {
         val canEnabled = source != CarTelemetryManager.SOURCE_TORQUE
         val torqueEnabled = source == CarTelemetryManager.SOURCE_AUTO ||

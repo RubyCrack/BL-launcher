@@ -531,4 +531,33 @@ class LocationFusionEngineTest {
         assertEquals(FusionState.NO_POSITION, lost.state)
         assertEquals(FusionState.GPS_RELIABLE, recovered.state)
     }
+
+    @Test
+    fun t25_delayedGpsCallbackDoesNotRefreshReliableWindow() {
+        val e = engineWithFirstFix(nowMs = 1_000L)
+        val delayed = e.onGpsFix(
+            baseLat + 40.0 / 111_320.0,
+            baseLng,
+            5f,
+            0f,
+            true,
+            nowMs = 12_000L,
+            quality = GnssFixQuality.LOCKED,
+            sampledAtMs = 500L
+        )!!
+        assertEquals(Source.HOLD, delayed.source)
+        assertEquals(baseLat, delayed.lat, 1e-9)
+        assertEquals(baseLng, delayed.lng, 1e-9)
+
+        val prediction = e.predict(
+            SpeedSample(10f, SpeedSource.CAN, sampledAtMs = 13_001L),
+            null,
+            Long.MAX_VALUE,
+            false,
+            13_001L
+        )!!
+
+        assertEquals(Source.HOLD, prediction.source)
+        assertEquals(FusionState.NO_POSITION, prediction.state)
+    }
 }

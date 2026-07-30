@@ -144,7 +144,7 @@ git commit -m "feat: make map fusion GNSS aware"
 - Test: `app/src/test/java/com/ruben/launcherruby/features/maps/location/LocationFusionSpeedResolverTest.kt`
 
 **Interfaces:**
-- Produces: pure `LocationFusionSpeedResolver.resolve(canSpeedKmh, gpsSample, nowMs)`.
+- Produces: pure `LocationFusionSpeedResolver.resolve(canSample, gpsSample, nowMs)`.
 - Produces: `LocationFusionAdapter.updateGnssQuality(GnssFixQuality?)`.
 - Produces: `HomeMapFusionController.onGnssQualityChanged(GnssFixQuality?)`.
 - Produces: `HomeLocationStatusController` constructor callback
@@ -163,9 +163,10 @@ not exist.
 - [ ] **Step 3: Implement the resolver and adapter**
 
 Create the resolver beside the adapter as a pure internal object. Store the
-last real GPS speed with its monotonic timestamp. Resolve a sample on every
-`fuse()` and `predict()` call, then pass the sample and latest GNSS quality to
-the engine.
+last real GPS speed using `Location.elapsedRealtimeNanos`, and carry the real
+CAN/OBD drive timestamp from `CarTelemetryManager`. Resolve a sample on every
+`fuse()` and `predict()` call without refreshing stored timestamps, then pass
+the sample and latest GNSS quality to the engine.
 
 - [ ] **Step 4: Wire GNSS quality on Main**
 
@@ -201,7 +202,7 @@ git commit -m "feat: connect GNSS confidence to map fusion"
 
 **Interfaces:**
 - Consumes: `Fix.state` and `Fix.source`.
-- Produces: one `MAP_FUSION_STATE` diagnostic event per state transition while diagnostic recording is active.
+- Produces: one `MAP_FUSION_STATE` diagnostic event per stable state transition while diagnostic recording is active.
 
 - [ ] **Step 1: Add final transition coverage**
 
@@ -224,7 +225,8 @@ CanBusDiagnosticLogger.log(
 )
 ```
 
-only when diagnostics are active and the state changes.
+only when diagnostics are active and the state changes. Require `PREDICTING`
+and `NO_POSITION` to persist for 1,500 ms before reporting.
 
 - [ ] **Step 4: Run final verification**
 
