@@ -1,0 +1,37 @@
+package com.ruben.launcherruby.features.maps
+
+import java.io.File
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MapManagerCameraIntegrationContractTest {
+
+    private val source = File("src/main/java/com/ruben/launcherruby/features/maps/MapManager.kt")
+        .readText()
+
+    @Test
+    fun pauseCallbackAndReleaseAreOwnedByTheCoordinator() {
+        assertTrue(source.contains("private val onAutoCenterPausedChanged: (Boolean) -> Unit = {}"))
+        assertTrue(source.contains("onPausedChanged = onAutoCenterPausedChanged"))
+        assertTrue(source.contains("uiHandler.removeCallbacks(autoCenterResumeRunnable)"))
+        assertTrue(source.contains("autoCenterCoordinator.release()"))
+    }
+
+    @Test
+    fun cameraUsesProjectionOnlyForReliableMovingBearing() {
+        assertTrue(source.contains("ultimoBearingEsFiable = tieneBearing"))
+        assertTrue(source.contains("profile.usesDirectionalFollow && ultimoBearingEsFiable"))
+    }
+
+    @Test
+    fun initialCameraAndDeadlineResumeRestoreAutomaticCamera() {
+        val initialCamera = source.substringAfter("private fun centrarCamaraInicial")
+            .substringBefore("private fun centrarEnUbicacionConfigurada")
+        val deadlineResume = source.substringAfter("private fun resumeAutoCenterAtDeadline")
+            .substringBefore("/**")
+
+        assertTrue(initialCamera.contains("resumeAutoCenter()"))
+        assertTrue(initialCamera.contains("actualizarCamaraEnVivo"))
+        assertTrue(deadlineResume.contains("miUbicacion?.let { actualizarCamaraEnVivo(it, ultimoBearing) }"))
+    }
+}

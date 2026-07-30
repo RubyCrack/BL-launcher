@@ -9,12 +9,14 @@ class MapAutoCenterCoordinatorTest {
 
     @Test
     fun pause_staysPausedUntilExactFifteenSecondBoundary() {
-        val coordinator = MapAutoCenterCoordinator()
+        val states = mutableListOf<Boolean>()
+        val coordinator = MapAutoCenterCoordinator(onPausedChanged = states::add)
 
         coordinator.pause(nowMs = 1_000L)
 
         assertTrue(coordinator.isPaused(nowMs = 15_999L))
         assertFalse(coordinator.isPaused(nowMs = 16_000L))
+        assertEquals(listOf(true, false), states)
     }
 
     @Test

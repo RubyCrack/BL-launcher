@@ -31,7 +31,6 @@ import com.ruben.launcherruby.ui.home.HomeViewModel
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.MusicUiState
-import com.google.android.gms.maps.CameraUpdateFactory
 import com.ruben.launcherruby.BlackBirdApplication
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
@@ -1214,8 +1213,8 @@ class HomeActivity : AppCompatActivity() {
                     binding = b,
                     views = views,
                     onWeatherRefresh = { viewModel.weatherManager.pedirConPrefs(true) },
-                    onMapZoomIn = { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) },
-                    onMapZoomOut = { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) },
+                    onMapZoomIn = { mapManager?.zoomIn() },
+                    onMapZoomOut = { mapManager?.zoomOut() },
                     onMapVolume = {
                         (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(
                             android.media.AudioManager.STREAM_MUSIC,
@@ -2247,8 +2246,8 @@ class HomeActivity : AppCompatActivity() {
         classicUi?.let { b ->
             views.btnModoNoche?.setOnClickListener { modoNocheForzado = if (_modoNocheForzado == "auto") "on" else if (_modoNocheForzado == "on") "off" else "auto"; aplicarModoNoche() }
             b.btnMiUbicacion.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
-            b.btnZoomIn.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) }
-            b.btnZoomOut.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) }
+            b.btnZoomIn.setOnClickListener { mapManager?.zoomIn() }
+            b.btnZoomOut.setOnClickListener { mapManager?.zoomOut() }
             b.btnBuscar.setOnClickListener { val q = b.editBusqueda.text.toString(); if (q.isNotBlank()) mapManager?.buscar(q) }
         }
     }
