@@ -316,4 +316,54 @@ class LocationFusionEngineTest {
         val fix = e.predict(13.89f, null, 0L, reverse = false, nowMs = 2_000L)!!
         assertEquals(30f, fix.headingDeg, 1e-4f)
     }
+
+    @Test
+    fun t17_freshGpsSpeedPredictsWithExplicitState() {
+        val e = engineWithFirstFix(nowMs = 1_000L)
+
+        val fix = e.predict(
+            speedSample = SpeedSample(13.89f, SpeedSource.GPS, sampledAtMs = 1_000L),
+            steeringAngleDeg = null,
+            steeringSampleAgeMs = Long.MAX_VALUE,
+            reverse = false,
+            nowMs = 2_500L
+        )!!
+
+        assertEquals(Source.DEAD_RECKONED, fix.source)
+        assertEquals(FusionState.PREDICTING, fix.state)
+    }
+
+    @Test
+    fun t18_expiredGpsSpeedCannotMoveTheMarker() {
+        val e = engineWithFirstFix(nowMs = 1_000L)
+
+        val fix = e.predict(
+            speedSample = SpeedSample(13.89f, SpeedSource.GPS, sampledAtMs = 1_000L),
+            steeringAngleDeg = null,
+            steeringSampleAgeMs = Long.MAX_VALUE,
+            reverse = false,
+            nowMs = 3_001L
+        )!!
+
+        assertEquals(Source.HOLD, fix.source)
+        assertEquals(FusionState.NO_POSITION, fix.state)
+        assertEquals(baseLat, fix.lat, 1e-9)
+        assertEquals(baseLng, fix.lng, 1e-9)
+    }
+
+    @Test
+    fun t19_freshCanSpeedAllowsPrediction() {
+        val e = engineWithFirstFix(nowMs = 1_000L)
+
+        val fix = e.predict(
+            speedSample = SpeedSample(13.89f, SpeedSource.CAN, sampledAtMs = 2_000L),
+            steeringAngleDeg = null,
+            steeringSampleAgeMs = Long.MAX_VALUE,
+            reverse = false,
+            nowMs = 2_500L
+        )!!
+
+        assertEquals(Source.DEAD_RECKONED, fix.source)
+        assertEquals(FusionState.PREDICTING, fix.state)
+    }
 }

@@ -6,6 +6,16 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
+enum class SpeedSource { CAN, GPS }
+
+data class SpeedSample(
+    val speedMps: Float,
+    val source: SpeedSource,
+    val sampledAtMs: Long
+)
+
+enum class FusionState { GPS_RELIABLE, GPS_WEAK, PREDICTING, NO_POSITION }
+
 /**
  * Motor de fusión de posición asistido por CANbus (ver claude_proposal.md).
  *
@@ -35,6 +45,8 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         val steeringToRoadWheelRatio: Float = 200f / 38f, // G6: IVICar MAX_STEERING/MAX_WHEEL (≈5.26) — se ajusta por calibración (Q6)
         val steeringMaxAgeMs: Long = 700L,     // G6/review-3: ignora steering más viejo que esto (jitter CAN); congela rumbo
         val maxLateralAccelG: Float = 0.4f,    // G6/review-3: clamp físico de yaw-rate (un volantazo stale no gira el punto)
+        val canSpeedMaxAgeMs: Long = 1_500L,
+        val gpsSpeedMaxAgeMs: Long = 2_000L,
         // Curva GPS-only (PROPUESTA_CODEX §1): sin steering CAN, deriva el giro del propio
         // historial de bearing GPS para predecir un arco en vez de prolongar la tangente.
         val gpsYawEmaAlpha: Float = 0.4f,      // suavizado del yaw-rate derivado del bearing GPS
@@ -45,7 +57,8 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
     data class Fix(
         val lat: Double, val lng: Double,
         val headingDeg: Float, val speedMps: Float,
-        val timestampMs: Long, val source: Source
+        val timestampMs: Long, val source: Source,
+        val state: FusionState
     )
 
     enum class Source { GPS_CORRECTED, DEAD_RECKONED, GPS_RAW, HOLD }
@@ -104,7 +117,15 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
             }
             hasState = true
             lastGoodGpsMs = nowMs
-            return Fix(this.lat, this.lng, headingDeg, canSpeed ?: 0f, nowMs, Source.GPS_RAW)
+            return Fix(
+                this.lat,
+                this.lng,
+                headingDeg,
+                canSpeed ?: 0f,
+                nowMs,
+                Source.GPS_RAW,
+                FusionState.GPS_RELIABLE
+            )
         }
 
         // ── Veto C: ¿salto físicamente imposible vs velocidad CAN? ──────────
@@ -134,7 +155,15 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         updateHeadingAndYawFromGps(hasBearing, bearingDeg, moving, nowMs)
 
         lastGoodGpsMs = nowMs
-        return Fix(this.lat, this.lng, headingDeg, canSpeed ?: 0f, nowMs, Source.GPS_CORRECTED)
+        return Fix(
+            this.lat,
+            this.lng,
+            headingDeg,
+            canSpeed ?: 0f,
+            nowMs,
+            Source.GPS_CORRECTED,
+            FusionState.GPS_RELIABLE
+        )
     }
 
     /**
@@ -147,6 +176,17 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
     fun predict(
         inputSpeedMps: Float?, steeringAngleDeg: Float?, steeringSampleAgeMs: Long,
         reverse: Boolean, nowMs: Long
+    ): Fix? = predict(
+        speedSample = inputSpeedMps?.let { SpeedSample(it, SpeedSource.CAN, nowMs) },
+        steeringAngleDeg = steeringAngleDeg,
+        steeringSampleAgeMs = steeringSampleAgeMs,
+        reverse = reverse,
+        nowMs = nowMs
+    )
+
+    fun predict(
+        speedSample: SpeedSample?, steeringAngleDeg: Float?, steeringSampleAgeMs: Long,
+        reverse: Boolean, nowMs: Long
     ): Fix? {
         if (!hasState) return null
 
@@ -154,21 +194,23 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         lastNowMs = nowMs
         if (dtS <= 0.0) {
             // Salto de reloj hacia atrás o tick duplicado → cero movimiento sintético (T10).
-            return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD)
+            return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD, FusionState.NO_POSITION)
         }
 
         // Marcha atrás ⇒ HOLD estricto (review-2): congelar es más seguro que interpolar mal.
-        if (reverse) return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD)
+        if (reverse) {
+            return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD, FusionState.NO_POSITION)
+        }
 
         // Ventana acotada G5: sin GPS demasiado tiempo → HOLD, sin punto fugitivo.
         if (nowMs - lastGoodGpsMs > cfg.maxDeadReckonMs) {
-            return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD)
+            return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD, FusionState.NO_POSITION)
         }
 
-        val speed = inputSpeedMps
+        val speed = speedSample?.takeIf { isSpeedSampleFresh(it, nowMs) }?.speedMps
         if (speed == null || speed <= 0f) {
             // Sin velocidad válida (o parado) → posición congelada, sin deriva (T7).
-            return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD)
+            return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD, FusionState.NO_POSITION)
         }
 
         // ── G6: rumbo desde el volante (modelo bicicleta), endurecido review-3 ──
@@ -199,7 +241,26 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         lat += dNorth / R_LAT_M_PER_DEG
         lng += dEast / (R_LAT_M_PER_DEG * cos(Math.toRadians(lat)))
 
-        return Fix(lat, lng, headingDeg, speed, nowMs, Source.DEAD_RECKONED)
+        return Fix(
+            lat,
+            lng,
+            headingDeg,
+            speed,
+            nowMs,
+            Source.DEAD_RECKONED,
+            FusionState.PREDICTING
+        )
+    }
+
+    private fun isSpeedSampleFresh(sample: SpeedSample, nowMs: Long): Boolean {
+        if (sample.speedMps < 0f) return false
+        val ageMs = nowMs - sample.sampledAtMs
+        if (ageMs < 0L) return false
+        val maxAgeMs = when (sample.source) {
+            SpeedSource.CAN -> cfg.canSpeedMaxAgeMs
+            SpeedSource.GPS -> cfg.gpsSpeedMaxAgeMs
+        }
+        return ageMs <= maxAgeMs
     }
 
     /**
