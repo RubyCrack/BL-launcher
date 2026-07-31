@@ -77,8 +77,8 @@ internal class MapMarkerMotionController(
         bearing: Float,
         speedMps: Float,
         animationDurationMs: Long
-    ): Boolean {
-        val map = mapProvider() ?: return false
+    ) {
+        val map = mapProvider() ?: return
         if (marker == null) {
             val options = MarkerOptions()
                 .position(destination)
@@ -94,7 +94,7 @@ internal class MapMarkerMotionController(
             lastRenderedLatitude = destination.latitude
             lastRenderedLongitude = destination.longitude
             onInitialPosition(destination, bearing)
-            return true
+            return
         }
 
         target?.let { previousTarget ->
@@ -107,14 +107,7 @@ internal class MapMarkerMotionController(
                     distanceBuffer
                 )
                 if (!positionController.shouldAnimateMarker(speedMps, distanceBuffer[0])) {
-                    val pendingTarget = target ?: return false
-                    return animator.isRunning && shouldFollowCamera() &&
-                        frameResolver.willUpdatePosition(
-                            pendingTarget.latitude,
-                            pendingTarget.longitude,
-                            lastRenderedLatitude,
-                            lastRenderedLongitude
-                        )
+                    return
                 }
             }
         }
@@ -123,17 +116,9 @@ internal class MapMarkerMotionController(
         target = destination
         targetBearing = bearing
         lastFraction = 0f
-        val cameraFramePending = shouldFollowCamera() && frameResolver.willUpdatePosition(
-            destination.latitude,
-            destination.longitude,
-            lastRenderedLatitude,
-            lastRenderedLongitude
-        )
-
         animator.cancel()
         animator.duration = animationDurationMs
         animator.start()
-        return cameraFramePending
     }
 
     fun release() {

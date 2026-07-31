@@ -17,7 +17,7 @@ internal class MapCameraProfileUpdateGate {
 
     fun resolve(
         profile: MapCameraProfile,
-        cameraFrameHandledOrPending: Boolean
+        cameraUpdateHandled: Boolean
     ): MapCameraProfileUpdateDecision {
         val changed = !initialized ||
             profile.zoom != lastZoom ||
@@ -27,7 +27,7 @@ internal class MapCameraProfileUpdateGate {
         initialized = true
         lastZoom = profile.zoom
         lastDirectionalFollow = profile.usesDirectionalFollow
-        return if (cameraFrameHandledOrPending) {
+        return if (cameraUpdateHandled) {
             MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE
         } else {
             MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE

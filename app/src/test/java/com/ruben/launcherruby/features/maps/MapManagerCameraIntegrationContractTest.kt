@@ -46,4 +46,14 @@ class MapManagerCameraIntegrationContractTest {
         assertTrue(locationCheckIndex >= 0)
         assertTrue(resumeIndex < locationCheckIndex)
     }
+
+    @Test
+    fun profileGateUsesAnExecutedCameraRevisionInsteadOfAPendingMarkerFrame() {
+        val tick = source.substringAfter("val profile = cameraPolicy.resolve")
+            .substringBefore("radarCoordinator.queryIfNeeded")
+
+        assertTrue(tick.contains("val cameraRevisionBeforeMarkerUpdate = cameraMoveRevision"))
+        assertTrue(tick.contains("cameraUpdateHandled = cameraMoveRevision != cameraRevisionBeforeMarkerUpdate"))
+        assertTrue(!tick.contains("cameraFrameHandledOrPending"))
+    }
 }

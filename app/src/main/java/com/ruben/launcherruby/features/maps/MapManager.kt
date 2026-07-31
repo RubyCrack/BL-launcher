@@ -171,6 +171,7 @@ class MapManager(
 
     private var ultimaCamaraPosicion: LatLng? = null
     private var ultimoCamaraBearing:  Float   = -1f
+    private var cameraMoveRevision: Long = 0L
     private var ultimoBearingEsFiable = false
     private var ultimaVelocidadMps: Float = 0f
     private var ultimoGpsDiagnosticLogMs: Long = 0L
@@ -500,7 +501,8 @@ class MapManager(
         val nuevaPosicion = LatLng(nuevoLat, nuevoLng)
         miUbicacion = nuevaPosicion
         val profile = cameraPolicy.resolve(ultimaVelocidadMps * MPS_TO_KMH)
-        val cameraFrameHandledOrPending = markerMotionController.update(
+        val cameraRevisionBeforeMarkerUpdate = cameraMoveRevision
+        markerMotionController.update(
             destination = nuevaPosicion,
             bearing = ultimoBearing,
             speedMps = ultimaVelocidadMps,
@@ -508,7 +510,7 @@ class MapManager(
         )
         val profileUpdate = cameraProfileUpdateGate.resolve(
             profile = profile,
-            cameraFrameHandledOrPending = cameraFrameHandledOrPending
+            cameraUpdateHandled = cameraMoveRevision != cameraRevisionBeforeMarkerUpdate
         )
         if (profileUpdate.profileChanged) cameraDiagnostics.cameraProfileChanged(profile)
         if (
@@ -628,7 +630,9 @@ class MapManager(
             .bearing(bearing)
             .tilt(profile.tiltDegrees)
             .build()
-        googleMap?.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
+        val map = googleMap ?: return
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
+        cameraMoveRevision++
     }
 
     private fun registrarMuestraGpsDiagnostic(
