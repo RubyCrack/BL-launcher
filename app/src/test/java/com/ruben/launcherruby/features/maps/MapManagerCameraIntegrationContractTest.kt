@@ -34,4 +34,16 @@ class MapManagerCameraIntegrationContractTest {
         assertTrue(initialCamera.contains("actualizarCamaraEnVivo"))
         assertTrue(deadlineResume.contains("miUbicacion?.let { actualizarCamaraEnVivo(it, ultimoBearing) }"))
     }
+
+    @Test
+    fun manualCenterResumesBeforeCheckingWhetherLocationIsAvailable() {
+        val manualCenter = source.substringAfter("fun centrarEnMiUbicacion()")
+            .substringBefore("fun zoomIn()")
+        val resumeIndex = manualCenter.indexOf("resumeAutoCenter()")
+        val locationCheckIndex = manualCenter.indexOf("miUbicacion?.let")
+
+        assertTrue(resumeIndex >= 0)
+        assertTrue(locationCheckIndex >= 0)
+        assertTrue(resumeIndex < locationCheckIndex)
+    }
 }

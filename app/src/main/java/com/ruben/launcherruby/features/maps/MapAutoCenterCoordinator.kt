@@ -1,8 +1,15 @@
 package com.ruben.launcherruby.features.maps
 
-class MapAutoCenterCoordinator(
+internal enum class MapAutoCenterTransition(val diagnosticAction: String) {
+    PAUSE("pause"),
+    EXPIRY("expiry"),
+    MANUAL_RESUME("manual_resume")
+}
+
+internal class MapAutoCenterCoordinator(
     private val pauseDurationMs: Long = DEFAULT_PAUSE_DURATION_MS,
-    private val onPausedChanged: (Boolean) -> Unit = {}
+    private val onPausedChanged: (Boolean) -> Unit = {},
+    private val onTransition: (MapAutoCenterTransition) -> Unit = {}
 ) {
     private var pausedUntilMs: Long? = null
     private var released = false
@@ -13,17 +20,20 @@ class MapAutoCenterCoordinator(
         val deadlineMs = nowMs + pauseDurationMs
         val wasPaused = pausedUntilMs != null
         pausedUntilMs = deadlineMs
-        if (!wasPaused) onPausedChanged(true)
+        if (!wasPaused) {
+            onPausedChanged(true)
+            onTransition(MapAutoCenterTransition.PAUSE)
+        }
         return deadlineMs
     }
 
     fun resume() {
-        if (!released) clearPause()
+        if (!released) clearPause(MapAutoCenterTransition.MANUAL_RESUME)
     }
 
     fun release() {
         if (released) return
-        clearPause()
+        clearPause(transition = null)
         released = true
     }
 
@@ -32,14 +42,15 @@ class MapAutoCenterCoordinator(
         val deadlineMs = pausedUntilMs ?: return false
         if (nowMs < deadlineMs) return true
 
-        clearPause()
+        clearPause(MapAutoCenterTransition.EXPIRY)
         return false
     }
 
-    private fun clearPause() {
+    private fun clearPause(transition: MapAutoCenterTransition?) {
         if (pausedUntilMs == null) return
         pausedUntilMs = null
         onPausedChanged(false)
+        transition?.let(onTransition)
     }
 
     private companion object {

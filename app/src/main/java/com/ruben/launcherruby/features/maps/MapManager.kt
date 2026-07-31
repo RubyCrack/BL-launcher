@@ -196,8 +196,14 @@ class MapManager(
         defaultAnimationDurationMs = DURACION_INTERP_MS
     )
     private val cameraPolicy = MapCameraPolicy()
+    private val cameraProfileUpdateGate = MapCameraProfileUpdateGate()
+    private val cameraDiagnostics = MapCameraDiagnostics(
+        isAcceptingEvents = { CanBusDiagnosticLogger.isAcceptingEvents },
+        log = { message -> CanBusDiagnosticLogger.log(message) }
+    )
     private val autoCenterCoordinator = MapAutoCenterCoordinator(
-        onPausedChanged = onAutoCenterPausedChanged
+        onPausedChanged = onAutoCenterPausedChanged,
+        onTransition = cameraDiagnostics::autoCenterTransition
     )
     private val autoCenterResumeRunnable = Runnable(::resumeAutoCenterAtDeadline)
 
@@ -493,12 +499,24 @@ class MapManager(
 
         val nuevaPosicion = LatLng(nuevoLat, nuevoLng)
         miUbicacion = nuevaPosicion
-        markerMotionController.update(
+        val profile = cameraPolicy.resolve(ultimaVelocidadMps * MPS_TO_KMH)
+        val cameraFrameHandledOrPending = markerMotionController.update(
             destination = nuevaPosicion,
             bearing = ultimoBearing,
             speedMps = ultimaVelocidadMps,
             animationDurationMs = positionController.animationDurationMs
         )
+        val profileUpdate = cameraProfileUpdateGate.resolve(
+            profile = profile,
+            cameraFrameHandledOrPending = cameraFrameHandledOrPending
+        )
+        if (profileUpdate.profileChanged) cameraDiagnostics.cameraProfileChanged(profile)
+        if (
+            profileUpdate == MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE &&
+            marcadorDestino == null
+        ) {
+            actualizarCamaraEnVivo(nuevaPosicion, ultimoBearing, profile)
+        }
 
         radarCoordinator.queryIfNeeded(googleMap, location, nuevoLat, nuevoLng)
         actualizarSafetyState(location, tieneBearing, bearingGps)
@@ -575,13 +593,24 @@ class MapManager(
     }
 
     private fun actualizarCamaraEnVivo(posicion: LatLng, bearing: Float) {
+        actualizarCamaraEnVivo(
+            posicion = posicion,
+            bearing = bearing,
+            profile = cameraPolicy.resolve(ultimaVelocidadMps * MPS_TO_KMH)
+        )
+    }
+
+    private fun actualizarCamaraEnVivo(
+        posicion: LatLng,
+        bearing: Float,
+        profile: MapCameraProfile
+    ) {
         // moveCamera en lugar de animateCamera: Maps ya recibe posiciones
         // interpoladas por MapMarkerMotionController. animateCamera añadiría un segundo
         // ValueAnimator que competiría por GPU con el del marcador.
 
         if (isAutoCenterPaused()) return
 
-        val profile = cameraPolicy.resolve(ultimaVelocidadMps * MPS_TO_KMH)
         val target = if (profile.usesDirectionalFollow && ultimoBearingEsFiable) {
             val projected = cameraPolicy.project(
                 position = GeoCoordinate(posicion.latitude, posicion.longitude),
@@ -702,10 +731,10 @@ class MapManager(
 
     fun centrarEnMiUbicacion() {
         if (liberado.get()) return
-        miUbicacion?.let { pos ->
-            uiHandler.post {
-                if (liberado.get()) return@post
-                resumeAutoCenter()
+        uiHandler.post {
+            if (liberado.get()) return@post
+            resumeAutoCenter()
+            miUbicacion?.let { pos ->
                 actualizarCamaraEnVivo(pos, ultimoBearing)
             }
         }

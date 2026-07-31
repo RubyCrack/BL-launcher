@@ -77,8 +77,8 @@ internal class MapMarkerMotionController(
         bearing: Float,
         speedMps: Float,
         animationDurationMs: Long
-    ) {
-        val map = mapProvider() ?: return
+    ): Boolean {
+        val map = mapProvider() ?: return false
         if (marker == null) {
             val options = MarkerOptions()
                 .position(destination)
@@ -94,7 +94,7 @@ internal class MapMarkerMotionController(
             lastRenderedLatitude = destination.latitude
             lastRenderedLongitude = destination.longitude
             onInitialPosition(destination, bearing)
-            return
+            return true
         }
 
         target?.let { previousTarget ->
@@ -106,7 +106,16 @@ internal class MapMarkerMotionController(
                     destination.longitude,
                     distanceBuffer
                 )
-                if (!positionController.shouldAnimateMarker(speedMps, distanceBuffer[0])) return
+                if (!positionController.shouldAnimateMarker(speedMps, distanceBuffer[0])) {
+                    val pendingTarget = target ?: return false
+                    return animator.isRunning && shouldFollowCamera() &&
+                        frameResolver.willUpdatePosition(
+                            pendingTarget.latitude,
+                            pendingTarget.longitude,
+                            lastRenderedLatitude,
+                            lastRenderedLongitude
+                        )
+                }
             }
         }
 
@@ -114,10 +123,17 @@ internal class MapMarkerMotionController(
         target = destination
         targetBearing = bearing
         lastFraction = 0f
+        val cameraFramePending = shouldFollowCamera() && frameResolver.willUpdatePosition(
+            destination.latitude,
+            destination.longitude,
+            lastRenderedLatitude,
+            lastRenderedLongitude
+        )
 
         animator.cancel()
         animator.duration = animationDurationMs
         animator.start()
+        return cameraFramePending
     }
 
     fun release() {

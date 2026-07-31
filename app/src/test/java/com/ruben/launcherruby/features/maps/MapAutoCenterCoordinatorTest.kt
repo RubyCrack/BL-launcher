@@ -10,13 +10,21 @@ class MapAutoCenterCoordinatorTest {
     @Test
     fun pause_staysPausedUntilExactFifteenSecondBoundary() {
         val states = mutableListOf<Boolean>()
-        val coordinator = MapAutoCenterCoordinator(onPausedChanged = states::add)
+        val transitions = mutableListOf<MapAutoCenterTransition>()
+        val coordinator = MapAutoCenterCoordinator(
+            onPausedChanged = states::add,
+            onTransition = transitions::add
+        )
 
         coordinator.pause(nowMs = 1_000L)
 
         assertTrue(coordinator.isPaused(nowMs = 15_999L))
         assertFalse(coordinator.isPaused(nowMs = 16_000L))
         assertEquals(listOf(true, false), states)
+        assertEquals(
+            listOf(MapAutoCenterTransition.PAUSE, MapAutoCenterTransition.EXPIRY),
+            transitions
+        )
     }
 
     @Test
@@ -33,7 +41,11 @@ class MapAutoCenterCoordinatorTest {
     @Test
     fun resume_immediatelyRestoresFollowingAndNotifiesOnlyStateChanges() {
         val states = mutableListOf<Boolean>()
-        val coordinator = MapAutoCenterCoordinator(onPausedChanged = states::add)
+        val transitions = mutableListOf<MapAutoCenterTransition>()
+        val coordinator = MapAutoCenterCoordinator(
+            onPausedChanged = states::add,
+            onTransition = transitions::add
+        )
 
         coordinator.pause(nowMs = 1_000L)
         coordinator.pause(nowMs = 2_000L)
@@ -42,12 +54,20 @@ class MapAutoCenterCoordinatorTest {
 
         assertFalse(coordinator.isPaused(nowMs = 2_000L))
         assertEquals(listOf(true, false), states)
+        assertEquals(
+            listOf(MapAutoCenterTransition.PAUSE, MapAutoCenterTransition.MANUAL_RESUME),
+            transitions
+        )
     }
 
     @Test
     fun release_clearsPauseAndIgnoresFuturePauseRequests() {
         val states = mutableListOf<Boolean>()
-        val coordinator = MapAutoCenterCoordinator(onPausedChanged = states::add)
+        val transitions = mutableListOf<MapAutoCenterTransition>()
+        val coordinator = MapAutoCenterCoordinator(
+            onPausedChanged = states::add,
+            onTransition = transitions::add
+        )
         coordinator.pause(nowMs = 1_000L)
 
         coordinator.release()
@@ -55,5 +75,6 @@ class MapAutoCenterCoordinatorTest {
 
         assertFalse(coordinator.isPaused(nowMs = 2_000L))
         assertEquals(listOf(true, false), states)
+        assertEquals(listOf(MapAutoCenterTransition.PAUSE), transitions)
     }
 }
