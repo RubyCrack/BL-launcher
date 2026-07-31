@@ -3,6 +3,7 @@ package com.ruben.launcherruby.features.maps
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.maps.radar.MapRadarCoordinator
+import com.ruben.launcherruby.features.maps.radar.RadarCacheStore
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -210,7 +211,9 @@ class MapManager(
         defaultAnimationDurationMs = DURACION_INTERP_MS
     )
 
-    private val radarCoordinator = MapRadarCoordinator()
+    private val radarCoordinator = MapRadarCoordinator(
+        cacheStore = RadarCacheStore(context.filesDir)
+    )
     private val assetLoader = MapAssetLoader()
 
     private val gpsUpdateCoordinator = MapGpsUpdateCoordinator<GpsSnapshot>(
@@ -330,6 +333,7 @@ class MapManager(
         startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_START)
         try {
             googleMap = map
+            radarCoordinator.attachMap(map)
 
             // FIX-PREFS-GETPREFS: reutilizar el manager cacheado en esta ruta del hilo principal.
             radarCoordinator.setEnabled(prefsManager.getBoolean(Prefs.Key.RADAR_ON, true))
@@ -375,6 +379,7 @@ class MapManager(
             MapDiagnostics.markMapReady()
             startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
         } catch (error: Exception) {
+            radarCoordinator.detachMap(map)
             googleMap = null
             MapDiagnostics.markFatalError("Map ready config: ${error.javaClass.simpleName}")
             startupPhaseEmitter.fail(error)

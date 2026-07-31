@@ -1,0 +1,601 @@
+package com.ruben.launcherruby.features.maps.radar
+
+import com.ruben.launcherruby.core.time.ClockSanity
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.charset.StandardCharsets
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+internal data class RadarCacheZone(
+    val anchorLatitude: Double,
+    val anchorLongitude: Double,
+    val fetchedAtWallMs: Long?,
+    val records: List<RadarRecord>
+)
+
+internal enum class RadarCacheAgeStatus {
+    FRESH,
+    STALE,
+    UNKNOWN
+}
+
+internal data class RadarCacheAge(
+    val status: RadarCacheAgeStatus,
+    val ageMs: Long?
+)
+
+internal data class RadarCacheHit(
+    val zone: RadarCacheZone,
+    val distanceMeters: Double,
+    val age: RadarCacheAge
+)
+
+/**
+ * Blocking file store. Callers must invoke [findNearest] and [put] from an IO dispatcher.
+ */
+internal class RadarCacheStore(
+    private val directory: File
+) {
+    private val primaryFile = File(directory, CACHE_FILE_NAME)
+    private val temporaryFile = File(directory, TEMPORARY_FILE_NAME)
+    private val recoveryFile = File(directory, RECOVERY_FILE_NAME)
+    private val recoveryStagingFile = File(directory, "$RECOVERY_FILE_NAME.tmp")
+
+    private var loaded = false
+    private var zones: List<RadarCacheZone> = emptyList()
+
+    @Synchronized
+    fun findNearest(
+        latitude: Double,
+        longitude: Double,
+        nowWallMs: Long
+    ): RadarCacheHit? {
+        if (!isValidCoordinate(latitude, longitude)) return null
+        ensureLoaded()
+
+        var nearestIndex = -1
+        var nearestDistanceM = Double.POSITIVE_INFINITY
+        for (index in zones.indices) {
+            val zone = zones[index]
+            val distanceM = radarDistanceMeters(
+                latitude,
+                longitude,
+                zone.anchorLatitude,
+                zone.anchorLongitude
+            )
+            if (distanceM < nearestDistanceM) {
+                nearestIndex = index
+                nearestDistanceM = distanceM
+            }
+        }
+        if (nearestIndex < 0 || nearestDistanceM > ELIGIBILITY_DISTANCE_M) return null
+
+        val zone = zones[nearestIndex]
+        if (nearestIndex > 0) {
+            zones = buildList(zones.size) {
+                add(zone)
+                for (index in zones.indices) {
+                    if (index != nearestIndex) add(zones[index])
+                }
+            }
+            persist(zones)
+        }
+        return RadarCacheHit(
+            zone = zone,
+            distanceMeters = nearestDistanceM,
+            age = resolveAge(zone.fetchedAtWallMs, nowWallMs)
+        )
+    }
+
+    @Synchronized
+    fun put(zone: RadarCacheZone): Boolean {
+        if (!isValidCoordinate(zone.anchorLatitude, zone.anchorLongitude)) return false
+        val boundedZone = zone.copy(records = zone.records.take(MAX_RECORDS_PER_ZONE))
+        if (boundedZone.records.any { !isValidRecord(it) }) return false
+
+        ensureLoaded()
+        val retained = zones.filterNot { existing ->
+            radarDistanceMeters(
+                zone.anchorLatitude,
+                zone.anchorLongitude,
+                existing.anchorLatitude,
+                existing.anchorLongitude
+            ) <= ELIGIBILITY_DISTANCE_M
+        }
+        val updated = (listOf(boundedZone) + retained).take(MAX_ZONES)
+        if (!persist(updated)) return false
+        zones = updated
+        return true
+    }
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        zones = loadRecoverable()
+        loaded = true
+    }
+
+    private fun loadRecoverable(): List<RadarCacheZone> {
+        decode(primaryFile)?.let { decoded ->
+            deleteQuietly(temporaryFile)
+            deleteQuietly(recoveryFile)
+            deleteQuietly(recoveryStagingFile)
+            return decoded
+        }
+
+        decode(temporaryFile)?.let { decoded ->
+            if (moveReplace(temporaryFile, primaryFile)) {
+                deleteQuietly(recoveryFile)
+            }
+            deleteQuietly(recoveryStagingFile)
+            return decoded
+        }
+
+        decode(recoveryFile)?.let { decoded ->
+            restoreRecovery()
+            deleteQuietly(temporaryFile)
+            deleteQuietly(recoveryStagingFile)
+            return decoded
+        }
+        return emptyList()
+    }
+
+    private fun persist(candidate: List<RadarCacheZone>): Boolean {
+        val bytes = RadarCacheJson.encode(candidate).toByteArray(StandardCharsets.UTF_8)
+        if (bytes.size > MAX_CACHE_FILE_BYTES) return false
+        if (!directory.exists() && !directory.mkdirs()) return false
+
+        return runCatching {
+            deleteQuietly(temporaryFile)
+            FileOutputStream(temporaryFile).use { output ->
+                output.write(bytes)
+                output.fd.sync()
+            }
+            if (decode(temporaryFile) != candidate) return@runCatching false
+            if (!prepareRecovery()) return@runCatching false
+            if (!moveReplace(temporaryFile, primaryFile)) {
+                restoreRecovery()
+                return@runCatching false
+            }
+            if (decode(primaryFile) != candidate) {
+                restoreRecovery()
+                return@runCatching false
+            }
+            deleteQuietly(recoveryFile)
+            deleteQuietly(recoveryStagingFile)
+            true
+        }.getOrDefault(false).also { success ->
+            deleteQuietly(temporaryFile)
+            if (!success && !primaryFile.exists()) restoreRecovery()
+        }
+    }
+
+    private fun prepareRecovery(): Boolean {
+        deleteQuietly(recoveryStagingFile)
+        if (!primaryFile.isFile) {
+            deleteQuietly(recoveryFile)
+            return true
+        }
+        return runCatching {
+            Files.copy(
+                primaryFile.toPath(),
+                recoveryStagingFile.toPath(),
+                StandardCopyOption.REPLACE_EXISTING
+            )
+            FileOutputStream(recoveryStagingFile, true).use { it.fd.sync() }
+            moveReplace(recoveryStagingFile, recoveryFile)
+        }.getOrDefault(false)
+    }
+
+    private fun restoreRecovery() {
+        if (!recoveryFile.isFile) return
+        runCatching {
+            Files.copy(
+                recoveryFile.toPath(),
+                temporaryFile.toPath(),
+                StandardCopyOption.REPLACE_EXISTING
+            )
+            moveReplace(temporaryFile, primaryFile)
+        }
+        if (decode(primaryFile) != null) deleteQuietly(recoveryFile)
+    }
+
+    private fun decode(file: File): List<RadarCacheZone>? {
+        if (!file.isFile || file.length() <= 0L || file.length() > MAX_CACHE_FILE_BYTES) return null
+        return runCatching {
+            val text = file.inputStream().bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            if (text.toByteArray(StandardCharsets.UTF_8).size > MAX_CACHE_FILE_BYTES) return null
+            RadarCacheJson.decode(text)
+        }.getOrNull()
+    }
+
+    private fun moveReplace(source: File, destination: File): Boolean = runCatching {
+        try {
+            Files.move(
+                source.toPath(),
+                destination.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(
+                source.toPath(),
+                destination.toPath(),
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        }
+        true
+    }.getOrDefault(false)
+
+    private fun resolveAge(fetchedAtWallMs: Long?, nowWallMs: Long): RadarCacheAge {
+        if (
+            fetchedAtWallMs == null ||
+            ClockSanity.isImplausible(fetchedAtWallMs) ||
+            ClockSanity.isImplausible(nowWallMs) ||
+            nowWallMs < fetchedAtWallMs
+        ) {
+            return RadarCacheAge(RadarCacheAgeStatus.UNKNOWN, null)
+        }
+        val ageMs = nowWallMs - fetchedAtWallMs
+        val status = if (ageMs > STALE_AFTER_MS) {
+            RadarCacheAgeStatus.STALE
+        } else {
+            RadarCacheAgeStatus.FRESH
+        }
+        return RadarCacheAge(status, ageMs)
+    }
+
+    private fun deleteQuietly(file: File) {
+        if (file.exists()) runCatching { file.delete() }
+    }
+
+    companion object {
+        const val CACHE_FILE_NAME = "radar_cache.json"
+        const val TEMPORARY_FILE_NAME = "$CACHE_FILE_NAME.tmp"
+        const val RECOVERY_FILE_NAME = "$CACHE_FILE_NAME.recovery"
+        const val MAX_CACHE_FILE_BYTES = 4 * 1024 * 1024
+        const val STALE_AFTER_MS = 30L * 24L * 60L * 60L * 1_000L
+        const val ELIGIBILITY_DISTANCE_M = 12_000.0
+        private const val MAX_ZONES = 4
+        private const val MAX_RECORDS_PER_ZONE = 2_000
+        private const val MAX_TITLE_CHARS = 256
+        private fun isValidCoordinate(latitude: Double, longitude: Double): Boolean =
+            latitude.isFinite() && longitude.isFinite() &&
+                latitude in -90.0..90.0 && longitude in -180.0..180.0
+
+        private fun isValidRecord(record: RadarRecord): Boolean =
+            isValidCoordinate(record.latitude, record.longitude) &&
+                record.title.length <= MAX_TITLE_CHARS
+
+    }
+
+    private object RadarCacheJson {
+        private const val SCHEMA_VERSION = 1
+
+        fun encode(zones: List<RadarCacheZone>): String = buildString {
+            append("{\"version\":")
+            append(SCHEMA_VERSION)
+            append(",\"zones\":[")
+            zones.forEachIndexed { zoneIndex, zone ->
+                if (zoneIndex > 0) append(',')
+                append("{\"latitude\":")
+                append(zone.anchorLatitude)
+                append(",\"longitude\":")
+                append(zone.anchorLongitude)
+                append(",\"fetchedAtWallMs\":")
+                append(zone.fetchedAtWallMs ?: "null")
+                append(",\"records\":[")
+                zone.records.forEachIndexed { recordIndex, record ->
+                    if (recordIndex > 0) append(',')
+                    append("{\"id\":")
+                    append(record.id)
+                    append(",\"latitude\":")
+                    append(record.latitude)
+                    append(",\"longitude\":")
+                    append(record.longitude)
+                    append(",\"title\":")
+                    appendQuoted(record.title)
+                    append('}')
+                }
+                append("]}")
+            }
+            append("]}")
+        }
+
+        fun decode(text: String): List<RadarCacheZone> {
+            val reader = JsonCursor(text)
+            val zones = reader.readRoot()
+            reader.requireEnd()
+            return zones
+        }
+
+        private fun StringBuilder.appendQuoted(value: String) {
+            append('"')
+            for (character in value) {
+                when (character) {
+                    '"' -> append("\\\"")
+                    '\\' -> append("\\\\")
+                    '\b' -> append("\\b")
+                    '\u000C' -> append("\\f")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else -> {
+                        if (character.code < 0x20) {
+                            append("\\u")
+                            append(character.code.toString(16).padStart(4, '0'))
+                        } else {
+                            append(character)
+                        }
+                    }
+                }
+            }
+            append('"')
+        }
+
+        private class JsonCursor(private val input: String) {
+            private var index = 0
+
+            fun readRoot(): List<RadarCacheZone> {
+                expect('{')
+                var version: Long? = null
+                var zones: List<RadarCacheZone>? = null
+                readMembers { name ->
+                    when (name) {
+                        "version" -> {
+                            check(version == null)
+                            version = readLong()
+                        }
+                        "zones" -> {
+                            check(zones == null)
+                            zones = readZones()
+                        }
+                        else -> error("Unsupported root field")
+                    }
+                }
+                check(version == SCHEMA_VERSION.toLong())
+                return requireNotNull(zones)
+            }
+
+            fun requireEnd() {
+                skipWhitespace()
+                check(index == input.length)
+            }
+
+            private fun readZones(): List<RadarCacheZone> {
+                expect('[')
+                val result = mutableListOf<RadarCacheZone>()
+                if (consume(']')) return result
+                while (true) {
+                    check(result.size < MAX_ZONES)
+                    result += readZone()
+                    if (consume(']')) return result
+                    expect(',')
+                }
+            }
+
+            private fun readZone(): RadarCacheZone {
+                expect('{')
+                var latitude: Double? = null
+                var longitude: Double? = null
+                var fetchedAtWallMs: Long? = null
+                var hasFetchedAt = false
+                var records: List<RadarRecord>? = null
+                readMembers { name ->
+                    when (name) {
+                        "latitude" -> {
+                            check(latitude == null)
+                            latitude = readDouble()
+                        }
+                        "longitude" -> {
+                            check(longitude == null)
+                            longitude = readDouble()
+                        }
+                        "fetchedAtWallMs" -> {
+                            check(!hasFetchedAt)
+                            hasFetchedAt = true
+                            fetchedAtWallMs = if (consumeLiteral("null")) null else readLong()
+                        }
+                        "records" -> {
+                            check(records == null)
+                            records = readRecords()
+                        }
+                        else -> error("Unsupported zone field")
+                    }
+                }
+                val zone = RadarCacheZone(
+                    anchorLatitude = requireNotNull(latitude),
+                    anchorLongitude = requireNotNull(longitude),
+                    fetchedAtWallMs = fetchedAtWallMs,
+                    records = requireNotNull(records)
+                )
+                check(hasFetchedAt && isValidCoordinate(zone.anchorLatitude, zone.anchorLongitude))
+                return zone
+            }
+
+            private fun readRecords(): List<RadarRecord> {
+                expect('[')
+                val result = mutableListOf<RadarRecord>()
+                if (consume(']')) return result
+                while (true) {
+                    check(result.size < MAX_RECORDS_PER_ZONE)
+                    result += readRecord()
+                    if (consume(']')) return result
+                    expect(',')
+                }
+            }
+
+            private fun readRecord(): RadarRecord {
+                expect('{')
+                var id: Long? = null
+                var latitude: Double? = null
+                var longitude: Double? = null
+                var title: String? = null
+                readMembers { name ->
+                    when (name) {
+                        "id" -> {
+                            check(id == null)
+                            id = readLong()
+                        }
+                        "latitude" -> {
+                            check(latitude == null)
+                            latitude = readDouble()
+                        }
+                        "longitude" -> {
+                            check(longitude == null)
+                            longitude = readDouble()
+                        }
+                        "title" -> {
+                            check(title == null)
+                            title = readString().also { check(it.length <= MAX_TITLE_CHARS) }
+                        }
+                        else -> error("Unsupported record field")
+                    }
+                }
+                return RadarRecord(
+                    id = requireNotNull(id),
+                    latitude = requireNotNull(latitude),
+                    longitude = requireNotNull(longitude),
+                    title = requireNotNull(title)
+                ).also { check(isValidRecord(it)) }
+            }
+
+            private inline fun readMembers(readValue: (String) -> Unit) {
+                if (consume('}')) return
+                while (true) {
+                    val name = readString()
+                    expect(':')
+                    readValue(name)
+                    if (consume('}')) return
+                    expect(',')
+                }
+            }
+
+            private fun readLong(): Long {
+                val token = readNumberToken()
+                check('.' !in token && 'e' !in token && 'E' !in token)
+                return requireNotNull(token.toLongOrNull())
+            }
+
+            private fun readDouble(): Double =
+                requireNotNull(readNumberToken().toDoubleOrNull()).also { check(it.isFinite()) }
+
+            private fun readNumberToken(): String {
+                skipWhitespace()
+                val start = index
+                if (peek('-')) index++
+                check(index < input.length && input[index].isDigit())
+                if (input[index] == '0') {
+                    index++
+                } else {
+                    while (index < input.length && input[index].isDigit()) index++
+                }
+                if (peek('.')) {
+                    index++
+                    check(index < input.length && input[index].isDigit())
+                    while (index < input.length && input[index].isDigit()) index++
+                }
+                if (peek('e') || peek('E')) {
+                    index++
+                    if (peek('+') || peek('-')) index++
+                    check(index < input.length && input[index].isDigit())
+                    while (index < input.length && input[index].isDigit()) index++
+                }
+                return input.substring(start, index)
+            }
+
+            private fun readString(): String {
+                skipWhitespace()
+                expectRaw('"')
+                return buildString {
+                    while (index < input.length) {
+                        val character = input[index++]
+                        when {
+                            character == '"' -> return@buildString
+                            character == '\\' -> append(readEscape())
+                            character.code < 0x20 -> error("Control character")
+                            else -> append(character)
+                        }
+                    }
+                    error("Unterminated string")
+                }
+            }
+
+            private fun readEscape(): Char {
+                check(index < input.length)
+                return when (val escaped = input[index++]) {
+                    '"' -> '"'
+                    '\\' -> '\\'
+                    '/' -> '/'
+                    'b' -> '\b'
+                    'f' -> '\u000C'
+                    'n' -> '\n'
+                    'r' -> '\r'
+                    't' -> '\t'
+                    'u' -> {
+                        check(index + 4 <= input.length)
+                        input.substring(index, index + 4).toInt(16).toChar().also { index += 4 }
+                    }
+                    else -> error("Invalid escape $escaped")
+                }
+            }
+
+            private fun consumeLiteral(value: String): Boolean {
+                skipWhitespace()
+                if (!input.startsWith(value, index)) return false
+                index += value.length
+                return true
+            }
+
+            private fun expect(character: Char) {
+                skipWhitespace()
+                expectRaw(character)
+            }
+
+            private fun expectRaw(character: Char) {
+                check(index < input.length && input[index] == character)
+                index++
+            }
+
+            private fun consume(character: Char): Boolean {
+                skipWhitespace()
+                if (!peek(character)) return false
+                index++
+                return true
+            }
+
+            private fun peek(character: Char): Boolean =
+                index < input.length && input[index] == character
+
+            private fun skipWhitespace() {
+                while (index < input.length && input[index].isWhitespace()) index++
+            }
+        }
+    }
+}
+
+internal fun radarDistanceMeters(
+    firstLatitude: Double,
+    firstLongitude: Double,
+    secondLatitude: Double,
+    secondLongitude: Double
+): Double {
+    val latitudeDelta = Math.toRadians(secondLatitude - firstLatitude)
+    val longitudeDelta = Math.toRadians(secondLongitude - firstLongitude)
+    val firstLatitudeRadians = Math.toRadians(firstLatitude)
+    val secondLatitudeRadians = Math.toRadians(secondLatitude)
+    val latitudeHaversine = sin(latitudeDelta / 2.0)
+    val longitudeHaversine = sin(longitudeDelta / 2.0)
+    val haversine = latitudeHaversine * latitudeHaversine +
+        cos(firstLatitudeRadians) * cos(secondLatitudeRadians) *
+        longitudeHaversine * longitudeHaversine
+    return 6_371_000.0 * 2.0 * atan2(
+        sqrt(haversine),
+        sqrt((1.0 - haversine).coerceAtLeast(0.0))
+    )
+}
