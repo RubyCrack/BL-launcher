@@ -59,6 +59,48 @@ class RadarCacheStoreTest {
     }
 
     @Test
+    fun retryJitterWithinFiveHundredMetresUpsertsTheExistingAnchor() {
+        val retryLatitude = latitudeAtDistance(499.9)
+        assertTrue(store.put(zone(latitude = 0.0, id = 1L)))
+        assertTrue(store.put(zone(latitude = retryLatitude, id = 2L)))
+
+        val hitAtOriginalAnchor = requireNotNull(store.findNearest(0.0, 0.0, NOW_MS))
+
+        assertEquals(2L, hitAtOriginalAnchor.zone.records.single().id)
+    }
+
+    @Test
+    fun anchorBeyondFiveHundredMetresRemainsDistinctFromRetryJitter() {
+        val distinctLatitude = latitudeAtDistance(500.1)
+        assertTrue(store.put(zone(latitude = 0.0, id = 1L)))
+        assertTrue(store.put(zone(latitude = distinctLatitude, id = 2L)))
+
+        assertEquals(
+            1L,
+            requireNotNull(store.findNearest(0.0, 0.0, NOW_MS)).zone.records.single().id
+        )
+        assertEquals(
+            2L,
+            requireNotNull(store.findNearest(distinctLatitude, 0.0, NOW_MS)).zone.records.single().id
+        )
+    }
+
+    @Test
+    fun successiveRouteAnchorsEightKilometresApartOccupyAllFourMruZones() {
+        val anchors = (0..3).map { index -> latitudeAtDistance(index * 8_050.0) }
+        anchors.forEachIndexed { index, latitude ->
+            assertTrue(store.put(zone(latitude = latitude, id = index + 1L)))
+        }
+
+        anchors.forEachIndexed { index, latitude ->
+            assertEquals(
+                index + 1L,
+                requireNotNull(store.findNearest(latitude, 0.0, NOW_MS)).zone.records.single().id
+            )
+        }
+    }
+
+    @Test
     fun staleZoneRemainsEligibleAndReportsKnownAge() {
         val fetchedAtMs = NOW_MS - RadarCacheStore.STALE_AFTER_MS - 1L
         assertTrue(store.put(zone(latitude = 1.0, id = 1L, fetchedAtWallMs = fetchedAtMs)))
@@ -203,7 +245,11 @@ class RadarCacheStoreTest {
             )
         )
 
+    private fun latitudeAtDistance(distanceM: Double): Double =
+        Math.toDegrees(distanceM / EARTH_RADIUS_M)
+
     private companion object {
         const val NOW_MS = 1_800_000_000_000L
+        const val EARTH_RADIUS_M = 6_371_000.0
     }
 }

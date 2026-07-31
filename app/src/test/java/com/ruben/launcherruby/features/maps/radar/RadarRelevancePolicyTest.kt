@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.features.maps.radar
 
 import com.ruben.launcherruby.features.maps.GeoCoordinate
+import com.sun.management.ThreadMXBean
+import java.lang.management.ManagementFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -117,6 +119,34 @@ class RadarRelevancePolicyTest {
         val result = policy.select(origin, 0f, 30f, listOf(higherId, lowerId))
 
         assertEquals(10L, result?.record?.id)
+    }
+
+    @Test
+    fun `selection allocates only bounded result objects instead of objects per record`() {
+        val records = (0 until 2_000).map { index ->
+            radarNorth(id = index.toLong(), distanceM = 4_999.0 - index * 2.0)
+        }
+        repeat(10) {
+            policy.select(origin, bearingDegrees = null, speedKmh = 0f, records = records)
+        }
+
+        val allocationBean = ManagementFactory.getThreadMXBean() as ThreadMXBean
+        allocationBean.isThreadAllocatedMemoryEnabled = true
+        val threadId = Thread.currentThread().id
+        val beforeBytes = allocationBean.getThreadAllocatedBytes(threadId)
+        var selectedIdChecksum = 0L
+        repeat(20) {
+            selectedIdChecksum += requireNotNull(
+                policy.select(origin, bearingDegrees = null, speedKmh = 0f, records = records)
+            ).record.id
+        }
+        val allocatedBytes = allocationBean.getThreadAllocatedBytes(threadId) - beforeBytes
+
+        assertEquals(39_980L, selectedIdChecksum)
+        assertTrue(
+            "Radar selection allocated $allocatedBytes bytes for 20 passes",
+            allocatedBytes <= 64L * 1_024L
+        )
     }
 
     private fun radarNorth(id: Long, distanceM: Double): RadarRecord =

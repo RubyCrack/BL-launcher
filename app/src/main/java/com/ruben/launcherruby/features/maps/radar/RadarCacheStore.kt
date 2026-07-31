@@ -106,7 +106,7 @@ internal class RadarCacheStore(
                 zone.anchorLongitude,
                 existing.anchorLatitude,
                 existing.anchorLongitude
-            ) <= ELIGIBILITY_DISTANCE_M
+            ) <= ANCHOR_IDENTITY_DISTANCE_M
         }
         val updated = (listOf(boundedZone) + retained).take(MAX_ZONES)
         if (!persist(updated)) return false
@@ -261,6 +261,9 @@ internal class RadarCacheStore(
         const val MAX_CACHE_FILE_BYTES = 4 * 1024 * 1024
         const val STALE_AFTER_MS = 30L * 24L * 60L * 60L * 1_000L
         const val ELIGIBILITY_DISTANCE_M = 12_000.0
+        // Accepted GPS fixes are capped at 80 m accuracy. 500 m absorbs retry jitter
+        // conservatively while keeping normal 8 km refresh anchors as distinct MRU zones.
+        const val ANCHOR_IDENTITY_DISTANCE_M = 500.0
         private const val MAX_ZONES = 4
         private const val MAX_RECORDS_PER_ZONE = 2_000
         private const val MAX_TITLE_CHARS = 256

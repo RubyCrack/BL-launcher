@@ -31,76 +31,91 @@ internal class RadarRelevancePolicy {
         } else {
             HIGHWAY_FORWARD_CONE_DEGREES
         }
+        val originLatitudeRadians = Math.toRadians(origin.latitude)
+        val originLatitudeSin = sin(originLatitudeRadians)
+        val originLatitudeCos = cos(originLatitudeRadians)
 
-        var nearest: Candidate? = null
-        var nearestFallback: Candidate? = null
-        var bestForward: Candidate? = null
+        var nearestRecord: RadarRecord? = null
+        var nearestDistanceM = Double.POSITIVE_INFINITY
+        var fallbackRecord: RadarRecord? = null
+        var fallbackDistanceM = Double.POSITIVE_INFINITY
+        var forwardRecord: RadarRecord? = null
+        var forwardDistanceM = Double.POSITIVE_INFINITY
+        var forwardScore = Double.POSITIVE_INFINITY
 
         for (record in records) {
             if (!record.hasValidCoordinates()) continue
-            val geometry = geometry(origin, record)
-            if (!isWithinDistanceLimit(geometry.distanceMeters, MAX_CANDIDATE_DISTANCE_M)) continue
+            val targetLatitudeRadians = Math.toRadians(record.latitude)
+            val longitudeDeltaRadians = Math.toRadians(record.longitude - origin.longitude)
+            val latitudeDeltaRadians = targetLatitudeRadians - originLatitudeRadians
+            val halfLatitudeSin = sin(latitudeDeltaRadians / 2.0)
+            val halfLongitudeSin = sin(longitudeDeltaRadians / 2.0)
+            val targetLatitudeCos = cos(targetLatitudeRadians)
+            val haversine = halfLatitudeSin * halfLatitudeSin +
+                originLatitudeCos * targetLatitudeCos *
+                halfLongitudeSin * halfLongitudeSin
+            val angularDistance = 2.0 * atan2(
+                sqrt(haversine),
+                sqrt((1.0 - haversine).coerceAtLeast(0.0))
+            )
+            val distanceM = EARTH_RADIUS_M * angularDistance
+            if (!isWithinDistanceLimit(distanceM, MAX_CANDIDATE_DISTANCE_M)) continue
 
-            val candidate = Candidate(record, geometry.distanceMeters)
             if (!headingReliable) {
-                if (candidate.isNearerThan(nearest)) nearest = candidate
+                if (
+                    distanceM < nearestDistanceM ||
+                    (distanceM == nearestDistanceM && record.id < requireNotNull(nearestRecord).id)
+                ) {
+                    nearestRecord = record
+                    nearestDistanceM = distanceM
+                }
                 continue
             }
 
-            val angularDelta = angularDistanceDegrees(geometry.initialBearingDegrees, normalizedBearing)
+            val targetLatitudeSin = sin(targetLatitudeRadians)
+            val y = sin(longitudeDeltaRadians) * targetLatitudeCos
+            val x = originLatitudeCos * targetLatitudeSin -
+                originLatitudeSin * targetLatitudeCos * cos(longitudeDeltaRadians)
+            val initialBearingDegrees = normalizeDegrees(Math.toDegrees(atan2(y, x)))
+            val angularDelta = angularDistanceDegrees(initialBearingDegrees, normalizedBearing)
             if (angularDelta <= coneDegrees) {
                 val angularPenalty = angularDelta / coneDegrees * MAX_ANGULAR_PENALTY_M
-                val forward = candidate.copy(score = geometry.distanceMeters + angularPenalty)
-                if (forward.isBetterForwardThan(bestForward)) bestForward = forward
+                val score = distanceM + angularPenalty
+                if (
+                    score < forwardScore ||
+                    (score == forwardScore && distanceM < forwardDistanceM) ||
+                    (score == forwardScore && distanceM == forwardDistanceM &&
+                        record.id < requireNotNull(forwardRecord).id)
+                ) {
+                    forwardRecord = record
+                    forwardDistanceM = distanceM
+                    forwardScore = score
+                }
             } else if (
-                isWithinDistanceLimit(geometry.distanceMeters, FALLBACK_DISTANCE_M) &&
-                candidate.isNearerThan(nearestFallback)
+                isWithinDistanceLimit(distanceM, FALLBACK_DISTANCE_M) &&
+                (distanceM < fallbackDistanceM ||
+                    (distanceM == fallbackDistanceM && record.id < requireNotNull(fallbackRecord).id))
             ) {
-                nearestFallback = candidate
+                fallbackRecord = record
+                fallbackDistanceM = distanceM
             }
         }
 
-        val ahead = headingReliable && bestForward != null
-        val selected = if (ahead) bestForward else if (headingReliable) nearestFallback else nearest
-        return selected?.let {
-            RadarSelection(
-                record = it.record,
-                distanceMeters = it.distanceMeters.toFloat(),
-                ahead = ahead
-            )
+        val ahead = headingReliable && forwardRecord != null
+        val selectedRecord = (
+            if (ahead) forwardRecord else if (headingReliable) fallbackRecord else nearestRecord
+        ) ?: return null
+        val selectedDistanceM = if (ahead) {
+            forwardDistanceM
+        } else if (headingReliable) {
+            fallbackDistanceM
+        } else {
+            nearestDistanceM
         }
-    }
-
-    private fun Candidate.isNearerThan(other: Candidate?): Boolean =
-        other == null ||
-            distanceMeters < other.distanceMeters ||
-            (distanceMeters == other.distanceMeters && record.id < other.record.id)
-
-    private fun Candidate.isBetterForwardThan(other: Candidate?): Boolean =
-        other == null ||
-            score < other.score ||
-            (score == other.score && distanceMeters < other.distanceMeters) ||
-            (score == other.score && distanceMeters == other.distanceMeters && record.id < other.record.id)
-
-    private fun geometry(origin: GeoCoordinate, record: RadarRecord): Geometry {
-        val originLatitude = Math.toRadians(origin.latitude)
-        val targetLatitude = Math.toRadians(record.latitude)
-        val longitudeDelta = Math.toRadians(record.longitude - origin.longitude)
-        val latitudeDelta = targetLatitude - originLatitude
-
-        val haversineLatitude = sin(latitudeDelta / 2.0)
-        val haversineLongitude = sin(longitudeDelta / 2.0)
-        val haversine = haversineLatitude * haversineLatitude +
-            cos(originLatitude) * cos(targetLatitude) *
-            haversineLongitude * haversineLongitude
-        val angularDistance = 2.0 * atan2(sqrt(haversine), sqrt((1.0 - haversine).coerceAtLeast(0.0)))
-
-        val y = sin(longitudeDelta) * cos(targetLatitude)
-        val x = cos(originLatitude) * sin(targetLatitude) -
-            sin(originLatitude) * cos(targetLatitude) * cos(longitudeDelta)
-        return Geometry(
-            distanceMeters = EARTH_RADIUS_M * angularDistance,
-            initialBearingDegrees = normalizeDegrees(Math.toDegrees(atan2(y, x)))
+        return RadarSelection(
+            record = selectedRecord,
+            distanceMeters = selectedDistanceM.toFloat(),
+            ahead = ahead
         )
     }
 
@@ -128,17 +143,6 @@ internal class RadarRelevancePolicy {
             longitude.isFinite() &&
             latitude in MIN_LATITUDE..MAX_LATITUDE &&
             longitude in MIN_LONGITUDE..MAX_LONGITUDE
-
-    private data class Geometry(
-        val distanceMeters: Double,
-        val initialBearingDegrees: Double
-    )
-
-    private data class Candidate(
-        val record: RadarRecord,
-        val distanceMeters: Double,
-        val score: Double = distanceMeters
-    )
 
     private companion object {
         const val EARTH_RADIUS_M = 6_371_000.0
