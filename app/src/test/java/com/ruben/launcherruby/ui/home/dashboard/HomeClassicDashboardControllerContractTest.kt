@@ -1,0 +1,46 @@
+package com.ruben.launcherruby.ui.home.dashboard
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class HomeClassicDashboardControllerContractTest {
+    private val activity = File(
+        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+    ).readText()
+    private val controller = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeClassicDashboardController.kt"
+    ).readText()
+
+    @Test
+    fun activityDelegatesClassicOwnership() {
+        assertTrue(activity.contains("HomeClassicDashboardController("))
+        assertTrue(activity.contains("classicDashboard?.renderSpeed("))
+        assertTrue(activity.contains("classicDashboard?.renderWeather("))
+        listOf("start()", "resume()", "pause()", "destroy()").forEach {
+            assertTrue("Missing Classic lifecycle $it", activity.contains("classicDashboard?.$it"))
+        }
+        assertFalse(activity.contains("classicUi?.txtRpm"))
+        assertFalse(activity.contains("classicUi?.cardRpmMap"))
+    }
+
+    @Test
+    fun controllerOwnsClassicSpecificWidgets() {
+        listOf(
+            "HomeMediaVolumeController(",
+            "HomeClassicConnectivityController(",
+            "binding.classicSpeedometer.setSpeed(",
+            "binding.classicSpeedometer.setAccentColor(",
+            "views.phoneWidget =",
+            "views.btnShuffle =",
+            "views.btnRepeat =",
+        ).forEach { assertTrue("Missing controller ownership $it", controller.contains(it)) }
+    }
+
+    @Test
+    fun classicNoLongerConfiguresEmbeddedMapControls() {
+        listOf("b.btnMiUbicacion", "b.btnZoomIn", "b.btnZoomOut", "b.btnBuscar")
+            .forEach { assertFalse("Classic still binds $it", activity.contains(it)) }
+    }
+}

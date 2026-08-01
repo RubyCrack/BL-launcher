@@ -63,6 +63,7 @@ import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
+import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.startup.HomeEntryPresentationPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeSecondaryReleaseReason
@@ -177,6 +178,7 @@ class HomeActivity : AppCompatActivity() {
     // ── Vistas resueltas (paso 1 del troceado: migrándose a HomeViews por grupos) ──
     // Grupos ya migrados: Performance gauges.
     private val views = HomeViews()
+    private var classicDashboard: HomeClassicDashboardController? = null
 
     // ── Variables Globales ──────────────────────────────────────────────────
     private val prefs: SharedPreferences by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
@@ -396,10 +398,14 @@ class HomeActivity : AppCompatActivity() {
             prefs,
             lifecycleScope,
             isActivityDestroyed = { isDestroyed || isFinishing },
-            updateSpeedText = { views.txtVelocidad?.text = it },
+            updateSpeedText = {
+                classicDashboard?.renderSpeed(it.toIntOrNull())
+                views.txtVelocidad?.text = it
+            },
             updateMapPosition = { loc -> mapFusionController.onGpsLocation(loc) },
             updateWeatherPosition = { viewModel.weatherManager.actualizarPosicionGps(it) },
-            updateGnssQuality = mapFusionController::onGnssQualityChanged
+            updateGnssQuality = mapFusionController::onGnssQualityChanged,
+            updateGnssSignal = { classicDashboard?.onGnssSignal(it) }
         )
     }
     private val musicUiController by lazy { HomeMusicUiController() }
@@ -963,6 +969,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        classicDashboard?.start()
         stagedStartupController.onStarted()
         val mapInitializedNow = initializePendingMapIfSafe()
         if (!mapInitializedNow) mapManager?.iniciar()
@@ -986,6 +993,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        classicDashboard?.resume()
         stagedStartupController.onResumed()
         autoLaunchController.cancelPendingReturn()
         if (profilePrefs.getString(
@@ -1090,6 +1098,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onPause() {
         stagedStartupController.onPaused()
         musicManager.onHomeForegroundChanged(false)
+        classicDashboard?.pause()
         super.onPause()
         views.animatedBackground?.pausarAnimador()
         FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
@@ -1133,6 +1142,8 @@ class HomeActivity : AppCompatActivity() {
         PerfProbe.cancelStartupMapTrace()
         needleSweepController.cancel()
         musicTextController.clear()
+        classicDashboard?.destroy()
+        classicDashboard = null
         super.onDestroy()
         // FIX-A4+M1: Cancelar animators INFINITE para liberar referencias a views.
         albumGlowAnimator?.cancel()
@@ -1181,34 +1192,20 @@ class HomeActivity : AppCompatActivity() {
             is Binding.Classic -> {
                 cardDashboard = null
                 val b = u.b
-                views.txtClock = b.txtClockMap; views.txtVelocidad = b.txtVelocidad; views.txtTiempoDock = b.txtMapTempValor
-                views.txtSongName = b.txtSongName; views.txtArtistAndAlbum = b.txtArtistAndAlbum; views.imgAppActual = b.imgAppActual
-                views.btnPlayPause = b.btnPlayPause; views.imgAlbum = b.imgAlbum; views.albumCard = b.cardAlbum; views.musicWidget = b.musicWidget
-                views.albumGlowView = b.albumGlowView
-                views.musicProgress = b.musicProgress; views.btnSelectorMusica = b.btnSelectorMusica
-                views.musicProgressBlock = b.musicProgressBlock
-                views.musicProgressRing = b.musicProgressRing
-                views.musicProgressTouch = b.musicProgressTouch
-
-                // FIX-CLASSIC-STUB-ASSIGN: stubMapView debe asignarse aquí.
-                // En classic, iconGps e iconBluetooth viven en stub_map_content.xml →
-                // solo estarán disponibles DESPUÉS de inflate(),
-                // que ocurre en onCreate() justo tras initViews(). Las referencias
-                // se resolverán en inicializarMapaPostLaunch via root.findViewById().
-                views.stubMapView = b.stubMapView
-
-                views.iconGps = b.root.findViewById(R.id.iconGps)
-                views.iconBluetooth = b.root.findViewById(R.id.iconBluetooth)
-                views.txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
-
-                views.btnHome = b.bottomDock.btnHome; views.btnPhone = b.bottomDock.btnPhone; views.btnApps = b.bottomDock.btnApps; views.btnMusic = b.bottomDock.btnMusic
-                views.btnNav = b.bottomDock.btnNav; views.btnWeb = b.bottomDock.btnWeb; views.btnSettings = b.bottomDock.btnSettings
-                views.animatedBackground = b.animatedBackground; views.backgroundGradient = b.backgroundGradient
-                views.radioWaveView = b.radioWaveView; views.controlsLayout = b.controlsLayout; views.btnModoNoche = null
-                views.btnNext = b.btnNext; views.btnPrev = b.btnPrev
-                views.txtKmh = b.root.findViewById(R.id.txtKmh)
+                classicDashboard = HomeClassicDashboardController(
+                    context = this,
+                    lifecycleScope = lifecycleScope,
+                    binding = b,
+                    views = views,
+                    onWeatherRefresh = { viewModel.weatherManager.pedirConPrefs(true) }
+                ).also { it.bindShell() }
+                views.txtVelocidad = null
+                views.txtTiempoDock = null
+                views.stubMapView = null
+                views.btnModoNoche = null
             }
             is Binding.Card -> {
+                classicDashboard = null
                 val b = u.b
                 cardDashboard = HomeCardDashboardController(
                     binding = b,
@@ -1227,6 +1224,7 @@ class HomeActivity : AppCompatActivity() {
                 ).also { it.bindShell() }
             }
             is Binding.Performance -> {
+                classicDashboard = null
                 cardDashboard = null
                 val b = u.b
                 views.txtClock = b.txtWeatherTimeCruise; views.txtVelocidad = b.txtVelocidadPerf; views.txtTiempoDock = null
@@ -1282,7 +1280,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun buildAccentViews(): List<View> = buildList {
         add(views.btnHome)
-        classicUi?.let { b -> add(b.txtVelocidad); add(b.txtClockMap); add(b.txtMapEmoji) }
+        classicUi?.let { b -> add(b.txtClockMap); add(b.txtMapEmoji) }
         views.navProgressBar?.let { add(it) }
         views.musicProgress?.let { add(it) }
         views.musicProgressBlock?.let { add(it) }
@@ -1492,14 +1490,19 @@ class HomeActivity : AppCompatActivity() {
 
     private fun actualizarRpmVisual(state: TelemetryUiState) {
         val ahora = android.os.SystemClock.uptimeMillis()
+        if (
+            state.status == LauncherEventBus.TelemetryStatus.CANBUS ||
+            state.status == LauncherEventBus.TelemetryStatus.TORQUE ||
+            state.status == LauncherEventBus.TelemetryStatus.HYBRID
+        ) {
+            classicDashboard?.renderSpeed(state.speed)
+        }
 
         if (state.rpmText != cacheUltimasRpm) {
-            classicUi?.txtRpm?.text = state.rpmText
             cacheUltimasRpm = state.rpmText
         }
 
         if (state.rpmBorderColor != cacheUltimoColorBordeRpm) {
-            classicUi?.cardRpmMap?.strokeColor = state.rpmBorderColor
             cacheUltimoColorBordeRpm = state.rpmBorderColor
         }
 
@@ -1559,7 +1562,7 @@ class HomeActivity : AppCompatActivity() {
         val rpmText = rpm.toString()
         val speedText = speed.toString()
 
-        classicUi?.txtRpm?.text = rpmText
+        classicDashboard?.renderSpeed(speed)
         if (cardDashboard != null) cardDashboard?.renderSweep(rpm, speed)
         else views.txtVelocidad?.text = speedText
         performanceUi?.tachoViewPerformance?.setRpm(rpm)
@@ -1590,13 +1593,10 @@ class HomeActivity : AppCompatActivity() {
         // actualizarTemperaturaCanbus() ya hace dirty-check, así que llamarlo por tick es barato.
         viewModel.weatherManager.actualizarTemperaturaCanbus(tempCan)
 
-        // Classic tiene un TextView CAN dedicado, independiente del weather. Solo se actualiza
-        // con dato CAN real (igual que antes) y con dirty-check para no forzar relayout cada tick.
         if (tempCan == null) return
         val canTexto = "$tempCan°"
         if (canTexto == cacheClassicCanTemp) return
         cacheClassicCanTemp = canTexto
-        classicUi?.txtMapTempCanbus?.text = canTexto
     }
 
     private fun actualizarLucesModoNoche(state: CarTelemetryManager.CarState) {
@@ -1640,12 +1640,7 @@ class HomeActivity : AppCompatActivity() {
     }
     private fun onWeatherUiStateChanged(state: WeatherUiState) {
         cruisePanel?.onWeatherUi(state)   // strip de tiempo del cruise panel (Performance)
-        classicUi?.let {
-            it.txtMapTempValor.text = state.tempStr
-            it.txtMapEmoji.text = state.emoji
-            it.txtMapTempValor.alpha = state.staleAlpha
-            it.txtMapEmoji.alpha = state.staleAlpha
-        }
+        classicDashboard?.renderWeather(state)
         cardUi?.let {
             // El dock sigue exclusivamente al estado de WeatherManager: state.textoCorto ya
             // contiene la temperatura CAN (convertida) cuando fuenteCanbus, o la de API si no.
@@ -1902,6 +1897,7 @@ class HomeActivity : AppCompatActivity() {
             if (wallpaperVisible) null else views.backgroundGradient,
             accent
         )
+        classicDashboard?.setAccentColor(ThemeManager.getThemeColors(tema).accent)
         views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         mapManager?.notificarCambioTemaLauncher()
         if (!applyMotion) {
@@ -2111,10 +2107,6 @@ class HomeActivity : AppCompatActivity() {
         if (clock.time != cacheUltimoReloj) {
             views.txtClock?.text = clock.time
             cacheUltimoReloj = clock.time
-            classicUi?.let {
-                it.txtMapDiaSemana.text = clock.shortDay
-                it.txtMapDia.text = clock.dayNumber
-            }
             cardUi?.let {
                 it.txtCalMonth.text = clock.month
                 it.txtCalDayName.text = clock.dayName
@@ -2243,13 +2235,6 @@ class HomeActivity : AppCompatActivity() {
             } else if (musicManager.esRadioActiva() && !musicManager.estaReproduciendo()) {
                 musicManager.togglePlayPause()
             }
-        }
-        classicUi?.let { b ->
-            views.btnModoNoche?.setOnClickListener { modoNocheForzado = if (_modoNocheForzado == "auto") "on" else if (_modoNocheForzado == "on") "off" else "auto"; aplicarModoNoche() }
-            b.btnMiUbicacion.setOnClickListener { mapManager?.centrarEnMiUbicacion() }
-            b.btnZoomIn.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) }
-            b.btnZoomOut.setOnClickListener { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) }
-            b.btnBuscar.setOnClickListener { val q = b.editBusqueda.text.toString(); if (q.isNotBlank()) mapManager?.buscar(q) }
         }
     }
 
