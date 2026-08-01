@@ -24,6 +24,8 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
+    private var accentColor = resolveThemeAccent(context)
+
     private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = TRACK_COLOR
         style = Paint.Style.STROKE
@@ -35,7 +37,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         strokeCap = Paint.Cap.ROUND
     }
     private val needlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = resolveThemeAccent(context)
+        color = accentColor
         style = Paint.Style.FILL
     }
     private val hubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -86,6 +88,14 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
         state = next
         displayText = next.displayText
+        invalidate()
+    }
+
+    fun setAccentColor(color: Int) {
+        if (color == accentColor) return
+
+        accentColor = color
+        needlePaint.color = color
         invalidate()
     }
 

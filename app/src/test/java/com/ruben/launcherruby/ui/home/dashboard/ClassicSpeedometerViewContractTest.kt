@@ -23,4 +23,15 @@ class ClassicSpeedometerViewContractTest {
         assertTrue(source.contains("fun setSpeed(speedKmh: Int?)"))
         assertFalse(source.contains("ValueAnimator.INFINITE"))
     }
+
+    @Test
+    fun accentColorUpdateIsPublicAndDirtyChecked() {
+        val setter = source.substringAfter("fun setAccentColor(color: Int)")
+            .substringBefore("override fun onDraw")
+
+        assertTrue(source.contains("fun setAccentColor(color: Int)"))
+        assertTrue(setter.contains("if (color == accentColor) return"))
+        assertTrue(setter.contains("needlePaint.color = color"))
+        assertTrue(setter.contains("invalidate()"))
+    }
 }
