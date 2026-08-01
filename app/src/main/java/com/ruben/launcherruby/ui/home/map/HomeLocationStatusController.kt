@@ -28,6 +28,7 @@ import com.ruben.launcherruby.core.diagnostics.recording.GpsRateSummaryWindow
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.maps.location.GnssFixQuality
 import com.ruben.launcherruby.features.maps.location.GnssFixQualityResolver
+import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.features.maps.location.GpsIndicatorPolicy
 import com.ruben.launcherruby.features.maps.location.GpsIndicatorState
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -43,7 +44,8 @@ class HomeLocationStatusController(
     private val updateSpeedText: (String) -> Unit,
     private val updateMapPosition: (Location) -> Unit,
     private val updateWeatherPosition: (Location) -> Unit,
-    private val updateGnssQuality: (GnssFixQuality?) -> Unit
+    private val updateGnssQuality: (GnssFixQuality?) -> Unit,
+    private val updateGnssSignal: (GnssSignalSnapshot) -> Unit = {}
 ) {
     private var locationManager: LocationManager? = null
     private var locationListener: SafeLocationListener? = null
@@ -57,6 +59,7 @@ class HomeLocationStatusController(
     // Calidad de fix derivada del callback GNSS (WIN3). Escrita en el hilo del callback,
     // leída en resolveGpsColor() sobre DispatcherProvider.io → @Volatile.
     @Volatile private var lastFixQuality: GnssFixQuality? = null
+    private var lastGnssSignal = GnssSignalSnapshot()
 
     fun bindIcons(iconGps: ImageView?, iconBluetooth: ImageView?) {
         this.iconGps = iconGps
@@ -160,6 +163,8 @@ class HomeLocationStatusController(
         gnssCallback = null
         lastFixQuality = null
         updateGnssQuality(null)
+        lastGnssSignal = GnssSignalSnapshot()
+        updateGnssSignal(GnssSignalSnapshot())
     }
 
     @SuppressLint("MissingPermission")
@@ -372,10 +377,15 @@ class HomeLocationStatusController(
             // El callback corre en el looper principal (registrado con Handler de Main), así que
             // updateStatusIcons() es seguro de invocar aquí.
             val nuevaCalidad = GnssFixQualityResolver.resolve(usados, cn0Max)
+            val snapshot = GnssSignalSnapshot(nuevaCalidad, usados, cn0Max)
             if (nuevaCalidad != controller.lastFixQuality) {
                 controller.lastFixQuality = nuevaCalidad
                 controller.updateGnssQuality(nuevaCalidad)
                 controller.updateStatusIcons()
+            }
+            if (snapshot != controller.lastGnssSignal) {
+                controller.lastGnssSignal = snapshot
+                controller.updateGnssSignal(snapshot)
             }
         }
     }
