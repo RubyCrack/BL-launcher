@@ -69,6 +69,13 @@ internal object TorqueTelemetryParser {
         )
     }
 
+    fun hasSpeedSample(keys: Array<String>, values: FloatArray): Boolean {
+        val count = minOf(keys.size, values.size)
+        return (0 until count).any { index ->
+            keys[index].equals(PID_SPEED, ignoreCase = true) && values[index].isFinite()
+        }
+    }
+
     fun nameFor(key: String): String? = when (key.lowercase()) {
         PID_RPM -> "RPM"
         PID_SPEED -> "SPEED"

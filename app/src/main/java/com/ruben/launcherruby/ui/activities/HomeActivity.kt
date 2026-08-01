@@ -1491,7 +1491,8 @@ class HomeActivity : AppCompatActivity() {
 
     private fun actualizarRpmVisual(state: TelemetryUiState) {
         val ahora = android.os.SystemClock.uptimeMillis()
-        classicSpeedSource.onTelemetry(state.hasVehicleSpeed, state.speed).let { update ->
+        val telemetrySpeed = viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh
+        classicSpeedSource.onTelemetry(telemetrySpeed).let { update ->
             if (update.shouldRender) {
                 classicDashboard?.renderSpeed(update.speedKmh)
             }

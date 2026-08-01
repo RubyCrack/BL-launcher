@@ -18,7 +18,6 @@ data class TelemetryUiState(
     val requiresWeatherFallback: Boolean = false,
     // Raw values for side-effects (incremental migration)
     val speed: Int = 0,
-    val hasVehicleSpeed: Boolean = false,
     val ambientTemp: Int = -1,
     val lightsMask: Int = -1,
     val doorsMask: Int = -1,

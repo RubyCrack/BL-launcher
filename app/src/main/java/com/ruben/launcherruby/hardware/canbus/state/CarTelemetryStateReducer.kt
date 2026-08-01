@@ -8,7 +8,7 @@ internal object CarTelemetryStateReducer {
         state: CarState,
         source: String,
         lastCanDriveEventMs: Long,
-        lastObdEventMs: Long
+        lastObdSpeedEventMs: Long
     ): CarTelemetryManager.VehicleSpeedSnapshot? {
         val canEnabled = source != CarTelemetryManager.SOURCE_TORQUE
         val torqueEnabled = source == CarTelemetryManager.SOURCE_AUTO ||
@@ -17,14 +17,14 @@ internal object CarTelemetryStateReducer {
             torqueEnabled &&
                 !state.obdTimedOut &&
                 state.obdSpeed != CarTelemetryManager.UNKNOWN_INT ->
-                CarTelemetryManager.VehicleSpeedSnapshot(state.obdSpeed, lastObdEventMs)
+                CarTelemetryManager.VehicleSpeedSnapshot(state.obdSpeed, lastObdSpeedEventMs)
             canEnabled &&
                 !state.canTimedOut &&
                 state.canSpeed != CarTelemetryManager.UNKNOWN_INT ->
                 CarTelemetryManager.VehicleSpeedSnapshot(state.canSpeed, lastCanDriveEventMs)
             else -> null
         }
-        return snapshot?.takeIf { it.speedKmh > 0 && it.sampledAtMs > 0L }
+        return snapshot?.takeIf { it.speedKmh >= 0 && it.sampledAtMs > 0L }
     }
 
     fun resolvePriorities(state: CarState, source: String): CarState {
@@ -66,7 +66,8 @@ internal object CarTelemetryStateReducer {
         lastCanEventMs: Long,
         lastCanDriveEventMs: Long,
         lastObdEventMs: Long,
-        timeoutMs: Long
+        timeoutMs: Long,
+        lastObdSpeedEventMs: Long = lastObdEventMs
     ): CarState {
         var current = state
         if (!state.canTimedOut && nowMs - lastCanEventMs >= timeoutMs) {
@@ -93,6 +94,13 @@ internal object CarTelemetryStateReducer {
                 canRpm = CarTelemetryManager.UNKNOWN_INT,
                 canSpeed = CarTelemetryManager.UNKNOWN_INT
             )
+        }
+        if (
+            !state.obdTimedOut &&
+            state.obdSpeed != CarTelemetryManager.UNKNOWN_INT &&
+            nowMs - lastObdSpeedEventMs >= timeoutMs
+        ) {
+            current = current.copy(obdSpeed = CarTelemetryManager.UNKNOWN_INT)
         }
         if (!state.obdTimedOut && nowMs - lastObdEventMs >= timeoutMs) {
             current = current.copy(

@@ -72,10 +72,6 @@ object HomeTelemetryFormatter {
     fun isKnownTelemetry(value: Int): Boolean =
         value != CarTelemetryManager.UNKNOWN_INT
 
-    fun hasVehicleSpeed(state: CarTelemetryManager.CarState): Boolean =
-        (!state.canTimedOut && isKnownTelemetry(state.canSpeed)) ||
-            (!state.obdTimedOut && isKnownTelemetry(state.obdSpeed))
-
     fun isUnknownTelemetry(value: Float): Boolean =
         value.isNaN()
 

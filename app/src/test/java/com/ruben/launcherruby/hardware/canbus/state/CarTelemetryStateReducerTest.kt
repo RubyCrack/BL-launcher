@@ -46,7 +46,7 @@ class CarTelemetryStateReducerTest {
             state = stateWithDriveData(),
             source = CarTelemetryManager.SOURCE_AUTO,
             lastCanDriveEventMs = 1_000L,
-            lastObdEventMs = 2_000L
+            lastObdSpeedEventMs = 2_000L
         )!!
 
         assertEquals(60, snapshot.speedKmh)
@@ -59,11 +59,42 @@ class CarTelemetryStateReducerTest {
             state = stateWithDriveData().copy(obdTimedOut = true),
             source = CarTelemetryManager.SOURCE_AUTO,
             lastCanDriveEventMs = 1_000L,
-            lastObdEventMs = 2_000L
+            lastObdSpeedEventMs = 2_000L
         )!!
 
         assertEquals(50, snapshot.speedKmh)
         assertEquals(1_000L, snapshot.sampledAtMs)
+    }
+
+    @Test
+    fun stoppedVehicleSpeedIsAValidSnapshot() {
+        val snapshot = CarTelemetryStateReducer.resolveSpeedSnapshot(
+            state = stateWithDriveData().copy(obdSpeed = 0),
+            source = CarTelemetryManager.SOURCE_AUTO,
+            lastCanDriveEventMs = 1_000L,
+            lastObdSpeedEventMs = 2_000L
+        )!!
+
+        assertEquals(0, snapshot.speedKmh)
+    }
+
+    @Test
+    fun obdSpeedExpiresWhileOtherObdPidsRemainLive() {
+        val expired = CarTelemetryStateReducer.applyTimeouts(
+            state = populatedState(),
+            source = CarTelemetryManager.SOURCE_AUTO,
+            nowMs = 10_000L,
+            lastCanEventMs = 10_000L,
+            lastCanDriveEventMs = 10_000L,
+            lastObdEventMs = 10_000L,
+            timeoutMs = 10_000L,
+            lastObdSpeedEventMs = 0L
+        )
+
+        assertFalse(expired.obdTimedOut)
+        assertEquals(2_000, expired.obdRpm)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.obdSpeed)
+        assertEquals(50, expired.velocidad)
     }
 
     @Test

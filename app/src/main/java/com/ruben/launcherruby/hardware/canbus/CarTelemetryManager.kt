@@ -155,13 +155,14 @@ class CarTelemetryManager(
     // sin inyectar timestamps en CarState (que romperían la igualdad).
     @Volatile var lastObdEventMs: Long = 0L
         private set
+    @Volatile private var lastObdSpeedEventMs: Long = 0L
 
     fun resolvedSpeedSnapshot(): VehicleSpeedSnapshot? =
         CarTelemetryStateReducer.resolveSpeedSnapshot(
             state = currentState(),
             source = telemetrySource,
             lastCanDriveEventMs = lastCanDriveEventMs,
-            lastObdEventMs = lastObdEventMs
+            lastObdSpeedEventMs = lastObdSpeedEventMs
         )
 
     // Throttle del volcado de PIDs al registro CAN. Solo lo toca receiverThread.
@@ -330,6 +331,9 @@ class CarTelemetryManager(
         // antes del bucle. La asignación duplicada al final del bucle que
         // existía en v4.0 era redundante y se elimina.
         lastObdEventMs = now
+        if (TorqueTelemetryParser.hasSpeedSample(keys, values)) {
+            lastObdSpeedEventMs = now
+        }
         val new = TorqueTelemetryParser.apply(old, keys, values)
         val resolved = CarTelemetryStateReducer.resolvePriorities(new, telemetrySource)
         if (resolved != old) emitCoalesced(resolved)
@@ -433,7 +437,8 @@ class CarTelemetryManager(
             lastCanEventMs = lastCanEventMs,
             lastCanDriveEventMs = lastCanDriveEventMs,
             lastObdEventMs = lastObdEventMs,
-            timeoutMs = SOURCE_TIMEOUT_MS
+            timeoutMs = SOURCE_TIMEOUT_MS,
+            lastObdSpeedEventMs = lastObdSpeedEventMs
         )
         if (new != old) emitCoalesced(new)
     }

@@ -18,13 +18,10 @@ class ClassicSpeedSourceCoordinator {
         }
     }
 
-    fun onTelemetry(
-        hasVehicleSpeed: Boolean,
-        speedKmh: Int
-    ): ClassicSpeedUpdate {
-        telemetryOwnsDisplay = hasVehicleSpeed
+    fun onTelemetry(speedKmh: Int?): ClassicSpeedUpdate {
+        telemetryOwnsDisplay = speedKmh != null
         return if (telemetryOwnsDisplay) {
-            ClassicSpeedUpdate(shouldRender = true, speedKmh = speedKmh.coerceAtLeast(0))
+            ClassicSpeedUpdate(shouldRender = true, speedKmh = speedKmh?.coerceAtLeast(0))
         } else {
             ClassicSpeedUpdate(shouldRender = true, speedKmh = latestGpsSpeedKmh)
         }

@@ -99,7 +99,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             isTimeout = state.timeout,
             requiresWeatherFallback = state.timeout,
             speed = state.velocidad,
-            hasVehicleSpeed = HomeTelemetryFormatter.hasVehicleSpeed(state),
             ambientTemp = state.temperaturaExterior,
             lightsMask = state.lucesEncendidas,
             doorsMask = state.puertaAbierta,

@@ -8,6 +8,21 @@ import org.junit.Test
 
 class TorqueTelemetryParserTest {
     @Test
+    fun detectsOnlyFiniteSpeedPidSamples() {
+        assertTrue(
+            TorqueTelemetryParser.hasSpeedSample(
+                arrayOf("ff100c", "ff100d"),
+                floatArrayOf(1_500f, 42f)
+            )
+        )
+        assertFalse(
+            TorqueTelemetryParser.hasSpeedSample(
+                arrayOf("ff100d", "ff1005"),
+                floatArrayOf(Float.NaN, 80f)
+            )
+        )
+    }
+    @Test
     fun mapsKnownPidsAndMarksObdAvailable() {
         val parsed = TorqueTelemetryParser.apply(
             state = CarState(),
