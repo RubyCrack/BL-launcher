@@ -34,6 +34,7 @@ class HomeClassicDashboardControllerContractTest {
             "binding.classicSpeedometer.setAccentColor(",
             "binding.classicVolumeSeek.progressTintList",
             "binding.btnSelectorMusica.imageTintList",
+            "binding.txtPhoneStatus.setTextColor(color)",
             "views.phoneWidget =",
             "views.btnShuffle =",
             "views.btnRepeat =",

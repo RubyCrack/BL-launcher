@@ -122,6 +122,7 @@ class HomeClassicDashboardController(
         binding.btnVolumeUp.imageTintList = tint
         binding.txtMapEmoji.setTextColor(color)
         binding.txtWeatherCity.setTextColor(color)
+        binding.txtPhoneStatus.setTextColor(color)
     }
 
     fun start() {
