@@ -37,45 +37,41 @@ class HomeClassicConnectivityController(
     )
 
     private val appContext = context.applicationContext
-    private var latestGnssSignal = GnssSignalSnapshot()
+    private val samplingGate = ClassicConnectivitySamplingGate(::launchFullRefresh)
     private var lastRenderedState: ClassicConnectivityState? = null
     private var periodicJob: Job? = null
     private var refreshJob: Job? = null
-    private var started = false
 
     fun start() {
-        if (started) return
-        started = true
-        refresh()
+        if (!samplingGate.start()) return
         periodicJob = lifecycleScope.launch {
             while (isActive) {
-                delay(REFRESH_INTERVAL_MS)
-                refresh()
+                delay(CLASSIC_CONNECTIVITY_REFRESH_INTERVAL_MS)
+                samplingGate.onCadence()
             }
         }
     }
 
     fun onGnssSignal(snapshot: GnssSignalSnapshot) {
-        if (snapshot == latestGnssSignal) return
-        latestGnssSignal = snapshot
-        refresh()
+        samplingGate.onGnssSignal(snapshot)
     }
 
     fun refresh() {
-        if (!started) return
-        val gnssSignal = latestGnssSignal
+        samplingGate.requestFullSampleNow()
+    }
+
+    private fun launchFullRefresh(request: ClassicConnectivitySampleRequest) {
         refreshJob?.cancel()
         refreshJob = lifecycleScope.launch {
             val state = withContext(DispatcherProvider.io) {
-                sampleState(gnssSignal)
+                sampleState(request.gnssSignal)
             }
-            if (started) render(state)
+            if (samplingGate.accepts(request)) render(state)
         }
     }
 
     fun stop() {
-        if (!started) return
-        started = false
+        if (!samplingGate.stop()) return
         periodicJob?.cancel()
         periodicJob = null
         refreshJob?.cancel()
@@ -91,84 +87,95 @@ class HomeClassicConnectivityController(
         )
 
     @SuppressLint("MissingPermission")
-    private fun sampleBluetoothRow(): ClassicConnectionRow = runCatching {
-        val adapter = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
-            ?.adapter
-            ?: return@runCatching neutralRow(BLUETOOTH_TITLE)
-        if (!adapter.isEnabled) {
-            return@runCatching ClassicConnectionRow(BLUETOOTH_TITLE, OFF_DETAIL, ClassicSignalLevel.NONE)
-        }
+    private fun sampleBluetoothRow(): ClassicConnectionRow =
+        ClassicConnectivityRowPolicy.sampleOrNeutral(BLUETOOTH_TITLE) {
+            val adapter = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
+                ?.adapter
+                ?: return@sampleOrNeutral ClassicConnectivityRowPolicy.neutral(BLUETOOTH_TITLE)
+            if (!adapter.isEnabled) {
+                return@sampleOrNeutral ClassicConnectionRow(
+                    BLUETOOTH_TITLE,
+                    OFF_DETAIL,
+                    ClassicSignalLevel.NONE
+                )
+            }
 
-        val nativeSnapshot = JancarBluetoothClient.snapshot.value
-        val connected = nativeSnapshot.a2dpConnected == true ||
-            adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED ||
-            adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED
-        val detail = if (connected) {
-            nativeSnapshot.connDeviceName.trim().ifBlank { CONNECTED_DETAIL }
-        } else {
-            AVAILABLE_DETAIL
+            val nativeSnapshot = JancarBluetoothClient.snapshot.value
+            val connected = nativeSnapshot.a2dpConnected == true ||
+                adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED ||
+                adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED
+            val detail = if (connected) {
+                nativeSnapshot.connDeviceName.trim().ifBlank { CONNECTED_DETAIL }
+            } else {
+                AVAILABLE_DETAIL
+            }
+            ClassicConnectionRow(
+                title = BLUETOOTH_TITLE,
+                detail = detail,
+                level = if (connected) ClassicSignalLevel.GOOD else ClassicSignalLevel.NONE
+            )
         }
-        ClassicConnectionRow(
-            title = BLUETOOTH_TITLE,
-            detail = detail,
-            level = if (connected) ClassicSignalLevel.GOOD else ClassicSignalLevel.NONE
-        )
-    }.getOrElse { neutralRow(BLUETOOTH_TITLE) }
 
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
-    private fun sampleWifiRow(): ClassicConnectionRow = runCatching {
-        val manager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            ?: return@runCatching neutralRow(WIFI_TITLE)
-        if (!manager.isWifiEnabled) {
-            return@runCatching ClassicConnectionRow(WIFI_TITLE, OFF_DETAIL, ClassicSignalLevel.NONE)
+    private fun sampleWifiRow(): ClassicConnectionRow =
+        ClassicConnectivityRowPolicy.sampleOrNeutral(WIFI_TITLE) {
+            val manager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                ?: return@sampleOrNeutral ClassicConnectivityRowPolicy.neutral(WIFI_TITLE)
+            if (!manager.isWifiEnabled) {
+                return@sampleOrNeutral ClassicConnectionRow(
+                    WIFI_TITLE,
+                    OFF_DETAIL,
+                    ClassicSignalLevel.NONE
+                )
+            }
+
+            val connection = manager.connectionInfo
+            val connected = connection != null && connection.networkId != -1
+            val ssid = connection?.ssid.toDisplaySsid().takeIf { connected }
+            if (connected && ssid == null) {
+                return@sampleOrNeutral ClassicConnectivityRowPolicy.neutral(WIFI_TITLE)
+            }
+            val rssi = connection?.rssi
+                ?.takeIf { connected && ssid != null && it in MIN_VALID_RSSI..MAX_VALID_RSSI }
+            val level = ClassicConnectivityState.wifiLevel(rssi)
+            ClassicConnectionRow(
+                title = WIFI_TITLE,
+                detail = ssid?.let { "$it$DETAIL_SEPARATOR${signalLabel(level)}" } ?: AVAILABLE_DETAIL,
+                level = level
+            )
         }
 
-        val connection = manager.connectionInfo
-        val connected = connection != null && connection.networkId != -1
-        val ssid = connection?.ssid.toDisplaySsid().takeIf { connected }
-        if (connected && ssid == null) {
-            return@runCatching neutralRow(WIFI_TITLE)
-        }
-        val rssi = connection?.rssi
-            ?.takeIf { connected && ssid != null && it in MIN_VALID_RSSI..MAX_VALID_RSSI }
-        val level = ClassicConnectivityState.wifiLevel(rssi)
-        ClassicConnectionRow(
-            title = WIFI_TITLE,
-            detail = ssid?.let { "$it$DETAIL_SEPARATOR${signalLabel(level)}" } ?: AVAILABLE_DETAIL,
-            level = level
-        )
-    }.getOrElse { neutralRow(WIFI_TITLE) }
-
-    private fun sampleGpsRow(gnssSignal: GnssSignalSnapshot): ClassicConnectionRow = runCatching {
-        val accuracyM = LauncherEventBus.health.value.lastGpsAccuracyM
-            ?.takeIf { it.isFinite() && it >= 0f }
-        val label = ClassicConnectivityState.gpsLabel(gnssSignal.quality, accuracyM)
-        val details = buildList {
-            add(label)
-            if (gnssSignal.quality.hasFix && gnssSignal.satellitesUsedInFix > 0) {
-                add("${gnssSignal.satellitesUsedInFix} sat")
+    private fun sampleGpsRow(gnssSignal: GnssSignalSnapshot): ClassicConnectionRow =
+        ClassicConnectivityRowPolicy.sampleOrNeutral(GPS_TITLE) {
+            val accuracyM = LauncherEventBus.health.value.lastGpsAccuracyM
+                ?.takeIf { it.isFinite() && it >= 0f }
+            val label = ClassicConnectivityState.gpsLabel(gnssSignal.quality, accuracyM)
+            val details = buildList {
+                add(label)
+                if (gnssSignal.quality.hasFix && gnssSignal.satellitesUsedInFix > 0) {
+                    add("${gnssSignal.satellitesUsedInFix} sat")
+                }
+                if (gnssSignal.quality.hasFix && accuracyM != null) {
+                    add("${accuracyM.toInt()} m")
+                }
             }
-            if (gnssSignal.quality.hasFix && accuracyM != null) {
-                add("${accuracyM.toInt()} m")
-            }
+            ClassicConnectionRow(
+                title = GPS_TITLE,
+                detail = details.joinToString(DETAIL_SEPARATOR),
+                level = gpsLevel(gnssSignal.quality, accuracyM)
+            )
         }
-        ClassicConnectionRow(
-            title = GPS_TITLE,
-            detail = details.joinToString(DETAIL_SEPARATOR),
-            level = gpsLevel(gnssSignal.quality, accuracyM)
-        )
-    }.getOrElse { neutralRow(GPS_TITLE) }
 
     private fun render(state: ClassicConnectivityState) {
-        val previous = lastRenderedState
-        if (state.bluetooth != previous?.bluetooth) {
+        val changedRows = ClassicConnectivityRenderPolicy.changedRows(lastRenderedState, state)
+        if (changedRows.bluetooth) {
             renderRow(bluetoothViews, state.bluetooth, R.drawable.ic_bluetooth)
         }
-        if (state.wifi != previous?.wifi) {
+        if (changedRows.wifi) {
             renderRow(wifiViews, state.wifi, wifiIcon(state.wifi.level))
         }
-        if (state.gps != previous?.gps) {
+        if (changedRows.gps) {
             renderRow(gpsViews, state.gps, R.drawable.ic_location)
         }
         lastRenderedState = state
@@ -196,7 +203,7 @@ class HomeClassicConnectivityController(
     }
 
     private fun signalLabel(level: ClassicSignalLevel): String = when (level) {
-        ClassicSignalLevel.NONE -> UNKNOWN_DETAIL
+        ClassicSignalLevel.NONE -> ClassicConnectivityRowPolicy.NEUTRAL_DETAIL
         ClassicSignalLevel.WEAK -> "Debil"
         ClassicSignalLevel.GOOD -> "Buena"
         ClassicSignalLevel.EXCELLENT -> "Excelente"
@@ -212,9 +219,6 @@ class HomeClassicConnectivityController(
         }
     }
 
-    private fun neutralRow(title: String) =
-        ClassicConnectionRow(title, UNKNOWN_DETAIL, ClassicSignalLevel.NONE)
-
     private fun String?.toDisplaySsid(): String? = this
         ?.trim()
         ?.removeSurrounding("\"")
@@ -224,7 +228,6 @@ class HomeClassicConnectivityController(
         get() = this == GnssFixQuality.WEAK || this == GnssFixQuality.LOCKED
 
     private companion object {
-        const val REFRESH_INTERVAL_MS = 3_000L
         const val MIN_VALID_RSSI = -126
         const val MAX_VALID_RSSI = 0
         const val BLUETOOTH_TITLE = "Bluetooth"
@@ -233,7 +236,6 @@ class HomeClassicConnectivityController(
         const val OFF_DETAIL = "Apagado"
         const val AVAILABLE_DETAIL = "Disponible"
         const val CONNECTED_DETAIL = "Conectado"
-        const val UNKNOWN_DETAIL = "No disponible"
         const val DETAIL_SEPARATOR = " | "
         val SIGNAL_NONE_COLOR = "#6F7882".toColorInt()
         val SIGNAL_WEAK_COLOR = "#FFB020".toColorInt()
