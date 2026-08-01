@@ -2,6 +2,8 @@ package com.ruben.launcherruby.ui.home.telemetry
 
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -24,5 +26,24 @@ class HomeTelemetryFormatterRangeTest {
     @Test
     fun `negative range renders placeholder`() {
         assertEquals("--", HomeTelemetryFormatter.formatRange(-1))
+    }
+
+    @Test
+    fun `vehicle speed requires a fresh CAN or OBD speed sample`() {
+        assertFalse(
+            HomeTelemetryFormatter.hasVehicleSpeed(
+                CarTelemetryManager.CarState(canRpm = 1_200, canTimedOut = false)
+            )
+        )
+        assertTrue(
+            HomeTelemetryFormatter.hasVehicleSpeed(
+                CarTelemetryManager.CarState(canSpeed = 0, canTimedOut = false)
+            )
+        )
+        assertFalse(
+            HomeTelemetryFormatter.hasVehicleSpeed(
+                CarTelemetryManager.CarState(obdSpeed = 70, obdTimedOut = true)
+            )
+        )
     }
 }

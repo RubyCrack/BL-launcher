@@ -34,6 +34,8 @@ class HomeClassicLayoutContractTest {
             "btnZoomOut",
             "btnBuscar",
             "btnMiUbicacion",
+            "txtMapTempCanbus",
+            "txtMapTempValor",
         ).forEach { forbidden ->
             assertFalse("Classic still contains $forbidden", layout.contains(forbidden))
         }

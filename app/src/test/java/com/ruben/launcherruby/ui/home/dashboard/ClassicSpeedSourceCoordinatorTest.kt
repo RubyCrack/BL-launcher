@@ -1,6 +1,5 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
-import com.ruben.launcherruby.core.events.LauncherEventBus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -14,7 +13,7 @@ class ClassicSpeedSourceCoordinatorTest {
         assertEquals(ClassicSpeedUpdate(true, 42), coordinator.onGps("42"))
         assertEquals(
             ClassicSpeedUpdate(true, 51),
-            coordinator.onTelemetry(LauncherEventBus.TelemetryStatus.CANBUS, 51)
+            coordinator.onTelemetry(hasVehicleSpeed = true, speedKmh = 51)
         )
         assertFalse(coordinator.onGps("43").shouldRender)
     }
@@ -22,11 +21,11 @@ class ClassicSpeedSourceCoordinatorTest {
     @Test
     fun gpsBecomesFallbackAgainAfterTelemetryTimeout() {
         coordinator.onGps("37")
-        coordinator.onTelemetry(LauncherEventBus.TelemetryStatus.HYBRID, 48)
+        coordinator.onTelemetry(hasVehicleSpeed = true, speedKmh = 48)
 
         assertEquals(
             ClassicSpeedUpdate(true, 37),
-            coordinator.onTelemetry(LauncherEventBus.TelemetryStatus.TIMEOUT, 0)
+            coordinator.onTelemetry(hasVehicleSpeed = false, speedKmh = 0)
         )
         assertEquals(ClassicSpeedUpdate(true, 38), coordinator.onGps("38"))
     }
@@ -36,5 +35,16 @@ class ClassicSpeedSourceCoordinatorTest {
         val update = coordinator.onGps("--")
         assertTrue(update.shouldRender)
         assertEquals(null, update.speedKmh)
+    }
+
+    @Test
+    fun telemetryWithoutVehicleSpeedNeverBlocksGps() {
+        coordinator.onGps("64")
+
+        assertEquals(
+            ClassicSpeedUpdate(true, 64),
+            coordinator.onTelemetry(hasVehicleSpeed = false, speedKmh = 0)
+        )
+        assertEquals(ClassicSpeedUpdate(true, 65), coordinator.onGps("65"))
     }
 }

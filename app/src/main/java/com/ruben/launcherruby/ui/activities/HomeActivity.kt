@@ -283,10 +283,6 @@ class HomeActivity : AppCompatActivity() {
     // ── Estado interno y Caché de UI (v4.4 Efficiency) ─────────────────────
     private var cacheUltimasRpm:      String? = null
     private var cacheUltimoColorBordeRpm: Int? = null
-    // Dirty-check del TextView CAN dedicado de Classic (txtMapTempCanbus) para no forzar
-    // relayout en cada tick (~40 ms). Ya NO arbitra quién posee el dock de Card: ese widget
-    // sigue exclusivamente al estado de WeatherManager (fuenteCanbus) en onWeatherUiStateChanged.
-    private var cacheClassicCanTemp:  String? = null
     private var cacheUltimoReloj:     String? = null
     private var cacheUltimoPaquete:   String? = null
     private var radioWaveDefaultHeight = 0
@@ -1495,7 +1491,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun actualizarRpmVisual(state: TelemetryUiState) {
         val ahora = android.os.SystemClock.uptimeMillis()
-        classicSpeedSource.onTelemetry(state.status, state.speed).let { update ->
+        classicSpeedSource.onTelemetry(state.hasVehicleSpeed, state.speed).let { update ->
             if (update.shouldRender) {
                 classicDashboard?.renderSpeed(update.speedKmh)
             }
@@ -1595,11 +1591,6 @@ class HomeActivity : AppCompatActivity() {
         // bug de que el path CAN directo escribía "$temp°" en Celsius ignorando °F).
         // actualizarTemperaturaCanbus() ya hace dirty-check, así que llamarlo por tick es barato.
         viewModel.weatherManager.actualizarTemperaturaCanbus(tempCan)
-
-        if (tempCan == null) return
-        val canTexto = "$tempCan°"
-        if (canTexto == cacheClassicCanTemp) return
-        cacheClassicCanTemp = canTexto
     }
 
     private fun actualizarLucesModoNoche(state: CarTelemetryManager.CarState) {

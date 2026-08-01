@@ -1,7 +1,5 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
-import com.ruben.launcherruby.core.events.LauncherEventBus
-
 data class ClassicSpeedUpdate(
     val shouldRender: Boolean,
     val speedKmh: Int?
@@ -21,12 +19,10 @@ class ClassicSpeedSourceCoordinator {
     }
 
     fun onTelemetry(
-        status: LauncherEventBus.TelemetryStatus,
+        hasVehicleSpeed: Boolean,
         speedKmh: Int
     ): ClassicSpeedUpdate {
-        telemetryOwnsDisplay = status == LauncherEventBus.TelemetryStatus.CANBUS ||
-            status == LauncherEventBus.TelemetryStatus.TORQUE ||
-            status == LauncherEventBus.TelemetryStatus.HYBRID
+        telemetryOwnsDisplay = hasVehicleSpeed
         return if (telemetryOwnsDisplay) {
             ClassicSpeedUpdate(shouldRender = true, speedKmh = speedKmh.coerceAtLeast(0))
         } else {
