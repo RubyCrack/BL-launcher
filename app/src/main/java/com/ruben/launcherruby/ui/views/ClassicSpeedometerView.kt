@@ -10,6 +10,7 @@ import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedometerState
 import kotlin.math.cos
 import kotlin.math.min
@@ -80,6 +81,8 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             state = ClassicSpeedometerState.from(PREVIEW_SPEED_KMH)
             displayText = state.displayText
         }
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        updateAccessibilityDescription(state)
     }
 
     fun setSpeed(speedKmh: Int?) {
@@ -88,7 +91,16 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
         state = next
         displayText = next.displayText
+        updateAccessibilityDescription(next)
         invalidate()
+    }
+
+    private fun updateAccessibilityDescription(state: ClassicSpeedometerState) {
+        contentDescription = if (state.displayText == "--") {
+            resources.getString(R.string.classic_speedometer_no_data)
+        } else {
+            resources.getString(R.string.classic_speedometer_value, state.displayText)
+        }
     }
 
     fun setAccentColor(color: Int) {

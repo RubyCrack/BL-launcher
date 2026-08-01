@@ -1,9 +1,14 @@
 package com.ruben.launcherruby.ui.home.music
 
 import android.annotation.SuppressLint
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.widget.SeekBar
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicManager
@@ -123,9 +128,64 @@ class HomeMusicProgressController(
 
     @SuppressLint("ClickableViewAccessibility")
     fun configurarSeekProgreso() {
-        views.musicProgressTouch?.setOnTouchListener { view, event ->
-            manejarTouchSeekProgreso(view, event)
+        views.musicProgressTouch?.let { seekOverlay ->
+            configureSeekAccessibility(seekOverlay)
+            seekOverlay.setOnTouchListener { view, event ->
+                manejarTouchSeekProgreso(view, event)
+            }
         }
+    }
+
+    private fun configureSeekAccessibility(view: View) {
+        view.isClickable = true
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        ViewCompat.setAccessibilityDelegate(view, object : AccessibilityDelegateCompat() {
+            override fun onInitializeAccessibilityNodeInfo(
+                host: View,
+                info: AccessibilityNodeInfoCompat
+            ) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = SeekBar::class.java.name
+                val state = currentState()
+                val duration = state?.duracion ?: 0L
+                if (duration <= 0L) return
+
+                val position = state?.posicion?.coerceIn(0L, duration) ?: 0L
+                info.rangeInfo = AccessibilityNodeInfoCompat.RangeInfoCompat.obtain(
+                    AccessibilityNodeInfoCompat.RangeInfoCompat.RANGE_TYPE_INT,
+                    0f,
+                    duration.toFloat(),
+                    position.toFloat()
+                )
+                info.isScrollable = true
+                info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_FORWARD)
+                info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_BACKWARD)
+            }
+
+            override fun performAccessibilityAction(
+                host: View,
+                action: Int,
+                args: Bundle?
+            ): Boolean {
+                if (super.performAccessibilityAction(host, action, args)) return true
+                val state = currentState() ?: return false
+                if (!isSeekProgresoActivo(state)) return false
+                val step = maxOf(state.duracion / ACCESSIBILITY_SEEK_STEPS, ACCESSIBILITY_MIN_STEP_MS)
+                val targetMs = when (action) {
+                    AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD ->
+                        state.posicion + step
+                    AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD ->
+                        state.posicion - step
+                    else -> return false
+                }.coerceIn(0L, state.duracion)
+
+                if (!musicManager.seekTo(targetMs)) return false
+                pendingSeek.start(targetMs, SystemClock.elapsedRealtime())
+                mostrarPreviewSeek(targetMs, state.duracion)
+                host.performClick()
+                return true
+            }
+        })
     }
 
     private fun manejarTouchSeekProgreso(view: View, event: MotionEvent): Boolean {
@@ -213,5 +273,7 @@ class HomeMusicProgressController(
     private companion object {
         private const val SEEK_CONFIRM_TIMEOUT_MS = 2_500L
         private const val SEEK_CONFIRM_TOLERANCE_MS = 1_500L
+        private const val ACCESSIBILITY_SEEK_STEPS = 20L
+        private const val ACCESSIBILITY_MIN_STEP_MS = 5_000L
     }
 }

@@ -34,4 +34,14 @@ class ClassicSpeedometerViewContractTest {
         assertTrue(setter.contains("needlePaint.color = color"))
         assertTrue(setter.contains("invalidate()"))
     }
+
+    @Test
+    fun speedChangesRefreshAccessibilityDescription() {
+        val setter = source.substringAfter("fun setSpeed(speedKmh: Int?)")
+            .substringBefore("fun setAccentColor")
+
+        assertTrue(setter.contains("updateAccessibilityDescription(next)"))
+        assertTrue(source.contains("R.string.classic_speedometer_no_data"))
+        assertTrue(source.contains("R.string.classic_speedometer_value"))
+    }
 }

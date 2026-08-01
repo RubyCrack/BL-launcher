@@ -425,7 +425,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:layout_marginTop="18dp"
-                    android:contentDescription="Velocímetro"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp" />
             </FrameLayout>

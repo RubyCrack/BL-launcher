@@ -32,6 +32,8 @@ class HomeClassicDashboardControllerContractTest {
             "HomeClassicConnectivityController(",
             "binding.classicSpeedometer.setSpeed(",
             "binding.classicSpeedometer.setAccentColor(",
+            "binding.classicVolumeSeek.progressTintList",
+            "binding.btnSelectorMusica.imageTintList",
             "views.phoneWidget =",
             "views.btnShuffle =",
             "views.btnRepeat =",

@@ -46,4 +46,6 @@
     <string name="wifi_falta_permiso">Falta permiso de ubicación para ver redes</string>
     <string name="user_active_profile">Perfil activo</string>
     <string name="user_switch_profile">CAMBIAR A %1$s</string>
+    <string name="classic_speedometer_no_data">Velocidad sin datos</string>
+    <string name="classic_speedometer_value">Velocidad: %1$s kilómetros por hora</string>
 </resources>

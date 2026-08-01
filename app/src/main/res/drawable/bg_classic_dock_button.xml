@@ -2,12 +2,12 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_pressed="true">
         <shape android:shape="oval">
-            <solid android:color="#3A3A3F" />
+            <solid android:color="@color/classic_dock_button_pressed" />
         </shape>
     </item>
     <item>
         <shape android:shape="oval">
-            <solid android:color="#28282B" />
+            <solid android:color="@color/classic_dock_button" />
         </shape>
     </item>
 </selector>

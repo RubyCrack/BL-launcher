@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import android.content.Context
+import android.content.res.ColorStateList
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
@@ -110,7 +111,17 @@ class HomeClassicDashboardController(
     }
 
     fun setAccentColor(color: Int) {
+        val tint = ColorStateList.valueOf(color)
         binding.classicSpeedometer.setAccentColor(color)
+        binding.classicVolumeSeek.progressTintList = tint
+        binding.classicVolumeSeek.thumbTintList = tint
+        binding.musicProgress.progressTintList = tint
+        binding.btnSelectorMusica.imageTintList = tint
+        binding.btnPlayPause.imageTintList = tint
+        binding.btnVolumeDown.imageTintList = tint
+        binding.btnVolumeUp.imageTintList = tint
+        binding.txtMapEmoji.setTextColor(color)
+        binding.txtWeatherCity.setTextColor(color)
     }
 
     fun start() {
