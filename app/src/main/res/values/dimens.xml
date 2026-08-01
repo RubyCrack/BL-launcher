@@ -8,4 +8,11 @@
     <dimen name="settings_segment_option_width">100dp</dimen>
     <dimen name="settings_row_title_text_size">18sp</dimen>
     <dimen name="settings_option_text_size">16sp</dimen>
+
+    <dimen name="classic_dock_width">88dp</dimen>
+    <dimen name="classic_dock_button">56dp</dimen>
+    <dimen name="classic_surface_radius">28dp</dimen>
+    <dimen name="classic_card_radius">22dp</dimen>
+    <dimen name="classic_gap">12dp</dimen>
+    <dimen name="classic_screen_margin">12dp</dimen>
 </resources>

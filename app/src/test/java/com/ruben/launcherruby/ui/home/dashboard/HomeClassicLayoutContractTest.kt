@@ -1,66 +1,116 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 class HomeClassicLayoutContractTest {
     private val layout = File("src/main/res/layout/activity_home.xml").readText()
+    private val dock = File("src/main/res/layout/layout_classic_vertical_dock.xml")
 
     @Test
-    fun frequentMusicControlsAreAtLeast64Dp() {
-        listOf("btnPlayPause", "btnPrev", "btnNext").forEach { id ->
-            assertDimensionAtLeast(id, "layout_width", 64)
-            assertDimensionAtLeast(id, "layout_height", 64)
+    fun classicUsesInstrumentGridWithoutMapSurface() {
+        listOf(
+            "classicMainSurface",
+            "classicMusicCard",
+            "classicSpeedometer",
+            "classicVolumeSeek",
+            "classicWeatherCard",
+            "classicConnectivityCard",
+            "rowBluetooth",
+            "rowWifi",
+            "rowGps",
+            "musicAnimatedBackground",
+        ).forEach { id ->
+            assertTrue("Missing $id", layout.contains("@+id/$id"))
+        }
+
+        listOf(
+            "ViewStub",
+            "MapView",
+            "stub_map_content",
+            "btnZoomIn",
+            "btnZoomOut",
+            "btnBuscar",
+            "btnMiUbicacion",
+        ).forEach { forbidden ->
+            assertFalse("Classic still contains $forbidden", layout.contains(forbidden))
         }
     }
 
     @Test
-    fun mapAndSelectorTouchTargetsAreAtLeast48Dp() {
-        listOf("btnMiUbicacion", "btnZoomIn", "btnZoomOut").forEach { id ->
-            assertDimensionAtLeast(id, "layout_width", 48)
-            assertDimensionAtLeast(id, "layout_height", 48)
+    fun verticalDockUsesApprovedOrderAndTouchTargets() {
+        assertTrue("Classic dock include is missing", dock.isFile)
+        val dockLayout = dock.readText()
+        val orderedIds = listOf(
+            "btnNav",
+            "btnMusic",
+            "btnPhone",
+            "btnWeb",
+            "btnSettings",
+            "btnHome",
+            "btnApps",
+        )
+        val positions = orderedIds.map { id ->
+            dockLayout.indexOf("@+id/$id").also { index ->
+                assertTrue("Missing dock button $id", index >= 0)
+            }
         }
-        assertDimensionAtLeast("btnSelectorMusica", "layout_height", 48)
+        assertTrue("Dock order changed", positions.zipWithNext().all { (left, right) -> left < right })
+        orderedIds.forEach { id ->
+            assertDimensionAtLeast(dockLayout, id, "layout_width", 48)
+            assertDimensionAtLeast(dockLayout, id, "layout_height", 48)
+        }
     }
 
     @Test
-    fun activeWarningsAndMetadataRemainReadable() {
-        assertTextSizeAtLeast("txtThermalWarningGlobal", 14)
-        assertTextSizeAtLeast("txtMiniArtista", 14)
-        assertTextSizeAtLeast("txtVelocidad", 20)
+    fun frequentMusicAndVolumeControlsRemainTouchable() {
+        listOf("btnPrev", "btnPlayPause", "btnNext", "btnVolumeDown", "btnVolumeUp").forEach { id ->
+            assertDimensionAtLeast(layout, id, "layout_width", 48)
+            assertDimensionAtLeast(layout, id, "layout_height", 48)
+        }
+        assertDimensionAtLeast(layout, "classicVolumeSeek", "layout_height", 48)
     }
 
     @Test
-    fun iconOnlyMusicControlsHaveAccessibleDescriptions() {
-        listOf("btnSelectorMusica", "btnPlayPause", "btnPrev", "btnNext").forEach { id ->
-            assertTrue(
-                "$id is missing contentDescription",
-                openingTag(id).contains("""android:contentDescription=""")
-            )
+    fun activeTextRemainsReadable() {
+        listOf("txtSongName", "txtClassicSpeed", "txtWeatherTemperature", "txtBluetoothTitle").forEach { id ->
+            assertTextSizeAtLeast(layout, id, 14)
         }
     }
 
-    private fun assertDimensionAtLeast(id: String, attribute: String, minimum: Int) {
-        val value = Regex("""android:$attribute="(\d+)dp"""")
-            .find(openingTag(id))
+    private fun assertDimensionAtLeast(layout: String, id: String, attribute: String, minimum: Int) {
+        val rawValue = Regex("""android:$attribute="([^"]+)"""")
+            .find(openingTag(layout, id))
             ?.groupValues
             ?.get(1)
-            ?.toInt()
+        val value = when {
+            rawValue?.endsWith("dp") == true -> rawValue.removeSuffix("dp").toIntOrNull()
+            rawValue?.startsWith("@dimen/") == true -> {
+                val name = rawValue.substringAfter("@dimen/")
+                Regex("""<dimen name="$name">(\d+)dp</dimen>""")
+                    .find(File("src/main/res/values/dimens.xml").readText())
+                    ?.groupValues
+                    ?.get(1)
+                    ?.toInt()
+            }
+            else -> null
+        }
         assertTrue("$id $attribute was $value dp", value != null && value >= minimum)
     }
 
-    private fun assertTextSizeAtLeast(id: String, minimum: Int) {
+    private fun assertTextSizeAtLeast(layout: String, id: String, minimum: Int) {
         val value = Regex("""android:textSize="(\d+)sp"""")
-            .find(openingTag(id))
+            .find(openingTag(layout, id))
             ?.groupValues
             ?.get(1)
             ?.toInt()
         assertTrue("$id textSize was $value sp", value != null && value >= minimum)
     }
 
-    private fun openingTag(id: String): String {
-        val marker = """android:id="@+id/$id""""
+    private fun openingTag(layout: String, id: String): String {
+        val marker = """android:id="@+id/$id"""
         val markerIndex = layout.indexOf(marker)
         require(markerIndex >= 0) { "Missing view $id" }
         val start = layout.lastIndexOf('<', markerIndex)

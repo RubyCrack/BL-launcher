@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="@dimen/classic_dock_width"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_classic_dock_rail"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingTop="14dp"
+    android:paddingBottom="14dp">
+
+    <androidx.appcompat.widget.AppCompatImageButton
+        android:id="@+id/btnNav"
+        android:layout_width="@dimen/classic_dock_button"
+        android:layout_height="@dimen/classic_dock_button"
+        android:background="@drawable/bg_classic_dock_button"
+        android:contentDescription="Navegación"
+        android:padding="15dp"
+        app:srcCompat="@drawable/ic_navigation"
+        app:tint="@color/classic_text_primary" />
+
+    <androidx.appcompat.widget.AppCompatImageButton
+        android:id="@+id/btnMusic"
+        android:layout_width="@dimen/classic_dock_button"
+        android:layout_height="@dimen/classic_dock_button"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_classic_dock_button"
+        android:contentDescription="Música"
+        android:padding="15dp"
+        app:srcCompat="@drawable/ic_music_note"
+        app:tint="@color/classic_text_primary" />
+
+    <androidx.appcompat.widget.AppCompatImageButton
+        android:id="@+id/btnPhone"
+        android:layout_width="@dimen/classic_dock_button"
+        android:layout_height="@dimen/classic_dock_button"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_classic_dock_button"
+        android:contentDescription="Teléfono"
+        android:padding="15dp"
+        app:srcCompat="@drawable/ic_telefono"
+        app:tint="@color/classic_text_primary" />
+
+    <androidx.appcompat.widget.AppCompatImageButton
+        android:id="@+id/btnWeb"
+        android:layout_width="@dimen/classic_dock_button"
+        android:layout_height="@dimen/classic_dock_button"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_classic_dock_button"
+        android:contentDescription="Buscar en la web"
+        android:padding="15dp"
+        app:srcCompat="@android:drawable/ic_menu_search"
+        app:tint="@color/classic_text_primary" />
+
+    <androidx.appcompat.widget.AppCompatImageButton
+        android:id="@+id/btnSettings"
+        android:layout_width="@dimen/classic_dock_button"
+        android:layout_height="@dimen/classic_dock_button"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_classic_dock_button"
+        android:contentDescription="Ajustes"
+        android:padding="15dp"
+        app:srcCompat="@drawable/ic_setting_custom"
+        app:tint="@color/classic_text_primary" />
+
+    <androidx.appcompat.widget.AppCompatImageButton
+        android:id="@+id/btnHome"
+        android:layout_width="@dimen/classic_dock_button"
+        android:layout_height="@dimen/classic_dock_button"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_classic_dock_button"
+        android:contentDescription="Optimizador"
+        android:padding="14dp"
+        app:srcCompat="@drawable/ic_rocket"
+        app:tint="@color/classic_text_primary" />
+
+    <Space
+        android:layout_width="1dp"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <androidx.appcompat.widget.AppCompatImageButton
+        android:id="@+id/btnApps"
+        android:layout_width="@dimen/classic_dock_button"
+        android:layout_height="@dimen/classic_dock_button"
+        android:background="@drawable/bg_classic_dock_button"
+        android:contentDescription="Aplicaciones"
+        android:padding="14dp"
+        app:srcCompat="@drawable/ic_grid"
+        app:tint="@color/classic_text_primary" />
+
+</LinearLayout>
