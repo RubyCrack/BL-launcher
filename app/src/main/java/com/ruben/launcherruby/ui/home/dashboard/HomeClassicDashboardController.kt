@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.home.dashboard
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.view.View
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
@@ -86,13 +87,15 @@ class HomeClassicDashboardController(
             views.btnSettings = btnSettings
         }
 
-        views.iconGps = binding.iconGps
-        views.iconBluetooth = binding.iconBluetooth
         binding.classicWeatherCard.setOnClickListener { onWeatherRefresh() }
     }
 
     fun renderSpeed(speedKmh: Int?) {
         binding.classicSpeedometer.setSpeed(speedKmh)
+    }
+
+    fun setSpeedVisible(visible: Boolean) {
+        binding.classicSpeedCard.visibility = if (visible) View.VISIBLE else View.INVISIBLE
     }
 
     fun renderWeather(state: WeatherUiState) {

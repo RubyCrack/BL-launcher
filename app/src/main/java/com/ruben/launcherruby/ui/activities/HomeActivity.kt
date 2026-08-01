@@ -64,6 +64,7 @@ import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
+import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedSourceCoordinator
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.startup.HomeEntryPresentationPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeSecondaryReleaseReason
@@ -179,6 +180,7 @@ class HomeActivity : AppCompatActivity() {
     // Grupos ya migrados: Performance gauges.
     private val views = HomeViews()
     private var classicDashboard: HomeClassicDashboardController? = null
+    private val classicSpeedSource = ClassicSpeedSourceCoordinator()
 
     // ── Variables Globales ──────────────────────────────────────────────────
     private val prefs: SharedPreferences by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
@@ -399,7 +401,9 @@ class HomeActivity : AppCompatActivity() {
             lifecycleScope,
             isActivityDestroyed = { isDestroyed || isFinishing },
             updateSpeedText = {
-                classicDashboard?.renderSpeed(it.toIntOrNull())
+                classicSpeedSource.onGps(it).let { update ->
+                    if (update.shouldRender) classicDashboard?.renderSpeed(update.speedKmh)
+                }
                 views.txtVelocidad?.text = it
             },
             updateMapPosition = { loc -> mapFusionController.onGpsLocation(loc) },
@@ -1038,6 +1042,7 @@ class HomeActivity : AppCompatActivity() {
         aplicarPerformanceTachoWidget()
         val showSpeed = prefsCache.velocimetroVisible &&
             !(performanceUi != null && performanceSafetyWidgetActive)
+        classicDashboard?.setSpeedVisible(showSpeed)
         views.txtVelocidad?.visibility = if (showSpeed) View.VISIBLE else View.GONE
         views.txtKmh?.visibility = if (showSpeed) View.VISIBLE else View.GONE
         _modoNocheForzado = profilePrefs.getString(
@@ -1490,12 +1495,10 @@ class HomeActivity : AppCompatActivity() {
 
     private fun actualizarRpmVisual(state: TelemetryUiState) {
         val ahora = android.os.SystemClock.uptimeMillis()
-        if (
-            state.status == LauncherEventBus.TelemetryStatus.CANBUS ||
-            state.status == LauncherEventBus.TelemetryStatus.TORQUE ||
-            state.status == LauncherEventBus.TelemetryStatus.HYBRID
-        ) {
-            classicDashboard?.renderSpeed(state.speed)
+        classicSpeedSource.onTelemetry(state.status, state.speed).let { update ->
+            if (update.shouldRender) {
+                classicDashboard?.renderSpeed(update.speedKmh)
+            }
         }
 
         if (state.rpmText != cacheUltimasRpm) {

@@ -32,6 +32,7 @@ class HomeClassicDashboardControllerContractTest {
             "HomeClassicConnectivityController(",
             "binding.classicSpeedometer.setSpeed(",
             "binding.classicSpeedometer.setAccentColor(",
+            "binding.classicSpeedCard.visibility",
             "binding.classicVolumeSeek.progressTintList",
             "binding.btnSelectorMusica.imageTintList",
             "binding.txtPhoneStatus.setTextColor(color)",
@@ -39,6 +40,8 @@ class HomeClassicDashboardControllerContractTest {
             "views.btnShuffle =",
             "views.btnRepeat =",
         ).forEach { assertTrue("Missing controller ownership $it", controller.contains(it)) }
+        assertFalse(controller.contains("views.iconGps ="))
+        assertFalse(controller.contains("views.iconBluetooth ="))
     }
 
     @Test
