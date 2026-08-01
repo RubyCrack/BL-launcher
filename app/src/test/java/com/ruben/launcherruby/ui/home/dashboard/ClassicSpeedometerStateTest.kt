@@ -20,6 +20,17 @@ class ClassicSpeedometerStateTest {
     }
 
     @Test
+    fun analogNeedleUsesThe180KmhBoundary() {
+        val atLimit = ClassicSpeedometerState.from(180)
+        val aboveLimit = ClassicSpeedometerState.from(181)
+
+        assertEquals(180, atLimit.needleSpeedKmh)
+        assertEquals(1f, atLimit.needleFraction)
+        assertEquals(180, aboveLimit.needleSpeedKmh)
+        assertEquals(1f, aboveLimit.needleFraction)
+    }
+
+    @Test
     fun negativeSpeedUsesNeutralState() {
         assertEquals(ClassicSpeedometerState("--", 0, 0f), ClassicSpeedometerState.from(-1))
     }
