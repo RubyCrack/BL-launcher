@@ -7,15 +7,11 @@ import org.junit.Test
 class HomeMapSurfacePolicyTest {
 
     @Test
-    fun performanceDoesNotRequireMap() {
-        assertFalse(HomeMapSurfacePolicy.requiresMap("performance"))
-    }
-
-    @Test
-    fun classicCardAndUnknownRequireMap() {
-        assertTrue(HomeMapSurfacePolicy.requiresMap("classic"))
+    fun onlyCardRequiresMap() {
+        assertFalse(HomeMapSurfacePolicy.requiresMap("classic"))
         assertTrue(HomeMapSurfacePolicy.requiresMap("card"))
-        assertTrue(HomeMapSurfacePolicy.requiresMap("unknown"))
-        assertTrue(HomeMapSurfacePolicy.requiresMap(null))
+        assertFalse(HomeMapSurfacePolicy.requiresMap("performance"))
+        assertFalse(HomeMapSurfacePolicy.requiresMap("unknown"))
+        assertFalse(HomeMapSurfacePolicy.requiresMap(null))
     }
 }
