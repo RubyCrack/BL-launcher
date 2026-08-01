@@ -494,7 +494,7 @@ Expected: PASS and ViewBinding generation succeeds.
 - [ ] **Step 7: Commit the visual surface**
 
 ```bash
-git add app/src/main/res/layout/activity_home.xml app/src/main/res/layout/layout_classic_vertical_dock.xml app/src/main/res/drawable app/src/main/res/values/colors.xml app/src/main/res/values/dimens.xml app/src/test/java/com/ruben/launcherruby/ui/home/dashboard/HomeClassicLayoutContractTest.kt app/src/test/java/com/ruben/launcherruby/ui/home/dashboard/HomeClassicBindingContractTest.kt
+git add app/src/main/res/layout/activity_home.xml app/src/main/res/layout/layout_classic_vertical_dock.xml app/src/main/res/drawable/bg_classic_main_surface.xml app/src/main/res/drawable/bg_classic_dock_rail.xml app/src/main/res/drawable/bg_classic_card.xml app/src/main/res/drawable/bg_classic_dock_button.xml app/src/main/res/drawable/bg_classic_volume_track.xml app/src/main/res/values/colors.xml app/src/main/res/values/dimens.xml app/src/test/java/com/ruben/launcherruby/ui/home/dashboard/HomeClassicLayoutContractTest.kt app/src/test/java/com/ruben/launcherruby/ui/home/dashboard/HomeClassicBindingContractTest.kt
 git commit -m "feat: replace classic with instrument dashboard"
 ```
 
