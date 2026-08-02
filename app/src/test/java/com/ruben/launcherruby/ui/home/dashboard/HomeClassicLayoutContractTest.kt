@@ -64,6 +64,35 @@ class HomeClassicLayoutContractTest {
             assertDimensionAtLeast(dockLayout, id, "layout_width", 48)
             assertDimensionAtLeast(dockLayout, id, "layout_height", 48)
         }
+
+        val primaryActions = elementBlock(dockLayout, "classicDockPrimaryActions")
+        assertTrue(primaryActions.contains("android:gravity=\"center\""))
+        assertTrue(primaryActions.contains("android:layout_weight=\"1\""))
+        assertFalse(primaryActions.contains("@+id/btnApps"))
+        assertTrue(openingTag(dockLayout, "btnSettings").contains("@drawable/ic_classic_settings"))
+    }
+
+    @Test
+    fun classicMusicUsesFullBleedBackgroundAndFiveStableControls() {
+        val backgroundPosition = layout.indexOf("@+id/musicAnimatedBackground")
+        val contentPosition = layout.indexOf("@+id/musicWidget")
+        assertTrue("Gradient must be behind the padded content", backgroundPosition < contentPosition)
+        assertTrue(openingTag(layout, "musicAnimatedBackground").contains("layout_width=\"match_parent\""))
+        assertTrue(openingTag(layout, "musicAnimatedBackground").contains("layout_height=\"match_parent\""))
+        assertTrue(openingTag(layout, "musicWidget").contains("android:padding=\"14dp\""))
+
+        val controls = elementBlock(layout, "controlsLayout")
+        val orderedIds = listOf("btnShuffle", "btnPrev", "btnPlayPause", "btnNext", "btnRepeat")
+        val positions = orderedIds.map { controls.indexOf("@+id/$it") }
+        assertTrue("Music controls are missing", positions.all { it >= 0 })
+        assertTrue("Music controls order changed", positions.zipWithNext().all { (left, right) -> left < right })
+        orderedIds.forEach { id ->
+            assertDimensionAtLeast(layout, id, "layout_width", 48)
+            assertDimensionAtLeast(layout, id, "layout_height", 48)
+        }
+        assertTrue(openingTag(layout, "btnShuffle").contains("@drawable/ic_classic_shuffle"))
+        assertTrue(openingTag(layout, "btnRepeat").contains("@drawable/ic_classic_repeat"))
+        assertDimensionAtLeast(layout, "progressContainer", "layout_height", 48)
     }
 
     @Test
@@ -118,5 +147,14 @@ class HomeClassicLayoutContractTest {
         val start = layout.lastIndexOf('<', markerIndex)
         val end = layout.indexOf('>', markerIndex)
         return layout.substring(start, end + 1)
+    }
+
+    private fun elementBlock(layout: String, id: String): String {
+        val opening = openingTag(layout, id)
+        val start = layout.indexOf(opening)
+        val tagName = opening.substringAfter('<').takeWhile { !it.isWhitespace() && it != '>' }
+        val end = layout.indexOf("</$tagName>", start)
+        require(end >= 0) { "Missing closing tag for $id" }
+        return layout.substring(start, end + tagName.length + 3)
     }
 }

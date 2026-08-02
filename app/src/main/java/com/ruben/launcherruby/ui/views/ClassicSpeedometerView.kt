@@ -161,12 +161,12 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         val contentHeight = (h - paddingTop - paddingBottom).toFloat()
         radius = min(
             contentWidth / 2f,
-            contentHeight / (1f + DIAL_TOP_INSET_FRACTION)
+            contentHeight / (1f + DIAL_BOTTOM_INSET_FRACTION)
         ) * DIAL_RADIUS_FRACTION
         if (radius <= 0f) return
 
         centerX = paddingLeft + contentWidth / 2f
-        centerY = paddingTop + radius * DIAL_TOP_INSET_FRACTION
+        centerY = paddingTop + contentHeight - radius * DIAL_BOTTOM_INSET_FRACTION
         arcBounds.set(centerX - radius, centerY - radius, centerX + radius, centerY + radius)
 
         val density = resources.displayMetrics.density
@@ -252,19 +252,19 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         private const val POINTS_PER_TICK = 4
         private const val POINTS_PER_LABEL = 2
 
-        private const val DIAL_RADIUS_FRACTION = 0.96f
-        private const val DIAL_TOP_INSET_FRACTION = 0.08f
+        private const val DIAL_RADIUS_FRACTION = 0.92f
+        private const val DIAL_BOTTOM_INSET_FRACTION = 0.08f
         private const val ARC_STROKE_FRACTION = 0.018f
         private const val TICK_STROKE_FRACTION = 0.012f
         private const val MAJOR_TICK_FRACTION = 0.13f
         private const val MINOR_TICK_FRACTION = 0.065f
-        private const val LABEL_RADIUS_FRACTION = 0.73f
-        private const val VALUE_CENTER_FRACTION = 0.47f
-        private const val UNIT_CENTER_FRACTION = 0.63f
+        private const val LABEL_RADIUS_FRACTION = 0.78f
+        private const val VALUE_CENTER_FRACTION = -0.48f
+        private const val UNIT_CENTER_FRACTION = -0.29f
         private const val SCALE_TEXT_SIZE_FRACTION = 0.10f
-        private const val VALUE_TEXT_SIZE_FRACTION = 0.28f
+        private const val VALUE_TEXT_SIZE_FRACTION = 0.30f
         private const val UNIT_TEXT_SIZE_FRACTION = 0.09f
-        private const val NEEDLE_LENGTH_FRACTION = 0.68f
+        private const val NEEDLE_LENGTH_FRACTION = 0.72f
         private const val NEEDLE_TAIL_FRACTION = 0.10f
         private const val NEEDLE_BASE_HALF_WIDTH_FRACTION = 0.028f
         private const val HUB_RADIUS_FRACTION = 0.045f

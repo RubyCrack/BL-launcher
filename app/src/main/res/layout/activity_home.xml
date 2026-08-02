@@ -92,22 +92,18 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/txtClockMap">
 
+            <com.ruben.launcherruby.ui.views.AnimatedGradientView
+                android:id="@+id/musicAnimatedBackground"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:alpha="0.72" />
+
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/musicWidget"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipChildren="true"
                 android:padding="14dp">
-
-                <com.ruben.launcherruby.ui.views.AnimatedGradientView
-                    android:id="@+id/musicAnimatedBackground"
-                    android:layout_width="0dp"
-                    android:layout_height="0dp"
-                    android:alpha="0.72"
-                    app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent" />
 
                 <ImageView
                     android:id="@+id/albumGlowView"
@@ -194,16 +190,16 @@
                     android:id="@+id/progressContainer"
                     android:layout_width="0dp"
                     android:layout_height="48dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="4dp"
                     app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintStart_toStartOf="@id/txtSongName"
-                    app:layout_constraintTop_toBottomOf="@id/txtArtistAndAlbum">
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toBottomOf="@id/cardAlbum">
 
                     <ProgressBar
                         android:id="@+id/musicProgress"
                         style="?android:attr/progressBarStyleHorizontal"
                         android:layout_width="match_parent"
-                        android:layout_height="8dp"
+                        android:layout_height="10dp"
                         android:layout_gravity="center_vertical"
                         android:max="1000"
                         android:progress="360"
@@ -254,8 +250,8 @@
 
                 <LinearLayout
                     android:id="@+id/controlsLayout"
-                    android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="64dp"
                     android:gravity="center"
                     android:orientation="horizontal"
                     app:layout_constraintBottom_toBottomOf="parent"
@@ -266,16 +262,18 @@
                         android:id="@+id/btnShuffle"
                         android:layout_width="48dp"
                         android:layout_height="48dp"
+                        android:layout_marginHorizontal="4dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="Aleatorio"
                         android:padding="13dp"
-                        android:src="@drawable/ic_shuffle"
+                        android:src="@drawable/ic_classic_shuffle"
                         app:tint="@color/classic_text_secondary" />
 
                     <ImageButton
                         android:id="@+id/btnPrev"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:layout_marginHorizontal="4dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="Anterior"
                         android:padding="15dp"
@@ -284,8 +282,9 @@
 
                     <ImageButton
                         android:id="@+id/btnPlayPause"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:layout_marginHorizontal="4dp"
                         android:background="@drawable/bg_classic_dock_button"
                         android:contentDescription="Reproducir o pausar"
                         android:padding="15dp"
@@ -294,8 +293,9 @@
 
                     <ImageButton
                         android:id="@+id/btnNext"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:layout_marginHorizontal="4dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="Siguiente"
                         android:padding="15dp"
@@ -306,10 +306,11 @@
                         android:id="@+id/btnRepeat"
                         android:layout_width="48dp"
                         android:layout_height="48dp"
+                        android:layout_marginHorizontal="4dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="Repetir"
                         android:padding="13dp"
-                        android:src="@drawable/ic_repeat"
+                        android:src="@drawable/ic_classic_repeat"
                         app:tint="@color/classic_text_secondary" />
                 </LinearLayout>
 
@@ -424,7 +425,7 @@
                     android:id="@+id/classicSpeedometer"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:layout_marginTop="18dp"
+                    android:layout_marginTop="28dp"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp" />
             </FrameLayout>

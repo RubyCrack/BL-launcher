@@ -44,4 +44,19 @@ class ClassicSpeedometerViewContractTest {
         assertTrue(source.contains("R.string.classic_speedometer_no_data"))
         assertTrue(source.contains("R.string.classic_speedometer_value"))
     }
+
+    @Test
+    fun dialUsesLowerCenterForAVisibleUpperSemicircle() {
+        val sizeChanged = source.substringAfter("override fun onSizeChanged")
+            .substringBefore("private fun drawNeedle")
+
+        assertTrue(source.contains("private const val ARC_START_DEGREES = 180f"))
+        assertTrue(source.contains("private const val ARC_SWEEP_DEGREES = 180f"))
+        assertTrue(source.contains("private const val TICK_COUNT = 19"))
+        assertTrue(sizeChanged.contains("centerY = paddingTop + contentHeight -"))
+        assertTrue(sizeChanged.contains("DIAL_BOTTOM_INSET_FRACTION"))
+        assertFalse(sizeChanged.contains("DIAL_TOP_INSET_FRACTION"))
+        assertTrue(source.contains("VALUE_CENTER_FRACTION = -"))
+        assertTrue(source.contains("UNIT_CENTER_FRACTION = -"))
+    }
 }

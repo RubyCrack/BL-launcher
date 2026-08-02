@@ -49,4 +49,15 @@ class HomeClassicDashboardControllerContractTest {
         listOf("b.btnMiUbicacion", "b.btnZoomIn", "b.btnZoomOut", "b.btnBuscar")
             .forEach { assertFalse("Classic still binds $it", activity.contains(it)) }
     }
+
+    @Test
+    fun classicMusicModePresentationDoesNotLeakIntoCardDashboard() {
+        val renderer = activity.substringAfter("private fun actualizarShuffleRepeat")
+            .substringBefore("private fun colorAcentoActual")
+
+        assertTrue(renderer.contains("val useClassicPresentation = classicDashboard != null"))
+        assertTrue(renderer.contains("if (useClassicPresentation)"))
+        assertTrue(renderer.contains("R.drawable.ic_repeat_one"))
+        assertTrue(renderer.contains("R.drawable.ic_classic_repeat_one"))
+    }
 }

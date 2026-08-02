@@ -58,6 +58,7 @@ import com.ruben.launcherruby.ui.home.music.HomeMusicTextController
 import com.ruben.launcherruby.ui.home.HomePhoneCardController
 import com.ruben.launcherruby.ui.home.music.HomeRadioWaveController
 import com.ruben.launcherruby.ui.home.music.HomeMusicUiController
+import com.ruben.launcherruby.ui.home.music.MusicModeControlsPolicy
 import com.ruben.launcherruby.ui.home.music.HomeAlbumArtController
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViews
@@ -1972,24 +1973,54 @@ class HomeActivity : AppCompatActivity() {
         val esRadio = musicManager.esRadioActiva()
         val accent = colorAcentoActual()
         val tenue = 0x80FFFFFF.toInt()
+        val useClassicPresentation = classicDashboard != null
+        val presentation = if (useClassicPresentation) {
+            MusicModeControlsPolicy.resolve(
+                packageName = state.paqueteApp,
+                isRadio = esRadio,
+                supportsShuffle = state.soportaShuffle,
+                supportsRepeat = state.soportaRepeat
+            )
+        } else {
+            MusicModeControlsPolicy.Presentation(
+                showShuffle = !esRadio && state.soportaShuffle,
+                enableShuffle = state.soportaShuffle,
+                showRepeat = !esRadio && state.soportaRepeat,
+                enableRepeat = state.soportaRepeat
+            )
+        }
+        val repeatOneIcon = if (useClassicPresentation) {
+            R.drawable.ic_classic_repeat_one
+        } else {
+            R.drawable.ic_repeat_one
+        }
+        val repeatIcon = if (useClassicPresentation) {
+            R.drawable.ic_classic_repeat
+        } else {
+            R.drawable.ic_repeat
+        }
         views.btnShuffle?.let { b ->
-            b.visibility = if (!esRadio && state.soportaShuffle) View.VISIBLE else View.GONE
+            b.visibility = if (presentation.showShuffle) View.VISIBLE else View.GONE
+            b.isEnabled = presentation.enableShuffle
+            b.alpha = if (presentation.enableShuffle) 1f else 0.45f
             b.imageTintList = android.content.res.ColorStateList.valueOf(if (state.shuffleOn) accent else tenue)
         }
         views.btnRepeat?.let { b ->
-            b.visibility = if (!esRadio && state.soportaRepeat) View.VISIBLE else View.GONE
+            b.visibility = if (presentation.showRepeat) View.VISIBLE else View.GONE
+            b.isEnabled = presentation.enableRepeat
+            b.alpha = if (presentation.enableRepeat) 1f else 0.45f
             when (state.repeatMode) {
                 android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ONE -> {
-                    b.setImageResource(R.drawable.ic_repeat_one)
+                    b.setImageResource(repeatOneIcon)
                     b.imageTintList = android.content.res.ColorStateList.valueOf(accent)
                 }
                 android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL,
                 android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_GROUP -> {
-                    b.setImageResource(R.drawable.ic_repeat)
+                    b.setImageResource(repeatIcon)
                     b.imageTintList = android.content.res.ColorStateList.valueOf(accent)
                 }
                 else -> {
-                    b.setImageResource(R.drawable.ic_repeat)
+                    b.setImageResource(repeatIcon)
                     b.imageTintList = android.content.res.ColorStateList.valueOf(tenue)
                 }
             }
