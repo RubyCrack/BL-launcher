@@ -13,6 +13,7 @@ class HomeClassicBindingContractTest {
             "imgAlbum",
             "txtSongName",
             "txtArtistAndAlbum",
+            "txtNextTrack",
             "imgAppActual",
             "btnPrev",
             "btnPlayPause",

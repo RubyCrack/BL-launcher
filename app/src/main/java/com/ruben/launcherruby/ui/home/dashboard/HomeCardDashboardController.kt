@@ -29,6 +29,7 @@ class HomeCardDashboardController(
         views.txtTiempoDock = binding.txtTiempoDock
         views.txtSongName = binding.txtSongName
         views.txtArtistAndAlbum = binding.txtArtistAndAlbum
+        views.txtNextTrack = null
         views.imgAppActual = binding.imgAppActual
         views.btnPlayPause = binding.btnPlayPause
         views.imgAlbum = binding.imgAlbum

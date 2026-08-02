@@ -56,7 +56,7 @@ class HomeAlbumArtController(
     private val isActivityDestroyed: () -> Boolean,
     private val onApplyTheme: () -> Unit,
     private val onApplyCanvasMode: () -> Unit,
-    private val onApplyProgressColor: (Int) -> Unit,
+    private val onApplyProgressColor: (Int, Int) -> Unit,
     private val onSyncLeds: (Int?) -> Unit,
     private val accentColor: () -> Int,
     private val decorativeEffectsAllowed: () -> Boolean = { true }
@@ -582,14 +582,14 @@ class HomeAlbumArtController(
             } else {
                 views.backgroundGradient?.clearColorFilter()
             }
-            onApplyProgressColor(result.vibrant)
+            onApplyProgressColor(result.vibrant, result.dimmed)
             views.radioWaveView?.setColor(result.vibrant)
             if (decorativeEffectsAllowed()) onSyncLeds(result.led)
         } else {
             dynamicMusicPaletteApplied = false
             onApplyTheme()
             val themeColor = accentColor()
-            onApplyProgressColor(themeColor)
+            onApplyProgressColor(themeColor, DEFAULT_PROGRESS_BACKGROUND)
             views.radioWaveView?.setColor(themeColor)
             if (decorativeEffectsAllowed()) onSyncLeds(themeColor)
         }
@@ -605,4 +605,8 @@ class HomeAlbumArtController(
         val bitmapGeneration: Int,
         val esCaratulaParaPalette: Boolean
     )
+
+    private companion object {
+        private const val DEFAULT_PROGRESS_BACKGROUND = 0xFF1C1C1F.toInt()
+    }
 }

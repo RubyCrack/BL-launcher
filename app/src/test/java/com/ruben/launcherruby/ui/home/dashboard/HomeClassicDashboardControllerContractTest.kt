@@ -12,6 +12,9 @@ class HomeClassicDashboardControllerContractTest {
     private val controller = File(
         "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeClassicDashboardController.kt"
     ).readText()
+    private val cardController = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeCardDashboardController.kt"
+    ).readText()
 
     @Test
     fun activityDelegatesClassicOwnership() {
@@ -59,5 +62,24 @@ class HomeClassicDashboardControllerContractTest {
         assertTrue(renderer.contains("if (useClassicPresentation)"))
         assertTrue(renderer.contains("R.drawable.ic_repeat_one"))
         assertTrue(renderer.contains("R.drawable.ic_classic_repeat_one"))
+    }
+
+    @Test
+    fun nextTrackAndGlowRemainExclusiveToClassic() {
+        assertTrue(controller.contains("views.txtNextTrack = binding.txtNextTrack"))
+        assertTrue(controller.contains("views.albumGlowView = null"))
+        assertTrue(cardController.contains("views.txtNextTrack = null"))
+        assertTrue(activity.contains("if (ui is Binding.Classic)"))
+        assertTrue(activity.contains("musicManager.nextTrack.collectLatest"))
+    }
+
+    @Test
+    fun activityOwnsAdaptiveClassicProgressColor() {
+        assertFalse(controller.contains("binding.musicProgress.progressTintList = tint"))
+        assertTrue(
+            activity.contains(
+                "aplicarColorProgreso(themeColors.accent, CLASSIC_PROGRESS_BACKGROUND)"
+            )
+        )
     }
 }

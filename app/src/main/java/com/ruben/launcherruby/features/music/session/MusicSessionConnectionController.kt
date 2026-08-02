@@ -22,6 +22,7 @@ internal class MusicSessionConnectionController(
     private val onControllerChanged: (MediaController?) -> Unit,
     private val onMetadataChanged: (MediaController?) -> Unit,
     private val onPlaybackChanged: (MediaController?) -> Unit,
+    private val onQueueChanged: (MediaController?) -> Unit,
     private val onShuffleChanged: () -> Unit,
     private val onRepeatChanged: () -> Unit
 ) {
@@ -46,6 +47,10 @@ internal class MusicSessionConnectionController(
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             onPlaybackChanged(activeController)
+        }
+
+        override fun onQueueChanged(queue: MutableList<android.media.session.MediaSession.QueueItem>?) {
+            onQueueChanged(activeController)
         }
     }
 
@@ -120,5 +125,6 @@ internal class MusicSessionConnectionController(
         activeController?.registerCallback(mediaCallback, mainHandler)
         compatController?.registerCallback(compatCallback, mainHandler)
         onControllerChanged(next)
+        onQueueChanged(next)
     }
 }

@@ -59,6 +59,8 @@ import com.ruben.launcherruby.ui.home.HomePhoneCardController
 import com.ruben.launcherruby.ui.home.music.HomeRadioWaveController
 import com.ruben.launcherruby.ui.home.music.HomeMusicUiController
 import com.ruben.launcherruby.ui.home.music.MusicModeControlsPolicy
+import com.ruben.launcherruby.ui.home.music.NextTrackTextFormatter
+import com.ruben.launcherruby.ui.home.music.MusicProgressContrastResolver
 import com.ruben.launcherruby.ui.home.music.HomeAlbumArtController
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViews
@@ -1231,6 +1233,7 @@ class HomeActivity : AppCompatActivity() {
                 val b = u.b
                 views.txtClock = b.txtWeatherTimeCruise; views.txtVelocidad = b.txtVelocidadPerf; views.txtTiempoDock = null
                 views.txtSongName = null; views.txtArtistAndAlbum = null; views.imgAppActual = null
+                views.txtNextTrack = null
                 views.btnPlayPause = null; views.imgAlbum = b.albumArtCruise; views.albumCard = b.cardAlbumCruise; views.musicWidget = null
                 views.albumGlowView = null
                 views.musicProgress = null; views.musicProgressBlock = null; views.musicProgressRing = null; views.btnSelectorMusica = null
@@ -1397,6 +1400,9 @@ class HomeActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { viewModel.musicUiState.collectLatest { onMusicUiStateChanged(it) } }
                 launch { musicManager.state.collectLatest { onMusicStateChanged(it) } }
+                if (ui is Binding.Classic) {
+                    launch { musicManager.nextTrack.collectLatest { onNextTrackChanged(it) } }
+                }
                 launch { viewModel.weatherUiState.collectLatest { onWeatherUiStateChanged(it) } }
                 launch { viewModel.telemetryUiState.collectLatest { onTelemetryUiStateChanged(it) } }
                 launch { musicManager.artworkPublicationFlow.collectLatest { publication ->
@@ -1677,6 +1683,13 @@ class HomeActivity : AppCompatActivity() {
         registrarPosicionControles(state)
     }
 
+    private fun onNextTrackChanged(nextTrack: com.ruben.launcherruby.features.music.queue.NextTrack?) {
+        val view = views.txtNextTrack ?: return
+        val text = NextTrackTextFormatter.format(nextTrack)
+        view.text = text.orEmpty()
+        view.visibility = if (text == null) View.GONE else View.VISIBLE
+    }
+
     /**
      * INSTRUMENTACIÓN BUG #1 (al cambiar de canción la fila de controles "se va para abajo" y deja
      * de responder). Tras el layout pass posterior al cambio de estado, registra la Y en pantalla,
@@ -1893,7 +1906,11 @@ class HomeActivity : AppCompatActivity() {
             if (wallpaperVisible) null else views.backgroundGradient,
             accent
         )
-        classicDashboard?.setAccentColor(ThemeManager.getThemeColors(tema).accent)
+        val themeColors = ThemeManager.getThemeColors(tema)
+        classicDashboard?.let { dashboard ->
+            dashboard.setAccentColor(themeColors.accent)
+            aplicarColorProgreso(themeColors.accent, CLASSIC_PROGRESS_BACKGROUND)
+        }
         views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         mapManager?.notificarCambioTemaLauncher()
         if (!applyMotion) {
@@ -2032,20 +2049,25 @@ class HomeActivity : AppCompatActivity() {
         return ThemeManager.getThemeColors(themeName).accent
     }
 
-    private fun aplicarColorProgreso(color: Int) {
-        val tint = android.content.res.ColorStateList.valueOf(color)
+    private fun aplicarColorProgreso(color: Int, backgroundColor: Int) {
+        val classicColors = if (classicDashboard != null) {
+            MusicProgressContrastResolver.resolve(color, backgroundColor)
+        } else {
+            null
+        }
+        val activeColor = classicColors?.active ?: color
+        val tint = android.content.res.ColorStateList.valueOf(activeColor)
         views.musicProgress?.progressTintList = tint
 
-        // WOW Factor: Sincronizar el "track" vacío con el mismo color al 20% de opacidad
-        // para que contraste siempre correctamente con fondos oscuros.
-        val trackColor = androidx.core.graphics.ColorUtils.setAlphaComponent(color, 51)
+        val trackColor = classicColors?.track
+            ?: androidx.core.graphics.ColorUtils.setAlphaComponent(color, 51)
         val trackTint = android.content.res.ColorStateList.valueOf(trackColor)
         views.musicProgress?.progressBackgroundTintList = trackTint
 
-        views.musicProgressBlock?.setProgressColor(color)
+        views.musicProgressBlock?.setProgressColor(activeColor)
         views.musicProgressBlock?.setTrackColor(trackColor)
 
-        views.musicProgressRing?.setProgressColor(color)
+        views.musicProgressRing?.setProgressColor(activeColor)
         views.musicProgressRing?.setTrackColor(trackColor)
     }
 
@@ -2359,6 +2381,7 @@ class HomeActivity : AppCompatActivity() {
 
         private val COLOR_TEXT_WARNING  = "#FFFF7043".toColorInt()
         private val COLOR_TEXT_MUTED    = "#66FFFFFF".toColorInt()
+        private val CLASSIC_PROGRESS_BACKGROUND = 0xFF1C1C1F.toInt()
 
         private const val REQ_RECORD_AUDIO = 1001
         private const val REQ_CAN_LOG_WRITE_STORAGE = 1002

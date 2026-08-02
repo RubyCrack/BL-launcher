@@ -96,6 +96,26 @@ class HomeClassicLayoutContractTest {
     }
 
     @Test
+    fun classicMusicMetadataIsReadableAndAlbumGlowDoesNotLookSelected() {
+        assertTrue(openingTag(layout, "txtSongName").contains("android:textSize=\"22sp\""))
+        assertTrue(openingTag(layout, "txtArtistAndAlbum").contains("android:textSize=\"16sp\""))
+        assertTrue(openingTag(layout, "txtNextTrack").contains("android:textSize=\"14sp\""))
+        assertTrue(openingTag(layout, "txtNextTrack").contains("android:visibility=\"gone\""))
+        assertTrue(openingTag(layout, "albumGlowView").contains("android:visibility=\"gone\""))
+    }
+
+    @Test
+    fun classicProgressUsesContrastCapsuleBehindEveryStyle() {
+        val basePosition = layout.indexOf("@+id/musicProgressContrastBase\"")
+        val linePosition = layout.indexOf("@+id/musicProgress\"")
+        assertTrue("Contrast base must be behind progress views", basePosition in 0 until linePosition)
+        assertTrue(
+            openingTag(layout, "musicProgressContrastBase")
+                .contains("@drawable/bg_classic_music_progress_contrast")
+        )
+    }
+
+    @Test
     fun frequentMusicAndVolumeControlsRemainTouchable() {
         listOf("btnPrev", "btnPlayPause", "btnNext", "btnVolumeDown", "btnVolumeUp").forEach { id ->
             assertDimensionAtLeast(layout, id, "layout_width", 48)

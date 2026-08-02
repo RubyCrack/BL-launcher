@@ -69,6 +69,7 @@ class HomeViews {
     // ── Widget de música ──────────────────────────────────────────────────
     var txtSongName:        TextView? = null
     var txtArtistAndAlbum:  TextView? = null
+    var txtNextTrack:       TextView? = null
     var imgAppActual:       ImageView? = null
     var btnPlayPause:       View? = null
     var imgAlbum:           ImageView? = null

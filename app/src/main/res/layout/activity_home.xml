@@ -112,6 +112,7 @@
                     android:alpha="0.35"
                     android:importantForAccessibility="no"
                     android:scaleType="centerCrop"
+                    android:visibility="gone"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent"
                     tools:src="@drawable/ic_music_note" />
@@ -163,9 +164,10 @@
                     android:layout_marginStart="8dp"
                     android:ellipsize="end"
                     android:fontFamily="sans-serif-condensed"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_text_primary"
-                    android:textSize="18sp"
+                    android:textSize="22sp"
                     android:textStyle="bold"
                     app:layout_constraintEnd_toStartOf="@id/btnSelectorMusica"
                     app:layout_constraintStart_toEndOf="@id/imgAppActual"
@@ -178,13 +180,31 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="5dp"
                     android:ellipsize="end"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_text_secondary"
-                    android:textSize="14sp"
+                    android:textSize="16sp"
                     app:layout_constraintEnd_toEndOf="@id/txtSongName"
                     app:layout_constraintStart_toStartOf="@id/txtSongName"
                     app:layout_constraintTop_toBottomOf="@id/txtSongName"
                     tools:text="Hoyro · Bluetooth" />
+
+                <TextView
+                    android:id="@+id/txtNextTrack"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="@color/classic_text_secondary"
+                    android:textSize="14sp"
+                    android:visibility="gone"
+                    app:layout_constraintEnd_toEndOf="@id/txtSongName"
+                    app:layout_constraintStart_toStartOf="@id/txtSongName"
+                    app:layout_constraintTop_toBottomOf="@id/txtArtistAndAlbum"
+                    tools:text="Siguiente · Otra canción — Otro artista"
+                    tools:visibility="visible" />
 
                 <FrameLayout
                     android:id="@+id/progressContainer"
@@ -194,6 +214,14 @@
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toBottomOf="@id/cardAlbum">
+
+                    <View
+                        android:id="@+id/musicProgressContrastBase"
+                        android:layout_width="match_parent"
+                        android:layout_height="18dp"
+                        android:layout_gravity="center_vertical"
+                        android:background="@drawable/bg_classic_music_progress_contrast"
+                        android:importantForAccessibility="no" />
 
                     <ProgressBar
                         android:id="@+id/musicProgress"

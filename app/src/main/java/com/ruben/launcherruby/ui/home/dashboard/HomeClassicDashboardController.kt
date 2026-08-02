@@ -46,11 +46,12 @@ class HomeClassicDashboardController(
         views.txtClock = binding.txtClockMap
         views.txtSongName = binding.txtSongName
         views.txtArtistAndAlbum = binding.txtArtistAndAlbum
+        views.txtNextTrack = binding.txtNextTrack
         views.imgAppActual = binding.imgAppActual
         views.btnPlayPause = binding.btnPlayPause
         views.imgAlbum = binding.imgAlbum
         views.albumCard = binding.cardAlbum
-        views.albumGlowView = binding.albumGlowView
+        views.albumGlowView = null
         views.musicWidget = binding.musicWidget
         views.btnSelectorMusica = binding.btnSelectorMusica
         views.musicProgress = binding.musicProgress
@@ -118,7 +119,6 @@ class HomeClassicDashboardController(
         binding.classicSpeedometer.setAccentColor(color)
         binding.classicVolumeSeek.progressTintList = tint
         binding.classicVolumeSeek.thumbTintList = tint
-        binding.musicProgress.progressTintList = tint
         binding.btnSelectorMusica.imageTintList = tint
         binding.btnPlayPause.imageTintList = tint
         binding.btnVolumeDown.imageTintList = tint
