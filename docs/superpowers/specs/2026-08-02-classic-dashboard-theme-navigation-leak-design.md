@@ -37,8 +37,8 @@ Este cambio conserva objetivos táctiles de 56dp y evita reducir los iconos para
 
 `classicSpeedCard` recibe un `GradientDrawable` estático de dos colores al aplicar el tema:
 
-- Temas oscuros: `primary` a `secondary`.
-- Tema claro: colores derivados y oscurecidos desde el acento para mantener texto blanco legible.
+- Temas oscuros ya coloreados: `primary` a `secondary`.
+- Temas neutros o claros: colores derivados y oscurecidos desde el acento para diferenciar la tarjeta y mantener texto blanco legible.
 - Orientación diagonal suave para aproximarse a la tarjeta de referencia sin competir con la escala.
 - Radio idéntico a `classic_card_radius` y sin animación.
 

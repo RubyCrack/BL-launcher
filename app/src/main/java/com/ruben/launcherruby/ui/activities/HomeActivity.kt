@@ -60,7 +60,6 @@ import com.ruben.launcherruby.ui.home.music.HomeRadioWaveController
 import com.ruben.launcherruby.ui.home.music.HomeMusicUiController
 import com.ruben.launcherruby.ui.home.music.MusicModeControlsPolicy
 import com.ruben.launcherruby.ui.home.music.NextTrackTextFormatter
-import com.ruben.launcherruby.ui.home.music.MusicProgressContrastResolver
 import com.ruben.launcherruby.ui.home.music.HomeAlbumArtController
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViews
@@ -1908,8 +1907,12 @@ class HomeActivity : AppCompatActivity() {
         )
         val themeColors = ThemeManager.getThemeColors(tema)
         classicDashboard?.let { dashboard ->
-            dashboard.setAccentColor(themeColors.accent)
-            aplicarColorProgreso(themeColors.accent, CLASSIC_PROGRESS_BACKGROUND)
+            dashboard.applyThemeColors(
+                themeColors.primary,
+                themeColors.secondary,
+                themeColors.accent
+            )
+            aplicarColorProgreso(themeColors.accent)
         }
         views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         mapManager?.notificarCambioTemaLauncher()
@@ -2049,25 +2052,18 @@ class HomeActivity : AppCompatActivity() {
         return ThemeManager.getThemeColors(themeName).accent
     }
 
-    private fun aplicarColorProgreso(color: Int, backgroundColor: Int) {
-        val classicColors = if (classicDashboard != null) {
-            MusicProgressContrastResolver.resolve(color, backgroundColor)
-        } else {
-            null
-        }
-        val activeColor = classicColors?.active ?: color
-        val tint = android.content.res.ColorStateList.valueOf(activeColor)
+    private fun aplicarColorProgreso(color: Int) {
+        val tint = android.content.res.ColorStateList.valueOf(color)
         views.musicProgress?.progressTintList = tint
 
-        val trackColor = classicColors?.track
-            ?: androidx.core.graphics.ColorUtils.setAlphaComponent(color, 51)
+        val trackColor = androidx.core.graphics.ColorUtils.setAlphaComponent(color, 51)
         val trackTint = android.content.res.ColorStateList.valueOf(trackColor)
         views.musicProgress?.progressBackgroundTintList = trackTint
 
-        views.musicProgressBlock?.setProgressColor(activeColor)
+        views.musicProgressBlock?.setProgressColor(color)
         views.musicProgressBlock?.setTrackColor(trackColor)
 
-        views.musicProgressRing?.setProgressColor(activeColor)
+        views.musicProgressRing?.setProgressColor(color)
         views.musicProgressRing?.setTrackColor(trackColor)
     }
 
@@ -2381,7 +2377,6 @@ class HomeActivity : AppCompatActivity() {
 
         private val COLOR_TEXT_WARNING  = "#FFFF7043".toColorInt()
         private val COLOR_TEXT_MUTED    = "#66FFFFFF".toColorInt()
-        private val CLASSIC_PROGRESS_BACKGROUND = 0xFF1C1C1F.toInt()
 
         private const val REQ_RECORD_AUDIO = 1001
         private const val REQ_CAN_LOG_WRITE_STORAGE = 1002

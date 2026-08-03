@@ -15,6 +15,7 @@ class HomeClassicLayoutContractTest {
             "classicMainSurface",
             "classicMusicCard",
             "classicSpeedometer",
+            "classicSpeedThemeBackground",
             "classicVolumeSeek",
             "classicWeatherCard",
             "classicConnectivityCard",
@@ -70,6 +71,12 @@ class HomeClassicLayoutContractTest {
         assertTrue(primaryActions.contains("android:layout_weight=\"1\""))
         assertFalse(primaryActions.contains("@+id/btnApps"))
         assertTrue(openingTag(dockLayout, "btnSettings").contains("@drawable/ic_classic_settings"))
+        listOf("btnMusic", "btnPhone", "btnWeb", "btnSettings", "btnHome").forEach { id ->
+            assertTrue(
+                "$id must keep 16dp from the previous dock action",
+                openingTag(dockLayout, id).contains("android:layout_marginTop=\"16dp\"")
+            )
+        }
     }
 
     @Test
@@ -105,13 +112,11 @@ class HomeClassicLayoutContractTest {
     }
 
     @Test
-    fun classicProgressUsesContrastCapsuleBehindEveryStyle() {
-        val basePosition = layout.indexOf("@+id/musicProgressContrastBase\"")
-        val linePosition = layout.indexOf("@+id/musicProgress\"")
-        assertTrue("Contrast base must be behind progress views", basePosition in 0 until linePosition)
-        assertTrue(
-            openingTag(layout, "musicProgressContrastBase")
-                .contains("@drawable/bg_classic_music_progress_contrast")
+    fun classicProgressUsesOriginalTrackWithoutContrastCapsule() {
+        assertFalse(layout.contains("@+id/musicProgressContrastBase"))
+        assertFalse(layout.contains("@drawable/bg_classic_music_progress_contrast"))
+        assertFalse(
+            File("src/main/res/drawable/bg_classic_music_progress_contrast.xml").exists()
         )
     }
 
@@ -122,6 +127,19 @@ class HomeClassicLayoutContractTest {
             assertDimensionAtLeast(layout, id, "layout_height", 48)
         }
         assertDimensionAtLeast(layout, "classicVolumeSeek", "layout_height", 48)
+    }
+
+    @Test
+    fun connectivityRowsAreFullWidthSettingsTargets() {
+        listOf("rowBluetooth", "rowWifi", "rowGps").forEach { id ->
+            val tag = openingTag(layout, id)
+            assertTrue("$id must be clickable", tag.contains("android:clickable=\"true\""))
+            assertTrue("$id must be focusable", tag.contains("android:focusable=\"true\""))
+            assertTrue(
+                "$id must expose touch feedback",
+                tag.contains("android:background=\"?attr/selectableItemBackground\"")
+            )
+        }
     }
 
     @Test

@@ -72,15 +72,6 @@ class NotificationReceiver : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        // FIX-B: requestUnbind() con reintento y limpieza total de instancia.
-        // En algunas radios Android 9, el sistema retiene el wrapper nativo.
-        // Llamar a requestUnbind() es la única forma oficial de soltar esa referencia.
-        try {
-            requestUnbind()
-        } catch (_: Exception) {
-            // Silencioso: el canal ya puede estar cerrado
-        }
-
         limpiarEstadoServicio()
         super.onDestroy()
     }

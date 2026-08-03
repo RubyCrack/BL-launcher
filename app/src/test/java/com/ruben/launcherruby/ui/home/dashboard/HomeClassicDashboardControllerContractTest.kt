@@ -38,7 +38,7 @@ class HomeClassicDashboardControllerContractTest {
             "binding.classicSpeedCard.visibility",
             "binding.classicVolumeSeek.progressTintList",
             "binding.btnSelectorMusica.imageTintList",
-            "binding.txtPhoneStatus.setTextColor(color)",
+            "binding.txtPhoneStatus.setTextColor(accent)",
             "views.phoneWidget =",
             "views.btnShuffle =",
             "views.btnRepeat =",
@@ -74,12 +74,35 @@ class HomeClassicDashboardControllerContractTest {
     }
 
     @Test
-    fun activityOwnsAdaptiveClassicProgressColor() {
+    fun activityOwnsOriginalSharedProgressColor() {
         assertFalse(controller.contains("binding.musicProgress.progressTintList = tint"))
-        assertTrue(
-            activity.contains(
-                "aplicarColorProgreso(themeColors.accent, CLASSIC_PROGRESS_BACKGROUND)"
-            )
-        )
+        assertTrue(activity.contains("private fun aplicarColorProgreso(color: Int)"))
+        assertTrue(activity.contains("ColorUtils.setAlphaComponent(color, 51)"))
+    }
+
+    @Test
+    fun controllerOwnsStaticThemeBackgroundAndNeedleAccent() {
+        assertTrue(controller.contains("fun applyThemeColors("))
+        assertTrue(controller.contains("ClassicSpeedThemeStyleResolver.resolve("))
+        assertTrue(controller.contains("GradientDrawable.Orientation.TL_BR"))
+        assertTrue(controller.contains("binding.classicSpeedThemeBackground.background"))
+        assertTrue(controller.contains("classicSpeedometer.setAccentColor(style.accentColor)"))
+        assertTrue(activity.contains("dashboard.applyThemeColors("))
+    }
+
+    @Test
+    fun controllerBindsAndClearsConnectivitySettingsRows() {
+        assertTrue(controller.contains("ClassicSettingsNavigator.from(context)"))
+        assertTrue(controller.contains("binding.rowBluetooth.setOnClickListener"))
+        assertTrue(controller.contains("navigator.open(ClassicSettingsDestination.BLUETOOTH)"))
+        assertTrue(controller.contains("binding.rowWifi.setOnClickListener"))
+        assertTrue(controller.contains("navigator.open(ClassicSettingsDestination.WIFI)"))
+        assertTrue(controller.contains("binding.rowGps.setOnClickListener"))
+        assertTrue(controller.contains("navigator.open(ClassicSettingsDestination.LOCATION)"))
+
+        val destroy = controller.substringAfter("fun destroy()")
+        listOf("rowBluetooth", "rowWifi", "rowGps").forEach { row ->
+            assertTrue(destroy.contains("binding.$row.setOnClickListener(null)"))
+        }
     }
 }

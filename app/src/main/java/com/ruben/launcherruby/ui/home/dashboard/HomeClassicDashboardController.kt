@@ -2,8 +2,10 @@ package com.ruben.launcherruby.ui.home.dashboard
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import androidx.lifecycle.LifecycleCoroutineScope
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.ui.home.HomeViews
@@ -16,6 +18,7 @@ class HomeClassicDashboardController(
     private val views: HomeViews,
     private val onWeatherRefresh: () -> Unit
 ) {
+    private val navigator = ClassicSettingsNavigator.from(context)
     private val volumeController = HomeMediaVolumeController(
         context = context,
         seekBar = binding.classicVolumeSeek,
@@ -89,6 +92,15 @@ class HomeClassicDashboardController(
         }
 
         binding.classicWeatherCard.setOnClickListener { onWeatherRefresh() }
+        binding.rowBluetooth.setOnClickListener {
+            navigator.open(ClassicSettingsDestination.BLUETOOTH)
+        }
+        binding.rowWifi.setOnClickListener {
+            navigator.open(ClassicSettingsDestination.WIFI)
+        }
+        binding.rowGps.setOnClickListener {
+            navigator.open(ClassicSettingsDestination.LOCATION)
+        }
     }
 
     fun renderSpeed(speedKmh: Int?) {
@@ -114,18 +126,26 @@ class HomeClassicDashboardController(
         connectivityController.onGnssSignal(snapshot)
     }
 
-    fun setAccentColor(color: Int) {
-        val tint = ColorStateList.valueOf(color)
-        binding.classicSpeedometer.setAccentColor(color)
+    fun applyThemeColors(primary: Int, secondary: Int, accent: Int) {
+        val style = ClassicSpeedThemeStyleResolver.resolve(primary, secondary, accent)
+        binding.classicSpeedThemeBackground.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(style.startColor, style.endColor)
+        ).apply {
+            cornerRadius = binding.root.resources.getDimension(R.dimen.classic_card_radius)
+        }
+
+        val tint = ColorStateList.valueOf(accent)
+        binding.classicSpeedometer.setAccentColor(style.accentColor)
         binding.classicVolumeSeek.progressTintList = tint
         binding.classicVolumeSeek.thumbTintList = tint
         binding.btnSelectorMusica.imageTintList = tint
         binding.btnPlayPause.imageTintList = tint
         binding.btnVolumeDown.imageTintList = tint
         binding.btnVolumeUp.imageTintList = tint
-        binding.txtMapEmoji.setTextColor(color)
-        binding.txtWeatherCity.setTextColor(color)
-        binding.txtPhoneStatus.setTextColor(color)
+        binding.txtMapEmoji.setTextColor(accent)
+        binding.txtWeatherCity.setTextColor(accent)
+        binding.txtPhoneStatus.setTextColor(accent)
     }
 
     fun start() {
@@ -147,6 +167,9 @@ class HomeClassicDashboardController(
 
     fun destroy() {
         binding.classicWeatherCard.setOnClickListener(null)
+        binding.rowBluetooth.setOnClickListener(null)
+        binding.rowWifi.setOnClickListener(null)
+        binding.rowGps.setOnClickListener(null)
         connectivityController.stop()
         volumeController.release()
     }
