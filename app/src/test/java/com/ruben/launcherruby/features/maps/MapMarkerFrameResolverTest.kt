@@ -97,6 +97,26 @@ class MapMarkerFrameResolverTest {
     }
 
     @Test
+    fun predictsWhetherDestinationCanProduceACameraFrame() {
+        assertFalse(
+            resolver.willUpdatePosition(
+                latitude = 40.0,
+                longitude = -3.0,
+                lastRenderedLatitude = 40.0,
+                lastRenderedLongitude = -3.0
+            )
+        )
+        assertTrue(
+            resolver.willUpdatePosition(
+                latitude = 40.000003,
+                longitude = -3.0,
+                lastRenderedLatitude = 40.0,
+                lastRenderedLongitude = -3.0
+            )
+        )
+    }
+
+    @Test
     fun frameDeltaGateSkipsAnimatorNoise() {
         assertFalse(resolver.shouldRenderFraction(lastFraction = 0.50f, fraction = 0.53f, minDelta = 0.04f))
         assertTrue(resolver.shouldRenderFraction(lastFraction = 0.50f, fraction = 0.54f, minDelta = 0.04f))

@@ -31,7 +31,6 @@ import com.ruben.launcherruby.ui.home.HomeViewModel
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.MusicUiState
-import com.google.android.gms.maps.CameraUpdateFactory
 import com.ruben.launcherruby.BlackBirdApplication
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
@@ -941,6 +940,9 @@ class HomeActivity : AppCompatActivity() {
                 }
             },
             onNavegacion = { d, c -> activarNavegacionUI(d, c) },
+            onAutoCenterPausedChanged = { paused ->
+                mapPresentationController.renderAutoCenterPaused(paused)
+            },
             onStartupPhase = { phase, failureClass ->
                 publishStartupMapPhase(phase, failureClass)
                 if (MapStartupUiPolicy.shouldRefreshFallback(phase)) {
@@ -1214,8 +1216,8 @@ class HomeActivity : AppCompatActivity() {
                     binding = b,
                     views = views,
                     onWeatherRefresh = { viewModel.weatherManager.pedirConPrefs(true) },
-                    onMapZoomIn = { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn()) },
-                    onMapZoomOut = { mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut()) },
+                    onMapZoomIn = { mapManager?.zoomIn() },
+                    onMapZoomOut = { mapManager?.zoomOut() },
                     onMapVolume = {
                         (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(
                             android.media.AudioManager.STREAM_MUSIC,

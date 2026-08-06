@@ -33,6 +33,7 @@
     <string name="map_fallback_configuration">Revisa la configuración del mapa</string>
     <string name="map_fallback_play_services">Google Play Services no está disponible</string>
     <string name="map_fallback_startup">No se pudo iniciar el mapa</string>
+    <string name="map_auto_center_paused">AUTOCENTRADO PAUSADO</string>
     <string name="radio_seeking">Buscando emisora...</string>
     <string name="music_access_required">Acceso multimedia</string>
     <string name="music_access_hint">Actívalo en Ajustes y Permisos</string>

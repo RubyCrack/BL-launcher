@@ -10,14 +10,17 @@ class HomeMapPresentationController {
     private var fallbackContainer: View? = null
     private var fallbackReason: TextView? = null
     private var networkBanner: TextView? = null
+    private var autoCenterPausedBanner: TextView? = null
 
     val isBound: Boolean
-        get() = fallbackContainer != null && fallbackReason != null && networkBanner != null
+        get() = fallbackContainer != null && fallbackReason != null && networkBanner != null &&
+            autoCenterPausedBanner != null
 
     fun bind(root: View) {
         fallbackContainer = root.findViewById(R.id.mapFallbackContainer)
         fallbackReason = root.findViewById(R.id.mapFallbackReason)
         networkBanner = root.findViewById(R.id.mapNetworkBanner)
+        autoCenterPausedBanner = root.findViewById(R.id.mapAutoCenterPausedBanner)
     }
 
     fun render(state: MapDiagnostics.State) {
@@ -49,9 +52,14 @@ class HomeMapPresentationController {
         }
     }
 
+    fun renderAutoCenterPaused(paused: Boolean) {
+        autoCenterPausedBanner?.visibility = if (paused) View.VISIBLE else View.GONE
+    }
+
     fun clear() {
         fallbackContainer = null
         fallbackReason = null
         networkBanner = null
+        autoCenterPausedBanner = null
     }
 }

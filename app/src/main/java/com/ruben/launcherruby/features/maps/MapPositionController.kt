@@ -55,6 +55,10 @@ internal class MapPositionController(
         return true
     }
 
+    fun recordCameraFollowFrame(nowMs: Long) {
+        lastCameraFollowFrameMs = nowMs
+    }
+
     fun shouldMoveStationaryCamera(
         distanceM: Float,
         bearingDeltaDegrees: Float,

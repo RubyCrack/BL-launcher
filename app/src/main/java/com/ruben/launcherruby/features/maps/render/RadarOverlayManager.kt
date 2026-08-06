@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.features.maps.render
 
 import com.ruben.launcherruby.core.events.DispatcherProvider
-import com.ruben.launcherruby.features.maps.data.RadarRepository
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -16,11 +15,13 @@ import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.model.*
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
+import com.ruben.launcherruby.features.maps.GeoCoordinate
 import com.ruben.launcherruby.features.maps.MapSafetyState
+import com.ruben.launcherruby.features.maps.radar.RadarRecord
+import com.ruben.launcherruby.features.maps.radar.RadarRelevancePolicy
 import com.ruben.launcherruby.ui.common.FrameIntervalGate
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
 
 internal fun isCloserRadar(distance: Double, currentMinimum: Double, threshold: Double): Boolean =
     distance < threshold && distance < currentMinimum
@@ -39,7 +40,7 @@ internal fun isCloserRadar(distance: Double, currentMinimum: Double, threshold: 
  *         cancela y nulifica ripple) y se han eliminado.
  *
  *
- *  FIX-MAIN-IMMEDIATE  El diff se calcula fuera de Main y las mutaciones del
+ *  FIX-MAIN-IMMEDIATE  El diff compara estado @MainThread y las mutaciones del
  *         mapa se entregan mediante DispatcherProvider.mainImmediate.
  *
  *  FIX-LIBERAR-ASSERT  liberar() tenía un bloque handler.post{ cancelarPendientes() }
@@ -88,8 +89,13 @@ class RadarOverlayManager {
 
     // @MainThread-only.
     private val pendientes = mutableListOf<Runnable>()
-    private class InfoMarcador(val marker: Marker, val lat: Double, val lng: Double, val pos: LatLng)
+    private class InfoMarcador(
+        val marker: Marker,
+        var record: RadarRecord,
+        var pos: LatLng
+    )
     private val marcadores = mutableMapOf<Long, InfoMarcador>()
+    private val activeRadarRecords = mutableMapOf<Long, RadarRecord>()
     private var updateJob: Job? = null
 
     private var icono:       BitmapDescriptor? = null
@@ -112,7 +118,7 @@ class RadarOverlayManager {
 
     // FIX-DIST-ALLOC: pre-allocado para Location.distanceBetween en shouldRefresh.
     private val distBuffer = FloatArray(1)
-    private val radarSelectionBuffer = FloatArray(2)
+    private val relevancePolicy = RadarRelevancePolicy()
 
     // FIX-G: Typeface lazy — I/O diferido, ejecutado una sola vez.
     private val typefaceBold: Typeface by lazy {
@@ -124,10 +130,6 @@ class RadarOverlayManager {
         private const val MARCADORES_POR_TICK  = 5
         private const val MIN_DISTANCE_QUERY_M = 8_000f
         private const val MIN_ZOOM_LEVEL       = 10.5f
-        private const val RADAR_WIDGET_MAX_DISTANCE_M = 5_000f
-        private const val RADAR_WIDGET_FORWARD_CONE_DEG = 75f
-        private const val RADAR_WIDGET_BEARING_WEIGHT = 12f
-        private const val RADAR_WIDGET_BEHIND_PENALTY_M = 2_000f
         private const val RADAR_RIPPLE_MAX_DISTANCE_DEG = 0.009
         private const val TAG                  = "RadarOverlayManager"
     }
@@ -161,18 +163,14 @@ class RadarOverlayManager {
      * FIX-COMPLEXITY: coordinador lineal. Toda la lógica de diff está en
      * aplicarDiffEnMain(), eliminarObsoletos() y encolarMarcadores().
      */
-    fun actualizar(map: GoogleMap, nuevos: List<RadarRepository.RadarInfo>, anchorLocation: Location?) {
+    fun actualizar(map: GoogleMap, nuevos: List<RadarRecord>, anchorLocation: Location?) {
         if (liberado.get()) return
 
         updateJob?.cancel()
         updateJob = scope.launch {
-            val nuevosMap = nuevos.associateBy { it.id }
-
-            // El diff se prepara fuera de Main y solo la mutación del mapa se
-            // entrega al hilo principal.
             withContext(DispatcherProvider.mainImmediate) {
                 if (liberado.get()) return@withContext
-                aplicarDiffEnMain(map, nuevos, nuevosMap, anchorLocation)
+                aplicarDiffEnMain(map, nuevos, anchorLocation)
             }
         }
     }
@@ -182,45 +180,66 @@ class RadarOverlayManager {
      */
     private fun aplicarDiffEnMain(
         map: GoogleMap,
-        nuevos: List<RadarRepository.RadarInfo>,
-        nuevosMap: Map<Long, RadarRepository.RadarInfo>,
+        nuevos: List<RadarRecord>,
         anchorLocation: Location?
     ) {
+        val diff = RadarOverlayDeliveryPolicy.resolve(
+            cancelPending = ::cancelarPendientes,
+            currentRecords = { activeRadarRecords.values },
+            incoming = nuevos
+        )
         if (anchorLocation != null) lastAnchorLocation = anchorLocation
 
-        if (nuevos.isEmpty()) {
-            cancelarPendientes()
-            eliminarObsoletos(marcadores.keys.toList())
-            return
-        }
+        if (diff.isEmpty) return
 
-        val idsToRemove = marcadores.keys.filter { it !in nuevosMap }
-        val toAdd       = nuevosMap.filter { (id, _) -> id !in marcadores }.values.toList()
-
-        if (idsToRemove.isEmpty() && toAdd.isEmpty()) return
-
-        eliminarObsoletos(idsToRemove)
-        cancelarPendientes()
-
-        val iconoLocal = icono ?: return
+        eliminarObsoletos(diff.idsToRemove)
+        actualizarPersistentes(diff.recordsToUpdate)
 
         if (Log.isLoggable(TAG, Log.DEBUG)) {
-            Log.d(TAG, "Sync Radares: Total ${nuevos.size} | +${toAdd.size} | -${idsToRemove.size}")
+            Log.d(
+                TAG,
+                "Sync Radares: Total ${nuevos.size} | +${diff.recordsToAdd.size} " +
+                    "| ~${diff.recordsToUpdate.size} | -${diff.idsToRemove.size}"
+            )
         }
 
+        if (diff.recordsToAdd.isEmpty()) return
+        val iconoLocal = icono ?: return
         var delaySlot = 0
         var startIndex = 0
-        while (startIndex < toAdd.size) {
-            val endIndex = (startIndex + MARCADORES_POR_TICK).coerceAtMost(toAdd.size)
-            encolarMarcadores(map, toAdd.subList(startIndex, endIndex), iconoLocal, delaySlot)
+        while (startIndex < diff.recordsToAdd.size) {
+            val endIndex = (startIndex + MARCADORES_POR_TICK).coerceAtMost(diff.recordsToAdd.size)
+            encolarMarcadores(
+                map,
+                diff.recordsToAdd.subList(startIndex, endIndex),
+                iconoLocal,
+                delaySlot
+            )
             startIndex = endIndex
             delaySlot++
+        }
+    }
+
+    private fun actualizarPersistentes(updates: List<RadarOverlayRecordUpdate>) {
+        for (update in updates) {
+            val record = update.record
+            val markerInfo = marcadores[record.id] ?: continue
+            if (update.positionChanged) {
+                val position = LatLng(record.latitude, record.longitude)
+                markerInfo.marker.position = position
+                markerInfo.pos = position
+                if (currentRippleRadarId == record.id) rippleCircle?.center = position
+            }
+            if (update.titleChanged) markerInfo.marker.title = record.title
+            markerInfo.record = record
+            activeRadarRecords[record.id] = record
         }
     }
 
     private fun eliminarObsoletos(idsToRemove: List<Long>) {
         for (id in idsToRemove) {
             marcadores.remove(id)?.marker?.remove()
+            activeRadarRecords.remove(id)
         }
     }
 
@@ -242,6 +261,7 @@ class RadarOverlayManager {
         cancelarPendientes()
         for (info in marcadores.values) info.marker.remove()
         marcadores.clear()
+        activeRadarRecords.clear()
 
         clearRadarRipple()
 
@@ -255,7 +275,7 @@ class RadarOverlayManager {
      */
     private fun encolarMarcadores(
         map: GoogleMap,
-        infos: List<RadarRepository.RadarInfo>,
+        infos: List<RadarRecord>,
         iconoLocal: BitmapDescriptor,
         index: Int
     ) {
@@ -266,15 +286,19 @@ class RadarOverlayManager {
             if (icono == null) return@Runnable
             for (info in infos) {
                 if (info.id in marcadores) continue
+                val position = LatLng(info.latitude, info.longitude)
                 map.addMarker(
                     MarkerOptions()
-                        .position(info.posicion)
+                        .position(position)
                         .icon(iconoLocal)
-                        .title(info.titulo)
+                        .title(info.title)
                         .anchor(0.5f, 0.5f)
                         .zIndex(10f)
                         .flat(false)
-                )?.let { marcadores[info.id] = InfoMarcador(it, info.posicion.latitude, info.posicion.longitude, info.posicion) }
+                )?.let { marker ->
+                    marcadores[info.id] = InfoMarcador(marker, info, position)
+                    activeRadarRecords[info.id] = info
+                }
             }
         }
         pendientes.add(task)
@@ -342,8 +366,8 @@ class RadarOverlayManager {
         val longitude = location.longitude
 
         for ((id, info) in marcadores) {
-            val dLat = info.lat - latitude
-            val dLng = info.lng - longitude
+            val dLat = info.record.latitude - latitude
+            val dLng = info.record.longitude - longitude
             val dist = (if (dLat < 0) -dLat else dLat) + (if (dLng < 0) -dLng else dLng)
             if (isCloserRadar(dist, minimumDistance, RADAR_RIPPLE_MAX_DISTANCE_DEG)) {
                 minimumDistance = dist
@@ -390,64 +414,24 @@ class RadarOverlayManager {
         }
     }
 
-    fun radarRelevante(location: Location, bearingDegrees: Float?): MapSafetyState.RadarInfo? {
-        if (liberado.get() || marcadores.isEmpty()) return null
-
-        // Menor score = más relevante. La puntuación por marcador se extrae a evaluarRadar()
-        // para mantener este método simple (antes complejidad cognitiva 18, SonarQube S3776).
-        var best: RadarCandidate? = null
-        for (info in marcadores.values) {
-            val candidato = evaluarRadar(location, bearingDegrees, info) ?: continue
-            val actual = best
-            if (actual == null || candidato.score < actual.score) best = candidato
-        }
-
-        val seleccionado = best ?: return null
-        return MapSafetyState.RadarInfo(
-            title = seleccionado.info.marker.title ?: "Radar",
-            distanceText = MapSafetyState.distanceText(seleccionado.distance),
-            ahead = seleccionado.ahead
-        )
-    }
-
-    private data class RadarCandidate(
-        val info: InfoMarcador,
-        val distance: Float,
-        val ahead: Boolean,
-        val score: Float
-    )
-
-    // Puntúa un radar respecto a posición/rumbo actuales. null si está fuera de rango.
-    // Cerca y hacia delante puntúa mejor; lo que queda detrás se penaliza.
-    private fun evaluarRadar(
+    fun radarRelevante(
         location: Location,
         bearingDegrees: Float?,
-        info: InfoMarcador
-    ): RadarCandidate? {
-        Location.distanceBetween(
-            location.latitude, location.longitude, info.lat, info.lng, radarSelectionBuffer
+        speedKmh: Float
+    ): MapSafetyState.RadarInfo? {
+        if (liberado.get() || activeRadarRecords.isEmpty()) return null
+
+        val seleccionado = relevancePolicy.select(
+            origin = GeoCoordinate(location.latitude, location.longitude),
+            bearingDegrees = bearingDegrees,
+            speedKmh = speedKmh,
+            records = activeRadarRecords.values
+        ) ?: return null
+        return MapSafetyState.RadarInfo(
+            title = seleccionado.record.title,
+            distanceText = MapSafetyState.distanceText(seleccionado.distanceMeters),
+            ahead = seleccionado.ahead
         )
-        val distance = radarSelectionBuffer[0]
-        if (distance > RADAR_WIDGET_MAX_DISTANCE_M) return null
-
-        if (bearingDegrees == null) {
-            return RadarCandidate(info, distance, ahead = false, score = distance)
-        }
-        val delta = distanciaAngularAbs(radarSelectionBuffer[1], bearingDegrees)
-        val ahead = delta <= RADAR_WIDGET_FORWARD_CONE_DEG
-        val score = if (ahead) {
-            distance + delta * RADAR_WIDGET_BEARING_WEIGHT
-        } else {
-            distance + RADAR_WIDGET_BEHIND_PENALTY_M
-        }
-        return RadarCandidate(info, distance, ahead, score)
-    }
-
-    private fun distanciaAngularAbs(a: Float, b: Float): Float {
-        var diff = (a - b) % 360f
-        if (diff > 180f) diff -= 360f
-        if (diff < -180f) diff += 360f
-        return abs(diff)
     }
 
     fun activeRadarCount(): Int = marcadores.size

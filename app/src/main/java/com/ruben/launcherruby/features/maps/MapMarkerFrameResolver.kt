@@ -18,6 +18,15 @@ internal class MapMarkerFrameResolver(
     fun shouldRenderFraction(lastFraction: Float, fraction: Float, minDelta: Float): Boolean =
         fraction >= 1f || fraction - lastFraction >= minDelta
 
+    fun willUpdatePosition(
+        latitude: Double,
+        longitude: Double,
+        lastRenderedLatitude: Double,
+        lastRenderedLongitude: Double
+    ): Boolean =
+        abs(latitude - lastRenderedLatitude) +
+            abs(longitude - lastRenderedLongitude) > movementThresholdDegrees
+
     @Suppress("LongParameterList")
     fun resolveInto(
         output: MapMarkerFrame,
@@ -43,8 +52,12 @@ internal class MapMarkerFrameResolver(
         output.latitude = latitude
         output.longitude = longitude
         output.bearing = bearing
-        output.updatePosition = abs(latitude - lastRenderedLatitude) +
-            abs(longitude - lastRenderedLongitude) > movementThresholdDegrees
+        output.updatePosition = willUpdatePosition(
+            latitude,
+            longitude,
+            lastRenderedLatitude,
+            lastRenderedLongitude
+        )
         output.updateBearing = abs(bearing - lastRenderedBearing) >= rotationThresholdDegrees
     }
 }

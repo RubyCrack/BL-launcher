@@ -7,25 +7,52 @@ import org.junit.Test
 
 class MapRadarDeliveryGateTest {
     @Test
-    fun disablingRejectsPendingRequest() {
+    fun disablingRejectsPendingCacheAndNetworkDeliveries() {
         val gate = MapRadarDeliveryGate()
         gate.enable()
-        val request = requireNotNull(gate.newRequest())
+        val cache = requireNotNull(gate.newCacheRequest())
+        val network = requireNotNull(gate.newNetworkRequest())
 
         gate.disable()
 
-        assertFalse(gate.accepts(request))
+        assertFalse(gate.acceptCache(cache))
+        assertFalse(gate.acceptNetworkSuccess(network))
     }
 
     @Test
-    fun requestsInSameLifecycleRemainValid() {
+    fun networkSuccessSupersedesPendingCacheDelivery() {
         val gate = MapRadarDeliveryGate()
         gate.enable()
-        val old = requireNotNull(gate.newRequest())
-        val current = requireNotNull(gate.newRequest())
+        val cache = requireNotNull(gate.newCacheRequest())
+        val network = requireNotNull(gate.newNetworkRequest())
 
-        assertTrue(gate.accepts(old))
-        assertTrue(gate.accepts(current))
+        assertTrue(gate.acceptNetworkSuccess(network))
+        assertFalse(gate.acceptCache(cache))
+    }
+
+    @Test
+    fun networkFailureKeepsPendingCacheDeliveryValid() {
+        val gate = MapRadarDeliveryGate()
+        gate.enable()
+        val cache = requireNotNull(gate.newCacheRequest())
+        val network = requireNotNull(gate.newNetworkRequest())
+
+        assertTrue(gate.acceptNetworkFailure(network))
+
+        assertTrue(gate.acceptCache(cache))
+    }
+
+    @Test
+    fun mapReplacementRejectsDeliveriesFromPreviousMap() {
+        val gate = MapRadarDeliveryGate()
+        gate.enable()
+        val cache = requireNotNull(gate.newCacheRequest())
+        val network = requireNotNull(gate.newNetworkRequest())
+
+        gate.replaceMap()
+
+        assertFalse(gate.acceptCache(cache))
+        assertFalse(gate.acceptNetworkSuccess(network))
     }
 
     @Test
@@ -35,6 +62,28 @@ class MapRadarDeliveryGateTest {
         gate.release()
         gate.enable()
 
-        assertNull(gate.newRequest())
+        assertNull(gate.newCacheRequest())
+        assertNull(gate.newNetworkRequest())
+    }
+
+    @Test
+    fun deliveredCacheZoneIsLoadedOnlyOnceWhileLocationRemainsEligible() {
+        val policy = RadarCacheProbePolicy()
+        assertTrue(policy.shouldProbe(latitude = 40.0, longitude = -3.0))
+
+        policy.recordHit(anchorLatitude = 40.0, anchorLongitude = -3.0)
+
+        assertFalse(policy.shouldProbe(latitude = 40.0, longitude = -3.0))
+        assertFalse(policy.shouldProbe(latitude = 40.10, longitude = -3.0))
+        assertTrue(policy.shouldProbe(latitude = 40.12, longitude = -3.0))
+    }
+
+    @Test
+    fun cacheMissIsNotRetriedUntilLocationMovesOneKilometre() {
+        val policy = RadarCacheProbePolicy()
+        policy.recordMiss(latitude = 40.0, longitude = -3.0)
+
+        assertFalse(policy.shouldProbe(latitude = 40.005, longitude = -3.0))
+        assertTrue(policy.shouldProbe(latitude = 40.01, longitude = -3.0))
     }
 }

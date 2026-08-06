@@ -106,7 +106,9 @@ internal class MapMarkerMotionController(
                     destination.longitude,
                     distanceBuffer
                 )
-                if (!positionController.shouldAnimateMarker(speedMps, distanceBuffer[0])) return
+                if (!positionController.shouldAnimateMarker(speedMps, distanceBuffer[0])) {
+                    return
+                }
             }
         }
 
@@ -114,7 +116,6 @@ internal class MapMarkerMotionController(
         target = destination
         targetBearing = bearing
         lastFraction = 0f
-
         animator.cancel()
         animator.duration = animationDurationMs
         animator.start()
