@@ -20,6 +20,11 @@ class MapCameraProfileUpdateGateTest {
             gate.resolve(cameraPolicy.resolve(0f), cameraUpdateHandled = false)
         )
         assertEquals(
+            MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE,
+            gate.resolve(cameraPolicy.resolve(0f), cameraUpdateHandled = false)
+        )
+        gate.recordApplied(cameraPolicy.resolve(0f))
+        assertEquals(
             MapCameraProfileUpdateDecision.UNCHANGED,
             gate.resolve(cameraPolicy.resolve(0f), cameraUpdateHandled = false)
         )
@@ -61,6 +66,21 @@ class MapCameraProfileUpdateGateTest {
         assertEquals(
             MapCameraProfileUpdateDecision.UNCHANGED,
             gate.resolve(second, cameraUpdateHandled = false)
+        )
+    }
+
+    @Test
+    fun failedForcedUpdateDoesNotConsumeTheProfileChange() {
+        val gate = MapCameraProfileUpdateGate()
+        val profile = cameraPolicy.resolve(90f)
+
+        assertEquals(
+            MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE,
+            gate.resolve(profile, cameraUpdateHandled = false)
+        )
+        assertEquals(
+            MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE,
+            gate.resolve(profile, cameraUpdateHandled = false)
         )
     }
 }

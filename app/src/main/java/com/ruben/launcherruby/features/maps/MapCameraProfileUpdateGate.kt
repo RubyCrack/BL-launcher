@@ -24,13 +24,17 @@ internal class MapCameraProfileUpdateGate {
             profile.usesDirectionalFollow != lastDirectionalFollow
         if (!changed) return MapCameraProfileUpdateDecision.UNCHANGED
 
-        initialized = true
-        lastZoom = profile.zoom
-        lastDirectionalFollow = profile.usesDirectionalFollow
         return if (cameraUpdateHandled) {
+            recordApplied(profile)
             MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE
         } else {
             MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE
         }
+    }
+
+    fun recordApplied(profile: MapCameraProfile) {
+        initialized = true
+        lastZoom = profile.zoom
+        lastDirectionalFollow = profile.usesDirectionalFollow
     }
 }

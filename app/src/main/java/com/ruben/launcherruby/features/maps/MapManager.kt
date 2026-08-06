@@ -512,7 +512,9 @@ class MapManager(
             profile = profile,
             cameraUpdateHandled = cameraMoveRevision != cameraRevisionBeforeMarkerUpdate
         )
-        if (profileUpdate.profileChanged) cameraDiagnostics.cameraProfileChanged(profile)
+        if (profileUpdate == MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE) {
+            cameraDiagnostics.cameraProfileChanged(profile)
+        }
         if (
             profileUpdate == MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE &&
             marcadorDestino == null
@@ -520,6 +522,8 @@ class MapManager(
             val revisionBeforeForcedUpdate = cameraMoveRevision
             actualizarCamaraEnVivo(nuevaPosicion, ultimoBearing, profile)
             if (cameraMoveRevision != revisionBeforeForcedUpdate) {
+                cameraProfileUpdateGate.recordApplied(profile)
+                cameraDiagnostics.cameraProfileChanged(profile)
                 ultimaCamaraPosicion = nuevaPosicion
                 ultimoCamaraBearing = ultimoBearing
                 positionController.recordCameraFollowFrame(ahoraMs)

@@ -56,5 +56,6 @@ class MapManagerCameraIntegrationContractTest {
         assertTrue(tick.contains("cameraUpdateHandled = cameraMoveRevision != cameraRevisionBeforeMarkerUpdate"))
         assertTrue(!tick.contains("cameraFrameHandledOrPending"))
         assertTrue(tick.contains("positionController.recordCameraFollowFrame(ahoraMs)"))
+        assertTrue(tick.contains("cameraProfileUpdateGate.recordApplied(profile)"))
     }
 }
