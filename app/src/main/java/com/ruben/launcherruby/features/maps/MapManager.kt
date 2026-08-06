@@ -517,7 +517,13 @@ class MapManager(
             profileUpdate == MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE &&
             marcadorDestino == null
         ) {
+            val revisionBeforeForcedUpdate = cameraMoveRevision
             actualizarCamaraEnVivo(nuevaPosicion, ultimoBearing, profile)
+            if (cameraMoveRevision != revisionBeforeForcedUpdate) {
+                ultimaCamaraPosicion = nuevaPosicion
+                ultimoCamaraBearing = ultimoBearing
+                positionController.recordCameraFollowFrame(ahoraMs)
+            }
         }
 
         radarCoordinator.queryIfNeeded(googleMap, location, nuevoLat, nuevoLng)

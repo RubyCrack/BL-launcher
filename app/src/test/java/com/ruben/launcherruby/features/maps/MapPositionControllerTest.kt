@@ -59,6 +59,16 @@ class MapPositionControllerTest {
     }
 
     @Test
+    fun forcedProfileUpdateSharesTheMovingCameraCadence() {
+        val controller = controller()
+
+        controller.recordCameraFollowFrame(1_000L)
+
+        assertFalse(controller.shouldFollowMovingCamera(1_049L, calm = false, hasPreviousPosition = true))
+        assertTrue(controller.shouldFollowMovingCamera(1_050L, calm = false, hasPreviousPosition = true))
+    }
+
+    @Test
     fun stationaryCamera_requiresDistanceOrBearingThreshold() {
         val controller = controller()
 
