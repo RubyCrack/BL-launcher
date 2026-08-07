@@ -73,8 +73,8 @@ class HomeClassicLayoutContractTest {
         assertTrue(openingTag(dockLayout, "btnSettings").contains("@drawable/ic_classic_settings"))
         listOf("btnMusic", "btnPhone", "btnWeb", "btnSettings", "btnHome").forEach { id ->
             assertTrue(
-                "$id must keep 16dp from the previous dock action",
-                openingTag(dockLayout, id).contains("android:layout_marginTop=\"16dp\"")
+                "$id must keep 24dp from the previous dock action",
+                openingTag(dockLayout, id).contains("android:layout_marginTop=\"24dp\"")
             )
         }
     }
@@ -104,9 +104,18 @@ class HomeClassicLayoutContractTest {
 
     @Test
     fun classicMusicMetadataIsReadableAndAlbumGlowDoesNotLookSelected() {
-        assertTrue(openingTag(layout, "txtSongName").contains("android:textSize=\"22sp\""))
-        assertTrue(openingTag(layout, "txtArtistAndAlbum").contains("android:textSize=\"16sp\""))
-        assertTrue(openingTag(layout, "txtNextTrack").contains("android:textSize=\"14sp\""))
+        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_width=\"100dp\""))
+        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_height=\"100dp\""))
+        assertTrue(openingTag(layout, "albumGlowView").contains("android:layout_width=\"108dp\""))
+        assertTrue(openingTag(layout, "albumGlowView").contains("android:layout_height=\"108dp\""))
+        assertTrue(openingTag(layout, "txtSongName").contains("android:textSize=\"24sp\""))
+        assertTrue(openingTag(layout, "txtArtistAndAlbum").contains("android:textSize=\"18sp\""))
+        assertTrue(openingTag(layout, "txtNextTrack").contains("android:textSize=\"16sp\""))
+        listOf("txtSongName", "txtArtistAndAlbum", "txtNextTrack").forEach { id ->
+            val tag = openingTag(layout, id)
+            assertTrue("$id must stay on one line", tag.contains("android:maxLines=\"1\""))
+            assertTrue("$id must ellipsize", tag.contains("android:ellipsize=\"end\""))
+        }
         assertTrue(openingTag(layout, "txtNextTrack").contains("android:visibility=\"gone\""))
         assertTrue(openingTag(layout, "albumGlowView").contains("android:visibility=\"gone\""))
     }
@@ -118,6 +127,21 @@ class HomeClassicLayoutContractTest {
         assertFalse(
             File("src/main/res/drawable/bg_classic_music_progress_contrast.xml").exists()
         )
+    }
+
+    @Test
+    fun classicProgressStylesAreMoreVisibleWithoutShrinkingSeekTarget() {
+        assertTrue(
+            openingTag(layout, "musicProgress").contains("android:layout_height=\"14dp\"")
+        )
+        assertTrue(
+            openingTag(layout, "musicProgressBlock").contains("android:layout_height=\"12dp\"")
+        )
+        assertTrue(
+            openingTag(layout, "musicProgressRing").contains("android:layout_height=\"18dp\"")
+        )
+        assertDimensionAtLeast(layout, "progressContainer", "layout_height", 48)
+        assertDimensionAtLeast(layout, "musicProgressTouch", "layout_height", 48)
     }
 
     @Test

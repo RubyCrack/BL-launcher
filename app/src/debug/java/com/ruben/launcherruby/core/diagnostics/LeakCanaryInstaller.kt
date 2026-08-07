@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.core.diagnostics
 
 import android.content.Context
+import android.os.Build
 import com.ruben.launcherruby.core.diagnostics.crash.LeakTraceStore
 import leakcanary.EventListener
 import leakcanary.LeakCanary
@@ -20,6 +21,8 @@ object LeakCanaryInstaller {
         val appContext = context.applicationContext
         LeakCanary.config = LeakCanary.config.run {
             copy(
+                referenceMatchers = referenceMatchers +
+                    NotificationListenerLeakMatcher.forSdk(Build.VERSION.SDK_INT),
                 eventListeners = eventListeners + EventListener { event ->
                     // HeapAnalysisDone llega en el hilo de análisis de LeakCanary (no Main).
                     if (event is EventListener.Event.HeapAnalysisDone<*>) {

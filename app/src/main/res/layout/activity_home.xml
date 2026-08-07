@@ -107,8 +107,8 @@
 
                 <ImageView
                     android:id="@+id/albumGlowView"
-                    android:layout_width="96dp"
-                    android:layout_height="96dp"
+                    android:layout_width="108dp"
+                    android:layout_height="108dp"
                     android:alpha="0.35"
                     android:importantForAccessibility="no"
                     android:scaleType="centerCrop"
@@ -119,8 +119,8 @@
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardAlbum"
-                    android:layout_width="88dp"
-                    android:layout_height="88dp"
+                    android:layout_width="100dp"
+                    android:layout_height="100dp"
                     app:cardCornerRadius="14dp"
                     app:cardElevation="0dp"
                     app:layout_constraintStart_toStartOf="parent"
@@ -167,7 +167,7 @@
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_text_primary"
-                    android:textSize="22sp"
+                    android:textSize="24sp"
                     android:textStyle="bold"
                     app:layout_constraintEnd_toStartOf="@id/btnSelectorMusica"
                     app:layout_constraintStart_toEndOf="@id/imgAppActual"
@@ -183,7 +183,7 @@
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_text_secondary"
-                    android:textSize="16sp"
+                    android:textSize="18sp"
                     app:layout_constraintEnd_toEndOf="@id/txtSongName"
                     app:layout_constraintStart_toStartOf="@id/txtSongName"
                     app:layout_constraintTop_toBottomOf="@id/txtSongName"
@@ -198,7 +198,7 @@
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_text_secondary"
-                    android:textSize="14sp"
+                    android:textSize="16sp"
                     android:visibility="gone"
                     app:layout_constraintEnd_toEndOf="@id/txtSongName"
                     app:layout_constraintStart_toStartOf="@id/txtSongName"
@@ -219,7 +219,7 @@
                         android:id="@+id/musicProgress"
                         style="?android:attr/progressBarStyleHorizontal"
                         android:layout_width="match_parent"
-                        android:layout_height="10dp"
+                        android:layout_height="14dp"
                         android:layout_gravity="center_vertical"
                         android:max="1000"
                         android:progress="360"
@@ -229,14 +229,14 @@
                     <com.ruben.launcherruby.ui.views.HorizontalFillProgressView
                         android:id="@+id/musicProgressBlock"
                         android:layout_width="match_parent"
-                        android:layout_height="8dp"
+                        android:layout_height="12dp"
                         android:layout_gravity="center_vertical"
                         android:visibility="gone" />
 
                     <com.ruben.launcherruby.ui.views.PillProgressView
                         android:id="@+id/musicProgressRing"
                         android:layout_width="match_parent"
-                        android:layout_height="14dp"
+                        android:layout_height="18dp"
                         android:layout_gravity="center_vertical"
                         android:visibility="gone" />
 
