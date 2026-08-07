@@ -10,6 +10,9 @@ class HomeNavigationControllerContractTest {
     private val controller = File(
         "src/main/java/com/ruben/launcherruby/ui/home/navigation/HomeNavigationController.kt"
     ).readText()
+    private val presentation = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/navigation/HomeNavigationPresentation.kt"
+    ).readText()
     private val activity = File(
         "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
     ).readText()
@@ -20,26 +23,18 @@ class HomeNavigationControllerContractTest {
         assertTrue(controller.contains("fun bind(views: NavigationViews)"))
         assertTrue(controller.contains("fun showLoading(distance: String, instruction: String)"))
         assertTrue(controller.contains("fun render(state: NavigationState.State)"))
-        assertTrue(controller.contains("state.distance.ifBlank { \"--\" }"))
+        assertTrue(presentation.contains("state.distance.ifBlank { \"—\" }"))
         assertTrue(controller.contains("fun clear()"))
         assertTrue(controller.contains("views = null"))
     }
 
     @Test
-    fun navigationControllerMapsEveryManeuverAndHidesBlankEta() {
-        listOf(
-            "NavigationState.Maneuver.STRAIGHT -> R.drawable.ic_nav_straight",
-            "NavigationState.Maneuver.TURN_LEFT -> R.drawable.ic_nav_turn_left",
-            "NavigationState.Maneuver.TURN_RIGHT -> R.drawable.ic_nav_turn_right",
-            "NavigationState.Maneuver.UTURN -> R.drawable.ic_nav_uturn",
-            "NavigationState.Maneuver.ROUNDABOUT -> R.drawable.ic_nav_roundabout",
-            "NavigationState.Maneuver.DESTINATION -> R.drawable.ic_nav_destination",
-            "NavigationState.Maneuver.UNKNOWN -> R.drawable.ic_nav_straight"
-        ).forEach { mapping ->
-            assertTrue("Missing maneuver mapping $mapping", controller.contains(mapping))
-        }
-        assertTrue(controller.contains("if (state.eta.isBlank())"))
-        assertTrue(controller.contains("eta.visibility = View.GONE"))
+    fun navigationControllerDelegatesDecisionsToPurePresentation() {
+        assertTrue(controller.contains("private val presentation = HomeNavigationPresentation()"))
+        assertTrue(controller.contains("presentation.bind(::render)"))
+        assertTrue(controller.contains("presentation.showLoading(distance, instruction)"))
+        assertTrue(controller.contains("presentation.render(state)"))
+        assertTrue(controller.contains("presentation.clear()"))
     }
 
     @Test
