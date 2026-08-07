@@ -67,6 +67,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("PerfProbe.cancelStartupMapTrace\$app:"),
             JavapBytecode.invocation("HomeNeedleSweepController.cancel:"),
             JavapBytecode.invocation("HomeMusicTextController.clear:"),
+            JavapBytecode.invocation("HomeNavigationController.clear:"),
             JavapBytecode.invocation("AppCompatActivity.onDestroy:"),
             JavapBytecode.invocation("HomeVinylController.onDestroy:"),
             JavapBytecode.invocation("HomeAlbumArtController.onDestroy:"),

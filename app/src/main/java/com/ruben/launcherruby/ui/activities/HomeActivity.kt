@@ -133,6 +133,7 @@ import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import com.ruben.launcherruby.ui.views.AutoResizeTextView
 import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
+import com.ruben.launcherruby.ui.home.navigation.HomeNavigationController
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import java.util.Calendar
@@ -215,6 +216,7 @@ class HomeActivity : AppCompatActivity() {
     }
     private var mapManager: MapManager? = null
     private val mapPresentationController = HomeMapPresentationController()
+    private val navigationController = HomeNavigationController()
     private var mapFirstFrameReached = false
     private var mapInitializationPending = false
     private var startupPresentationOwner = HomeStartupPresentationOwner.SHELL
@@ -894,6 +896,16 @@ class HomeActivity : AppCompatActivity() {
         if (!inflated) return
         mapInflated = true
         locationStatusController.bindIcons(views.iconGps, views.iconBluetooth)
+        navigationController.bind(
+            HomeNavigationController.NavigationViews(
+                card = views.navInfoCard,
+                progress = views.navProgressBar,
+                distance = views.txtNavDist,
+                street = views.txtNavStreet,
+                turn = views.imgNavTurn,
+                eta = views.txtNavEta
+            )
+        )
         accentViews = buildAccentViews()
     }
 
@@ -939,7 +951,7 @@ class HomeActivity : AppCompatActivity() {
                     shield?.visibility = View.GONE
                 }
             },
-            onNavegacion = { d, c -> activarNavegacionUI(d, c) },
+            onNavegacion = { d, c -> navigationController.showLoading(d, c) },
             onAutoCenterPausedChanged = { paused ->
                 mapPresentationController.renderAutoCenterPaused(paused)
             },
@@ -1094,8 +1106,7 @@ class HomeActivity : AppCompatActivity() {
         // esto el mapa y las animaciones reanudadas arriba se quedarían corriendo en marcha atrás.
         if (ultimoReverseActive == true) aplicarEstadoMarchaAtras(true)
 
-        views.navInfoCard?.visibility = View.GONE
-        views.navProgressBar?.visibility = View.GONE
+        navigationController.render(NavigationState.State())
 
         sincronizarLedsFisicos(null)
     }
@@ -1147,6 +1158,7 @@ class HomeActivity : AppCompatActivity() {
         PerfProbe.cancelStartupMapTrace()
         needleSweepController.cancel()
         musicTextController.clear()
+        navigationController.clear()
         classicDashboard?.destroy()
         classicDashboard = null
         super.onDestroy()
@@ -1412,7 +1424,7 @@ class HomeActivity : AppCompatActivity() {
                 }}
                 launch { com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }
                 launch { MapSafetyState.state.collectLatest { onMapSafetyStateChanged(it) } }
-                launch { NavigationState.state.collectLatest { onNavigationStateChanged(it) } }
+                launch { NavigationState.state.collectLatest { s -> navigationController.render(s) } }
                 launch { CanBusDiagnosticLogger.state.collectLatest { onCanBusLoggerStateChanged(it) } }
             }
         }
@@ -2162,48 +2174,6 @@ class HomeActivity : AppCompatActivity() {
             performanceUi?.txtWeatherDateCruise?.text =
                 "${clock.dayName}, ${clock.dayNumber} ${clock.month}"
         }
-    }
-
-    fun activarNavegacionUI(d: String, c: String) {
-        views.navInfoCard?.visibility = View.VISIBLE
-        views.navProgressBar?.visibility = View.VISIBLE
-        views.txtNavDist?.text = d
-        views.txtNavStreet?.text = c
-    }
-
-    /**
-     * Banner de navegación tipo Google Maps, alimentado por la notificación en vivo de Maps
-     * (NavigationState ← NotificationReceiver). Solo visible mientras hay navegación activa.
-     */
-    private fun onNavigationStateChanged(s: NavigationState.State) {
-        val card = views.navInfoCard ?: return
-        if (!s.active) {
-            card.visibility = View.GONE
-            views.navProgressBar?.visibility = View.GONE
-            return
-        }
-        views.imgNavTurn?.setImageResource(iconoManiobra(s.maneuver))
-        views.txtNavDist?.text = s.distance.ifBlank { "—" }
-        views.txtNavStreet?.text = s.instruction
-        views.txtNavEta?.let { eta ->
-            if (s.eta.isBlank()) {
-                eta.visibility = View.GONE
-            } else {
-                eta.text = s.eta
-                eta.visibility = View.VISIBLE
-            }
-        }
-        views.navProgressBar?.visibility = View.GONE
-        card.visibility = View.VISIBLE
-    }
-
-    private fun iconoManiobra(m: NavigationState.Maneuver): Int = when (m) {
-        NavigationState.Maneuver.TURN_LEFT   -> R.drawable.ic_nav_turn_left
-        NavigationState.Maneuver.TURN_RIGHT  -> R.drawable.ic_nav_turn_right
-        NavigationState.Maneuver.UTURN       -> R.drawable.ic_nav_uturn
-        NavigationState.Maneuver.ROUNDABOUT  -> R.drawable.ic_nav_roundabout
-        NavigationState.Maneuver.DESTINATION -> R.drawable.ic_nav_destination
-        else                                 -> R.drawable.ic_nav_straight
     }
 
     // FIX-AUDIT-8: antes lanzaba los ajustes del sistema en CADA arranque sin el
