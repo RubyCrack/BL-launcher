@@ -68,6 +68,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomeNeedleSweepController.cancel:"),
             JavapBytecode.invocation("HomeMusicTextController.clear:"),
             JavapBytecode.invocation("HomeNavigationController.clear:"),
+            JavapBytecode.invocation("HomePerformanceSafetyController.clear:"),
             JavapBytecode.invocation("AppCompatActivity.onDestroy:"),
             JavapBytecode.invocation("HomeVinylController.onDestroy:"),
             JavapBytecode.invocation("HomeAlbumArtController.onDestroy:"),
@@ -103,6 +104,36 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomeCruisePanelController.onMusicUi:"),
             JavapBytecode.invocation("MusicUiState.isPlaying:"),
             JavapBytecode.invocation("HomeMusicTextController.render:")
+        )
+    }
+
+    @Test
+    fun performanceSafetyInputsDelegateToController() {
+        JavapBytecode.assertInOrder(
+            homeMethod("private final void applyStaticProfileState();"),
+            JavapBytecode.invocation("HomePerformanceSafetyController.applyMode:")
+        )
+        JavapBytecode.assertInOrder(
+            homeMethod(
+                "private final void onMapSafetyStateChanged(" +
+                    "com.ruben.launcherruby.features.maps.MapSafetyState\$State);"
+            ),
+            JavapBytecode.invocation("HomePerformanceSafetyController.onMapSafetyState:")
+        )
+        JavapBytecode.assertInOrder(
+            homeMethod(
+                "private final void onCanBusLoggerStateChanged(" +
+                    "com.ruben.launcherruby.hardware.canbus.diagnostics." +
+                    "CanBusDiagnosticLogger\$SessionState);"
+            ),
+            JavapBytecode.invocation("HomePerformanceSafetyController.onCanLog:")
+        )
+        JavapBytecode.assertInOrder(
+            homeMethod(
+                "private final void onTelemetryUiStateChanged(" +
+                    "com.ruben.launcherruby.ui.home.TelemetryUiState);"
+            ),
+            JavapBytecode.invocation("HomePerformanceSafetyController.onRange:")
         )
     }
 

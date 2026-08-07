@@ -63,6 +63,8 @@ import com.ruben.launcherruby.ui.home.music.HomeAlbumArtController
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardController
+import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceSafetyController
+import com.ruben.launcherruby.ui.home.dashboard.AndroidHomePerformanceSafetyRenderer
 import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedSourceCoordinator
@@ -293,7 +295,6 @@ class HomeActivity : AppCompatActivity() {
     private var artistTextNormalSizePx = 0f
     private var songTextNormalTypeface: Typeface? = null
     private var fmTunerModeActive = false
-    private var performanceSafetyWidgetActive = false
     // Rendering del dashboard "performance" (gauges + textos de estado). Null salvo
     // cuando el binding activo es Performance. Ver HomePerformanceDashboardController.
     private var perfDashboard: HomePerformanceDashboardController? = null
@@ -302,14 +303,24 @@ class HomeActivity : AppCompatActivity() {
     // Cruise panel (mini-player de música del modo safety en Performance). Null salvo
     // cuando el binding activo es Performance. Ver HomeCruisePanelController.
     private var cruisePanel: com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController? = null
-    private var canLogActiveForSafety = false
     private var pendingCanToPerfAfterPermission = false
     private var logHandoffInProgress = false
     private val musicControlsLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
     private val musicLayoutLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
-    private var latestRangeKmForSafety = CarTelemetryManager.UNKNOWN_INT
-    private var latestMapSafetyState = MapSafetyState.State()
     private var ultimaUbicacionModoNoche: Location? = null
+
+    private val performanceSafetyController by lazy(LazyThreadSafetyMode.NONE) {
+        HomePerformanceSafetyController(
+            renderer = AndroidHomePerformanceSafetyRenderer(
+                performanceBinding = { performanceUi },
+                views = views,
+                cardDashboard = { cardDashboard },
+                cruisePanel = { cruisePanel }
+            ),
+            isPerformanceActive = { PerfProbe.isActive },
+            isFpsActive = { FrameMetricsLogger.isActive }
+        )
+    }
 
     private val musicAppSelectorController by lazy {
         // FIX BUG 4: profilePrefs compartido — evita 3 instancias de ProfilePrefsManager
@@ -775,7 +786,7 @@ class HomeActivity : AppCompatActivity() {
                 applyAlbumArt = albumArtController::reaplicarFondoMusicalActual,
                 applyEffects = ::aplicarWowModeEfectos,
                 startNeedleSweep = {
-                    if (!performanceSafetyWidgetActive) needleSweepController.start()
+                    if (!performanceSafetyController.isActive) needleSweepController.start()
                 },
                 syncLeds = { sincronizarLedsFisicos(null) },
                 publishMilestone = {
@@ -1051,9 +1062,12 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun applyStaticProfileState() {
-        aplicarPerformanceTachoWidget()
+        performanceSafetyController.applyMode(
+            safety = prefsCache.performanceTachoWidget == "safety",
+            showSpeed = prefsCache.velocimetroVisible
+        )
         val showSpeed = prefsCache.velocimetroVisible &&
-            !(performanceUi != null && performanceSafetyWidgetActive)
+            !(performanceUi != null && performanceSafetyController.isActive)
         classicDashboard?.setSpeedVisible(showSpeed)
         views.txtVelocidad?.visibility = if (showSpeed) View.VISIBLE else View.GONE
         views.txtKmh?.visibility = if (showSpeed) View.VISIBLE else View.GONE
@@ -1159,6 +1173,7 @@ class HomeActivity : AppCompatActivity() {
         needleSweepController.cancel()
         musicTextController.clear()
         navigationController.clear()
+        performanceSafetyController.clear()
         classicDashboard?.destroy()
         classicDashboard = null
         super.onDestroy()
@@ -1431,13 +1446,11 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun onMapSafetyStateChanged(state: MapSafetyState.State) {
-        latestMapSafetyState = state
-        actualizarPerformanceSafetyWidget()
+        performanceSafetyController.onMapSafetyState(state)
     }
 
     private fun onCanBusLoggerStateChanged(state: CanBusDiagnosticLogger.SessionState) {
-        canLogActiveForSafety = state.active
-        actualizarPerformanceSafetyWidget()
+        performanceSafetyController.onCanLog(state.active)
     }
 
     private fun onMcuStateChanged(state: McuState) {
@@ -1486,10 +1499,7 @@ class HomeActivity : AppCompatActivity() {
     private fun onTelemetryUiStateChanged(state: TelemetryUiState) {
         LauncherEventBus.updateTelemetry(state.status, state.statusDetail)
         perfDashboard?.onStatus(state.status)
-        if (state.rangeKm != latestRangeKmForSafety) {
-            latestRangeKmForSafety = state.rangeKm
-            actualizarPerformanceSafetyWidget()
-        }
+        performanceSafetyController.onRange(state.rangeKm)
 
         if (state.requiresWeatherFallback) {
             viewModel.weatherManager.actualizarTemperaturaCanbus(null)
@@ -1532,50 +1542,6 @@ class HomeActivity : AppCompatActivity() {
             performanceUi?.tachoViewPerformance?.setRpm(state.rpm)
             ultimoUpdateVisualTacho = ahora
         }
-    }
-
-    private fun aplicarPerformanceTachoWidget() {
-        val safety = prefsCache.performanceTachoWidget == "safety"
-        performanceSafetyWidgetActive = safety
-        cardDashboard?.setSafetyMode(safety)
-
-        performanceUi?.let { b ->
-            b.tachoViewPerformance.visibility = if (safety) View.GONE else View.VISIBLE
-            views.safeRouteViewPerformance?.visibility = if (safety) View.VISIBLE else View.GONE
-            cruisePanel?.setSafetyMode(safety)   // el strip de música comparte el gating
-
-            val telemetriaVisibility = if (safety) View.GONE else View.VISIBLE
-            b.txtRpmPerf.visibility = telemetriaVisibility
-            b.txtRpmLabel.visibility = telemetriaVisibility
-            b.txtBoostPerf.visibility = telemetriaVisibility
-            b.txtBoostLabel.visibility = telemetriaVisibility
-            b.txtTelemetryStatusPerf.visibility = telemetriaVisibility
-            b.txtThermalStatusPerf.visibility = telemetriaVisibility
-            b.txtVelocidadPerf.visibility = telemetriaVisibility
-            views.txtKmh?.visibility = if (!safety && prefsCache.velocimetroVisible) View.VISIBLE else View.GONE
-        }
-
-        actualizarPerformanceSafetyWidget()
-    }
-
-    private fun actualizarPerformanceSafetyWidget() {
-        if (!performanceSafetyWidgetActive) return
-        val radar = latestMapSafetyState.radar
-        fun apply(view: com.ruben.launcherruby.ui.views.SafeRouteView) {
-            view.setData(
-                radarTitle = radar?.title,
-                radarDistance = radar?.distanceText,
-                radarAhead = radar?.ahead == true,
-                canLogActive = canLogActiveForSafety,
-                // PerfProbe (temporary diagnostic): distingue PERF activo de solo-CAN en el badge.
-                perfLogActive = com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.isActive,
-                rangeKm = latestRangeKmForSafety,
-                // Sesión FPS por apartado (arrancada desde Settings); confirma en Home que graba.
-                fpsLogActive = com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger.isActive
-            )
-        }
-        views.safeRouteViewCard?.let(::apply)
-        views.safeRouteViewPerformance?.let(::apply)
     }
 
     private fun aplicarValoresSweep(rpm: Int, speed: Int) {
@@ -2292,7 +2258,7 @@ class HomeActivity : AppCompatActivity() {
         )) {
             DiagnosticRecordingPolicy.Action.START_CAN -> {
                 CanBusDiagnosticLogger.startSession(this)
-                actualizarPerformanceSafetyWidget()
+                performanceSafetyController.refresh()
             }
             DiagnosticRecordingPolicy.Action.STOP_CAN_THEN_START_PERF -> requestCanToPerformanceHandoff()
             DiagnosticRecordingPolicy.Action.STOP_PERF -> stopPerformanceFromHome()
@@ -2318,7 +2284,7 @@ class HomeActivity : AppCompatActivity() {
         CanBusDiagnosticLogger.stopSession(silent = true) { canSaved ->
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.start(appCtx)
             logHandoffInProgress = false
-            if (!isDestroyed) actualizarPerformanceSafetyWidget()
+            if (!isDestroyed) performanceSafetyController.refresh()
             AlertUtils.show(
                 appCtx,
                 if (canSaved) "CAN guardado — registro Performance iniciado"
@@ -2332,7 +2298,7 @@ class HomeActivity : AppCompatActivity() {
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.stop(this) { saved ->
             AlertUtils.show(appCtx, if (saved) "Performance guardado" else "No se pudo guardar Performance")
         }
-        actualizarPerformanceSafetyWidget()
+        performanceSafetyController.refresh()
     }
 
     private fun sincronizarLedsFisicos(c: Int?) {
