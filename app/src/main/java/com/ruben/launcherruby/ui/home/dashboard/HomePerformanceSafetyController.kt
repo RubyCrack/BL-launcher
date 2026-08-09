@@ -37,6 +37,7 @@ class HomePerformanceSafetyController(
     private var lastRendered: Snapshot? = null
 
     fun applyMode(safety: Boolean, showSpeed: Boolean) {
+        if (!safety) lastRendered = null
         isActive = safety
         renderer.setMode(active = safety, showSpeed = showSpeed)
         if (safety) refresh()
@@ -92,22 +93,76 @@ class HomePerformanceSafetyController(
     }
 }
 
+interface HomePerformanceSafetyViewPort {
+    fun setCardSafetyMode(active: Boolean)
+    fun setPerformanceTachoVisible(visible: Boolean)
+    fun setPerformanceSafetyVisible(visible: Boolean)
+    fun setCruiseSafetyMode(active: Boolean)
+    fun setPerformanceTelemetryVisible(visible: Boolean)
+    fun setSpeedVisible(visible: Boolean)
+    fun renderCard(snapshot: HomePerformanceSafetyController.Snapshot)
+    fun renderPerformance(snapshot: HomePerformanceSafetyController.Snapshot)
+}
+
 class AndroidHomePerformanceSafetyRenderer(
+    private val viewPort: HomePerformanceSafetyViewPort
+) : HomePerformanceSafetyController.Renderer {
+
+    constructor(
+        performanceBinding: () -> ActivityHomePerformanceBinding?,
+        views: HomeViews,
+        cardDashboard: () -> HomeCardDashboardController?,
+        cruisePanel: () -> HomeCruisePanelController?
+    ) : this(
+        BindingHomePerformanceSafetyViewPort(
+            performanceBinding = performanceBinding,
+            views = views,
+            cardDashboard = cardDashboard,
+            cruisePanel = cruisePanel
+        )
+    )
+
+    override fun setMode(active: Boolean, showSpeed: Boolean) {
+        viewPort.setCardSafetyMode(active)
+        viewPort.setPerformanceTachoVisible(!active)
+        viewPort.setPerformanceSafetyVisible(active)
+        viewPort.setCruiseSafetyMode(active)
+        viewPort.setPerformanceTelemetryVisible(!active)
+        viewPort.setSpeedVisible(!active && showSpeed)
+    }
+
+    override fun render(snapshot: HomePerformanceSafetyController.Snapshot) {
+        viewPort.renderCard(snapshot)
+        viewPort.renderPerformance(snapshot)
+    }
+}
+
+private class BindingHomePerformanceSafetyViewPort(
     private val performanceBinding: () -> ActivityHomePerformanceBinding?,
     private val views: HomeViews,
     private val cardDashboard: () -> HomeCardDashboardController?,
     private val cruisePanel: () -> HomeCruisePanelController?
-) : HomePerformanceSafetyController.Renderer {
+) : HomePerformanceSafetyViewPort {
 
-    override fun setMode(active: Boolean, showSpeed: Boolean) {
+    override fun setCardSafetyMode(active: Boolean) {
         cardDashboard()?.setSafetyMode(active)
+    }
 
+    override fun setPerformanceTachoVisible(visible: Boolean) {
+        performanceBinding()?.tachoViewPerformance?.visibility = visibility(visible)
+    }
+
+    override fun setPerformanceSafetyVisible(visible: Boolean) {
+        views.safeRouteViewPerformance?.visibility = visibility(visible)
+    }
+
+    override fun setCruiseSafetyMode(active: Boolean) {
+        if (performanceBinding() != null) cruisePanel()?.setSafetyMode(active)
+    }
+
+    override fun setPerformanceTelemetryVisible(visible: Boolean) {
         performanceBinding()?.let { binding ->
-            binding.tachoViewPerformance.visibility = visibility(!active)
-            views.safeRouteViewPerformance?.visibility = visibility(active)
-            cruisePanel()?.setSafetyMode(active)
-
-            val telemetryVisibility = visibility(!active)
+            val telemetryVisibility = visibility(visible)
             binding.txtRpmPerf.visibility = telemetryVisibility
             binding.txtRpmLabel.visibility = telemetryVisibility
             binding.txtBoostPerf.visibility = telemetryVisibility
@@ -115,26 +170,34 @@ class AndroidHomePerformanceSafetyRenderer(
             binding.txtTelemetryStatusPerf.visibility = telemetryVisibility
             binding.txtThermalStatusPerf.visibility = telemetryVisibility
             binding.txtVelocidadPerf.visibility = telemetryVisibility
-            views.txtKmh?.visibility = visibility(!active && showSpeed)
         }
     }
 
-    override fun render(snapshot: HomePerformanceSafetyController.Snapshot) {
-        fun render(view: com.ruben.launcherruby.ui.views.SafeRouteView) {
-            view.setData(
-                radarTitle = snapshot.radarTitle,
-                radarDistance = snapshot.radarDistance,
-                radarAhead = snapshot.radarAhead,
-                canLogActive = snapshot.canLogActive,
-                perfLogActive = snapshot.perfLogActive,
-                rangeKm = snapshot.rangeKm,
-                fpsLogActive = snapshot.fpsLogActive
-            )
-        }
+    override fun setSpeedVisible(visible: Boolean) {
+        if (performanceBinding() != null) views.txtKmh?.visibility = visibility(visible)
+    }
 
-        views.safeRouteViewCard?.let(::render)
-        views.safeRouteViewPerformance?.let(::render)
+    override fun renderCard(snapshot: HomePerformanceSafetyController.Snapshot) {
+        views.safeRouteViewCard?.render(snapshot)
+    }
+
+    override fun renderPerformance(snapshot: HomePerformanceSafetyController.Snapshot) {
+        views.safeRouteViewPerformance?.render(snapshot)
     }
 
     private fun visibility(visible: Boolean): Int = if (visible) View.VISIBLE else View.GONE
+
+    private fun com.ruben.launcherruby.ui.views.SafeRouteView.render(
+        snapshot: HomePerformanceSafetyController.Snapshot
+    ) {
+        setData(
+            radarTitle = snapshot.radarTitle,
+            radarDistance = snapshot.radarDistance,
+            radarAhead = snapshot.radarAhead,
+            canLogActive = snapshot.canLogActive,
+            perfLogActive = snapshot.perfLogActive,
+            rangeKm = snapshot.rangeKm,
+            fpsLogActive = snapshot.fpsLogActive
+        )
+    }
 }

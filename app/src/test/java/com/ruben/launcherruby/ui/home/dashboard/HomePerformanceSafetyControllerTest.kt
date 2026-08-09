@@ -72,6 +72,19 @@ class HomePerformanceSafetyControllerTest {
     }
 
     @Test
+    fun reactivatingSafetyRendersTheSameLatestSnapshotAgain() {
+        controller.onRange(420)
+        controller.onMapSafetyState(STATE_WITH_RADAR)
+        controller.applyMode(safety = true, showSpeed = false)
+
+        controller.applyMode(safety = false, showSpeed = false)
+        controller.applyMode(safety = true, showSpeed = false)
+
+        assertEquals(2, renderer.snapshots.size)
+        assertEquals(renderer.snapshots.first(), renderer.snapshots.last())
+    }
+
+    @Test
     fun clearDeactivatesAndDropsRetainedPresentationState() {
         controller.onRange(420)
         controller.onMapSafetyState(STATE_WITH_RADAR)
