@@ -31,18 +31,26 @@ class HomeNightModeController(
 
     fun apply() {
         applyModeAlpha(HomeNightModePolicy.modeAlpha(mode))
-        val solar = if (mode == "gps") lastLocation?.let(solarNight) else null
-        val night = HomeNightModePolicy.isNight(
-            mode = mode,
-            currentHour = currentHour(),
-            startHour = nightStartHour(),
-            endHour = nightEndHour(),
-            solarNight = solar
-        )
+        val night = resolveNight()
         if (night == lastNight) return
         lastNight = night
         applyMapNight(night)
     }
+
+    private fun resolveNight(): Boolean = when (mode) {
+        "on" -> true
+        "off" -> false
+        "gps" -> lastLocation?.let(solarNight) ?: scheduledNight()
+        else -> scheduledNight()
+    }
+
+    private fun scheduledNight(): Boolean = HomeNightModePolicy.isNight(
+        mode = "auto",
+        currentHour = currentHour(),
+        startHour = nightStartHour(),
+        endHour = nightEndHour(),
+        solarNight = null
+    )
 
     fun applyIfAutomatic() {
         if (mode == "auto" || mode == "gps") apply()
@@ -77,4 +85,3 @@ class HomeNightModeController(
         const val LOCATION_REFRESH_DISTANCE_M = 10_000f
     }
 }
-

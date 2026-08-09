@@ -30,6 +30,30 @@ class HomeNightModeControllerTest {
     }
 
     @Test
+    fun firstUnknownHeadlightValueKeepsTheCurrentTheme() {
+        val controller = controller()
+        controller.setMode("auto")
+
+        controller.onLightsChanged(null)
+
+        assertTrue(headlightThemes.isEmpty())
+    }
+
+    @Test
+    fun returningToAutomaticModeAppliesTheTransitionIgnoredWhileForced() {
+        val controller = controller()
+        controller.setMode("auto")
+        controller.onLightsChanged(true)
+        controller.setMode("on")
+        controller.onLightsChanged(false)
+
+        controller.setMode("auto")
+        controller.onLightsChanged(false)
+
+        assertEquals(listOf(true, false), headlightThemes)
+    }
+
+    @Test
     fun automaticModesApplyOnlyHeadlightTransitions() {
         val controller = controller()
         controller.setMode("auto")
@@ -110,6 +134,56 @@ class HomeNightModeControllerTest {
         controller.reapplyAfterMapInflation()
 
         assertEquals(listOf(true, true), mapNightStates)
+    }
+
+    @Test
+    fun mapCreatedAfterInitialNoOpReceivesTheCurrentState() {
+        var mapReady = false
+        val delivered = mutableListOf<Boolean>()
+        val controller = HomeNightModeController(
+            currentHour = { 23 },
+            nightStartHour = { 21 },
+            nightEndHour = { 7 },
+            applyHeadlightTheme = {},
+            applyMapNight = { if (mapReady) delivered += it },
+            applyModeAlpha = {}
+        )
+        controller.setMode("auto")
+
+        controller.apply()
+        mapReady = true
+        controller.reapplyAfterMapInflation()
+
+        assertEquals(listOf(true), delivered)
+    }
+
+    @Test
+    fun resolvedModesDoNotReadUnusedScheduleProviders() {
+        var hourReads = 0
+        var startReads = 0
+        var endReads = 0
+        val controller = HomeNightModeController(
+            currentHour = { hourReads++; 12 },
+            nightStartHour = { startReads++; 21 },
+            nightEndHour = { endReads++; 7 },
+            applyHeadlightTheme = {},
+            applyMapNight = {},
+            applyModeAlpha = {},
+            solarNight = { true },
+            distanceTo = { _, _ -> 10_000f },
+            copyLocation = { Location(it) }
+        )
+
+        controller.setMode("on")
+        controller.apply()
+        controller.setMode("off")
+        controller.apply()
+        controller.setMode("gps")
+        controller.onLocation(Location("gps"))
+
+        assertEquals(0, hourReads)
+        assertEquals(0, startReads)
+        assertEquals(0, endReads)
     }
 
     private fun controller(
