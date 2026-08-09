@@ -7,7 +7,6 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
-import android.location.Location
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -68,6 +67,7 @@ import com.ruben.launcherruby.ui.home.dashboard.AndroidHomePerformanceSafetyRend
 import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedSourceCoordinator
+import com.ruben.launcherruby.ui.home.theme.HomeNightModeController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.startup.HomeEntryPresentationPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeSecondaryReleaseReason
@@ -95,7 +95,6 @@ import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchTarget
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
-import com.ruben.launcherruby.features.maps.location.SolarDaylightCalculator
 import com.ruben.launcherruby.core.prefs.getSafeString
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.ui.home.telemetry.HomeThermalBudgetController
@@ -138,7 +137,6 @@ import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
 import com.ruben.launcherruby.ui.home.navigation.HomeNavigationController
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
-import java.util.Calendar
 
 /**
  * HomeActivity v5.1 — AC8257 Hardened Edition
@@ -307,8 +305,6 @@ class HomeActivity : AppCompatActivity() {
     private var logHandoffInProgress = false
     private val musicControlsLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
     private val musicLayoutLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
-    private var ultimaUbicacionModoNoche: Location? = null
-
     private val performanceSafetyController by lazy(LazyThreadSafetyMode.NONE) {
         HomePerformanceSafetyController(
             renderer = AndroidHomePerformanceSafetyRenderer(
@@ -319,6 +315,23 @@ class HomeActivity : AppCompatActivity() {
             ),
             isPerformanceActive = { PerfProbe.isActive },
             isFpsActive = { FrameMetricsLogger.isActive }
+        )
+    }
+
+    private val nightModeController by lazy(LazyThreadSafetyMode.NONE) {
+        HomeNightModeController(
+            currentHour = { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) },
+            nightStartHour = {
+                profilePrefs.getInt(Prefs.Key.NOCHE_HORA_INI, 21).coerceIn(0, 23)
+            },
+            nightEndHour = {
+                profilePrefs.getInt(Prefs.Key.NOCHE_HORA_FIN, 7).coerceIn(0, 23)
+            },
+            applyHeadlightTheme = { lights ->
+                aplicarTemaSeleccionadoManual(if (lights == true) "Dark" else prefsCache.uiTheme)
+            },
+            applyMapNight = { night -> mapManager?.setModoNoche(night) },
+            applyModeAlpha = { alpha -> views.btnModoNoche?.alpha = alpha }
         )
     }
 
@@ -398,7 +411,7 @@ class HomeActivity : AppCompatActivity() {
             },
             isReverse = { ultimoReverseActive == true },
             applyRealLocation = { loc ->
-                actualizarUbicacionModoNoche(loc)
+                nightModeController.onLocation(loc)
                 mapManager?.actualizarPosicion(loc)
             },
             applyPredictedLocation = { loc -> mapManager?.actualizarPosicion(loc) }
@@ -504,12 +517,10 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private var dashboardActual:   String? = null
-    private var ultimoEstadoNoche: Boolean? = null
     // FIX-MCU-TRANSITION: solo reaccionar a transiciones de marcha atrás,
     // no a cada emisión de McuState (freno/ACC/keys).
     private var ultimoReverseActive: Boolean? = null
     private var cacheRealTelemetryState: TelemetryUiState? = null
-    private var ultimoEstadoLuces: Boolean? = null
     private var ultimoEstado:      MusicManager.MusicState? = null
     private var albumGlowAnimator: ValueAnimator? = null
     private val albumGlowFrameGate = FrameIntervalGate(ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS)
@@ -578,14 +589,11 @@ class HomeActivity : AppCompatActivity() {
     // FIX v3.4.5: Gating de Telemetría.
     private var ultimoUpdateVisualTacho = 0L
 
-    // FIX #7: modoNocheForzado cacheado en memoria.
-    private var _modoNocheForzado: String = ""
-
     private var modoNocheForzado: String
-        get() = _modoNocheForzado
+        get() = nightModeController.mode
         set(value) {
-            if (_modoNocheForzado == value) return
-            _modoNocheForzado = value
+            if (nightModeController.mode == value) return
+            nightModeController.setMode(value)
             profilePrefs.putString(Prefs.Key.MODO_NOCHE, value)
         }
 
@@ -602,7 +610,9 @@ class HomeActivity : AppCompatActivity() {
         val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
         dashboardActual = tipo
 
-        _modoNocheForzado = profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
+        nightModeController.setMode(
+            profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
+        )
 
         ui = when (tipo) {
             "card" -> Binding.Card(ActivityHomeCardBinding.inflate(layoutInflater).also { setContentView(it.root) })
@@ -856,11 +866,8 @@ class HomeActivity : AppCompatActivity() {
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.end")
             val mapInitialized = inflationSucceeded && inicializarMapaPostLaunch(pendingMapSavedState)
             pendingMapSavedState = null
-            // DESPUÉS de crear mapManager: así aplicarModoNoche() ejecuta setModoNoche() sobre el mapa
-            // VIVO. Si se llamara antes (mapManager == null) sería no-op y, con la guarda de
-            // ultimoEstadoNoche, el mapa nunca recibiría el estado real de noche al arrancar (en estilo
-            // "auto" se quedaba con el default esModoNocheActivo=true). reaplicar resetea esa guarda.
-            if (mapInitialized) reaplicarModoNochePostInflate()
+            // Reenvia el estado actual al mapa recien creado aunque la decision no haya cambiado.
+            if (mapInitialized) nightModeController.reapplyAfterMapInflation()
         } else {
             pendingMapSavedState = null
             publishStartupMapPhase(StartupMapPhase.UNAVAILABLE)
@@ -1071,14 +1078,13 @@ class HomeActivity : AppCompatActivity() {
         classicDashboard?.setSpeedVisible(showSpeed)
         views.txtVelocidad?.visibility = if (showSpeed) View.VISIBLE else View.GONE
         views.txtKmh?.visibility = if (showSpeed) View.VISIBLE else View.GONE
-        _modoNocheForzado = profilePrefs.getString(
-            Prefs.Key.MODO_NOCHE,
-            Prefs.Default.MODO_NOCHE
+        nightModeController.setMode(
+            profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
         )
         window.ocultarBarrasSistema()
         // Re-evaluar día/noche al volver a Home o completar Essentials. Es no-op
         // cuando el estado no cambió y actualiza Maps si ya terminó su inflate.
-        aplicarModoNoche()
+        nightModeController.apply()
     }
 
     private fun restoreStartupEssentialsState() {
@@ -1174,6 +1180,7 @@ class HomeActivity : AppCompatActivity() {
         musicTextController.clear()
         navigationController.clear()
         performanceSafetyController.clear()
+        nightModeController.clear()
         classicDashboard?.destroy()
         classicDashboard = null
         super.onDestroy()
@@ -1410,7 +1417,7 @@ class HomeActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (isActive) {
                     actualizarRelojYCalendario()
-                    comprobarModoNocheAutomatico()
+                    nightModeController.applyIfAutomatic()
                     actualizarFallbackMapa()
                     if (prefsCache.thermalWatchdogOn) comprobarSaludTermica()
                     delay(30_000L)
@@ -1514,7 +1521,9 @@ class HomeActivity : AppCompatActivity() {
             perfDashboard?.onTelemetry(state)
         }
 
-        actualizarLucesModoNoche(state.rawState)
+        nightModeController.onLightsChanged(
+            HomeTelemetryFormatter.telemetryBooleanOrNull(state.rawState.lucesEncendidas)
+        )
         actualizarIconosEstadoSiProcede()
         thermalBudgetController.onSpeedChanged(state.speed)
     }
@@ -1578,14 +1587,6 @@ class HomeActivity : AppCompatActivity() {
         // bug de que el path CAN directo escribía "$temp°" en Celsius ignorando °F).
         // actualizarTemperaturaCanbus() ya hace dirty-check, así que llamarlo por tick es barato.
         viewModel.weatherManager.actualizarTemperaturaCanbus(tempCan)
-    }
-
-    private fun actualizarLucesModoNoche(state: CarTelemetryManager.CarState) {
-        // Los faros solo pueden conmutar el tema en modos automáticos. Si el usuario forzó la
-        // noche a "on"/"off", su elección manda y NO se sobreescribe con la telemetría de luces.
-        if (_modoNocheForzado == "on" || _modoNocheForzado == "off") return
-        val lucesActuales: Boolean? = HomeTelemetryFormatter.telemetryBooleanOrNull(state.lucesEncendidas)
-        if (lucesActuales != ultimoEstadoLuces) { ultimoEstadoLuces = lucesActuales; aplicarModoNocheAutomatico(lucesActuales) }
     }
 
     private fun actualizarVisibilidadControles(state: MusicManager.MusicState) {
@@ -2047,64 +2048,6 @@ class HomeActivity : AppCompatActivity() {
         views.musicProgressRing?.setTrackColor(trackColor)
     }
 
-    private fun aplicarModoNocheAutomatico(luces: Boolean?) { aplicarTemaSeleccionadoManual(if (luces == true) "Dark" else prefsCache.uiTheme) }
-    private fun aplicarModoNoche() {
-        val n = when (_modoNocheForzado) {
-            "on" -> true
-            "off" -> false
-            "gps" -> esNocheSolar()   // amanecer/anochecer reales (cae a horas sin fix)
-            else -> esHoraNocturna()  // "auto": horas configuradas
-        }
-        // El alpha del botón refleja el MODO (no el estado noche), así que se actualiza antes del
-        // guard: cambiar de modo sin cambiar el estado noche (p.ej. "on"→"auto" de noche) debe
-        // refrescar el indicador aunque el resto sea no-op.
-        views.btnModoNoche?.alpha = if (_modoNocheForzado == "on") 1f else if (_modoNocheForzado == "off") 0.4f else 0.75f
-        if (n == ultimoEstadoNoche) return
-        ultimoEstadoNoche = n
-        mapManager?.setModoNoche(n)
-    }
-
-    /**
-     * Tras inflate() del stub, MapManager ya puede recibir el modo actual.
-     * Reseteamos la guarda para reejecutar aplicarModoNoche() una vez que el
-     * mapa está vivo.
-     */
-    private fun reaplicarModoNochePostInflate() {
-        ultimoEstadoNoche = null
-        aplicarModoNoche()
-    }
-
-    private fun actualizarUbicacionModoNoche(location: Location) {
-        val anterior = ultimaUbicacionModoNoche
-        if (anterior != null && location.distanceTo(anterior) < SOLAR_LOCATION_REFRESH_DISTANCE_M) return
-        ultimaUbicacionModoNoche = Location(location)
-        if (_modoNocheForzado == "auto" || _modoNocheForzado == "gps") aplicarModoNoche()
-    }
-
-    /** Modo "gps": noche según amanecer/anochecer reales de la ubicación; sin fix válido cae a las
-     *  horas configuradas, de modo que nunca se queda sin criterio. */
-    private fun esNocheSolar(): Boolean {
-        ultimaUbicacionModoNoche?.let { loc ->
-            SolarDaylightCalculator.isNight(loc.latitude, loc.longitude)?.let { return it }
-        }
-        return esHoraNocturna()
-    }
-
-    private fun esHoraNocturna(): Boolean {
-        // En modo "auto" las horas configuradas mandan: el usuario fija inicio/fin y el mapa+tema
-        // las siguen exactamente. El cálculo solar solo se usa en el modo "gps" (esNocheSolar).
-        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val inicio = profilePrefs.getInt(Prefs.Key.NOCHE_HORA_INI, 21).coerceIn(0, 23)
-        val fin = profilePrefs.getInt(Prefs.Key.NOCHE_HORA_FIN, 7).coerceIn(0, 23)
-        if (inicio == fin) return true
-        return if (inicio < fin) {
-            h in inicio until fin
-        } else {
-            h >= inicio || h < fin
-        }
-    }
-    private fun comprobarModoNocheAutomatico() { if (_modoNocheForzado == "auto" || _modoNocheForzado == "gps") aplicarModoNoche() }
-
     @SuppressLint("MissingPermission")
     private fun iniciarGPS() {
         locationStatusController.startGps(prefsCache.velocidadEsKm, prefsCache.velocimetroVisible)
@@ -2322,7 +2265,6 @@ class HomeActivity : AppCompatActivity() {
         private const val FM_WAVE_HEIGHT_DP = 72f
         private const val FM_WAVE_CARD_HEIGHT_DP = 52f
         private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
-        private const val SOLAR_LOCATION_REFRESH_DISTANCE_M = 10_000f
         // Pasado este margen sin fix GPS nuevo, no se reduce el movimiento decorativo con una
         // velocidad antigua.
 

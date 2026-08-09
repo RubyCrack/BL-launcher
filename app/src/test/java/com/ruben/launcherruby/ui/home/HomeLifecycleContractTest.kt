@@ -69,6 +69,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomeMusicTextController.clear:"),
             JavapBytecode.invocation("HomeNavigationController.clear:"),
             JavapBytecode.invocation("HomePerformanceSafetyController.clear:"),
+            JavapBytecode.invocation("HomeNightModeController.clear:"),
             JavapBytecode.invocation("AppCompatActivity.onDestroy:"),
             JavapBytecode.invocation("HomeVinylController.onDestroy:"),
             JavapBytecode.invocation("HomeAlbumArtController.onDestroy:"),
@@ -134,6 +135,36 @@ class HomeLifecycleContractTest {
                     "com.ruben.launcherruby.ui.home.TelemetryUiState);"
             ),
             JavapBytecode.invocation("HomePerformanceSafetyController.onRange:")
+        )
+    }
+
+    @Test
+    fun nightModeInputsDelegateToController() {
+        JavapBytecode.assertInOrder(
+            homeMethod("private final void applyStaticProfileState();"),
+            JavapBytecode.invocation("HomeNightModeController.setMode:"),
+            JavapBytecode.invocation("HomeNightModeController.apply:")
+        )
+        JavapBytecode.assertInOrder(
+            homeMethod(
+                "private final void onTelemetryUiStateChanged(" +
+                    "com.ruben.launcherruby.ui.home.TelemetryUiState);"
+            ),
+            JavapBytecode.invocation("HomeNightModeController.onLightsChanged:")
+        )
+        JavapBytecode.assertInOrder(
+            homeMethod("private final boolean initializePendingMapIfSafe();"),
+            JavapBytecode.invocation("HomeNightModeController.reapplyAfterMapInflation:")
+        )
+    }
+
+    @Test
+    fun nightModePropertyKeepsPersistedPreferenceKey() {
+        JavapBytecode.assertInOrder(
+            homeMethod("private final void setModoNocheForzado(java.lang.String);"),
+            JavapBytecode.invocation("HomeNightModeController.setMode:"),
+            JavapBytecode.constant("String modo_noche"),
+            JavapBytecode.invocation("ProfilePrefsManager.putString:")
         )
     }
 
