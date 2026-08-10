@@ -25,15 +25,15 @@ import kotlinx.coroutines.launch
  * Barra de progreso de música + scrubbing (seek), extraído de HomeActivity.
  *
  * Posee su propio estado (el job de avance por segundo y el flag de arrastre del
- * usuario). El estado de reproducción vivo (`ultimoEstado`/`ultimoTimestamp`) sigue
- * siendo de la Activity y se lee por lambdas. Tras un seek, la UI conserva el objetivo
- * hasta que la MediaSession lo confirma o vence un timeout corto.
+ * usuario). Las lambdas `currentState` y `lastTimestamp` leen el snapshot monotónico
+ * de `HomeMusicStateCoordinator`. Tras un seek, la UI conserva el objetivo hasta que
+ * la MediaSession lo confirma o vence un timeout corto.
  *
  * Threading: Main-only (UI + coroutine en mainImmediate).
  *
  * @param progressStyle   estilo de barra configurado (line/block/...).
- * @param currentState    último MusicState publicado (la fuente de verdad de la Activity).
- * @param lastTimestamp   instante monotónico del último estado, para extrapolar la posición.
+ * @param currentState    lambda que lee el último MusicState del coordinador.
+ * @param lastTimestamp   lambda que lee el instante monotónico del coordinador para extrapolar la posición.
  * @param isActivityGone  true si la Activity está destruida/terminando (corta la coroutine).
  */
 class HomeMusicProgressController(
