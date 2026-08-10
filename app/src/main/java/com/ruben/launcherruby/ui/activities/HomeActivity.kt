@@ -582,14 +582,14 @@ class HomeActivity : AppCompatActivity() {
             HomeMusicStateCoordinator.Output(
                 updateControls = ::actualizarVisibilidadControles,
                 updateNativeRadio = ::actualizarModoRadioFmNativa,
-                manageRadioWave = radioWaveController::gestionar,
-                hideRadioWave = radioWaveController::ocultar,
+                manageRadioWave = { radioWaveController.gestionar(it) },
+                hideRadioWave = { radioWaveController.ocultar() },
                 updateAppIcon = ::actualizarIconoApp,
-                updateProgress = musicProgressController::actualizarProgreso,
+                updateProgress = { musicProgressController.actualizarProgreso(it) },
                 updateAnimatedBackground = ::actualizarAnimadorFondoMusical,
                 updateModes = ::actualizarShuffleRepeat,
                 updateGlow = ::actualizarGlowAnimador,
-                updateVinyl = vinylController::onMusicStateChanged,
+                updateVinyl = { vinylController.onMusicStateChanged(it) },
                 updateCruisePanel = { cruisePanel?.onMusicState(it) },
                 recordControlsLayout = ::registrarPosicionControles
             )

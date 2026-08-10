@@ -22,6 +22,18 @@ class HomeMusicStateCoordinationContractTest {
     }
 
     @Test
+    fun coordinatorWiringDefersLazyControllerAccess() {
+        val wiring = activity
+            .substringAfter("private val musicStateCoordinator by lazy")
+            .substringBefore("private var accentViews")
+
+        assertFalse(wiring.contains("radioWaveController::gestionar"))
+        assertFalse(wiring.contains("radioWaveController::ocultar"))
+        assertFalse(wiring.contains("musicProgressController::actualizarProgreso"))
+        assertFalse(wiring.contains("vinylController::onMusicStateChanged"))
+    }
+
+    @Test
     fun textAndArtworkRemainOutsideTheCoordinatorContract() {
         val coordinator = File(
             "src/main/java/com/ruben/launcherruby/ui/home/music/HomeMusicStateCoordinator.kt"
