@@ -52,6 +52,7 @@ import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizerController
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryProtectedPackages
 import com.ruben.launcherruby.ui.home.music.HomeMusicAppSelectorController
 import com.ruben.launcherruby.ui.home.music.HomeMusicProgressController
+import com.ruben.launcherruby.ui.home.music.HomeMusicStateCoordinator
 import com.ruben.launcherruby.ui.home.music.HomeMusicTextController
 import com.ruben.launcherruby.ui.home.HomePhoneCardController
 import com.ruben.launcherruby.ui.home.music.HomeRadioWaveController
@@ -386,7 +387,9 @@ class HomeActivity : AppCompatActivity() {
             },
             restaurarPreferenciaMovimiento = ::aplicarPreferenciaMovimiento,
             refrescarDecoracionesMusica = {
-                actualizarGlowAnimador(ultimoEstado ?: musicManager.state.value)
+                actualizarGlowAnimador(
+                    musicStateCoordinator.currentState ?: musicManager.state.value
+                )
                 vinylController.onPreferenceChanged()
             },
             isReverseActive = { ultimoReverseActive == true },
@@ -448,14 +451,14 @@ class HomeActivity : AppCompatActivity() {
             feedback = { message -> AlertUtils.show(applicationContext, message) }
         )
     }
-    private val musicProgressController by lazy {
+    private val musicProgressController: HomeMusicProgressController by lazy {
         HomeMusicProgressController(
             views = views,
             scope = lifecycleScope,
             musicManager = musicManager,
             progressStyle = { prefsCache.musicProgressStyle },
-            currentState = { ultimoEstado },
-            lastTimestamp = { ultimoTimestamp },
+            currentState = { musicStateCoordinator.currentState },
+            lastTimestamp = { musicStateCoordinator.lastTimestampMs },
             isActivityGone = { isDestroyed || isFinishing }
         )
     }
@@ -521,7 +524,6 @@ class HomeActivity : AppCompatActivity() {
     // no a cada emisión de McuState (freno/ACC/keys).
     private var ultimoReverseActive: Boolean? = null
     private var cacheRealTelemetryState: TelemetryUiState? = null
-    private var ultimoEstado:      MusicManager.MusicState? = null
     private var albumGlowAnimator: ValueAnimator? = null
     private val albumGlowFrameGate = FrameIntervalGate(ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS)
     private val needleSweepController by lazy {
@@ -550,8 +552,8 @@ class HomeActivity : AppCompatActivity() {
             lifecycleScope   = lifecycleScope,
             prefsCache       = prefsCache,
             cardProvider     = { views.albumCard as? com.google.android.material.card.MaterialCardView },
-            stateProvider    = { ultimoEstado },
-            timestampProvider = { ultimoTimestamp },
+            stateProvider    = { musicStateCoordinator.currentState },
+            timestampProvider = { musicStateCoordinator.lastTimestampMs },
             isActivityDestroyed = { isDestroyed || isFinishing },
             motionAllowed = ::isStartupMotionAllowed
         )
@@ -575,7 +577,24 @@ class HomeActivity : AppCompatActivity() {
             decorativeEffectsAllowed = ::isStartupMotionAllowed
         )
     }
-    private var ultimoTimestamp    = 0L
+    private val musicStateCoordinator by lazy {
+        HomeMusicStateCoordinator(
+            HomeMusicStateCoordinator.Output(
+                updateControls = ::actualizarVisibilidadControles,
+                updateNativeRadio = ::actualizarModoRadioFmNativa,
+                manageRadioWave = radioWaveController::gestionar,
+                hideRadioWave = radioWaveController::ocultar,
+                updateAppIcon = ::actualizarIconoApp,
+                updateProgress = musicProgressController::actualizarProgreso,
+                updateAnimatedBackground = ::actualizarAnimadorFondoMusical,
+                updateModes = ::actualizarShuffleRepeat,
+                updateGlow = ::actualizarGlowAnimador,
+                updateVinyl = vinylController::onMusicStateChanged,
+                updateCruisePanel = { cruisePanel?.onMusicState(it) },
+                recordControlsLayout = ::registrarPosicionControles
+            )
+        )
+    }
 
     private var accentViews: List<View> = emptyList()
 
@@ -1112,7 +1131,7 @@ class HomeActivity : AppCompatActivity() {
         aplicarTemaSeleccionado()
         albumArtController.reaplicarFondoMusicalActual()
         aplicarWowModeEfectos()
-        val musicState = ultimoEstado ?: musicManager.state.value
+        val musicState = musicStateCoordinator.currentState ?: musicManager.state.value
         // INSTRUMENTACIÓN BUG #2/#3: marca el momento del refresco SÍNCRONO de controles en onResume,
         // que corre ANTES de que iniciar() resincronice la sesión activa. Si aquí la fuente sigue
         // siendo la radio/proxy (esRadio=true) tras abrir Spotify, confirma la condición de carrera.
@@ -1640,27 +1659,13 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun onMusicStateChanged(state: MusicManager.MusicState) {
-        ultimoEstado = state
-        ultimoTimestamp = SystemClock.elapsedRealtime()
-        actualizarVisibilidadControles(state)
-        actualizarModoRadioFmNativa(state)
-        if (
-            isStartupMotionAllowed() &&
-            thermalBudgetController.level != ThermalLevel.HOT &&
-            !thermalBudgetController.motionSuppressedBySpeed
-        ) {
-            radioWaveController.gestionar(state)
-        } else {
-            radioWaveController.ocultar()
-        }
-        actualizarIconoApp(state)
-        musicProgressController.actualizarProgreso(state)
-        actualizarAnimadorFondoMusical()
-        actualizarShuffleRepeat(state)
-        actualizarGlowAnimador(state)
-        vinylController.onMusicStateChanged(state)
-        cruisePanel?.onMusicState(state)   // shuffle/repeat del cruise panel (Performance)
-        registrarPosicionControles(state)
+        musicStateCoordinator.onMusicStateChanged(
+            state = state,
+            timestampMs = SystemClock.elapsedRealtime(),
+            allowRadioWave = isStartupMotionAllowed() &&
+                thermalBudgetController.level != ThermalLevel.HOT &&
+                !thermalBudgetController.motionSuppressedBySpeed
+        )
     }
 
     private fun onNextTrackChanged(nextTrack: com.ruben.launcherruby.features.music.queue.NextTrack?) {
