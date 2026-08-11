@@ -29,6 +29,8 @@ class HomeMusicBackdropController(
 
     private var backdropJob: Job? = null
     private var displayedBackdrop: Bitmap? = null
+    private var activeTransition: TransitionDrawable? = null
+    private var transitionRunnable: Runnable? = null
 
     fun onArtwork(bitmap: Bitmap) {
         if (!isArtworkPresentationEnabled()) {
@@ -54,7 +56,7 @@ class HomeMusicBackdropController(
                     return@withContext
                 }
                 if (processed == null) {
-                    backdropState.cancelPending()
+                    backdropState.clear()
                     showFallback()
                     return@withContext
                 }
@@ -91,8 +93,13 @@ class HomeMusicBackdropController(
     fun onDestroy() {
         backdropJob?.cancel()
         backdropJob = null
+        cancelBackdropTransition()
         backdropState.clear()
         displayedBackdrop = null
+        views.musicAlbumBackdrop?.apply {
+            setImageDrawable(null)
+            visibility = View.GONE
+        }
     }
 
     fun onTrimMemory() {
@@ -109,6 +116,7 @@ class HomeMusicBackdropController(
 
     private fun showBackdrop(backdrop: Bitmap, allowCrossfade: Boolean) {
         val backdropView = views.musicAlbumBackdrop ?: return
+        cancelBackdropTransition()
         val previous = displayedBackdrop
         if (allowCrossfade && motionAllowed() && previous != null) {
             val transition = TransitionDrawable(
@@ -118,7 +126,19 @@ class HomeMusicBackdropController(
                 )
             )
             backdropView.setImageDrawable(transition)
-            transition.startTransition(CROSSFADE_DURATION_MS)
+            transition.startTransition(CROSSFADE_DURATION_MS.toInt())
+            activeTransition = transition
+            val completion = Runnable {
+                if (activeTransition === transition && backdropView.drawable === transition) {
+                    backdropView.setImageDrawable(BitmapDrawable(backdropView.resources, backdrop))
+                }
+                if (activeTransition === transition) {
+                    activeTransition = null
+                    transitionRunnable = null
+                }
+            }
+            transitionRunnable = completion
+            backdropView.postDelayed(completion, CROSSFADE_DURATION_MS)
         } else {
             backdropView.setImageBitmap(backdrop)
         }
@@ -128,6 +148,7 @@ class HomeMusicBackdropController(
     }
 
     private fun showFallback() {
+        cancelBackdropTransition()
         displayedBackdrop = null
         views.musicAlbumBackdrop?.apply {
             setImageDrawable(null)
@@ -137,7 +158,16 @@ class HomeMusicBackdropController(
             if (animatedBackgroundMode() == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
     }
 
+    private fun cancelBackdropTransition() {
+        val backdropView = views.musicAlbumBackdrop
+        transitionRunnable?.let { runnable ->
+            if (backdropView != null) backdropView.removeCallbacks(runnable)
+        }
+        transitionRunnable = null
+        activeTransition = null
+    }
+
     private companion object {
-        private const val CROSSFADE_DURATION_MS = 220
+        private const val CROSSFADE_DURATION_MS = 220L
     }
 }

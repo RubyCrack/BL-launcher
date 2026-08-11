@@ -44,14 +44,7 @@ object BlurUtils {
      */
     fun release() {
         synchronized(lock) {
-            runCatching { allocIn?.destroy() }
-            runCatching { allocOut?.destroy() }
-            runCatching { scriptBlur?.destroy() }
-            runCatching { rs?.destroy() }
-            allocIn = null
-            allocOut = null
-            scriptBlur = null
-            rs = null
+            releaseRenderScriptResources()
             cachedDownscaled = null
             outputBitmaps = null
             outputIndex = 0
@@ -63,8 +56,9 @@ object BlurUtils {
 
         synchronized(lock) {
             val downscaled = prepareDownscaled(original)
+            val outputs = auraOutputBuffers()
             try {
-                return createSharedBlurredOutput(context, downscaled)
+                return createGlassmorphismAuraOutput(context, downscaled, outputs)
             } catch (e: Exception) {
                 Log.w(TAG, "RenderScript blur failed; using unblurred fallback", e)
                 return downscaled.copy(Bitmap.Config.ARGB_8888, false)
@@ -77,13 +71,17 @@ object BlurUtils {
 
         synchronized(lock) {
             return try {
-                val blurred = createSharedBlurredOutput(context, prepareDownscaled(original))
+                val downscaled = prepareDownscaled(original)
+                ensureRenderScript(context, downscaled)
+                renderBlur(downscaled)
+                val blurredPrivate = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+                checkNotNull(allocOut).copyTo(blurredPrivate)
                 val privateBackdrop = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(privateBackdrop)
                 val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
                     colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.72f) })
                 }
-                canvas.drawBitmap(blurred, 0f, 0f, paint)
+                canvas.drawBitmap(blurredPrivate, 0f, 0f, paint)
                 canvas.drawColor(0x8F000000.toInt())
                 privateBackdrop.copy(Bitmap.Config.ARGB_8888, false)
             } catch (e: Exception) {
@@ -102,35 +100,70 @@ object BlurUtils {
         return downscaled
     }
 
-    private fun createSharedBlurredOutput(context: Context, downscaled: Bitmap): Bitmap {
-        val outputs = outputBitmaps
+    private fun auraOutputBuffers(): Array<Bitmap> = outputBitmaps
             ?: Array(2) { Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888) }.also {
                 outputBitmaps = it
             }
 
-        if (rs == null) {
-            val renderScript = RenderScript.create(context.applicationContext)
-            val blur = ScriptIntrinsicBlur.create(
-                renderScript,
-                Element.U8_4(renderScript)
-            ).apply { setRadius(25f) }
-            val input = Allocation.createFromBitmap(renderScript, downscaled)
-
-            // allocOut evita que RenderScript escriba sobre un bitmap en uso por la UI.
-            val output = Allocation.createTyped(renderScript, input.type)
-            rs = renderScript
-            scriptBlur = blur
-            allocIn = input
-            allocOut = output
-        }
+    private fun createGlassmorphismAuraOutput(
+        context: Context,
+        downscaled: Bitmap,
+        outputs: Array<Bitmap>
+    ): Bitmap {
+        ensureRenderScript(context, downscaled)
 
         outputIndex = (outputIndex + 1) % 2
         val currentOutput = outputs[outputIndex]
-        allocIn?.copyFrom(downscaled)
-        scriptBlur?.setInput(allocIn)
-        scriptBlur?.forEach(allocOut)
-        allocOut?.copyTo(currentOutput)
+        renderBlur(downscaled)
+        checkNotNull(allocOut).copyTo(currentOutput)
         return currentOutput
+    }
+
+    private fun ensureRenderScript(context: Context, downscaled: Bitmap) {
+        if (rs != null && scriptBlur != null && allocIn != null && allocOut != null) return
+        releaseRenderScriptResources()
+
+        var newRenderScript: RenderScript? = null
+        var newBlur: ScriptIntrinsicBlur? = null
+        var newInput: Allocation? = null
+        var newOutput: Allocation? = null
+        try {
+            newRenderScript = RenderScript.create(context.applicationContext)
+            newBlur = ScriptIntrinsicBlur.create(newRenderScript, Element.U8_4(newRenderScript))
+                .apply { setRadius(25f) }
+            newInput = Allocation.createFromBitmap(newRenderScript, downscaled)
+            newOutput = Allocation.createTyped(newRenderScript, newInput.type)
+            rs = newRenderScript
+            scriptBlur = newBlur
+            allocIn = newInput
+            allocOut = newOutput
+        } catch (e: Exception) {
+            runCatching { newOutput?.destroy() }
+            runCatching { newInput?.destroy() }
+            runCatching { newBlur?.destroy() }
+            runCatching { newRenderScript?.destroy() }
+            throw e
+        }
+    }
+
+    private fun renderBlur(downscaled: Bitmap) {
+        val input = checkNotNull(allocIn)
+        val blur = checkNotNull(scriptBlur)
+        val output = checkNotNull(allocOut)
+        input.copyFrom(downscaled)
+        blur.setInput(input)
+        blur.forEach(output)
+    }
+
+    private fun releaseRenderScriptResources() {
+        runCatching { allocIn?.destroy() }
+        runCatching { allocOut?.destroy() }
+        runCatching { scriptBlur?.destroy() }
+        runCatching { rs?.destroy() }
+        allocIn = null
+        allocOut = null
+        scriptBlur = null
+        rs = null
     }
 
     private const val TAG = "BlurUtils"

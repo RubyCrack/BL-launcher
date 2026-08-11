@@ -41,6 +41,47 @@ class HomeMusicBackdropProcessingContractTest {
         assertTrue(musicBackdrop.contains("copy(Bitmap.Config.ARGB_8888, false)"))
     }
 
+    @Test
+    fun musicBackdropDoesNotRotateOrExposeAuraOutputBuffers() {
+        val musicBackdrop = extractKotlinBlock(blurUtils, "fun createMusicBackdrop(")
+
+        assertFalse(musicBackdrop.contains("outputBitmaps"))
+        assertFalse(musicBackdrop.contains("currentOutput"))
+        assertTrue(musicBackdrop.contains("copyTo(blurredPrivate)"))
+    }
+
+    @Test
+    fun partialRenderScriptInitializationDestroysEveryLocalResource() {
+        assertTrue(blurUtils.contains("var newRenderScript: RenderScript? = null"))
+        assertTrue(blurUtils.contains("var newBlur: ScriptIntrinsicBlur? = null"))
+        assertTrue(blurUtils.contains("var newInput: Allocation? = null"))
+        assertTrue(blurUtils.contains("var newOutput: Allocation? = null"))
+        assertTrue(blurUtils.contains("runCatching { newOutput?.destroy() }"))
+        assertTrue(blurUtils.contains("runCatching { newInput?.destroy() }"))
+        assertTrue(blurUtils.contains("runCatching { newBlur?.destroy() }"))
+        assertTrue(blurUtils.contains("runCatching { newRenderScript?.destroy() }"))
+    }
+
+    @Test
+    fun failedProcessingClearsStateBeforeRestoringTheGradient() {
+        val failureBranch = extractKotlinBlock(controller, "if (processed == null)")
+
+        assertTrue(failureBranch.contains("backdropState.clear()"))
+        assertTrue(failureBranch.contains("showFallback()"))
+    }
+
+    @Test
+    fun crossfadeCollapsesAndDestroyClearsItsPendingCallbackAndDrawable() {
+        assertTrue(controller.contains("backdropView.postDelayed("))
+        assertTrue(controller.contains("backdropView.removeCallbacks("))
+        assertTrue(controller.contains("BitmapDrawable(backdropView.resources, backdrop)"))
+
+        val onDestroy = extractKotlinBlock(controller, "fun onDestroy()")
+        assertTrue(onDestroy.contains("cancelBackdropTransition()"))
+        assertTrue(onDestroy.contains("setImageDrawable(null)"))
+        assertTrue(onDestroy.contains("visibility = View.GONE"))
+    }
+
     private fun File.readTextOrEmpty(): String = if (exists()) readText() else ""
 
     private fun extractKotlinBlock(source: String, marker: String): String {
