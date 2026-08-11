@@ -40,6 +40,8 @@ local.properties
 /GEMINI_ROLE.md
 /LEADS_ABIERTOS_CLAUDE.md
 /BL-LAUNCHER_SYSTEM_PROMPT.md
+/docs/superpowers/plans/2026-08-12-system-prompt-hmi-separation.md
+/docs/superpowers/specs/2026-08-12-system-prompt-hmi-separation-design.md
 /auditoria_codex_gemini_claude.md
 /claude_proposal.md
 /gps_smoother_proposal.md
