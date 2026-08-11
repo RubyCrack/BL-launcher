@@ -398,6 +398,35 @@ class HomeAlbumArtHandoffStateTest {
         )
     }
 
+    @Test fun realArtworkPlayingOrBufferingResume_doesNotRequireFallbackRearm() {
+        val fallback = HomeAlbumArtFallbackLifecycleState(initiallyResumed = true)
+
+        assertFalse(
+            fallback.shouldRearmOnResume(
+                hasRealArtwork = true,
+                playbackStatus = PlaybackStatus.PLAYING
+            )
+        )
+        assertFalse(
+            fallback.shouldRearmOnResume(
+                hasRealArtwork = true,
+                playbackStatus = PlaybackStatus.BUFFERING
+            )
+        )
+        assertTrue(
+            fallback.shouldRearmOnResume(
+                hasRealArtwork = false,
+                playbackStatus = PlaybackStatus.PLAYING
+            )
+        )
+        assertTrue(
+            fallback.shouldRearmOnResume(
+                hasRealArtwork = true,
+                playbackStatus = PlaybackStatus.IDLE
+            )
+        )
+    }
+
     @Test fun pausedPublication_cannotScheduleOrDeliverFallback() {
         val fallback = HomeAlbumArtFallbackLifecycleState(initiallyResumed = true)
         fallback.pause()
@@ -411,6 +440,41 @@ class HomeAlbumArtHandoffStateTest {
             )
         )
         assertFalse(fallback.canDeliver)
+    }
+
+    @Test fun pausedNewHandoff_replacesPreviousDeadlineWithoutScheduling() {
+        val fallback = HomeAlbumArtFallbackLifecycleState(initiallyResumed = true)
+        assertEquals(
+            1_500L,
+            fallback.nextDelay(
+                hasVisibleArtwork = true,
+                playbackStatus = PlaybackStatus.IDLE,
+                nowMs = 1_000L,
+                restart = true
+            )
+        )
+        fallback.pause()
+
+        assertNull(
+            fallback.nextDelay(
+                hasVisibleArtwork = true,
+                playbackStatus = PlaybackStatus.PLAYING,
+                nowMs = 1_200L,
+                restart = true
+            )
+        )
+
+        fallback.resume()
+
+        assertEquals(
+            7_200L,
+            fallback.nextDelay(
+                hasVisibleArtwork = true,
+                playbackStatus = PlaybackStatus.PLAYING,
+                nowMs = 2_000L,
+                restart = false
+            )
+        )
     }
 
     @Test fun failedWrite_canRetrySameBitmap() {

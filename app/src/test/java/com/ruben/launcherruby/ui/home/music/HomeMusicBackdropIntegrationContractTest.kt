@@ -151,6 +151,7 @@ class HomeMusicBackdropIntegrationContractTest {
             "backdropController.onPause()"
         )
         assertTrue(resume.contains("fallbackLifecycle.resume()"))
+        assertTrue(resume.contains("fallbackLifecycle.shouldRearmOnResume("))
         assertTrue(resume.contains("programarFallbackCaratula(restartDeadline = false)"))
         assertTrue(fallback.contains("fallbackLifecycle.nextDelay("))
         assertTrue(fallback.contains("fallbackLifecycle.canDeliver"))

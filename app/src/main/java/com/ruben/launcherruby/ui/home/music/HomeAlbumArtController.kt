@@ -314,7 +314,14 @@ class HomeAlbumArtController(
         backdropController.onResume()
         onMusicPublication(musicManager.artworkPublicationFlow.value)
         refreshBackdropPresentation()
-        programarFallbackCaratula(restartDeadline = false)
+        if (
+            fallbackLifecycle.shouldRearmOnResume(
+                hasRealArtwork = latestPublication.artwork != null,
+                playbackStatus = latestPublication.state.playbackStatus
+            )
+        ) {
+            programarFallbackCaratula(restartDeadline = false)
+        }
     }
 
     fun onPause() {

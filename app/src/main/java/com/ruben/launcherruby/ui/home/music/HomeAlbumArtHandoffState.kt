@@ -92,13 +92,25 @@ internal class HomeAlbumArtFallbackLifecycleState(
     val canDeliver: Boolean
         get() = resumed
 
+    fun shouldRearmOnResume(
+        hasRealArtwork: Boolean,
+        playbackStatus: PlaybackStatus
+    ): Boolean = !hasRealArtwork ||
+        playbackStatus == PlaybackStatus.IDLE ||
+        playbackStatus == PlaybackStatus.DISCONNECTED
+
     fun nextDelay(
         hasVisibleArtwork: Boolean,
         playbackStatus: PlaybackStatus,
         nowMs: Long,
         restart: Boolean
     ): Long? {
-        if (!resumed) return null
+        if (!resumed) {
+            if (restart) {
+                deadline.nextDelay(hasVisibleArtwork, playbackStatus, nowMs, restart = true)
+            }
+            return null
+        }
         return deadline.nextDelay(hasVisibleArtwork, playbackStatus, nowMs, restart)
     }
 
