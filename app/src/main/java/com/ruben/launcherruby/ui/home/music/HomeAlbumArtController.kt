@@ -85,18 +85,31 @@ class HomeAlbumArtController(
     private var currentPublicationToken: HomeAlbumArtHandoffState.PublicationToken? = null
     private var pendingRadioIconKey: AlbumArtSnapshotKey? = null
     private var lastRenderedArtwork: RenderedArtwork? = null
+    private val backdropController = HomeMusicBackdropController(
+        context = appContext,
+        lifecycleScope = lifecycleScope,
+        views = views,
+        animatedBackgroundMode = { prefsCache.animatedBgMode },
+        backgroundStyle = { prefsCache.musicBackgroundStyle },
+        isActivityDestroyed = isActivityDestroyed,
+        motionAllowed = decorativeEffectsAllowed
+    )
 
     // ── Puntos de entrada públicos ────────────────────────────────────────
 
     fun isMusicCanvasActivo(): Boolean =
-        prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC &&
-            prefsCache.musicCanvasBackground &&
+        MusicBackgroundStylePolicy.areCanvasControlsEnabled(
+            animatedMode = prefsCache.animatedBgMode,
+            style = prefsCache.musicBackgroundStyle,
+            canvasEnabled = prefsCache.musicCanvasBackground
+        ) &&
             latestPublication.state.esCaratulaParaPalette &&
             dynamicMusicPaletteApplied &&
             prefsCache.motion.canvas
 
     fun clearDynamicPalette() {
         dynamicMusicPaletteApplied = false
+        backdropController.reapplyPresentation()
     }
 
     fun onMusicPublication(publication: MusicArtworkPublication) {
@@ -123,12 +136,13 @@ class HomeAlbumArtController(
         latestPublication = publication
         currentPublicationToken = transition.token
         val usesRadioIcon = renderSignature.usesRadioIcon
-        val clearedVisible = HomeAlbumArtTransitionPolicy.shouldClearVisible(
-            previousKey = visibleArtworkKey,
-            nextKey = key,
-            visibleOwnership = visibleArtworkOwnership,
-            nextUsesRadioIcon = usesRadioIcon
-        )
+        val clearedVisible = (publication.artwork != null || usesRadioIcon) &&
+            HomeAlbumArtTransitionPolicy.shouldClearVisible(
+                previousKey = visibleArtworkKey,
+                nextKey = key,
+                visibleOwnership = visibleArtworkOwnership,
+                nextUsesRadioIcon = usesRadioIcon
+            )
         if (clearedVisible) clearVisibleArtwork()
 
         if (usesRadioIcon) {
@@ -179,6 +193,7 @@ class HomeAlbumArtController(
 
     fun onActiveProfileChanged() {
         onMusicPublication(musicManager.artworkPublicationFlow.value)
+        backdropController.onStyleOrProfileChanged(currentRealArtwork())
     }
 
     private fun renderRealArtwork(
@@ -263,17 +278,22 @@ class HomeAlbumArtController(
     }
 
     fun reaplicarFondoMusicalActual() {
-        if (prefsCache.animatedBgMode != Prefs.BG_MODE_MUSIC) return
-        latestPublication.artwork?.let { bitmap ->
-            if (latestPublication.state.esCaratulaParaPalette) {
-                aplicarFondoDinamico(bitmap)
+        val currentArtwork = currentRealArtwork()
+        if (prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC) {
+            currentArtwork?.let { bitmap ->
+                if (latestPublication.state.esCaratulaParaPalette) {
+                    aplicarFondoDinamico(bitmap)
+                }
+                aplicarEfectoAura(bitmap)
             }
-            aplicarEfectoAura(bitmap)
         }
+        backdropController.onStyleOrProfileChanged(currentArtwork)
+        backdropController.reapplyPresentation()
     }
 
     fun onPause() {
         blurJob?.cancel()
+        backdropController.onPause()
     }
 
     fun onDestroy() {
@@ -288,6 +308,7 @@ class HomeAlbumArtController(
         albumSnapshotWriteJob = null
         radioIconJob = null
         pendingRadioIconKey = null
+        backdropController.onDestroy()
     }
 
     fun onTrimMemory() {
@@ -299,6 +320,7 @@ class HomeAlbumArtController(
         cachePaletteResult = null
         cachePaletteKey = -1L
         dynamicMusicPaletteApplied = false
+        backdropController.onTrimMemory()
     }
 
     // ── Lógica interna ────────────────────────────────────────────────────
@@ -323,6 +345,7 @@ class HomeAlbumArtController(
             handoffState.onRealArtwork()
             albumArtDeadline.clear()
             persistSnapshotIfEligible(key, state, bitmap)
+            backdropController.onArtwork(bitmap)
         }
         if (setBitmap) views.imgAlbum?.setImageBitmap(bitmap)
         // FIX-AUDIT-5: solo extraer Palette si el fondo dinámico está activo en modo música.
@@ -334,6 +357,7 @@ class HomeAlbumArtController(
             views.animatedBackground?.visibility =
                 if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
             onApplyTheme()
+            backdropController.reapplyPresentation()
         }
         aplicarEfectoAura(bitmap)
         vinylController.onNewAlbumArt(hasBitmap = true)
@@ -441,6 +465,7 @@ class HomeAlbumArtController(
         views.animatedBackground?.visibility =
             if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         onApplyTheme()
+        backdropController.onFallback()
         vinylController.onNewAlbumArt(hasBitmap = false)
     }
 
@@ -482,6 +507,7 @@ class HomeAlbumArtController(
         views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
         views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         onApplyTheme()
+        backdropController.onFallback()
         views.albumGlowView?.setImageDrawable(null)
     }
 
@@ -499,7 +525,17 @@ class HomeAlbumArtController(
         views.animatedBackground?.visibility =
             if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         onApplyTheme()
+        backdropController.onFallback()
         vinylController.onNewAlbumArt(hasBitmap = false)
+    }
+
+    private fun currentRealArtwork(): Bitmap? {
+        val bitmap = latestPublication.artwork ?: return null
+        val rendered = lastRenderedArtwork ?: return null
+        return bitmap.takeIf {
+            rendered.bitmapIdentity == System.identityHashCode(bitmap) &&
+                rendered.bitmapGeneration == bitmap.generationId
+        }
     }
 
     private fun snapshotKeyFor(publication: MusicArtworkPublication): AlbumArtSnapshotKey {
@@ -593,6 +629,7 @@ class HomeAlbumArtController(
             views.radioWaveView?.setColor(themeColor)
             if (decorativeEffectsAllowed()) onSyncLeds(themeColor)
         }
+        backdropController.reapplyPresentation()
     }
 
     private data class RenderedArtwork(

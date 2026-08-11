@@ -1057,15 +1057,13 @@ class HomeActivity : AppCompatActivity() {
             recreate()
             return
         }
-        albumArtController.onActiveProfileChanged()
         mapManager?.reanudar()
-        when (
-            HomeStartupResumePolicy.resolve(
-                isSettled = stagedStartupController.isSettled,
-                essentialsCompleted = stagedStartupController.hasCompletedEssentials,
-                secondaryCompleted = stagedStartupController.hasCompletedSecondary
-            )
-        ) {
+        val resumeMode = HomeStartupResumePolicy.resolve(
+            isSettled = stagedStartupController.isSettled,
+            essentialsCompleted = stagedStartupController.hasCompletedEssentials,
+            secondaryCompleted = stagedStartupController.hasCompletedSecondary
+        )
+        when (resumeMode) {
             HomeStartupResumeMode.INITIAL -> Unit
             HomeStartupResumeMode.RESTORE_ESSENTIALS -> restoreStartupEssentialsState()
             HomeStartupResumeMode.RESTORE_SECONDARY -> {
@@ -1073,6 +1071,9 @@ class HomeActivity : AppCompatActivity() {
                 restoreStartupSecondaryState()
             }
             HomeStartupResumeMode.WARM -> applyWarmResumeState()
+        }
+        if (resumeMode != HomeStartupResumeMode.WARM) {
+            albumArtController.onActiveProfileChanged()
         }
     }
 
@@ -1129,6 +1130,7 @@ class HomeActivity : AppCompatActivity() {
         actualizarFallbackMapa()
         thermalBudgetController.reaplicar()
         aplicarTemaSeleccionado()
+        albumArtController.onActiveProfileChanged()
         albumArtController.reaplicarFondoMusicalActual()
         aplicarWowModeEfectos()
         val musicState = musicStateCoordinator.currentState ?: musicManager.state.value
