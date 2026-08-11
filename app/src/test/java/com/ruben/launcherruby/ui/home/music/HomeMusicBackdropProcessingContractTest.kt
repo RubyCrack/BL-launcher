@@ -1,0 +1,65 @@
+package com.ruben.launcherruby.ui.home.music
+
+import java.io.File
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HomeMusicBackdropProcessingContractTest {
+    private val controller = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/music/HomeMusicBackdropController.kt"
+    ).readTextOrEmpty()
+    private val blurUtils = File(
+        "src/main/java/com/ruben/launcherruby/ui/views/BlurUtils.kt"
+    ).readText()
+
+    @Test
+    fun controllerProcessesOffMainAndChecksTokenAndLifecycleBeforePresenting() {
+        assertTrue(controller.contains("lifecycleScope.launch(DispatcherProvider.default)"))
+        assertTrue(controller.contains("BlurUtils.createMusicBackdrop(appContext, bitmap)"))
+        assertTrue(controller.contains("withContext(DispatcherProvider.mainImmediate)"))
+        assertTrue(controller.contains("!backdropState.isPending(token)"))
+        assertTrue(controller.contains("isActivityDestroyed()"))
+    }
+
+    @Test
+    fun controllerDoesNotInstallRuntimeBlurOrPerFrameBlurWork() {
+        assertFalse(controller.contains("RenderEffect"))
+        assertFalse(controller.contains("setRenderEffect"))
+        assertFalse(Regex("\\bonDraw\\s*\\(").containsMatchIn(controller))
+    }
+
+    @Test
+    fun musicBackdropIsCopiedAndDarkenedInsideTheBlurLock() {
+        val musicBackdrop = extractKotlinBlock(blurUtils, "fun createMusicBackdrop(")
+
+        assertTrue(musicBackdrop.contains("synchronized(lock)"))
+        assertTrue(musicBackdrop.contains("Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)"))
+        assertTrue(musicBackdrop.contains("ColorMatrixColorFilter"))
+        assertTrue(musicBackdrop.contains("setSaturation(0.72f)"))
+        assertTrue(musicBackdrop.contains("canvas.drawColor(0x8F000000.toInt())"))
+        assertTrue(musicBackdrop.contains("copy(Bitmap.Config.ARGB_8888, false)"))
+    }
+
+    private fun File.readTextOrEmpty(): String = if (exists()) readText() else ""
+
+    private fun extractKotlinBlock(source: String, marker: String): String {
+        val markerIndex = source.indexOf(marker)
+        if (markerIndex < 0) return ""
+        val openingBrace = source.indexOf('{', markerIndex)
+        if (openingBrace < 0) return ""
+        var depth = 0
+        var index = openingBrace
+        while (index < source.length) {
+            when (source[index]) {
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) return source.substring(openingBrace + 1, index)
+                }
+            }
+            index++
+        }
+        return ""
+    }
+}

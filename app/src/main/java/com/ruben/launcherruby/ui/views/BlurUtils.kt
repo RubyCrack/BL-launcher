@@ -4,6 +4,8 @@ package com.ruben.launcherruby.ui.views
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.RectF
 import android.renderscript.Allocation
@@ -60,52 +62,75 @@ object BlurUtils {
         if (original.width == 0 || original.height == 0) return null
 
         synchronized(lock) {
-            val downscaled = cachedDownscaled
-                ?: Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).also {
-                    cachedDownscaled = it
-                }
-            val outputs = outputBitmaps
-                ?: Array(2) { Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888) }.also {
-                    outputBitmaps = it
-                }
-            val canvas = Canvas(downscaled)
-            canvas.drawBitmap(original, null, RectF(0f, 0f, 64f, 64f), SCALE_PAINT)
-
+            val downscaled = prepareDownscaled(original)
             try {
-                if (rs == null) {
-                    val renderScript = RenderScript.create(context.applicationContext)
-                    val blur = ScriptIntrinsicBlur.create(
-                        renderScript,
-                        Element.U8_4(renderScript)
-                    ).apply { setRadius(25f) }
-                    val input = Allocation.createFromBitmap(renderScript, downscaled)
-                    
-                    // allocOut se crea con el mismo tipo/dimensiones que allocIn, pero NO asociado
-                    // a un bitmap, lo que previene que scriptBlur contamine el búfer en uso por la UI.
-                    val output = Allocation.createTyped(renderScript, input.type)
-                    rs = renderScript
-                    scriptBlur = blur
-                    allocIn = input
-                    allocOut = output
-                }
-
-                // Alternar buffer de salida
-                outputIndex = (outputIndex + 1) % 2
-                val currentOutput = outputs[outputIndex]
-
-                allocIn?.copyFrom(downscaled)
-                scriptBlur?.setInput(allocIn)
-                scriptBlur?.forEach(allocOut)
-                
-                // Copiar el resultado procesado al buffer actual
-                allocOut?.copyTo(currentOutput)
-                
-                return currentOutput
+                return createSharedBlurredOutput(context, downscaled)
             } catch (e: Exception) {
                 Log.w(TAG, "RenderScript blur failed; using unblurred fallback", e)
                 return downscaled.copy(Bitmap.Config.ARGB_8888, false)
             }
         }
+    }
+
+    fun createMusicBackdrop(context: Context, original: Bitmap): Bitmap? {
+        if (original.width == 0 || original.height == 0) return null
+
+        synchronized(lock) {
+            return try {
+                val blurred = createSharedBlurredOutput(context, prepareDownscaled(original))
+                val privateBackdrop = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(privateBackdrop)
+                val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                    colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.72f) })
+                }
+                canvas.drawBitmap(blurred, 0f, 0f, paint)
+                canvas.drawColor(0x8F000000.toInt())
+                privateBackdrop.copy(Bitmap.Config.ARGB_8888, false)
+            } catch (e: Exception) {
+                Log.w(TAG, "RenderScript blur failed; music backdrop unavailable", e)
+                null
+            }
+        }
+    }
+
+    private fun prepareDownscaled(original: Bitmap): Bitmap {
+        val downscaled = cachedDownscaled
+            ?: Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).also {
+                cachedDownscaled = it
+            }
+        Canvas(downscaled).drawBitmap(original, null, RectF(0f, 0f, 64f, 64f), SCALE_PAINT)
+        return downscaled
+    }
+
+    private fun createSharedBlurredOutput(context: Context, downscaled: Bitmap): Bitmap {
+        val outputs = outputBitmaps
+            ?: Array(2) { Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888) }.also {
+                outputBitmaps = it
+            }
+
+        if (rs == null) {
+            val renderScript = RenderScript.create(context.applicationContext)
+            val blur = ScriptIntrinsicBlur.create(
+                renderScript,
+                Element.U8_4(renderScript)
+            ).apply { setRadius(25f) }
+            val input = Allocation.createFromBitmap(renderScript, downscaled)
+
+            // allocOut evita que RenderScript escriba sobre un bitmap en uso por la UI.
+            val output = Allocation.createTyped(renderScript, input.type)
+            rs = renderScript
+            scriptBlur = blur
+            allocIn = input
+            allocOut = output
+        }
+
+        outputIndex = (outputIndex + 1) % 2
+        val currentOutput = outputs[outputIndex]
+        allocIn?.copyFrom(downscaled)
+        scriptBlur?.setInput(allocIn)
+        scriptBlur?.forEach(allocOut)
+        allocOut?.copyTo(currentOutput)
+        return currentOutput
     }
 
     private const val TAG = "BlurUtils"
