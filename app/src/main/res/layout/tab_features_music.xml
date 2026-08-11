@@ -62,7 +62,29 @@
             </LinearLayout>
         </LinearLayout>
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            android:id="@+id/rowMusicBackgroundStyle"
+            style="@style/Widget.BL.Settings.Row">
+            <TextView
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="Fondo del widget" />
+
+            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+                <TextView
+                    android:id="@+id/btnMusicBackgroundGradient"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:text="Gradiente" />
+
+                <TextView
+                    android:id="@+id/btnMusicBackgroundArtwork"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:text="Carátula" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/rowMusicCanvasBackground"
+            style="@style/Widget.BL.Settings.Row">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
                 android:text="Canvas de Canción" />

@@ -5,6 +5,7 @@ import com.ruben.launcherruby.core.prefs.getSafeString
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
+import com.ruben.launcherruby.ui.home.music.MusicBackgroundStylePolicy
 
 /**
  * HomePrefsCache — snapshot de las preferencias que HomeActivity consulta en hot-paths
@@ -36,6 +37,8 @@ class HomePrefsCache(
     var musicCanvasIntensity = Prefs.Default.MUSIC_CANVAS_INTENSITY
         private set
     var musicProgressStyle = Prefs.Default.MUSIC_PROGRESS_STYLE
+        private set
+    var musicBackgroundStyle = Prefs.Default.MUSIC_BACKGROUND_STYLE
         private set
     var waveMode = Prefs.Default.WAVE_MODE
         private set
@@ -90,6 +93,11 @@ class HomePrefsCache(
         )
         musicProgressStyle = profilePrefs.getString(
             Prefs.Key.MUSIC_PROGRESS_STYLE, Prefs.Default.MUSIC_PROGRESS_STYLE
+        )
+        musicBackgroundStyle = MusicBackgroundStylePolicy.normalize(
+            profilePrefs.getString(
+                Prefs.Key.MUSIC_BACKGROUND_STYLE, Prefs.Default.MUSIC_BACKGROUND_STYLE
+            )
         )
         waveMode = profilePrefs.getString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE)
         uiTheme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)

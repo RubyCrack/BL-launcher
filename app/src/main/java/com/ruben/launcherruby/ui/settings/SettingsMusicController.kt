@@ -13,6 +13,7 @@ import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.ui.home.music.MusicBackgroundStylePolicy
 
 class SettingsMusicController(
     private val activity: AppCompatActivity,
@@ -39,6 +40,7 @@ class SettingsMusicController(
         configureToggle(binding.btnResumeOff, binding.btnResumeOn, Prefs.Key.AUTO_RESUME, false)
         configureToggle(binding.btnMusicWidgetOff, binding.btnMusicWidgetOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)
         configureDynamicAlbumBackground(binding)
+        configureMusicBackgroundStyle(binding)
         configureCanvasBackground(binding)
         configureCanvasIntensity(binding)
         configureVinylEffect(binding)
@@ -85,6 +87,7 @@ class SettingsMusicController(
             profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, false)
             updateAlbumBackgroundSelection(binding, Prefs.BG_MODE_OFF)
             updateCanvasBackgroundSelection(binding, false)
+            updateMusicBackgroundStyleAvailability(binding)
             updateCanvasAvailability(binding)
         }
         
@@ -93,6 +96,7 @@ class SettingsMusicController(
             profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, false)
             updateAlbumBackgroundSelection(binding, Prefs.BG_MODE_THEME)
             updateCanvasBackgroundSelection(binding, false)
+            updateMusicBackgroundStyleAvailability(binding)
             updateCanvasAvailability(binding)
         }
         
@@ -104,10 +108,52 @@ class SettingsMusicController(
                 onAccept = {
                     profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_MUSIC)
                     updateAlbumBackgroundSelection(binding, Prefs.BG_MODE_MUSIC)
+                    updateMusicBackgroundStyleAvailability(binding)
                     updateCanvasAvailability(binding)
                 },
                 onCancel = { updateAlbumBackgroundSelection(binding, profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE)) }
             )
+        }
+    }
+
+    private fun configureMusicBackgroundStyle(binding: TabFeaturesMusicBinding) {
+        fun update(style: String) {
+            val normalizedStyle = MusicBackgroundStylePolicy.normalize(style)
+            updateButtonState(
+                binding.btnMusicBackgroundGradient,
+                normalizedStyle == MusicBackgroundStylePolicy.GRADIENT
+            )
+            updateButtonState(
+                binding.btnMusicBackgroundArtwork,
+                normalizedStyle == MusicBackgroundStylePolicy.ARTWORK
+            )
+        }
+
+        update(
+            MusicBackgroundStylePolicy.normalize(
+                profilePrefs.getString(
+                    Prefs.Key.MUSIC_BACKGROUND_STYLE,
+                    Prefs.Default.MUSIC_BACKGROUND_STYLE
+                )
+            )
+        )
+        updateMusicBackgroundStyleAvailability(binding)
+
+        binding.btnMusicBackgroundGradient.setOnClickListener {
+            profilePrefs.putString(
+                Prefs.Key.MUSIC_BACKGROUND_STYLE,
+                MusicBackgroundStylePolicy.GRADIENT
+            )
+            update(MusicBackgroundStylePolicy.GRADIENT)
+            updateCanvasAvailability(binding)
+        }
+        binding.btnMusicBackgroundArtwork.setOnClickListener {
+            profilePrefs.putString(
+                Prefs.Key.MUSIC_BACKGROUND_STYLE,
+                MusicBackgroundStylePolicy.ARTWORK
+            )
+            update(MusicBackgroundStylePolicy.ARTWORK)
+            updateCanvasAvailability(binding)
         }
     }
 
@@ -189,10 +235,40 @@ class SettingsMusicController(
     }
 
     private fun updateCanvasAvailability(binding: TabFeaturesMusicBinding) {
-        val active = (profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE) == Prefs.BG_MODE_MUSIC) &&
-            profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND)
-        setEnabledRecursive(binding.rowMusicCanvasIntensity, active)
-        binding.rowMusicCanvasIntensity.alpha = if (active) 1f else 0.42f
+        val animatedMode = profilePrefs.getInt(
+            Prefs.Key.ANIMATED_BG_MODE,
+            Prefs.Default.ANIMATED_BG_MODE
+        )
+        val style = MusicBackgroundStylePolicy.normalize(
+            profilePrefs.getString(
+                Prefs.Key.MUSIC_BACKGROUND_STYLE,
+                Prefs.Default.MUSIC_BACKGROUND_STYLE
+            )
+        )
+        val canvasEnabled = profilePrefs.getBoolean(
+            Prefs.Key.MUSIC_CANVAS_BACKGROUND,
+            Prefs.Default.MUSIC_CANVAS_BACKGROUND
+        )
+        val canvasAvailable = animatedMode == Prefs.BG_MODE_MUSIC &&
+            style == MusicBackgroundStylePolicy.GRADIENT
+        val intensityAvailable = MusicBackgroundStylePolicy.areCanvasControlsEnabled(
+            animatedMode,
+            style,
+            canvasEnabled
+        )
+        setEnabledRecursive(binding.rowMusicCanvasBackground, canvasAvailable)
+        binding.rowMusicCanvasBackground.alpha = if (canvasAvailable) 1f else 0.42f
+        setEnabledRecursive(binding.rowMusicCanvasIntensity, intensityAvailable)
+        binding.rowMusicCanvasIntensity.alpha = if (intensityAvailable) 1f else 0.42f
+    }
+
+    private fun updateMusicBackgroundStyleAvailability(binding: TabFeaturesMusicBinding) {
+        val enabled = profilePrefs.getInt(
+            Prefs.Key.ANIMATED_BG_MODE,
+            Prefs.Default.ANIMATED_BG_MODE
+        ) == Prefs.BG_MODE_MUSIC
+        setEnabledRecursive(binding.rowMusicBackgroundStyle, enabled)
+        binding.rowMusicBackgroundStyle.alpha = if (enabled) 1f else 0.42f
     }
 
     private fun setEnabledRecursive(view: View, enabled: Boolean) {

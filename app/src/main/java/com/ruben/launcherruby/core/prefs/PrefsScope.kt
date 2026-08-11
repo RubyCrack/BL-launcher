@@ -49,6 +49,7 @@ object PrefsScope {
         Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND,
         Prefs.Key.MUSIC_CANVAS_BACKGROUND,
         Prefs.Key.MUSIC_CANVAS_INTENSITY,
+        Prefs.Key.MUSIC_BACKGROUND_STYLE,
         Prefs.Key.VINYL_EFFECT,
         Prefs.Key.SLOT_CARD_A,
         Prefs.Key.SLOT_CARD_B,

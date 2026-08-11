@@ -109,6 +109,7 @@ object Prefs {
         const val AUTO_RESUME           = "auto_resume"
         const val SHOW_MUSIC_WIDGET     = "show_music_widget"
         const val MUSIC_PROGRESS_STYLE  = "music_progress_style"
+        const val MUSIC_BACKGROUND_STYLE = "music_background_style"
         const val WAVE_MODE             = "wave_mode"
         const val ANIMATED_BG_MODE = "animated_bg_mode"
         const val GLOBAL_DYNAMIC_BACKGROUND = "global_dynamic_background"
@@ -209,6 +210,7 @@ object Prefs {
         const val AUTO_RESUME       = false
         const val SHOW_MUSIC_WIDGET = true
         const val MUSIC_PROGRESS_STYLE = "line"
+        const val MUSIC_BACKGROUND_STYLE = "gradient"
         const val WAVE_MODE         = "simulated"
         const val ANIMATED_BG_MODE = BG_MODE_MUSIC
         const val GLOBAL_DYNAMIC_BACKGROUND = false
