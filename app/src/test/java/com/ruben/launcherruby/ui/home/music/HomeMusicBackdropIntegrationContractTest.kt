@@ -39,9 +39,13 @@ class HomeMusicBackdropIntegrationContractTest {
     @Test
     fun pendingReplacementWithoutArtworkKeepsCurrentBackdropUntilExplicitFallback() {
         val publication = kotlinBlock(albumController, "fun onMusicPublication(")
+        val resume = kotlinBlock(albumController, "fun onResume()")
+        val reapply = kotlinBlock(albumController, "fun reaplicarFondoMusicalActual()")
 
         assertTrue(publication.contains("publication.artwork != null || usesRadioIcon"))
         assertTrue(publication.indexOf("publication.artwork?.let") < publication.indexOf("programarFallbackCaratula"))
+        assertTrue(resume.contains("refreshBackdropPresentation()"))
+        assertFalse(reapply.contains("onStyleOrProfileChanged"))
     }
 
     @Test
@@ -50,20 +54,24 @@ class HomeMusicBackdropIntegrationContractTest {
             .contains("backdropController.onFallback()"))
         assertTrue(kotlinBlock(albumController, "private fun aplicarPlaceholderMusica()")
             .contains("backdropController.onFallback()"))
-        assertTrue(kotlinBlock(albumController, "private fun clearVisibleArtwork()")
-            .contains("backdropController.onFallback()"))
+        val clear = kotlinBlock(albumController, "private fun clearVisibleArtwork(")
+        assertTrue(clear.contains("if (clearBackdrop)"))
+        assertTrue(clear.contains("backdropController.onFallback()"))
+        assertTrue(clear.contains("backdropController.reapplyPresentation()"))
     }
 
     @Test
     fun profileAndLifecycleCallbacksDelegateToBackdrop() {
         assertTrue(kotlinBlock(albumController, "fun onActiveProfileChanged()")
-            .contains("backdropController.onStyleOrProfileChanged(currentRealArtwork())"))
+            .contains("refreshBackdropPresentation()"))
+        assertTrue(kotlinBlock(albumController, "fun onResume()")
+            .contains("backdropController.onResume()"))
         assertTrue(kotlinBlock(albumController, "fun onPause()")
             .contains("backdropController.onPause()"))
         assertTrue(kotlinBlock(albumController, "fun onDestroy()")
             .contains("backdropController.onDestroy()"))
         assertTrue(kotlinBlock(albumController, "fun onTrimMemory()")
-            .contains("backdropController.onTrimMemory()"))
+            .contains("backdropResourceRelease.run()"))
     }
 
     @Test
@@ -90,7 +98,6 @@ class HomeMusicBackdropIntegrationContractTest {
         assertInOrder(
             resumePresentation,
             "val currentArtwork = currentRealArtwork()",
-            "backdropController.onStyleOrProfileChanged(currentArtwork)",
             "backdropController.reapplyPresentation()"
         )
         assertInOrder(
@@ -104,21 +111,49 @@ class HomeMusicBackdropIntegrationContractTest {
     fun warmResumeRefreshesProfileAfterPreferencesAndTheme() {
         val warmResume = kotlinBlock(homeActivity, "private fun applyWarmResumeState()")
         val onResume = kotlinBlock(homeActivity, "override fun onResume()")
+        val route = kotlinBlock(homeActivity, "private fun routeSystemEntry(")
 
         assertInOrder(
             warmResume,
             "restoreStartupEssentialsState()",
-            "aplicarTemaSeleccionado()",
-            "albumArtController.onActiveProfileChanged()",
-            "albumArtController.reaplicarFondoMusicalActual()"
+            "aplicarTemaSeleccionado()"
         )
         assertInOrder(
             onResume,
             "val resumeMode = HomeStartupResumePolicy.resolve(",
             "when (resumeMode)",
-            "if (resumeMode != HomeStartupResumeMode.WARM)",
+            "albumArtController.onResume()",
+            "albumArtController.reaplicarFondoMusicalActual()"
+        )
+        assertInOrder(
+            route,
+            "refreshFunctionalHomeState()",
+            "aplicarTemaSeleccionado()",
             "albumArtController.onActiveProfileChanged()"
         )
+    }
+
+    @Test
+    fun pausedPublicationsCannotStartDecorativeJobs() {
+        val process = kotlinBlock(albumController, "private fun processArtwork(")
+        val pause = kotlinBlock(albumController, "fun onPause()")
+
+        assertTrue(process.contains("presentationLifecycle.allowsDecorativeWork"))
+        assertInOrder(
+            pause,
+            "presentationLifecycle.pause()",
+            "paletteJob?.cancel()",
+            "blurJob?.cancel()",
+            "backdropController.onPause()"
+        )
+    }
+
+    @Test
+    fun albumControllerIsTheSingleBlurResourceOwner() {
+        val trim = kotlinBlock(albumController, "fun onTrimMemory()")
+
+        assertTrue(trim.contains("backdropResourceRelease.run()"))
+        assertFalse(homeActivity.contains("BlurUtils.release()"))
     }
 
     @Test

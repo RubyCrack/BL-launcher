@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,9 +30,9 @@ class HomeLifecycleContractTest {
             homeMethod("protected void onPause();"),
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
             JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:"),
+            JavapBytecode.invocation("HomeAlbumArtController.onPause:"),
             JavapBytecode.invocation("AppCompatActivity.onPause:"),
             JavapBytecode.invocation("HomeVinylController.onPause:"),
-            JavapBytecode.invocation("HomeAlbumArtController.onPause:"),
             JavapBytecode.invocation("HomeMapFusionController.stop:"),
             JavapBytecode.invocation("HomePhoneCardController.stop:"),
             JavapBytecode.invocation("HomeRadioWaveController.detener:"),
@@ -52,10 +53,10 @@ class HomeLifecycleContractTest {
             1,
             JavapBytecode.intOperand(20),
             JavapBytecode.branch("if_icmplt"),
-            JavapBytecode.invocation("BlurUtils.release:"),
             JavapBytecode.invocation("AppIconCache.trim:"),
             JavapBytecode.invocation("HomeAlbumArtController.onTrimMemory:")
         )
+        assertFalse(method.contains("BlurUtils.release:"))
     }
 
     @Test
@@ -88,7 +89,6 @@ class HomeLifecycleContractTest {
             homeMethod("public void onLowMemory();"),
             JavapBytecode.invocation("AppCompatActivity.onLowMemory:"),
             JavapBytecode.invocation("MapManager.bajaMemoria:"),
-            JavapBytecode.invocation("BlurUtils.release:"),
             JavapBytecode.invocation("AppIconCache.trim:"),
             JavapBytecode.invocation("HomeAlbumArtController.onTrimMemory:")
         )

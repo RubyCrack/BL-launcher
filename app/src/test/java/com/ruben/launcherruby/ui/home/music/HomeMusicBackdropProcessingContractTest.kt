@@ -82,6 +82,28 @@ class HomeMusicBackdropProcessingContractTest {
         assertTrue(onDestroy.contains("visibility = View.GONE"))
     }
 
+    @Test
+    fun pauseAndTrimPreserveDisplayedBackdropWhileCancellingPendingWork() {
+        val onPause = extractKotlinBlock(controller, "fun onPause()")
+        val onTrim = extractKotlinBlock(controller, "fun onTrimMemory()")
+
+        assertTrue(onPause.contains("backdropState.pause()"))
+        assertTrue(onPause.contains("collapseBackdropTransition()"))
+        assertTrue(onTrim.contains("backdropState.trimMemory()"))
+        assertTrue(onTrim.contains("collapseBackdropTransition()"))
+        assertFalse(onTrim.contains("onFallback()"))
+        assertFalse(onTrim.contains("BlurUtils.release()"))
+    }
+
+    @Test
+    fun controllerRequiresExplicitResumeBeforeArtworkCanStartAgain() {
+        assertTrue(controller.contains("HomeMusicBackdropState(initiallyActive = false)"))
+        val onResume = extractKotlinBlock(controller, "fun onResume()")
+
+        assertTrue(onResume.contains("backdropState.resume()"))
+        assertTrue(onResume.contains("reapplyPresentation()"))
+    }
+
     private fun File.readTextOrEmpty(): String = if (exists()) readText() else ""
 
     private fun extractKotlinBlock(source: String, marker: String): String {

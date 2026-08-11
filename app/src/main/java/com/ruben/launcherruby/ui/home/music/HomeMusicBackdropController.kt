@@ -25,7 +25,7 @@ class HomeMusicBackdropController(
     private val motionAllowed: () -> Boolean = { true }
 ) {
     private val appContext = context.applicationContext
-    private val backdropState = HomeMusicBackdropState()
+    private val backdropState = HomeMusicBackdropState(initiallyActive = false)
 
     private var backdropJob: Job? = null
     private var displayedBackdrop: Bitmap? = null
@@ -84,10 +84,15 @@ class HomeMusicBackdropController(
         }
     }
 
+    fun onResume() {
+        backdropState.resume()
+        reapplyPresentation()
+    }
+
     fun onPause() {
-        backdropJob?.cancel()
-        backdropJob = null
-        backdropState.cancelPending()
+        backdropState.pause()
+        cancelBackdropWork()
+        collapseBackdropTransition()
     }
 
     fun onDestroy() {
@@ -103,8 +108,9 @@ class HomeMusicBackdropController(
     }
 
     fun onTrimMemory() {
-        onFallback()
-        BlurUtils.release()
+        backdropState.trimMemory()
+        cancelBackdropWork()
+        collapseBackdropTransition()
     }
 
     private fun isArtworkPresentationEnabled(): Boolean =
@@ -165,6 +171,20 @@ class HomeMusicBackdropController(
         }
         transitionRunnable = null
         activeTransition = null
+    }
+
+    private fun cancelBackdropWork() {
+        backdropJob?.cancel()
+        backdropJob = null
+    }
+
+    private fun collapseBackdropTransition() {
+        val backdropView = views.musicAlbumBackdrop
+        val backdrop = displayedBackdrop
+        cancelBackdropTransition()
+        if (backdropView != null && backdrop != null && backdropView.visibility == View.VISIBLE) {
+            backdropView.setImageBitmap(backdrop)
+        }
     }
 
     private companion object {

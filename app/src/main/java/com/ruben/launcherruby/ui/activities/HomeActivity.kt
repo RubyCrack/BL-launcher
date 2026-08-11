@@ -689,7 +689,6 @@ class HomeActivity : AppCompatActivity() {
             }
             is ProfileSessionCoordinator.StartupAction.LaunchProfile -> {
                 profilePrefs.setActiveProfile(action.profile)
-                if (!initialCreate) albumArtController.onActiveProfileChanged()
                 val configuredPackage = prefs.getString(
                     MainProfileLaunchPolicy.packagePreferenceKey(action.profile),
                     null
@@ -706,6 +705,12 @@ class HomeActivity : AppCompatActivity() {
                 // Solo es necesario para el destino interno y debe usar el perfil ya resuelto.
                 if (HomeEntryPresentationPolicy.shouldApplySplash(initialCreate)) {
                     LauncherBackgrounds.applyCustomSplash(this, window, profilePrefs)
+                }
+                if (!initialCreate) {
+                    refreshFunctionalHomeState()
+                    aplicarTemaSeleccionado()
+                    albumArtController.onActiveProfileChanged()
+                    albumArtController.reaplicarFondoMusicalActual()
                 }
             }
         }
@@ -1072,8 +1077,9 @@ class HomeActivity : AppCompatActivity() {
             }
             HomeStartupResumeMode.WARM -> applyWarmResumeState()
         }
-        if (resumeMode != HomeStartupResumeMode.WARM) {
-            albumArtController.onActiveProfileChanged()
+        albumArtController.onResume()
+        if (resumeMode == HomeStartupResumeMode.WARM) {
+            albumArtController.reaplicarFondoMusicalActual()
         }
     }
 
@@ -1130,8 +1136,6 @@ class HomeActivity : AppCompatActivity() {
         actualizarFallbackMapa()
         thermalBudgetController.reaplicar()
         aplicarTemaSeleccionado()
-        albumArtController.onActiveProfileChanged()
-        albumArtController.reaplicarFondoMusicalActual()
         aplicarWowModeEfectos()
         val musicState = musicStateCoordinator.currentState ?: musicManager.state.value
         // INSTRUMENTACIÓN BUG #2/#3: marca el momento del refresco SÍNCRONO de controles en onResume,
@@ -1156,6 +1160,7 @@ class HomeActivity : AppCompatActivity() {
         stagedStartupController.onPaused()
         musicManager.onHomeForegroundChanged(false)
         classicDashboard?.pause()
+        albumArtController.onPause()
         super.onPause()
         views.animatedBackground?.pausarAnimador()
         FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
@@ -1166,7 +1171,6 @@ class HomeActivity : AppCompatActivity() {
         views.albumGlowView?.alpha = 0f
         views.albumGlowView?.visibility = View.GONE
         vinylController.onPause()
-        albumArtController.onPause()
         mapFusionController.stop()
         phoneCardController.stop()
         detenerGPS()
@@ -1184,7 +1188,6 @@ class HomeActivity : AppCompatActivity() {
         // TRIM_MEMORY_UI_HIDDEN es el único nivel no obsoleto en API 34 (los RUNNING_* lo están).
         // No se toca cacheUltimoPaquete: la view sigue reteniendo el icono visible.
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
-            com.ruben.launcherruby.ui.views.BlurUtils.release()
             AppIconCache.trim()
             albumArtController.onTrimMemory()
         }
@@ -1226,7 +1229,6 @@ class HomeActivity : AppCompatActivity() {
         appFallbackController.dismissDialogs()
         startupPermissionsController.dismissDialogs()
         musicManager.onAutoResumeReady = null
-        com.ruben.launcherruby.ui.views.BlurUtils.release() // Limpiar caché RenderScript
         // Solo limpiar el guard de auto-launch en un cierre REAL (isFinishing). En un recreate
         // (p.ej. cambio de dashboard) isFinishing es false: mantener el guard evita re-lanzar
         // Spotify/Deezer y re-armar el auto-resume de una música que el usuario pudo pausar.
@@ -1239,7 +1241,6 @@ class HomeActivity : AppCompatActivity() {
     override fun onLowMemory() {
         super.onLowMemory()
         mapManager?.bajaMemoria()
-        com.ruben.launcherruby.ui.views.BlurUtils.release()
         // En presión severa también soltamos cachés regenerables aunque Home siga visible.
         // No reciclamos drawables ni bitmaps asignados a las Views actuales.
         AppIconCache.trim()

@@ -94,6 +94,20 @@ class HomeAlbumArtController(
         isActivityDestroyed = isActivityDestroyed,
         motionAllowed = decorativeEffectsAllowed
     )
+    private val presentationLifecycle = HomeMusicPresentationLifecycleState()
+    private val backdropRefreshState = HomeMusicBackdropRefreshState()
+    private val backdropResourceRelease = HomeMusicBackdropResourceRelease(
+        cancelBackdropWork = backdropController::onTrimMemory,
+        cancelAuraWork = {
+            blurJob?.cancel()
+            blurJob = null
+        },
+        cancelPaletteWork = {
+            paletteJob?.cancel()
+            paletteJob = null
+        },
+        releaseBlurResources = BlurUtils::release
+    )
 
     // ── Puntos de entrada públicos ────────────────────────────────────────
 
@@ -143,7 +157,7 @@ class HomeAlbumArtController(
                 visibleOwnership = visibleArtworkOwnership,
                 nextUsesRadioIcon = usesRadioIcon
             )
-        if (clearedVisible) clearVisibleArtwork()
+        if (clearedVisible) clearVisibleArtwork(clearBackdrop = usesRadioIcon)
 
         if (usesRadioIcon) {
             if (pendingRadioIconKey != null && pendingRadioIconKey != key) {
@@ -193,7 +207,7 @@ class HomeAlbumArtController(
 
     fun onActiveProfileChanged() {
         onMusicPublication(musicManager.artworkPublicationFlow.value)
-        backdropController.onStyleOrProfileChanged(currentRealArtwork())
+        refreshBackdropPresentation()
     }
 
     private fun renderRealArtwork(
@@ -230,6 +244,7 @@ class HomeAlbumArtController(
             acceptedRealArtwork = true
         )
         val doCrossfade = decorativeEffectsAllowed() &&
+            presentationLifecycle.allowsDecorativeWork &&
             isNewSong &&
             publication.state.reproduciendo &&
             !fmTunerActive() &&
@@ -279,7 +294,10 @@ class HomeAlbumArtController(
 
     fun reaplicarFondoMusicalActual() {
         val currentArtwork = currentRealArtwork()
-        if (prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC) {
+        if (
+            presentationLifecycle.allowsDecorativeWork &&
+            prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC
+        ) {
             currentArtwork?.let { bitmap ->
                 if (latestPublication.state.esCaratulaParaPalette) {
                     aplicarFondoDinamico(bitmap)
@@ -287,18 +305,32 @@ class HomeAlbumArtController(
                 aplicarEfectoAura(bitmap)
             }
         }
-        backdropController.onStyleOrProfileChanged(currentArtwork)
         backdropController.reapplyPresentation()
     }
 
+    fun onResume() {
+        presentationLifecycle.resume()
+        backdropController.onResume()
+        onMusicPublication(musicManager.artworkPublicationFlow.value)
+        refreshBackdropPresentation()
+        if (latestPublication.artwork == null && !latestPublication.state.esRadio) {
+            programarFallbackCaratula(restartDeadline = false)
+        }
+    }
+
     fun onPause() {
+        presentationLifecycle.pause()
+        albumFallbackJob?.cancel()
+        albumFallbackJob = null
+        paletteJob?.cancel()
+        paletteJob = null
         blurJob?.cancel()
+        blurJob = null
         backdropController.onPause()
     }
 
     fun onDestroy() {
-        paletteJob?.cancel()
-        blurJob?.cancel()
+        presentationLifecycle.pause()
         albumFallbackJob?.cancel()
         albumSnapshotReadJob?.cancel()
         albumSnapshotWriteJob?.cancel()
@@ -308,6 +340,7 @@ class HomeAlbumArtController(
         albumSnapshotWriteJob = null
         radioIconJob = null
         pendingRadioIconKey = null
+        backdropResourceRelease.run()
         backdropController.onDestroy()
     }
 
@@ -317,10 +350,10 @@ class HomeAlbumArtController(
         albumSnapshotReadJob = null
         albumSnapshotWriteJob = null
         snapshotWriteState.onTrimMemory()
+        backdropResourceRelease.run()
         cachePaletteResult = null
         cachePaletteKey = -1L
         dynamicMusicPaletteApplied = false
-        backdropController.onTrimMemory()
     }
 
     // ── Lógica interna ────────────────────────────────────────────────────
@@ -345,25 +378,30 @@ class HomeAlbumArtController(
             handoffState.onRealArtwork()
             albumArtDeadline.clear()
             persistSnapshotIfEligible(key, state, bitmap)
-            backdropController.onArtwork(bitmap)
+            if (presentationLifecycle.allowsDecorativeWork) {
+                backdropController.onArtwork(bitmap)
+            }
         }
         if (setBitmap) views.imgAlbum?.setImageBitmap(bitmap)
-        // FIX-AUDIT-5: solo extraer Palette si el fondo dinámico está activo en modo música.
-        if (state.esCaratulaParaPalette && prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC) {
-            aplicarFondoDinamico(bitmap)
-        } else {
-            paletteJob?.cancel()
-            dynamicMusicPaletteApplied = false
-            views.animatedBackground?.visibility =
-                if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
-            onApplyTheme()
-            backdropController.reapplyPresentation()
+        if (presentationLifecycle.allowsDecorativeWork) {
+            // FIX-AUDIT-5: solo extraer Palette si el fondo dinámico está activo en modo música.
+            if (state.esCaratulaParaPalette && prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC) {
+                aplicarFondoDinamico(bitmap)
+            } else {
+                paletteJob?.cancel()
+                dynamicMusicPaletteApplied = false
+                views.animatedBackground?.visibility =
+                    if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
+                onApplyTheme()
+                backdropController.reapplyPresentation()
+            }
+            aplicarEfectoAura(bitmap)
         }
-        aplicarEfectoAura(bitmap)
         vinylController.onNewAlbumArt(hasBitmap = true)
     }
 
     private fun aplicarEfectoAura(bitmap: Bitmap) {
+        if (!presentationLifecycle.allowsDecorativeWork) return
         blurJob?.cancel()
         if (
             decorativeEffectsAllowed() &&
@@ -373,7 +411,9 @@ class HomeAlbumArtController(
             blurJob = lifecycleScope.launch(DispatcherProvider.default) {
                 val blurred = BlurUtils.createGlassmorphismAura(appContext, bitmap)
                 withContext(DispatcherProvider.mainImmediate) {
-                    if (isActive) views.albumGlowView?.setImageBitmap(blurred)
+                    if (isActive && presentationLifecycle.allowsDecorativeWork) {
+                        views.albumGlowView?.setImageBitmap(blurred)
+                    }
                 }
             }
         } else {
@@ -511,7 +551,7 @@ class HomeAlbumArtController(
         views.albumGlowView?.setImageDrawable(null)
     }
 
-    private fun clearVisibleArtwork() {
+    private fun clearVisibleArtwork(clearBackdrop: Boolean) {
         hasVisibleAlbumArt = false
         visibleArtworkKey = null
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
@@ -525,8 +565,32 @@ class HomeAlbumArtController(
         views.animatedBackground?.visibility =
             if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         onApplyTheme()
-        backdropController.onFallback()
+        if (clearBackdrop) {
+            backdropController.onFallback()
+        } else {
+            backdropController.reapplyPresentation()
+        }
         vinylController.onNewAlbumArt(hasBitmap = false)
+    }
+
+    private fun refreshBackdropPresentation() {
+        val currentArtwork = currentRealArtwork()
+        when (
+            backdropRefreshState.resolve(
+                nextPresentationKey = HomeMusicBackdropPresentationKey(
+                    profileId = profilePrefs.activeProfile,
+                    animatedMode = prefsCache.animatedBgMode,
+                    backgroundStyle = prefsCache.musicBackgroundStyle
+                ),
+                hasCurrentRealArtwork = currentArtwork != null
+            )
+        ) {
+            HomeMusicBackdropRefreshAction.KEEP_CURRENT -> Unit
+            HomeMusicBackdropRefreshAction.SUBMIT_ARTWORK ->
+                backdropController.onStyleOrProfileChanged(currentArtwork)
+            HomeMusicBackdropRefreshAction.FALLBACK -> backdropController.onFallback()
+        }
+        backdropController.reapplyPresentation()
     }
 
     private fun currentRealArtwork(): Bitmap? {
@@ -571,6 +635,7 @@ class HomeAlbumArtController(
     }
 
     private fun aplicarFondoDinamico(bitmap: Bitmap) {
+        if (!presentationLifecycle.allowsDecorativeWork) return
         val key = paletteKey(bitmap)
         cachePaletteResult?.takeIf { cachePaletteKey == key }?.let {
             aplicarPaletteResult(it)
@@ -587,7 +652,8 @@ class HomeAlbumArtController(
             if (
                 isActivityDestroyed() ||
                 paletteSolicitadaKey != key ||
-                !latestPublication.state.esCaratulaParaPalette
+                !latestPublication.state.esCaratulaParaPalette ||
+                !presentationLifecycle.allowsDecorativeWork
             ) {
                 return@launch
             }
