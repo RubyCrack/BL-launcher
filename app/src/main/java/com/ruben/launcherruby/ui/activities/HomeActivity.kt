@@ -381,6 +381,7 @@ class HomeActivity : AppCompatActivity() {
                 mapManager?.setCamaraCalmada(level != ThermalLevel.NORMAL)
             },
             calmarDecoraciones = {
+                albumArtController.reevaluateBackdropTransition()
                 views.animatedBackground?.pausarAnimador()
                 radioWaveController.ocultar()
                 albumGlowAnimator?.cancel()
@@ -1518,6 +1519,7 @@ class HomeActivity : AppCompatActivity() {
      * animaciones que onResume reanudó quedarían vivos con la marcha atrás puesta.
      */
     private fun aplicarEstadoMarchaAtras(reverseActive: Boolean) {
+        albumArtController.reevaluateBackdropTransition()
         if (reverseActive) {
             views.animatedBackground?.pausarAnimador()
             albumGlowAnimator?.cancel()

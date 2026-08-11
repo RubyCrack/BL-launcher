@@ -79,10 +79,15 @@ class HomeMusicBackdropIntegrationContractTest {
     @Test
     fun centralMotionReevaluationCollapsesBackdropCrossfadesWhenAnyGateCloses() {
         val motion = kotlinBlock(homeActivity, "private fun aplicarPreferenciaMovimiento()")
+        val thermalBudget = kotlinBlock(homeActivity, "private val thermalBudgetController by lazy")
+        val calmDecorations = kotlinBlock(thermalBudget, "calmarDecoraciones =")
+        val reverse = kotlinBlock(homeActivity, "private fun aplicarEstadoMarchaAtras(")
 
         assertTrue(albumController.contains("fun reevaluateBackdropTransition()"))
         assertTrue(albumController.contains("backdropController.onTransitionPolicyChanged()"))
         assertTrue(motion.contains("albumArtController.reevaluateBackdropTransition()"))
+        assertTrue(calmDecorations.contains("albumArtController.reevaluateBackdropTransition()"))
+        assertTrue(reverse.contains("albumArtController.reevaluateBackdropTransition()"))
         assertTrue(homeActivity.contains("HomeMusicBackdropTransitionPolicy.allowsCrossfade("))
     }
 
