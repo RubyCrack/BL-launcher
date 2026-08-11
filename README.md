@@ -1,94 +1,80 @@
-<p align="center">
-  <img width="1672" height="941" alt="BlackBird Design" src="https://github.com/user-attachments/assets/f3ac0e92-5acc-496c-b2c0-884274b19696" />
-</p>
-
-# 🦅 BlackBird Launcher (BL-Launcher)
+# 🦅 BlackBird Launcher
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Android-9.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 9.0+"/>
-  <img src="https://img.shields.io/badge/Kotlin-100%25-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 100%"/>
-  <img src="https://img.shields.io/badge/Architecture-Zero_Leaks-blue" alt="Architecture Zero Leaks"/>
-  <img src="https://img.shields.io/badge/Hardware-AC8257-red" alt="Target Hardware"/>
+  <img src="https://img.shields.io/badge/Android-9.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 9.0+" />
+  <img src="https://img.shields.io/badge/version-3.7.1-1f2937" alt="Versión 3.7.1" />
+  <img src="https://img.shields.io/badge/hardware-AC8257%20%2F%20Jancar-c23b22" alt="Objetivo AC8257 / Jancar" />
 </p>
 
-**El centro de control definitivo para tu vehículo.** Diseñado específicamente para radios de coche (Head Units) asiáticas con recursos limitados, BlackBird no es solo un launcher; es una reinvención total de la experiencia a bordo.
+**BlackBird es un launcher para la pantalla Android de tu coche, pensado para mantener a mano lo importante: conducción, navegación, música y estado del vehículo.** Su interfaz prioriza la lectura rápida y los controles grandes para que puedas configurarla a tu manera antes de ponerte en marcha.
 
-> ⚠️ **Aviso Importante sobre Compatibilidad (Hardware Jancar)** <br>
-> Este Launcher ha sido desarrollado y optimizado de forma nativa para unidades de radio basadas en la placa **AutoChips AC8257** (ecosistema OEM Jancar). Debido a lo cerrado que es el hardware asiático, **es muy probable que funciones específicas del vehículo (como la app de Radio FM nativa, el Bluetooth integrado o la lectura de telemetría CAN-bus) no funcionen correctamente si intentas instalar esta app en radios de otras marcas** (Joying, Teyes, PX6, etc.). BlackBird se comunicará con el sistema genérico de Android, pero carecerá de control sobre el hardware propietario que no sea Jancar.
+Está probado en unidades AC8257 con ecosistema Jancar. En otras radios Android puede funcionar como launcher, pero las funciones que dependen del fabricante no están garantizadas.
 
----
+## Showcase
 
-## ✨ ¿Qué es BlackBird Launcher?
+La galería promocional se conserva en [`docs/images/`](docs/images/). Las capturas se producen en un emulador de alta resolución con datos ficticios: sirven para mostrar la interfaz, no para representar lecturas reales de un vehículo.
 
-La mayoría de radios Android automotrices (Head Units) vienen de fábrica con interfaces lentas, poco estéticas y difíciles de usar mientras conduces. **BlackBird nace para cambiar esto radicalmente.** Transforma tu pantalla en un ecosistema premium inteligente, priorizando la ergonomía al volante, la automatización y la personalización extrema.
+La galería incluye estos seis recorridos:
 
-¿Qué lo hace único frente a otros Launchers?
+- **Card Dashboard:** navegación, velocidad y controles multimedia en una sola vista.
+- **Classic Dashboard:** instrumentación de gran formato para una consulta rápida.
+- **Fondo musical:** portada y ambiente visual durante la reproducción.
+- **Cajón de aplicaciones:** acceso ordenado a las aplicaciones instaladas y del equipo.
+- **Perfiles y rutinas:** preferencias por conductor y acciones al iniciar.
+- **Diagnóstico:** estado de conexiones, permisos y fuentes de datos.
 
-- 🚘 **Perfiles de Conductor (Car-Sharing):** ¿Compartes coche? Crea distintos perfiles. Al entrar, selecciona tu avatar y el launcher cargará tus apps favoritas, tu esquema de color y tus preferencias de un solo toque.
-- 🗺️ **Conducción Dividida (Card Dashboard):** Su diseño inteligente te permite tener el mapa GPS o velocímetro junto al control multimedia siempre visibles en la misma pantalla (proporción 65% / 35%), eliminando la peligrosa necesidad de saltar entre aplicaciones mientras conduces.
-- 🎨 **Estética Viva y Dinámica:** Olvida los botones planos y aburridos. BlackBird usa efectos avanzados de cristal esmerilado (*Glassmorphism*) y un sistema de **Fondo Dinámico**. Extrae en tiempo real los colores de la carátula de la música que estás escuchando para teñir sutilmente toda la interfaz del coche.
-- ⚙️ **Automatización de Rutinas:** ¿Harto de abrir Spotify manualmente cada vez que arrancas? Configura BlackBird para que, al encender el coche, abra automáticamente tu app de música favorita, espere unos segundos, y regrese a la pantalla principal sin que toques la pantalla.
-- 📻 **Control Total (App Drawer, Radio y GPS):** Incluye su propio cajón de aplicaciones rapidísimo, un velocímetro GPS nativo por satélite de alta precisión y, a diferencia de otros launchers, soporte profundo para la Radio FM y Bluetooth nativos del ecosistema Jancar.
+## Qué ofrece BlackBird
 
----
+### Dashboard
 
-## 📸 Interfaz y Diseño
-> 🚧 **Nota:** *Estamos preparando las nuevas capturas oficiales de la versión 3.6.8. ¡Vuelve pronto para ver el nuevo Card Dashboard en acción!*
+Elige entre una vista de tarjetas para combinar información o un cuadro de instrumentos clásico. Ambas ponen la velocidad, el contenido multimedia y los datos disponibles del vehículo en una pantalla preparada para consultar de un vistazo.
 
----
+### Navegación y alertas
 
-## 🚀 Novedades de la V3.6.9: *The Location & Multimedia Update*
+Consulta el estado de la ubicación, la velocidad por GPS/GNSS y las indicaciones de Google Maps cuando estén disponibles. BlackBird también puede mostrar avisos de navegación y alertas de ruta para mantener el contexto sin abandonar la pantalla principal.
 
-Esta actualización eleva el ecosistema integrando navegación fluida y una mejor coordinación multimedia, manteniendo la arquitectura de *cero fugas*.
+### Media
 
-### 🗺️ **Mapas, Radares y Rendimiento Espacial**
-- **Soporte de Navegación Nativo:** Integración profunda con Google Maps y un gestor propio de radares (`RadarOverlayManager`).
-- **`MapAssetLoader` & `MapPositionController`:** Para evitar saturar la escasa RAM de 1GB, creamos un sistema asíncrono con cacheado estricto para los iconos del mapa y un controlador delegado que gestiona las políticas de cámara sin bloquear el Main Thread.
+Controla tu música desde el inicio, con información de reproducción y un fondo inspirado en la carátula. En una unidad compatible, también puede convivir con las fuentes multimedia, la radio y el Bluetooth originales.
 
-### 🎵 **Music Playback Snapshot & True Shuffle**
-- **Coordinador Multimedia Absoluto:** El nuevo `MusicPlaybackSnapshotResolver` acaba con las desincronizaciones entre la radio FM del coche y apps como Spotify, decidiendo instantáneamente qué fuente es la activa.
-- **Protección Anticolapso en Spotify:** Añadido un enlace directo a *True Shuffle* desde los ajustes con protección de crashes para lidiar con APIs de terceros.
+### Personalización y rutinas
 
-### 🏎️ **Dynamic RPM & Trip Computer**
-- **Efecto "WOW" Dinámico:** Adiós a los widgets translúcidos pesados. Ahora las RPM usan trazados limpios acelerados por hardware que cambian de color (Blanco -> Ámbar -> Rojo) adaptándose a la curva de potencia (ej. motor 1.6 HDI). Menos *overdraw* para la GPU, más respuesta visual al volante.
-- **Trip Computer Mejorado:** Mayor persistencia y precisión en las métricas del viaje.
+Configura perfiles de conductor, aplicaciones favoritas, colores y la disposición que te resulte más cómoda. Las rutinas permiten abrir una aplicación elegida al arrancar y volver después a BlackBird para empezar cada trayecto con menos pasos.
 
-### 🛡️ **Arquitectura "Zero Leaks" & Defensa Térmica**
-Conducir 8 horas bajo el sol abrasador ya no congelará tu pantalla:
-- **Home Thermal Budget Controller:** BlackBird monitorea la temperatura del SoC en tiempo real. Si detecta un sobrecalentamiento inminente, apaga los efectos pesados (*throttling gráfico dinámico*) para mantener la fluidez y evitar el temido cuelgue del sistema.
-- **Optimización de Blur:** Nuevas refactorizaciones extremas en `BlurUtils` y `PillProgressView` para proteger la frágil GPU PowerVR.
+### Integración con el vehículo
 
-### 🎛️ **Telemetría Avanzada (OBD-II & CAN-Bus)**
-- **Integración con Torque PIDs:** Soporte ampliado para recibir datos telemétricos en tiempo real a través de OBD-II (Torque).
-- **Extracción Nativa de Telemetría:** El `JancarSystemClient` permite solicitar al firmware un *OEM Logcat* completo y extraerlo por USB.
-- Aislamiento total de los submódulos `jancar`.
+En el hardware compatible, BlackBird aprovecha la radio, el Bluetooth y la telemetría nativos. Muestra el estado que reciba del vehículo y ofrece diagnóstico para comprobar qué fuentes están conectadas. La información disponible depende del coche, la radio y su firmware.
 
-### ⚡ **El Asistente de Tweaks de Android**
-- Un asistente paso a paso para modificar las Opciones de Desarrollador ocultas del sistema, liberando RAM y forzando aceleración GPU.
+## Compatibilidad
 
----
+| Elemento | Estado | Notas |
+| --- | --- | --- |
+| Android 9 / API 28 | Probado | Versión mínima de Android para la aplicación. |
+| AC8257 / Jancar | Probado | Plataforma objetivo y entorno en el que se ha validado la integración del equipo. |
+| Radio OEM | Disponible | Disponible en el ecosistema Jancar compatible; en otros fabricantes no está garantizada. |
+| Bluetooth OEM | Disponible | Disponible en el ecosistema Jancar compatible; en otros fabricantes no está garantizado. |
+| CAN nativo | Disponible | Requiere una unidad Jancar compatible y un vehículo que publique esos datos. |
+| Google Maps | Opcional | Requiere que Google Maps esté instalado, configurado y con sus permisos concedidos. |
+| GPS / GNSS | Disponible | Requiere que la radio disponga de ubicación funcional y que se concedan los permisos necesarios. |
+| Torque / OBD-II | Opcional | Requiere Torque y un adaptador OBD-II compatibles; los datos dependen del vehículo. |
 
-## 🛠️ Stack Tecnológico "A Prueba de Balas"
+Las integraciones OEM distintas de AC8257/Jancar son **No garantizado**: pueden variar entre fabricantes, versiones de firmware y configuraciones del vehículo.
 
-Para sobrevivir y brillar en un SoC *AutoChips AC8257 (1GB/2GB RAM)* bajo un obsoleto Kernel 4.9, la tecnología debe ser quirúrgica:
+## Instalación y actualizaciones
 
-- **Core:** 100% Kotlin apoyado masivamente en Corrutinas y flujos reactivos `StateFlow`. Sin hilos bloqueados, nunca.
-- **Rendimiento UI:** Motor de **Glassmorphism** (*Blurry / Palette API*) refinado en el componente `AnimatedGradientView`. Procesa los desenfoques y la extracción de colores de las carátulas musicales siempre en `Dispatchers.IO`, limitando el refresco de shaders para proteger la frágil GPU *PowerVR*.
-- **Contención de Errores (Lazy Loading):** Uso de *wrappers* estancos (ej. `WindowInsetsApi30`) aislando funciones modernas que, de cargarse nativamente en Android 9, causarían fatalidades tipo `VerifyError`.
-- **Diagnóstico Post-mortem:** Integración con almacenes de telemetría asíncronos (`LeakTraceStore`, `CpuThreadSampler`) para detectar micro-congelaciones sin penalizar el rendimiento del preciado Main Thread de la UI.
+1. Descarga la APK estable más reciente desde [Releases](../../releases).
+2. Copia el archivo a la unidad Android e instálalo desde el gestor de archivos. Autoriza instalaciones desde esa fuente si Android lo solicita.
+3. Pulsa `HOME` y selecciona BlackBird como aplicación de inicio predeterminada.
+4. Abre BlackBird, concede los permisos que necesites y elige tu diseño, aplicaciones y preferencias.
 
----
+Para actualizar, instala una versión posterior sobre la existente. Conserva una copia de tus ajustes antes de cambios importantes y descarga las APK únicamente desde las publicaciones oficiales del repositorio.
 
-## 📦 Guía de Instalación
+## Documentación
 
-1. **Descarga** la última APK estable desde la pestaña de **Releases** de este repositorio.
-2. **Cópiala** a un pendrive USB e instálala en tu radio mediante tu gestor de archivos favorito.
-3. Presiona el botón "HOME" físico o táctil del vehículo y selecciona **BlackBird** como tu Launcher predeterminado (Pulsa "Siempre").
-4. **Optimiza:** Ve a Ajustes > *Avanzado* > **Asistente de Tweaks de Android** y aplica estrictamente las recomendaciones.
-5. ¡Configura tu perfil, automatizaciones, esquema de colores y apps para dominar el asfalto!
+La documentación para desarrollo, compilación, hardware y registros de diseño está reunida en [docs/README.md](docs/README.md). Si quieres investigar una integración concreta, revisa primero sus límites de hardware y los requisitos de privacidad antes de compartir registros.
 
----
+## Soporte
 
-<p align="center">
-  <i>Developed with 🖤 for car modding enthusiasts and daily commuters. 🚗💨</i>
-</p>
+Para informar de un problema o proponer una mejora, abre un [issue](../../issues) con el modelo de radio, firmware, versión de Android, versión de BlackBird y pasos para reproducirlo. No incluyas datos personales, ubicaciones ni registros sin anonimizar.
+
+Si la incidencia afecta a radio OEM, Bluetooth o CAN, indica también si tu unidad es AC8257/Jancar; en otros equipos esa integración no está garantizada.
