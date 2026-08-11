@@ -1,6 +1,10 @@
 package com.ruben.launcherruby.ui.home.music
 
+import java.io.ByteArrayInputStream
 import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
+import org.w3c.dom.Node
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -49,46 +53,87 @@ class HomeMusicBackdropLayoutContractTest {
     @Test
     fun strengthenedGuardsRejectTheirMutations() {
         assertThrows(AssertionError::class.java) {
-            assertExactNullableDeclaration("var musicAlbumBackdrop: ImageView? = ImageView()")
+            assertExactNullableDeclaration(
+                "/* var musicAlbumBackdrop: ImageView? = null */\n" +
+                    "var musicAlbumBackdrop: ImageView? = ImageView()"
+            )
         }
         assertThrows(AssertionError::class.java) {
             assertPerformanceBackdropIsCleared(
-                "is Binding.Performance -> { views.musicAlbumBackdrop = binding.musicAlbumBackdrop }"
+                "is Binding.Performance -> {\n" +
+                    "    // views.musicAlbumBackdrop = null\n" +
+                    "    views.musicAlbumBackdrop = binding.musicAlbumBackdrop\n" +
+                    "}"
             )
         }
         assertThrows(AssertionError::class.java) {
             assertBackdropIsImmediatelyFollowedByAnimatedBackground(
                 """
+                <root xmlns:android="http://schemas.android.com/apk/res/android">
+                <ImageView android:id="@+id/musicAlbumBackdrop" />
+                <!-- <com.ruben.launcherruby.ui.views.AnimatedGradientView
+                    android:id="@+id/musicAnimatedBackground" /> -->
+                <View android:id="@+id/unrelatedSibling" />
+                <com.ruben.launcherruby.ui.views.AnimatedGradientView
+                    android:id="@+id/musicAnimatedBackground" />
+                </root>
+                """.trimIndent()
+            )
+        }
+        assertThrows(AssertionError::class.java) {
+            assertBackdropIsImmediatelyFollowedByAnimatedBackground(
+                """
+                <root xmlns:android="http://schemas.android.com/apk/res/android">
                 <ImageView android:id="@+id/musicAlbumBackdrop" />
                 <View android:id="@+id/unrelatedSibling" />
                 <com.ruben.launcherruby.ui.views.AnimatedGradientView
                     android:id="@+id/musicAnimatedBackground" />
+                </root>
                 """.trimIndent()
             )
         }
     }
 
     private fun assertExactNullableDeclaration(source: String) {
-        val normalized = source.replace(Regex("\\s+"), " ").trim()
-        assertTrue(normalized.contains("var musicAlbumBackdrop: ImageView? = null"))
+        val declaration = Regex("(?m)^[ \\t]*var musicAlbumBackdrop:[ \\t]+ImageView\\?[ \\t]*=[ \\t]*null[ \\t]*$")
+        assertTrue(declaration.containsMatchIn(source))
     }
 
     private fun assertPerformanceBackdropIsCleared(source: String) {
         val performanceBody = extractKotlinBlock(source, "is Binding.Performance -> {")
-        assertTrue(performanceBody.contains("views.musicAlbumBackdrop = null"))
+        val assignment = Regex("(?m)^[ \\t]*views\\.musicAlbumBackdrop = null[ \\t]*$")
+        assertTrue(assignment.containsMatchIn(performanceBody))
     }
 
     private fun assertBackdropIsImmediatelyFollowedByAnimatedBackground(layout: String) {
-        val backdropEnd = layout.indexOf('>', layout.indexOf("@+id/musicAlbumBackdrop"))
-        require(backdropEnd >= 0) { "Missing backdrop closing tag" }
-        val remainder = layout.substring(backdropEnd + 1)
-            .replace(Regex("(?s)<!--.*?-->"), "")
-            .trimStart()
-        val nextTagEnd = remainder.indexOf('>')
-        require(nextTagEnd >= 0) { "Missing sibling after backdrop" }
-        val nextTag = remainder.substring(0, nextTagEnd + 1)
-        assertTrue(nextTag.startsWith("<com.ruben.launcherruby.ui.views.AnimatedGradientView"))
-        assertTrue(nextTag.contains("android:id=\"@+id/musicAnimatedBackground\""))
+        val document = DocumentBuilderFactory.newInstance()
+            .apply { isNamespaceAware = false }
+            .newDocumentBuilder()
+            .parse(ByteArrayInputStream(layout.toByteArray(Charsets.UTF_8)))
+        val backdrop = findElementById(document.documentElement, "musicAlbumBackdrop")
+        requireNotNull(backdrop) { "Missing view musicAlbumBackdrop" }
+        val siblings = (0 until backdrop.parentNode.childNodes.length)
+            .map { backdrop.parentNode.childNodes.item(it) }
+            .filter { it.nodeType == Node.ELEMENT_NODE }
+        val backdropIndex = siblings.indexOf(backdrop)
+        assertTrue(backdropIndex >= 0 && backdropIndex + 1 < siblings.size)
+        val nextSibling = siblings[backdropIndex + 1] as Element
+        assertEquals(
+            "com.ruben.launcherruby.ui.views.AnimatedGradientView",
+            nextSibling.tagName
+        )
+        assertEquals("@+id/musicAnimatedBackground", nextSibling.getAttribute("android:id"))
+    }
+
+    private fun findElementById(element: Element, id: String): Element? {
+        if (element.getAttribute("android:id") == "@+id/$id") return element
+        for (index in 0 until element.childNodes.length) {
+            val child = element.childNodes.item(index)
+            if (child.nodeType == Node.ELEMENT_NODE) {
+                findElementById(child as Element, id)?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun extractKotlinBlock(source: String, marker: String): String {
