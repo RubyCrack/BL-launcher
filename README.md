@@ -12,9 +12,9 @@ Está probado en unidades AC8257 con ecosistema Jancar. En otras radios Android 
 
 ## Showcase
 
-La galería promocional se conserva en [`docs/images/`](docs/images/). Las capturas se producen en un emulador de alta resolución con datos ficticios: sirven para mostrar la interfaz, no para representar lecturas reales de un vehículo.
+Estamos preparando una colección de capturas promocionales en emulador de alta resolución y con datos ficticios. Servirá para mostrar la interfaz, no para representar lecturas reales de un vehículo.
 
-La galería incluye estos seis recorridos:
+La colección prevista cubrirá estos seis recorridos:
 
 - **Card Dashboard:** navegación, velocidad y controles multimedia en una sola vista.
 - **Classic Dashboard:** instrumentación de gran formato para una consulta rápida.
