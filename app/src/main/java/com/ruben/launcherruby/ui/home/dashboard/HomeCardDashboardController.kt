@@ -41,6 +41,7 @@ class HomeCardDashboardController(
         views.musicProgressBlock = binding.musicProgressBlock
         views.musicProgressRing = binding.musicProgressRing
         views.musicProgressTouch = binding.musicProgressTouch
+        views.musicAlbumBackdrop = binding.musicAlbumBackdrop
         views.btnHome = binding.bottomDock.btnHome
         views.btnPhone = binding.bottomDock.btnPhone
         views.btnApps = binding.bottomDock.btnApps

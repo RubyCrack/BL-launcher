@@ -92,6 +92,14 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/txtClockMap">
 
+            <ImageView
+                android:id="@+id/musicAlbumBackdrop"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop"
+                android:visibility="gone" />
+
             <com.ruben.launcherruby.ui.views.AnimatedGradientView
                 android:id="@+id/musicAnimatedBackground"
                 android:layout_width="match_parent"

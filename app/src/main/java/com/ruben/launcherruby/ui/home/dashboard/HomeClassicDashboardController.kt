@@ -61,6 +61,7 @@ class HomeClassicDashboardController(
         views.musicProgressBlock = binding.musicProgressBlock
         views.musicProgressRing = binding.musicProgressRing
         views.musicProgressTouch = binding.musicProgressTouch
+        views.musicAlbumBackdrop = binding.musicAlbumBackdrop
         views.txtTimeCurrent = binding.txtTimeCurrent
         views.txtTimeTotal = binding.txtTimeTotal
         views.radioWaveView = binding.radioWaveView

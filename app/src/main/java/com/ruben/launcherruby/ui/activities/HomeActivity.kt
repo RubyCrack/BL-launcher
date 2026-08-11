@@ -1289,6 +1289,7 @@ class HomeActivity : AppCompatActivity() {
                 views.txtSongName = null; views.txtArtistAndAlbum = null; views.imgAppActual = null
                 views.txtNextTrack = null
                 views.btnPlayPause = null; views.imgAlbum = b.albumArtCruise; views.albumCard = b.cardAlbumCruise; views.musicWidget = null
+                views.musicAlbumBackdrop = null
                 views.albumGlowView = null
                 views.musicProgress = null; views.musicProgressBlock = null; views.musicProgressRing = null; views.btnSelectorMusica = null
                 views.musicProgressTouch = null
