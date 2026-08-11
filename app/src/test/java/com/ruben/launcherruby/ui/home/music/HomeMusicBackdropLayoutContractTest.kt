@@ -64,6 +64,17 @@ class HomeMusicBackdropLayoutContractTest {
             )
         }
         assertThrows(AssertionError::class.java) {
+            assertPerformanceBackdropIsCleared(
+                "is Binding.Performance -> {\n" +
+                    "    /* outer comment\n" +
+                    "        /* nested comment */\n" +
+                    "        views.musicAlbumBackdrop = null\n" +
+                    "    */\n" +
+                    "    views.musicAlbumBackdrop = binding.musicAlbumBackdrop\n" +
+                    "}"
+            )
+        }
+        assertThrows(AssertionError::class.java) {
             assertBackdropIsImmediatelyFollowedByAnimatedBackground(
                 """
                 <root xmlns:android="http://schemas.android.com/apk/res/android">
@@ -106,8 +117,7 @@ class HomeMusicBackdropLayoutContractTest {
         while (index < source.length) {
             val end = when {
                 source.startsWith("//", index) -> source.indexOf('\n', index).takeUnless { it < 0 } ?: source.length
-                source.startsWith("/*", index) -> source.indexOf("*/", index + 2)
-                    .takeUnless { it < 0 }?.plus(2) ?: source.length
+                source.startsWith("/*", index) -> skipBlockComment(source, index)
                 source.startsWith("\"\"\"", index) -> source.indexOf("\"\"\"", index + 3)
                     .takeUnless { it < 0 }?.plus(3) ?: source.length
                 source[index] == '"' -> skipQuoted(source, index, '"')
@@ -122,6 +132,26 @@ class HomeMusicBackdropLayoutContractTest {
             index = end
         }
         return sanitized.toString()
+    }
+
+    private fun skipBlockComment(source: String, start: Int): Int {
+        var depth = 1
+        var index = start + 2
+        while (index < source.length) {
+            when {
+                source.startsWith("/*", index) -> {
+                    depth++
+                    index += 2
+                }
+                source.startsWith("*/", index) -> {
+                    depth--
+                    index += 2
+                    if (depth == 0) return index
+                }
+                else -> index++
+            }
+        }
+        return source.length
     }
 
     private fun appendBlankPreservingLines(source: String, start: Int, end: Int, output: StringBuilder) {
