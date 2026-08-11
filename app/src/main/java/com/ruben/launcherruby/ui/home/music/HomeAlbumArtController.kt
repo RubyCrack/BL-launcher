@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
  *   - [reaplicarFondoMusicalActual]: llamar en onResume.
  *   - [clearDynamicPalette]: llamar cuando un tema explícito aplasta la paleta dinámica.
  *   - [isMusicCanvasActivo]: consultar para decidir el modo canvas del fondo animado.
- *   - [onPause] / [onDestroy] / [onTrimMemory]: delegar callbacks de ciclo de vida.
+ *   - [onPause] / [onDestroy] / [onTrimMemory] / [onLowMemory]: delegar lifecycle y memoria.
  */
 class HomeAlbumArtController(
     context: Context,
@@ -76,7 +76,7 @@ class HomeAlbumArtController(
     private var paletteJob: Job? = null
     private val handoffState = HomeAlbumArtHandoffState()
     private val acceptedArtworkTracks = HomeAcceptedArtworkTrackState()
-    private val albumArtDeadline = HomeAlbumArtDeadlineState()
+    private val fallbackLifecycle = HomeAlbumArtFallbackLifecycleState()
     private val snapshotWriteState = HomeAlbumArtSnapshotWriteState()
     private val snapshotStore = AlbumArtSnapshotStore(appContext)
     private var visibleArtworkKey: AlbumArtSnapshotKey? = null
@@ -96,7 +96,7 @@ class HomeAlbumArtController(
     )
     private val presentationLifecycle = HomeMusicPresentationLifecycleState()
     private val backdropRefreshState = HomeMusicBackdropRefreshState()
-    private val backdropResourceRelease = HomeMusicBackdropResourceRelease(
+    private val blurResourceOwner = HomeMusicBlurResourceOwner(
         cancelBackdropWork = backdropController::onTrimMemory,
         cancelAuraWork = {
             blurJob?.cancel()
@@ -106,7 +106,7 @@ class HomeAlbumArtController(
             paletteJob?.cancel()
             paletteJob = null
         },
-        releaseBlurResources = BlurUtils::release
+        requestBlurRelease = BlurUtils::releaseAsync
     )
 
     // ── Puntos de entrada públicos ────────────────────────────────────────
@@ -169,7 +169,7 @@ class HomeAlbumArtController(
             albumSnapshotReadJob = null
             albumFallbackJob?.cancel()
             albumFallbackJob = null
-            albumArtDeadline.clear()
+            fallbackLifecycle.clear()
             handoffState.invalidateSnapshotRequests()
             showRadioIcon(
                 packageName = publication.source.packageName.ifBlank { key.packageName },
@@ -233,7 +233,7 @@ class HomeAlbumArtController(
             albumSnapshotReadJob?.cancel()
             albumSnapshotReadJob = null
             handoffState.onRealArtwork()
-            albumArtDeadline.clear()
+            fallbackLifecycle.clear()
             persistSnapshotIfEligible(key, publication.state, bitmap)
             scheduleInactiveFallback(publication.state.playbackStatus)
             return
@@ -310,16 +310,16 @@ class HomeAlbumArtController(
 
     fun onResume() {
         presentationLifecycle.resume()
+        fallbackLifecycle.resume()
         backdropController.onResume()
         onMusicPublication(musicManager.artworkPublicationFlow.value)
         refreshBackdropPresentation()
-        if (latestPublication.artwork == null && !latestPublication.state.esRadio) {
-            programarFallbackCaratula(restartDeadline = false)
-        }
+        programarFallbackCaratula(restartDeadline = false)
     }
 
     fun onPause() {
         presentationLifecycle.pause()
+        fallbackLifecycle.pause()
         albumFallbackJob?.cancel()
         albumFallbackJob = null
         paletteJob?.cancel()
@@ -331,6 +331,7 @@ class HomeAlbumArtController(
 
     fun onDestroy() {
         presentationLifecycle.pause()
+        fallbackLifecycle.pause()
         albumFallbackJob?.cancel()
         albumSnapshotReadJob?.cancel()
         albumSnapshotWriteJob?.cancel()
@@ -340,7 +341,7 @@ class HomeAlbumArtController(
         albumSnapshotWriteJob = null
         radioIconJob = null
         pendingRadioIconKey = null
-        backdropResourceRelease.run()
+        blurResourceOwner.onDestroy()
         backdropController.onDestroy()
     }
 
@@ -350,10 +351,16 @@ class HomeAlbumArtController(
         albumSnapshotReadJob = null
         albumSnapshotWriteJob = null
         snapshotWriteState.onTrimMemory()
-        backdropResourceRelease.run()
+        blurResourceOwner.onUiHidden()
         cachePaletteResult = null
         cachePaletteKey = -1L
         dynamicMusicPaletteApplied = false
+    }
+
+    fun onLowMemory() {
+        cachePaletteResult = null
+        cachePaletteKey = -1L
+        blurResourceOwner.onLowMemory()
     }
 
     // ── Lógica interna ────────────────────────────────────────────────────
@@ -376,7 +383,7 @@ class HomeAlbumArtController(
             albumSnapshotReadJob?.cancel()
             albumSnapshotReadJob = null
             handoffState.onRealArtwork()
-            albumArtDeadline.clear()
+            fallbackLifecycle.clear()
             persistSnapshotIfEligible(key, state, bitmap)
             if (presentationLifecycle.allowsDecorativeWork) {
                 backdropController.onArtwork(bitmap)
@@ -511,7 +518,11 @@ class HomeAlbumArtController(
 
     private fun programarFallbackCaratula(restartDeadline: Boolean = false) {
         albumFallbackJob?.cancel()
-        val delayMs = albumArtDeadline.nextDelay(
+        if (latestPublication.state.esRadio) {
+            albumFallbackJob = null
+            return
+        }
+        val delayMs = fallbackLifecycle.nextDelay(
             hasVisibleArtwork = hasVisibleAlbumArt && views.imgAlbum?.drawable != null,
             playbackStatus = latestPublication.state.playbackStatus,
             nowMs = SystemClock.elapsedRealtime(),
@@ -527,7 +538,12 @@ class HomeAlbumArtController(
                 hasVisibleAlbumArt &&
                     views.imgAlbum?.drawable != null &&
                     latestPublication.state.playbackStatus == PlaybackStatus.PAUSED
-            if (isActive && !isActivityDestroyed() && !keepVisibleWhilePaused) {
+            if (
+                isActive &&
+                fallbackLifecycle.canDeliver &&
+                !isActivityDestroyed() &&
+                !keepVisibleWhilePaused
+            ) {
                 aplicarPlaceholderMusica()
             }
         }
@@ -540,7 +556,7 @@ class HomeAlbumArtController(
         visibleArtworkKey = null
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
         lastRenderedArtwork = null
-        albumArtDeadline.clear()
+        fallbackLifecycle.clear()
         paletteJob?.cancel()
         blurJob?.cancel()
         dynamicMusicPaletteApplied = false
@@ -556,7 +572,7 @@ class HomeAlbumArtController(
         visibleArtworkKey = null
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
         lastRenderedArtwork = null
-        albumArtDeadline.clear()
+        fallbackLifecycle.clear()
         paletteJob?.cancel()
         blurJob?.cancel()
         dynamicMusicPaletteApplied = false

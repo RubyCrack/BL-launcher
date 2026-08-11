@@ -360,6 +360,59 @@ class HomeAlbumArtHandoffStateTest {
         )
     }
 
+    @Test fun realArtworkIdleDeadline_survivesPauseAndRearmsOnResume() {
+        val fallback = HomeAlbumArtFallbackLifecycleState(initiallyResumed = true)
+
+        assertEquals(
+            1_500L,
+            fallback.nextDelay(
+                hasVisibleArtwork = true,
+                playbackStatus = PlaybackStatus.IDLE,
+                nowMs = 1_000L,
+                restart = true
+            )
+        )
+
+        fallback.pause()
+
+        assertNull(
+            fallback.nextDelay(
+                hasVisibleArtwork = true,
+                playbackStatus = PlaybackStatus.IDLE,
+                nowMs = 1_200L,
+                restart = false
+            )
+        )
+        assertFalse(fallback.canDeliver)
+
+        fallback.resume()
+
+        assertEquals(
+            1_000L,
+            fallback.nextDelay(
+                hasVisibleArtwork = true,
+                playbackStatus = PlaybackStatus.IDLE,
+                nowMs = 1_500L,
+                restart = false
+            )
+        )
+    }
+
+    @Test fun pausedPublication_cannotScheduleOrDeliverFallback() {
+        val fallback = HomeAlbumArtFallbackLifecycleState(initiallyResumed = true)
+        fallback.pause()
+
+        assertNull(
+            fallback.nextDelay(
+                hasVisibleArtwork = false,
+                playbackStatus = PlaybackStatus.PLAYING,
+                nowMs = 1_000L,
+                restart = true
+            )
+        )
+        assertFalse(fallback.canDeliver)
+    }
+
     @Test fun failedWrite_canRetrySameBitmap() {
         val writes = HomeAlbumArtSnapshotWriteState()
         val candidate = snapshotWrite()

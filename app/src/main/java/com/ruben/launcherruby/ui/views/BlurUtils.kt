@@ -13,6 +13,7 @@ import android.renderscript.Element
 import android.renderscript.RenderScript
 import android.renderscript.ScriptIntrinsicBlur
 import android.util.Log
+import com.ruben.launcherruby.core.events.DispatcherProvider
 
 /**
  * BlurUtils — Creador de auras de alto rendimiento (Glassmorphism)
@@ -21,6 +22,10 @@ import android.util.Log
 object BlurUtils {
     private val lock = Any()
     private val SCALE_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val releaseDispatcher = BlurResourceReleaseDispatcher(
+        dispatcher = DispatcherProvider.default,
+        release = ::releaseNow
+    )
 
     private var rs: RenderScript? = null
     private var scriptBlur: ScriptIntrinsicBlur? = null
@@ -33,16 +38,19 @@ object BlurUtils {
     private var outputBitmaps: Array<Bitmap>? = null
 
     /**
-     * Libera el contexto RenderScript (memoria nativa + worker thread) y suelta los bitmaps
-     * cacheados. Pensado para llamarse bajo presión de memoria (onTrimMemory) o cuando se
-     * desactiva el fondo dinámico: el único consumidor. Se reconstruye perezosamente en la
-     * próxima llamada a createGlassmorphismAura().
+     * Solicita fuera de Main la liberacion del contexto RenderScript y de los bitmaps cacheados.
+     * El dispatcher vive con el proceso y [releaseNow] comparte el lock de los productores, por
+     * lo que una Activity nueva puede reconstruir los recursos de forma segura.
      *
      * NO recicla los outputBitmaps: uno puede estar mostrándose en un ImageView (reciclarlo
      * provocaría "trying to use a recycled bitmap"). Soltamos la referencia y deja que el GC
      * lo libere cuando el view deje de usarlo.
      */
-    fun release() {
+    fun releaseAsync() {
+        releaseDispatcher.request()
+    }
+
+    private fun releaseNow() {
         synchronized(lock) {
             releaseRenderScriptResources()
             cachedDownscaled = null

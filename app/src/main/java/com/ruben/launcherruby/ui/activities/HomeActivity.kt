@@ -84,6 +84,7 @@ import com.ruben.launcherruby.ui.home.startup.HomeDecorativeStartupActions
 import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
 import com.ruben.launcherruby.ui.home.startup.HomeStartupResumeMode
 import com.ruben.launcherruby.ui.home.startup.HomeStartupResumePolicy
+import com.ruben.launcherruby.ui.home.startup.HomePendingProfileRefreshState
 import com.ruben.launcherruby.ui.home.startup.HomeStartupScheduler
 import com.ruben.launcherruby.ui.home.startup.StartupOperation
 import com.ruben.launcherruby.ui.home.startup.StartupOperationRunner
@@ -191,6 +192,7 @@ class HomeActivity : AppCompatActivity() {
     private val profileSessionCoordinator by lazy {
         ProfileSessionCoordinator(SharedPreferencesProfileSessionStore(prefs))
     }
+    private val pendingProfileRefresh = HomePendingProfileRefreshState()
     private val clockFormatter by lazy { HomeClockFormatter() }
     private val autoLaunchController by lazy {
         HomeAutoLaunchController(
@@ -707,10 +709,7 @@ class HomeActivity : AppCompatActivity() {
                     LauncherBackgrounds.applyCustomSplash(this, window, profilePrefs)
                 }
                 if (!initialCreate) {
-                    refreshFunctionalHomeState()
-                    aplicarTemaSeleccionado()
-                    albumArtController.onActiveProfileChanged()
-                    albumArtController.reaplicarFondoMusicalActual()
+                    pendingProfileRefresh.markPending()
                 }
             }
         }
@@ -1077,10 +1076,18 @@ class HomeActivity : AppCompatActivity() {
             }
             HomeStartupResumeMode.WARM -> applyWarmResumeState()
         }
+        consumePendingProfileRefresh(resumeMode)
         albumArtController.onResume()
         if (resumeMode == HomeStartupResumeMode.WARM) {
             albumArtController.reaplicarFondoMusicalActual()
         }
+    }
+
+    private fun consumePendingProfileRefresh(resumeMode: HomeStartupResumeMode) {
+        val plan = pendingProfileRefresh.consume(resumeMode) ?: return
+        if (plan.refreshPreferences) refreshFunctionalHomeState()
+        if (plan.applyTheme) aplicarTemaSeleccionado()
+        if (plan.notifyAlbumController) albumArtController.onActiveProfileChanged()
     }
 
     private fun applyShellPresentation() {
@@ -1244,7 +1251,7 @@ class HomeActivity : AppCompatActivity() {
         // En presión severa también soltamos cachés regenerables aunque Home siga visible.
         // No reciclamos drawables ni bitmaps asignados a las Views actuales.
         AppIconCache.trim()
-        albumArtController.onTrimMemory()
+        albumArtController.onLowMemory()
     }
 
     private fun initViews() {

@@ -104,6 +104,19 @@ class HomeMusicBackdropProcessingContractTest {
         assertTrue(onResume.contains("reapplyPresentation()"))
     }
 
+    @Test
+    fun blurReleaseUsesProcessLifetimeDefaultDispatcherAndExistingLock() {
+        val blurUtils = File(
+            "src/main/java/com/ruben/launcherruby/ui/views/BlurUtils.kt"
+        ).readText()
+
+        assertTrue(blurUtils.contains("BlurResourceReleaseDispatcher("))
+        assertTrue(blurUtils.contains("dispatcher = DispatcherProvider.default"))
+        assertTrue(blurUtils.contains("fun releaseAsync()"))
+        assertTrue(blurUtils.contains("releaseDispatcher.request()"))
+        assertTrue(blurUtils.contains("synchronized(lock)"))
+    }
+
     private fun File.readTextOrEmpty(): String = if (exists()) readText() else ""
 
     private fun extractKotlinBlock(source: String, marker: String): String {

@@ -90,7 +90,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("AppCompatActivity.onLowMemory:"),
             JavapBytecode.invocation("MapManager.bajaMemoria:"),
             JavapBytecode.invocation("AppIconCache.trim:"),
-            JavapBytecode.invocation("HomeAlbumArtController.onTrimMemory:")
+            JavapBytecode.invocation("HomeAlbumArtController.onLowMemory:")
         )
     }
 

@@ -7,6 +7,30 @@ internal enum class HomeStartupResumeMode {
     WARM
 }
 
+internal data class HomePendingProfileRefreshPlan(
+    val refreshPreferences: Boolean,
+    val applyTheme: Boolean,
+    val notifyAlbumController: Boolean
+)
+
+internal class HomePendingProfileRefreshState {
+    private var pending = false
+
+    fun markPending() {
+        pending = true
+    }
+
+    fun consume(resumeMode: HomeStartupResumeMode): HomePendingProfileRefreshPlan? {
+        if (!pending) return null
+        pending = false
+        return HomePendingProfileRefreshPlan(
+            refreshPreferences = resumeMode == HomeStartupResumeMode.INITIAL,
+            applyTheme = resumeMode != HomeStartupResumeMode.WARM,
+            notifyAlbumController = true
+        )
+    }
+}
+
 internal object HomeStartupResumePolicy {
     fun resolve(
         isSettled: Boolean,

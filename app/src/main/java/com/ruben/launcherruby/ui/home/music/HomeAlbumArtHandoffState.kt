@@ -83,6 +83,38 @@ internal class HomeAlbumArtDeadlineState {
     }
 }
 
+internal class HomeAlbumArtFallbackLifecycleState(
+    initiallyResumed: Boolean = false,
+    private val deadline: HomeAlbumArtDeadlineState = HomeAlbumArtDeadlineState()
+) {
+    private var resumed = initiallyResumed
+
+    val canDeliver: Boolean
+        get() = resumed
+
+    fun nextDelay(
+        hasVisibleArtwork: Boolean,
+        playbackStatus: PlaybackStatus,
+        nowMs: Long,
+        restart: Boolean
+    ): Long? {
+        if (!resumed) return null
+        return deadline.nextDelay(hasVisibleArtwork, playbackStatus, nowMs, restart)
+    }
+
+    fun pause() {
+        resumed = false
+    }
+
+    fun resume() {
+        resumed = true
+    }
+
+    fun clear() {
+        deadline.clear()
+    }
+}
+
 internal data class HomeAlbumArtSnapshotWrite(
     val key: AlbumArtSnapshotKey,
     val bitmapIdentity: Int,
