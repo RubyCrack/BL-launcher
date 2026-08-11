@@ -41,8 +41,8 @@ class HomeMusicBackdropProcessingContractTest {
         assertTrue(musicBackdrop.contains("synchronized(lock)"))
         assertTrue(musicBackdrop.contains("Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)"))
         assertTrue(musicBackdrop.contains("ColorMatrixColorFilter"))
-        assertTrue(musicBackdrop.contains("setSaturation(0.72f)"))
-        assertTrue(musicBackdrop.contains("canvas.drawColor(0x8F000000.toInt())"))
+        assertTrue(musicBackdrop.contains("setSaturation(0.85f)"))
+        assertTrue(musicBackdrop.contains("canvas.drawColor(0x66000000)"))
         assertTrue(musicBackdrop.contains("copy(Bitmap.Config.ARGB_8888, false)"))
     }
 

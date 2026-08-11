@@ -87,10 +87,10 @@ object BlurUtils {
                 val privateBackdrop = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(privateBackdrop)
                 val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-                    colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.72f) })
+                    colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.85f) })
                 }
                 canvas.drawBitmap(blurredPrivate, 0f, 0f, paint)
-                canvas.drawColor(0x8F000000.toInt())
+                canvas.drawColor(0x66000000)
                 privateBackdrop.copy(Bitmap.Config.ARGB_8888, false)
             } catch (e: Exception) {
                 Log.w(TAG, "RenderScript blur failed; music backdrop unavailable", e)
