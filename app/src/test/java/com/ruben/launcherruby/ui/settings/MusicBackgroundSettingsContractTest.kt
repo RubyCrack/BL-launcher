@@ -37,6 +37,22 @@ class MusicBackgroundSettingsContractTest {
         )
     }
 
+    @Test
+    fun changingDynamicBackgroundModeDoesNotOverwriteCanvasPreference() {
+        assertFalse(
+            methodBody("configureDynamicAlbumBackground").contains("MUSIC_CANVAS_BACKGROUND")
+        )
+    }
+
+    @Test
+    fun canvasInitializationKeepsTheStoredSelection() {
+        val initialization = methodBody("configureCanvasBackground")
+            .substringBefore("binding.btnMusicCanvasOff.setOnClickListener")
+
+        assertFalse(initialization.contains("profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND"))
+        assertTrue(initialization.contains("updateCanvasBackgroundSelection(\n            binding,\n            storedCanvasOn"))
+    }
+
     private fun openingTag(id: String): String {
         val marker = "android:id=\"@+id/$id\""
         val markerIndex = layout.indexOf(marker)

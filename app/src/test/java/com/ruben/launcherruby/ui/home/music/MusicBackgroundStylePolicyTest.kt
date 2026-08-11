@@ -25,4 +25,32 @@ class MusicBackgroundStylePolicyTest {
         assertFalse(MusicBackgroundStylePolicy.areCanvasControlsEnabled(Prefs.BG_MODE_MUSIC, "artwork", true))
         assertTrue(MusicBackgroundStylePolicy.areCanvasControlsEnabled(Prefs.BG_MODE_MUSIC, "gradient", true))
     }
+
+    @Test
+    fun storedCanvasChoiceSurvivesModeAndStyleTransitions() {
+        val storedCanvas = true
+
+        assertFalse(
+            MusicBackgroundStylePolicy.areCanvasControlsEnabled(
+                Prefs.BG_MODE_THEME,
+                MusicBackgroundStylePolicy.GRADIENT,
+                storedCanvas
+            )
+        )
+        assertFalse(
+            MusicBackgroundStylePolicy.areCanvasControlsEnabled(
+                Prefs.BG_MODE_MUSIC,
+                MusicBackgroundStylePolicy.ARTWORK,
+                storedCanvas
+            )
+        )
+        assertTrue(
+            MusicBackgroundStylePolicy.areCanvasControlsEnabled(
+                Prefs.BG_MODE_MUSIC,
+                MusicBackgroundStylePolicy.GRADIENT,
+                storedCanvas
+            )
+        )
+        assertTrue(storedCanvas)
+    }
 }
