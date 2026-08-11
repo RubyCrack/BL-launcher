@@ -22,7 +22,7 @@ class HomeMusicBackdropController(
     private val animatedBackgroundMode: () -> Int,
     private val backgroundStyle: () -> String,
     private val isActivityDestroyed: () -> Boolean,
-    private val motionAllowed: () -> Boolean = { true }
+    private val transitionAllowed: () -> Boolean = { true }
 ) {
     private val appContext = context.applicationContext
     private val backdropState = HomeMusicBackdropState(initiallyActive = false)
@@ -31,6 +31,7 @@ class HomeMusicBackdropController(
     private var displayedBackdrop: Bitmap? = null
     private var activeTransition: TransitionDrawable? = null
     private var transitionRunnable: Runnable? = null
+    private val transitionState = HomeMusicBackdropTransitionState()
 
     fun onArtwork(bitmap: Bitmap) {
         if (!isArtworkPresentationEnabled()) {
@@ -46,21 +47,31 @@ class HomeMusicBackdropController(
         backdropJob?.cancel()
         backdropJob = lifecycleScope.launch(DispatcherProvider.default) {
             val processed = BlurUtils.createMusicBackdrop(appContext, bitmap)
-            withContext(DispatcherProvider.mainImmediate) {
-                if (
-                    !isActive ||
-                    !backdropState.isPending(token) ||
-                    isActivityDestroyed() ||
-                    !isArtworkPresentationEnabled()
-                ) {
-                    return@withContext
+            var published = false
+            try {
+                withContext(DispatcherProvider.mainImmediate) {
+                    if (
+                        !isActive ||
+                        !backdropState.isPending(token) ||
+                        isActivityDestroyed() ||
+                        !isArtworkPresentationEnabled()
+                    ) {
+                        return@withContext
+                    }
+                    if (processed == null) {
+                        backdropState.clear()
+                        showFallback()
+                        return@withContext
+                    }
+                    if (backdropState.complete(token)) {
+                        showBackdrop(processed, allowCrossfade = true)
+                        published = true
+                    }
                 }
-                if (processed == null) {
-                    backdropState.clear()
-                    showFallback()
-                    return@withContext
+            } finally {
+                if (!published && processed != null && !processed.isRecycled) {
+                    processed.recycle()
                 }
-                if (backdropState.complete(token)) showBackdrop(processed, allowCrossfade = true)
             }
         }
     }
@@ -113,6 +124,12 @@ class HomeMusicBackdropController(
         collapseBackdropTransition()
     }
 
+    fun onTransitionPolicyChanged() {
+        if (transitionState.collapseIfBlocked(transitionAllowed())) {
+            collapseBackdropTransition()
+        }
+    }
+
     private fun isArtworkPresentationEnabled(): Boolean =
         MusicBackgroundStylePolicy.isArtworkEnabled(
             animatedMode = animatedBackgroundMode(),
@@ -124,7 +141,7 @@ class HomeMusicBackdropController(
         val backdropView = views.musicAlbumBackdrop ?: return
         cancelBackdropTransition()
         val previous = displayedBackdrop
-        if (allowCrossfade && motionAllowed() && previous != null) {
+        if (allowCrossfade && transitionAllowed() && previous != null) {
             val transition = TransitionDrawable(
                 arrayOf(
                     BitmapDrawable(backdropView.resources, previous),
@@ -134,6 +151,7 @@ class HomeMusicBackdropController(
             backdropView.setImageDrawable(transition)
             transition.startTransition(CROSSFADE_DURATION_MS.toInt())
             activeTransition = transition
+            transitionState.start()
             val completion = Runnable {
                 if (activeTransition === transition && backdropView.drawable === transition) {
                     backdropView.setImageDrawable(BitmapDrawable(backdropView.resources, backdrop))
@@ -141,6 +159,7 @@ class HomeMusicBackdropController(
                 if (activeTransition === transition) {
                     activeTransition = null
                     transitionRunnable = null
+                    transitionState.finish()
                 }
             }
             transitionRunnable = completion
@@ -171,6 +190,7 @@ class HomeMusicBackdropController(
         }
         transitionRunnable = null
         activeTransition = null
+        transitionState.finish()
     }
 
     private fun cancelBackdropWork() {

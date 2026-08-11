@@ -254,6 +254,11 @@ class AnimatedGradientView @JvmOverloads constructor(
         recomputarAnimador()
     }
 
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (changedView === this) recomputarAnimador()
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         anchura = w.toFloat()
@@ -296,7 +301,14 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     /** Estado efectivo = intención del controlador ∧ realmente visible y adjunto. */
     private fun recomputarAnimador() {
-        setAnimadorActivo(animadorDeseado && isAttachedToWindow && windowVisibility == VISIBLE)
+        setAnimadorActivo(
+            AnimatedGradientAnimationPolicy.shouldAnimate(
+                animationDesired = animadorDeseado,
+                attachedToWindow = isAttachedToWindow,
+                windowVisible = windowVisibility == VISIBLE,
+                viewVisible = visibility == VISIBLE
+            )
+        )
     }
 
     private fun setAnimadorActivo(activo: Boolean) {

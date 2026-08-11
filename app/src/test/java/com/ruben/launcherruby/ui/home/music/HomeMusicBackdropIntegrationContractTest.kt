@@ -21,7 +21,7 @@ class HomeMusicBackdropIntegrationContractTest {
         assertTrue(albumController.contains("animatedBackgroundMode = { prefsCache.animatedBgMode }"))
         assertTrue(albumController.contains("backgroundStyle = { prefsCache.musicBackgroundStyle }"))
         assertTrue(albumController.contains("isActivityDestroyed = isActivityDestroyed"))
-        assertTrue(albumController.contains("motionAllowed = decorativeEffectsAllowed"))
+        assertTrue(albumController.contains("transitionAllowed = backdropTransitionAllowed"))
     }
 
     @Test
@@ -74,6 +74,16 @@ class HomeMusicBackdropIntegrationContractTest {
             .contains("blurResourceOwner.onUiHidden()"))
         assertTrue(kotlinBlock(albumController, "fun onLowMemory()")
             .contains("blurResourceOwner.onLowMemory()"))
+    }
+
+    @Test
+    fun centralMotionReevaluationCollapsesBackdropCrossfadesWhenAnyGateCloses() {
+        val motion = kotlinBlock(homeActivity, "private fun aplicarPreferenciaMovimiento()")
+
+        assertTrue(albumController.contains("fun reevaluateBackdropTransition()"))
+        assertTrue(albumController.contains("backdropController.onTransitionPolicyChanged()"))
+        assertTrue(motion.contains("albumArtController.reevaluateBackdropTransition()"))
+        assertTrue(homeActivity.contains("HomeMusicBackdropTransitionPolicy.allowsCrossfade("))
     }
 
     @Test

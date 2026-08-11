@@ -23,6 +23,11 @@ class HomeMusicBackdropProcessingContractTest {
     }
 
     @Test
+    fun cancelledOrStaleProcessingReleasesTheUnpublishedPrivateBackdrop() {
+        assertTrue(controller.contains("processed.recycle()"))
+    }
+
+    @Test
     fun controllerDoesNotInstallRuntimeBlurOrPerFrameBlurWork() {
         assertFalse(controller.contains("RenderEffect"))
         assertFalse(controller.contains("setRenderEffect"))

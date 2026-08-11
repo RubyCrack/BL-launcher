@@ -41,18 +41,14 @@ class HomeLifecycleContractTest {
     }
 
     @Test
-    fun onTrimMemory_releasesUiResourcesOnlyInsideHiddenGate() {
+    fun onTrimMemory_delegatesUiCleanupToTheAndroid9MemoryPressurePolicy() {
         val method = homeMethod("public void onTrimMemory(int);")
         JavapBytecode.assertInOrder(
             method,
             JavapBytecode.invocation("AppCompatActivity.onTrimMemory:"),
-            JavapBytecode.invocation("MapManager.bajaMemoria:")
-        )
-        JavapBytecode.assertGuardedInvocations(
-            method,
-            1,
-            JavapBytecode.intOperand(20),
-            JavapBytecode.branch("if_icmplt"),
+            JavapBytecode.invocation("MapManager.bajaMemoria:"),
+            JavapBytecode.invocation("HomeMemoryPressurePolicy.shouldReleaseUiResources:"),
+            JavapBytecode.branch("ifeq"),
             JavapBytecode.invocation("AppIconCache.trim:"),
             JavapBytecode.invocation("HomeAlbumArtController.onTrimMemory:")
         )

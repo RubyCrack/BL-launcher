@@ -59,7 +59,8 @@ class HomeAlbumArtController(
     private val onApplyProgressColor: (Int) -> Unit,
     private val onSyncLeds: (Int?) -> Unit,
     private val accentColor: () -> Int,
-    private val decorativeEffectsAllowed: () -> Boolean = { true }
+    private val decorativeEffectsAllowed: () -> Boolean = { true },
+    private val backdropTransitionAllowed: () -> Boolean = { true }
 ) {
     private val appContext = context.applicationContext
 
@@ -92,7 +93,7 @@ class HomeAlbumArtController(
         animatedBackgroundMode = { prefsCache.animatedBgMode },
         backgroundStyle = { prefsCache.musicBackgroundStyle },
         isActivityDestroyed = isActivityDestroyed,
-        motionAllowed = decorativeEffectsAllowed
+        transitionAllowed = backdropTransitionAllowed
     )
     private val presentationLifecycle = HomeMusicPresentationLifecycleState()
     private val backdropRefreshState = HomeMusicBackdropRefreshState()
@@ -368,6 +369,10 @@ class HomeAlbumArtController(
         cachePaletteResult = null
         cachePaletteKey = -1L
         blurResourceOwner.onLowMemory()
+    }
+
+    fun reevaluateBackdropTransition() {
+        backdropController.onTransitionPolicyChanged()
     }
 
     // ── Lógica interna ────────────────────────────────────────────────────
@@ -673,6 +678,7 @@ class HomeAlbumArtController(
             } ?: return@launch
 
             if (
+                !isActive ||
                 isActivityDestroyed() ||
                 paletteSolicitadaKey != key ||
                 !latestPublication.state.esCaratulaParaPalette ||

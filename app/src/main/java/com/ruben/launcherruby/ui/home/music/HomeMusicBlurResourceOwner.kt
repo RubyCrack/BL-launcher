@@ -12,6 +12,7 @@ internal class HomeMusicBlurResourceOwner(
     }
 
     fun onLowMemory() {
+        cancelProducers()
         requestBlurRelease()
     }
 

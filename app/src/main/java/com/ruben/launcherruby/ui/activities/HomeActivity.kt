@@ -61,6 +61,7 @@ import com.ruben.launcherruby.ui.home.music.MusicModeControlsPolicy
 import com.ruben.launcherruby.ui.home.music.NextTrackTextFormatter
 import com.ruben.launcherruby.ui.home.music.HomeAlbumArtController
 import com.ruben.launcherruby.ui.home.HomePrefsCache
+import com.ruben.launcherruby.ui.home.HomeMemoryPressurePolicy
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceSafetyController
@@ -70,6 +71,7 @@ import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedSourceCoordinator
 import com.ruben.launcherruby.ui.home.theme.HomeNightModeController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
+import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropTransitionPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeEntryPresentationPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeSecondaryReleaseReason
 import com.ruben.launcherruby.ui.home.startup.HomeStagedStartupController
@@ -576,7 +578,16 @@ class HomeActivity : AppCompatActivity() {
             onApplyProgressColor = ::aplicarColorProgreso,
             onSyncLeds          = ::sincronizarLedsFisicos,
             accentColor         = ::colorAcentoActual,
-            decorativeEffectsAllowed = ::isStartupMotionAllowed
+            decorativeEffectsAllowed = ::isStartupMotionAllowed,
+            backdropTransitionAllowed = {
+                HomeMusicBackdropTransitionPolicy.allowsCrossfade(
+                    startupMotionAllowed = isStartupMotionAllowed(),
+                    transitionsEnabled = prefsCache.motion.transitions,
+                    thermalHot = thermalBudgetController.level == ThermalLevel.HOT,
+                    suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
+                    reverseActive = ultimoReverseActive == true
+                )
+            }
         )
     }
     private val musicStateCoordinator by lazy {
@@ -1188,13 +1199,10 @@ class HomeActivity : AppCompatActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         mapManager?.bajaMemoria()
-        // FIX-TRIM-CACHES: con UI oculta y el LMK del AC8257 presionando, soltar recursos
-        // regenerables: el contexto RenderScript del aura (memoria nativa + worker thread),
-        // iconos (hasta 512 KB de Drawables) y el último resultado de Palette. Se regeneran
-        // solos al volver. La presión severa en primer plano la cubre onLowMemory().
-        // TRIM_MEMORY_UI_HIDDEN es el único nivel no obsoleto en API 34 (los RUNNING_* lo están).
+        // Liberar recursos regenerables con UI oculta y bajo presión severa también en foreground.
+        // Los RUNNING_* siguen siendo señales necesarias para Android 9/AC8257.
         // No se toca cacheUltimoPaquete: la view sigue reteniendo el icono visible.
-        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+        if (HomeMemoryPressurePolicy.shouldReleaseUiResources(level)) {
             AppIconCache.trim()
             albumArtController.onTrimMemory()
         }
@@ -1923,6 +1931,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun aplicarPreferenciaMovimiento() {
+        albumArtController.reevaluateBackdropTransition()
         if (!isStartupMotionAllowed()) {
             views.animatedBackground?.pausarAnimador()
             albumGlowAnimator?.cancel()
