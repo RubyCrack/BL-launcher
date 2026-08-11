@@ -89,7 +89,7 @@
             <androidx.cardview.widget.CardView
                 android:id="@+id/cardClassicDashboard"
                 android:layout_width="140dp"
-                android:layout_height="85dp"
+                android:layout_height="79dp"
                 app:cardCornerRadius="12dp"
                 app:cardBackgroundColor="#2A2A3A"
                 app:cardElevation="4dp"
@@ -99,8 +99,9 @@
                     android:id="@+id/imgClassicDashboardPreview"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:scaleType="centerCrop"
-                    android:src="@drawable/bg_dashboard_card_dark" />
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/dashboard_preview_classic"
+                    android:contentDescription="@string/dashboard_preview_classic_content_description" />
             </androidx.cardview.widget.CardView>
 
             <View
@@ -132,7 +133,7 @@
             <androidx.cardview.widget.CardView
                 android:id="@+id/cardCardDashboard"
                 android:layout_width="140dp"
-                android:layout_height="85dp"
+                android:layout_height="79dp"
                 app:cardCornerRadius="12dp"
                 app:cardBackgroundColor="#2A2A3A"
                 app:cardElevation="4dp"
@@ -142,8 +143,9 @@
                     android:id="@+id/imgCardDashboardPreview"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:scaleType="centerCrop"
-                    android:src="@drawable/bg_dashboard_card_dark" />
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/dashboard_preview_card"
+                    android:contentDescription="@string/dashboard_preview_card_content_description" />
             </androidx.cardview.widget.CardView>
 
             <View
@@ -176,7 +178,7 @@
             <androidx.cardview.widget.CardView
                 android:id="@+id/cardPerformanceDashboard"
                 android:layout_width="140dp"
-                android:layout_height="85dp"
+                android:layout_height="79dp"
                 app:cardCornerRadius="12dp"
                 app:cardBackgroundColor="#2A2A3A"
                 app:cardElevation="4dp"
@@ -186,8 +188,9 @@
                     android:id="@+id/imgPerformanceDashboardPreview"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:scaleType="centerCrop"
-                    android:src="@drawable/bg_dashboard_card_dark" />
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/dashboard_preview_performance"
+                    android:contentDescription="@string/dashboard_preview_performance_content_description" />
             </androidx.cardview.widget.CardView>
 
             <View
