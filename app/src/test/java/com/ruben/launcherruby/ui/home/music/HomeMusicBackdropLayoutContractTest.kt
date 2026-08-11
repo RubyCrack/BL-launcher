@@ -5,8 +5,10 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 import org.w3c.dom.Node
+import com.ruben.launcherruby.ui.home.HomeViews
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,7 +16,7 @@ class HomeMusicBackdropLayoutContractTest {
     private val classicLayout = File("src/main/res/layout/activity_home.xml").readText()
     private val cardLayout = File("src/main/res/layout/activity_home_card.xml").readText()
     private val performanceLayout = File("src/main/res/layout/activity_home_performance.xml").readText()
-    private val views = File("src/main/java/com/ruben/launcherruby/ui/home/HomeViews.kt").readText()
+    private val homeViews = HomeViews()
     private val classicController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeClassicDashboardController.kt"
     ).readText()
@@ -44,7 +46,7 @@ class HomeMusicBackdropLayoutContractTest {
 
     @Test
     fun backdropIsNullableAndBoundOnlyByClassicAndCard() {
-        assertExactNullableDeclaration(views)
+        assertNull(homeViews.musicAlbumBackdrop)
         assertTrue(classicController.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdrop"))
         assertTrue(cardController.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdrop"))
         assertPerformanceBackdropIsCleared(activity)
@@ -53,15 +55,10 @@ class HomeMusicBackdropLayoutContractTest {
     @Test
     fun strengthenedGuardsRejectTheirMutations() {
         assertThrows(AssertionError::class.java) {
-            assertExactNullableDeclaration(
-                "/* var musicAlbumBackdrop: ImageView? = null */\n" +
-                    "var musicAlbumBackdrop: ImageView? = ImageView()"
-            )
-        }
-        assertThrows(AssertionError::class.java) {
             assertPerformanceBackdropIsCleared(
                 "is Binding.Performance -> {\n" +
-                    "    // views.musicAlbumBackdrop = null\n" +
+                    "    /* views.musicAlbumBackdrop = null */\n" +
+                    "    val fake = \"\"\"views.musicAlbumBackdrop = null\"\"\"\n" +
                     "    views.musicAlbumBackdrop = binding.musicAlbumBackdrop\n" +
                     "}"
             )
@@ -94,15 +91,51 @@ class HomeMusicBackdropLayoutContractTest {
         }
     }
 
-    private fun assertExactNullableDeclaration(source: String) {
-        val declaration = Regex("(?m)^[ \\t]*var musicAlbumBackdrop:[ \\t]+ImageView\\?[ \\t]*=[ \\t]*null[ \\t]*$")
-        assertTrue(declaration.containsMatchIn(source))
-    }
-
     private fun assertPerformanceBackdropIsCleared(source: String) {
-        val performanceBody = extractKotlinBlock(source, "is Binding.Performance -> {")
+        val performanceBody = extractKotlinBlock(
+            sanitizeKotlinSource(source),
+            "is Binding.Performance -> {"
+        )
         val assignment = Regex("(?m)^[ \\t]*views\\.musicAlbumBackdrop = null[ \\t]*$")
         assertTrue(assignment.containsMatchIn(performanceBody))
+    }
+
+    private fun sanitizeKotlinSource(source: String): String {
+        val sanitized = StringBuilder(source.length)
+        var index = 0
+        while (index < source.length) {
+            val end = when {
+                source.startsWith("//", index) -> source.indexOf('\n', index).takeUnless { it < 0 } ?: source.length
+                source.startsWith("/*", index) -> source.indexOf("*/", index + 2)
+                    .takeUnless { it < 0 }?.plus(2) ?: source.length
+                source.startsWith("\"\"\"", index) -> source.indexOf("\"\"\"", index + 3)
+                    .takeUnless { it < 0 }?.plus(3) ?: source.length
+                source[index] == '"' -> skipQuoted(source, index, '"')
+                source[index] == '\'' -> skipQuoted(source, index, '\'')
+                else -> {
+                    sanitized.append(source[index])
+                    index++
+                    continue
+                }
+            }
+            appendBlankPreservingLines(source, index, end, sanitized)
+            index = end
+        }
+        return sanitized.toString()
+    }
+
+    private fun appendBlankPreservingLines(source: String, start: Int, end: Int, output: StringBuilder) {
+        for (index in start until end) output.append(if (source[index] == '\n') '\n' else ' ')
+    }
+
+    private fun skipQuoted(source: String, start: Int, delimiter: Char): Int {
+        var index = start + 1
+        while (index < source.length) {
+            if (source[index] == '\\') index += 2
+            else if (source[index] == delimiter) return index + 1
+            else index++
+        }
+        return source.length
     }
 
     private fun assertBackdropIsImmediatelyFollowedByAnimatedBackground(layout: String) {
