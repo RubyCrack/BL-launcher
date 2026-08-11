@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.home.music
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,10 +29,7 @@ class HomeMusicBackdropLayoutContractTest {
             assertTrue(backdrop.contains("android:scaleType=\"centerCrop\""))
             assertTrue(backdrop.contains("android:visibility=\"gone\""))
             assertTrue(backdrop.contains("android:importantForAccessibility=\"no\""))
-            assertTrue(
-                layout.indexOf("musicAlbumBackdrop") <
-                    layout.indexOf("musicAnimatedBackground")
-            )
+            assertBackdropIsImmediatelyFollowedByAnimatedBackground(layout)
         }
     }
 
@@ -42,11 +40,100 @@ class HomeMusicBackdropLayoutContractTest {
 
     @Test
     fun backdropIsNullableAndBoundOnlyByClassicAndCard() {
-        assertTrue(views.contains("var musicAlbumBackdrop:"))
-        assertTrue(views.contains("ImageView? = null"))
+        assertExactNullableDeclaration(views)
         assertTrue(classicController.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdrop"))
         assertTrue(cardController.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdrop"))
-        assertTrue(activity.contains("views.musicAlbumBackdrop = null"))
+        assertPerformanceBackdropIsCleared(activity)
+    }
+
+    @Test
+    fun strengthenedGuardsRejectTheirMutations() {
+        assertThrows(AssertionError::class.java) {
+            assertExactNullableDeclaration("var musicAlbumBackdrop: ImageView? = ImageView()")
+        }
+        assertThrows(AssertionError::class.java) {
+            assertPerformanceBackdropIsCleared(
+                "is Binding.Performance -> { views.musicAlbumBackdrop = binding.musicAlbumBackdrop }"
+            )
+        }
+        assertThrows(AssertionError::class.java) {
+            assertBackdropIsImmediatelyFollowedByAnimatedBackground(
+                """
+                <ImageView android:id="@+id/musicAlbumBackdrop" />
+                <View android:id="@+id/unrelatedSibling" />
+                <com.ruben.launcherruby.ui.views.AnimatedGradientView
+                    android:id="@+id/musicAnimatedBackground" />
+                """.trimIndent()
+            )
+        }
+    }
+
+    private fun assertExactNullableDeclaration(source: String) {
+        val normalized = source.replace(Regex("\\s+"), " ").trim()
+        assertTrue(normalized.contains("var musicAlbumBackdrop: ImageView? = null"))
+    }
+
+    private fun assertPerformanceBackdropIsCleared(source: String) {
+        val performanceBody = extractKotlinBlock(source, "is Binding.Performance -> {")
+        assertTrue(performanceBody.contains("views.musicAlbumBackdrop = null"))
+    }
+
+    private fun assertBackdropIsImmediatelyFollowedByAnimatedBackground(layout: String) {
+        val backdropEnd = layout.indexOf('>', layout.indexOf("@+id/musicAlbumBackdrop"))
+        require(backdropEnd >= 0) { "Missing backdrop closing tag" }
+        val remainder = layout.substring(backdropEnd + 1)
+            .replace(Regex("(?s)<!--.*?-->"), "")
+            .trimStart()
+        val nextTagEnd = remainder.indexOf('>')
+        require(nextTagEnd >= 0) { "Missing sibling after backdrop" }
+        val nextTag = remainder.substring(0, nextTagEnd + 1)
+        assertTrue(nextTag.startsWith("<com.ruben.launcherruby.ui.views.AnimatedGradientView"))
+        assertTrue(nextTag.contains("android:id=\"@+id/musicAnimatedBackground\""))
+    }
+
+    private fun extractKotlinBlock(source: String, marker: String): String {
+        val markerIndex = source.indexOf(marker)
+        require(markerIndex >= 0) { "Missing Kotlin block $marker" }
+        val openingBrace = source.indexOf('{', markerIndex + marker.length - 1)
+        var depth = 0
+        var index = openingBrace
+        while (index < source.length) {
+            when {
+                source.startsWith("//", index) -> {
+                    index = source.indexOf('\n', index).takeUnless { it < 0 } ?: source.length
+                }
+                source.startsWith("/*", index) -> {
+                    index = source.indexOf("*/", index + 2).takeUnless { it < 0 }?.plus(2) ?: source.length
+                }
+                source[index] == '"' -> index = skipString(source, index, '"')
+                source[index] == '\'' -> index = skipString(source, index, '\'')
+                source[index] == '{' -> {
+                    depth++
+                    index++
+                }
+                source[index] == '}' -> {
+                    depth--
+                    index++
+                    if (depth == 0) return source.substring(openingBrace + 1, index - 1)
+                }
+                else -> index++
+            }
+        }
+        error("Unclosed Kotlin block $marker")
+    }
+
+    private fun skipString(source: String, start: Int, delimiter: Char): Int {
+        var index = start + 1
+        while (index < source.length) {
+            if (source[index] == '\\') {
+                index += 2
+            } else if (source[index] == delimiter) {
+                return index + 1
+            } else {
+                index++
+            }
+        }
+        return source.length
     }
 
     private fun openingTag(layout: String, id: String): String {
