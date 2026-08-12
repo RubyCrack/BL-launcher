@@ -53,6 +53,7 @@ import com.ruben.launcherruby.ui.settings.SettingsPermissionsController
 import com.ruben.launcherruby.ui.settings.SettingsSidebarController
 import com.ruben.launcherruby.ui.settings.SettingsTabHostController
 import com.ruben.launcherruby.ui.settings.SettingsSystemSectionController
+import com.ruben.launcherruby.ui.settings.SettingsTeardownCoordinator
 import com.ruben.launcherruby.ui.settings.SettingsUiStyler
 import com.ruben.launcherruby.ui.settings.SettingsUserController
 import com.ruben.launcherruby.ui.settings.SettingsWifiController
@@ -252,6 +253,7 @@ class SettingsActivity : AppCompatActivity() {
             onTabChanged = { ultimoTab = it }
         )
     }
+    private val settingsTeardownCoordinator = SettingsTeardownCoordinator()
     // FIX-DIALOG-LEAK: diálogo modal vivo (setCancelable(false)) debe cerrarse en
     // onDestroy o Android lanza WindowLeaked si la Activity muere con él abierto.
     private var dialogoActivo: AlertDialog? = null
@@ -426,24 +428,35 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        settingsTeardownCoordinator.run(
+            releaseTransientUi = {
+                dialogoActivo?.dismiss()
+                dialogoActivo = null
+            },
+            releaseControllers = {
+                // FIX-AUDIT-4: cerrar diálogos modales que viven en controllers para no
+                // filtrar ventanas si la Activity se destruye/recrea con uno abierto.
+                if (settingsMusicControllerDelegate.isInitialized()) {
+                    settingsMusicControllerDelegate.value.dismissDialogs()
+                }
+                if (settingsAppSelectorControllerDelegate.isInitialized()) {
+                    settingsAppSelectorControllerDelegate.value.dismissDialogs()
+                }
+                if (settingsConnectionsSectionControllerDelegate.isInitialized()) {
+                    settingsConnectionsSectionController.clear()
+                }
+                if (settingsWifiControllerDelegate.isInitialized()) {
+                    settingsWifiControllerDelegate.value.destroy()
+                }
+                if (sidebarControllerDelegate.isInitialized()) {
+                    sidebarController.clear()
+                }
+            },
+            clearTabs = {
+                tabHostController.clear()
+            }
+        )
         super.onDestroy()
-        dialogoActivo?.dismiss()
-        dialogoActivo = null
-        // FIX-AUDIT-4: cerrar diálogos modales que viven en controllers para no
-        // filtrar ventanas si la Activity se destruye/recrea con uno abierto.
-        if (settingsMusicControllerDelegate.isInitialized()) {
-            settingsMusicControllerDelegate.value.dismissDialogs()
-        }
-        if (settingsAppSelectorControllerDelegate.isInitialized()) {
-            settingsAppSelectorControllerDelegate.value.dismissDialogs()
-        }
-        if (settingsWifiControllerDelegate.isInitialized()) {
-            settingsWifiControllerDelegate.value.destroy()
-        }
-        if (sidebarControllerDelegate.isInitialized()) {
-            sidebarController.clear()
-        }
-        tabHostController.clear()
     }
 
     private fun applySettingsVisualTheme() {
