@@ -85,8 +85,6 @@ class SettingsWifiController(
         wifiAdapter = null
     }
 
-    fun clearSection() = pauseSection()
-
     fun destroy() {
         pauseSection()
         try {

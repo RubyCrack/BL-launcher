@@ -28,9 +28,6 @@ import androidx.core.graphics.toColorInt
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
-import com.ruben.launcherruby.databinding.SectionConnectionsBinding
-import com.ruben.launcherruby.databinding.TabConnectionsWifiBinding
-import com.ruben.launcherruby.databinding.TabGeneralRadioBinding
 import com.ruben.launcherruby.databinding.TabUserProfileBinding
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -44,6 +41,7 @@ import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.settings.SettingsAppSelectorController
 import com.ruben.launcherruby.ui.settings.SettingsAppearanceSectionController
 import com.ruben.launcherruby.ui.settings.SettingsCanLogController
+import com.ruben.launcherruby.ui.settings.SettingsConnectionsSectionController
 import com.ruben.launcherruby.ui.settings.SettingsHealthStatusController
 import com.ruben.launcherruby.ui.settings.SettingsImageController
 import com.ruben.launcherruby.ui.settings.SettingsMusicController
@@ -226,6 +224,19 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
     private val settingsFunctionsSectionController by settingsFunctionsSectionControllerDelegate
+    private val settingsConnectionsSectionControllerDelegate = lazy {
+        SettingsConnectionsSectionController(
+            activity = this,
+            rootContainer = binding.contenidoSettings,
+            tabHost = tabHostController,
+            generalController = settingsGeneralController,
+            wifiController = settingsWifiController,
+            styler = settingsUiStyler,
+            updateTab = ::actualizarTabDisplay,
+            onTabChanged = { ultimoTab = it }
+        )
+    }
+    private val settingsConnectionsSectionController by settingsConnectionsSectionControllerDelegate
     private val settingsSystemSectionController by lazy {
         SettingsSystemSectionController(
             activity = this,
@@ -392,10 +403,20 @@ class SettingsActivity : AppCompatActivity() {
         if (ultimaSeccion == SettingsSection.ADVANCED.key && ultimoTab == "tweaks") {
             settingsAndroidTweaksController.refresh()
         }
+        if (ultimaSeccion == SettingsSection.CONNECTIONS.key &&
+            settingsConnectionsSectionControllerDelegate.isInitialized()
+        ) {
+            settingsConnectionsSectionController.onResume()
+        }
     }
 
     override fun onPause() {
         enPrimerPlano = false
+        if (ultimaSeccion == SettingsSection.CONNECTIONS.key &&
+            settingsConnectionsSectionControllerDelegate.isInitialized()
+        ) {
+            settingsConnectionsSectionController.onPause()
+        }
         super.onPause()
     }
 
@@ -431,8 +452,12 @@ class SettingsActivity : AppCompatActivity() {
     private fun limpiarRecursosSeccionActual() {
         tabHostController.cancelActiveJob()
         if (ultimaSeccion != "connections") return
-        settingsWifiController.clearSection()
-        tabHostController.invalidate("conn_wifi")
+        if (settingsConnectionsSectionControllerDelegate.isInitialized()) {
+            settingsConnectionsSectionController.clear()
+        } else if (settingsWifiControllerDelegate.isInitialized()) {
+            settingsWifiController.pauseSection()
+            tabHostController.invalidate("conn_wifi")
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -546,12 +571,6 @@ class SettingsActivity : AppCompatActivity() {
         settingsSystemSectionController.showSystem(tabInicial)
     }
 
-    private fun configurarShowRadio(c: FrameLayout) {
-        mostrarTab(c, "gen_radio", R.layout.tab_general_radio) { v ->
-            settingsGeneralController.bindRadio(TabGeneralRadioBinding.bind(v))
-        }
-    }
-
     private fun obtenerVersion(): String =
         try { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0" }
         catch (e: Exception) { "1.0" }
@@ -613,36 +632,7 @@ class SettingsActivity : AppCompatActivity() {
         limpiarRecursosSeccionActual()
         ultimaSeccion = SettingsSection.CONNECTIONS.key
         marcarSidebarActivo(binding.btnMenuConnections)
-        binding.contenidoSettings.removeAllViews()
-
-        val sectionBinding = SectionConnectionsBinding.inflate(layoutInflater, binding.contenidoSettings, false)
-        val c    = sectionBinding.connectionsContenido
-        val tabW = sectionBinding.tabWifi
-        val tabR = sectionBinding.tabRadio
-
-        fun marcar(k: String) {
-            actualizarTabDisplay(tabW, k == "wifi")
-            actualizarTabDisplay(tabR, k == "radio")
-            ultimoTab = k
-            if (k == "wifi") {
-                configurarShowWifi(c)
-            } else {
-                settingsWifiController.clearSection()
-                configurarShowRadio(c)
-            }
-        }
-
-        tabW.setOnClickListener { marcar("wifi") }
-        tabR.setOnClickListener { marcar("radio") }
-        marcar(if (tabInicial == "radio") "radio" else "wifi")
-        binding.contenidoSettings.addView(sectionBinding.root)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun configurarShowWifi(c: FrameLayout) {
-        mostrarTab(c, "conn_wifi", R.layout.tab_connections_wifi) { v ->
-            settingsWifiController.bind(TabConnectionsWifiBinding.bind(v))
-        }
+        settingsConnectionsSectionController.show(tabInicial)
     }
 
     // ── SECCIÓN: FUNCIONES ────────────────────────────────────────────────
