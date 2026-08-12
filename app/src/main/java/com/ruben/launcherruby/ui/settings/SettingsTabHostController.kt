@@ -19,7 +19,7 @@ internal class SettingsTabHostController(
     private val policy = SettingsTabCachePolicy(cacheCapacity)
     private val views = mutableMapOf<String, View>()
     private val hosts = mutableMapOf<String, View>()
-    private var activeJob: Job? = null
+    private val activeJobOwner = SettingsTabJobOwner()
 
     fun show(
         container: FrameLayout,
@@ -28,7 +28,7 @@ internal class SettingsTabHostController(
         onShow: (View) -> Job? = { null },
         init: (View) -> Unit
     ) {
-        cancelActiveJob()
+        activeJobOwner.clear()
         val view = views[cacheKey] ?: activity.layoutInflater
             .inflate(layoutRes, container, false)
             .also {
@@ -38,7 +38,7 @@ internal class SettingsTabHostController(
             }
 
         policy.recordAccess(cacheKey)?.let(::evict)
-        activeJob = onShow(view)
+        activeJobOwner.replace(onShow(view))
         val host = hosts[cacheKey] ?: createHost(view).also { hosts[cacheKey] = it }
         if (host.parent !== container) {
             (host.parent as? ViewGroup)?.removeView(host)
@@ -55,12 +55,11 @@ internal class SettingsTabHostController(
     }
 
     fun cancelActiveJob() {
-        activeJob?.cancel()
-        activeJob = null
+        activeJobOwner.clear()
     }
 
     fun clear() {
-        cancelActiveJob()
+        activeJobOwner.clear()
         hosts.values.forEach(::detach)
         hosts.clear()
         views.clear()

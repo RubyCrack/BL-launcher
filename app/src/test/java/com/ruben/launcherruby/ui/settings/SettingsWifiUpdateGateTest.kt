@@ -6,6 +6,13 @@ import org.junit.Test
 
 class SettingsWifiUpdateGateTest {
     @Test
+    fun noGenerationIsAcceptedBeforeActivation() {
+        val gate = SettingsWifiUpdateGate()
+
+        assertFalse(gate.isActive(0L))
+    }
+
+    @Test
     fun clearInvalidatesAnAlreadyQueuedWifiResult() {
         val gate = SettingsWifiUpdateGate()
 
@@ -22,5 +29,17 @@ class SettingsWifiUpdateGateTest {
         val activeGeneration = gate.activate()
 
         assertTrue(gate.isActive(activeGeneration))
+    }
+
+    @Test
+    fun freshActivationAfterClearAcceptsOnlyTheNewGeneration() {
+        val gate = SettingsWifiUpdateGate()
+
+        val queuedGeneration = gate.activate()
+        gate.clear()
+        val freshGeneration = gate.activate()
+
+        assertFalse(gate.isActive(queuedGeneration))
+        assertTrue(gate.isActive(freshGeneration))
     }
 }

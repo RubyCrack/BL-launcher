@@ -1,0 +1,59 @@
+package com.ruben.launcherruby.ui.settings
+
+import java.util.concurrent.CancellationException
+import kotlinx.coroutines.Job
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SettingsTabJobOwnerTest {
+
+    @Test fun replaceCancelsThePreviousJobOnce() {
+        val owner = SettingsTabJobOwner()
+        val firstJob = Job()
+        val secondJob = Job()
+        var firstJobCancellations = 0
+        firstJob.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                firstJobCancellations++
+            }
+        }
+
+        owner.replace(firstJob)
+        owner.replace(secondJob)
+
+        assertEquals(1, firstJobCancellations)
+    }
+
+    @Test fun clearCancelsTheCurrentJobOnce() {
+        val owner = SettingsTabJobOwner()
+        val job = Job()
+        var cancellations = 0
+        job.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                cancellations++
+            }
+        }
+
+        owner.replace(job)
+        owner.clear()
+
+        assertEquals(1, cancellations)
+    }
+
+    @Test fun repeatedClearIsHarmless() {
+        val owner = SettingsTabJobOwner()
+        val job = Job()
+        var cancellations = 0
+        job.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                cancellations++
+            }
+        }
+
+        owner.replace(job)
+        owner.clear()
+        owner.clear()
+
+        assertEquals(1, cancellations)
+    }
+}

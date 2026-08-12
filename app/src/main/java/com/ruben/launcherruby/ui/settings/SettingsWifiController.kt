@@ -26,11 +26,12 @@ class SettingsWifiController(
     private var wifiScanReceiver: BroadcastReceiver? = null
     private var wifiAdapter: WifiAdapter? = null
     private val updateGate = SettingsWifiUpdateGate()
+    private var sessionGeneration: Long? = null
 
     @Suppress("DEPRECATION")
     fun bind(binding: TabConnectionsWifiBinding) {
         ensureThread()
-        updateGate.activate()
+        sessionGeneration = updateGate.activate()
 
         val wifiManager = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val recyclerView = binding.listaRedes
@@ -75,21 +76,22 @@ class SettingsWifiController(
         }
     }
 
-    fun clearSection() {
+    fun pauseSection() {
         updateGate.clear()
+        sessionGeneration = null
         uiHandler.removeCallbacksAndMessages(null)
         unregisterReceiver()
         wifiHandler?.removeCallbacksAndMessages(null)
         wifiAdapter = null
     }
 
+    fun clearSection() = pauseSection()
+
     fun destroy() {
-        uiHandler.removeCallbacksAndMessages(null)
-        unregisterReceiver()
+        pauseSection()
         try {
             wifiThread?.let {
                 if (it.isAlive) {
-                    wifiHandler?.removeCallbacksAndMessages(null)
                     it.quitSafely()
                 }
             }
@@ -113,7 +115,7 @@ class SettingsWifiController(
     private fun updateNetworks(wifiManager: WifiManager, recyclerView: RecyclerView, emptyView: View) {
         val worker = wifiHandler ?: return
         if (wifiThread?.isAlive != true) return
-        val generation = updateGate.activate()
+        val generation = sessionGeneration ?: return
         worker.post {
             val networks = getScanResults(wifiManager)
             val connectedSsid = getConnectedSsid(wifiManager)
