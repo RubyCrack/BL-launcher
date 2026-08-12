@@ -8,7 +8,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -24,7 +23,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
-import androidx.core.graphics.toColorInt
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
@@ -52,6 +50,7 @@ import com.ruben.launcherruby.ui.settings.SettingsPermissionCoordinator
 import com.ruben.launcherruby.ui.settings.SettingsRoute
 import com.ruben.launcherruby.ui.settings.SettingsSection
 import com.ruben.launcherruby.ui.settings.SettingsPermissionsController
+import com.ruben.launcherruby.ui.settings.SettingsSidebarController
 import com.ruben.launcherruby.ui.settings.SettingsTabHostController
 import com.ruben.launcherruby.ui.settings.SettingsSystemSectionController
 import com.ruben.launcherruby.ui.settings.SettingsUiStyler
@@ -81,9 +80,6 @@ class SettingsActivity : AppCompatActivity() {
 
     private var ultimaSeccion = SettingsNavigationPolicy.DEFAULT.section.key
     private var ultimoTab = SettingsNavigationPolicy.DEFAULT.tab
-
-    // Caché de estados para Dirty Checking (v4.4)
-    private var cacheBotonSidebarActivo: View? = null
 
     private lateinit var binding: ActivitySettingsBinding
 
@@ -146,6 +142,10 @@ class SettingsActivity : AppCompatActivity() {
     private val tabHostController by lazy {
         SettingsTabHostController(this, profilePrefs, settingsUiStyler)
     }
+    private val sidebarControllerDelegate = lazy {
+        SettingsSidebarController(binding, profilePrefs)
+    }
+    private val sidebarController by sidebarControllerDelegate
     private val settingsUserController by lazy {
         SettingsUserController(this, prefs, profilePrefs, ::cargarImagenAsync, ::dpSettings)
     }
@@ -267,7 +267,6 @@ class SettingsActivity : AppCompatActivity() {
         var enPrimerPlano: Boolean = false
             private set
 
-        private val COLOR_INACTIVO = "#BBFFFFFF".toColorInt()
         private const val TIME_FORMAT    = "%02d:00"
         // 1s mínimo: coherente con Prefs.Default.GPS_INTERVALO=1000ms. Antes era 2, lo que hacía
         // que abrir el ajuste y tocar el seekbar reescribiera un mínimo de 2s y deshiciera la mejora
@@ -280,15 +279,11 @@ class SettingsActivity : AppCompatActivity() {
         private const val BRILLO_DEFAULT              = 70
         private const val BRILLO_DIVISOR              = 100f
         private const val BRILLO_SEEK_DEFAULT         = 60
-        private const val SIDEBAR_OVERSHOOT           = 0.7f
         private const val REQ_CAN_LOG_WRITE_STORAGE   = 2010
         // Tope de re-bind del tab Health: el bind hace ~25 setText + resolve* en Main y health
         // emite ~1Hz por telemetría → sin esto se repintaba la pestaña entera cada segundo mientras el tab
         // está abierto. La primera carga sigue siendo inmediata (bind explícito al entrar).
     }
-
-    private val colorSidebarInactivo = COLOR_INACTIVO
-    private val colorSidebarActivo   = Color.WHITE
 
     /**
      * Helper unificado para actualizar botones de selección (Segmented Controls).
@@ -350,7 +345,17 @@ class SettingsActivity : AppCompatActivity() {
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
         window.ocultarBarrasSistema()
-        configurarSidebar()
+        sidebarController.bind(
+            mapOf(
+                SettingsSection.APPEARANCE to { mostrarSeccionAppearance("home") },
+                SettingsSection.FUNCTIONS to { mostrarSeccionFunctions("apps") },
+                SettingsSection.CONNECTIONS to { mostrarSeccionConnections("wifi") },
+                SettingsSection.USER to { mostrarSeccionUser() },
+                SettingsSection.SYSTEM to { mostrarSeccionSystem("about") },
+                SettingsSection.ADVANCED to { mostrarSeccionAdvanced("status") }
+            )
+        )
+        binding.btnVolverSettings.setOnClickListener { finish() }
         permissionCoordinator.restore(savedInstanceState?.getString("permission_action"))
 
         val route = SettingsNavigationPolicy.restore(
@@ -435,6 +440,9 @@ class SettingsActivity : AppCompatActivity() {
         if (settingsWifiControllerDelegate.isInitialized()) {
             settingsWifiControllerDelegate.value.destroy()
         }
+        if (sidebarControllerDelegate.isInitialized()) {
+            sidebarController.clear()
+        }
         tabHostController.clear()
     }
 
@@ -465,50 +473,6 @@ class SettingsActivity : AppCompatActivity() {
         if (hasFocus) window.ocultarBarrasSistema()
     }
 
-    // ── Sidebar ───────────────────────────────────────────────────────────
-
-    private fun configurarSidebar() {
-        binding.btnMenuAppearance.setOnClickListener { mostrarSeccionAppearance("home") }
-        binding.btnMenuFunctions.setOnClickListener { mostrarSeccionFunctions("apps") }
-        binding.btnMenuConnections.setOnClickListener { mostrarSeccionConnections("wifi") }
-        binding.btnMenuUser.setOnClickListener { mostrarSeccionUser() }
-        binding.btnMenuSystem.setOnClickListener { mostrarSeccionSystem("about") }
-        binding.btnMenuAdvanced.setOnClickListener { mostrarSeccionAdvanced("status") }
-        binding.btnVolverSettings.setOnClickListener  { finish() }
-    }
-
-    private fun marcarSidebarActivo(botonActivo: TextView) {
-        if (cacheBotonSidebarActivo == botonActivo) return
-        cacheBotonSidebarActivo = botonActivo
-
-        val botones = listOf(
-            binding.btnMenuAppearance, binding.btnMenuFunctions, binding.btnMenuConnections,
-            binding.btnMenuUser, binding.btnMenuSystem, binding.btnMenuAdvanced
-        )
-
-        binding.sidebar.post {
-            val targetY = botonActivo.y
-            binding.sidebarSelectionPill.animate().cancel()
-
-            if (binding.sidebarSelectionPill.alpha == 0f) {
-                binding.sidebarSelectionPill.translationY = targetY
-                binding.sidebarSelectionPill.animate().alpha(1f).setDuration(200).start()
-            } else {
-                binding.sidebarSelectionPill.animate()
-                    .translationY(targetY)
-                    .setDuration(300)
-                    .setInterpolator(android.view.animation.OvershootInterpolator(0.7f))
-                    .start()
-            }
-        }
-
-        botones.forEach { boton ->
-            val esActivo = (boton == botonActivo)
-            boton.setTextColor(if (esActivo) colorSidebarActivo else colorSidebarInactivo)
-            boton.alpha = if (esActivo) 1.0f else 0.6f
-        }
-    }
-
     private fun mostrarTab(
         contenedor: FrameLayout,
         cacheKey: String,
@@ -528,7 +492,7 @@ class SettingsActivity : AppCompatActivity() {
         limpiarRecursosSeccionActual()
         ultimaSeccion = SettingsSection.USER.key
         ultimoTab = "profile"
-        marcarSidebarActivo(binding.btnMenuUser)
+        sidebarController.select(SettingsSection.USER)
         mostrarTab(binding.contenidoSettings, "user_profile", R.layout.tab_user_profile) { view ->
             settingsUserController.bind(TabUserProfileBinding.bind(view))
         }
@@ -539,7 +503,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun mostrarSeccionAppearance(tabInicial: String, nestedTab: String? = null) {
         limpiarRecursosSeccionActual()
         ultimaSeccion = SettingsSection.APPEARANCE.key
-        marcarSidebarActivo(binding.btnMenuAppearance)
+        sidebarController.select(SettingsSection.APPEARANCE)
         settingsAppearanceSectionController.show(tabInicial, nestedTab)
     }
 
@@ -567,7 +531,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun mostrarSeccionSystem(tabInicial: String) {
         limpiarRecursosSeccionActual()
         ultimaSeccion = SettingsSection.SYSTEM.key
-        marcarSidebarActivo(binding.btnMenuSystem)
+        sidebarController.select(SettingsSection.SYSTEM)
         settingsSystemSectionController.showSystem(tabInicial)
     }
 
@@ -578,7 +542,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun mostrarSeccionAdvanced(tabInicial: String) {
         limpiarRecursosSeccionActual()
         ultimaSeccion = SettingsSection.ADVANCED.key
-        marcarSidebarActivo(binding.btnMenuAdvanced)
+        sidebarController.select(SettingsSection.ADVANCED)
         settingsSystemSectionController.showAdvanced(tabInicial)
     }
 
@@ -631,7 +595,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun mostrarSeccionConnections(tabInicial: String) {
         limpiarRecursosSeccionActual()
         ultimaSeccion = SettingsSection.CONNECTIONS.key
-        marcarSidebarActivo(binding.btnMenuConnections)
+        sidebarController.select(SettingsSection.CONNECTIONS)
         settingsConnectionsSectionController.show(tabInicial)
     }
 
@@ -640,7 +604,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun mostrarSeccionFunctions(tabInicial: String, nestedTab: String? = null) {
         limpiarRecursosSeccionActual()
         ultimaSeccion = SettingsSection.FUNCTIONS.key
-        marcarSidebarActivo(binding.btnMenuFunctions)
+        sidebarController.select(SettingsSection.FUNCTIONS)
         settingsFunctionsSectionController.show(tabInicial, nestedTab)
     }
 
