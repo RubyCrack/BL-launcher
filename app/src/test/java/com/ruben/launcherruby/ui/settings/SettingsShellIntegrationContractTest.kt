@@ -54,6 +54,7 @@ class SettingsShellIntegrationContractTest {
     fun onDestroy_runsSettingsTeardownBeforeSuper() {
         val onDestroy = normalizeWhitespace(kotlinBlock(activity, "override fun onDestroy()"))
 
+        assertTrue(onDestroy.contains("settingsTeardownCoordinator.run("))
         assertOrdered(
             onDestroy,
             "dialogoActivo?.dismiss()",
@@ -65,6 +66,10 @@ class SettingsShellIntegrationContractTest {
             "sidebarControllerDelegate.isInitialized()",
             "tabHostController.clear()",
             "super.onDestroy()"
+        )
+        assertTrue(
+            "super.onDestroy() must remain the final Activity statement",
+            onDestroy.endsWith("super.onDestroy()")
         )
     }
 
