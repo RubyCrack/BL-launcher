@@ -22,6 +22,7 @@ class SettingsSidebarController(
         SettingsSection.SYSTEM to binding.btnMenuSystem,
         SettingsSection.ADVANCED to binding.btnMenuAdvanced
     )
+    private var pendingPillUpdate: Runnable? = null
 
     fun bind(actions: Map<SettingsSection, () -> Unit>) {
         require(actions.keys == buttonsBySection.keys) {
@@ -37,14 +38,20 @@ class SettingsSidebarController(
         val activeButton = buttonsBySection.getValue(section)
         val transitionsEnabled = MotionSettingsManager.config(profilePrefs).transitions
 
-        binding.sidebar.post {
+        pendingPillUpdate?.let(binding.sidebar::removeCallbacks)
+        val update = Runnable {
+            pendingPillUpdate = null
             applySelectionPill(activeButton, transitionsEnabled)
         }
+        pendingPillUpdate = update
+        binding.sidebar.post(update)
         applyButtonState(activeButton)
     }
 
     fun clear() {
         selectionState.clear()
+        pendingPillUpdate?.let(binding.sidebar::removeCallbacks)
+        pendingPillUpdate = null
         binding.sidebarSelectionPill.animate().cancel()
     }
 
