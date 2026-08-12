@@ -56,6 +56,24 @@ class SettingsTabJobOwnerTest {
         assertEquals(0, cancellations)
     }
 
+    @Test fun replaceFromCancelsThePreviousJobBeforeCreatingTheNextOne() {
+        val owner = SettingsTabJobOwner()
+        val events = mutableListOf<String>()
+        val firstJob = Job().also { job ->
+            job.invokeOnCompletion { cause ->
+                if (cause is CancellationException) events += "cancel-old"
+            }
+        }
+        owner.replace(firstJob)
+
+        owner.replaceFrom {
+            events += "create-new"
+            Job()
+        }
+
+        assertEquals(listOf("cancel-old", "create-new"), events)
+    }
+
     @Test fun repeatedClearIsHarmless() {
         val owner = SettingsTabJobOwner()
         val job = Job()

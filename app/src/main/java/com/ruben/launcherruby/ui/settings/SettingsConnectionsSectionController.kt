@@ -86,9 +86,16 @@ internal class SettingsConnectionsSectionController(
     }
 
     private fun showWifi(container: FrameLayout) {
-        tabHost.show(container, CONNECTIONS_WIFI_CACHE_KEY, R.layout.tab_connections_wifi) { view ->
-            wifiController.bind(TabConnectionsWifiBinding.bind(view))
-        }
+        tabHost.show(
+            container,
+            CONNECTIONS_WIFI_CACHE_KEY,
+            R.layout.tab_connections_wifi,
+            onShow = { view ->
+                wifiController.bind(TabConnectionsWifiBinding.bind(view))
+                null
+            },
+            init = { }
+        )
     }
 
     private fun showRadio(container: FrameLayout) {

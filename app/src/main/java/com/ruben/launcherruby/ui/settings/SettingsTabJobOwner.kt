@@ -12,6 +12,11 @@ internal class SettingsTabJobOwner {
         currentJob = job
     }
 
+    fun replaceFrom(factory: () -> Job?) {
+        clear()
+        currentJob = factory()
+    }
+
     fun clear() {
         currentJob?.cancel()
         currentJob = null

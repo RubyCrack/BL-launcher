@@ -37,7 +37,7 @@ internal class SettingsTabHostController(
             }
 
         policy.recordAccess(cacheKey)?.let(::evict)
-        activeJobOwner.replace(onShow(view))
+        activeJobOwner.replaceFrom { onShow(view) }
         val host = hosts[cacheKey] ?: createHost(view).also { hosts[cacheKey] = it }
         if (host.parent !== container) {
             (host.parent as? ViewGroup)?.removeView(host)

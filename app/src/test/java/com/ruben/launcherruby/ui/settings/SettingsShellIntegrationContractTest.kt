@@ -8,6 +8,9 @@ class SettingsShellIntegrationContractTest {
     private val activity = File(
         "src/main/java/com/ruben/launcherruby/ui/activities/SettingsActivity.kt"
     ).readText()
+    private val connectionsController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsConnectionsSectionController.kt"
+    ).readText()
 
     @Test
     fun activityDelegatesSidebarAndConnectionsLifecycle() {
@@ -70,6 +73,21 @@ class SettingsShellIntegrationContractTest {
         assertTrue(
             "super.onDestroy() must remain the final Activity statement",
             onDestroy.endsWith("super.onDestroy()")
+        )
+    }
+
+    @Test
+    fun cachedWifiTabRebindsOnEveryShow() {
+        val showWifi = normalizeWhitespace(
+            kotlinBlock(connectionsController, "private fun showWifi(")
+        )
+
+        assertOrdered(
+            showWifi,
+            "onShow = { view ->",
+            "wifiController.bind(TabConnectionsWifiBinding.bind(view))",
+            "null",
+            "init = { }"
         )
     }
 
