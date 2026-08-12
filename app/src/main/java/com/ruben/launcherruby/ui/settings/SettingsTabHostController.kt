@@ -28,7 +28,6 @@ internal class SettingsTabHostController(
         onShow: (View) -> Job? = { null },
         init: (View) -> Unit
     ) {
-        activeJobOwner.clear()
         val view = views[cacheKey] ?: activity.layoutInflater
             .inflate(layoutRes, container, false)
             .also {

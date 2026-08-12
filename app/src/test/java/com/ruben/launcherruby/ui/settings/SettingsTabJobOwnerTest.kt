@@ -40,6 +40,22 @@ class SettingsTabJobOwnerTest {
         assertEquals(1, cancellations)
     }
 
+    @Test fun replacingWithTheSameJobDoesNotCancelIt() {
+        val owner = SettingsTabJobOwner()
+        val job = Job()
+        var cancellations = 0
+        job.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                cancellations++
+            }
+        }
+
+        owner.replace(job)
+        owner.replace(job)
+
+        assertEquals(0, cancellations)
+    }
+
     @Test fun repeatedClearIsHarmless() {
         val owner = SettingsTabJobOwner()
         val job = Job()
