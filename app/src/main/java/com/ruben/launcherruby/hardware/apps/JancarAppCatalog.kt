@@ -153,11 +153,14 @@ object JancarAppCatalog {
 
     val memoryProtectedPackages: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         buildSet {
-            (radioSettings + vehicleInfoShortcuts + frequentApps)
-                .mapTo(this) { entry -> entry.packageName }
             addAll(nativeRadioPackages)
             addAll(nativeBluetoothSourcePackages)
             addAll(oemProxySourcePackages)
+            add(PKG_CAN)
+            add("com.autochips.carplayapp")
+            add("com.google.android.projection.sink")
+            add("com.zjinnova.zlink")
+            add("net.easyconn")
         }
     }
 

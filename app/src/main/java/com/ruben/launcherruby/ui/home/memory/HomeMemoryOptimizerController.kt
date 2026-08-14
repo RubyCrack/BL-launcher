@@ -9,8 +9,10 @@ import kotlinx.coroutines.launch
 
 internal class HomeMemoryOptimizerController(
     private val scope: CoroutineScope,
-    private val optimizeAction: suspend (Set<String>) -> HomeMemoryOptimizationResult,
+    private val optimizeAction: suspend (() -> Set<String>, String) -> HomeMemoryOptimizationResult,
     private val protectedPackages: () -> Set<String>,
+    private val inactivityOption: () -> String = { HomeMemoryInactivityPolicy.DEFAULT_ID },
+    private val beforeOptimize: () -> Unit = {},
     private val feedback: (String) -> Unit,
     private val dispatcher: CoroutineDispatcher = DispatcherProvider.io
 ) {
@@ -20,7 +22,8 @@ internal class HomeMemoryOptimizerController(
         if (!running.compareAndSet(false, true)) return
         scope.launch(dispatcher) {
             try {
-                val result = optimizeAction(protectedPackages())
+                beforeOptimize()
+                val result = optimizeAction(protectedPackages, inactivityOption())
                 feedback(HomeMemoryOptimizationFeedback.message(result))
             } catch (cancellation: CancellationException) {
                 throw cancellation

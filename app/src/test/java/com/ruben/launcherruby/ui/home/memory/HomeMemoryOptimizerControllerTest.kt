@@ -20,7 +20,7 @@ class HomeMemoryOptimizerControllerTest {
         val feedback = mutableListOf<String>()
         val controller = controller(
             optimize = { protected ->
-                protectedSnapshots += protected
+                protectedSnapshots += protected()
                 releaseOptimization.await()
                 HomeMemoryOptimizationResult(1, 0L)
             },
@@ -42,7 +42,7 @@ class HomeMemoryOptimizerControllerTest {
         val protectedSnapshots = mutableListOf<Set<String>>()
         val controller = controller(
             optimize = { protected ->
-                protectedSnapshots += protected
+                protectedSnapshots += protected()
                 HomeMemoryOptimizationResult(0, 0L)
             },
             protectedPackages = { setOf("launcher", activeMusic) },
@@ -86,6 +86,27 @@ class HomeMemoryOptimizerControllerTest {
                 HomeMemoryOptimizationResult(0, 0L, 1)
             )
         )
+    }
+
+    @Test fun localTrimRunsBeforeOptimizerAndThresholdIsReadPerRun() {
+        val events = mutableListOf<String>()
+        var option = "30m"
+        val controller = HomeMemoryOptimizerController(
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            dispatcher = Dispatchers.Unconfined,
+            optimizeAction = { _, selected ->
+                events += "optimize:$selected"
+                HomeMemoryOptimizationResult(0, 0L)
+            },
+            protectedPackages = { emptySet() },
+            inactivityOption = { option },
+            beforeOptimize = { events += "trim" },
+            feedback = {}
+        )
+        controller.optimize()
+        option = "2h"
+        controller.optimize()
+        assertEquals(listOf("trim", "optimize:30m", "trim", "optimize:2h"), events)
     }
 
     @Test fun feedbackNeverClaimsConfirmedClosure() {
@@ -154,13 +175,13 @@ class HomeMemoryOptimizerControllerTest {
     }
 
     private fun controller(
-        optimize: suspend (Set<String>) -> HomeMemoryOptimizationResult,
+        optimize: suspend (() -> Set<String>) -> HomeMemoryOptimizationResult,
         protectedPackages: () -> Set<String>,
         feedback: (String) -> Unit
     ) = HomeMemoryOptimizerController(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         dispatcher = Dispatchers.Unconfined,
-        optimizeAction = optimize,
+        optimizeAction = { protected, _ -> optimize(protected) },
         protectedPackages = protectedPackages,
         feedback = feedback
     )

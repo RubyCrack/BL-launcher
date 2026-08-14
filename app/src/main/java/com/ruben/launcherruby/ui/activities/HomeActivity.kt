@@ -130,6 +130,7 @@ import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.hardware.apps.AppIconCache
+import com.ruben.launcherruby.hardware.jancar.system.JancarSystemClient
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -453,6 +454,10 @@ class HomeActivity : AppCompatActivity() {
             scope = lifecycleScope,
             optimizeAction = optimizer::optimize,
             protectedPackages = ::memoryOptimizationProtectedPackages,
+            inactivityOption = {
+                prefs.getSafeString(Prefs.Key.MEMORY_INACTIVITY, Prefs.Default.MEMORY_INACTIVITY)
+            },
+            beforeOptimize = AppIconCache::trim,
             feedback = { message -> AlertUtils.show(applicationContext, message) }
         )
     }
@@ -2199,7 +2204,10 @@ class HomeActivity : AppCompatActivity() {
                 profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, ""),
                 profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV),
                 prefs.getSafeString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE),
-                prefs.getSafeString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH)
+                prefs.getSafeString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH),
+                profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_APP_1, ""),
+                profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_APP_2, ""),
+                JancarSystemClient.memoryAppPackage.value.orEmpty()
             ),
             oemPackages = JancarAppCatalog.memoryProtectedPackages
         )
