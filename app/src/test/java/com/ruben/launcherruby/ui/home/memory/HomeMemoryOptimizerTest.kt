@@ -40,6 +40,41 @@ class HomeMemoryOptimizerTest {
         assertEquals(listOf(packageName), backend.requestedPackages)
     }
 
+    @Test fun strictModeStopsWhenNotificationSnapshotFailsBeforeSelection() = runBlocking {
+        val packageName = "com.example.old"
+        val backend = FakeMemoryOptimizationBackend(
+            processReads = mutableListOf(listOf(ProcessSnapshot(listOf(packageName), 400))),
+            applications = mapOf(packageName to application(packageName)),
+            lastUsed = mapOf(packageName to 1_000L)
+        ).apply {
+            failNotificationPackageReadAt = 1
+        }
+
+        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+
+        assertEquals(HomeMemoryOptimizationStatus.UNSUPPORTED, result.status)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun strictModeStopsWhenNotificationSnapshotFailsDuringRevalidation() = runBlocking {
+        val packageName = "com.example.old"
+        val backend = FakeMemoryOptimizationBackend(
+            processReads = mutableListOf(
+                listOf(ProcessSnapshot(listOf(packageName), 400)),
+                listOf(ProcessSnapshot(listOf(packageName), 400))
+            ),
+            applications = mapOf(packageName to application(packageName)),
+            lastUsed = mapOf(packageName to 1_000L)
+        ).apply {
+            failNotificationPackageReadAt = 2
+        }
+
+        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+
+        assertEquals(HomeMemoryOptimizationStatus.UNSUPPORTED, result.status)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
     @Test fun unreadableUsageDataFailsClosed() = runBlocking {
         val backend = staleLimitedBackend("com.example.old")
         backend.usageReadable = false
@@ -110,11 +145,13 @@ class HomeMemoryOptimizerTest {
     ) : HomeMemoryOptimizationBackend {
         val requestedPackages = mutableListOf<String>()
         var notificationPackages: Set<String> = emptySet()
+        var failNotificationPackageReadAt: Int? = null
         var failingPackages: Set<String> = emptySet()
         var usageReadable = true
         var memoryReadings: List<Long> = listOf(0L, 0L)
         var afterRequest: () -> Unit = {}
         private var processIndex = 0
+        private var notificationReadCount = 0
         private var memoryIndex = 0
 
         override val cachedImportanceThreshold = 400
@@ -131,7 +168,13 @@ class HomeMemoryOptimizerTest {
             lastUsed.takeIf { usageReadable }
         override fun hasUsageAccess() = hasUsageAccess
         override fun hasNotificationAccess() = hasNotificationAccess
-        override fun activeNotificationPackages() = notificationPackages
+        override fun activeNotificationPackages(): Set<String> {
+            notificationReadCount += 1
+            check(notificationReadCount != failNotificationPackageReadAt) {
+                "Notification snapshot is disconnected"
+            }
+            return notificationPackages
+        }
         override fun nowEpochMs() = NOW
         override fun availableMemoryBytes() =
             memoryReadings.getOrElse(memoryIndex++) { memoryReadings.lastOrNull() ?: 0L }

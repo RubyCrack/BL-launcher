@@ -95,10 +95,7 @@ internal class HomeMemoryOptimizer(
         }
         val notifying = if (runCatching(backend::hasNotificationAccess).getOrDefault(false)) {
             runCatching(backend::activeNotificationPackages).getOrElse {
-                if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY) {
-                    return stopped(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
-                }
-                emptySet()
+                return stopped(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
             }
         } else emptySet()
         val memoryBefore = readAvailableMemory()
@@ -140,10 +137,8 @@ internal class HomeMemoryOptimizer(
                 runCatching(backend::activeNotificationPackages).getOrNull()
             } else emptySet()
             if (currentNotifications == null) {
-                if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY) {
-                    finalStatus = HomeMemoryOptimizationStatus.UNSUPPORTED
-                    break
-                }
+                finalStatus = HomeMemoryOptimizationStatus.UNSUPPORTED
+                break
             }
             val currentProcesses = if (mode == MemoryDiscoveryMode.STRICT_PROCESS) {
                 runCatching(backend::runningProcesses).getOrNull() ?: continue
