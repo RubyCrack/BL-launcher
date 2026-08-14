@@ -210,9 +210,9 @@ class MapManager(
     private val autoCenterResumeRunnable = Runnable(::resumeAutoCenterAtDeadline)
 
     private val markerMotionController = MapMarkerMotionController(
-        mapProvider = { googleMap },
+        markerFactory = GoogleMapMarkerFactory { googleMap },
         positionController = positionController,
-        shouldFollowCamera = { marcadorDestino == null },
+        shouldFollowCamera = { marcadorDestino == null && !isAutoCenterPaused() },
         onInitialPosition = ::actualizarCamaraEnVivo,
         onCameraFrame = ::moverCamaraSiNecesario,
         movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,

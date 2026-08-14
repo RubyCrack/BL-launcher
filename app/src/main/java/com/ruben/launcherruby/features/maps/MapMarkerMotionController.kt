@@ -15,9 +15,114 @@ internal data class MarkerMotionUpdate(
     val cameraFrameHandledOrPending: Boolean
 )
 
+internal interface MapMarkerHandle {
+    var position: LatLng
+    var rotation: Float
+    fun setIcon(icon: BitmapDescriptor)
+}
+
+internal fun interface MapMarkerFactory {
+    fun create(destination: LatLng, icon: BitmapDescriptor?): MapMarkerHandle?
+}
+
+internal interface MapMarkerAnimator {
+    var duration: Long
+    fun start()
+    fun cancel()
+    fun release()
+}
+
+internal fun interface MapMarkerAnimatorFactory {
+    fun create(
+        defaultDurationMs: Long,
+        onFrame: (Float) -> Unit,
+        onEnd: () -> Unit,
+        onCancel: () -> Unit
+    ): MapMarkerAnimator
+}
+
+internal class GoogleMapMarkerFactory(
+    private val mapProvider: () -> GoogleMap?
+) : MapMarkerFactory {
+    override fun create(destination: LatLng, icon: BitmapDescriptor?): MapMarkerHandle? {
+        val options = MarkerOptions()
+            .position(destination)
+            .anchor(0.5f, 0.5f)
+            .flat(true)
+            .zIndex(50f)
+        icon?.let(options::icon)
+        return mapProvider()?.addMarker(options)?.let(::GoogleMapMarkerHandle)
+    }
+}
+
+private class GoogleMapMarkerHandle(
+    private val marker: Marker
+) : MapMarkerHandle {
+    override var position: LatLng
+        get() = marker.position
+        set(value) {
+            marker.position = value
+        }
+    override var rotation: Float
+        get() = marker.rotation
+        set(value) {
+            marker.rotation = value
+        }
+
+    override fun setIcon(icon: BitmapDescriptor) {
+        marker.setIcon(icon)
+    }
+}
+
+private object AndroidMapMarkerAnimatorFactory : MapMarkerAnimatorFactory {
+    override fun create(
+        defaultDurationMs: Long,
+        onFrame: (Float) -> Unit,
+        onEnd: () -> Unit,
+        onCancel: () -> Unit
+    ): MapMarkerAnimator = AndroidMapMarkerAnimator(
+        defaultDurationMs = defaultDurationMs,
+        onFrame = onFrame,
+        onEnd = onEnd,
+        onCancel = onCancel
+    )
+}
+
+private class AndroidMapMarkerAnimator(
+    defaultDurationMs: Long,
+    onFrame: (Float) -> Unit,
+    onEnd: () -> Unit,
+    onCancel: () -> Unit
+) : MapMarkerAnimator {
+    private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = defaultDurationMs
+        interpolator = LinearInterpolator()
+        addUpdateListener { valueAnimator -> onFrame(valueAnimator.animatedFraction) }
+        addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) = onEnd()
+            override fun onAnimationCancel(animation: Animator) = onCancel()
+        })
+    }
+
+    override var duration: Long
+        get() = animator.duration
+        set(value) {
+            animator.duration = value
+        }
+
+    override fun start() = animator.start()
+    override fun cancel() = animator.cancel()
+
+    override fun release() {
+        animator.removeAllUpdateListeners()
+        animator.removeAllListeners()
+        animator.cancel()
+    }
+}
+
 /** Owns car-marker creation, interpolation and animator lifecycle. */
 internal class MapMarkerMotionController(
-    private val mapProvider: () -> GoogleMap?,
+    private val markerFactory: MapMarkerFactory,
     private val positionController: MapPositionController,
     private val shouldFollowCamera: () -> Boolean,
     private val onInitialPosition: (LatLng, Float) -> Boolean,
@@ -26,7 +131,8 @@ internal class MapMarkerMotionController(
     defaultAnimationDurationMs: Long,
     rotationThresholdDegrees: Float = 2f,
     movementThresholdDegrees: Double = 2.7e-6,
-    private val minFrameFractionDelta: Float = 0.04f
+    private val minFrameFractionDelta: Float = 0.04f,
+    animatorFactory: MapMarkerAnimatorFactory = AndroidMapMarkerAnimatorFactory
 ) {
     private val frameResolver = MapMarkerFrameResolver(
         rotationThresholdDegrees = rotationThresholdDegrees,
@@ -36,7 +142,7 @@ internal class MapMarkerMotionController(
     private val animationEndGate = MapMarkerAnimationEndGate()
     private val distanceBuffer = FloatArray(1)
 
-    private var marker: Marker? = null
+    private var marker: MapMarkerHandle? = null
     private var icon: BitmapDescriptor? = null
     private var from: LatLng? = null
     private var target: LatLng? = null
@@ -47,29 +153,12 @@ internal class MapMarkerMotionController(
     private var lastRenderedLatitude = Double.MAX_VALUE
     private var lastRenderedLongitude = Double.MAX_VALUE
 
-    private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = defaultAnimationDurationMs
-        interpolator = LinearInterpolator()
-        addUpdateListener { valueAnimator -> renderFrame(valueAnimator.animatedFraction) }
-        addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) {
-                if (animationEndGate.shouldCommitTargetOnEnd()) {
-                    target?.let { from = it }
-                    fromBearing = targetBearing
-                }
-                lastFraction = 0f
-            }
-
-            override fun onAnimationCancel(animation: Animator) {
-                animationEndGate.onAnimationCancelled()
-                marker?.let {
-                    from = it.position
-                    fromBearing = it.rotation
-                }
-                lastFraction = 0f
-            }
-        })
-    }
+    private val animator = animatorFactory.create(
+        defaultAnimationDurationMs,
+        ::renderFrame,
+        ::onAnimationEnd,
+        ::onAnimationCancel
+    )
 
     fun setIcon(icon: BitmapDescriptor?) {
         this.icon = icon
@@ -82,15 +171,8 @@ internal class MapMarkerMotionController(
         speedMps: Float,
         animationDurationMs: Long
     ): MarkerMotionUpdate {
-        val map = mapProvider() ?: return NO_CAMERA_FRAME
         if (marker == null) {
-            val options = MarkerOptions()
-                .position(destination)
-                .anchor(0.5f, 0.5f)
-                .flat(true)
-                .zIndex(50f)
-            icon?.let(options::icon)
-            marker = map.addMarker(options)
+            marker = markerFactory.create(destination, icon) ?: return NO_CAMERA_FRAME
             from = destination
             target = destination
             fromBearing = bearing
@@ -119,7 +201,12 @@ internal class MapMarkerMotionController(
             }
         }
 
-        val cameraFramePending = shouldFollowCamera()
+        val cameraFramePending = shouldFollowCamera() && frameResolver.willUpdatePosition(
+            latitude = destination.latitude,
+            longitude = destination.longitude,
+            lastRenderedLatitude = lastRenderedLatitude,
+            lastRenderedLongitude = lastRenderedLongitude
+        )
         from = from ?: destination
         target = destination
         targetBearing = bearing
@@ -131,9 +218,7 @@ internal class MapMarkerMotionController(
     }
 
     fun release() {
-        animator.removeAllUpdateListeners()
-        animator.removeAllListeners()
-        animator.cancel()
+        animator.release()
         marker = null
         icon = null
         from = null
@@ -172,6 +257,23 @@ internal class MapMarkerMotionController(
             lastRenderedLongitude = reusableFrame.longitude
             if (shouldFollowCamera()) onCameraFrame(position, reusableFrame.bearing)
         }
+    }
+
+    private fun onAnimationEnd() {
+        if (animationEndGate.shouldCommitTargetOnEnd()) {
+            target?.let { from = it }
+            fromBearing = targetBearing
+        }
+        lastFraction = 0f
+    }
+
+    private fun onAnimationCancel() {
+        animationEndGate.onAnimationCancelled()
+        marker?.let {
+            from = it.position
+            fromBearing = it.rotation
+        }
+        lastFraction = 0f
     }
 
     private companion object {
