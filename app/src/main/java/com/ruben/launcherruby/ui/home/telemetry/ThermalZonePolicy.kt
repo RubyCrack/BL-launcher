@@ -33,6 +33,6 @@ internal object ThermalZonePolicy {
 
     private fun isRelevant(type: String?): Boolean {
         val normalized = type?.trim()?.lowercase().orEmpty()
-        return normalized.contains("cpu") || normalized.contains("soc") || normalized.contains("mtk")
+        return normalized.contains("cpu") || normalized.contains("soc")
     }
 }

@@ -31,6 +31,19 @@ class ThermalZonePolicyTest {
         assertEquals(68, selected)
     }
 
+    @Test fun mediaTekBatteryPmicAndChargerDoNotDisplaceAValidCpuZone() {
+        val selected = ThermalZonePolicy.select(
+            listOf(
+                ThermalZonePolicy.Zone("cpu-thermal", "72000"),
+                ThermalZonePolicy.Zone("mtktsbattery", "95000"),
+                ThermalZonePolicy.Zone("mtktspmic", "96000"),
+                ThermalZonePolicy.Zone("mtktscharger", "97000")
+            )
+        )
+
+        assertEquals(72, selected)
+    }
+
     @Test fun ignoresMalformedAndOutOfRangeReadings() {
         val selected = ThermalZonePolicy.select(
             listOf(
