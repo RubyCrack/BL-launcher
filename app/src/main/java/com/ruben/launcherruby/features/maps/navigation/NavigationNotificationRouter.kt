@@ -35,6 +35,41 @@ object NavigationNotificationRouter {
     }
 }
 
+sealed class NavigationNotificationUpdate {
+    data class Publish(val state: NavigationState.State) : NavigationNotificationUpdate()
+    object Clear : NavigationNotificationUpdate()
+    object Ignore : NavigationNotificationUpdate()
+}
+
+class NavigationNotificationCoordinator(
+    private val ownership: NavigationNotificationOwnership = NavigationNotificationOwnership()
+) {
+    fun onNotificationUpdated(
+        payload: NavigationNotificationPayload
+    ): NavigationNotificationUpdate {
+        val state = NavigationNotificationRouter.parse(payload)
+        if (state != null) {
+            ownership.claim(payload.key)
+            return NavigationNotificationUpdate.Publish(state)
+        }
+        return clearIfOwned(payload.key)
+    }
+
+    fun onNotificationRemoved(notificationKey: String): NavigationNotificationUpdate =
+        clearIfOwned(notificationKey)
+
+    fun clear() {
+        ownership.clear()
+    }
+
+    private fun clearIfOwned(notificationKey: String): NavigationNotificationUpdate =
+        if (ownership.releaseIfOwned(notificationKey)) {
+            NavigationNotificationUpdate.Clear
+        } else {
+            NavigationNotificationUpdate.Ignore
+        }
+}
+
 class NavigationNotificationOwnership {
     private var ownerKey: String? = null
 

@@ -20,7 +20,7 @@ class WazeNavigationNotificationParserTest {
         assertEquals(NavigationState.Maneuver.TURN_RIGHT, state.maneuver)
         assertEquals("300 m", state.distance)
         assertEquals("14:35", state.eta)
-        assertEquals("Gira a la derecha en Calle Mayor dentro de", state.instruction)
+        assertEquals("Gira a la derecha en Calle Mayor", state.instruction)
     }
 
     @Test
@@ -30,6 +30,19 @@ class WazeNavigationNotificationParserTest {
             WazeNavigationNotificationParser.parse(
                 title = "Waze",
                 text = "Tienes una nueva alerta",
+                sub = null,
+                big = null
+            )
+        )
+    }
+
+    @Test
+    fun ignoresIncidentalDirectionAlertWithoutRouteDistance() {
+        assertEquals(
+            null,
+            WazeNavigationNotificationParser.parse(
+                title = "Waze",
+                text = "Vehículo detenido a la derecha",
                 sub = null,
                 big = null
             )

@@ -9,6 +9,10 @@ object WazeNavigationNotificationParser {
     )
     private val clock = Regex("""\b\d{1,2}:\d{2}\b""")
     private val minutes = Regex("""\b\d+\s?min\b""", RegexOption.IGNORE_CASE)
+    private val trailingConnector = Regex(
+        """\s+(?:dentro\s+de|en|in|within)\s*$""",
+        RegexOption.IGNORE_CASE
+    )
 
     fun parse(title: String?, text: String?, sub: String?, big: String?): NavigationState.State? {
         val fields = listOfNotNull(title, text, sub, big)
@@ -21,13 +25,12 @@ object WazeNavigationNotificationParser {
         val routeDistance = fields.firstNotNullOfOrNull { distance.find(it)?.value }
             ?.normalizeSpaces()
             .orEmpty()
-        if (routeDistance.isBlank() && maneuver == NavigationState.Maneuver.UNKNOWN) return null
+        if (routeDistance.isBlank()) return null
 
         val instruction = fields
             .filterNot { it.equals("Waze", ignoreCase = true) }
             .maxByOrNull(::letterCount)
-            ?.let { distance.replace(it, "").normalizeSpaces() }
-            ?.trim(' ', '.', '\u00b7', '-', '\u2022')
+            ?.let(::cleanInstruction)
             .orEmpty()
         if (instruction.isBlank()) return null
 
@@ -60,4 +63,10 @@ object WazeNavigationNotificationParser {
     private fun String.containsAny(vararg values: String): Boolean = values.any(this::contains)
     private fun String.normalizeSpaces(): String = replace(Regex("""\s+"""), " ").trim()
     private fun letterCount(value: String): Int = value.count(Char::isLetter)
+
+    private fun cleanInstruction(value: String): String = distance.replace(value, "")
+        .normalizeSpaces()
+        .trim(' ', '.', '\u00b7', '-', '\u2022')
+        .let { trailingConnector.replace(it, "") }
+        .trim(' ', '.', '\u00b7', '-', '\u2022')
 }
