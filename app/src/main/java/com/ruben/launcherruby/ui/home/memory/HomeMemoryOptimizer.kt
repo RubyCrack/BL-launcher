@@ -11,6 +11,7 @@ import android.os.Process
 import android.provider.Settings
 import android.util.Log
 import com.ruben.launcherruby.core.notifications.NotificationReceiver
+import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 import kotlinx.coroutines.delay
 
 internal enum class HomeMemoryOptimizationStatus {
@@ -266,13 +267,14 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
         ) == AppOpsManager.MODE_ALLOWED
 
     override fun hasNotificationAccess(): Boolean =
-        Settings.Secure.getString(
-            appContext.contentResolver,
-            "enabled_notification_listeners"
-        ).orEmpty().split(':').any { flattened ->
-            ComponentName.unflattenFromString(flattened) ==
-                ComponentName(appContext, NotificationReceiver::class.java)
-        }
+        NotificationAccessPolicy.isComponentEnabled(
+            enabledListeners = Settings.Secure.getString(
+                appContext.contentResolver,
+                "enabled_notification_listeners"
+            ),
+            packageName = appContext.packageName,
+            listenerClass = NotificationReceiver::class.java.name
+        )
 
     override fun activeNotificationPackages(): Set<String> =
         NotificationReceiver.notificationSnapshot().let { snapshot ->

@@ -43,6 +43,28 @@ class NotificationReceiverLifecycleContractTest {
 
         assertTrue(connected.contains("activeNotifications.orEmpty()"))
         assertTrue(connected.contains("listenerState.connect"))
+        assertTrue(connected.contains("active.forEach(::processNavigationNotification)"))
+        assertTrue(
+            connected.indexOf("listenerState.connect") <
+                connected.indexOf("active.forEach(::processNavigationNotification)")
+        )
+    }
+
+    @Test
+    fun listenerDisconnectionRequestsExactComponentRebindAfterCleanup() {
+        val disconnected = source.substringAfter("override fun onListenerDisconnected()")
+            .substringBefore("override fun onNotificationPosted")
+
+        assertTrue(disconnected.contains("limpiarEstadoServicio()"))
+        assertTrue(disconnected.contains("requestRebindIfSupported()"))
+        assertTrue(
+            disconnected.indexOf("limpiarEstadoServicio()") <
+                disconnected.indexOf("requestRebindIfSupported()")
+        )
+        assertTrue(source.contains("Build.VERSION.SDK_INT >= Build.VERSION_CODES.N"))
+        assertTrue(source.contains("NotificationListenerService.requestRebind("))
+        assertTrue(source.contains("ComponentName(this, NotificationReceiver::class.java)"))
+        assertTrue(source.contains("runCatching"))
     }
 
     @Test

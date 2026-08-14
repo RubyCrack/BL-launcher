@@ -1,17 +1,20 @@
 package com.ruben.launcherruby.core.notifications
 
 import android.app.Notification
+import android.content.ComponentName
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationParser
+import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationOwnership
+import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationPayload
+import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationRouter
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
 
 class NotificationReceiver : NotificationListenerService() {
 
-    private var navKey: String? = null
+    private val navigationOwnership = NavigationNotificationOwnership()
 
     companion object {
-        private const val PKG_MAPS = "com.google.android.apps.maps"
         private val listenerState = NotificationListenerState()
 
         fun notificationSnapshot(): NotificationListenerSnapshot = listenerState.snapshot()
@@ -23,37 +26,24 @@ class NotificationReceiver : NotificationListenerService() {
         listenerState.connect(active.associate { notification ->
             notification.key to notification.packageName
         })
+        active.forEach(::processNavigationNotification)
     }
 
     override fun onListenerDisconnected() {
         limpiarEstadoServicio()
+        requestRebindIfSupported()
         super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
         listenerState.onNotificationPosted(sbn.key, sbn.packageName)
-        if (sbn.packageName != PKG_MAPS) return
-        val notification = sbn.notification ?: return
-        if (notification.flags and Notification.FLAG_ONGOING_EVENT == 0) return
-
-        val extras = notification.extras ?: return
-        val parsed = NavigationNotificationParser.parse(
-            title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
-            text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
-            sub = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
-            big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
-        )
-        if (parsed != null) {
-            navKey = sbn.key
-            NavigationState.publish(parsed)
-        }
+        processNavigationNotification(sbn)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn?.let { notification -> listenerState.onNotificationRemoved(notification.key) }
-        if (sbn != null && sbn.key == navKey) {
-            navKey = null
+        if (sbn != null && navigationOwnership.releaseIfOwned(sbn.key)) {
             NavigationState.clear()
         }
     }
@@ -64,8 +54,36 @@ class NotificationReceiver : NotificationListenerService() {
     }
 
     private fun limpiarEstadoServicio() {
-        navKey = null
+        navigationOwnership.clear()
         NavigationState.clear()
         listenerState.disconnect()
+    }
+
+    private fun processNavigationNotification(sbn: StatusBarNotification) {
+        val notification = sbn.notification
+        val extras = notification.extras ?: return
+        val parsed = NavigationNotificationRouter.parse(
+            NavigationNotificationPayload(
+                key = sbn.key,
+                packageName = sbn.packageName,
+                isOngoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0,
+                title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+                text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+                sub = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+                big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+            )
+        ) ?: return
+        navigationOwnership.claim(sbn.key)
+        NavigationState.publish(parsed)
+    }
+
+    private fun requestRebindIfSupported() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching {
+                NotificationListenerService.requestRebind(
+                    ComponentName(this, NotificationReceiver::class.java)
+                )
+            }
+        }
     }
 }

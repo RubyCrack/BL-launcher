@@ -40,7 +40,7 @@
 -keep class org.json.** { *; }
 
 # ── NotificationListenerService ───────────────────────────────
--keep class com.ruben.launcherruby.core.common.NotificationReceiver { *; }
+-keep class com.ruben.launcherruby.core.notifications.NotificationReceiver { *; }
 
 # ── Evitar que se ofusquen los nombres de Prefs ───────────────
 -keepclassmembers class com.ruben.launcherruby.core.prefs.Prefs* {

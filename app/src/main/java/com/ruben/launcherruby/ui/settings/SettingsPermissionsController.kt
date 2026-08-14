@@ -2,7 +2,6 @@ package com.ruben.launcherruby.ui.settings
 
 import android.Manifest
 import android.app.AppOpsManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,6 +17,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.databinding.TabGeneralPermisosBinding
 import com.ruben.launcherruby.core.notifications.NotificationReceiver
+import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 
 class SettingsPermissionsController(
     private val activity: AppCompatActivity
@@ -181,10 +181,11 @@ class SettingsPermissionsController(
             "enabled_notification_listeners"
         ) ?: return false
 
-        return enabledListeners.split(":").any { flattenedName ->
-            ComponentName.unflattenFromString(flattenedName) ==
-                ComponentName(activity, NotificationReceiver::class.java)
-        }
+        return NotificationAccessPolicy.isComponentEnabled(
+            enabledListeners = enabledListeners,
+            packageName = activity.packageName,
+            listenerClass = NotificationReceiver::class.java.name
+        )
     }
 
     private fun openNotificationListenerSettings() {
