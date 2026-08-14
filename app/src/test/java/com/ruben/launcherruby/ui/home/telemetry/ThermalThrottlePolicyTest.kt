@@ -10,11 +10,11 @@ class ThermalThrottlePolicyTest {
         val policy = ThermalThrottlePolicy()
         var level = ThermalLevel.NORMAL
 
-        level = policy.evaluate(80, level)
+        level = policy.evaluate(70, level)
         assertEquals(ThermalLevel.NORMAL, level)
-        level = policy.evaluate(82, level)
+        level = policy.evaluate(72, level)
         assertEquals(ThermalLevel.NORMAL, level)
-        level = policy.evaluate(84, level)
+        level = policy.evaluate(74, level)
 
         assertEquals(ThermalLevel.WARM, level)
     }
@@ -23,9 +23,9 @@ class ThermalThrottlePolicyTest {
         val policy = ThermalThrottlePolicy()
         var level = ThermalLevel.NORMAL
 
-        level = policy.evaluate(85, level)
-        level = policy.evaluate(87, level)
-        level = policy.evaluate(86, level)
+        level = policy.evaluate(75, level)
+        level = policy.evaluate(77, level)
+        level = policy.evaluate(76, level)
 
         assertEquals(ThermalLevel.HOT, level)
     }
@@ -34,7 +34,7 @@ class ThermalThrottlePolicyTest {
         val policy = ThermalThrottlePolicy()
         var level = ThermalLevel.WARM
 
-        repeat(3) { level = policy.evaluate(86, level) }
+        repeat(3) { level = policy.evaluate(75, level) }
 
         assertEquals(ThermalLevel.HOT, level)
     }
@@ -43,7 +43,7 @@ class ThermalThrottlePolicyTest {
         val policy = ThermalThrottlePolicy()
         var level = ThermalLevel.WARM
 
-        repeat(3) { level = policy.evaluate(78, level) }
+        repeat(3) { level = policy.evaluate(68, level) }
 
         assertEquals(ThermalLevel.NORMAL, level)
     }
@@ -52,9 +52,9 @@ class ThermalThrottlePolicyTest {
         val policy = ThermalThrottlePolicy()
         var level = ThermalLevel.HOT
 
-        repeat(3) { level = policy.evaluate(84, level) }
+        repeat(3) { level = policy.evaluate(74, level) }
         assertEquals(ThermalLevel.HOT, level)
-        repeat(3) { level = policy.evaluate(78, level) }
+        repeat(3) { level = policy.evaluate(68, level) }
 
         assertEquals(ThermalLevel.NORMAL, level)
     }
@@ -63,10 +63,10 @@ class ThermalThrottlePolicyTest {
         val policy = ThermalThrottlePolicy()
         var level = ThermalLevel.NORMAL
 
-        level = policy.evaluate(86, level)
-        level = policy.evaluate(86, level)
+        level = policy.evaluate(75, level)
+        level = policy.evaluate(75, level)
         level = policy.evaluate(null, level)
-        level = policy.evaluate(86, level)
+        level = policy.evaluate(75, level)
 
         assertEquals(ThermalLevel.NORMAL, level)
     }
@@ -75,11 +75,20 @@ class ThermalThrottlePolicyTest {
         val policy = ThermalThrottlePolicy()
         var level = ThermalLevel.NORMAL
 
-        level = policy.evaluate(82, level)
-        level = policy.evaluate(82, level)
-        level = policy.evaluate(79, level)
-        level = policy.evaluate(82, level)
+        level = policy.evaluate(70, level)
+        level = policy.evaluate(70, level)
+        level = policy.evaluate(69, level)
+        level = policy.evaluate(70, level)
 
         assertEquals(ThermalLevel.NORMAL, level)
+    }
+
+    @Test fun keepsWarmInsideTheRecoveryHysteresisBand() {
+        val policy = ThermalThrottlePolicy()
+        var level = ThermalLevel.WARM
+
+        repeat(3) { level = policy.evaluate(69, level) }
+
+        assertEquals(ThermalLevel.WARM, level)
     }
 }

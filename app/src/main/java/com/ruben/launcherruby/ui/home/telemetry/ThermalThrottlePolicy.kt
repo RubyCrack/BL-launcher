@@ -3,9 +3,9 @@ package com.ruben.launcherruby.ui.home.telemetry
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 
 internal class ThermalThrottlePolicy(
-    private val warmAtC: Int = 80,
-    private val hotAtC: Int = 85,
-    private val recoverAtC: Int = 78,
+    private val warmAtC: Int = 70,
+    private val hotAtC: Int = 75,
+    private val recoverAtC: Int = 68,
     private val requiredReadings: Int = 3
 ) {
     private var pendingTarget: ThermalLevel? = null

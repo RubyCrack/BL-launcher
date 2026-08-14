@@ -46,35 +46,21 @@ class HomeHmiSafetyController(
         val dir = File("/sys/class/thermal/")
         if (!dir.exists()) return null
 
-        var maxTemp: Int? = null
         try {
             val zones = dir.listFiles { file -> file.name.startsWith("thermal_zone") } ?: return null
-            for (zone in zones) {
-                val reading = processThermalZone(zone) ?: continue
-                if (reading.isCpuOrSoc) return reading.value
-                if (maxTemp == null || reading.value > maxTemp) maxTemp = reading.value
-            }
+            return ThermalZonePolicy.select(zones.map(::readThermalZone))
         } catch (_: Exception) {
-            return maxTemp
+            return null
         }
-        return maxTemp
     }
 
-    private data class ThermalReading(val value: Int, val isCpuOrSoc: Boolean)
+    private fun readThermalZone(zone: File): ThermalZonePolicy.Zone = ThermalZonePolicy.Zone(
+        type = readZoneFile(zone, "type"),
+        rawTemperature = readZoneFile(zone, "temp")
+    )
 
-    private fun processThermalZone(zone: File): ThermalReading? {
-        val tempFile = File(zone, "temp")
-        val typeFile = File(zone, "type")
-        if (!tempFile.exists()) return null
-
-        val rawTemp = tempFile.readText().trim().toIntOrNull() ?: return null
-        val type = if (typeFile.exists()) typeFile.readText().trim().lowercase() else ""
-        val temp = if (rawTemp > 1_000) rawTemp / 1_000 else rawTemp
-        if (temp !in 0..150) return null
-
-        val isCpuOrSoc = type.contains("cpu") || type.contains("soc") || type.contains("mtktsc")
-        return ThermalReading(temp, isCpuOrSoc)
-    }
+    private fun readZoneFile(zone: File, name: String): String? =
+        runCatching { File(zone, name).readText() }.getOrNull()
 
     private companion object {
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
