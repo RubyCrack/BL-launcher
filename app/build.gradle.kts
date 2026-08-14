@@ -1,6 +1,5 @@
 import java.util.Properties
 
-// Carga local.properties para leer la API key sin exponerla en el repositorio
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) load(file.inputStream())
