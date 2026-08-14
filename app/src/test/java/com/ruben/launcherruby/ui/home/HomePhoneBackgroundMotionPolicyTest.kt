@@ -12,7 +12,19 @@ class HomePhoneBackgroundMotionPolicyTest {
         assertFalse(
             HomePhoneBackgroundMotionPolicy.shouldAnimate(
                 ambientMotionEnabled = true,
-                thermalLevel = ThermalLevel.HOT
+                thermalLevel = ThermalLevel.HOT,
+                motionSuppressedBySpeed = false
+            )
+        )
+    }
+
+    @Test
+    fun drivingMotionSuppressionBlocksPhoneBackgroundDuringRecovery() {
+        assertFalse(
+            HomePhoneBackgroundMotionPolicy.shouldAnimate(
+                ambientMotionEnabled = true,
+                thermalLevel = ThermalLevel.NORMAL,
+                motionSuppressedBySpeed = true
             )
         )
     }
@@ -22,13 +34,15 @@ class HomePhoneBackgroundMotionPolicyTest {
         assertTrue(
             HomePhoneBackgroundMotionPolicy.shouldAnimate(
                 ambientMotionEnabled = true,
-                thermalLevel = ThermalLevel.WARM
+                thermalLevel = ThermalLevel.WARM,
+                motionSuppressedBySpeed = false
             )
         )
         assertFalse(
             HomePhoneBackgroundMotionPolicy.shouldAnimate(
                 ambientMotionEnabled = false,
-                thermalLevel = ThermalLevel.NORMAL
+                thermalLevel = ThermalLevel.NORMAL,
+                motionSuppressedBySpeed = false
             )
         )
     }

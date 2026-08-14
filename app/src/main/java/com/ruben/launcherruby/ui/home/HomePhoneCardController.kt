@@ -35,6 +35,7 @@ class HomePhoneCardController(
     private val themeNameProvider: () -> String?,
     private val motionAmbientProvider: () -> Boolean,
     private val thermalLevelProvider: () -> ThermalLevel,
+    private val motionSuppressedBySpeedProvider: () -> Boolean,
     private val onVisibilityChanged: () -> Unit = {}
 ) {
     private var job: Job? = null
@@ -104,7 +105,8 @@ class HomePhoneCardController(
             if (
                 HomePhoneBackgroundMotionPolicy.shouldAnimate(
                     ambientMotionEnabled = motionAmbientProvider(),
-                    thermalLevel = thermalLevelProvider()
+                    thermalLevel = thermalLevelProvider(),
+                    motionSuppressedBySpeed = motionSuppressedBySpeedProvider()
                 )
             ) {
                 background.reanudarAnimador()

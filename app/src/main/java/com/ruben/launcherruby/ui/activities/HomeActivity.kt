@@ -499,7 +499,7 @@ class HomeActivity : AppCompatActivity() {
             }
         )
     }
-    private val phoneCardController by lazy {
+    private val phoneCardController: HomePhoneCardController by lazy {
         HomePhoneCardController(
             phoneWidgetProvider = { views.phoneWidget },
             musicWidgetProvider = { views.musicWidget },
@@ -514,6 +514,9 @@ class HomeActivity : AppCompatActivity() {
                     ultimoReverseActive != true
             },
             thermalLevelProvider = { LauncherEventBus.health.value.thermalLevel },
+            motionSuppressedBySpeedProvider = {
+                thermalBudgetController.motionSuppressedBySpeed
+            },
             onVisibilityChanged = { publishFrameMetricsSection() }
         )
     }

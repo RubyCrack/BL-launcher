@@ -27,14 +27,21 @@ class HomeThermalProtectionContractTest {
     @Test
     fun hotThermalStateIsInjectedAndPausesPhoneBackgroundCentrally() {
         val thermalBudget = kotlinBlock(homeActivity, "private val thermalBudgetController by lazy")
-        val phoneCard = kotlinBlock(homeActivity, "private val phoneCardController by lazy")
+        val phoneCard = kotlinBlock(homeActivity, "private val phoneCardController:")
 
         assertTrue(phoneCard.contains("thermalLevelProvider = { LauncherEventBus.health.value.thermalLevel }"))
+        assertTrue(phoneCard.contains(
+            "motionSuppressedBySpeedProvider = { thermalBudgetController.motionSuppressedBySpeed }"
+        ))
         assertTrue(thermalBudget.contains("views.phoneAnimatedBackground?.pausarAnimador()"))
         assertTrue(thermalBudget.contains("phoneCardController.onMotionPolicyChanged()"))
         assertTrue(phoneController.contains("thermalLevelProvider: () -> ThermalLevel"))
+        assertTrue(phoneController.contains("motionSuppressedBySpeedProvider: () -> Boolean"))
         assertTrue(phoneController.contains("fun onMotionPolicyChanged()"))
         assertTrue(phoneController.contains("HomePhoneBackgroundMotionPolicy.shouldAnimate("))
+        assertTrue(phoneController.contains(
+            "motionSuppressedBySpeed = motionSuppressedBySpeedProvider()"
+        ))
         assertTrue(kotlinBlock(homeActivity, "private fun aplicarEstadoMarchaAtras(")
             .contains("phoneCardController.onMotionPolicyChanged()"))
         assertTrue(kotlinBlock(homeActivity, "private fun aplicarPreferenciaMovimiento()")

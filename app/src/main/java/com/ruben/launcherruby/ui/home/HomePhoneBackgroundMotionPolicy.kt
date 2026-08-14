@@ -5,6 +5,9 @@ import com.ruben.launcherruby.core.thermal.ThermalLevel
 internal object HomePhoneBackgroundMotionPolicy {
     fun shouldAnimate(
         ambientMotionEnabled: Boolean,
-        thermalLevel: ThermalLevel
-    ): Boolean = ambientMotionEnabled && thermalLevel != ThermalLevel.HOT
+        thermalLevel: ThermalLevel,
+        motionSuppressedBySpeed: Boolean
+    ): Boolean = ambientMotionEnabled &&
+        thermalLevel != ThermalLevel.HOT &&
+        !motionSuppressedBySpeed
 }
