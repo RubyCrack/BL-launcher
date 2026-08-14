@@ -27,7 +27,7 @@ class HomeMemoryOptimizerTest {
         assertEquals(emptyList<String>(), backend.requestedPackages)
     }
 
-    @Test fun missingNotificationAccessAlsoStopsStrictMode() = runBlocking {
+    @Test fun strictModeCanUseProcessSafetyWithoutNotificationAccess() = runBlocking {
         val packageName = "com.example.old"
         val backend = FakeMemoryOptimizationBackend(
             processReads = mutableListOf(listOf(ProcessSnapshot(listOf(packageName), 400))),
@@ -36,8 +36,8 @@ class HomeMemoryOptimizerTest {
             hasNotificationAccess = false
         )
         val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
-        assertEquals(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, result.status)
-        assertEquals(emptyList<String>(), backend.requestedPackages)
+        assertEquals(HomeMemoryOptimizationStatus.COMPLETED, result.status)
+        assertEquals(listOf(packageName), backend.requestedPackages)
     }
 
     @Test fun unreadableUsageDataFailsClosed() = runBlocking {

@@ -38,6 +38,7 @@ class NotificationReceiver : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        weakInstance = WeakReference(this)
         connected = true
     }
 

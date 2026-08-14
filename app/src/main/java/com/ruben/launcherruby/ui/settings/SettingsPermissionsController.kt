@@ -17,6 +17,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.databinding.TabGeneralPermisosBinding
+import com.ruben.launcherruby.core.notifications.NotificationReceiver
 
 class SettingsPermissionsController(
     private val activity: AppCompatActivity
@@ -181,7 +182,8 @@ class SettingsPermissionsController(
         ) ?: return false
 
         return enabledListeners.split(":").any { flattenedName ->
-            ComponentName.unflattenFromString(flattenedName)?.packageName == activity.packageName
+            ComponentName.unflattenFromString(flattenedName) ==
+                ComponentName(activity, NotificationReceiver::class.java)
         }
     }
 

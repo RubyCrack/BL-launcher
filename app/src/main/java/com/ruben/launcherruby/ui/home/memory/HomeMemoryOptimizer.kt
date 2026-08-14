@@ -65,7 +65,9 @@ internal class HomeMemoryOptimizer(
         } else {
             MemoryDiscoveryMode.LIMITED_COMPATIBILITY
         }
-        if (!runCatching(backend::hasNotificationAccess).getOrDefault(false)) {
+        if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY &&
+            !runCatching(backend::hasNotificationAccess).getOrDefault(false)
+        ) {
             return stopped(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, mode)
         }
 
@@ -90,9 +92,14 @@ internal class HomeMemoryOptimizer(
         }.getOrNull() ?: run {
             return stopped(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
         }
-        val notifying = runCatching(backend::activeNotificationPackages).getOrElse {
-            return stopped(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
-        }
+        val notifying = if (runCatching(backend::hasNotificationAccess).getOrDefault(false)) {
+            runCatching(backend::activeNotificationPackages).getOrElse {
+                if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY) {
+                    return stopped(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
+                }
+                emptySet()
+            }
+        } else emptySet()
         val memoryBefore = readAvailableMemory()
         val candidates = HomeMemoryOptimizationPolicy.selectCandidates(
             processes = processes,
@@ -123,14 +130,19 @@ internal class HomeMemoryOptimizer(
                 finalStatus = HomeMemoryOptimizationStatus.UNSUPPORTED
                 break
             }
-            if (!runCatching(backend::hasNotificationAccess).getOrDefault(false)) {
+            val notificationAccess = runCatching(backend::hasNotificationAccess).getOrDefault(false)
+            if (!notificationAccess && mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY) {
                 finalStatus = HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED
                 break
             }
-            val currentNotifications = runCatching(backend::activeNotificationPackages).getOrNull()
+            val currentNotifications = if (notificationAccess) {
+                runCatching(backend::activeNotificationPackages).getOrNull()
+            } else emptySet()
             if (currentNotifications == null) {
-                finalStatus = HomeMemoryOptimizationStatus.UNSUPPORTED
-                break
+                if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY) {
+                    finalStatus = HomeMemoryOptimizationStatus.UNSUPPORTED
+                    break
+                }
             }
             val currentProcesses = if (mode == MemoryDiscoveryMode.STRICT_PROCESS) {
                 runCatching(backend::runningProcesses).getOrNull() ?: continue
