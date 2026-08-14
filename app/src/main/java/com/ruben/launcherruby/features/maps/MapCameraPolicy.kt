@@ -92,10 +92,10 @@ class MapCameraPolicy {
 
         private val calibrationPoints = listOf(
             CalibrationPoint(speedKmh = 0f, zoom = 17.4f, forwardDistanceM = 0f),
-            CalibrationPoint(speedKmh = 20f, zoom = 17.2f, forwardDistanceM = 25f),
-            CalibrationPoint(speedKmh = 50f, zoom = 16.7f, forwardDistanceM = 60f),
-            CalibrationPoint(speedKmh = 90f, zoom = 16.1f, forwardDistanceM = 110f),
-            CalibrationPoint(speedKmh = 120f, zoom = 15.7f, forwardDistanceM = 150f)
+            CalibrationPoint(speedKmh = 20f, zoom = 17.2f, forwardDistanceM = 15f),
+            CalibrationPoint(speedKmh = 50f, zoom = 16.7f, forwardDistanceM = 35f),
+            CalibrationPoint(speedKmh = 90f, zoom = 16.1f, forwardDistanceM = 60f),
+            CalibrationPoint(speedKmh = 120f, zoom = 15.7f, forwardDistanceM = 80f)
         )
     }
 }

@@ -12,11 +12,11 @@ class MapCameraPolicyTest {
     @Test
     fun resolve_returnsExactCalibrationProfiles() {
         assertProfile(0f, zoom = 17.4f, distanceM = 0f, directional = false)
-        assertProfile(20f, zoom = 17.2f, distanceM = 25f, directional = true)
-        assertProfile(50f, zoom = 16.7f, distanceM = 60f, directional = true)
-        assertProfile(90f, zoom = 16.1f, distanceM = 110f, directional = true)
-        assertProfile(120f, zoom = 15.7f, distanceM = 150f, directional = true)
-        assertProfile(160f, zoom = 15.7f, distanceM = 150f, directional = true)
+        assertProfile(20f, zoom = 17.2f, distanceM = 15f, directional = true)
+        assertProfile(50f, zoom = 16.7f, distanceM = 35f, directional = true)
+        assertProfile(90f, zoom = 16.1f, distanceM = 60f, directional = true)
+        assertProfile(120f, zoom = 15.7f, distanceM = 80f, directional = true)
+        assertProfile(160f, zoom = 15.7f, distanceM = 80f, directional = true)
     }
 
     @Test
@@ -24,7 +24,7 @@ class MapCameraPolicyTest {
         val profile = policy.resolve(speedKmh = 40f)
 
         assertEquals(16.9f, profile.zoom, 0.001f)
-        assertEquals(48.333f, profile.forwardDistanceM, 0.001f)
+        assertEquals(28.333f, profile.forwardDistanceM, 0.001f)
         assertEquals(0f, profile.tiltDegrees, 0f)
         assertTrue(profile.usesDirectionalFollow)
     }

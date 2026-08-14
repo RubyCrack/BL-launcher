@@ -70,9 +70,29 @@ class MapMarkerFrameResolverTest {
             lastRenderedLongitude = 0.0
         )
 
-        assertEquals(360f, frame.bearing, 0.001f)
+        assertEquals(0f, frame.bearing, 0.001f)
         assertEquals(0.5, frame.latitude, 0.000001)
         assertEquals(0.5, frame.longitude, 0.000001)
+    }
+
+    @Test
+    fun bearingThresholdUsesCircularAngularDistance() {
+        val frame = MapMarkerFrame()
+        resolver.resolveInto(
+            output = frame,
+            fromLatitude = 0.0,
+            fromLongitude = 0.0,
+            toLatitude = 0.0,
+            toLongitude = 0.0,
+            fromBearing = 350f,
+            toBearing = 10f,
+            fraction = 0.5f,
+            lastRenderedBearing = 359f,
+            lastRenderedLatitude = 0.0,
+            lastRenderedLongitude = 0.0
+        )
+
+        assertFalse(frame.updateBearing)
     }
 
     @Test

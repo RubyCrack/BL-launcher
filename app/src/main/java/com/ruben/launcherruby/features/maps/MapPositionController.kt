@@ -27,8 +27,17 @@ internal class MapPositionController(
 
     fun resolveTick(nowMs: Long, gpsSpeedMps: Float, inferredDistanceM: Float) {
         val deltaMs = nowMs - lastTickMs
-        val inferredSpeedMps = if (lastTickMs > 0L && deltaMs > 0L) {
-            inferredDistanceM / (deltaMs / 1_000f)
+        val gpsSpeed = gpsSpeedMps.takeIf { it.isFinite() && it >= 0f } ?: 0f
+        val inferredSpeedMps = if (lastTickMs > 0L && deltaMs >= MIN_INFERENCE_INTERVAL_MS) {
+            val elapsedSeconds = deltaMs / 1_000f
+            val rawInferredSpeed = inferredDistanceM
+                .takeIf { it.isFinite() && it >= 0f }
+                ?.div(elapsedSeconds)
+                ?: 0f
+            val maximumInferredSpeed = effectiveSpeedMps +
+                elapsedSeconds * MAX_ACCELERATION_MPS2 +
+                INFERENCE_UNCERTAINTY_MPS
+            rawInferredSpeed.coerceAtMost(maximumInferredSpeed)
         } else {
             0f
         }
@@ -36,7 +45,7 @@ internal class MapPositionController(
             animationDurationMs = deltaMs.coerceIn(minAnimationDurationMs, maxAnimationDurationMs)
         }
         lastTickMs = nowMs
-        effectiveSpeedMps = max(gpsSpeedMps, inferredSpeedMps)
+        effectiveSpeedMps = max(gpsSpeed, inferredSpeedMps)
     }
 
     fun shouldAnimateMarker(speedMps: Float, distanceToTargetM: Float): Boolean =
@@ -66,5 +75,11 @@ internal class MapPositionController(
     ): Boolean {
         val movementThreshold = if (calm) calmCameraMovementThresholdM else cameraMovementThresholdM
         return distanceM >= movementThreshold || bearingDeltaDegrees >= cameraBearingThresholdDegrees
+    }
+
+    private companion object {
+        private const val MIN_INFERENCE_INTERVAL_MS = 100L
+        private const val MAX_ACCELERATION_MPS2 = 10f
+        private const val INFERENCE_UNCERTAINTY_MPS = 2f
     }
 }

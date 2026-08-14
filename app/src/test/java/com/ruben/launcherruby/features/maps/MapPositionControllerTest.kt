@@ -16,7 +16,7 @@ class MapPositionControllerTest {
     }
 
     @Test
-    fun tick_usesInferredSpeedAndClampsAnimationDuration() {
+    fun tick_ignoresTinyInferenceAndClampsAnimationDuration() {
         val controller = controller()
         controller.resolveTick(nowMs = 1_000L, gpsSpeedMps = 0f, inferredDistanceM = 0f)
 
@@ -26,8 +26,50 @@ class MapPositionControllerTest {
             inferredDistanceM = 1f
         )
 
-        assertEquals(20f, controller.effectiveSpeedMps)
+        assertEquals(2f, controller.effectiveSpeedMps)
         assertEquals(100L, controller.animationDurationMs)
+    }
+
+    @Test
+    fun tick_boundsInferredSpeedFromPreviousEffectiveSpeed() {
+        val controller = controller()
+        controller.resolveTick(nowMs = 1_000L, gpsSpeedMps = 4f, inferredDistanceM = 0f)
+
+        controller.resolveTick(
+            nowMs = 2_000L,
+            gpsSpeedMps = 1f,
+            inferredDistanceM = 1_000f
+        )
+
+        assertEquals(16f, controller.effectiveSpeedMps)
+    }
+
+    @Test
+    fun tick_preservesGpsSpeedWhenItExceedsInferredSpeedBound() {
+        val controller = controller()
+        controller.resolveTick(nowMs = 1_000L, gpsSpeedMps = 4f, inferredDistanceM = 0f)
+
+        controller.resolveTick(
+            nowMs = 2_000L,
+            gpsSpeedMps = 30f,
+            inferredDistanceM = 1_000f
+        )
+
+        assertEquals(30f, controller.effectiveSpeedMps)
+    }
+
+    @Test
+    fun tick_doesNotInferSpeedForNonPositiveIntervals() {
+        val controller = controller()
+        controller.resolveTick(nowMs = 1_000L, gpsSpeedMps = 4f, inferredDistanceM = 0f)
+
+        controller.resolveTick(
+            nowMs = 1_000L,
+            gpsSpeedMps = 1f,
+            inferredDistanceM = 1_000f
+        )
+
+        assertEquals(1f, controller.effectiveSpeedMps)
     }
 
     @Test
