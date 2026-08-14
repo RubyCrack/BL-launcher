@@ -64,6 +64,10 @@ class PrefsScopeTest {
         }
     }
 
+    @Test fun memoryInactivity_isGlobal() {
+        assertTrue(Prefs.Key.MEMORY_INACTIVITY in PrefsScope.GLOBAL)
+    }
+
     @Test fun isProfile_coincideConElConjuntoProfiled() {
         clavesDeclaradas().forEach { key ->
             assertEquals(key in PrefsScope.PROFILED, PrefsScope.isProfile(key))

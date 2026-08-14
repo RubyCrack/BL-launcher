@@ -132,6 +132,7 @@ object PrefsScope {
         Prefs.Key.RADIO_REAL_MODE,
         Prefs.Key.THERMAL_WATCHDOG_ON,
         Prefs.Key.AUTO_START_CAN_LOG,
+        Prefs.Key.MEMORY_INACTIVITY,
         Prefs.Key.ANDROID_TWEAKS_STEP,
         Prefs.Key.ANDROID_TWEAKS_REVIEWED
     )
