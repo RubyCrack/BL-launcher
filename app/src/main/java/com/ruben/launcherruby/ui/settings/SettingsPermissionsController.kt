@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -9,6 +10,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.view.View
 import android.widget.TextView
@@ -21,6 +23,13 @@ class SettingsPermissionsController(
 ) {
 
     fun bind(binding: TabGeneralPermisosBinding) {
+        configureSpecialPermissionRow(
+            binding.rowUsageAccess,
+            binding.estadoUsageAccess,
+            binding.btnUsageAccess,
+            ::hasUsageAccess,
+            ::openUsageAccessSettings
+        )
         configureRuntimePermissionRow(
             binding.rowUbicacion,
             binding.estadoUbicacion,
@@ -178,6 +187,19 @@ class SettingsPermissionsController(
 
     private fun openNotificationListenerSettings() {
         activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
+    private fun hasUsageAccess(): Boolean {
+        val appOps = activity.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        return appOps.checkOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            activity.packageName
+        ) == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun openUsageAccessSettings() {
+        activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
     }
 
     private fun isIgnoringBatteryOptimizations(): Boolean {

@@ -16,6 +16,7 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.crash.AppErrorLog
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.databinding.TabGeneralAboutBinding
 import com.ruben.launcherruby.databinding.TabGeneralExitBinding
 import com.ruben.launcherruby.databinding.TabGeneralRadioBinding
@@ -167,6 +168,14 @@ class SettingsGeneralController(
     }
 
     fun bindExit(binding: TabGeneralExitBinding) {
+        val preferences = activity.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE)
+        SettingsMemoryOptimizerController(
+            activity,
+            SettingsMemoryOptimizerState(
+                current = { preferences.getString(Prefs.Key.MEMORY_INACTIVITY, Prefs.Default.MEMORY_INACTIVITY) },
+                persist = { preferences.edit().putString(Prefs.Key.MEMORY_INACTIVITY, it).apply() }
+            )
+        ).bind(binding)
         binding.btnAndroidSettings.setOnClickListener {
             activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
         }

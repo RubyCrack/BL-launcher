@@ -21,6 +21,26 @@
             android:layout_marginBottom="24dp"/>
 
         <LinearLayout
+            android:id="@+id/rowUsageAccess"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_toggle_container"
+            android:paddingHorizontal="16dp"
+            android:layout_marginBottom="12dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="Acceso de uso" android:textColor="#FFFFFF"
+                android:textSize="18sp" android:textStyle="bold" android:fontFamily="@font/montserrat" />
+            <TextView android:id="@+id/estadoUsageAccess" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:text="●" android:textSize="22sp" />
+            <TextView android:id="@+id/btnUsageAccess" android:layout_width="wrap_content"
+                android:layout_height="44dp" android:layout_marginStart="16dp" android:text="Abrir"
+                android:gravity="center" android:paddingHorizontal="20dp" android:textColor="#AAFFFFFF"
+                android:background="@drawable/bg_toggle_container" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/rowUbicacion"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
