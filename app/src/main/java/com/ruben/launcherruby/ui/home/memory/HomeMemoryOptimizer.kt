@@ -275,12 +275,11 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
         }
 
     override fun activeNotificationPackages(): Set<String> =
-        check(NotificationReceiver.isConnected()) {
-            "Notification listener is not connected"
-        }.let {
-            checkNotNull(NotificationReceiver.getInstance()).activeNotifications
-                .orEmpty()
-                .mapTo(linkedSetOf()) { it.packageName }
+        NotificationReceiver.notificationSnapshot().let { snapshot ->
+            check(snapshot.connected) {
+                "Notification listener is not connected"
+            }
+            snapshot.activePackages
         }
 
     override fun nowEpochMs(): Long = System.currentTimeMillis()
