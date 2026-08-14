@@ -1,53 +1,156 @@
 package com.ruben.launcherruby.ui.home.memory
 
 import android.app.ActivityManager
+import android.app.AppOpsManager
+import android.app.usage.UsageStatsManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Process
+import android.provider.Settings
+import android.util.Log
+import com.ruben.launcherruby.core.notifications.NotificationReceiver
 import kotlinx.coroutines.delay
+
+internal enum class HomeMemoryOptimizationStatus {
+    COMPLETED,
+    USAGE_ACCESS_REQUIRED,
+    NOTIFICATION_ACCESS_REQUIRED,
+    UNSUPPORTED
+}
 
 internal data class HomeMemoryOptimizationResult(
     val requestedPackageCount: Int,
     val reclaimedBytes: Long,
-    val failedRequestCount: Int = 0
+    val failedRequestCount: Int = 0,
+    val status: HomeMemoryOptimizationStatus = HomeMemoryOptimizationStatus.COMPLETED,
+    val mode: MemoryDiscoveryMode? = null
 )
 
 internal interface HomeMemoryOptimizationBackend {
     val cachedImportanceThreshold: Int
+    val launcherPackageName: String
+    val apiLevel: Int
+    val securityPatch: String
 
     fun runningProcesses(): List<ProcessSnapshot>
     fun application(packageName: String): ApplicationSnapshot?
+    fun installedApplications(): List<ApplicationSnapshot>
+    fun lastUsedByPackage(startEpochMs: Long, endEpochMs: Long): Map<String, Long>?
+    fun hasUsageAccess(): Boolean
+    fun hasNotificationAccess(): Boolean
+    fun activeNotificationPackages(): Set<String>
+    fun nowEpochMs(): Long
     fun availableMemoryBytes(): Long
-    fun isPackageStillCached(packageName: String): Boolean
     fun requestCleanup(packageName: String)
     suspend fun awaitReclaim()
+    fun logDecision(message: String) = Unit
 }
 
 internal class HomeMemoryOptimizer(
     private val backend: HomeMemoryOptimizationBackend
 ) {
-    suspend fun optimize(protectedPackages: Set<String>): HomeMemoryOptimizationResult {
+    suspend fun optimize(
+        protectedPackages: () -> Set<String>,
+        inactivityOptionId: String
+    ): HomeMemoryOptimizationResult {
+        if (!runCatching(backend::hasUsageAccess).getOrDefault(false)) {
+            return stopped(HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED)
+        }
+
+        val processes = runCatching(backend::runningProcesses).getOrDefault(emptyList())
+        val mode = if (hasForeignProcess(processes)) {
+            MemoryDiscoveryMode.STRICT_PROCESS
+        } else {
+            MemoryDiscoveryMode.LIMITED_COMPATIBILITY
+        }
+        if (!runCatching(backend::hasNotificationAccess).getOrDefault(false)) {
+            return stopped(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, mode)
+        }
+
+        val now = runCatching(backend::nowEpochMs).getOrElse {
+            return stopped(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
+        }
+        val threshold = HomeMemoryInactivityPolicy.durationMs(inactivityOptionId)
+        val applications = when (mode) {
+            MemoryDiscoveryMode.STRICT_PROCESS -> processes
+                .flatMapTo(linkedSetOf()) { it.packageNames }
+                .mapNotNull { packageName ->
+                    runCatching { backend.application(packageName.trim()) }.getOrNull()
+                }
+            MemoryDiscoveryMode.LIMITED_COMPATIBILITY -> runCatching {
+                backend.installedApplications()
+            }.getOrElse {
+                return stopped(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
+            }
+        }.associateBy(ApplicationSnapshot::packageName)
+        val lastUsed = runCatching {
+            backend.lastUsedByPackage(now - threshold, now)
+        }.getOrNull() ?: run {
+            return stopped(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
+        }
+        val notifying = runCatching(backend::activeNotificationPackages).getOrElse {
+            return stopped(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
+        }
         val memoryBefore = readAvailableMemory()
-        val processes = backend.runningProcesses()
-        val packageNames = processes
-            .flatMapTo(linkedSetOf()) { process -> process.packageNames }
-            .mapTo(linkedSetOf()) { packageName -> packageName.trim() }
-        val applications = packageNames.mapNotNull { packageName ->
-            runCatching { backend.application(packageName) }
-                .getOrNull()
-                ?.let { application -> packageName to application }
-        }.toMap()
         val candidates = HomeMemoryOptimizationPolicy.selectCandidates(
             processes = processes,
             applications = applications,
-            protectedPackages = protectedPackages,
-            cachedImportanceThreshold = backend.cachedImportanceThreshold
+            lastUsedByPackage = lastUsed,
+            protectedPackages = protectedPackages(),
+            activeNotificationPackages = notifying,
+            cachedImportanceThreshold = backend.cachedImportanceThreshold,
+            nowEpochMs = now,
+            inactivityThresholdMs = threshold,
+            mode = mode
         )
 
+        backend.logDecision(
+            "mode=$mode candidates=${candidates.size} api=${backend.apiLevel} patch=${backend.securityPatch}"
+        )
         var acceptedRequests = 0
         var failedRequests = 0
-        candidates.forEach { packageName ->
-            if (!backend.isPackageStillCached(packageName)) return@forEach
+        var finalStatus = HomeMemoryOptimizationStatus.COMPLETED
+        for (packageName in candidates) {
+            val currentNow = runCatching(backend::nowEpochMs).getOrNull()
+            val currentUsage = currentNow?.let { timestamp ->
+                runCatching {
+                    backend.lastUsedByPackage(timestamp - threshold, timestamp)
+                }.getOrNull()
+            }
+            if (currentNow == null || currentUsage == null) {
+                finalStatus = HomeMemoryOptimizationStatus.UNSUPPORTED
+                break
+            }
+            if (!runCatching(backend::hasNotificationAccess).getOrDefault(false)) {
+                finalStatus = HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED
+                break
+            }
+            val currentNotifications = runCatching(backend::activeNotificationPackages).getOrNull()
+            if (currentNotifications == null) {
+                finalStatus = HomeMemoryOptimizationStatus.UNSUPPORTED
+                break
+            }
+            val currentProcesses = if (mode == MemoryDiscoveryMode.STRICT_PROCESS) {
+                runCatching(backend::runningProcesses).getOrNull() ?: continue
+            } else {
+                emptyList()
+            }
+            val stillEligible = HomeMemoryOptimizationPolicy.selectCandidates(
+                processes = currentProcesses,
+                applications = mapOfNotNull(packageName, applications[packageName]),
+                lastUsedByPackage = currentUsage,
+                protectedPackages = protectedPackages(),
+                activeNotificationPackages = currentNotifications.orEmpty(),
+                cachedImportanceThreshold = backend.cachedImportanceThreshold,
+                nowEpochMs = currentNow,
+                inactivityThresholdMs = threshold,
+                mode = mode
+            ).contains(packageName)
+            if (!stillEligible) continue
+            val ageMs = lastUsed[packageName]?.let { now - it }
+            backend.logDecision("request=$packageName age=${ageBucket(ageMs, threshold)} mode=$mode")
             if (runCatching { backend.requestCleanup(packageName) }.isSuccess) {
                 acceptedRequests += 1
             } else {
@@ -65,12 +168,43 @@ internal class HomeMemoryOptimizer(
         return HomeMemoryOptimizationResult(
             requestedPackageCount = acceptedRequests,
             reclaimedBytes = reclaimedBytes,
-            failedRequestCount = failedRequests
+            failedRequestCount = failedRequests,
+            status = finalStatus,
+            mode = mode
         )
     }
 
+    suspend fun optimize(protectedPackages: Set<String>): HomeMemoryOptimizationResult =
+        optimize({ protectedPackages }, HomeMemoryInactivityPolicy.DEFAULT_ID)
+
+    private fun stopped(
+        status: HomeMemoryOptimizationStatus,
+        mode: MemoryDiscoveryMode? = null
+    ) = HomeMemoryOptimizationResult(0, 0L, status = status, mode = mode)
+
+    private fun hasForeignProcess(processes: List<ProcessSnapshot>): Boolean =
+        processes.any { process ->
+            process.packageNames.any { it.isNotBlank() && it.trim() != backend.launcherPackageName }
+        }
+
     private fun readAvailableMemory(): Long =
         runCatching(backend::availableMemoryBytes).getOrDefault(0L)
+
+    private fun Iterable<String>.normalized(): Set<String> =
+        mapTo(hashSetOf(), String::trim).filterTo(hashSetOf(), String::isNotBlank)
+
+    private fun mapOfNotNull(
+        packageName: String,
+        application: ApplicationSnapshot?
+    ): Map<String, ApplicationSnapshot> =
+        application?.let { mapOf(packageName to it) }.orEmpty()
+
+    private fun ageBucket(ageMs: Long?, thresholdMs: Long): String = when {
+        ageMs == null -> "unknown"
+        ageMs < thresholdMs -> "recent"
+        ageMs < thresholdMs * 2 -> "stale"
+        else -> "very_stale"
+    }
 }
 
 internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
@@ -79,38 +213,65 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
     private val appContext = context.applicationContext
     private val activityManager =
         appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    private val appOpsManager = appContext.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+    private val usageStatsManager =
+        appContext.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
     private val packageManager = appContext.packageManager
 
     override val cachedImportanceThreshold: Int =
         ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
+    override val launcherPackageName: String = appContext.packageName
+    override val apiLevel: Int = Build.VERSION.SDK_INT
+    override val securityPatch: String = Build.VERSION.SECURITY_PATCH.orEmpty()
 
     override fun runningProcesses(): List<ProcessSnapshot> =
-        checkNotNull(activityManager.runningAppProcesses) {
-            "Running process information is unavailable"
-        }.map { process ->
-            ProcessSnapshot(
-                packageNames = process.pkgList?.toList().orEmpty(),
-                importance = process.importance
-            )
+        activityManager.runningAppProcesses.orEmpty().map { process ->
+            ProcessSnapshot(process.pkgList?.toList().orEmpty(), process.importance)
         }
 
-    @Suppress("DEPRECATION")
     override fun application(packageName: String): ApplicationSnapshot? =
-        runCatching {
-            packageManager.getPackageInfo(packageName, PackageManager.GET_SERVICES)
-        }
+        runCatching { packageManager.getApplicationInfo(packageName, 0) }
             .getOrNull()
-            ?.let { packageInfo ->
-                val info = packageInfo.applicationInfo ?: return@let null
-                ApplicationSnapshot(
-                    packageName = packageName,
-                    isSystemApp = info.flags and ApplicationInfo.FLAG_SYSTEM != 0,
-                    isUpdatedSystemApp =
-                        info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0,
-                    enabled = info.enabled,
-                    hasDeclaredServices = !packageInfo.services.isNullOrEmpty()
-                )
-            }
+            ?.toSnapshot()
+
+    @Suppress("DEPRECATION")
+    override fun installedApplications(): List<ApplicationSnapshot> =
+        packageManager.getInstalledApplications(0).map { info -> info.toSnapshot() }
+
+    override fun lastUsedByPackage(startEpochMs: Long, endEpochMs: Long): Map<String, Long>? =
+        usageStatsManager.queryUsageStats(
+            UsageStatsManager.INTERVAL_BEST,
+            startEpochMs,
+            endEpochMs
+        )?.associate { stats -> stats.packageName to stats.lastTimeUsed }
+
+    @Suppress("DEPRECATION")
+    override fun hasUsageAccess(): Boolean =
+        appOpsManager.checkOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            launcherPackageName
+        ) == AppOpsManager.MODE_ALLOWED
+
+    override fun hasNotificationAccess(): Boolean =
+        Settings.Secure.getString(
+            appContext.contentResolver,
+            "enabled_notification_listeners"
+        ).orEmpty().split(':').any { flattened ->
+            ComponentName.unflattenFromString(flattened) ==
+                ComponentName(appContext, NotificationReceiver::class.java)
+        }
+
+    override fun activeNotificationPackages(): Set<String> =
+        check(NotificationReceiver.isConnected()) {
+            "Notification listener is not connected"
+        }.let {
+            checkNotNull(NotificationReceiver.getInstance()).activeNotifications
+                .orEmpty()
+                .mapTo(linkedSetOf()) { it.packageName }
+        }
+
+    override fun nowEpochMs(): Long = System.currentTimeMillis()
 
     override fun availableMemoryBytes(): Long {
         val memoryInfo = ActivityManager.MemoryInfo()
@@ -122,25 +283,23 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
         activityManager.killBackgroundProcesses(packageName)
     }
 
-    override fun isPackageStillCached(packageName: String): Boolean {
-        val runningProcesses = checkNotNull(activityManager.runningAppProcesses) {
-            "Running process information is unavailable during revalidation"
-        }
-        val matchingProcesses = runningProcesses
-            .filter { process -> packageName in process.pkgList.orEmpty() }
-        return matchingProcesses.isNotEmpty() && matchingProcesses.all { process ->
-            process.importance >= cachedImportanceThreshold &&
-                process.pkgList.orEmpty()
-                    .mapTo(hashSetOf()) { it.trim() }
-                    .count { it.isNotBlank() } == 1
-        }
-    }
-
     override suspend fun awaitReclaim() {
         delay(RECLAIM_SETTLE_MS)
     }
 
+    override fun logDecision(message: String) {
+        Log.i(TAG, message)
+    }
+
+    private fun ApplicationInfo.toSnapshot() = ApplicationSnapshot(
+        packageName = packageName,
+        isSystemApp = flags and ApplicationInfo.FLAG_SYSTEM != 0,
+        isUpdatedSystemApp = flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0,
+        enabled = enabled
+    )
+
     private companion object {
+        const val TAG = "MemoryOptimizer"
         const val RECLAIM_SETTLE_MS = 350L
     }
 }

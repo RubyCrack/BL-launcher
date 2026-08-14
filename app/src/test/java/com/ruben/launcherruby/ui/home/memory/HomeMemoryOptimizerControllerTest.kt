@@ -1,12 +1,14 @@
 package com.ruben.launcherruby.ui.home.memory
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class HomeMemoryOptimizerControllerTest {
@@ -84,6 +86,25 @@ class HomeMemoryOptimizerControllerTest {
                 HomeMemoryOptimizationResult(0, 0L, 1)
             )
         )
+    }
+
+    @Test fun feedbackNeverClaimsConfirmedClosure() {
+        val message = HomeMemoryOptimizationFeedback.message(
+            HomeMemoryOptimizationResult(1, 0L, 0, HomeMemoryOptimizationStatus.COMPLETED)
+        )
+        assertTrue(message.contains("solicitada"))
+        assertFalse(message.contains("cerrada"))
+    }
+
+    @Test fun cancellationProducesNoFeedback() {
+        val feedback = mutableListOf<String>()
+        val controller = controller(
+            optimize = { throw CancellationException() },
+            protectedPackages = { emptySet() },
+            feedback = feedback::add
+        )
+        controller.optimize()
+        assertEquals(emptyList<String>(), feedback)
     }
 
     @Test

@@ -6,182 +6,150 @@ import org.junit.Test
 
 class HomeMemoryOptimizerTest {
 
-    @Test
-    fun optimizeRequestsOnlySafeCandidates() = runBlocking {
+    @Test fun missingUsageAccessStopsBeforeThirdPartyRequests() = runBlocking {
+        val backend = FakeMemoryOptimizationBackend(hasUsageAccess = false)
+        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+        assertEquals(HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED, result.status)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun restrictedVisibilityUsesLimitedMode() = runBlocking {
+        val backend = staleLimitedBackend("com.example.old")
+        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+        assertEquals(MemoryDiscoveryMode.LIMITED_COMPATIBILITY, result.mode)
+        assertEquals(listOf("com.example.old"), backend.requestedPackages)
+    }
+
+    @Test fun missingNotificationAccessStopsLimitedMode() = runBlocking {
+        val backend = staleLimitedBackend("com.example.old", hasNotificationAccess = false)
+        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+        assertEquals(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, result.status)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun missingNotificationAccessAlsoStopsStrictMode() = runBlocking {
+        val packageName = "com.example.old"
         val backend = FakeMemoryOptimizationBackend(
-            processes = listOf(
-                process("com.example.cached", CACHED_IMPORTANCE),
-                process("com.example.visible", VISIBLE_IMPORTANCE),
-                process("com.spotify.music", CACHED_IMPORTANCE)
-            ),
-            applications = mapOf(
-                "com.example.cached" to application("com.example.cached"),
-                "com.example.visible" to application("com.example.visible"),
-                "com.spotify.music" to application("com.spotify.music")
-            ),
-            memoryReadings = listOf(100L, 160L)
+            processReads = mutableListOf(listOf(ProcessSnapshot(listOf(packageName), 400))),
+            applications = mapOf(packageName to application(packageName)),
+            lastUsed = mapOf(packageName to 1_000L),
+            hasNotificationAccess = false
         )
+        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+        assertEquals(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, result.status)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
 
-        val result = HomeMemoryOptimizer(backend).optimize(
-            protectedPackages = setOf("com.spotify.music")
+    @Test fun unreadableUsageDataFailsClosed() = runBlocking {
+        val backend = staleLimitedBackend("com.example.old")
+        backend.usageReadable = false
+        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+        assertEquals(HomeMemoryOptimizationStatus.UNSUPPORTED, result.status)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun dynamicProtectionIsReadBeforeEveryRequest() = runBlocking {
+        val backend = staleLimitedBackend("com.example.first", "com.example.second")
+        var protected = emptySet<String>()
+        backend.afterRequest = { protected = setOf("com.example.second") }
+        HomeMemoryOptimizer(backend).optimize({ protected }, "1h")
+        assertEquals(listOf("com.example.first"), backend.requestedPackages)
+    }
+
+    @Test fun strictRevalidationSkipsPackageThatBecomesService() = runBlocking {
+        val packageName = "com.example.old"
+        val backend = FakeMemoryOptimizationBackend(
+            processReads = mutableListOf(
+                listOf(ProcessSnapshot(listOf(packageName), 400)),
+                listOf(ProcessSnapshot(listOf(packageName), 300))
+            ),
+            applications = linkedMapOf(packageName to application(packageName)),
+            lastUsed = mapOf(packageName to 1_000L)
         )
+        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+        assertEquals(MemoryDiscoveryMode.STRICT_PROCESS, result.mode)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
 
-        assertEquals(listOf("com.example.cached"), backend.requestedPackages)
+    @Test fun notifyingPackageIsNeverRequested() = runBlocking {
+        val backend = staleLimitedBackend("com.example.notifying")
+        backend.notificationPackages = setOf("com.example.notifying")
+        HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun requestFailuresDoNotAbortAndMemoryGainIsMeasured() = runBlocking {
+        val backend = staleLimitedBackend("com.example.first", "com.example.second")
+        backend.failingPackages = setOf("com.example.first")
+        backend.memoryReadings = listOf(100L, 160L)
+        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+        assertEquals(listOf("com.example.first", "com.example.second"), backend.requestedPackages)
         assertEquals(1, result.requestedPackageCount)
+        assertEquals(1, result.failedRequestCount)
         assertEquals(60L, result.reclaimedBytes)
     }
 
-    @Test
-    fun packageFailureDoesNotAbortRemainingCandidates() = runBlocking {
-        val backend = FakeMemoryOptimizationBackend(
-            processes = listOf(
-                process("com.example.first", CACHED_IMPORTANCE),
-                process("com.example.second", CACHED_IMPORTANCE),
-                process("com.example.third", CACHED_IMPORTANCE)
-            ),
-            applications = listOf(
-                "com.example.first",
-                "com.example.second",
-                "com.example.third"
-            ).associateWith(::application),
-            failingPackages = setOf("com.example.second")
-        )
-
-        val result = HomeMemoryOptimizer(backend).optimize(emptySet())
-
-        assertEquals(
-            listOf("com.example.first", "com.example.second", "com.example.third"),
-            backend.requestedPackages
-        )
-        assertEquals(2, result.requestedPackageCount)
-        assertEquals(1, result.failedRequestCount)
-    }
-
-    @Test
-    fun allPackageRequestFailuresAreReportedInResult() = runBlocking {
-        val backend = FakeMemoryOptimizationBackend(
-            processes = listOf(process("com.example.cached", CACHED_IMPORTANCE)),
-            applications = mapOf(
-                "com.example.cached" to application("com.example.cached")
-            ),
-            failingPackages = setOf("com.example.cached")
-        )
-
-        val result = HomeMemoryOptimizer(backend).optimize(emptySet())
-
-        assertEquals(0, result.requestedPackageCount)
-        assertEquals(1, result.failedRequestCount)
-    }
-
-    @Test
-    fun packageThatIsNoLongerCachedIsNotRequested() = runBlocking {
-        val backend = FakeMemoryOptimizationBackend(
-            processes = listOf(
-                process("com.example.changed", CACHED_IMPORTANCE),
-                process("com.example.cached", CACHED_IMPORTANCE)
-            ),
-            applications = mapOf(
-                "com.example.changed" to application("com.example.changed"),
-                "com.example.cached" to application("com.example.cached")
-            ),
-            packagesStillCached = setOf("com.example.cached")
-        )
-
-        val result = HomeMemoryOptimizer(backend).optimize(emptySet())
-
-        assertEquals(listOf("com.example.cached"), backend.requestedPackages)
-        assertEquals(1, result.requestedPackageCount)
-    }
-
-    @Test(expected = IllegalStateException::class)
-    fun processEnumerationFailureIsReportedToCaller() {
-        runBlocking {
-            val backend = FakeMemoryOptimizationBackend(
-                processes = emptyList(),
-                applications = emptyMap(),
-                processEnumerationFailure = true
-            )
-
-            HomeMemoryOptimizer(backend).optimize(emptySet())
-        }
-    }
-
-    @Test
-    fun nonPositiveOrUnknownMemoryDifferenceIsNotReported() = runBlocking {
-        val decreasingMemory = FakeMemoryOptimizationBackend(
-            processes = listOf(process("com.example.cached", CACHED_IMPORTANCE)),
-            applications = mapOf(
-                "com.example.cached" to application("com.example.cached")
-            ),
-            memoryReadings = listOf(200L, 150L)
-        )
-        val unknownMemory = FakeMemoryOptimizationBackend(
-            processes = listOf(process("com.example.cached", CACHED_IMPORTANCE)),
-            applications = mapOf(
-                "com.example.cached" to application("com.example.cached")
-            ),
-            memoryReadings = listOf(0L, 300L)
-        )
-
-        assertEquals(
-            0L,
-            HomeMemoryOptimizer(decreasingMemory).optimize(emptySet()).reclaimedBytes
-        )
-        assertEquals(
-            0L,
-            HomeMemoryOptimizer(unknownMemory).optimize(emptySet()).reclaimedBytes
-        )
-    }
+    private fun staleLimitedBackend(
+        vararg packageNames: String,
+        hasNotificationAccess: Boolean = true
+    ) = FakeMemoryOptimizationBackend(
+        processReads = mutableListOf(
+            listOf(ProcessSnapshot(listOf(LAUNCHER_PACKAGE), 100))
+        ),
+        applications = packageNames.associateWithTo(linkedMapOf(), ::application),
+        lastUsed = packageNames.associateWith { 1_000L },
+        hasNotificationAccess = hasNotificationAccess
+    )
 
     private class FakeMemoryOptimizationBackend(
-        private val processes: List<ProcessSnapshot>,
-        private val applications: Map<String, ApplicationSnapshot>,
-        private val memoryReadings: List<Long> = listOf(0L, 0L),
-        private val failingPackages: Set<String> = emptySet(),
-        private val packagesStillCached: Set<String>? = null,
-        private val processEnumerationFailure: Boolean = false
+        private val processReads: MutableList<List<ProcessSnapshot>> = mutableListOf(),
+        private val applications: Map<String, ApplicationSnapshot> = emptyMap(),
+        private val lastUsed: Map<String, Long> = emptyMap(),
+        private val hasUsageAccess: Boolean = true,
+        private val hasNotificationAccess: Boolean = true
     ) : HomeMemoryOptimizationBackend {
         val requestedPackages = mutableListOf<String>()
+        var notificationPackages: Set<String> = emptySet()
+        var failingPackages: Set<String> = emptySet()
+        var usageReadable = true
+        var memoryReadings: List<Long> = listOf(0L, 0L)
+        var afterRequest: () -> Unit = {}
+        private var processIndex = 0
         private var memoryIndex = 0
 
-        override val cachedImportanceThreshold: Int = CACHED_IMPORTANCE
+        override val cachedImportanceThreshold = 400
+        override val launcherPackageName = LAUNCHER_PACKAGE
+        override val apiLevel = 28
+        override val securityPatch = "2020-01-01"
 
-        override fun runningProcesses(): List<ProcessSnapshot> {
-            if (processEnumerationFailure) error("processes unavailable")
-            return processes
-        }
+        override fun runningProcesses(): List<ProcessSnapshot> =
+            processReads.getOrElse(processIndex++) { processReads.lastOrNull().orEmpty() }
 
-        override fun application(packageName: String): ApplicationSnapshot? =
-            applications[packageName]
-
-        override fun availableMemoryBytes(): Long =
+        override fun application(packageName: String) = applications[packageName]
+        override fun installedApplications() = applications.values.toList()
+        override fun lastUsedByPackage(startEpochMs: Long, endEpochMs: Long) =
+            lastUsed.takeIf { usageReadable }
+        override fun hasUsageAccess() = hasUsageAccess
+        override fun hasNotificationAccess() = hasNotificationAccess
+        override fun activeNotificationPackages() = notificationPackages
+        override fun nowEpochMs() = NOW
+        override fun availableMemoryBytes() =
             memoryReadings.getOrElse(memoryIndex++) { memoryReadings.lastOrNull() ?: 0L }
 
         override fun requestCleanup(packageName: String) {
             requestedPackages += packageName
+            afterRequest()
             if (packageName in failingPackages) error("cleanup failed")
         }
-
-        override fun isPackageStillCached(packageName: String): Boolean =
-            packagesStillCached?.contains(packageName) ?: true
 
         override suspend fun awaitReclaim() = Unit
     }
 
-    private fun process(packageName: String, importance: Int) =
-        ProcessSnapshot(listOf(packageName), importance)
-
-    private fun application(packageName: String) =
-        ApplicationSnapshot(
-            packageName = packageName,
-            isSystemApp = false,
-            isUpdatedSystemApp = false,
-            enabled = true,
-            hasDeclaredServices = false
-        )
-
     private companion object {
-        const val VISIBLE_IMPORTANCE = 200
-        const val CACHED_IMPORTANCE = 400
+        const val LAUNCHER_PACKAGE = "com.ruben.launcherruby"
+        const val NOW = 4_000_000L
+
+        fun application(packageName: String) =
+            ApplicationSnapshot(packageName, false, false, true)
     }
 }

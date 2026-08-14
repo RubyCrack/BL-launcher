@@ -38,6 +38,15 @@ internal object HomeMemoryOptimizationFeedback {
     private const val BYTES_PER_MB = 1024L * 1024L
 
     fun message(result: HomeMemoryOptimizationResult): String {
+        when (result.status) {
+            HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED ->
+                return "Concede acceso de uso para optimizar aplicaciones inactivas"
+            HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED ->
+                return "Concede acceso a notificaciones para proteger aplicaciones activas"
+            HomeMemoryOptimizationStatus.UNSUPPORTED ->
+                return "La radio no permite analizar aplicaciones de forma segura"
+            HomeMemoryOptimizationStatus.COMPLETED -> Unit
+        }
         if (result.requestedPackageCount == 0 && result.failedRequestCount > 0) {
             return ERROR_MESSAGE
         }

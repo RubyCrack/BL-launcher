@@ -1,5 +1,10 @@
 package com.ruben.launcherruby.ui.home.memory
 
+internal enum class MemoryDiscoveryMode {
+    STRICT_PROCESS,
+    LIMITED_COMPATIBILITY
+}
+
 internal data class ProcessSnapshot(
     val packageNames: List<String>,
     val importance: Int
@@ -9,8 +14,7 @@ internal data class ApplicationSnapshot(
     val packageName: String,
     val isSystemApp: Boolean,
     val isUpdatedSystemApp: Boolean,
-    val enabled: Boolean,
-    val hasDeclaredServices: Boolean
+    val enabled: Boolean
 )
 
 internal object HomeMemoryOptimizationPolicy {
@@ -18,44 +22,59 @@ internal object HomeMemoryOptimizationPolicy {
     fun selectCandidates(
         processes: List<ProcessSnapshot>,
         applications: Map<String, ApplicationSnapshot>,
+        lastUsedByPackage: Map<String, Long>,
         protectedPackages: Set<String>,
-        cachedImportanceThreshold: Int
+        activeNotificationPackages: Set<String>,
+        cachedImportanceThreshold: Int,
+        nowEpochMs: Long,
+        inactivityThresholdMs: Long,
+        mode: MemoryDiscoveryMode
     ): Set<String> {
-        val normalizedProtected = protectedPackages
-            .mapTo(hashSetOf()) { it.trim() }
-        val importanceByPackage = linkedMapOf<String, Int>()
-        val packagesInSharedProcesses = hashSetOf<String>()
-
-        processes.forEach { process ->
-            val processPackages = process.packageNames
+        val protected = protectedPackages.normalized()
+        val notifying = activeNotificationPackages.normalized()
+        val packageNames = when (mode) {
+            MemoryDiscoveryMode.STRICT_PROCESS -> processes
+                .flatMapTo(linkedSetOf()) { it.packageNames }
                 .mapTo(linkedSetOf()) { it.trim() }
-                .filterTo(linkedSetOf()) { it.isNotBlank() }
-            if (processPackages.size != 1) {
-                packagesInSharedProcesses += processPackages
-            }
-            processPackages.forEach { packageName ->
-                val currentImportance = importanceByPackage[packageName]
-                if (currentImportance == null || process.importance < currentImportance) {
-                    importanceByPackage[packageName] = process.importance
-                }
-            }
+            MemoryDiscoveryMode.LIMITED_COMPATIBILITY -> applications.keys.toCollection(linkedSetOf())
         }
 
-        return importanceByPackage.mapNotNullTo(linkedSetOf()) { (packageName, importance) ->
+        return packageNames.filterTo(linkedSetOf()) { packageName ->
             val application = applications[packageName]
-            packageName.takeIf {
-                importance >= cachedImportanceThreshold &&
-                    packageName !in normalizedProtected &&
-                    packageName !in packagesInSharedProcesses &&
-                    !isVendorPackage(packageName) &&
-                    application != null &&
-                    application.enabled &&
-                    !application.isSystemApp &&
-                    !application.isUpdatedSystemApp &&
-                    !application.hasDeclaredServices
-            }
+            packageName.isNotBlank() &&
+                packageName !in protected &&
+                packageName !in notifying &&
+                !isVendorPackage(packageName) &&
+                application != null &&
+                application.enabled &&
+                !application.isSystemApp &&
+                !application.isUpdatedSystemApp &&
+                isStale(lastUsedByPackage[packageName], nowEpochMs, inactivityThresholdMs) &&
+                (mode != MemoryDiscoveryMode.STRICT_PROCESS ||
+                    isExclusivelyCached(packageName, processes, cachedImportanceThreshold))
         }
     }
+
+    fun isExclusivelyCached(
+        packageName: String,
+        processes: List<ProcessSnapshot>,
+        threshold: Int
+    ): Boolean {
+        val matches = processes.filter { process ->
+            packageName in process.packageNames.map(String::trim)
+        }
+        return matches.isNotEmpty() && matches.all { process ->
+            process.importance >= threshold &&
+                process.packageNames.mapTo(linkedSetOf(), String::trim)
+                    .count(String::isNotBlank) == 1
+        }
+    }
+
+    private fun isStale(lastUsedEpochMs: Long?, nowEpochMs: Long, thresholdMs: Long): Boolean =
+        lastUsedEpochMs == null || nowEpochMs - lastUsedEpochMs >= thresholdMs
+
+    private fun Iterable<String>.normalized(): Set<String> =
+        mapTo(hashSetOf(), String::trim).filterTo(hashSetOf(), String::isNotBlank)
 
     private fun isVendorPackage(packageName: String): Boolean =
         packageName == "android" ||

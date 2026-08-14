@@ -5,152 +5,122 @@ import org.junit.Test
 
 class HomeMemoryOptimizationPolicyTest {
 
-    @Test
-    fun cachedEnabledUserApplicationIsSelected() {
-        val result = HomeMemoryOptimizationPolicy.selectCandidates(
-            processes = listOf(process("com.example.cached", CACHED_IMPORTANCE)),
-            applications = mapOf(
-                "com.example.cached" to application("com.example.cached")
-            ),
-            protectedPackages = emptySet(),
-            cachedImportanceThreshold = CACHED_IMPORTANCE
-        )
-
-        assertEquals(linkedSetOf("com.example.cached"), result)
+    @Test fun staleCachedUserAppIsSelectedInStrictMode() {
+        assertEquals(linkedSetOf(PACKAGE), selectSingleUserPackage(400, 1_000L))
     }
 
-    @Test
-    fun protectedAndVendorPackagesAreNeverSelected() {
-        val packages = listOf(
-            "com.ruben.launcherruby",
-            "com.spotify.music",
-            "android",
-            "com.android.settings",
-            "com.jancar.services"
-        )
-
-        val result = HomeMemoryOptimizationPolicy.selectCandidates(
-            processes = packages.map { process(it, CACHED_IMPORTANCE) },
-            applications = packages.associateWith(::application),
-            protectedPackages = setOf("com.ruben.launcherruby", "com.spotify.music"),
-            cachedImportanceThreshold = CACHED_IMPORTANCE
-        )
-
-        assertEquals(emptySet<String>(), result)
+    @Test fun serviceImportanceAndRecentCachedAppAreRejected() {
+        assertEquals(emptySet<String>(), selectSingleUserPackage(300, 1_000L))
+        assertEquals(emptySet<String>(), selectSingleUserPackage(400, 3_999_500L))
     }
 
-    @Test
-    fun importantProcessProtectsPackageEvenWhenAnotherProcessIsCached() {
-        val result = HomeMemoryOptimizationPolicy.selectCandidates(
-            processes = listOf(
-                process("com.example.mixed", CACHED_IMPORTANCE),
-                process("com.example.mixed", SERVICE_IMPORTANCE)
-            ),
-            applications = mapOf(
-                "com.example.mixed" to application("com.example.mixed")
-            ),
-            protectedPackages = emptySet(),
-            cachedImportanceThreshold = CACHED_IMPORTANCE
-        )
-
-        assertEquals(emptySet<String>(), result)
+    @Test fun missingLastUseIsStale() {
+        assertEquals(linkedSetOf(PACKAGE), selectSingleUserPackage(400, null))
     }
 
-    @Test
-    fun systemUpdatedSystemDisabledAndUnknownApplicationsAreExcluded() {
-        val packages = listOf(
-            "com.example.system",
-            "com.example.updated",
-            "com.example.disabled",
-            "com.example.service",
-            "com.example.unknown"
+    @Test fun sharedProcessIsRejected() {
+        assertEquals(
+            emptySet<String>(),
+            select(
+                processes = listOf(ProcessSnapshot(listOf(PACKAGE, "com.example.host"), 400)),
+                applications = mapOf(PACKAGE to application(PACKAGE))
+            )
         )
+    }
 
-        val result = HomeMemoryOptimizationPolicy.selectCandidates(
-            processes = packages.map { process(it, CACHED_IMPORTANCE) },
-            applications = mapOf(
-                "com.example.system" to application(
-                    "com.example.system",
-                    isSystemApp = true
+    @Test fun protectedAndNotifyingPackagesAreRejected() {
+        assertEquals(emptySet<String>(), selectSingleUserPackage(400, 1_000L, protected = true))
+        assertEquals(emptySet<String>(), selectSingleUserPackage(400, 1_000L, notifying = true))
+    }
+
+    @Test fun systemUpdatedSystemDisabledAndUnknownPackagesAreRejected() {
+        assertEquals(emptySet<String>(), selectSingleUserPackage(400, 1_000L, system = true))
+        assertEquals(emptySet<String>(), selectSingleUserPackage(400, 1_000L, updatedSystem = true))
+        assertEquals(emptySet<String>(), selectSingleUserPackage(400, 1_000L, enabled = false))
+        assertEquals(
+            emptySet<String>(),
+            select(listOf(ProcessSnapshot(listOf(PACKAGE), 400)), emptyMap())
+        )
+    }
+
+    @Test fun importantSiblingProcessProtectsPackage() {
+        assertEquals(
+            emptySet<String>(),
+            select(
+                processes = listOf(
+                    ProcessSnapshot(listOf(PACKAGE), 400),
+                    ProcessSnapshot(listOf(PACKAGE), 300)
                 ),
-                "com.example.updated" to application(
-                    "com.example.updated",
-                    isUpdatedSystemApp = true
-                ),
-                "com.example.disabled" to application(
-                    "com.example.disabled",
-                    enabled = false
-                ),
-                "com.example.service" to application(
-                    "com.example.service",
-                    hasDeclaredServices = true
-                )
-            ),
-            protectedPackages = emptySet(),
-            cachedImportanceThreshold = CACHED_IMPORTANCE
+                applications = mapOf(PACKAGE to application(PACKAGE))
+            )
         )
-
-        assertEquals(emptySet<String>(), result)
     }
 
-    @Test
-    fun everyPackageInSharedProcessIsExcluded() {
+    @Test fun limitedModeSelectsOnlyStaleInstalledUserApps() {
+        val applications = linkedMapOf(
+            "com.example.old" to application("com.example.old"),
+            "com.example.recent" to application("com.example.recent"),
+            "com.example.system" to application("com.example.system", system = true)
+        )
         val result = HomeMemoryOptimizationPolicy.selectCandidates(
-            processes = listOf(
-                ProcessSnapshot(
-                    packageNames = listOf("com.spotify.music", "com.example.shared"),
-                    importance = CACHED_IMPORTANCE
-                )
-            ),
-            applications = mapOf(
-                "com.spotify.music" to application("com.spotify.music"),
-                "com.example.shared" to application("com.example.shared")
-            ),
-            protectedPackages = setOf("com.spotify.music"),
-            cachedImportanceThreshold = CACHED_IMPORTANCE
-        )
-
-        assertEquals(emptySet<String>(), result)
-    }
-
-    @Test
-    fun blanksAndDuplicatesAreRemovedWhileOrderRemainsStable() {
-        val result = HomeMemoryOptimizationPolicy.selectCandidates(
-            processes = listOf(
-                ProcessSnapshot(listOf("", "  ", "com.example.first"), CACHED_IMPORTANCE),
-                process("com.example.second", CACHED_IMPORTANCE),
-                process("com.example.first", CACHED_IMPORTANCE)
-            ),
-            applications = mapOf(
-                "com.example.first" to application("com.example.first"),
-                "com.example.second" to application("com.example.second")
-            ),
+            processes = emptyList(),
+            applications = applications,
+            lastUsedByPackage = mapOf("com.example.old" to 1_000L, "com.example.recent" to 3_999_500L),
             protectedPackages = emptySet(),
-            cachedImportanceThreshold = CACHED_IMPORTANCE
+            activeNotificationPackages = emptySet(),
+            cachedImportanceThreshold = 400,
+            nowEpochMs = NOW,
+            inactivityThresholdMs = THRESHOLD,
+            mode = MemoryDiscoveryMode.LIMITED_COMPATIBILITY
         )
-
-        assertEquals(linkedSetOf("com.example.first", "com.example.second"), result)
+        assertEquals(linkedSetOf("com.example.old"), result)
     }
 
-    private fun process(packageName: String, importance: Int) =
-        ProcessSnapshot(listOf(packageName), importance)
+    private fun selectSingleUserPackage(
+        importance: Int,
+        lastUsedEpochMs: Long?,
+        protected: Boolean = false,
+        notifying: Boolean = false,
+        system: Boolean = false,
+        updatedSystem: Boolean = false,
+        enabled: Boolean = true
+    ): Set<String> = HomeMemoryOptimizationPolicy.selectCandidates(
+        processes = listOf(ProcessSnapshot(listOf(PACKAGE), importance)),
+        applications = mapOf(PACKAGE to application(PACKAGE, system, updatedSystem, enabled)),
+        lastUsedByPackage = lastUsedEpochMs?.let { mapOf(PACKAGE to it) }.orEmpty(),
+        protectedPackages = if (protected) setOf(PACKAGE) else emptySet(),
+        activeNotificationPackages = if (notifying) setOf(PACKAGE) else emptySet(),
+        cachedImportanceThreshold = 400,
+        nowEpochMs = NOW,
+        inactivityThresholdMs = THRESHOLD,
+        mode = MemoryDiscoveryMode.STRICT_PROCESS
+    )
+
+    private fun select(
+        processes: List<ProcessSnapshot>,
+        applications: Map<String, ApplicationSnapshot>
+    ) = HomeMemoryOptimizationPolicy.selectCandidates(
+        processes,
+        applications,
+        mapOf(PACKAGE to 1_000L),
+        emptySet(),
+        emptySet(),
+        400,
+        NOW,
+        THRESHOLD,
+        MemoryDiscoveryMode.STRICT_PROCESS
+    )
 
     private fun application(
         packageName: String,
-        isSystemApp: Boolean = false,
-        isUpdatedSystemApp: Boolean = false,
-        enabled: Boolean = true,
-        hasDeclaredServices: Boolean = false
-    ) = ApplicationSnapshot(
-        packageName = packageName,
-        isSystemApp = isSystemApp,
-        isUpdatedSystemApp = isUpdatedSystemApp,
-        enabled = enabled,
-        hasDeclaredServices = hasDeclaredServices
-    )
+        system: Boolean = false,
+        updatedSystem: Boolean = false,
+        enabled: Boolean = true
+    ) = ApplicationSnapshot(packageName, system, updatedSystem, enabled)
 
     private companion object {
-        const val SERVICE_IMPORTANCE = 300
-        const val CACHED_IMPORTANCE = 400
+        const val PACKAGE = "com.example.old"
+        const val NOW = 4_000_000L
+        const val THRESHOLD = 900_000L
     }
 }

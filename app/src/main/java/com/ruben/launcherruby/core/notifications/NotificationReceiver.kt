@@ -24,7 +24,11 @@ class NotificationReceiver : NotificationListenerService() {
         @Volatile
         private var weakInstance: WeakReference<NotificationReceiver>? = null
 
+        @Volatile
+        private var connected = false
+
         fun getInstance(): NotificationReceiver? = weakInstance?.get()
+        fun isConnected(): Boolean = connected && getInstance() != null
     }
 
     override fun onCreate() {
@@ -34,9 +38,11 @@ class NotificationReceiver : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        connected = true
     }
 
     override fun onListenerDisconnected() {
+        connected = false
         super.onListenerDisconnected()
         limpiarEstadoServicio()
     }
@@ -72,6 +78,7 @@ class NotificationReceiver : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        connected = false
         limpiarEstadoServicio()
         super.onDestroy()
     }
