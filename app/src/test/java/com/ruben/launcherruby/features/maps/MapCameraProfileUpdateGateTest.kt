@@ -13,31 +13,31 @@ class MapCameraProfileUpdateGateTest {
 
         assertEquals(
             MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE,
-            gate.resolve(cameraPolicy.resolve(90f), cameraUpdateHandled = true)
+            gate.resolve(cameraPolicy.resolve(90f), cameraFrameHandledOrPending = true)
         )
         assertEquals(
             MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE,
-            gate.resolve(cameraPolicy.resolve(0f), cameraUpdateHandled = false)
+            gate.resolve(cameraPolicy.resolve(0f), cameraFrameHandledOrPending = false)
         )
         assertEquals(
             MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE,
-            gate.resolve(cameraPolicy.resolve(0f), cameraUpdateHandled = false)
+            gate.resolve(cameraPolicy.resolve(0f), cameraFrameHandledOrPending = false)
         )
         gate.recordApplied(cameraPolicy.resolve(0f))
         assertEquals(
             MapCameraProfileUpdateDecision.UNCHANGED,
-            gate.resolve(cameraPolicy.resolve(0f), cameraUpdateHandled = false)
+            gate.resolve(cameraPolicy.resolve(0f), cameraFrameHandledOrPending = false)
         )
     }
 
     @Test
     fun markerCameraFrameHandlesProfileChangeWithoutDuplicateUpdate() {
         val gate = MapCameraProfileUpdateGate()
-        gate.resolve(cameraPolicy.resolve(0f), cameraUpdateHandled = true)
+        gate.resolve(cameraPolicy.resolve(0f), cameraFrameHandledOrPending = true)
 
         assertEquals(
             MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE,
-            gate.resolve(cameraPolicy.resolve(90f), cameraUpdateHandled = true)
+            gate.resolve(cameraPolicy.resolve(90f), cameraFrameHandledOrPending = true)
         )
     }
 
@@ -47,11 +47,11 @@ class MapCameraProfileUpdateGateTest {
         val belowLookAhead = cameraPolicy.resolve(4.9f)
         val atLookAhead = cameraPolicy.resolve(5f)
         assertEquals(belowLookAhead.zoom, atLookAhead.zoom, 0f)
-        gate.resolve(belowLookAhead, cameraUpdateHandled = true)
+        gate.resolve(belowLookAhead, cameraFrameHandledOrPending = true)
 
         assertEquals(
             MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE,
-            gate.resolve(atLookAhead, cameraUpdateHandled = false)
+            gate.resolve(atLookAhead, cameraFrameHandledOrPending = false)
         )
     }
 
@@ -61,11 +61,11 @@ class MapCameraProfileUpdateGateTest {
         val first = cameraPolicy.resolve(6f)
         val second = cameraPolicy.resolve(7f)
         assertEquals(first.zoom, second.zoom, 0f)
-        gate.resolve(first, cameraUpdateHandled = true)
+        gate.resolve(first, cameraFrameHandledOrPending = true)
 
         assertEquals(
             MapCameraProfileUpdateDecision.UNCHANGED,
-            gate.resolve(second, cameraUpdateHandled = false)
+            gate.resolve(second, cameraFrameHandledOrPending = false)
         )
     }
 
@@ -76,11 +76,11 @@ class MapCameraProfileUpdateGateTest {
 
         assertEquals(
             MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE,
-            gate.resolve(profile, cameraUpdateHandled = false)
+            gate.resolve(profile, cameraFrameHandledOrPending = false)
         )
         assertEquals(
             MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE,
-            gate.resolve(profile, cameraUpdateHandled = false)
+            gate.resolve(profile, cameraFrameHandledOrPending = false)
         )
     }
 }

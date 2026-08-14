@@ -11,12 +11,16 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
 
+internal data class MarkerMotionUpdate(
+    val cameraFrameHandledOrPending: Boolean
+)
+
 /** Owns car-marker creation, interpolation and animator lifecycle. */
 internal class MapMarkerMotionController(
     private val mapProvider: () -> GoogleMap?,
     private val positionController: MapPositionController,
     private val shouldFollowCamera: () -> Boolean,
-    private val onInitialPosition: (LatLng, Float) -> Unit,
+    private val onInitialPosition: (LatLng, Float) -> Boolean,
     private val onCameraFrame: (LatLng, Float) -> Unit,
     private val movingSpeedThresholdMps: Float,
     defaultAnimationDurationMs: Long,
@@ -77,8 +81,8 @@ internal class MapMarkerMotionController(
         bearing: Float,
         speedMps: Float,
         animationDurationMs: Long
-    ) {
-        val map = mapProvider() ?: return
+    ): MarkerMotionUpdate {
+        val map = mapProvider() ?: return NO_CAMERA_FRAME
         if (marker == null) {
             val options = MarkerOptions()
                 .position(destination)
@@ -93,8 +97,11 @@ internal class MapMarkerMotionController(
             lastFraction = 0f
             lastRenderedLatitude = destination.latitude
             lastRenderedLongitude = destination.longitude
-            onInitialPosition(destination, bearing)
-            return
+            return if (onInitialPosition(destination, bearing)) {
+                CAMERA_FRAME_HANDLED_OR_PENDING
+            } else {
+                NO_CAMERA_FRAME
+            }
         }
 
         target?.let { previousTarget ->
@@ -107,11 +114,12 @@ internal class MapMarkerMotionController(
                     distanceBuffer
                 )
                 if (!positionController.shouldAnimateMarker(speedMps, distanceBuffer[0])) {
-                    return
+                    return NO_CAMERA_FRAME
                 }
             }
         }
 
+        val cameraFramePending = shouldFollowCamera()
         from = from ?: destination
         target = destination
         targetBearing = bearing
@@ -119,6 +127,7 @@ internal class MapMarkerMotionController(
         animator.cancel()
         animator.duration = animationDurationMs
         animator.start()
+        return if (cameraFramePending) CAMERA_FRAME_HANDLED_OR_PENDING else NO_CAMERA_FRAME
     }
 
     fun release() {
@@ -163,5 +172,10 @@ internal class MapMarkerMotionController(
             lastRenderedLongitude = reusableFrame.longitude
             if (shouldFollowCamera()) onCameraFrame(position, reusableFrame.bearing)
         }
+    }
+
+    private companion object {
+        val CAMERA_FRAME_HANDLED_OR_PENDING = MarkerMotionUpdate(true)
+        val NO_CAMERA_FRAME = MarkerMotionUpdate(false)
     }
 }

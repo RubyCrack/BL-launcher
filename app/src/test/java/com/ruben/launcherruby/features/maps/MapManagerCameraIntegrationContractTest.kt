@@ -19,8 +19,18 @@ class MapManagerCameraIntegrationContractTest {
 
     @Test
     fun cameraUsesProjectionOnlyForReliableMovingBearing() {
-        assertTrue(source.contains("ultimoBearingEsFiable = tieneBearing"))
+        assertTrue(source.contains("headingReliabilityLatch.update"))
+        assertTrue(source.contains("ultimoBearing = heading.bearing"))
+        assertTrue(source.contains("ultimoBearingEsFiable = heading.isReliable"))
         assertTrue(source.contains("profile.usesDirectionalFollow && ultimoBearingEsFiable"))
+    }
+
+    @Test
+    fun releaseResetsHeadingReliability() {
+        val release = source.substringAfter("fun liberar()")
+            .substringBefore("override fun onMapReady")
+
+        assertTrue(release.contains("headingReliabilityLatch.reset()"))
     }
 
     @Test
@@ -48,13 +58,13 @@ class MapManagerCameraIntegrationContractTest {
     }
 
     @Test
-    fun profileGateUsesAnExecutedCameraRevisionInsteadOfAPendingMarkerFrame() {
+    fun pendingMarkerCameraFramePreventsSynchronousDestinationFallback() {
         val tick = source.substringAfter("val profile = cameraPolicy.resolve")
             .substringBefore("radarCoordinator.queryIfNeeded")
 
-        assertTrue(tick.contains("val cameraRevisionBeforeMarkerUpdate = cameraMoveRevision"))
-        assertTrue(tick.contains("cameraUpdateHandled = cameraMoveRevision != cameraRevisionBeforeMarkerUpdate"))
-        assertTrue(!tick.contains("cameraFrameHandledOrPending"))
+        assertTrue(tick.contains("val markerUpdate = markerMotionController.update"))
+        assertTrue(tick.contains("cameraFrameHandledOrPending = markerUpdate.cameraFrameHandledOrPending"))
+        assertTrue(!tick.contains("cameraRevisionBeforeMarkerUpdate"))
         assertTrue(tick.contains("positionController.recordCameraFollowFrame(ahoraMs)"))
         assertTrue(tick.contains("cameraProfileUpdateGate.recordApplied(profile)"))
     }

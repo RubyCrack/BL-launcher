@@ -168,6 +168,7 @@ class MapManager(
     private var modoEstiloUsuario  = "auto"
 
     private var ultimoBearing:        Float  = 0f
+    private val headingReliabilityLatch = MapHeadingReliabilityLatch()
 
     private var ultimaCamaraPosicion: LatLng? = null
     private var ultimoCamaraBearing:  Float   = -1f
@@ -312,6 +313,7 @@ class MapManager(
         )
 
         markerMotionController.release()
+        headingReliabilityLatch.reset()
 
         radarCoordinator.release()
         gpsUpdateCoordinator.release()
@@ -495,14 +497,17 @@ class MapManager(
         ultimaVelocidadMps = positionController.effectiveSpeedMps
         registrarMuestraGpsDiagnostic(location, nuevoLat, nuevoLng, tieneBearing, bearingGps, ahoraMs)
 
-        if (tieneBearing) ultimoBearing = bearingGps
-        ultimoBearingEsFiable = tieneBearing
+        val heading = headingReliabilityLatch.update(
+            speedMps = ultimaVelocidadMps,
+            bearing = bearingGps.takeIf { tieneBearing }
+        )
+        ultimoBearing = heading.bearing
+        ultimoBearingEsFiable = heading.isReliable
 
         val nuevaPosicion = LatLng(nuevoLat, nuevoLng)
         miUbicacion = nuevaPosicion
         val profile = cameraPolicy.resolve(ultimaVelocidadMps * MPS_TO_KMH)
-        val cameraRevisionBeforeMarkerUpdate = cameraMoveRevision
-        markerMotionController.update(
+        val markerUpdate = markerMotionController.update(
             destination = nuevaPosicion,
             bearing = ultimoBearing,
             speedMps = ultimaVelocidadMps,
@@ -510,7 +515,7 @@ class MapManager(
         )
         val profileUpdate = cameraProfileUpdateGate.resolve(
             profile = profile,
-            cameraUpdateHandled = cameraMoveRevision != cameraRevisionBeforeMarkerUpdate
+            cameraFrameHandledOrPending = markerUpdate.cameraFrameHandledOrPending
         )
         if (profileUpdate == MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE) {
             cameraDiagnostics.cameraProfileChanged(profile)
@@ -604,24 +609,23 @@ class MapManager(
         actualizarCamaraEnVivo(posicion, bearing)
     }
 
-    private fun actualizarCamaraEnVivo(posicion: LatLng, bearing: Float) {
+    private fun actualizarCamaraEnVivo(posicion: LatLng, bearing: Float): Boolean =
         actualizarCamaraEnVivo(
             posicion = posicion,
             bearing = bearing,
             profile = cameraPolicy.resolve(ultimaVelocidadMps * MPS_TO_KMH)
         )
-    }
 
     private fun actualizarCamaraEnVivo(
         posicion: LatLng,
         bearing: Float,
         profile: MapCameraProfile
-    ) {
+    ): Boolean {
         // moveCamera en lugar de animateCamera: Maps ya recibe posiciones
         // interpoladas por MapMarkerMotionController. animateCamera añadiría un segundo
         // ValueAnimator que competiría por GPU con el del marcador.
 
-        if (isAutoCenterPaused()) return
+        if (isAutoCenterPaused()) return false
 
         val target = if (profile.usesDirectionalFollow && ultimoBearingEsFiable) {
             val projected = cameraPolicy.project(
@@ -640,9 +644,10 @@ class MapManager(
             .bearing(bearing)
             .tilt(profile.tiltDegrees)
             .build()
-        val map = googleMap ?: return
+        val map = googleMap ?: return false
         map.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
         cameraMoveRevision++
+        return true
     }
 
     private fun registrarMuestraGpsDiagnostic(

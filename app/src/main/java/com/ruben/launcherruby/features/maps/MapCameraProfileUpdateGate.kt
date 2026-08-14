@@ -17,14 +17,14 @@ internal class MapCameraProfileUpdateGate {
 
     fun resolve(
         profile: MapCameraProfile,
-        cameraUpdateHandled: Boolean
+        cameraFrameHandledOrPending: Boolean
     ): MapCameraProfileUpdateDecision {
         val changed = !initialized ||
             profile.zoom != lastZoom ||
             profile.usesDirectionalFollow != lastDirectionalFollow
         if (!changed) return MapCameraProfileUpdateDecision.UNCHANGED
 
-        return if (cameraUpdateHandled) {
+        return if (cameraFrameHandledOrPending) {
             recordApplied(profile)
             MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE
         } else {
