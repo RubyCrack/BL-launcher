@@ -43,10 +43,14 @@ class NotificationReceiverLifecycleContractTest {
 
         assertTrue(connected.contains("activeNotifications.orEmpty()"))
         assertTrue(connected.contains("listenerState.connect"))
-        assertTrue(connected.contains("active.forEach(::processNavigationNotification)"))
+        assertTrue(
+            connected.contains(
+                "navigationCoordinator.onNotificationsInitialized(active.map(::toNavigationPayload))"
+            )
+        )
         assertTrue(
             connected.indexOf("listenerState.connect") <
-                connected.indexOf("active.forEach(::processNavigationNotification)")
+                connected.indexOf("navigationCoordinator.onNotificationsInitialized")
         )
     }
 

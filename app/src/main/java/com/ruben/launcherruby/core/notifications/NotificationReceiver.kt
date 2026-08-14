@@ -26,7 +26,9 @@ class NotificationReceiver : NotificationListenerService() {
         listenerState.connect(active.associate { notification ->
             notification.key to notification.packageName
         })
-        active.forEach(::processNavigationNotification)
+        applyNavigationUpdate(
+            navigationCoordinator.onNotificationsInitialized(active.map(::toNavigationPayload))
+        )
     }
 
     override fun onListenerDisconnected() {
@@ -60,19 +62,22 @@ class NotificationReceiver : NotificationListenerService() {
     }
 
     private fun processNavigationNotification(sbn: StatusBarNotification) {
+        applyNavigationUpdate(navigationCoordinator.onNotificationUpdated(toNavigationPayload(sbn)))
+    }
+
+    private fun toNavigationPayload(sbn: StatusBarNotification): NavigationNotificationPayload {
         val notification = sbn.notification
         val extras = notification.extras
-        applyNavigationUpdate(navigationCoordinator.onNotificationUpdated(
-            NavigationNotificationPayload(
-                key = sbn.key,
-                packageName = sbn.packageName,
-                isOngoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0,
-                title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
-                text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
-                sub = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
-                big = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
-            )
-        ))
+        return NavigationNotificationPayload(
+            key = sbn.key,
+            packageName = sbn.packageName,
+            isOngoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0,
+            title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+            text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+            sub = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+            big = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
+            postedAtMillis = sbn.postTime
+        )
     }
 
     private fun applyNavigationUpdate(update: NavigationNotificationUpdate) {

@@ -7,7 +7,8 @@ data class NavigationNotificationPayload(
     val title: String?,
     val text: String?,
     val sub: String?,
-    val big: String?
+    val big: String?,
+    val postedAtMillis: Long = 0L
 )
 
 /** Routes only notification providers with a dedicated parser. */
@@ -33,6 +34,12 @@ object NavigationNotificationRouter {
             else -> null
         }
     }
+
+    internal fun coldStartPriority(packageName: String): Int = when (packageName) {
+        WAZE_PACKAGE -> 2
+        MAPS_PACKAGE -> 1
+        else -> 0
+    }
 }
 
 sealed class NavigationNotificationUpdate {
@@ -44,30 +51,86 @@ sealed class NavigationNotificationUpdate {
 class NavigationNotificationCoordinator(
     private val ownership: NavigationNotificationOwnership = NavigationNotificationOwnership()
 ) {
+    private data class Candidate(
+        val key: String,
+        val state: NavigationState.State,
+        val updateOrder: Long
+    )
+
+    private val candidatesByKey = mutableMapOf<String, Candidate>()
+    private var nextUpdateOrder = 0L
+
+    @Synchronized
+    fun onNotificationsInitialized(
+        payloads: List<NavigationNotificationPayload>
+    ): NavigationNotificationUpdate {
+        candidatesByKey.clear()
+        ownership.clear()
+        nextUpdateOrder = 0L
+
+        payloads.mapNotNull { payload ->
+            NavigationNotificationRouter.parse(payload)?.let { state -> payload to state }
+        }.sortedWith(
+            compareBy<Pair<NavigationNotificationPayload, NavigationState.State>>(
+                { NavigationNotificationRouter.coldStartPriority(it.first.packageName) },
+                { it.first.postedAtMillis },
+                { it.first.key }
+            )
+        ).forEach { (payload, state) ->
+            candidatesByKey[payload.key] = Candidate(
+                key = payload.key,
+                state = state,
+                updateOrder = ++nextUpdateOrder
+            )
+        }
+
+        return publishMostRecentCandidateOrClear()
+    }
+
+    @Synchronized
     fun onNotificationUpdated(
         payload: NavigationNotificationPayload
     ): NavigationNotificationUpdate {
         val state = NavigationNotificationRouter.parse(payload)
         if (state != null) {
+            candidatesByKey[payload.key] = Candidate(
+                key = payload.key,
+                state = state,
+                updateOrder = ++nextUpdateOrder
+            )
             ownership.claim(payload.key)
             return NavigationNotificationUpdate.Publish(state)
         }
-        return clearIfOwned(payload.key)
+        return removeCandidate(payload.key)
     }
 
+    @Synchronized
     fun onNotificationRemoved(notificationKey: String): NavigationNotificationUpdate =
-        clearIfOwned(notificationKey)
+        removeCandidate(notificationKey)
 
+    @Synchronized
     fun clear() {
+        candidatesByKey.clear()
         ownership.clear()
+        nextUpdateOrder = 0L
     }
 
-    private fun clearIfOwned(notificationKey: String): NavigationNotificationUpdate =
-        if (ownership.releaseIfOwned(notificationKey)) {
-            NavigationNotificationUpdate.Clear
-        } else {
-            NavigationNotificationUpdate.Ignore
+    private fun removeCandidate(notificationKey: String): NavigationNotificationUpdate {
+        if (candidatesByKey.remove(notificationKey) == null) {
+            return NavigationNotificationUpdate.Ignore
         }
+        if (!ownership.releaseIfOwned(notificationKey)) {
+            return NavigationNotificationUpdate.Ignore
+        }
+        return publishMostRecentCandidateOrClear()
+    }
+
+    private fun publishMostRecentCandidateOrClear(): NavigationNotificationUpdate {
+        val selected = candidatesByKey.values.maxByOrNull(Candidate::updateOrder)
+            ?: return NavigationNotificationUpdate.Clear
+        ownership.claim(selected.key)
+        return NavigationNotificationUpdate.Publish(selected.state)
+    }
 }
 
 class NavigationNotificationOwnership {
