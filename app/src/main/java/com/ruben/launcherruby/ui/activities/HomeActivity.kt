@@ -380,10 +380,15 @@ class HomeActivity : AppCompatActivity() {
                 radioWaveController.setThermalLevel(level)
                 // THERMAL-CAM: cámara del mapa calmada (~5 Hz, umbral mayor) desde WARM.
                 mapManager?.setCamaraCalmada(level != ThermalLevel.NORMAL)
+                if (level == ThermalLevel.HOT) {
+                    views.phoneAnimatedBackground?.pausarAnimador()
+                }
+                phoneCardController.onMotionPolicyChanged()
             },
             calmarDecoraciones = {
                 albumArtController.reevaluateBackdropTransition()
                 views.animatedBackground?.pausarAnimador()
+                views.phoneAnimatedBackground?.pausarAnimador()
                 radioWaveController.ocultar()
                 albumGlowAnimator?.cancel()
                 views.albumGlowView?.alpha = 0f
@@ -504,8 +509,11 @@ class HomeActivity : AppCompatActivity() {
             secondaryProvider = { views.txtPhoneSecondary },
             themeNameProvider = { prefsCache.uiTheme },
             motionAmbientProvider = {
-                isStartupMotionAllowed() && prefsCache.motion.ambient
+                isStartupMotionAllowed() &&
+                    prefsCache.motion.ambient &&
+                    ultimoReverseActive != true
             },
+            thermalLevelProvider = { LauncherEventBus.health.value.thermalLevel },
             onVisibilityChanged = { publishFrameMetricsSection() }
         )
     }
@@ -763,7 +771,10 @@ class HomeActivity : AppCompatActivity() {
                 },
                 finishBindings = ::finishDeferredViewBindings,
                 configureButtons = ::configurarBotones,
-                startClock = ::iniciarRelojCoroutine,
+                startClock = {
+                    iniciarRelojCoroutine()
+                    iniciarVigilanciaTermicaCoroutine()
+                },
                 observeData = ::observarFlujosDeDatos,
                 registerTelemetry = viewModel::registrarTelemetria,
                 runtimeOperations = essentialRuntimeOperations("essentials"),
@@ -1463,8 +1474,18 @@ class HomeActivity : AppCompatActivity() {
                     actualizarRelojYCalendario()
                     nightModeController.applyIfAutomatic()
                     actualizarFallbackMapa()
-                    if (prefsCache.thermalWatchdogOn) comprobarSaludTermica()
                     delay(30_000L)
+                }
+            }
+        }
+    }
+
+    private fun iniciarVigilanciaTermicaCoroutine() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    if (prefsCache.thermalWatchdogOn) comprobarSaludTermica()
+                    delay(THERMAL_WATCHDOG_INTERVAL_MS)
                 }
             }
         }
@@ -1526,6 +1547,7 @@ class HomeActivity : AppCompatActivity() {
     private fun aplicarEstadoMarchaAtras(reverseActive: Boolean) {
         albumArtController.reevaluateBackdropTransition()
         if (reverseActive) {
+            phoneCardController.onMotionPolicyChanged()
             views.animatedBackground?.pausarAnimador()
             albumGlowAnimator?.cancel()
             views.albumGlowView?.alpha = 0f
@@ -1940,6 +1962,7 @@ class HomeActivity : AppCompatActivity() {
     private fun aplicarPreferenciaMovimiento() {
         albumArtController.reevaluateBackdropTransition()
         if (!isStartupMotionAllowed()) {
+            phoneCardController.onMotionPolicyChanged()
             views.animatedBackground?.pausarAnimador()
             albumGlowAnimator?.cancel()
             views.albumGlowView?.alpha = 0f
@@ -1953,6 +1976,7 @@ class HomeActivity : AppCompatActivity() {
             !thermalBudgetController.motionSuppressedBySpeed && ultimoReverseActive != true
         aplicarModoCanvasMusical()
         actualizarAnimadorFondoMusical()
+        phoneCardController.onMotionPolicyChanged()
         if (!m.glow || !decorativeMotionAllowed) {
             albumGlowAnimator?.cancel()
             views.albumGlowView?.alpha = 0f
@@ -2300,6 +2324,7 @@ class HomeActivity : AppCompatActivity() {
         private const val FM_WAVE_HEIGHT_DP = 72f
         private const val FM_WAVE_CARD_HEIGHT_DP = 52f
         private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
+        private const val THERMAL_WATCHDOG_INTERVAL_MS = 10_000L
         // Pasado este margen sin fix GPS nuevo, no se reduce el movimiento decorativo con una
         // velocidad antigua.
 

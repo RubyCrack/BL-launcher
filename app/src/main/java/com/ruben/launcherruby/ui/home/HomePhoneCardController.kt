@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.home
 
 import android.view.View
 import android.widget.TextView
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.features.phone.CallCardMode
 import com.ruben.launcherruby.features.phone.CallCardState
@@ -33,9 +34,11 @@ class HomePhoneCardController(
     private val secondaryProvider: () -> TextView?,
     private val themeNameProvider: () -> String?,
     private val motionAmbientProvider: () -> Boolean,
+    private val thermalLevelProvider: () -> ThermalLevel,
     private val onVisibilityChanged: () -> Unit = {}
 ) {
     private var job: Job? = null
+    private var lastState = CallCardState(CallCardMode.HIDDEN, "", "")
 
     /** Empieza a observar el estado de llamada. Llamar con un scope de Main (lifecycleScope). */
     fun start(scope: CoroutineScope) {
@@ -54,7 +57,12 @@ class HomePhoneCardController(
         animatedBgProvider()?.pausarAnimador()
     }
 
+    fun onMotionPolicyChanged() {
+        if (lastState.visible) applyBackgroundMotion()
+    }
+
     private fun render(state: CallCardState) {
+        lastState = state
         val phone = phoneWidgetProvider() ?: return // este modo no tiene phone card
 
         if (!state.visible) {
@@ -84,10 +92,25 @@ class HomePhoneCardController(
         animatedBgProvider()?.let { bg ->
             val colors = ThemeManager.getThemeColors(themeNameProvider())
             bg.setColores(colors.primary, colors.secondary)
-            if (motionAmbientProvider()) bg.reanudarAnimador() else bg.pausarAnimador()
+            applyBackgroundMotion()
         }
 
         phone.visibility = View.VISIBLE
         onVisibilityChanged()
+    }
+
+    private fun applyBackgroundMotion() {
+        animatedBgProvider()?.let { background ->
+            if (
+                HomePhoneBackgroundMotionPolicy.shouldAnimate(
+                    ambientMotionEnabled = motionAmbientProvider(),
+                    thermalLevel = thermalLevelProvider()
+                )
+            ) {
+                background.reanudarAnimador()
+            } else {
+                background.pausarAnimador()
+            }
+        }
     }
 }
