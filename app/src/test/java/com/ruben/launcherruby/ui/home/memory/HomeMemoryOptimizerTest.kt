@@ -40,6 +40,30 @@ class HomeMemoryOptimizerTest {
         assertEquals(listOf(packageName), backend.requestedPackages)
     }
 
+    @Test fun strictModeStopsWhenNotificationAccessThrowsInitially() = runBlocking {
+        val packageName = "com.example.old"
+        val backend = strictBackend(packageName).apply {
+            failNotificationAccessReadAt = 1
+        }
+
+        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+
+        assertEquals(HomeMemoryOptimizationStatus.UNSUPPORTED, result.status)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun strictModeStopsWhenNotificationAccessThrowsDuringRevalidation() = runBlocking {
+        val packageName = "com.example.old"
+        val backend = strictBackend(packageName).apply {
+            failNotificationAccessReadAt = 2
+        }
+
+        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+
+        assertEquals(HomeMemoryOptimizationStatus.UNSUPPORTED, result.status)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
     @Test fun strictModeStopsWhenNotificationSnapshotFailsBeforeSelection() = runBlocking {
         val packageName = "com.example.old"
         val backend = FakeMemoryOptimizationBackend(
@@ -136,6 +160,15 @@ class HomeMemoryOptimizerTest {
         hasNotificationAccess = hasNotificationAccess
     )
 
+    private fun strictBackend(packageName: String) = FakeMemoryOptimizationBackend(
+        processReads = mutableListOf(
+            listOf(ProcessSnapshot(listOf(packageName), 400)),
+            listOf(ProcessSnapshot(listOf(packageName), 400))
+        ),
+        applications = mapOf(packageName to application(packageName)),
+        lastUsed = mapOf(packageName to 1_000L)
+    )
+
     private class FakeMemoryOptimizationBackend(
         private val processReads: MutableList<List<ProcessSnapshot>> = mutableListOf(),
         private val applications: Map<String, ApplicationSnapshot> = emptyMap(),
@@ -145,12 +178,14 @@ class HomeMemoryOptimizerTest {
     ) : HomeMemoryOptimizationBackend {
         val requestedPackages = mutableListOf<String>()
         var notificationPackages: Set<String> = emptySet()
+        var failNotificationAccessReadAt: Int? = null
         var failNotificationPackageReadAt: Int? = null
         var failingPackages: Set<String> = emptySet()
         var usageReadable = true
         var memoryReadings: List<Long> = listOf(0L, 0L)
         var afterRequest: () -> Unit = {}
         private var processIndex = 0
+        private var notificationAccessReadCount = 0
         private var notificationReadCount = 0
         private var memoryIndex = 0
 
@@ -167,7 +202,13 @@ class HomeMemoryOptimizerTest {
         override fun lastUsedByPackage(startEpochMs: Long, endEpochMs: Long) =
             lastUsed.takeIf { usageReadable }
         override fun hasUsageAccess() = hasUsageAccess
-        override fun hasNotificationAccess() = hasNotificationAccess
+        override fun hasNotificationAccess(): Boolean {
+            notificationAccessReadCount += 1
+            check(notificationAccessReadCount != failNotificationAccessReadAt) {
+                "Notification access lookup failed"
+            }
+            return hasNotificationAccess
+        }
         override fun activeNotificationPackages(): Set<String> {
             notificationReadCount += 1
             check(notificationReadCount != failNotificationPackageReadAt) {

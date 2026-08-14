@@ -66,9 +66,10 @@ internal class HomeMemoryOptimizer(
         } else {
             MemoryDiscoveryMode.LIMITED_COMPATIBILITY
         }
-        if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY &&
-            !runCatching(backend::hasNotificationAccess).getOrDefault(false)
-        ) {
+        val notificationAccess = runCatching(backend::hasNotificationAccess).getOrElse {
+            return stopped(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
+        }
+        if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY && !notificationAccess) {
             return stopped(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, mode)
         }
 
@@ -93,7 +94,7 @@ internal class HomeMemoryOptimizer(
         }.getOrNull() ?: run {
             return stopped(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
         }
-        val notifying = if (runCatching(backend::hasNotificationAccess).getOrDefault(false)) {
+        val notifying = if (notificationAccess) {
             runCatching(backend::activeNotificationPackages).getOrElse {
                 return stopped(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
             }
@@ -128,12 +129,16 @@ internal class HomeMemoryOptimizer(
                 finalStatus = HomeMemoryOptimizationStatus.UNSUPPORTED
                 break
             }
-            val notificationAccess = runCatching(backend::hasNotificationAccess).getOrDefault(false)
-            if (!notificationAccess && mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY) {
+            val currentNotificationAccess = runCatching(backend::hasNotificationAccess).getOrNull()
+            if (currentNotificationAccess == null) {
+                finalStatus = HomeMemoryOptimizationStatus.UNSUPPORTED
+                break
+            }
+            if (!currentNotificationAccess && mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY) {
                 finalStatus = HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED
                 break
             }
-            val currentNotifications = if (notificationAccess) {
+            val currentNotifications = if (currentNotificationAccess) {
                 runCatching(backend::activeNotificationPackages).getOrNull()
             } else emptySet()
             if (currentNotifications == null) {
