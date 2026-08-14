@@ -24,12 +24,16 @@ class NotificationReceiverLifecycleContractTest {
     }
 
     @Test
-    fun listenerDisconnectionAlsoClearsOwnedState() {
+    fun listenerDisconnectionPublishesFailClosedBeforeFrameworkCallback() {
         val disconnected = source.substringAfter("override fun onListenerDisconnected()")
             .substringBefore("override fun onNotificationPosted")
 
-        assertTrue(disconnected.contains("super.onListenerDisconnected()"))
-        assertTrue(disconnected.contains("limpiarEstadoServicio()"))
+        val cleanupIndex = disconnected.indexOf("limpiarEstadoServicio()")
+        val superIndex = disconnected.indexOf("super.onListenerDisconnected()")
+
+        assertTrue(cleanupIndex >= 0)
+        assertTrue(superIndex >= 0)
+        assertTrue(cleanupIndex < superIndex)
     }
 
     @Test

@@ -26,8 +26,8 @@ class NotificationReceiver : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
-        super.onListenerDisconnected()
         limpiarEstadoServicio()
+        super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
