@@ -35,7 +35,7 @@ class MapCameraDiagnosticsTest {
 
         assertEquals(
             listOf(
-                "MAP_CAMERA_PROFILE zoom=16.1 forwardM=110.0 lookAhead=true tilt=0.0",
+                "MAP_CAMERA_PROFILE zoom=16.1 forwardM=60.0 lookAhead=true tilt=0.0",
                 "MAP_AUTO_CENTER action=pause",
                 "MAP_AUTO_CENTER action=expiry",
                 "MAP_AUTO_CENTER action=manual_resume"

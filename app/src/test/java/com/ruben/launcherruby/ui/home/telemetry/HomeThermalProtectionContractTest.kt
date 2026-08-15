@@ -27,7 +27,9 @@ class HomeThermalProtectionContractTest {
     @Test
     fun hotThermalStateIsInjectedAndPausesPhoneBackgroundCentrally() {
         val thermalBudget = kotlinBlock(homeActivity, "private val thermalBudgetController by lazy")
-        val phoneCard = kotlinBlock(homeActivity, "private val phoneCardController:")
+        val phoneCard = normalizeWhitespace(
+            kotlinBlock(homeActivity, "private val phoneCardController:")
+        )
 
         assertTrue(phoneCard.contains("thermalLevelProvider = { LauncherEventBus.health.value.thermalLevel }"))
         assertTrue(phoneCard.contains(
@@ -67,4 +69,7 @@ class HomeThermalProtectionContractTest {
         }
         error("Unclosed Kotlin block $marker")
     }
+
+    private fun normalizeWhitespace(source: String): String =
+        source.replace(Regex("\\s+"), " ").trim()
 }
