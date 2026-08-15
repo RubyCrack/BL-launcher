@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.ui.settings
 
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
+import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
+import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -57,6 +59,8 @@ class SettingsHealthStatusController(
         val nowElapsedMs = SystemClock.elapsedRealtime()
         val nowEpochMs = System.currentTimeMillis()
         val diagnostics = LauncherDiagnostics.collect(activity, prefs, profilePrefs, health)
+        val nativeCan = diagnostics.nativeCan.toHealthSnapshot()
+        val icar = diagnostics.jancarCar.toHealthSnapshot()
         binding.rowProfileValue.text = diagnostics.profile
         binding.rowAppValue.text = diagnostics.appSummary
         binding.rowStartupValue.text = SettingsHealthFormatter.startup(PerfProbe.startupHealthSummary(), Locale.getDefault())
@@ -78,9 +82,9 @@ class SettingsHealthStatusController(
         )
         configureTelemetrySource(binding)
         binding.rowMcuValue.text = SettingsHealthFormatter.mcu(diagnostics.mcu)
-        binding.rowVehicleSourcesValue.text = SettingsHealthFormatter.vehicleSources(diagnostics.nativeCan, diagnostics.jancarCar)
-        binding.rowAutoAiCanValue.text = SettingsHealthFormatter.nativeCan(diagnostics.nativeCan, nowElapsedMs)
-        binding.rowJancarIcarValue.text = SettingsHealthFormatter.icar(diagnostics.jancarCar, nowElapsedMs)
+        binding.rowVehicleSourcesValue.text = SettingsHealthFormatter.vehicleSources(nativeCan, icar)
+        binding.rowAutoAiCanValue.text = SettingsHealthFormatter.nativeCan(nativeCan, nowElapsedMs)
+        binding.rowJancarIcarValue.text = SettingsHealthFormatter.icar(icar, nowElapsedMs)
         configureTorqueButton(binding.btnOpenTorque)
         configureMapButton(binding.btnTestMap)
         binding.rowThermalValue.text = SettingsHealthFormatter.thermal(health.thermalLevel, health.thermalTempC)
@@ -258,6 +262,31 @@ class SettingsHealthStatusController(
             health.telemetryStatus == LauncherEventBus.TelemetryStatus.TIMEOUT -> "TIMEOUT"
             else -> "ESPERANDO"
         }
+
+    private fun JancarCanBusClient.NativeCanState.toHealthSnapshot() =
+        SettingsHealthFormatter.NativeCanSnapshot(
+            connected = connected,
+            rpm = rpm,
+            speed = speed,
+            ambientTemp = ambientTemp,
+            leftTurn = leftTurn,
+            rightTurn = rightTurn,
+            hazard = hazard,
+            lastDashboardAtMs = lastDashboardAtMs,
+            lastLightAtMs = lastLightAtMs,
+            lastEvent = lastEvent
+        )
+
+    private fun JancarCarServiceClient.CarServiceState.toHealthSnapshot() =
+        SettingsHealthFormatter.IcarSnapshot(
+            connected = connected,
+            rpm = rpm,
+            speed = speed,
+            doorMask = doorMask,
+            lightMask = lightMask,
+            lastSampleAtMs = lastSampleAtMs,
+            lastEvent = lastEvent
+        )
 
     private fun configureTelemetrySource(binding: TabGeneralHealthBinding) {
         val current = telemetrySource()

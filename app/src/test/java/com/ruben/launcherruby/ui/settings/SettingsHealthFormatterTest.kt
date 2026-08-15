@@ -6,8 +6,6 @@ import com.ruben.launcherruby.core.diagnostics.performance.StartupHealthSummary
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
-import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
-import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import com.ruben.launcherruby.utils.McuState
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -89,7 +87,7 @@ class SettingsHealthFormatterTest {
         assertEquals(
             "OK RPM 2500 · 80km/h · 26° · LEFT+WARN · 5s",
             SettingsHealthFormatter.nativeCan(
-                JancarCanBusClient.NativeCanState(
+                SettingsHealthFormatter.NativeCanSnapshot(
                     rpm = 2500,
                     speed = 80,
                     ambientTemp = 26,
@@ -102,11 +100,11 @@ class SettingsHealthFormatterTest {
         )
         assertEquals(
             "CONECTADO READY",
-            SettingsHealthFormatter.nativeCan(JancarCanBusClient.NativeCanState(connected = true, lastEvent = "ready"), 10_000)
+            SettingsHealthFormatter.nativeCan(SettingsHealthFormatter.NativeCanSnapshot(connected = true, lastEvent = "ready"), 10_000)
         )
         assertEquals(
             "OFF IDLE",
-            SettingsHealthFormatter.nativeCan(JancarCanBusClient.NativeCanState(lastEvent = "idle"), 10_000)
+            SettingsHealthFormatter.nativeCan(SettingsHealthFormatter.NativeCanSnapshot(lastEvent = "idle"), 10_000)
         )
     }
 
@@ -126,20 +124,23 @@ class SettingsHealthFormatterTest {
         assertEquals(
             "CAN 80km/h · ICar 81km/h · RPM 2500",
             SettingsHealthFormatter.vehicleSources(
-                JancarCanBusClient.NativeCanState(speed = 80, rpm = 2500),
-                JancarCarServiceClient.CarServiceState(speed = 81, rpm = 2400)
+                SettingsHealthFormatter.NativeCanSnapshot(speed = 80, rpm = 2500),
+                SettingsHealthFormatter.IcarSnapshot(speed = 81, rpm = 2400)
             )
         )
         assertEquals(
             "CONECTADO SIN MUESTRAS",
             SettingsHealthFormatter.vehicleSources(
-                JancarCanBusClient.NativeCanState(connected = true),
-                JancarCarServiceClient.CarServiceState()
+                SettingsHealthFormatter.NativeCanSnapshot(connected = true),
+                SettingsHealthFormatter.IcarSnapshot()
             )
         )
         assertEquals(
             "SIN DATOS",
-            SettingsHealthFormatter.vehicleSources(JancarCanBusClient.NativeCanState(), JancarCarServiceClient.CarServiceState())
+            SettingsHealthFormatter.vehicleSources(
+                SettingsHealthFormatter.NativeCanSnapshot(),
+                SettingsHealthFormatter.IcarSnapshot()
+            )
         )
     }
 
@@ -148,7 +149,7 @@ class SettingsHealthFormatterTest {
         assertEquals(
             "OK RPM 2500 · 80km/h · DRV+TRUNK · LEFT+WARN · 5s",
             SettingsHealthFormatter.icar(
-                JancarCarServiceClient.CarServiceState(
+                SettingsHealthFormatter.IcarSnapshot(
                     rpm = 2500,
                     speed = 80,
                     doorMask = 1 or (1 shl 4),
@@ -160,11 +161,11 @@ class SettingsHealthFormatterTest {
         )
         assertEquals(
             "CONECTADO READY",
-            SettingsHealthFormatter.icar(JancarCarServiceClient.CarServiceState(connected = true, lastEvent = "ready"), 10_000)
+            SettingsHealthFormatter.icar(SettingsHealthFormatter.IcarSnapshot(connected = true, lastEvent = "ready"), 10_000)
         )
         assertEquals(
             "OFF IDLE",
-            SettingsHealthFormatter.icar(JancarCarServiceClient.CarServiceState(lastEvent = "idle"), 10_000)
+            SettingsHealthFormatter.icar(SettingsHealthFormatter.IcarSnapshot(lastEvent = "idle"), 10_000)
         )
     }
 

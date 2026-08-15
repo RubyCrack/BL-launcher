@@ -6,12 +6,33 @@ import com.ruben.launcherruby.core.diagnostics.performance.StartupHealthSummary
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
-import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
-import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import com.ruben.launcherruby.utils.McuState
 import java.util.Locale
 
 internal object SettingsHealthFormatter {
+    data class NativeCanSnapshot(
+        val connected: Boolean = false,
+        val rpm: Int = Int.MIN_VALUE,
+        val speed: Int = Int.MIN_VALUE,
+        val ambientTemp: Int = Int.MIN_VALUE,
+        val leftTurn: Int = Int.MIN_VALUE,
+        val rightTurn: Int = Int.MIN_VALUE,
+        val hazard: Int = Int.MIN_VALUE,
+        val lastDashboardAtMs: Long = 0L,
+        val lastLightAtMs: Long = 0L,
+        val lastEvent: String = "idle"
+    )
+
+    data class IcarSnapshot(
+        val connected: Boolean = false,
+        val rpm: Int = Int.MIN_VALUE,
+        val speed: Int = Int.MIN_VALUE,
+        val doorMask: Int = Int.MIN_VALUE,
+        val lightMask: Int = Int.MIN_VALUE,
+        val lastSampleAtMs: Long = 0L,
+        val lastEvent: String = "idle"
+    )
+
     fun startup(summary: StartupHealthSummary, locale: Locale): String {
         val status = when (summary.status) {
             StartupHealthStatus.HEALTHY -> "CORRECTO"
@@ -59,7 +80,7 @@ internal object SettingsHealthFormatter {
         ThermalLevel.NORMAL -> tempC?.let { "OK ${it}°" } ?: "OK"
     }
 
-    fun nativeCan(state: JancarCanBusClient.NativeCanState, nowElapsedMs: Long): String {
+    fun nativeCan(state: NativeCanSnapshot, nowElapsedMs: Long): String {
         val data = listOfNotNull(
             state.rpm.asKnownOrNull()?.let { "RPM $it" },
             state.speed.asKnownOrNull()?.let { "${it}km/h" },
@@ -85,7 +106,7 @@ internal object SettingsHealthFormatter {
         ).joinToString(" · ")
     }
 
-    fun vehicleSources(nativeCan: JancarCanBusClient.NativeCanState, icar: JancarCarServiceClient.CarServiceState): String {
+    fun vehicleSources(nativeCan: NativeCanSnapshot, icar: IcarSnapshot): String {
         val parts = buildList {
             nativeCan.speed.asKnownOrNull()?.let { add("CAN ${it}km/h") }
             icar.speed.asKnownOrNull()?.let { add("ICar ${it}km/h") }
@@ -95,7 +116,7 @@ internal object SettingsHealthFormatter {
         return if (nativeCan.connected || icar.connected) "CONECTADO SIN MUESTRAS" else "SIN DATOS"
     }
 
-    fun icar(state: JancarCarServiceClient.CarServiceState, nowElapsedMs: Long): String {
+    fun icar(state: IcarSnapshot, nowElapsedMs: Long): String {
         val data = listOfNotNull(
             state.rpm.asKnownOrNull()?.let { "RPM $it" },
             state.speed.asKnownOrNull()?.let { "${it}km/h" },
@@ -149,7 +170,7 @@ internal object SettingsHealthFormatter {
         return if (missing.isEmpty()) "OK" else missing.joinToString(", ")
     }
 
-    private fun nativeCanLights(state: JancarCanBusClient.NativeCanState): String? {
+    private fun nativeCanLights(state: NativeCanSnapshot): String? {
         val parts = mutableListOf<String>()
         if (state.leftTurn > 0) parts += "LEFT"
         if (state.rightTurn > 0) parts += "RIGHT"
