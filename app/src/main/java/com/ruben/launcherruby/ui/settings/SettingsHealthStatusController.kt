@@ -1,9 +1,6 @@
 package com.ruben.launcherruby.ui.settings
 
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
-import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
-import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
-import com.ruben.launcherruby.core.thermal.ThermalLevel
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -36,13 +33,12 @@ import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
-import com.ruben.launcherruby.core.diagnostics.performance.StartupHealthStatus
-import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.weather.WeatherManager
+import java.util.Locale
 
 class SettingsHealthStatusController(
     private val activity: AppCompatActivity,
@@ -58,66 +54,43 @@ class SettingsHealthStatusController(
     }
 
     fun bind(binding: TabGeneralHealthBinding, health: LauncherEventBus.HealthState) {
+        val nowElapsedMs = SystemClock.elapsedRealtime()
+        val nowEpochMs = System.currentTimeMillis()
         val diagnostics = LauncherDiagnostics.collect(activity, prefs, profilePrefs, health)
         binding.rowProfileValue.text = diagnostics.profile
         binding.rowAppValue.text = diagnostics.appSummary
-        binding.rowStartupValue.text = formatStartupSummary()
+        binding.rowStartupValue.text = SettingsHealthFormatter.startup(PerfProbe.startupHealthSummary(), Locale.getDefault())
         binding.rowSystemValue.text = diagnostics.systemSummary
         binding.rowStorageValue.text = diagnostics.storageSummary
         binding.rowPermissionsValue.text = diagnostics.permissionsSummary
         binding.rowAlertsValue.text = diagnostics.alertSummary
-        binding.rowTelemetryValue.text = withTelemetryAge(
-            health.telemetryDetail.takeIf { it != "--" } ?: resolveTelemetryLabel(health.telemetryStatus),
-            health
+        binding.rowTelemetryValue.text = SettingsHealthFormatter.withTelemetryAge(
+            health.telemetryDetail.takeIf { it != "--" }
+                ?: SettingsHealthFormatter.telemetryLabel(health.telemetryStatus),
+            health.lastTelemetryAtMs,
+            nowElapsedMs
         )
         binding.rowMapsValue.text = MapDiagnostics.compactStatus(diagnostics.maps)
-        binding.rowTorqueValue.text = withTelemetryAge(resolveTorqueState(health), health)
+        binding.rowTorqueValue.text = SettingsHealthFormatter.withTelemetryAge(
+            resolveTorqueState(health),
+            health.lastTelemetryAtMs,
+            nowElapsedMs
+        )
         configureTelemetrySource(binding)
-        binding.rowMcuValue.text = resolveMcuState(diagnostics)
-        binding.rowVehicleSourcesValue.text = resolveVehicleSources(diagnostics)
-        binding.rowAutoAiCanValue.text = resolveAutoAiCanState()
-        binding.rowJancarIcarValue.text = resolveJancarIcarState()
+        binding.rowMcuValue.text = SettingsHealthFormatter.mcu(diagnostics.mcu)
+        binding.rowVehicleSourcesValue.text = SettingsHealthFormatter.vehicleSources(diagnostics.nativeCan, diagnostics.jancarCar)
+        binding.rowAutoAiCanValue.text = SettingsHealthFormatter.nativeCan(diagnostics.nativeCan, nowElapsedMs)
+        binding.rowJancarIcarValue.text = SettingsHealthFormatter.icar(diagnostics.jancarCar, nowElapsedMs)
         configureTorqueButton(binding.btnOpenTorque)
         configureMapButton(binding.btnTestMap)
-        binding.rowThermalValue.text = when (health.thermalLevel) {
-            ThermalLevel.HOT -> "ACTIVO ${health.thermalTempC ?: "--"}°"
-            ThermalLevel.WARM -> "CALIENTE ${health.thermalTempC ?: "--"}° · 20 FPS"
-            ThermalLevel.NORMAL -> health.thermalTempC?.let { "OK ${it}°" } ?: "OK"
-        }
-        binding.rowGpsValue.text = resolveGpsState(health)
-        binding.rowWeatherValue.text = resolveWeatherState()
+        binding.rowThermalValue.text = SettingsHealthFormatter.thermal(health.thermalLevel, health.thermalTempC)
+        binding.rowGpsValue.text = resolveGpsState(health, nowElapsedMs)
+        binding.rowWeatherValue.text = resolveWeatherState(nowEpochMs)
         binding.rowBluetoothValue.text = resolveBluetoothState()
         binding.rowMemoryValue.text = diagnostics.memorySummary
-        binding.rowAppsValue.text = resolveAppsState(diagnostics)
+        binding.rowAppsValue.text = SettingsHealthFormatter.apps(diagnostics.appStates, activity.packageName)
         configureAlertsButton(binding.btnShowDiagnosticAlerts, diagnostics)
         configureRadioMode(binding)
-    }
-
-    private fun formatStartupSummary(): String {
-        val summary = PerfProbe.startupHealthSummary()
-        val status = when (summary.status) {
-            StartupHealthStatus.HEALTHY -> "CORRECTO"
-            StartupHealthStatus.SLOW -> "LENTO"
-            StartupHealthStatus.INCOMPLETE -> "INCOMPLETO"
-        }
-        if (summary.status == StartupHealthStatus.INCOMPLETE) {
-            val missing = when (summary.missingMilestones.firstOrNull()) {
-                StartupMilestone.FIRST_FRAME_PRESENTED -> "pantalla"
-                StartupMilestone.HOME_ESSENTIALS_READY -> "funciones"
-                StartupMilestone.MAP_INITIALIZED -> "mapa"
-                else -> "datos"
-            }
-            return "$status · Falta $missing"
-        }
-        val frame = summary.firstFrameMs?.toLong() ?: 0L
-        val mapSeconds = (summary.mapMs ?: 0.0) / 1_000.0
-        return String.format(
-            java.util.Locale.getDefault(),
-            "%s · Pantalla %d ms · Mapa %.1f s",
-            status,
-            frame,
-            mapSeconds
-        )
     }
 
     /**
@@ -249,15 +222,6 @@ class SettingsHealthStatusController(
         }
     }
 
-    private fun resolveTelemetryLabel(status: LauncherEventBus.TelemetryStatus): String =
-        when (status) {
-            LauncherEventBus.TelemetryStatus.TORQUE -> "TORQUE OK"
-            LauncherEventBus.TelemetryStatus.HYBRID -> "HYBRID OK"
-            LauncherEventBus.TelemetryStatus.CANBUS -> "CANBUS OK"
-            LauncherEventBus.TelemetryStatus.TIMEOUT -> "SIN DATOS"
-            LauncherEventBus.TelemetryStatus.UNKNOWN -> "--"
-        }
-
     private fun configureTorqueButton(button: TextView) {
         val torqueIntent = activity.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE)
         button.alpha = if (torqueIntent == null) 0.45f else 1f
@@ -295,98 +259,6 @@ class SettingsHealthStatusController(
             else -> "ESPERANDO"
         }
 
-    private fun resolveAutoAiCanState(): String {
-        val state = JancarCanBusClient.state.value
-        val age = sourceAge(maxOf(state.lastDashboardAtMs, state.lastLightAtMs))
-        val data = listOfNotNull(
-            state.rpm.asKnownOrNull()?.let { "RPM $it" },
-            state.speed.asKnownOrNull()?.let { "${it}km/h" },
-            state.ambientTemp.asKnownOrNull()?.let { "${it}°" },
-            formatAutoAiLights(state)
-        ).joinToString(" · ")
-        return when {
-            (state.lastDashboardAtMs > 0L || state.lastLightAtMs > 0L) && data.isNotBlank() -> "OK $data$age"
-            state.connected -> "CONECTADO ${state.lastEvent.uppercase()}"
-            else -> "OFF ${state.lastEvent.uppercase()}"
-        }
-    }
-
-    private fun resolveMcuState(diagnostics: LauncherDiagnostics.Snapshot): String {
-        val state = diagnostics.mcu
-        val key = if (state.lastKeyEventCode >= 0) {
-            "K${state.lastKeyEventCode}/${state.lastKeyEventType}"
-        } else {
-            "K--"
-        }
-        return listOf(
-            if (state.accActive) "ACC ON" else "ACC OFF",
-            if (state.reverseActive) "REV ON" else "REV OFF",
-            if (state.brakeActive) "BRK ON" else "BRK OFF",
-            if (state.zlinkPowerOn) "ZL ON" else "ZL OFF",
-            key
-        ).joinToString(" · ")
-    }
-
-    private fun resolveVehicleSources(diagnostics: LauncherDiagnostics.Snapshot): String {
-        val nativeCan = diagnostics.nativeCan
-        val icar = diagnostics.jancarCar
-        val parts = buildList {
-            nativeCan.speed.asKnownOrNull()?.let { speed ->
-                add("CAN ${speed}km/h")
-            }
-            icar.speed.asKnownOrNull()?.let { speed ->
-                add("ICar ${speed}km/h")
-            }
-            val rpm = nativeCan.rpm.asKnownOrNull() ?: icar.rpm.asKnownOrNull()
-            rpm?.let { add("RPM $it") }
-        }
-        if (parts.isNotEmpty()) return parts.joinToString(" · ")
-
-        return when {
-            nativeCan.connected || icar.connected -> "CONECTADO SIN MUESTRAS"
-            else -> "SIN DATOS"
-        }
-    }
-
-    private fun resolveJancarIcarState(): String {
-        val state = JancarCarServiceClient.state.value
-        val age = sourceAge(state.lastSampleAtMs)
-        val data = listOfNotNull(
-            state.rpm.asKnownOrNull()?.let { "RPM $it" },
-            state.speed.asKnownOrNull()?.let { "${it}km/h" },
-            formatDoorMask(state.doorMask),
-            formatLightMask(state.lightMask)
-        ).joinToString(" · ")
-        return when {
-            state.lastSampleAtMs > 0L && data.isNotBlank() -> "OK $data$age"
-            state.connected -> "CONECTADO ${state.lastEvent.uppercase()}"
-            else -> "OFF ${state.lastEvent.uppercase()}"
-        }
-    }
-
-    private fun withTelemetryAge(label: String, health: LauncherEventBus.HealthState): String {
-        if (health.lastTelemetryAtMs <= 0L || label == "NO INSTALADO" || label == "--") return label
-        val ageSeconds = ((SystemClock.elapsedRealtime() - health.lastTelemetryAtMs) / 1000L)
-            .coerceAtLeast(0L)
-        return "$label · ${formatAge(ageSeconds)}"
-    }
-
-    private fun formatAge(ageSeconds: Long): String =
-        if (ageSeconds < AGE_MINUTE_SECONDS) {
-            "${ageSeconds}s"
-        } else {
-            "${ageSeconds / AGE_MINUTE_SECONDS}m"
-        }
-
-    private fun sourceAge(timestampMs: Long): String {
-        if (timestampMs <= 0L) return ""
-        val ageSeconds = ((SystemClock.elapsedRealtime() - timestampMs) / 1000L).coerceAtLeast(0L)
-        return " · ${formatAge(ageSeconds)}"
-    }
-
-    private fun Int.asKnownOrNull(): Int? =
-        takeIf { it != Int.MIN_VALUE }
-
     private fun configureTelemetrySource(binding: TabGeneralHealthBinding) {
         val current = telemetrySource()
         binding.rowTelemetrySourceValue.text = current.uppercase()
@@ -417,50 +289,18 @@ class SettingsHealthStatusController(
             else -> CarTelemetryManager.SOURCE_AUTO
         }
 
-    private fun formatAutoAiLights(state: JancarCanBusClient.NativeCanState): String? {
-        val parts = mutableListOf<String>()
-        if (state.leftTurn > 0) parts += "LEFT"
-        if (state.rightTurn > 0) parts += "RIGHT"
-        if (state.hazard > 0) parts += "WARN"
-        return parts.takeIf { it.isNotEmpty() }?.joinToString("+")
-    }
-
-    private fun formatDoorMask(mask: Int): String? {
-        val value = mask.asKnownOrNull() ?: return null
-        if (value == 0) return "DOORS OK"
-        val labels = listOf(
-            DOOR_DRIVER to "DRV",
-            DOOR_PASSENGER to "PAS",
-            DOOR_REAR_LEFT to "RL",
-            DOOR_REAR_RIGHT to "RR",
-            DOOR_TRUNK to "TRUNK",
-            DOOR_HOOD to "HOOD"
-        ).mapNotNull { (bit, label) -> label.takeIf { value and bit != 0 } }
-        return labels.takeIf { it.isNotEmpty() }?.joinToString("+") ?: "DOOR $value"
-    }
-
-    private fun formatLightMask(mask: Int): String? {
-        val value = mask.asKnownOrNull() ?: return null
-        if (value == 0) return null
-        val labels = listOf(
-            CarTelemetryManager.LIGHT_MASK_LEFT to "LEFT",
-            CarTelemetryManager.LIGHT_MASK_RIGHT to "RIGHT",
-            CarTelemetryManager.LIGHT_MASK_HAZARD to "WARN"
-        ).mapNotNull { (bit, label) -> label.takeIf { value and bit != 0 } }
-        return labels.takeIf { it.isNotEmpty() }?.joinToString("+") ?: "LIGHT $value"
-    }
-
-    private fun resolveGpsState(health: LauncherEventBus.HealthState): String {
+    private fun resolveGpsState(health: LauncherEventBus.HealthState, nowElapsedMs: Long): String {
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             return "SIN PERMISO"
         }
 
         if (health.lastGpsFixAtMs > 0L) {
-            val ageSeconds = ((SystemClock.elapsedRealtime() - health.lastGpsFixAtMs) / 1000L)
-                .coerceAtLeast(0L)
-            val accuracy = health.lastGpsAccuracyM?.let { " ${it.toInt()}m" } ?: ""
-            val provider = health.lastGpsProvider?.uppercase()?.take(3) ?: "GPS"
-            return "$provider ${ageSeconds}s$accuracy"
+            return SettingsHealthFormatter.gpsFix(
+                health.lastGpsProvider,
+                health.lastGpsAccuracyM,
+                health.lastGpsFixAtMs,
+                nowElapsedMs
+            )
         }
 
         val locationManager = activity.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
@@ -477,28 +317,22 @@ class SettingsHealthStatusController(
         }
     }
 
-    private fun resolveWeatherState(): String {
+    private fun resolveWeatherState(nowEpochMs: Long): String {
         val snapshot = WeatherManager.cachedSnapshot(activity)
         if (!snapshot.available) return "--"
-        val age = snapshot.updatedAtMs.takeIf { it > 0L }?.let {
-            val ageSeconds = ((System.currentTimeMillis() - it) / 1000L).coerceAtLeast(0L)
-            " · ${formatAge(ageSeconds)}"
-        } ?: ""
-        val source = if (snapshot.stale) "CACHE" else "OK"
-        return "${snapshot.emoji} ${snapshot.tempText} $source$age"
+        return SettingsHealthFormatter.weather(
+            snapshot.emoji,
+            snapshot.tempText,
+            snapshot.stale,
+            snapshot.updatedAtMs,
+            nowEpochMs
+        )
     }
 
     private fun resolveBluetoothState(): String {
         val bluetoothManager = activity.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
         val adapter = bluetoothManager?.adapter ?: return "--"
         return if (adapter.isEnabled) "ON" else "OFF"
-    }
-
-    private fun resolveAppsState(diagnostics: LauncherDiagnostics.Snapshot): String {
-        val missing = diagnostics.appStates
-            .filter { it.packageName != "--" && it.packageName != activity.packageName && !it.launchable }
-            .map { it.label.uppercase() }
-        return if (missing.isEmpty()) "OK" else missing.joinToString(", ")
     }
 
     private fun configureAlertsButton(
@@ -575,12 +409,5 @@ class SettingsHealthStatusController(
         private const val DARK_HEADER_BACKGROUND = 0x14FFFFFF
         private const val DARK_HEADER_STROKE = 0x22FFFFFF
         private const val TORQUE_PACKAGE = "org.prowl.torque"
-        private const val AGE_MINUTE_SECONDS = 60L
-        private const val DOOR_DRIVER = 1
-        private const val DOOR_PASSENGER = 1 shl 1
-        private const val DOOR_REAR_LEFT = 1 shl 2
-        private const val DOOR_REAR_RIGHT = 1 shl 3
-        private const val DOOR_TRUNK = 1 shl 4
-        private const val DOOR_HOOD = 1 shl 5
     }
 }
