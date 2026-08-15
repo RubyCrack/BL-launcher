@@ -39,15 +39,14 @@ class NotificationReceiver : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
-        listenerState.onNotificationPosted(sbn.key, sbn.packageName)
+        if (!listenerState.onNotificationPosted(sbn.key, sbn.packageName)) return
         processNavigationNotification(sbn)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        sbn?.let { notification -> listenerState.onNotificationRemoved(notification.key) }
-        if (sbn != null) {
-            applyNavigationUpdate(navigationCoordinator.onNotificationRemoved(sbn.key))
-        }
+        sbn ?: return
+        if (!listenerState.onNotificationRemoved(sbn.key)) return
+        applyNavigationUpdate(navigationCoordinator.onNotificationRemoved(sbn.key))
     }
 
     override fun onDestroy() {

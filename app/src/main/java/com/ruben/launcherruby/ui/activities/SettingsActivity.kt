@@ -179,7 +179,7 @@ class SettingsActivity : AppCompatActivity() {
             pickSplash
         )
     }
-    private val settingsGeneralController by lazy {
+    private val settingsGeneralControllerDelegate = lazy {
         com.ruben.launcherruby.ui.settings.SettingsGeneralController(
             this,
             ::ejecutarReboot,
@@ -188,6 +188,7 @@ class SettingsActivity : AppCompatActivity() {
             obtenerVersion()
         )
     }
+    private val settingsGeneralController by settingsGeneralControllerDelegate
     private val settingsFeaturesController by lazy {
         com.ruben.launcherruby.ui.settings.SettingsFeaturesController(
             profilePrefs,
@@ -436,6 +437,9 @@ class SettingsActivity : AppCompatActivity() {
             releaseControllers = {
                 // FIX-AUDIT-4: cerrar diálogos modales que viven en controllers para no
                 // filtrar ventanas si la Activity se destruye/recrea con uno abierto.
+                if (settingsGeneralControllerDelegate.isInitialized()) {
+                    settingsGeneralControllerDelegate.value.dismissDialogs()
+                }
                 if (settingsMusicControllerDelegate.isInitialized()) {
                     settingsMusicControllerDelegate.value.dismissDialogs()
                 }

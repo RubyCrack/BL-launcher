@@ -55,6 +55,7 @@ object JancarSystemClient {
             CanBusDiagnosticLogger.log("ISYSTEM_SERVICE_CONNECTED component=$name")
             binder = service
             runCatching { service.linkToDeath(deathRecipient, 0) }
+            captureMemoryAppPackage()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -115,10 +116,12 @@ object JancarSystemClient {
     /** Lee getMemoryAppPackageName y lo publica en [memoryAppPackage]. */
     fun captureMemoryAppPackage(onResult: (String?) -> Unit = {}) {
         scope.launch {
-            val pkg = readMemoryAppPackage()
-            if (pkg != null) _memoryAppPackage.value = pkg
-            CanBusDiagnosticLogger.log("ISYSTEM_MEMORY_APP pkg=${pkg ?: "--"}")
-            deliverResult { onResult(pkg) }
+            val capturedBinder = binder
+            val pkg = readMemoryAppPackage(capturedBinder)
+            val currentPackage = pkg.takeIf { binder === capturedBinder }
+            if (currentPackage != null) _memoryAppPackage.value = currentPackage
+            CanBusDiagnosticLogger.log("ISYSTEM_MEMORY_APP pkg=${currentPackage ?: "--"}")
+            deliverResult { onResult(currentPackage) }
         }
     }
 
@@ -145,8 +148,8 @@ object JancarSystemClient {
         }
     }
 
-    private fun readMemoryAppPackage(): String? {
-        val currentBinder = binder ?: return null
+    private fun readMemoryAppPackage(currentBinder: IBinder?): String? {
+        currentBinder ?: return null
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         return try {

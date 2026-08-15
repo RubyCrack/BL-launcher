@@ -33,6 +33,8 @@ class SettingsShellIntegrationContractTest {
         )
         assertOrdered(
             normalizeWhitespace(onDestroy),
+            "settingsGeneralControllerDelegate.isInitialized()",
+            "settingsGeneralControllerDelegate.value.dismissDialogs()",
             "settingsConnectionsSectionControllerDelegate.isInitialized()",
             "settingsConnectionsSectionController.clear()",
             "settingsWifiControllerDelegate.isInitialized()",
@@ -62,6 +64,7 @@ class SettingsShellIntegrationContractTest {
             onDestroy,
             "dialogoActivo?.dismiss()",
             "dialogoActivo = null",
+            "settingsGeneralControllerDelegate.isInitialized()",
             "settingsMusicControllerDelegate.isInitialized()",
             "settingsAppSelectorControllerDelegate.isInitialized()",
             "settingsConnectionsSectionControllerDelegate.isInitialized()",

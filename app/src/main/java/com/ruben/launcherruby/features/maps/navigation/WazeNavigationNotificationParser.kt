@@ -25,7 +25,7 @@ object WazeNavigationNotificationParser {
         val routeDistance = fields.firstNotNullOfOrNull { distance.find(it)?.value }
             ?.normalizeSpaces()
             .orEmpty()
-        if (routeDistance.isBlank()) return null
+        if (routeDistance.isBlank() && !isExplicitArrival(allText)) return null
 
         val instruction = fields
             .filterNot { it.equals("Waze", ignoreCase = true) }
@@ -58,6 +58,17 @@ object WazeNavigationNotificationParser {
             normalized.containsAny("recto", "continua", "continúa", "straight", "continue", "head") -> NavigationState.Maneuver.STRAIGHT
             else -> NavigationState.Maneuver.UNKNOWN
         }
+    }
+
+    private fun isExplicitArrival(value: String): Boolean {
+        val normalized = value.lowercase()
+        return normalized.containsAny(
+            "has llegado",
+            "hemos llegado",
+            "you have arrived",
+            "you've arrived",
+            "arrived at your destination"
+        )
     }
 
     private fun String.containsAny(vararg values: String): Boolean = values.any(this::contains)

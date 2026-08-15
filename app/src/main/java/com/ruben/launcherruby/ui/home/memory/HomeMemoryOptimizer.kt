@@ -6,6 +6,7 @@ import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
@@ -243,13 +244,21 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
         }
 
     override fun application(packageName: String): ApplicationSnapshot? =
-        runCatching { packageManager.getApplicationInfo(packageName, 0) }
+        runCatching { packageManager.getPackageInfo(packageName, PackageManager.GET_SERVICES) }
             .getOrNull()
-            ?.toSnapshot()
+            ?.let { packageInfo ->
+                packageInfo.applicationInfo?.toSnapshot(
+                    hasDeclaredServices = !packageInfo.services.isNullOrEmpty()
+                )
+            }
 
     @Suppress("DEPRECATION")
     override fun installedApplications(): List<ApplicationSnapshot> =
-        packageManager.getInstalledApplications(0).map { info -> info.toSnapshot() }
+        packageManager.getInstalledPackages(PackageManager.GET_SERVICES).mapNotNull { packageInfo ->
+            packageInfo.applicationInfo?.toSnapshot(
+                hasDeclaredServices = !packageInfo.services.isNullOrEmpty()
+            )
+        }
 
     override fun lastUsedByPackage(startEpochMs: Long, endEpochMs: Long): Map<String, Long>? =
         usageStatsManager.queryUsageStats(
@@ -304,11 +313,12 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
         Log.i(TAG, message)
     }
 
-    private fun ApplicationInfo.toSnapshot() = ApplicationSnapshot(
+    private fun ApplicationInfo.toSnapshot(hasDeclaredServices: Boolean) = ApplicationSnapshot(
         packageName = packageName,
         isSystemApp = flags and ApplicationInfo.FLAG_SYSTEM != 0,
         isUpdatedSystemApp = flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0,
-        enabled = enabled
+        enabled = enabled,
+        hasDeclaredServices = hasDeclaredServices
     )
 
     private companion object {

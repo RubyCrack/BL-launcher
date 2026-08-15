@@ -39,16 +39,18 @@ class NotificationListenerState {
         publish(connected = true)
     }
 
-    fun onNotificationPosted(notificationKey: String, packageName: String) = synchronized(lock) {
-        if (!snapshotReference.get().connected) return
+    fun onNotificationPosted(notificationKey: String, packageName: String): Boolean = synchronized(lock) {
+        if (!snapshotReference.get().connected) return@synchronized false
         putNotification(notificationKey, packageName)
         publish(connected = true)
+        true
     }
 
-    fun onNotificationRemoved(notificationKey: String) = synchronized(lock) {
-        if (!snapshotReference.get().connected) return
+    fun onNotificationRemoved(notificationKey: String): Boolean = synchronized(lock) {
+        if (!snapshotReference.get().connected) return@synchronized false
         packagesByNotificationKey.remove(notificationKey)
         publish(connected = true)
+        true
     }
 
     fun disconnect() = synchronized(lock) {

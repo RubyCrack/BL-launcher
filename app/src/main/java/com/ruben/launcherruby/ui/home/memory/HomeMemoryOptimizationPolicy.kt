@@ -14,7 +14,8 @@ internal data class ApplicationSnapshot(
     val packageName: String,
     val isSystemApp: Boolean,
     val isUpdatedSystemApp: Boolean,
-    val enabled: Boolean
+    val enabled: Boolean,
+    val hasDeclaredServices: Boolean = false
 )
 
 internal object HomeMemoryOptimizationPolicy {
@@ -49,6 +50,8 @@ internal object HomeMemoryOptimizationPolicy {
                 application.enabled &&
                 !application.isSystemApp &&
                 !application.isUpdatedSystemApp &&
+                (mode != MemoryDiscoveryMode.LIMITED_COMPATIBILITY ||
+                    !application.hasDeclaredServices) &&
                 isStale(lastUsedByPackage[packageName], nowEpochMs, inactivityThresholdMs) &&
                 (mode != MemoryDiscoveryMode.STRICT_PROCESS ||
                     isExclusivelyCached(packageName, processes, cachedImportanceThreshold))

@@ -27,6 +27,8 @@ internal class SettingsMemoryOptimizerController(
     private val activity: AppCompatActivity,
     private val state: SettingsMemoryOptimizerState
 ) {
+    private var dialog: AlertDialog? = null
+
     fun bind(binding: TabGeneralExitBinding) {
         fun render() {
             binding.memoryInactivityValue.text = state.currentOption().label
@@ -35,7 +37,8 @@ internal class SettingsMemoryOptimizerController(
         binding.rowMemoryInactivity.setOnClickListener {
             val options = HomeMemoryInactivityPolicy.options
             val selected = options.indexOfFirst { it.id == state.currentOption().id }
-            AlertDialog.Builder(activity)
+            dialog?.dismiss()
+            val currentDialog = AlertDialog.Builder(activity)
                 .setTitle("Aplicaciones sin usar")
                 .setSingleChoiceItems(options.map { it.label }.toTypedArray(), selected) { dialog, index ->
                     state.select(options[index].id)
@@ -43,7 +46,17 @@ internal class SettingsMemoryOptimizerController(
                     dialog.dismiss()
                 }
                 .setNegativeButton("Cancelar", null)
-                .show()
+                .create()
+            dialog = currentDialog
+            currentDialog.setOnDismissListener {
+                if (dialog === currentDialog) dialog = null
+            }
+            currentDialog.show()
         }
+    }
+
+    fun dismissDialogs() {
+        dialog?.dismiss()
+        dialog = null
     }
 }

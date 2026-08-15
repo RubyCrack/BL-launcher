@@ -83,4 +83,15 @@ class NotificationReceiverLifecycleContractTest {
         assertFalse(activePackages.contains("NotificationReceiver.getInstance()"))
         assertFalse(activePackages.contains("NotificationReceiver.isConnected()"))
     }
+
+    @Test
+    fun navigationCallbacksRunOnlyWhenListenerStateAcceptsTheEvent() {
+        val posted = source.substringAfter("override fun onNotificationPosted")
+            .substringBefore("override fun onNotificationRemoved")
+        val removed = source.substringAfter("override fun onNotificationRemoved")
+            .substringBefore("override fun onDestroy")
+
+        assertTrue(posted.contains("if (!listenerState.onNotificationPosted"))
+        assertTrue(removed.contains("if (!listenerState.onNotificationRemoved"))
+    }
 }

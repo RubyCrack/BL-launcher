@@ -48,4 +48,32 @@ class WazeNavigationNotificationParserTest {
             )
         )
     }
+
+    @Test
+    fun acceptsDestinationWithoutRemainingDistance() {
+        val state = WazeNavigationNotificationParser.parse(
+            title = "Waze",
+            text = "Has llegado a tu destino",
+            sub = null,
+            big = null
+        )
+
+        requireNotNull(state)
+        assertEquals(NavigationState.Maneuver.DESTINATION, state.maneuver)
+        assertEquals("", state.distance)
+        assertEquals("Has llegado a tu destino", state.instruction)
+    }
+
+    @Test
+    fun ignoresIncidentalDestinationTextWithoutDistance() {
+        assertEquals(
+            null,
+            WazeNavigationNotificationParser.parse(
+                title = "Waze",
+                text = "Revisa tu destino antes de comenzar",
+                sub = null,
+                big = null
+            )
+        )
+    }
 }

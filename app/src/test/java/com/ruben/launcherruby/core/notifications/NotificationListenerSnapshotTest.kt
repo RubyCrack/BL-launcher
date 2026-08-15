@@ -58,4 +58,17 @@ class NotificationListenerSnapshotTest {
         assertFalse(state.snapshot().connected)
         assertTrue(state.snapshot().activePackages.isEmpty())
     }
+
+    @Test
+    fun disconnectedStateRejectsLateNotificationCallbacks() {
+        val state = NotificationListenerState()
+
+        assertFalse(state.onNotificationPosted("late", "com.example.late"))
+        assertFalse(state.onNotificationRemoved("late"))
+
+        state.connect(mapOf("active" to "com.example.active"))
+
+        assertTrue(state.onNotificationPosted("new", "com.example.new"))
+        assertTrue(state.onNotificationRemoved("new"))
+    }
 }

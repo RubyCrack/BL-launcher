@@ -76,6 +76,34 @@ class HomeMemoryOptimizationPolicyTest {
         assertEquals(linkedSetOf("com.example.old"), result)
     }
 
+    @Test fun limitedModeRejectsAppsWithDeclaredServices() {
+        val application = application(PACKAGE, hasDeclaredServices = true)
+
+        val result = HomeMemoryOptimizationPolicy.selectCandidates(
+            processes = emptyList(),
+            applications = mapOf(PACKAGE to application),
+            lastUsedByPackage = mapOf(PACKAGE to 1_000L),
+            protectedPackages = emptySet(),
+            activeNotificationPackages = emptySet(),
+            cachedImportanceThreshold = 400,
+            nowEpochMs = NOW,
+            inactivityThresholdMs = THRESHOLD,
+            mode = MemoryDiscoveryMode.LIMITED_COMPATIBILITY
+        )
+
+        assertEquals(emptySet<String>(), result)
+    }
+
+    @Test fun strictModeAllowsExclusivelyCachedAppsWithDeclaredServices() {
+        assertEquals(
+            linkedSetOf(PACKAGE),
+            select(
+                processes = listOf(ProcessSnapshot(listOf(PACKAGE), 400)),
+                applications = mapOf(PACKAGE to application(PACKAGE, hasDeclaredServices = true))
+            )
+        )
+    }
+
     private fun selectSingleUserPackage(
         importance: Int,
         lastUsedEpochMs: Long?,
@@ -115,8 +143,9 @@ class HomeMemoryOptimizationPolicyTest {
         packageName: String,
         system: Boolean = false,
         updatedSystem: Boolean = false,
-        enabled: Boolean = true
-    ) = ApplicationSnapshot(packageName, system, updatedSystem, enabled)
+        enabled: Boolean = true,
+        hasDeclaredServices: Boolean = false
+    ) = ApplicationSnapshot(packageName, system, updatedSystem, enabled, hasDeclaredServices)
 
     private companion object {
         const val PACKAGE = "com.example.old"

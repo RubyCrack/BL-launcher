@@ -202,8 +202,36 @@ class SettingsPermissionsController(
     }
 
     private fun openUsageAccessSettings() {
-        activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        val usageAccess = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+        val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:${activity.packageName}")
+        }
+        val systemSettings = Intent(Settings.ACTION_SETTINGS)
+        val route = SettingsUsageAccessRoutePolicy.select(
+            usageAccessAvailable = canOpen(usageAccess),
+            appDetailsAvailable = canOpen(appDetails)
+        )
+        val candidates = when (route) {
+            SettingsUsageAccessRoute.USAGE_ACCESS -> SettingsUsageAccessRoute.entries
+            SettingsUsageAccessRoute.APP_DETAILS -> listOf(
+                SettingsUsageAccessRoute.APP_DETAILS,
+                SettingsUsageAccessRoute.SYSTEM_SETTINGS
+            )
+            SettingsUsageAccessRoute.SYSTEM_SETTINGS -> listOf(SettingsUsageAccessRoute.SYSTEM_SETTINGS)
+        }
+        SettingsUsageAccessRoutePolicy.launch(candidates) { candidate ->
+            activity.startActivity(
+                when (candidate) {
+                    SettingsUsageAccessRoute.USAGE_ACCESS -> usageAccess
+                    SettingsUsageAccessRoute.APP_DETAILS -> appDetails
+                    SettingsUsageAccessRoute.SYSTEM_SETTINGS -> systemSettings
+                }
+            )
+        }
     }
+
+    private fun canOpen(intent: Intent): Boolean =
+        activity.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null
 
     private fun isIgnoringBatteryOptimizations(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true

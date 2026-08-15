@@ -34,6 +34,22 @@ class SettingsGeneralController(
     private val finishAffinity: () -> Unit,
     private val versionName: String
 ) {
+    private var activeDialog: AlertDialog? = null
+    private val preferences = activity.getSharedPreferences(
+        Prefs.FILE,
+        android.content.Context.MODE_PRIVATE
+    )
+    private val memoryOptimizerController = SettingsMemoryOptimizerController(
+        activity,
+        SettingsMemoryOptimizerState(
+            current = {
+                preferences.getString(Prefs.Key.MEMORY_INACTIVITY, Prefs.Default.MEMORY_INACTIVITY)
+            },
+            persist = {
+                preferences.edit().putString(Prefs.Key.MEMORY_INACTIVITY, it).apply()
+            }
+        )
+    )
 
     fun bindRadio(binding: TabGeneralRadioBinding) {
         val entries = JancarAppCatalog.availableRadioSettings(activity)
@@ -118,25 +134,37 @@ class SettingsGeneralController(
                 return@launch
             }
             val titulos = entradas.map { it.title }.toTypedArray()
-            AlertDialog.Builder(activity)
+            showTrackedDialog(
+                AlertDialog.Builder(activity)
                 .setTitle("Errores de la app (${entradas.size})")
                 .setItems(titulos) { _, i -> mostrarContenidoError(entradas[i]) }
                 .setNeutralButton("Exportar") { _, _ -> exportarErrores() }
                 .setNegativeButton("Borrar") { _, _ -> borrarErrores(binding) }
                 .setPositiveButton("Cerrar", null)
-                .show()
+            )
         }
     }
 
     private fun mostrarContenidoError(entry: AppErrorLog.Entry) {
         activity.lifecycleScope.launch {
             val contenido = withContext(DispatcherProvider.io) { AppErrorLog.read(entry) }
-            AlertDialog.Builder(activity)
+            showTrackedDialog(
+                AlertDialog.Builder(activity)
                 .setTitle(entry.title)
                 .setMessage(contenido)
                 .setPositiveButton("Cerrar", null)
-                .show()
+            )
         }
+    }
+
+    private fun showTrackedDialog(builder: AlertDialog.Builder) {
+        activeDialog?.dismiss()
+        val currentDialog = builder.create()
+        activeDialog = currentDialog
+        currentDialog.setOnDismissListener {
+            if (activeDialog === currentDialog) activeDialog = null
+        }
+        currentDialog.show()
     }
 
     private fun exportarErrores() {
@@ -168,19 +196,18 @@ class SettingsGeneralController(
     }
 
     fun bindExit(binding: TabGeneralExitBinding) {
-        val preferences = activity.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE)
-        SettingsMemoryOptimizerController(
-            activity,
-            SettingsMemoryOptimizerState(
-                current = { preferences.getString(Prefs.Key.MEMORY_INACTIVITY, Prefs.Default.MEMORY_INACTIVITY) },
-                persist = { preferences.edit().putString(Prefs.Key.MEMORY_INACTIVITY, it).apply() }
-            )
-        ).bind(binding)
+        memoryOptimizerController.bind(binding)
         binding.btnAndroidSettings.setOnClickListener {
             activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
         }
         binding.btnExit.setOnClickListener   { finishAffinity() }
         binding.btnReboot.setOnClickListener { ejecutarReboot() }
         binding.btnReset.setOnClickListener  { restablecerConfig() }
+    }
+
+    fun dismissDialogs() {
+        activeDialog?.dismiss()
+        activeDialog = null
+        memoryOptimizerController.dismissDialogs()
     }
 }
