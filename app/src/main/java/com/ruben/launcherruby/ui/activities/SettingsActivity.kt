@@ -40,6 +40,7 @@ import com.ruben.launcherruby.ui.settings.SettingsAppSelectorController
 import com.ruben.launcherruby.ui.settings.SettingsAppearanceSectionController
 import com.ruben.launcherruby.ui.settings.SettingsCanLogController
 import com.ruben.launcherruby.ui.settings.SettingsConnectionsSectionController
+import com.ruben.launcherruby.ui.settings.SettingsHealthActionsController
 import com.ruben.launcherruby.ui.settings.SettingsHealthStatusController
 import com.ruben.launcherruby.ui.settings.SettingsImageController
 import com.ruben.launcherruby.ui.settings.SettingsMusicController
@@ -101,8 +102,11 @@ class SettingsActivity : AppCompatActivity() {
             ::solicitarOemLogcatConPermiso
         )
     }
+    private val settingsHealthActionsController by lazy {
+        SettingsHealthActionsController(this, profilePrefs)
+    }
     private val settingsHealthStatusController by lazy {
-        SettingsHealthStatusController(this, prefs, profilePrefs)
+        SettingsHealthStatusController(this, prefs, profilePrefs, settingsHealthActionsController)
     }
     private val settingsAndroidTweaksController by lazy {
         SettingsAndroidTweaksController(this, prefs, ::mostrarPopupInfo)

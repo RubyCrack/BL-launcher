@@ -1,0 +1,124 @@
+package com.ruben.launcherruby.ui.settings
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
+import com.ruben.launcherruby.features.maps.MapDiagnostics
+import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
+import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
+import com.ruben.launcherruby.ui.common.AlertUtils
+
+internal class SettingsHealthActionsController(
+    private val activity: AppCompatActivity,
+    private val profilePrefs: ProfilePrefsManager
+) {
+    fun bindTorque(button: TextView) {
+        val torqueIntent = activity.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE)
+        button.alpha = if (torqueIntent == null) 0.45f else 1f
+        button.text = if (torqueIntent == null) "TORQUE NO INSTALADO" else "ABRIR TORQUE"
+        button.isEnabled = torqueIntent != null
+        button.setOnClickListener {
+            if (torqueIntent != null) {
+                activity.startActivity(torqueIntent)
+            }
+        }
+    }
+
+    fun bindMap(button: TextView) {
+        button.setOnClickListener {
+            val state = MapDiagnostics.inspect(activity)
+            AlertUtils.show(activity, "Maps: ${MapDiagnostics.compactStatus(activity)}")
+            val uri = Uri.parse("geo:${Prefs.Default.LAT_DEFAULT},${Prefs.Default.LON_DEFAULT}?z=15")
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage("com.google.android.apps.maps")
+            }
+            val target = if (intent.resolveActivity(activity.packageManager) != null) intent else Intent(Intent.ACTION_VIEW, uri)
+            if (state.usable || target.resolveActivity(activity.packageManager) != null) {
+                runCatching { activity.startActivity(target) }
+            }
+        }
+    }
+
+    fun bindTelemetrySource(binding: TabGeneralHealthBinding) {
+        val current = telemetrySource()
+        binding.rowTelemetrySourceValue.text = current.uppercase()
+        val buttons = listOf(
+            binding.btnTelemetryAuto to CarTelemetryManager.SOURCE_AUTO,
+            binding.btnTelemetryAutoAi to CarTelemetryManager.SOURCE_AUTOAI,
+            binding.btnTelemetryIcar to CarTelemetryManager.SOURCE_ICAR,
+            binding.btnTelemetryTorque to CarTelemetryManager.SOURCE_TORQUE
+        )
+        buttons.forEach { (button, source) ->
+            button.alpha = if (source == current) 1f else 0.55f
+            button.setOnClickListener {
+                profilePrefs.putString(Prefs.Key.TELEMETRY_SOURCE, source)
+                binding.rowTelemetrySourceValue.text = source.uppercase()
+                buttons.forEach { (candidate, candidateSource) ->
+                    candidate.alpha = if (candidateSource == source) 1f else 0.55f
+                }
+                AlertUtils.show(activity, "Fuente telemetría: ${source.uppercase()}")
+            }
+        }
+    }
+
+    fun bindAlerts(button: TextView, alertDetails: List<String>) {
+        button.alpha = if (alertDetails.isEmpty()) 0.55f else 1f
+        button.text = if (alertDetails.isEmpty()) "SIN AVISOS" else "VER AVISOS"
+        button.setOnClickListener {
+            val message = alertDetails
+                .ifEmpty { listOf("Todo correcto en el diagnostico rapido.") }
+                .joinToString("\n")
+            AlertUtils.show(activity, message)
+        }
+    }
+
+    fun bindRadioMode(binding: TabGeneralHealthBinding) {
+        val active = profilePrefs.getBoolean(Prefs.Key.RADIO_REAL_MODE, Prefs.Default.RADIO_REAL_MODE)
+        binding.rowRadioModeValue.text = if (active) "ON" else "OFF"
+        binding.btnApplyRadioMode.text = if (active) "MODO RADIO ACTIVO" else "APLICAR MODO RADIO"
+        binding.btnApplyRadioMode.setOnClickListener {
+            val preset = SettingsRadioModePresetPolicy.resolve(
+                JancarAppCatalog.preferredNativeRadioPackage(activity)
+            )
+            profilePrefs.putBoolean(Prefs.Key.RADIO_REAL_MODE, preset.radioRealMode)
+            profilePrefs.putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, preset.thermalWatchdogOn)
+            profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, preset.animatedBackgroundMode)
+            profilePrefs.putString(Prefs.Key.WAVE_MODE, preset.waveMode)
+            profilePrefs.putString(Prefs.Key.MUSIC_PROGRESS_STYLE, preset.musicProgressStyle)
+            preset.musicPackage?.let { profilePrefs.putString(Prefs.Key.MUSICA_PKG_PREF, it) }
+            profilePrefs.putBoolean(Prefs.Key.NEON_GLOW_ON, preset.neonGlowOn)
+            profilePrefs.putBoolean(Prefs.Key.METAL_GLOW_ON, preset.metalGlowOn)
+            profilePrefs.putBoolean(Prefs.Key.THERMAL_GLOW_ON, preset.thermalGlowOn)
+            binding.rowRadioModeValue.text = "ON"
+            binding.btnApplyRadioMode.text = "MODO RADIO ACTIVO"
+            AlertUtils.show(activity, "Modo radio real aplicado")
+        }
+    }
+
+    fun torqueState(health: LauncherEventBus.HealthState): String =
+        when {
+            activity.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE) == null -> "NO INSTALADO"
+            health.telemetryStatus == LauncherEventBus.TelemetryStatus.TORQUE ||
+                health.telemetryStatus == LauncherEventBus.TelemetryStatus.HYBRID -> health.telemetryDetail
+            health.telemetryStatus == LauncherEventBus.TelemetryStatus.CANBUS -> "INSTALADO SIN OBD"
+            health.telemetryStatus == LauncherEventBus.TelemetryStatus.TIMEOUT -> "TIMEOUT"
+            else -> "ESPERANDO"
+        }
+
+    private fun telemetrySource(): String =
+        when (profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE).lowercase()) {
+            CarTelemetryManager.SOURCE_AUTOAI -> CarTelemetryManager.SOURCE_AUTOAI
+            CarTelemetryManager.SOURCE_ICAR -> CarTelemetryManager.SOURCE_ICAR
+            CarTelemetryManager.SOURCE_TORQUE -> CarTelemetryManager.SOURCE_TORQUE
+            else -> CarTelemetryManager.SOURCE_AUTO
+        }
+
+    private companion object {
+        private const val TORQUE_PACKAGE = "org.prowl.torque"
+    }
+}

@@ -1,16 +1,13 @@
 package com.ruben.launcherruby.ui.settings
 
-import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
@@ -31,8 +28,6 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
-import com.ruben.launcherruby.ui.common.AlertUtils
-import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.events.LauncherEventBus
@@ -42,10 +37,11 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.weather.WeatherManager
 import java.util.Locale
 
-class SettingsHealthStatusController(
+internal class SettingsHealthStatusController(
     private val activity: AppCompatActivity,
     private val prefs: SharedPreferences,
-    private val profilePrefs: ProfilePrefsManager
+    private val profilePrefs: ProfilePrefsManager,
+    private val actionsController: SettingsHealthActionsController
 ) {
 
     enum class AdvancedPage {
@@ -76,25 +72,25 @@ class SettingsHealthStatusController(
         )
         binding.rowMapsValue.text = MapDiagnostics.compactStatus(diagnostics.maps)
         binding.rowTorqueValue.text = SettingsHealthFormatter.withTelemetryAge(
-            resolveTorqueState(health),
+            actionsController.torqueState(health),
             health.lastTelemetryAtMs,
             nowElapsedMs
         )
-        configureTelemetrySource(binding)
+        actionsController.bindTelemetrySource(binding)
         binding.rowMcuValue.text = SettingsHealthFormatter.mcu(diagnostics.mcu)
         binding.rowVehicleSourcesValue.text = SettingsHealthFormatter.vehicleSources(nativeCan, icar)
         binding.rowAutoAiCanValue.text = SettingsHealthFormatter.nativeCan(nativeCan, nowElapsedMs)
         binding.rowJancarIcarValue.text = SettingsHealthFormatter.icar(icar, nowElapsedMs)
-        configureTorqueButton(binding.btnOpenTorque)
-        configureMapButton(binding.btnTestMap)
+        actionsController.bindTorque(binding.btnOpenTorque)
+        actionsController.bindMap(binding.btnTestMap)
         binding.rowThermalValue.text = SettingsHealthFormatter.thermal(health.thermalLevel, health.thermalTempC)
         binding.rowGpsValue.text = resolveGpsState(health, nowElapsedMs)
         binding.rowWeatherValue.text = resolveWeatherState(nowEpochMs)
         binding.rowBluetoothValue.text = resolveBluetoothState()
         binding.rowMemoryValue.text = diagnostics.memorySummary
         binding.rowAppsValue.text = SettingsHealthFormatter.apps(diagnostics.appStates, activity.packageName)
-        configureAlertsButton(binding.btnShowDiagnosticAlerts, diagnostics)
-        configureRadioMode(binding)
+        actionsController.bindAlerts(binding.btnShowDiagnosticAlerts, diagnostics.alertDetails)
+        actionsController.bindRadioMode(binding)
     }
 
     /**
@@ -218,43 +214,6 @@ class SettingsHealthStatusController(
         }
     }
 
-    private fun configureTorqueButton(button: TextView) {
-        val torqueIntent = activity.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE)
-        button.alpha = if (torqueIntent == null) 0.45f else 1f
-        button.text = if (torqueIntent == null) "TORQUE NO INSTALADO" else "ABRIR TORQUE"
-        button.isEnabled = torqueIntent != null
-        button.setOnClickListener {
-            if (torqueIntent != null) {
-                activity.startActivity(torqueIntent)
-            }
-        }
-    }
-
-    private fun configureMapButton(button: TextView) {
-        button.setOnClickListener {
-            val state = MapDiagnostics.inspect(activity)
-            AlertUtils.show(activity, "Maps: ${MapDiagnostics.compactStatus(activity)}")
-            val uri = Uri.parse("geo:${Prefs.Default.LAT_DEFAULT},${Prefs.Default.LON_DEFAULT}?z=15")
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                setPackage("com.google.android.apps.maps")
-            }
-            val target = if (intent.resolveActivity(activity.packageManager) != null) intent else Intent(Intent.ACTION_VIEW, uri)
-            if (state.usable || target.resolveActivity(activity.packageManager) != null) {
-                runCatching { activity.startActivity(target) }
-            }
-        }
-    }
-
-    private fun resolveTorqueState(health: LauncherEventBus.HealthState): String =
-        when {
-            activity.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE) == null -> "NO INSTALADO"
-            health.telemetryStatus == LauncherEventBus.TelemetryStatus.TORQUE ||
-                health.telemetryStatus == LauncherEventBus.TelemetryStatus.HYBRID -> health.telemetryDetail
-            health.telemetryStatus == LauncherEventBus.TelemetryStatus.CANBUS -> "INSTALADO SIN OBD"
-            health.telemetryStatus == LauncherEventBus.TelemetryStatus.TIMEOUT -> "TIMEOUT"
-            else -> "ESPERANDO"
-        }
-
     private fun JancarCanBusClient.NativeCanState.toHealthSnapshot() =
         SettingsHealthFormatter.NativeCanSnapshot(
             connected = connected,
@@ -279,36 +238,6 @@ class SettingsHealthStatusController(
             lastSampleAtMs = lastSampleAtMs,
             lastEvent = lastEvent
         )
-
-    private fun configureTelemetrySource(binding: TabGeneralHealthBinding) {
-        val current = telemetrySource()
-        binding.rowTelemetrySourceValue.text = current.uppercase()
-        val buttons = listOf(
-            binding.btnTelemetryAuto to CarTelemetryManager.SOURCE_AUTO,
-            binding.btnTelemetryAutoAi to CarTelemetryManager.SOURCE_AUTOAI,
-            binding.btnTelemetryIcar to CarTelemetryManager.SOURCE_ICAR,
-            binding.btnTelemetryTorque to CarTelemetryManager.SOURCE_TORQUE
-        )
-        buttons.forEach { (button, source) ->
-            button.alpha = if (source == current) 1f else 0.55f
-            button.setOnClickListener {
-                profilePrefs.putString(Prefs.Key.TELEMETRY_SOURCE, source)
-                binding.rowTelemetrySourceValue.text = source.uppercase()
-                buttons.forEach { (candidate, candidateSource) ->
-                    candidate.alpha = if (candidateSource == source) 1f else 0.55f
-                }
-                AlertUtils.show(activity, "Fuente telemetría: ${source.uppercase()}")
-            }
-        }
-    }
-
-    private fun telemetrySource(): String =
-        when (profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE).lowercase()) {
-            CarTelemetryManager.SOURCE_AUTOAI -> CarTelemetryManager.SOURCE_AUTOAI
-            CarTelemetryManager.SOURCE_ICAR -> CarTelemetryManager.SOURCE_ICAR
-            CarTelemetryManager.SOURCE_TORQUE -> CarTelemetryManager.SOURCE_TORQUE
-            else -> CarTelemetryManager.SOURCE_AUTO
-        }
 
     private fun resolveGpsState(health: LauncherEventBus.HealthState, nowElapsedMs: Long): String {
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -356,42 +285,6 @@ class SettingsHealthStatusController(
         return if (adapter.isEnabled) "ON" else "OFF"
     }
 
-    private fun configureAlertsButton(
-        button: TextView,
-        diagnostics: LauncherDiagnostics.Snapshot
-    ) {
-        button.alpha = if (diagnostics.alertDetails.isEmpty()) 0.55f else 1f
-        button.text = if (diagnostics.alertDetails.isEmpty()) "SIN AVISOS" else "VER AVISOS"
-        button.setOnClickListener {
-            val message = diagnostics.alertDetails
-                .ifEmpty { listOf("Todo correcto en el diagnostico rapido.") }
-                .joinToString("\n")
-            AlertUtils.show(activity, message)
-        }
-    }
-
-    private fun configureRadioMode(binding: TabGeneralHealthBinding) {
-        val active = profilePrefs.getBoolean(Prefs.Key.RADIO_REAL_MODE, Prefs.Default.RADIO_REAL_MODE)
-        binding.rowRadioModeValue.text = if (active) "ON" else "OFF"
-        binding.btnApplyRadioMode.text = if (active) "MODO RADIO ACTIVO" else "APLICAR MODO RADIO"
-        binding.btnApplyRadioMode.setOnClickListener {
-            profilePrefs.putBoolean(Prefs.Key.RADIO_REAL_MODE, true)
-            profilePrefs.putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, true)
-            profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_OFF)
-            profilePrefs.putString(Prefs.Key.WAVE_MODE, "simulated")
-            profilePrefs.putString(Prefs.Key.MUSIC_PROGRESS_STYLE, "line")
-            JancarAppCatalog.preferredNativeRadioPackage(activity)?.let { radioPackage ->
-                profilePrefs.putString(Prefs.Key.MUSICA_PKG_PREF, radioPackage)
-            }
-            profilePrefs.putBoolean(Prefs.Key.NEON_GLOW_ON, false)
-            profilePrefs.putBoolean(Prefs.Key.METAL_GLOW_ON, false)
-            profilePrefs.putBoolean(Prefs.Key.THERMAL_GLOW_ON, false)
-            binding.rowRadioModeValue.text = "ON"
-            binding.btnApplyRadioMode.text = "MODO RADIO ACTIVO"
-            AlertUtils.show(activity, "Modo radio real aplicado")
-        }
-    }
-
     /**
      * Refresco en vivo de la pestaña Health mientras está visible: re-bind de salud
      * (throttle a 1×/s para coalescer ráfagas de telemetría) y estado del log CAN, vía
@@ -429,6 +322,5 @@ class SettingsHealthStatusController(
         private const val LIGHT_HEADER_STROKE = 0x22000000
         private const val DARK_HEADER_BACKGROUND = 0x14FFFFFF
         private const val DARK_HEADER_STROKE = 0x22FFFFFF
-        private const val TORQUE_PACKAGE = "org.prowl.torque"
     }
 }
