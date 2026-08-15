@@ -1,7 +1,5 @@
 package com.ruben.launcherruby.ui.settings
 
-import com.ruben.launcherruby.core.prefs.Prefs
-
 internal data class SettingsRadioModePreset(
     val radioRealMode: Boolean,
     val thermalWatchdogOn: Boolean,
@@ -15,11 +13,13 @@ internal data class SettingsRadioModePreset(
 )
 
 internal object SettingsRadioModePresetPolicy {
+    private const val ANIMATED_BACKGROUND_MODE_OFF = 0
+
     fun resolve(preferredNativeRadioPackage: String?): SettingsRadioModePreset =
         SettingsRadioModePreset(
             radioRealMode = true,
             thermalWatchdogOn = true,
-            animatedBackgroundMode = Prefs.BG_MODE_OFF,
+            animatedBackgroundMode = ANIMATED_BACKGROUND_MODE_OFF,
             waveMode = "simulated",
             musicProgressStyle = "line",
             musicPackage = preferredNativeRadioPackage,

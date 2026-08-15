@@ -8,13 +8,16 @@ class SettingsRadioModePresetTest {
 
     @Test
     fun presetPreservesEveryExistingPreferenceValue() {
+        val resolved = SettingsRadioModePresetPolicy.resolve("com.jancar.radio")
+
         assertEquals(
             SettingsRadioModePreset(
                 true, true, Prefs.BG_MODE_OFF, "simulated", "line",
                 "com.jancar.radio", false, false, false
             ),
-            SettingsRadioModePresetPolicy.resolve("com.jancar.radio")
+            resolved
         )
+        assertEquals(Prefs.BG_MODE_OFF, resolved.animatedBackgroundMode)
     }
 
     @Test
