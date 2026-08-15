@@ -159,31 +159,23 @@ class SettingsHealthStatusController(
         val diagnosticsStart = directChildIndex(container, b.rowWeatherValue)
         val logsStart = directChildIndex(container, b.advancedLogsContainer)
         val diagnosticsActionsStart = directChildIndex(container, b.btnExportDiagnostics)
-        val indices = listOf(statusStart, telemetryStart, diagnosticsStart, logsStart, diagnosticsActionsStart)
-        if (indices.any { it < 0 } || indices != indices.sorted()) return
+        val ranges = SettingsHealthSectionPolicy.visibleRanges(
+            page,
+            SettingsHealthSectionAnchors(
+                status = statusStart,
+                telemetry = telemetryStart,
+                diagnostics = diagnosticsStart,
+                logs = logsStart,
+                diagnosticActions = diagnosticsActionsStart,
+                childCount = container.childCount
+            )
+        ) ?: return
 
         container.children.forEach { it.visibility = View.GONE }
-        (container.getChildAt(0) as? TextView)?.let { title ->
-            title.text = when (page) {
-                AdvancedPage.STATUS -> "Estado del sistema"
-                AdvancedPage.TELEMETRY -> "Telemetría y vehículo"
-                AdvancedPage.LOGS -> "Registros"
-                AdvancedPage.DIAGNOSTICS -> "Diagnóstico"
-            }
-            title.visibility = View.VISIBLE
-        }
-
-        fun showRange(start: Int, end: Int) {
-            for (index in start until end) container.getChildAt(index).visibility = View.VISIBLE
-        }
-
-        when (page) {
-            AdvancedPage.STATUS -> showRange(statusStart, telemetryStart)
-            AdvancedPage.TELEMETRY -> showRange(telemetryStart, diagnosticsStart)
-            AdvancedPage.LOGS -> showRange(logsStart, diagnosticsActionsStart)
-            AdvancedPage.DIAGNOSTICS -> {
-                showRange(diagnosticsStart, logsStart)
-                showRange(diagnosticsActionsStart, container.childCount)
+        (container.getChildAt(0) as? TextView)?.visibility = View.VISIBLE
+        for (range in ranges) {
+            for (index in range.startInclusive until range.endExclusive) {
+                container.getChildAt(index).visibility = View.VISIBLE
             }
         }
     }
