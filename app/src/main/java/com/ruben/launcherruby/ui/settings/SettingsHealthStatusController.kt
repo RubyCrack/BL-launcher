@@ -37,7 +37,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.weather.WeatherManager
 import java.util.Locale
 
-internal class SettingsHealthStatusController(
+class SettingsHealthStatusController internal constructor(
     private val activity: AppCompatActivity,
     private val prefs: SharedPreferences,
     private val profilePrefs: ProfilePrefsManager,
