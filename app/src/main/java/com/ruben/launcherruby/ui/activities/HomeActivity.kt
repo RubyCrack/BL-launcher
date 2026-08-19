@@ -2,11 +2,14 @@ package com.ruben.launcherruby.ui.activities
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.AudioManager
+import android.media.session.PlaybackState
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -204,8 +207,11 @@ class HomeActivity : AppCompatActivity() {
             lifecycleScope,
             isActivityUnavailable = { isDestroyed || isFinishing },
             isAlreadyPlaying = { pkg ->
-                val s = musicManager.state.value
-                s.reproduciendo && s.paqueteApp == pkg
+                val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                musicManager.isPackagePlayingOrActive(pkg, audioManager?.isMusicActive == true)
+            },
+            tryResumeInBackground = { pkg ->
+                musicManager.tryResumePackageInBackground(pkg)
             },
             onPackageLaunched = { pkg -> musicManager.markStartupAutoLaunch(pkg) },
             // No lanzar apps de arranque encima de otra app (p.ej. Ajustes): solo con Home visible.
@@ -443,7 +449,12 @@ class HomeActivity : AppCompatActivity() {
                 }
                 views.txtVelocidad?.text = it
             },
-            updateMapPosition = { loc -> mapFusionController.onGpsLocation(loc) },
+            updateMapPosition = { loc ->
+                mapFusionController.onGpsLocation(loc)
+                if (loc.hasBearing()) {
+                    classicDashboard?.renderBearing(loc.bearing)
+                }
+            },
             updateWeatherPosition = { viewModel.weatherManager.actualizarPosicionGps(it) },
             updateGnssQuality = mapFusionController::onGnssQualityChanged,
             updateGnssSignal = { classicDashboard?.onGnssSignal(it) }
@@ -1133,8 +1144,10 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun applyStaticProfileState() {
+        val isClassic = classicDashboard != null
+        val safetyActive = (prefsCache.performanceTachoWidget == "safety") || isClassic
         performanceSafetyController.applyMode(
-            safety = prefsCache.performanceTachoWidget == "safety",
+            safety = safetyActive,
             showSpeed = prefsCache.velocimetroVisible
         )
         val showSpeed = prefsCache.velocimetroVisible &&
@@ -1378,7 +1391,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun buildAccentViews(): List<View> = buildList {
         add(views.btnHome)
-        classicUi?.let { b -> add(b.txtClockMap); add(b.txtMapEmoji) }
+        classicUi?.let { b -> add(b.txtClockMap); add(b.imgWeatherIcon) }
         views.navProgressBar?.let { add(it) }
         views.musicProgress?.let { add(it) }
         views.musicProgressBlock?.let { add(it) }
@@ -2240,9 +2253,14 @@ class HomeActivity : AppCompatActivity() {
         )
 
     private fun configurarCanBusLogToggle() {
-        views.safeRouteViewCard?.setOnClickListener { alternarRegistroCanBusDesdeHome() }
-        // Cruise panel: el toque de toda la vista se reserva para el play/pause de la música;
-        // el registro CAN solo se alterna tocando el badge LOG (badge-scoped).
+        views.safeRouteViewCard?.apply {
+            badgeScopedLogToggle = true
+            onLogBadgeClick = { alternarRegistroCanBusDesdeHome() }
+        }
+        views.safeRouteViewClassic?.apply {
+            badgeScopedLogToggle = true
+            onLogBadgeClick = { alternarRegistroCanBusDesdeHome() }
+        }
         views.safeRouteViewPerformance?.apply {
             badgeScopedLogToggle = true
             onLogBadgeClick = { alternarRegistroCanBusDesdeHome() }
@@ -2263,6 +2281,7 @@ class HomeActivity : AppCompatActivity() {
         )) {
             DiagnosticRecordingPolicy.Action.START_CAN -> {
                 CanBusDiagnosticLogger.startSession(this)
+                performanceSafetyController.onCanLog(true)
                 performanceSafetyController.refresh()
             }
             DiagnosticRecordingPolicy.Action.STOP_CAN_THEN_START_PERF -> requestCanToPerformanceHandoff()

@@ -24,6 +24,9 @@ class HomeAutoLaunchController(
     // True si ese paquete YA está reproduciendo música. Si lo está, el auto-launch
     // no lo abre: traerlo al frente interrumpe algo que el usuario ya escucha.
     private val isAlreadyPlaying: (String) -> Boolean = { false },
+    // Intenta reanudar la reproducción en segundo plano sin abrir la ventana visual.
+    // Si devuelve true, se evita el lanzamiento visual.
+    private val tryResumeInBackground: (String) -> Boolean = { false },
     private val onPackageLaunched: (String) -> Unit = {},
     // True si el launcher (Home) está en primer plano. El auto-launch solo dispara desde
     // el dashboard: si el usuario está en Ajustes u otra app al vencer el delay, NO se le
@@ -162,10 +165,13 @@ class HomeAutoLaunchController(
 
     private fun launchPackage(packageName: String?): Boolean {
         val clean = packageName?.takeIf { it.isNotBlank() } ?: return false
-        // Ya suena esa app → no la relances (devolver false = "no lanzada", así no se
+        // Capa 1: Ya suena esa app → no la relances (devolver false = "no lanzada", así no se
         // programa auto-retorno por ella). Evita que abrir Spotify al arrancar corte/
         // robe el foco de una canción que ya está reproduciéndose.
         if (isAlreadyPlaying(clean)) return false
+        // Capa 2: Está viva en segundo plano → reanudar en background sin abrir la ventana visual
+        if (tryResumeInBackground(clean)) return false
+        // Capa 3: Proceso cerrado / frío → levantar app visualmente
         val launched = JancarAppCatalog.launch(appContext, clean, Intent.FLAG_ACTIVITY_NEW_TASK)
         if (launched) onPackageLaunched(clean)
         return launched

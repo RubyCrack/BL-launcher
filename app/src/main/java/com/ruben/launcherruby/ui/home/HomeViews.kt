@@ -108,6 +108,7 @@ class HomeViews {
     var tachoViewCard:      AngularTachoView? = null
     var safeRouteViewCard:  SafeRouteView? = null
     var safeRouteViewPerformance: SafeRouteView? = null
+    var safeRouteViewClassic: SafeRouteView? = null
     var btnNext:            View? = null
     var btnPrev:            View? = null
     var btnShuffle:         android.widget.ImageButton? = null

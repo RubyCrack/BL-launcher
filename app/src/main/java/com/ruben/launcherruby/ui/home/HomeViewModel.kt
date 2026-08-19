@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 
+import com.ruben.launcherruby.features.weather.WeatherIconResolver
+
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     // FIX-C2/C3: Una sola instancia de ProfilePrefsManager compartida por todos
@@ -129,6 +131,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 _weatherUiState.value = WeatherUiState(
                     tempStr = "${state.temperatura}°",
                     emoji = state.emoji,
+                    iconRes = WeatherIconResolver.iconResDeWeathercode(state.weathercode),
                     staleAlpha = if (state.stale) 0.62f else 1f,
                     textoCorto = state.textoCorto,
                     weatherDesc = resolveWeatherDesc(state.weathercode, state.stale),

@@ -28,6 +28,7 @@ data class TelemetryUiState(
 data class WeatherUiState(
     val tempStr: String = "--°",
     val emoji: String = "❓",
+    @get:androidx.annotation.DrawableRes val iconRes: Int = com.ruben.launcherruby.R.drawable.ic_weather_sunny,
     val staleAlpha: Float = 1f,
     val textoCorto: String = "--",
     val weatherDesc: String = "Tiempo",

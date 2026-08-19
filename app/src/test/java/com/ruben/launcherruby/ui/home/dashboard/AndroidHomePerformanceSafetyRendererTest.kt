@@ -37,7 +37,7 @@ class AndroidHomePerformanceSafetyRendererTest {
     }
 
     @Test
-    fun renderDeliversTheSameSnapshotToBothSafetySurfaces() {
+    fun renderDeliversTheSameSnapshotToAllSafetySurfaces() {
         val snapshot = HomePerformanceSafetyController.Snapshot(
             radarTitle = "RADAR",
             radarDistance = "300 m",
@@ -52,6 +52,7 @@ class AndroidHomePerformanceSafetyRendererTest {
 
         assertEquals(snapshot, views.cardSnapshot)
         assertEquals(snapshot, views.performanceSnapshot)
+        assertEquals(snapshot, views.classicSnapshot)
     }
 
     private class FakeViewPort : HomePerformanceSafetyViewPort {
@@ -63,6 +64,7 @@ class AndroidHomePerformanceSafetyRendererTest {
         var speedVisible: Boolean? = null
         var cardSnapshot: HomePerformanceSafetyController.Snapshot? = null
         var performanceSnapshot: HomePerformanceSafetyController.Snapshot? = null
+        var classicSnapshot: HomePerformanceSafetyController.Snapshot? = null
 
         override fun setCardSafetyMode(active: Boolean) {
             cardSafetyMode = active
@@ -94,6 +96,10 @@ class AndroidHomePerformanceSafetyRendererTest {
 
         override fun renderPerformance(snapshot: HomePerformanceSafetyController.Snapshot) {
             performanceSnapshot = snapshot
+        }
+
+        override fun renderClassic(snapshot: HomePerformanceSafetyController.Snapshot) {
+            classicSnapshot = snapshot
         }
     }
 }

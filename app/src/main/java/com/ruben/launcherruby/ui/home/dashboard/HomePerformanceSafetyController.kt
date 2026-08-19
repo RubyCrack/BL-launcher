@@ -102,6 +102,7 @@ interface HomePerformanceSafetyViewPort {
     fun setSpeedVisible(visible: Boolean)
     fun renderCard(snapshot: HomePerformanceSafetyController.Snapshot)
     fun renderPerformance(snapshot: HomePerformanceSafetyController.Snapshot)
+    fun renderClassic(snapshot: HomePerformanceSafetyController.Snapshot)
 }
 
 class AndroidHomePerformanceSafetyRenderer(
@@ -134,6 +135,7 @@ class AndroidHomePerformanceSafetyRenderer(
     override fun render(snapshot: HomePerformanceSafetyController.Snapshot) {
         viewPort.renderCard(snapshot)
         viewPort.renderPerformance(snapshot)
+        viewPort.renderClassic(snapshot)
     }
 }
 
@@ -183,6 +185,10 @@ private class BindingHomePerformanceSafetyViewPort(
 
     override fun renderPerformance(snapshot: HomePerformanceSafetyController.Snapshot) {
         views.safeRouteViewPerformance?.render(snapshot)
+    }
+
+    override fun renderClassic(snapshot: HomePerformanceSafetyController.Snapshot) {
+        views.safeRouteViewClassic?.render(snapshot)
     }
 
     private fun visibility(visible: Boolean): Int = if (visible) View.VISIBLE else View.GONE

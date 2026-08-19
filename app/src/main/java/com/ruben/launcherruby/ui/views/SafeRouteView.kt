@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.views
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -8,6 +9,8 @@ import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 
 class SafeRouteView @JvmOverloads constructor(
     context: Context,
@@ -43,6 +46,12 @@ class SafeRouteView @JvmOverloads constructor(
     private var badgeHalfHeight = 13f * density
     private var badgeRadius = 13f * density
 
+    // ── Animation & State Feedback ───────────────────────────────────────
+    private var currentBadgeColor = COLOR_IDLE
+    private var badgeScale = 1f
+    private var badgeColorAnimator: ValueAnimator? = null
+    private var badgeScaleAnimator: ValueAnimator? = null
+
     private val paintTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         color = COLOR_SUB
@@ -77,35 +86,51 @@ class SafeRouteView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // Modo por defecto (dashboard "card"): la vista entera es el objetivo de click.
-        if (!badgeScopedLogToggle) return super.onTouchEvent(event)
-
-        // Modo cruise panel: solo el badge alterna el registro; el resto pasa al contenedor.
         val bounds = SafeRouteBadgeBounds.resolve(
             width.toFloat(), height.toFloat(), density, compact,
             touchPadding = LOG_BADGE_TOUCH_PADDING_DP * density
         )
-        return when (event.action) {
+        when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 downInBadge = bounds.contains(event.x, event.y)
-                downInBadge   // reclama el gesto solo si empezó en el badge
+                if (downInBadge || !badgeScopedLogToggle) {
+                    animateBadgePress(true)
+                }
+                if (badgeScopedLogToggle) return downInBadge
             }
             MotionEvent.ACTION_UP -> {
-                val hit = downInBadge && bounds.contains(event.x, event.y)
-                downInBadge = false
-                if (hit) {
-                    onLogBadgeClick?.invoke()
-                    performClick()
-                    true
-                } else {
-                    false
+                val hit = bounds.contains(event.x, event.y)
+                animateBadgePress(false)
+                if (badgeScopedLogToggle) {
+                    val wasDown = downInBadge
+                    downInBadge = false
+                    if (wasDown && hit) {
+                        onLogBadgeClick?.invoke()
+                        performClick()
+                        return true
+                    }
+                    return false
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
                 downInBadge = false
-                false
+                animateBadgePress(false)
             }
-            else -> downInBadge
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun animateBadgePress(pressed: Boolean) {
+        badgeScaleAnimator?.cancel()
+        val target = if (pressed) 0.90f else 1f
+        badgeScaleAnimator = ValueAnimator.ofFloat(badgeScale, target).apply {
+            duration = if (pressed) 100L else 200L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                badgeScale = anim.animatedValue as Float
+                invalidate()
+            }
+            start()
         }
     }
 
@@ -125,11 +150,49 @@ class SafeRouteView @JvmOverloads constructor(
         this.canLogActive = canLogActive
         this.perfLogActive = perfLogActive
         this.fpsLogActive = fpsLogActive
-        this.logBadgeState = SafeRouteLogBadgeState.resolve(canLogActive, perfLogActive, fpsLogActive)
+
+        val nextBadgeState = SafeRouteLogBadgeState.resolve(canLogActive, perfLogActive, fpsLogActive)
+        if (nextBadgeState != logBadgeState) {
+            animateBadgeStateChange(nextBadgeState)
+        } else {
+            currentBadgeColor = resolveBadgeColor(nextBadgeState.tone)
+        }
+
         this.rangeKm = rangeKm
         updateRangeText()
         updateContentDescription()
         invalidate()
+    }
+
+    private fun resolveBadgeColor(tone: SafeRouteLogBadgeState.Tone): Int = when (tone) {
+        SafeRouteLogBadgeState.Tone.Active -> COLOR_ACTIVE
+        SafeRouteLogBadgeState.Tone.Can -> COLOR_AHEAD
+        SafeRouteLogBadgeState.Tone.Idle -> COLOR_IDLE
+    }
+
+    private fun animateBadgeStateChange(next: SafeRouteLogBadgeState) {
+        val targetColor = resolveBadgeColor(next.tone)
+        badgeColorAnimator?.cancel()
+        badgeColorAnimator = ValueAnimator.ofArgb(currentBadgeColor, targetColor).apply {
+            duration = 260L
+            addUpdateListener { anim ->
+                currentBadgeColor = anim.animatedValue as Int
+                invalidate()
+            }
+            start()
+        }
+
+        badgeScaleAnimator?.cancel()
+        badgeScaleAnimator = ValueAnimator.ofFloat(1f, 1.14f, 1f).apply {
+            duration = 320L
+            interpolator = OvershootInterpolator(2.5f)
+            addUpdateListener { anim ->
+                badgeScale = anim.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+        logBadgeState = next
     }
 
     private fun updateRangeText() {
@@ -264,15 +327,9 @@ class SafeRouteView @JvmOverloads constructor(
 
     private fun drawBadge(canvas: Canvas, centerX: Float, centerY: Float) {
         val d = density
-        // Tres estados para distinguir el log de rendimiento del de CAN (PROPUESTA_CODEX §2):
-        //  - PERF activo (verde): la grabación de rendimiento está corriendo.
-        //  - solo CAN activo (ámbar): el CAN autoarrancó pero PERF aún no se ha iniciado.
-        //  - nada (naranja): ningún registro activo.
-        paintBadge.color = when (logBadgeState.tone) {
-            SafeRouteLogBadgeState.Tone.Active -> COLOR_ACTIVE
-            SafeRouteLogBadgeState.Tone.Can -> COLOR_AHEAD
-            SafeRouteLogBadgeState.Tone.Idle -> COLOR_IDLE
-        }
+        canvas.save()
+        canvas.scale(badgeScale, badgeScale, centerX, centerY)
+        paintBadge.color = currentBadgeColor
         canvas.drawRoundRect(
             centerX - badgeHalfWidth,
             centerY - badgeHalfHeight,
@@ -284,6 +341,7 @@ class SafeRouteView @JvmOverloads constructor(
         )
         paintSub.color = Color.WHITE
         canvas.drawText(logBadgeState.label, centerX, centerY + 5f * d, paintSub)
+        canvas.restore()
     }
 
     private fun hasValidRange(): Boolean =
@@ -297,6 +355,14 @@ class SafeRouteView @JvmOverloads constructor(
         var fin = text.length
         while (fin > 0 && paint.measureText(text, 0, fin) + anchoPuntos > maxWidth) fin--
         return text.substring(0, fin) + puntos
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        badgeColorAnimator?.cancel()
+        badgeColorAnimator = null
+        badgeScaleAnimator?.cancel()
+        badgeScaleAnimator = null
     }
 
     private companion object {

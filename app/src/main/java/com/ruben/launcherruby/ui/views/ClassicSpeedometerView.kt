@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.views
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -10,15 +11,19 @@ import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.ui.home.dashboard.ClassicCompassTapeResolver
 import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedometerState
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Static classic instrument dial. Geometry is rebuilt only after a size change so telemetry
- * updates only replace the immutable presentation state and schedule a redraw when needed.
+ * Classic speedometer dial with a subtle, non-intrusive heading/compass ribbon along the outer top arc.
+ * The speedometer scale and digital speed reading are the prominent elements of the instrument,
+ * with the digital speed positioned lower down to prevent any overlap with the scale markers.
  */
 class ClassicSpeedometerView @JvmOverloads constructor(
     context: Context,
@@ -32,7 +37,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val speedTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = TICK_COLOR
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -61,10 +66,32 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         typeface = Typeface.create(FONT_CONDENSED, Typeface.NORMAL)
     }
 
+    // ── Subtle Compass Tape Paints ───────────────────────────────────────
+    private val compassTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val compassTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(FONT_CONDENSED, Typeface.NORMAL)
+    }
+    private val compassNorthPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentColor
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(FONT_CONDENSED, Typeface.BOLD)
+    }
+    private val zenithPointerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentColor
+        style = Paint.Style.FILL
+    }
+    private val zenithPointerPath = Path()
+
     private val arcBounds = RectF()
     private val needlePath = Path()
-    private val tickPoints = FloatArray(TICK_COUNT * POINTS_PER_TICK)
-    private val labelPoints = FloatArray(SCALE_LABELS_COUNT * POINTS_PER_LABEL)
+    private val speedTickPoints = FloatArray(TICK_COUNT * POINTS_PER_TICK)
+    private val speedLabelPoints = FloatArray(SCALE_LABELS_COUNT * POINTS_PER_LABEL)
     private val scaleLabels = arrayOf("0", "90", "180")
 
     private var state = ClassicSpeedometerState.from(null)
@@ -76,10 +103,16 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private var valueBaseline = 0f
     private var unitBaseline = 0f
 
+    // ── Bearing & Heading State ──────────────────────────────────────────
+    private var renderedBearing = 0f
+    private var targetBearing = 0f
+    private var bearingAnimator: ValueAnimator? = null
+
     init {
         if (isInEditMode) {
             state = ClassicSpeedometerState.from(PREVIEW_SPEED_KMH)
             displayText = state.displayText
+            renderedBearing = 0f
         }
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         updateAccessibilityDescription(state)
@@ -95,6 +128,34 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setBearing(bearingDeg: Float?) {
+        if (bearingDeg == null || !bearingDeg.isFinite()) return
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            post { setBearing(bearingDeg) }
+            return
+        }
+        val normalizedTarget = ((bearingDeg % 360f) + 360f) % 360f
+        if (abs(normalizedTarget - targetBearing) < 0.3f) return
+        targetBearing = normalizedTarget
+
+        bearingAnimator?.cancel()
+        val start = renderedBearing
+        var delta = (normalizedTarget - start) % 360f
+        if (delta > 180f) delta -= 360f
+        if (delta < -180f) delta += 360f
+
+        bearingAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 280L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val fraction = anim.animatedFraction
+                renderedBearing = ((start + delta * fraction) % 360f + 360f) % 360f
+                invalidate()
+            }
+            start()
+        }
+    }
+
     private fun updateAccessibilityDescription(state: ClassicSpeedometerState) {
         contentDescription = if (state.displayText == "--") {
             resources.getString(R.string.classic_speedometer_no_data)
@@ -108,6 +169,8 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
         accentColor = color
         needlePaint.color = color
+        compassNorthPaint.color = color
+        zenithPointerPaint.color = color
         invalidate()
     }
 
@@ -115,40 +178,49 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         super.onDraw(canvas)
         if (radius <= 0f) return
 
+        // 1. Subtle Outer Compass Heading Ribbon
+        drawCompassTape(canvas)
+        drawZenithPointer(canvas)
+
+        // 2. Main Speedometer Dial Arc
         canvas.drawArc(arcBounds, ARC_START_DEGREES, ARC_SWEEP_DEGREES, false, arcPaint)
 
+        // 3. Main Speedometer Ticks
         var tickIndex = 0
         var pointIndex = 0
         while (tickIndex < TICK_COUNT) {
             canvas.drawLine(
-                tickPoints[pointIndex],
-                tickPoints[pointIndex + 1],
-                tickPoints[pointIndex + 2],
-                tickPoints[pointIndex + 3],
-                tickPaint
+                speedTickPoints[pointIndex],
+                speedTickPoints[pointIndex + 1],
+                speedTickPoints[pointIndex + 2],
+                speedTickPoints[pointIndex + 3],
+                speedTickPaint
             )
             tickIndex++
             pointIndex += POINTS_PER_TICK
         }
 
+        // 4. Main Speedometer Numbers ("0", "90", "180")
         var labelIndex = 0
         var labelPointIndex = 0
         while (labelIndex < SCALE_LABELS_COUNT) {
             canvas.drawText(
                 scaleLabels[labelIndex],
-                labelPoints[labelPointIndex],
-                labelPoints[labelPointIndex + 1],
+                speedLabelPoints[labelPointIndex],
+                speedLabelPoints[labelPointIndex + 1],
                 scaleTextPaint
             )
             labelIndex++
             labelPointIndex += POINTS_PER_LABEL
         }
 
+        // 5. Speed Needle
         canvas.save()
         canvas.rotate(ARC_START_DEGREES + ARC_SWEEP_DEGREES * state.needleFraction, centerX, centerY)
         drawNeedle(canvas)
         canvas.restore()
 
+        // 6. Hub, Digital Speed ("0") and Unit ("km/h") comfortably below scale labels
         canvas.drawCircle(centerX, centerY, hubRadius, hubPaint)
         canvas.drawText(displayText, centerX, valueBaseline, valueTextPaint)
         canvas.drawText(UNIT_LABEL, centerX, unitBaseline, unitTextPaint)
@@ -167,58 +239,134 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
         centerX = paddingLeft + contentWidth / 2f
         centerY = paddingTop + contentHeight - radius * DIAL_BOTTOM_INSET_FRACTION
-        arcBounds.set(centerX - radius, centerY - radius, centerX + radius, centerY + radius)
+
+        // Speedometer arc sits cleanly at SPEED_ARC_FRACTION of radius
+        val speedArcRadius = radius * SPEED_ARC_FRACTION
+        arcBounds.set(centerX - speedArcRadius, centerY - speedArcRadius, centerX + speedArcRadius, centerY + speedArcRadius)
 
         val density = resources.displayMetrics.density
-        arcPaint.strokeWidth = maxOf(radius * ARC_STROKE_FRACTION, density)
-        tickPaint.strokeWidth = maxOf(radius * TICK_STROKE_FRACTION, density)
+        arcPaint.strokeWidth = maxOf(radius * ARC_STROKE_FRACTION, density * 1.5f)
+        speedTickPaint.strokeWidth = maxOf(radius * TICK_STROKE_FRACTION, density * 1.2f)
+        compassTickPaint.strokeWidth = maxOf(radius * 0.008f, density * 0.8f)
+
+        compassTextPaint.textSize = radius * 0.052f
+        compassNorthPaint.textSize = radius * 0.065f
         scaleTextPaint.textSize = radius * SCALE_TEXT_SIZE_FRACTION
         valueTextPaint.textSize = radius * VALUE_TEXT_SIZE_FRACTION
         unitTextPaint.textSize = radius * UNIT_TEXT_SIZE_FRACTION
         hubRadius = radius * HUB_RADIUS_FRACTION
 
+        // Digital speed ("0") placed lower down, well separated from the top "90"
         valueBaseline = centeredBaseline(centerY + radius * VALUE_CENTER_FRACTION, valueTextPaint)
         unitBaseline = centeredBaseline(centerY + radius * UNIT_CENTER_FRACTION, unitTextPaint)
 
-        rebuildTicks()
-        rebuildLabels()
+        rebuildSpeedTicks()
+        rebuildSpeedLabels()
         rebuildNeedle()
+        rebuildZenithPointer(density)
     }
 
     private fun drawNeedle(canvas: Canvas) {
         canvas.drawPath(needlePath, needlePaint)
     }
 
-    private fun rebuildTicks() {
+    private fun drawZenithPointer(canvas: Canvas) {
+        canvas.drawPath(zenithPointerPath, zenithPointerPaint)
+    }
+
+    private fun drawCompassTape(canvas: Canvas) {
+        val outerRadius = radius * 0.98f
+        val tickMajorInner = outerRadius - radius * 0.024f
+        val tickMinorInner = outerRadius - radius * 0.014f
+        val labelRadius = radius * 0.90f
+
+        // Draw Subtle Compass Ticks
+        for (deg in 0 until 360 step 10) {
+            val delta = ClassicCompassTapeResolver.deltaDegrees(deg.toFloat(), renderedBearing)
+            if (abs(delta) <= ClassicCompassTapeResolver.FOV_HALF_DEGREES) {
+                val screenAngle = ClassicCompassTapeResolver.TOP_ZENITH_DEGREES + delta
+                val normalizedAbs = abs(delta) / ClassicCompassTapeResolver.FOV_HALF_DEGREES
+                val alphaFraction = (1f - normalizedAbs * normalizedAbs).coerceIn(0f, 1f)
+
+                val angleRad = Math.toRadians(screenAngle.toDouble())
+                val cosA = cos(angleRad).toFloat()
+                val sinA = sin(angleRad).toFloat()
+                val innerR = if (deg % 30 == 0) tickMajorInner else tickMinorInner
+
+                compassTickPaint.alpha = (alphaFraction * 130).toInt().coerceIn(0, 255)
+                canvas.drawLine(
+                    centerX + cosA * outerRadius,
+                    centerY + sinA * outerRadius,
+                    centerX + cosA * innerR,
+                    centerY + sinA * innerR,
+                    compassTickPaint
+                )
+            }
+        }
+
+        // Draw Subtle Compass Labels (N, 30, 60, E, 120, 150, S, 210, 240, O, 300, 330)
+        for (marker in ClassicCompassTapeResolver.MARKERS) {
+            val delta = ClassicCompassTapeResolver.deltaDegrees(marker.headingDegrees.toFloat(), renderedBearing)
+            if (abs(delta) <= ClassicCompassTapeResolver.FOV_HALF_DEGREES) {
+                val screenAngle = ClassicCompassTapeResolver.TOP_ZENITH_DEGREES + delta
+                val normalizedAbs = abs(delta) / ClassicCompassTapeResolver.FOV_HALF_DEGREES
+                val alphaFraction = (1f - normalizedAbs * normalizedAbs).coerceIn(0f, 1f)
+
+                val angleRad = Math.toRadians(screenAngle.toDouble())
+                val cosA = cos(angleRad).toFloat()
+                val sinA = sin(angleRad).toFloat()
+                val textX = centerX + cosA * labelRadius
+                val textY = centerY + sinA * labelRadius
+
+                val targetPaint = if (marker.isNorth) compassNorthPaint else compassTextPaint
+                val maxAlpha = if (marker.isNorth) 220 else 140
+                targetPaint.alpha = (alphaFraction * maxAlpha).toInt().coerceIn(0, 255)
+                val baseline = centeredBaseline(textY, targetPaint)
+                canvas.drawText(marker.label, textX, baseline, targetPaint)
+            }
+        }
+    }
+
+    private fun rebuildZenithPointer(density: Float) {
+        val pointerSize = 4.5f * density
+        val topY = centerY - radius * 0.99f
+        zenithPointerPath.reset()
+        zenithPointerPath.moveTo(centerX, topY + pointerSize)
+        zenithPointerPath.lineTo(centerX - pointerSize * 0.6f, topY)
+        zenithPointerPath.lineTo(centerX + pointerSize * 0.6f, topY)
+        zenithPointerPath.close()
+    }
+
+    private fun rebuildSpeedTicks() {
         var tick = 0
         var pointIndex = 0
+        val tickOuterRadius = radius * SPEED_ARC_FRACTION
         while (tick < TICK_COUNT) {
             val angle = Math.toRadians((ARC_START_DEGREES + tick * TICK_DEGREES).toDouble())
-            val outerRadius = radius - arcPaint.strokeWidth / 2f
             val isMajorTick = tick == 0 || tick == TICK_COUNT / 2 || tick == TICK_COUNT - 1
-            val innerRadius = outerRadius - radius * if (isMajorTick) MAJOR_TICK_FRACTION else MINOR_TICK_FRACTION
+            val innerRadius = tickOuterRadius - radius * if (isMajorTick) MAJOR_TICK_FRACTION else MINOR_TICK_FRACTION
             val cosine = cos(angle).toFloat()
             val sine = sin(angle).toFloat()
 
-            tickPoints[pointIndex] = centerX + cosine * outerRadius
-            tickPoints[pointIndex + 1] = centerY + sine * outerRadius
-            tickPoints[pointIndex + 2] = centerX + cosine * innerRadius
-            tickPoints[pointIndex + 3] = centerY + sine * innerRadius
+            speedTickPoints[pointIndex] = centerX + cosine * tickOuterRadius
+            speedTickPoints[pointIndex + 1] = centerY + sine * tickOuterRadius
+            speedTickPoints[pointIndex + 2] = centerX + cosine * innerRadius
+            speedTickPoints[pointIndex + 3] = centerY + sine * innerRadius
             tick++
             pointIndex += POINTS_PER_TICK
         }
     }
 
-    private fun rebuildLabels() {
+    private fun rebuildSpeedLabels() {
         var labelIndex = 0
         var pointIndex = 0
+        val labelRadius = radius * SPEED_LABEL_RADIUS_FRACTION
         while (labelIndex < SCALE_LABELS_COUNT) {
             val angle = Math.toRadians((ARC_START_DEGREES + labelIndex * LABEL_DEGREES).toDouble())
-            val labelRadius = radius * LABEL_RADIUS_FRACTION
             val textCenterY = centerY + sin(angle).toFloat() * labelRadius
 
-            labelPoints[pointIndex] = centerX + cos(angle).toFloat() * labelRadius
-            labelPoints[pointIndex + 1] = centeredBaseline(textCenterY, scaleTextPaint)
+            speedLabelPoints[pointIndex] = centerX + cos(angle).toFloat() * labelRadius
+            speedLabelPoints[pointIndex + 1] = centeredBaseline(textCenterY, scaleTextPaint)
             labelIndex++
             pointIndex += POINTS_PER_LABEL
         }
@@ -238,6 +386,12 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private fun centeredBaseline(centerY: Float, paint: Paint): Float =
         centerY - (paint.ascent() + paint.descent()) / 2f
 
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        bearingAnimator?.cancel()
+        bearingAnimator = null
+    }
+
     private companion object {
         private const val PREVIEW_SPEED_KMH = 56
         private const val UNIT_LABEL = "km/h"
@@ -252,27 +406,32 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         private const val POINTS_PER_TICK = 4
         private const val POINTS_PER_LABEL = 2
 
-        private const val DIAL_RADIUS_FRACTION = 0.92f
+        private const val DIAL_RADIUS_FRACTION = 0.94f
         private const val DIAL_BOTTOM_INSET_FRACTION = 0.08f
-        private const val ARC_STROKE_FRACTION = 0.018f
-        private const val TICK_STROKE_FRACTION = 0.012f
-        private const val MAJOR_TICK_FRACTION = 0.13f
-        private const val MINOR_TICK_FRACTION = 0.065f
-        private const val LABEL_RADIUS_FRACTION = 0.78f
-        private const val VALUE_CENTER_FRACTION = -0.48f
-        private const val UNIT_CENTER_FRACTION = -0.29f
-        private const val SCALE_TEXT_SIZE_FRACTION = 0.10f
-        private const val VALUE_TEXT_SIZE_FRACTION = 0.30f
-        private const val UNIT_TEXT_SIZE_FRACTION = 0.09f
-        private const val NEEDLE_LENGTH_FRACTION = 0.72f
-        private const val NEEDLE_TAIL_FRACTION = 0.10f
-        private const val NEEDLE_BASE_HALF_WIDTH_FRACTION = 0.028f
-        private const val HUB_RADIUS_FRACTION = 0.045f
+        private const val SPEED_ARC_FRACTION = 0.82f
+        private const val SPEED_LABEL_RADIUS_FRACTION = 0.68f
+
+        private const val ARC_STROKE_FRACTION = 0.020f
+        private const val TICK_STROKE_FRACTION = 0.014f
+        private const val MAJOR_TICK_FRACTION = 0.09f
+        private const val MINOR_TICK_FRACTION = 0.045f
+
+        // Digital readout positioned safely lower down:
+        private const val VALUE_CENTER_FRACTION = -0.22f
+        private const val UNIT_CENTER_FRACTION = -0.06f
+        private const val SCALE_TEXT_SIZE_FRACTION = 0.095f
+        private const val VALUE_TEXT_SIZE_FRACTION = 0.28f
+        private const val UNIT_TEXT_SIZE_FRACTION = 0.085f
+
+        private const val NEEDLE_LENGTH_FRACTION = 0.64f
+        private const val NEEDLE_TAIL_FRACTION = 0.09f
+        private const val NEEDLE_BASE_HALF_WIDTH_FRACTION = 0.026f
+        private const val HUB_RADIUS_FRACTION = 0.040f
 
         private const val TRACK_COLOR = 0x55FFFFFF
-        private const val TICK_COLOR = 0xCCFFFFFF.toInt()
-        private const val SCALE_TEXT_COLOR = 0xCCFFFFFF.toInt()
-        private const val UNIT_TEXT_COLOR = 0x99FFFFFF.toInt()
+        private const val TICK_COLOR = 0xEEFFFFFF.toInt()
+        private const val SCALE_TEXT_COLOR = 0xFFFFFFFF.toInt()
+        private const val UNIT_TEXT_COLOR = 0xAAFFFFFF.toInt()
         private const val DEFAULT_ACCENT_COLOR = 0xFF00BCD4.toInt()
 
         private fun resolveThemeAccent(context: Context): Int {

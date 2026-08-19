@@ -10,6 +10,8 @@ import com.ruben.launcherruby.features.music.policy.MetadataOrigin
 import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 import com.ruben.launcherruby.features.music.policy.OptimisticPlayPausePolicy
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
+import com.ruben.launcherruby.features.music.policy.SmartLaunchDecision
+import com.ruben.launcherruby.features.music.policy.SmartMusicLaunchPolicy
 import com.ruben.launcherruby.features.music.policy.TrackMetadata
 import com.ruben.launcherruby.features.music.queue.CurrentTrack
 import com.ruben.launcherruby.features.music.queue.MusicNextTrackResolver
@@ -675,6 +677,34 @@ class MusicManager(
             ensureAutoResumeWaitJob()
             intentarAutoResume(controladorActivo)
         }
+    }
+
+    fun tryResumePackageInBackground(packageName: String): Boolean {
+        val ctrl = controladorActivo ?: return false
+        if (ctrl.packageName != packageName) return false
+        val state = ctrl.playbackState?.state
+        if (state == PlaybackState.STATE_PLAYING) return true
+        return runCatching {
+            ctrl.transportControls?.play()
+            true
+        }.getOrDefault(false)
+    }
+
+    fun isPackagePlayingOrActive(packageName: String, isAudioActive: Boolean): Boolean {
+        val s = _state.value
+        val ctrl = controladorActivo
+        val isCtrlPlaying = ctrl?.playbackState?.state == PlaybackState.STATE_PLAYING
+        val isNativeRadio = JancarAppCatalog.isNativeRadioPackage(packageName)
+        val decision = SmartMusicLaunchPolicy.evaluate(
+            targetPackage = packageName,
+            isAudioActive = isAudioActive,
+            isStatePlaying = s.reproduciendo,
+            activePackage = s.paqueteApp ?: ctrl?.packageName,
+            hasActiveController = (ctrl != null),
+            isControllerPlaying = isCtrlPlaying,
+            isNativeRadio = isNativeRadio
+        )
+        return decision == SmartLaunchDecision.ALREADY_PLAYING_DO_NOTHING
     }
 
     fun onHomeForegroundChanged(foreground: Boolean) {

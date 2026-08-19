@@ -82,6 +82,8 @@ class HomeClassicDashboardController(
         views.txtPhonePrimary = binding.txtPhonePrimary
         views.txtPhoneSecondary = binding.txtPhoneSecondary
 
+        views.safeRouteViewClassic = binding.safeRouteViewClassic
+
         with(binding.classicVerticalDock) {
             views.btnHome = btnHome
             views.btnPhone = btnPhone
@@ -108,19 +110,23 @@ class HomeClassicDashboardController(
         binding.classicSpeedometer.setSpeed(speedKmh)
     }
 
+    fun renderBearing(bearingDeg: Float?) {
+        binding.classicSpeedometer.setBearing(bearingDeg)
+    }
+
     fun setSpeedVisible(visible: Boolean) {
         binding.classicSpeedCard.visibility = if (visible) View.VISIBLE else View.INVISIBLE
     }
 
     fun renderWeather(state: WeatherUiState) {
         binding.txtWeatherTemperature.text = state.tempStr
-        binding.txtMapEmoji.text = state.emoji
+        binding.imgWeatherIcon.setImageResource(state.iconRes)
         binding.txtWeatherDescription.text = state.weatherDesc
         binding.txtWeatherCity.text = state.cityName
         binding.txtWeatherSource.text = state.sourceLabel
         binding.txtWeatherSource.setTextColor(state.sourceColor)
         binding.txtWeatherTemperature.alpha = state.staleAlpha
-        binding.txtMapEmoji.alpha = state.staleAlpha
+        binding.imgWeatherIcon.alpha = state.staleAlpha
     }
 
     fun onGnssSignal(snapshot: GnssSignalSnapshot) {
@@ -144,7 +150,7 @@ class HomeClassicDashboardController(
         binding.btnPlayPause.imageTintList = tint
         binding.btnVolumeDown.imageTintList = tint
         binding.btnVolumeUp.imageTintList = tint
-        binding.txtMapEmoji.setTextColor(accent)
+        binding.imgWeatherIcon.imageTintList = tint
         binding.txtWeatherCity.setTextColor(accent)
         binding.txtPhoneStatus.setTextColor(accent)
     }
