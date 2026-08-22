@@ -21,85 +21,35 @@
             android:textStyle="bold"
             android:layout_marginBottom="24dp" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="24dp">
-            
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Modo Noche"
-                android:textColor="#FFFFFF"
-                android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
-                android:textStyle="bold" />
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="Modo Noche" />
 
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="50dp"
-                android:orientation="horizontal"
-                android:background="@drawable/bg_segmented_control">
-
+            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
                 <TextView
                     android:id="@+id/btnNocheAuto"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="Auto"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:fontFamily="@font/montserrat"
-                    android:background="@drawable/bg_segment_item"
-                    android:clickable="true"
-                    android:focusable="true" />
+                    android:text="Auto" />
 
                 <TextView
                     android:id="@+id/btnNocheGps"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="GPS"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:fontFamily="@font/montserrat"
-                    android:background="@drawable/bg_segment_item"
-                    android:clickable="true"
-                    android:focusable="true" />
+                    android:text="GPS" />
 
                 <TextView
                     android:id="@+id/btnNocheOn"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="On"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:fontFamily="@font/montserrat"
-                    android:background="@drawable/bg_segment_item"
-                    android:clickable="true"
-                    android:focusable="true" />
+                    android:text="On" />
 
                 <TextView
                     android:id="@+id/btnNocheOff"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="Off"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:fontFamily="@font/montserrat"
-                    android:background="@drawable/bg_segment_item"
-                    android:clickable="true"
-                    android:focusable="true" />
-
+                    android:text="Off" />
             </LinearLayout>
         </LinearLayout>
 
@@ -134,6 +84,8 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:minHeight="@dimen/settings_info_touch_size"
                     android:max="23"
                     android:progress="21"
                     android:progressTint="#FFFFFF"
@@ -173,6 +125,8 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:minHeight="@dimen/settings_info_touch_size"
                     android:max="23"
                     android:progress="7"
                     android:progressTint="#FFFFFF"

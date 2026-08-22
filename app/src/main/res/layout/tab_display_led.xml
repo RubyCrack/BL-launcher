@@ -39,46 +39,21 @@
                 android:layout_marginBottom="12dp">
                 
                 <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Modo LED"
-                    android:textColor="#FFFFFF"
-                    android:textSize="18sp"
-                    android:fontFamily="@font/montserrat"
-                    android:textStyle="bold" />
+                    style="@style/Text.BL.Settings.RowTitle"
+                    android:text="Modo LED" />
 
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="50dp"
-                    android:orientation="horizontal"
-                    android:background="@drawable/bg_segmented_control">
-
+                <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
                     <TextView
                         android:id="@+id/btnLedDynamic"
+                        style="@style/Widget.BL.Settings.SegmentOption"
                         android:layout_width="110dp"
-                        android:layout_height="match_parent"
-                        android:gravity="center"
-                        android:text="Dinámico"
-                        android:textColor="#FFFFFF"
-                        android:textSize="16sp"
-                        android:fontFamily="@font/montserrat"
-                        android:background="@drawable/bg_segment_item"
-                        android:clickable="true"
-                        android:focusable="true" />
+                        android:text="Dinámico" />
 
                     <TextView
                         android:id="@+id/btnLedStatic"
+                        style="@style/Widget.BL.Settings.SegmentOption"
                         android:layout_width="110dp"
-                        android:layout_height="match_parent"
-                        android:gravity="center"
-                        android:text="Estático"
-                        android:textColor="#FFFFFF"
-                        android:textSize="16sp"
-                        android:fontFamily="@font/montserrat"
-                        android:background="@drawable/bg_segment_item"
-                        android:clickable="true"
-                        android:focusable="true" />
+                        android:text="Estático" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -144,7 +119,7 @@
                 android:gravity="center_vertical"
                 android:layout_marginBottom="16dp">
                 <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="R" android:textColor="#FFAA6666" android:textSize="16sp" android:fontFamily="@font/montserrat" android:textStyle="bold" />
-                <SeekBar android:id="@+id/seekLedR" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:max="255" android:progressTint="#FFAA6666" android:thumbTint="#FFAA6666" />
+                <SeekBar android:id="@+id/seekLedR" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minWidth="@dimen/settings_info_touch_size" android:minHeight="@dimen/settings_info_touch_size" android:max="255" android:progressTint="#FFAA6666" android:thumbTint="#FFAA6666" />
                 <TextView android:id="@+id/txtLedR" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="end" android:text="255" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="@font/montserrat" />
             </LinearLayout>
 
@@ -155,7 +130,7 @@
                 android:gravity="center_vertical"
                 android:layout_marginBottom="16dp">
                 <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="G" android:textColor="#FF66AA66" android:textSize="16sp" android:fontFamily="@font/montserrat" android:textStyle="bold" />
-                <SeekBar android:id="@+id/seekLedG" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:max="255" android:progressTint="#FF66AA66" android:thumbTint="#FF66AA66" />
+                <SeekBar android:id="@+id/seekLedG" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minWidth="@dimen/settings_info_touch_size" android:minHeight="@dimen/settings_info_touch_size" android:max="255" android:progressTint="#FF66AA66" android:thumbTint="#FF66AA66" />
                 <TextView android:id="@+id/txtLedG" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="end" android:text="0" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="@font/montserrat" />
             </LinearLayout>
 
@@ -166,7 +141,7 @@
                 android:gravity="center_vertical"
                 android:layout_marginBottom="24dp">
                 <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="B" android:textColor="#FF6688CC" android:textSize="16sp" android:fontFamily="@font/montserrat" android:textStyle="bold" />
-                <SeekBar android:id="@+id/seekLedB" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:max="255" android:progressTint="#FF6688CC" android:thumbTint="#FF6688CC" />
+                <SeekBar android:id="@+id/seekLedB" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minWidth="@dimen/settings_info_touch_size" android:minHeight="@dimen/settings_info_touch_size" android:max="255" android:progressTint="#FF6688CC" android:thumbTint="#FF6688CC" />
                 <TextView android:id="@+id/txtLedB" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="end" android:text="0" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="@font/montserrat" />
             </LinearLayout>
 

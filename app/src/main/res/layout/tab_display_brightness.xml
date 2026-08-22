@@ -21,59 +21,23 @@
             android:textStyle="bold"
             android:layout_marginBottom="24dp" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="24dp">
-            
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Modo de Brillo"
-                android:textColor="#FFFFFF"
-                android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
-                android:textStyle="bold" />
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="Modo de Brillo" />
 
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="50dp"
-                android:orientation="horizontal"
-                android:background="@drawable/bg_segmented_control">
-
+            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
                 <TextView
                     android:id="@+id/btnBrilloManual"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="120dp"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="Manual"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:fontFamily="@font/montserrat"
-                    android:background="@drawable/bg_segment_item"
-                    android:clickable="true"
-                    android:focusable="true" />
+                    android:text="Manual" />
 
                 <TextView
                     android:id="@+id/btnBrilloAuto"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="120dp"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="Auto"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:fontFamily="@font/montserrat"
-                    android:background="@drawable/bg_segment_item"
-                    android:clickable="true"
-                    android:focusable="true" />
-
+                    android:text="Auto" />
             </LinearLayout>
         </LinearLayout>
 
@@ -118,7 +82,8 @@
             <SeekBar
                 android:id="@+id/seekBrillo"
                 android:layout_width="match_parent"
-                android:layout_height="32dp"
+                android:layout_height="@dimen/settings_info_touch_size"
+                android:minWidth="@dimen/settings_info_touch_size"
                 android:max="90"
                 android:progress="60"
                 android:progressTint="#FFFFFF"
