@@ -1,7 +1,9 @@
 package com.ruben.launcherruby.ui.settings
 
 import java.io.File
+import java.nio.file.Files
 import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,7 +11,7 @@ import org.w3c.dom.Element
 import org.w3c.dom.NodeList
 
 class SettingsXmlHierarchyContractTest {
-    private val resDirectory = File("src/main/res")
+    private var resDirectory = File("src/main/res")
     private val functionsSource = File(
         "src/main/java/com/ruben/launcherruby/ui/settings/SettingsFunctionsSectionController.kt"
     ).readText()
@@ -69,18 +71,110 @@ class SettingsXmlHierarchyContractTest {
         )
     }
 
+    @Test
+    fun displayRefactorPreservesVisualSemantics() {
+        assertAttribute("tab_display_darkmode.xml", "btnLight", "background", "@drawable/bg_segment_item_left")
+        assertAttribute("tab_display_darkmode.xml", "btnAuto", "background", "@drawable/bg_segment_item_right")
+        assertAttribute("tab_display_darkmode.xml", "btnMotionOff", "background", "@drawable/bg_segment_item_left")
+        assertAttribute("tab_display_darkmode.xml", "btnMotionCustom", "background", "@drawable/bg_segment_item_right")
+
+        assertRowMargin("tab_display_brightness.xml", "Modo de Brillo", "24dp")
+        assertRowMargin("tab_display_darkmode.xml", "Modo Oscuro", "24dp")
+        assertRowMargin("tab_display_darkmode.xml", "Mantener Pantalla Encendida", "24dp")
+        assertRowMargin("tab_display_darkmode.xml", "Movimiento y Animaciones", "12dp")
+        assertRowMargin("tab_display_darkmode.xml", "Reducir al conducir", "12dp")
+        assertRowMargin("tab_display_noche.xml", "Modo Noche", "24dp")
+        assertRowMargin("tab_display_unit.xml", "Formato de Hora", "12dp")
+        assertRowMargin("tab_display_unit.xml", "Distancia", "12dp")
+        assertRowMargin("tab_display_unit.xml", "Temperatura", "12dp")
+        listOf(
+            "tab_display_brightness.xml" to "Modo de Brillo",
+            "tab_display_darkmode.xml" to "Modo Oscuro",
+            "tab_display_darkmode.xml" to "Mantener Pantalla Encendida",
+            "tab_display_darkmode.xml" to "Movimiento y Animaciones",
+            "tab_display_darkmode.xml" to "Reducir al conducir",
+            "tab_display_led.xml" to "Modo LED",
+            "tab_display_noche.xml" to "Modo Noche",
+            "tab_display_unit.xml" to "Formato de Hora",
+            "tab_display_unit.xml" to "Distancia",
+            "tab_display_unit.xml" to "Temperatura"
+        ).forEach { (layout, title) -> assertTextAttribute(layout, title, "includeFontPadding", "true") }
+
+        val segmentOptions = mapOf(
+            "tab_display_brightness.xml" to listOf("btnBrilloManual", "btnBrilloAuto"),
+            "tab_display_darkmode.xml" to listOf(
+                "btnLight", "btnDark", "btnAuto", "btnScreenOff", "btnScreenOn",
+                "btnMotionOff", "btnMotionLow", "btnMotionMedium", "btnMotionHigh", "btnMotionCustom"
+            ),
+            "tab_display_led.xml" to listOf("btnLedDynamic", "btnLedStatic"),
+            "tab_display_noche.xml" to listOf("btnNocheAuto", "btnNocheGps", "btnNocheOn", "btnNocheOff"),
+            "tab_display_unit.xml" to listOf("btn12h", "btn24h", "btnKm", "btnMile", "btnCelsius", "btnFahrenheit")
+        )
+        segmentOptions.forEach { (layout, ids) ->
+            ids.forEach { assertAttribute(layout, it, "includeFontPadding", "true") }
+        }
+        listOf("btnMotionOff", "btnMotionLow", "btnMotionMedium", "btnMotionHigh", "btnMotionCustom")
+            .forEach { assertAttribute("tab_display_darkmode.xml", it, "textSize", "14sp") }
+    }
+
+    @Test
+    fun touchGeometryResolverUsesUnqualifiedResourcesAndStyleInheritance() {
+        val fixture = Files.createTempDirectory("settings-xml-contract").toFile()
+        val originalResDirectory = resDirectory
+        try {
+            File(fixture, "values").mkdirs()
+            File(fixture, "values-night").mkdirs()
+            File(fixture, "values/dimens.xml").writeText(
+                "<resources><dimen name=\"touch_size\">48dp</dimen></resources>"
+            )
+            File(fixture, "values-night/dimens.xml").writeText(
+                "<resources><dimen name=\"touch_size\">32dp</dimen></resources>"
+            )
+            File(fixture, "values/styles.xml").writeText(
+                """
+                <resources>
+                    <style name="Widget.Base"><item name="android:minHeight">@dimen/touch_size</item></style>
+                    <style name="Widget.ExplicitChild" parent="Widget.Base" />
+                    <style name="Widget.DottedChild"><item name="android:minWidth">48dp</item></style>
+                    <style name="Widget.DottedChild.Grandchild" />
+                </resources>
+                """.trimIndent()
+            )
+            resDirectory = fixture
+
+            assertEquals(48, dimenValue("touch_size"))
+            assertEquals("@dimen/touch_size", styleItem("Widget.ExplicitChild", "android:minHeight"))
+            assertEquals("48dp", styleItem("Widget.DottedChild.Grandchild", "android:minWidth"))
+        } finally {
+            resDirectory = originalResDirectory
+            fixture.deleteRecursively()
+        }
+    }
+
     private fun assertDisplayControls(layoutName: String, vararg ids: String) {
         val layout = File(resDirectory, "layout/$layoutName")
         assertLayoutContains(layout, *ids)
         ids.forEach { assertTouchTargetAtLeast(layout, it, 48) }
     }
 
-    private fun assertTouchTargetAtLeast(layout: File, id: String, minimumDp: Int) {
-        val target = elements(parseXml(layout).getElementsByTagName("*")).asSequence()
-            .filterIsInstance<Element>()
-            .singleOrNull { it.getAttribute(ANDROID_ID) == "@+id/$id" }
+    private fun assertAttribute(layoutName: String, id: String, name: String, expected: String) {
+        val element = findElement(File(resDirectory, "layout/$layoutName"), id)
+        assertEquals("$layoutName $id must preserve $name", expected, attribute(element, name))
+    }
 
-        requireNotNull(target) { "${layout.name} is missing $id" }
+    private fun assertRowMargin(layoutName: String, title: String, expected: String) {
+        val titleView = findTextElement(layoutName, title)
+        val row = titleView.parentNode as? Element
+            ?: error("$layoutName $title has no row parent")
+        assertEquals("$layoutName $title must preserve its row margin", expected, attribute(row, "layout_marginBottom"))
+    }
+
+    private fun assertTextAttribute(layoutName: String, text: String, name: String, expected: String) {
+        assertEquals("$layoutName $text must preserve $name", expected, attribute(findTextElement(layoutName, text), name))
+    }
+
+    private fun assertTouchTargetAtLeast(layout: File, id: String, minimumDp: Int) {
+        val target = findElement(layout, id)
         val width = resolvedSize(target, "layout_width", "minWidth")
         val height = resolvedSize(target, "layout_height", "minHeight")
         assertTrue(
@@ -114,17 +208,45 @@ class SettingsXmlHierarchyContractTest {
         return styleItem(style, "android:$name")
     }
 
+    private fun findElement(layout: File, id: String): Element {
+        return elements(parseXml(layout).getElementsByTagName("*")).singleOrNull {
+            it.getAttribute(ANDROID_ID) == "@+id/$id"
+        } ?: error("${layout.name} is missing $id")
+    }
+
+    private fun findTextElement(layoutName: String, text: String): Element {
+        val layout = File(resDirectory, "layout/$layoutName")
+        return elements(parseXml(layout).getElementsByTagName("*")).singleOrNull {
+            it.getAttributeNS(ANDROID_NAMESPACE, "text") == text
+        } ?: error("$layoutName is missing row title $text")
+    }
+
     private fun styleItem(styleName: String, itemName: String): String? {
+        return styleItem(styleName, itemName, mutableSetOf())
+    }
+
+    private fun styleItem(styleName: String, itemName: String, visited: MutableSet<String>): String? {
+        val normalizedStyleName = styleName.removePrefix("@style/")
+        if (!visited.add(normalizedStyleName)) return null
         val style = valuesFiles().asSequence()
             .flatMap { elements(parseXml(it).getElementsByTagName("style")).asSequence() }
             .filterIsInstance<Element>()
-            .firstOrNull { it.getAttribute("name") == styleName }
+            .firstOrNull { it.getAttribute("name") == normalizedStyleName }
             ?: return null
-        return elements(style.getElementsByTagName("item")).asSequence()
+        elements(style.getElementsByTagName("item")).asSequence()
             .filterIsInstance<Element>()
             .firstOrNull { it.getAttribute("name") == itemName }
             ?.textContent
             ?.trim()
+            ?.let { return it }
+
+        val parent = when {
+            style.hasAttribute("parent") -> style.getAttribute("parent").trim().removePrefix("@style/")
+                .takeIf { it.isNotEmpty() }
+            '.' in normalizedStyleName -> normalizedStyleName.substringBeforeLast('.')
+            else -> null
+        }
+        return parent?.let { styleItem(it, itemName, visited) }
     }
 
     private fun dimenValue(name: String): Int? = valuesFiles().asSequence()
@@ -136,10 +258,10 @@ class SettingsXmlHierarchyContractTest {
         ?.removeSuffix("dp")
         ?.toIntOrNull()
 
-    private fun valuesFiles(): List<File> = resDirectory.listFiles()
+    private fun valuesFiles(): List<File> = File(resDirectory, "values")
+        .listFiles { file -> file.extension == "xml" }
         .orEmpty()
-        .filter { it.isDirectory && it.name.startsWith("values") }
-        .flatMap { it.listFiles { file -> file.extension == "xml" }.orEmpty().toList() }
+        .sortedBy { it.name }
 
     private fun parseXml(file: File) = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = true

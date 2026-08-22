@@ -21,9 +21,12 @@
             android:textStyle="bold"
             android:layout_marginBottom="24dp" />
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
+                android:includeFontPadding="true"
                 android:text="Formato de Hora" />
 
             <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
@@ -31,19 +34,24 @@
                     android:id="@+id/btn12h"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
+                    android:includeFontPadding="true"
                     android:text="12 Horas" />
 
                 <TextView
                     android:id="@+id/btn24h"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
+                    android:includeFontPadding="true"
                     android:text="24 Horas" />
             </LinearLayout>
         </LinearLayout>
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
+                android:includeFontPadding="true"
                 android:text="Distancia" />
 
             <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
@@ -51,19 +59,24 @@
                     android:id="@+id/btnKm"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
+                    android:includeFontPadding="true"
                     android:text="Km" />
 
                 <TextView
                     android:id="@+id/btnMile"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
+                    android:includeFontPadding="true"
                     android:text="Millas" />
             </LinearLayout>
         </LinearLayout>
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
+                android:includeFontPadding="true"
                 android:text="Temperatura" />
 
             <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
@@ -71,12 +84,14 @@
                     android:id="@+id/btnCelsius"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
+                    android:includeFontPadding="true"
                     android:text="Celsius" />
 
                 <TextView
                     android:id="@+id/btnFahrenheit"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
+                    android:includeFontPadding="true"
                     android:text="Fahrenheit" />
             </LinearLayout>
         </LinearLayout>

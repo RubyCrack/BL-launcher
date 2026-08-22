@@ -21,9 +21,12 @@
             android:textStyle="bold"
             android:layout_marginBottom="24dp" />
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="24dp">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
+                android:includeFontPadding="true"
                 android:text="Modo de Brillo" />
 
             <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
@@ -31,12 +34,14 @@
                     android:id="@+id/btnBrilloManual"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="120dp"
+                    android:includeFontPadding="true"
                     android:text="Manual" />
 
                 <TextView
                     android:id="@+id/btnBrilloAuto"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="120dp"
+                    android:includeFontPadding="true"
                     android:text="Auto" />
             </LinearLayout>
         </LinearLayout>
