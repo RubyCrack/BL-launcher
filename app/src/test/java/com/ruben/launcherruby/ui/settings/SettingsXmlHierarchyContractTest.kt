@@ -77,6 +77,8 @@ class SettingsXmlHierarchyContractTest {
         assertAttribute("tab_display_darkmode.xml", "btnAuto", "background", "@drawable/bg_segment_item_right")
         assertAttribute("tab_display_darkmode.xml", "btnMotionOff", "background", "@drawable/bg_segment_item_left")
         assertAttribute("tab_display_darkmode.xml", "btnMotionCustom", "background", "@drawable/bg_segment_item_right")
+        assertAttribute("tab_display_darkmode.xml", "infoMotionPresets", "alpha", "0.55")
+        assertAttribute("tab_display_darkmode.xml", "infoMotionPresets", "layout_marginEnd", "6dp")
 
         assertRowMargin("tab_display_brightness.xml", "Modo de Brillo", "24dp")
         assertRowMargin("tab_display_darkmode.xml", "Modo Oscuro", "24dp")
@@ -115,6 +117,13 @@ class SettingsXmlHierarchyContractTest {
         }
         listOf("btnMotionOff", "btnMotionLow", "btnMotionMedium", "btnMotionHigh", "btnMotionCustom")
             .forEach { assertAttribute("tab_display_darkmode.xml", it, "textSize", "14sp") }
+        listOf(
+            "tab_display_brightness.xml",
+            "tab_display_darkmode.xml",
+            "tab_display_led.xml",
+            "tab_display_noche.xml",
+            "tab_display_unit.xml"
+        ).forEach { assertSegmentedControlHeights(it, "50dp") }
     }
 
     @Test
@@ -151,6 +160,35 @@ class SettingsXmlHierarchyContractTest {
         }
     }
 
+    @Test
+    fun rowMarginFindsSemanticAncestorBeyondAnonymousWrappers() {
+        val fixture = Files.createTempDirectory("settings-row-contract").toFile()
+        val originalResDirectory = resDirectory
+        try {
+            File(fixture, "layout").mkdirs()
+            File(fixture, "layout/semantic_row.xml").writeText(
+                """
+                <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:background="@drawable/bg_toggle_container"
+                    android:layout_marginBottom="12dp">
+                    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Wrapped title" />
+                    </LinearLayout>
+                </LinearLayout>
+                """.trimIndent()
+            )
+            resDirectory = fixture
+
+            assertRowMargin("semantic_row.xml", "Wrapped title", "12dp")
+        } finally {
+            resDirectory = originalResDirectory
+            fixture.deleteRecursively()
+        }
+    }
+
     private fun assertDisplayControls(layoutName: String, vararg ids: String) {
         val layout = File(resDirectory, "layout/$layoutName")
         assertLayoutContains(layout, *ids)
@@ -164,9 +202,19 @@ class SettingsXmlHierarchyContractTest {
 
     private fun assertRowMargin(layoutName: String, title: String, expected: String) {
         val titleView = findTextElement(layoutName, title)
-        val row = titleView.parentNode as? Element
-            ?: error("$layoutName $title has no row parent")
+        val row = semanticRowAncestor(titleView)
+            ?: error("$layoutName $title has no semantic row ancestor")
         assertEquals("$layoutName $title must preserve its row margin", expected, attribute(row, "layout_marginBottom"))
+    }
+
+    private fun assertSegmentedControlHeights(layoutName: String, expected: String) {
+        val layout = File(resDirectory, "layout/$layoutName")
+        val segmentedControls = elements(parseXml(layout).getElementsByTagName("LinearLayout"))
+            .filter { it.getAttribute("style") == "@style/Widget.BL.Settings.SegmentedControl" }
+        assertTrue("$layoutName must contain a segmented control", segmentedControls.isNotEmpty())
+        segmentedControls.forEach { control ->
+            assertEquals("$layoutName segmented control must preserve height", expected, attribute(control, "layout_height"))
+        }
     }
 
     private fun assertTextAttribute(layoutName: String, text: String, name: String, expected: String) {
@@ -219,6 +267,20 @@ class SettingsXmlHierarchyContractTest {
         return elements(parseXml(layout).getElementsByTagName("*")).singleOrNull {
             it.getAttributeNS(ANDROID_NAMESPACE, "text") == text
         } ?: error("$layoutName is missing row title $text")
+    }
+
+    private fun semanticRowAncestor(element: Element): Element? {
+        var current = element.parentNode as? Element
+        while (current != null) {
+            if (
+                attribute(current, "orientation") == "horizontal" &&
+                attribute(current, "background") == "@drawable/bg_toggle_container"
+            ) {
+                return current
+            }
+            current = current.parentNode as? Element
+        }
+        return null
     }
 
     private fun styleItem(styleName: String, itemName: String): String? {

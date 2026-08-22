@@ -32,7 +32,9 @@
                 android:includeFontPadding="true"
                 android:text="Modo Oscuro" />
 
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_height="50dp">
                 <TextView
                     android:id="@+id/btnLight"
                     style="@style/Widget.BL.Settings.SegmentOption"
@@ -70,7 +72,9 @@
                 android:includeFontPadding="true"
                 android:text="Mantener Pantalla Encendida" />
 
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_height="50dp">
                 <TextView
                     android:id="@+id/btnScreenOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
@@ -100,9 +104,13 @@
 
             <ImageView
                 android:id="@+id/infoMotionPresets"
-                style="@style/Widget.BL.Settings.InfoButton" />
+                style="@style/Widget.BL.Settings.InfoButton"
+                android:layout_marginEnd="6dp"
+                android:alpha="0.55" />
 
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_height="50dp">
                 <TextView
                     android:id="@+id/btnMotionOff"
                     style="@style/Widget.BL.Settings.SegmentOption"

@@ -29,7 +29,9 @@
                 android:includeFontPadding="true"
                 android:text="Modo de Brillo" />
 
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_height="50dp">
                 <TextView
                     android:id="@+id/btnBrilloManual"
                     style="@style/Widget.BL.Settings.SegmentOption"

@@ -29,7 +29,9 @@
                 android:includeFontPadding="true"
                 android:text="Formato de Hora" />
 
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_height="50dp">
                 <TextView
                     android:id="@+id/btn12h"
                     style="@style/Widget.BL.Settings.SegmentOption"
@@ -54,7 +56,9 @@
                 android:includeFontPadding="true"
                 android:text="Distancia" />
 
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_height="50dp">
                 <TextView
                     android:id="@+id/btnKm"
                     style="@style/Widget.BL.Settings.SegmentOption"
@@ -79,7 +83,9 @@
                 android:includeFontPadding="true"
                 android:text="Temperatura" />
 
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_height="50dp">
                 <TextView
                     android:id="@+id/btnCelsius"
                     style="@style/Widget.BL.Settings.SegmentOption"
