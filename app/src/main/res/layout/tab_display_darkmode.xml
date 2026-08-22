@@ -186,11 +186,11 @@
                     android:fontFamily="@font/montserrat" />
                 <ImageView
                     android:id="@+id/infoMotionTouch"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="@dimen/settings_info_touch_size"
+                    android:layout_height="@dimen/settings_info_touch_size"
                     android:minWidth="@dimen/settings_info_touch_size"
                     android:minHeight="@dimen/settings_info_touch_size"
-                    android:padding="9dp"
+                    android:padding="13dp"
                     android:layout_marginEnd="4dp"
                     android:src="@drawable/ic_info_outline"
                     android:alpha="0.55"
@@ -224,11 +224,11 @@
                     android:fontFamily="@font/montserrat" />
                 <ImageView
                     android:id="@+id/infoMotionTransitions"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="@dimen/settings_info_touch_size"
+                    android:layout_height="@dimen/settings_info_touch_size"
                     android:minWidth="@dimen/settings_info_touch_size"
                     android:minHeight="@dimen/settings_info_touch_size"
-                    android:padding="9dp"
+                    android:padding="13dp"
                     android:layout_marginEnd="4dp"
                     android:src="@drawable/ic_info_outline"
                     android:alpha="0.55"
@@ -262,11 +262,11 @@
                     android:fontFamily="@font/montserrat" />
                 <ImageView
                     android:id="@+id/infoMotionAmbient"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="@dimen/settings_info_touch_size"
+                    android:layout_height="@dimen/settings_info_touch_size"
                     android:minWidth="@dimen/settings_info_touch_size"
                     android:minHeight="@dimen/settings_info_touch_size"
-                    android:padding="9dp"
+                    android:padding="13dp"
                     android:layout_marginEnd="4dp"
                     android:src="@drawable/ic_info_outline"
                     android:alpha="0.55"
@@ -300,11 +300,11 @@
                     android:fontFamily="@font/montserrat" />
                 <ImageView
                     android:id="@+id/infoMotionGlow"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="@dimen/settings_info_touch_size"
+                    android:layout_height="@dimen/settings_info_touch_size"
                     android:minWidth="@dimen/settings_info_touch_size"
                     android:minHeight="@dimen/settings_info_touch_size"
-                    android:padding="9dp"
+                    android:padding="13dp"
                     android:layout_marginEnd="4dp"
                     android:src="@drawable/ic_info_outline"
                     android:alpha="0.55"
@@ -338,11 +338,11 @@
                     android:fontFamily="@font/montserrat" />
                 <ImageView
                     android:id="@+id/infoMotionFft"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="@dimen/settings_info_touch_size"
+                    android:layout_height="@dimen/settings_info_touch_size"
                     android:minWidth="@dimen/settings_info_touch_size"
                     android:minHeight="@dimen/settings_info_touch_size"
-                    android:padding="9dp"
+                    android:padding="13dp"
                     android:layout_marginEnd="4dp"
                     android:src="@drawable/ic_info_outline"
                     android:alpha="0.55"
@@ -376,11 +376,11 @@
                     android:fontFamily="@font/montserrat" />
                 <ImageView
                     android:id="@+id/infoMotionCanvas"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="@dimen/settings_info_touch_size"
+                    android:layout_height="@dimen/settings_info_touch_size"
                     android:minWidth="@dimen/settings_info_touch_size"
                     android:minHeight="@dimen/settings_info_touch_size"
-                    android:padding="9dp"
+                    android:padding="13dp"
                     android:layout_marginEnd="4dp"
                     android:src="@drawable/ic_info_outline"
                     android:alpha="0.55"
@@ -414,11 +414,11 @@
                     android:fontFamily="@font/montserrat" />
                 <ImageView
                     android:id="@+id/infoMotionMap"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="@dimen/settings_info_touch_size"
+                    android:layout_height="@dimen/settings_info_touch_size"
                     android:minWidth="@dimen/settings_info_touch_size"
                     android:minHeight="@dimen/settings_info_touch_size"
-                    android:padding="9dp"
+                    android:padding="13dp"
                     android:layout_marginEnd="4dp"
                     android:src="@drawable/ic_info_outline"
                     android:alpha="0.55"

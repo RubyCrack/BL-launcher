@@ -79,6 +79,14 @@ class SettingsXmlHierarchyContractTest {
         assertAttribute("tab_display_darkmode.xml", "btnMotionCustom", "background", "@drawable/bg_segment_item_right")
         assertAttribute("tab_display_darkmode.xml", "infoMotionPresets", "alpha", "0.55")
         assertAttribute("tab_display_darkmode.xml", "infoMotionPresets", "layout_marginEnd", "6dp")
+        listOf(
+            "infoMotionTouch", "infoMotionTransitions", "infoMotionAmbient", "infoMotionGlow",
+            "infoMotionFft", "infoMotionCanvas", "infoMotionMap"
+        ).forEach { id ->
+            assertAttribute("tab_display_darkmode.xml", id, "layout_width", "@dimen/settings_info_touch_size")
+            assertAttribute("tab_display_darkmode.xml", id, "layout_height", "@dimen/settings_info_touch_size")
+            assertAttribute("tab_display_darkmode.xml", id, "padding", "13dp")
+        }
 
         assertRowMargin("tab_display_brightness.xml", "Modo de Brillo", "24dp")
         assertRowMargin("tab_display_darkmode.xml", "Modo Oscuro", "24dp")
@@ -189,6 +197,44 @@ class SettingsXmlHierarchyContractTest {
         }
     }
 
+    @Test
+    fun touchGeometryRejectsFixedAndConstrainedMatchParentSizes() {
+        val fixture = Files.createTempDirectory("settings-touch-contract").toFile()
+        val originalResDirectory = resDirectory
+        try {
+            File(fixture, "layout").mkdirs()
+            File(fixture, "layout/touch_sizes.xml").writeText(
+                """
+                <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+                    <View android:id="@+id/fixedTooSmall" android:layout_width="40dp" android:layout_height="40dp" android:minWidth="48dp" android:minHeight="48dp" />
+                    <LinearLayout android:layout_width="50dp" android:layout_height="50dp">
+                        <View android:id="@+id/matchParentSafe" android:layout_width="match_parent" android:layout_height="match_parent" android:minWidth="48dp" android:minHeight="48dp" />
+                        <View android:id="@+id/wrapContentSafe" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="48dp" android:minHeight="48dp" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="40dp" android:layout_height="40dp">
+                        <View android:id="@+id/matchParentTooSmall" android:layout_width="match_parent" android:layout_height="match_parent" android:minWidth="48dp" android:minHeight="48dp" />
+                        <View android:id="@+id/wrapContentTooSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="48dp" android:minHeight="48dp" />
+                    </LinearLayout>
+                </LinearLayout>
+                """.trimIndent()
+            )
+            resDirectory = fixture
+            val layout = File(resDirectory, "layout/touch_sizes.xml")
+
+            assertTouchTargetAtLeast(layout, "matchParentSafe", 48)
+            assertTouchTargetAtLeast(layout, "wrapContentSafe", 48)
+            assertTouchTargetIsRejected(layout, "fixedTooSmall")
+            assertTouchTargetIsRejected(layout, "matchParentTooSmall")
+            assertTouchTargetIsRejected(layout, "wrapContentTooSmall")
+        } finally {
+            resDirectory = originalResDirectory
+            fixture.deleteRecursively()
+        }
+    }
+
     private fun assertDisplayControls(layoutName: String, vararg ids: String) {
         val layout = File(resDirectory, "layout/$layoutName")
         assertLayoutContains(layout, *ids)
@@ -235,18 +281,61 @@ class SettingsXmlHierarchyContractTest {
         )
     }
 
-    private fun resolvedSize(element: Element, layoutAttribute: String, minAttribute: String): Int? {
-        return listOfNotNull(
-            resolveDimension(attribute(element, layoutAttribute), element.parentNode as? Element, layoutAttribute),
-            resolveDimension(attribute(element, minAttribute), null, layoutAttribute)
-        ).maxOrNull()
+    private fun assertTouchTargetIsRejected(layout: File, id: String) {
+        var rejected = false
+        try {
+            assertTouchTargetAtLeast(layout, id, 48)
+        } catch (_: AssertionError) {
+            rejected = true
+        }
+        assertTrue("${layout.name} $id must reject an unsafe fixed target", rejected)
     }
 
-    private fun resolveDimension(value: String?, parent: Element?, layoutAttribute: String): Int? = when {
+    private fun resolvedSize(element: Element, layoutAttribute: String, minAttribute: String): Int? {
+        val layoutValue = attribute(element, layoutAttribute)
+        val minimum = resolveDimension(attribute(element, minAttribute))
+        return when {
+            layoutValue == "match_parent" -> {
+                val parentSize = (element.parentNode as? Element)?.let {
+                    resolvedSize(it, layoutAttribute, minAttribute)
+                }
+                parentSize ?: minimum
+            }
+            layoutValue == "wrap_content" || layoutValue == null -> {
+                constrainedMinimum(element, layoutAttribute, minAttribute, minimum)
+            }
+            layoutValue == "0dp" && hasLayoutWeight(element) -> {
+                constrainedMinimum(element, layoutAttribute, minAttribute, minimum)
+            }
+            else -> resolveDimension(layoutValue)
+        }
+    }
+
+    private fun constrainedMinimum(
+        element: Element,
+        layoutAttribute: String,
+        minAttribute: String,
+        minimum: Int?
+    ): Int? {
+        val parentSize = (element.parentNode as? Element)?.let {
+            resolvedSize(it, layoutAttribute, minAttribute)
+        }
+        return when {
+            minimum == null -> null
+            parentSize == null -> minimum
+            else -> minOf(minimum, parentSize)
+        }
+    }
+
+    private fun hasLayoutWeight(element: Element): Boolean = attribute(element, "layout_weight")
+        ?.toFloatOrNull()
+        ?.let { it > 0f }
+        ?: false
+
+    private fun resolveDimension(value: String?): Int? = when {
         value == null -> null
         value.endsWith("dp") -> value.removeSuffix("dp").toIntOrNull()
         value.startsWith("@dimen/") -> dimenValue(value.removePrefix("@dimen/"))
-        value == "match_parent" && parent != null -> resolvedSize(parent, layoutAttribute, minAttributeFor(layoutAttribute))
         else -> null
     }
 
@@ -331,12 +420,6 @@ class SettingsXmlHierarchyContractTest {
 
     private fun elements(nodes: NodeList): List<Element> = (0 until nodes.length)
         .mapNotNull { nodes.item(it) as? Element }
-
-    private fun minAttributeFor(layoutAttribute: String) = when (layoutAttribute) {
-        "layout_width" -> "minWidth"
-        "layout_height" -> "minHeight"
-        else -> error("Unsupported layout attribute: $layoutAttribute")
-    }
 
     private fun assertLayoutContains(layout: File, vararg ids: String) {
         val layoutIds = elements(parseXml(layout).getElementsByTagName("*"))
