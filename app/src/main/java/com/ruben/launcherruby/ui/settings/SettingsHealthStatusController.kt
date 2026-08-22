@@ -168,7 +168,15 @@ class SettingsHealthStatusController internal constructor(
         ) ?: return
 
         container.children.forEach { it.visibility = View.GONE }
-        (container.getChildAt(0) as? TextView)?.visibility = View.VISIBLE
+        (container.getChildAt(0) as? TextView)?.let { title ->
+            title.text = when (page) {
+                AdvancedPage.STATUS -> "Estado del sistema"
+                AdvancedPage.TELEMETRY -> "Telemetría y vehículo"
+                AdvancedPage.LOGS -> "Registros"
+                AdvancedPage.DIAGNOSTICS -> "Diagnóstico"
+            }
+            title.visibility = View.VISIBLE
+        }
         for (range in ranges) {
             for (index in range.startInclusive until range.endExclusive) {
                 container.getChildAt(index).visibility = View.VISIBLE

@@ -504,8 +504,8 @@
 
                 <ImageButton
                     android:id="@+id/btnVolumeDown"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginTop="4dp"
                     android:background="@drawable/bg_classic_dock_button"
                     android:contentDescription="Bajar volumen"
@@ -519,7 +519,7 @@
                 <SeekBar
                     android:id="@+id/classicVolumeSeek"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="48dp"
                     android:layout_marginStart="10dp"
                     android:layout_marginEnd="10dp"
                     android:contentDescription="Volumen multimedia"
@@ -534,8 +534,8 @@
 
                 <ImageButton
                     android:id="@+id/btnVolumeUp"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginTop="4dp"
                     android:background="@drawable/bg_classic_dock_button"
                     android:contentDescription="Subir volumen"

@@ -127,6 +127,18 @@ class SettingsHealthIntegrationContractTest {
         )
     }
 
+    @Test
+    fun pageFilteringKeepsThePageSpecificTitle() {
+        val pageFilter = block(healthControllerSource, "fun showOnlySection")
+
+        listOf(
+            "AdvancedPage.STATUS -> \"Estado del sistema\"",
+            "AdvancedPage.TELEMETRY -> \"Telemetría y vehículo\"",
+            "AdvancedPage.LOGS -> \"Registros\"",
+            "AdvancedPage.DIAGNOSTICS -> \"Diagnóstico\""
+        ).forEach { titleMapping -> assertTrue(pageFilter.contains(titleMapping)) }
+    }
+
     private fun block(source: String, marker: String): String {
         val start = source.indexOf(marker)
         require(start >= 0) { "Missing $marker" }
