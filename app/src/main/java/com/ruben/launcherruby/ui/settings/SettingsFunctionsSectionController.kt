@@ -12,8 +12,8 @@ import com.ruben.launcherruby.databinding.TabDisplayUnitBinding
 import com.ruben.launcherruby.databinding.TabFeaturesAutomationBinding
 import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
 import com.ruben.launcherruby.databinding.TabFunctionsDrivingBinding
-import com.ruben.launcherruby.databinding.TabFeautresDriverBinding
-import com.ruben.launcherruby.databinding.TabFeautresGeneralBinding
+import com.ruben.launcherruby.databinding.TabFeaturesDriverBinding
+import com.ruben.launcherruby.databinding.TabFeaturesGeneralBinding
 
 internal class SettingsFunctionsSectionController(
     private val activity: AppCompatActivity,
@@ -70,8 +70,8 @@ internal class SettingsFunctionsSectionController(
     fun currentNestedTab(): String? = drivingSubtab.takeIf { activeTab == "driving" }
 
     private fun showApps(container: FrameLayout) {
-        tabHost.show(container, "feat_gen", R.layout.tab_feautres_general) { view ->
-            featuresController.bindFeaturesGen(TabFeautresGeneralBinding.bind(view))
+        tabHost.show(container, "feat_gen", R.layout.tab_features_general) { view ->
+            featuresController.bindFeaturesGen(TabFeaturesGeneralBinding.bind(view))
         }
     }
 
@@ -110,8 +110,8 @@ internal class SettingsFunctionsSectionController(
     }
 
     private fun showDriver(container: FrameLayout) {
-        tabHost.show(container, "feat_drv", R.layout.tab_feautres_driver) { view ->
-            featuresController.bindDriver(TabFeautresDriverBinding.bind(view))
+        tabHost.show(container, "feat_drv", R.layout.tab_features_driver) { view ->
+            featuresController.bindDriver(TabFeaturesDriverBinding.bind(view))
         }
     }
 

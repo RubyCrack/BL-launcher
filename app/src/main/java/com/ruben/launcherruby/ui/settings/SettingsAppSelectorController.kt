@@ -11,7 +11,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.databinding.TabFeaturesAutomationBinding
-import com.ruben.launcherruby.databinding.TabFeautresGeneralBinding
+import com.ruben.launcherruby.databinding.TabFeaturesGeneralBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -28,7 +28,7 @@ class SettingsAppSelectorController(
 
     private var activeDialog: AlertDialog? = null
 
-    fun bindFeatureGeneralApps(binding: TabFeautresGeneralBinding) {
+    fun bindFeatureGeneralApps(binding: TabFeaturesGeneralBinding) {
         lifecycleScope.launch {
             val apps = withContext(ioDispatcher) { loadLauncherApps() }
             if (!activity.isDestroyed) {
