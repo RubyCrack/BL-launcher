@@ -86,6 +86,42 @@ class NavigationNotificationParserTest {
     }
 
     @Test
+    fun mapsDirectionalMergeAndIncorporationToStraight() {
+        assertSuccess(
+            title = "300 m",
+            text = "Merge left onto A-6",
+            sub = null,
+            big = null,
+            maneuver = NavigationState.Maneuver.STRAIGHT,
+            distance = "300 m"
+        )
+        assertSuccess(
+            title = "300 m",
+            text = "Merge right onto M-30",
+            sub = null,
+            big = null,
+            maneuver = NavigationState.Maneuver.STRAIGHT,
+            distance = "300 m"
+        )
+        assertSuccess(
+            title = "300 m",
+            text = "Incorpórate a la izquierda en la A-6",
+            sub = null,
+            big = null,
+            maneuver = NavigationState.Maneuver.STRAIGHT,
+            distance = "300 m"
+        )
+        assertSuccess(
+            title = "300 m",
+            text = "Incorpórate a la derecha en la M-30",
+            sub = null,
+            big = null,
+            maneuver = NavigationState.Maneuver.STRAIGHT,
+            distance = "300 m"
+        )
+    }
+
+    @Test
     fun acceptsExplicitArrivalWithoutDistance() {
         assertSuccess(
             title = "Google Maps",

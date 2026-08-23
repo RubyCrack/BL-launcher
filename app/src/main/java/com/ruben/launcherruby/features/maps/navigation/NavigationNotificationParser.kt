@@ -96,6 +96,7 @@ object NavigationNotificationParser {
             t.containsAny("rotonda", "glorieta", "roundabout") -> NavigationState.Maneuver.ROUNDABOUT
             t.containsAny("cambio de sentido", "media vuelta", "u-turn", "haz un giro de 180") -> NavigationState.Maneuver.UTURN
             isExplicitArrival(t) -> NavigationState.Maneuver.DESTINATION
+            t.containsAny("incorpórate", "incorporate", "merge") -> NavigationState.Maneuver.STRAIGHT
             t.containsAny("izquierda", "left") -> NavigationState.Maneuver.TURN_LEFT
             t.containsAny("derecha", "right") -> NavigationState.Maneuver.TURN_RIGHT
             t.containsAny(
@@ -103,12 +104,9 @@ object NavigationNotificationParser {
                 "continúa",
                 "continua",
                 "sigue",
-                "incorpórate",
-                "incorporate",
                 "straight",
                 "continue",
-                "head",
-                "merge"
+                "head"
             ) -> NavigationState.Maneuver.STRAIGHT
             else -> NavigationState.Maneuver.UNKNOWN
         }
