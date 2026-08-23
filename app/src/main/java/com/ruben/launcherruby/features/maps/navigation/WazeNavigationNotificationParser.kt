@@ -14,36 +14,62 @@ object WazeNavigationNotificationParser {
         RegexOption.IGNORE_CASE
     )
 
-    fun parse(title: String?, text: String?, sub: String?, big: String?): NavigationState.State? {
+    fun parse(title: String?, text: String?, sub: String?, big: String?): NavigationState.State? =
+        (parseResult(title, text, sub, big) as? NavigationParseResult.Success)?.state
+
+    fun parseResult(
+        title: String?,
+        text: String?,
+        sub: String?,
+        big: String?
+    ): NavigationParseResult {
+        val fieldShape = NavigationFieldShape.from(title, text, sub, big)
         val fields = listOfNotNull(title, text, sub, big)
             .map(String::trim)
             .filter(String::isNotEmpty)
-        if (fields.isEmpty()) return null
+        if (fields.isEmpty()) return NavigationParseResult.NotNavigation
 
         val allText = fields.joinToString(" ")
         val maneuver = inferManeuver(allText)
         val routeDistance = fields.firstNotNullOfOrNull { distance.find(it)?.value }
             ?.normalizeSpaces()
             .orEmpty()
-        if (routeDistance.isBlank() && !isExplicitArrival(allText)) return null
+        val explicitArrival = isExplicitArrival(allText)
+        if (routeDistance.isBlank() && !explicitArrival) {
+            return if (maneuver != NavigationState.Maneuver.UNKNOWN) {
+                NavigationParseResult.Malformed(
+                    NavigationParseResult.Malformed.Reason.MISSING_DISTANCE,
+                    fieldShape
+                )
+            } else {
+                NavigationParseResult.NotNavigation
+            }
+        }
 
         val instruction = fields
             .filterNot { it.equals("Waze", ignoreCase = true) }
             .maxByOrNull(::letterCount)
             ?.let(::cleanInstruction)
             .orEmpty()
-        if (instruction.isBlank()) return null
+        if (instruction.isBlank()) {
+            return NavigationParseResult.Malformed(
+                NavigationParseResult.Malformed.Reason.MISSING_INSTRUCTION,
+                fieldShape
+            )
+        }
 
         val eta = fields.firstNotNullOfOrNull { clock.find(it)?.value }
             ?: fields.firstNotNullOfOrNull { minutes.find(it)?.value }
             ?: ""
 
-        return NavigationState.State(
-            active = true,
-            maneuver = maneuver,
-            distance = routeDistance,
-            instruction = instruction,
-            eta = eta
+        return NavigationParseResult.Success(
+            NavigationState.State(
+                active = true,
+                maneuver = maneuver,
+                distance = routeDistance,
+                instruction = instruction,
+                eta = eta
+            )
         )
     }
 

@@ -1,14 +1,13 @@
 package com.ruben.launcherruby.features.maps.navigation
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class NavigationNotificationRouterTest {
 
     @Test
-    fun routesGoogleMapsToTheExistingAdapter() {
-        val state = NavigationNotificationRouter.parse(
+    fun routesGoogleMapsToTheTypedParser() {
+        val result = NavigationNotificationRouter.parseResult(
             NavigationNotificationPayload(
                 key = "maps",
                 packageName = "com.google.android.apps.maps",
@@ -20,13 +19,13 @@ class NavigationNotificationRouterTest {
             )
         )
 
-        assertNotNull(state)
-        assertEquals(NavigationState.Maneuver.TURN_LEFT, state?.maneuver)
+        require(result is NavigationParseResult.Success)
+        assertEquals(NavigationState.Maneuver.TURN_LEFT, result.state.maneuver)
     }
 
     @Test
     fun routesWazeOnlyThroughItsDedicatedAdapter() {
-        val state = NavigationNotificationRouter.parse(
+        val result = NavigationNotificationRouter.parseResult(
             NavigationNotificationPayload(
                 key = "waze",
                 packageName = "com.waze",
@@ -38,13 +37,13 @@ class NavigationNotificationRouterTest {
             )
         )
 
-        assertNotNull(state)
-        assertEquals(NavigationState.Maneuver.TURN_RIGHT, state?.maneuver)
+        require(result is NavigationParseResult.Success)
+        assertEquals(NavigationState.Maneuver.TURN_RIGHT, result.state.maneuver)
     }
 
     @Test
     fun ignoresOngoingNotificationsFromUnsupportedConfiguredProviders() {
-        val state = NavigationNotificationRouter.parse(
+        val result = NavigationNotificationRouter.parseResult(
             NavigationNotificationPayload(
                 key = "unsupported",
                 packageName = "com.example.navigation",
@@ -56,6 +55,23 @@ class NavigationNotificationRouterTest {
             )
         )
 
-        assertEquals(null, state)
+        assertEquals(NavigationParseResult.NotNavigation, result)
+    }
+
+    @Test
+    fun ignoresNonOngoingWazeNotifications() {
+        val result = NavigationNotificationRouter.parseResult(
+            NavigationNotificationPayload(
+                key = "waze-not-ongoing",
+                packageName = "com.waze",
+                isOngoing = false,
+                title = "Waze",
+                text = "Gira a la derecha dentro de 400 m",
+                sub = null,
+                big = null
+            )
+        )
+
+        assertEquals(NavigationParseResult.NotNavigation, result)
     }
 }

@@ -16,22 +16,25 @@ object NavigationNotificationRouter {
     const val MAPS_PACKAGE = "com.google.android.apps.maps"
     const val WAZE_PACKAGE = "com.waze"
 
-    fun parse(payload: NavigationNotificationPayload): NavigationState.State? {
-        if (!payload.isOngoing) return null
+    fun parse(payload: NavigationNotificationPayload): NavigationState.State? =
+        (parseResult(payload) as? NavigationParseResult.Success)?.state
+
+    fun parseResult(payload: NavigationNotificationPayload): NavigationParseResult {
+        if (!payload.isOngoing) return NavigationParseResult.NotNavigation
         return when (payload.packageName) {
-            MAPS_PACKAGE -> NavigationNotificationParser.parse(
+            MAPS_PACKAGE -> NavigationNotificationParser.parseResult(
                 payload.title,
                 payload.text,
                 payload.sub,
                 payload.big
             )
-            WAZE_PACKAGE -> WazeNavigationNotificationParser.parse(
+            WAZE_PACKAGE -> WazeNavigationNotificationParser.parseResult(
                 payload.title,
                 payload.text,
                 payload.sub,
                 payload.big
             )
-            else -> null
+            else -> NavigationParseResult.NotNavigation
         }
     }
 
