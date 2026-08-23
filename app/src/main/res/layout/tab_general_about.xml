@@ -21,7 +21,9 @@
             android:textStyle="bold"
             android:layout_marginBottom="24dp" />
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp">
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -42,7 +44,9 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp">
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -63,7 +67,9 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp">
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -84,7 +90,9 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp">
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -105,7 +113,9 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp">
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -129,6 +139,7 @@
         <LinearLayout
             android:id="@+id/rowAppErrors"
             style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp"
             android:minWidth="48dp"
             android:clickable="true"
             android:focusable="true">

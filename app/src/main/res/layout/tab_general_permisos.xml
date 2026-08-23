@@ -23,6 +23,7 @@
         <LinearLayout
             android:id="@+id/rowUsageAccess"
             style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp"
             android:minWidth="48dp">
             <TextView android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:text="Acceso de uso" android:textColor="#FFFFFF"
@@ -32,12 +33,13 @@
             <TextView android:id="@+id/btnUsageAccess" android:layout_width="wrap_content"
                 android:layout_height="48dp" android:minWidth="48dp" android:layout_marginStart="16dp" android:text="Abrir"
                 android:gravity="center" android:paddingHorizontal="20dp" android:textColor="#AAFFFFFF"
-                android:background="@drawable/bg_action_btn" />
+                android:background="@drawable/bg_toggle_container" />
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowUbicacion"
             style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp"
             android:minWidth="48dp">
 
             <LinearLayout
@@ -85,13 +87,14 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_action_btn"
+                android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowAudio"
             style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp"
             android:minWidth="48dp">
 
             <LinearLayout
@@ -134,13 +137,14 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_action_btn"
+                android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowNotificaciones"
             style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp"
             android:minWidth="48dp">
 
             <LinearLayout
@@ -183,13 +187,14 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_action_btn"
+                android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowImagenes"
             style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp"
             android:minWidth="48dp">
 
             <LinearLayout
@@ -232,13 +237,14 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_action_btn"
+                android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowBluetooth"
             style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="16dp"
             android:minWidth="48dp">
 
             <LinearLayout
@@ -286,13 +292,14 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_action_btn"
+                android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowBattery"
             style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="16dp"
             android:minWidth="48dp">
 
             <LinearLayout
@@ -339,13 +346,14 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_action_btn"
+                android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowOverlay"
             style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="16dp"
             android:minWidth="48dp">
 
             <LinearLayout
@@ -393,7 +401,7 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_action_btn"
+                android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -415,7 +423,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnGrantAllPermissions"
-                android:layout_width="0dp"
+                android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:layout_marginEnd="8dp"
@@ -427,7 +435,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnOpenNativeSettings"
-                android:layout_width="0dp"
+                android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="8dp"

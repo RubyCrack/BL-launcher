@@ -24,6 +24,7 @@
         <LinearLayout
             android:id="@+id/rowMemoryInactivity"
             style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp"
             android:minWidth="48dp">
             <TextView
                 android:layout_width="0dp"
@@ -42,7 +43,9 @@
                 android:fontFamily="@font/montserrat" />
         </LinearLayout>
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp">
             <TextView
                 android:id="@+id/btnAndroidSettings"
                 android:layout_width="match_parent"
@@ -60,7 +63,9 @@
                 android:focusable="true" />
         </LinearLayout>
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp">
             <TextView
                 android:id="@+id/btnExit"
                 android:layout_width="match_parent"
@@ -78,7 +83,9 @@
                 android:focusable="true" />
         </LinearLayout>
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp">
             <TextView
                 android:id="@+id/btnReboot"
                 android:layout_width="match_parent"
@@ -96,7 +103,9 @@
                 android:focusable="true" />
         </LinearLayout>
 
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp">
             <TextView
                 android:id="@+id/btnReset"
                 android:layout_width="match_parent"

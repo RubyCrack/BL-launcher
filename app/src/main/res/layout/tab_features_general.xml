@@ -15,19 +15,24 @@
         <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
+                android:includeFontPadding="true"
                 android:text="Mostrar Widget de Android" />
 
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_height="50dp">
                 <TextView
                     android:id="@+id/btnWidgetOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="90dp"
+                    android:includeFontPadding="true"
                     android:text="OFF" />
 
                 <TextView
                     android:id="@+id/btnWidgetOn"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="90dp"
+                    android:includeFontPadding="true"
                     android:text="ON" />
             </LinearLayout>
         </LinearLayout>
@@ -35,6 +40,7 @@
         <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
+                android:includeFontPadding="true"
                 android:text="App de Navegación" />
 
             <ImageView
@@ -75,6 +81,7 @@
         <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
+                android:includeFontPadding="true"
                 android:text="App de Teléfono" />
 
             <ImageView
@@ -115,6 +122,7 @@
         <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
+                android:includeFontPadding="true"
                 android:text="App de Búsqueda" />
 
             <ImageView

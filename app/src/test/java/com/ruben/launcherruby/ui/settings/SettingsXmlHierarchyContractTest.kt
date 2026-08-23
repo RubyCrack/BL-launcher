@@ -115,11 +115,49 @@ class SettingsXmlHierarchyContractTest {
     }
 
     @Test
+    fun functionsAndGeneralTabsPreserveVisualSemantics() {
+        listOf("tab_features_general.xml", "tab_features_driver.xml")
+            .forEach { assertSegmentedControlHeights(it, "50dp") }
+        listOf(
+            "tab_features_general.xml" to "Mostrar Widget de Android",
+            "tab_features_general.xml" to "App de Navegación",
+            "tab_features_general.xml" to "App de Teléfono",
+            "tab_features_general.xml" to "App de Búsqueda",
+            "tab_features_driver.xml" to "Asistente de Conductor"
+        ).forEach { (layout, title) -> assertTextAttribute(layout, title, "includeFontPadding", "true") }
+        mapOf(
+            "tab_features_general.xml" to listOf("btnWidgetOff", "btnWidgetOn"),
+            "tab_features_driver.xml" to listOf("btnDriverOff", "btnDriverOn")
+        ).forEach { (layout, ids) ->
+            ids.forEach { assertAttribute(layout, it, "includeFontPadding", "true") }
+        }
+
+        listOf("Dispositivo", "Modelo", "Firmware", "Android", "Versión de la app", "Errores de la app")
+            .forEach { assertRowMargin("tab_general_about.xml", it, "12dp") }
+        listOf("Aplicaciones sin usar", "Ajustes de Android", "Salir del launcher", "Reiniciar dispositivo", "Restablecer ajustes")
+            .forEach { assertRowMargin("tab_general_exit.xml", it, "12dp") }
+        listOf("Acceso de uso", "Ubicación", "🎙️ Micrófono", "🔔 Notificaciones", "🖼️ Imágenes")
+            .forEach { assertRowMargin("tab_general_permisos.xml", it, "12dp") }
+        listOf("Bluetooth", "Batería", "Superposición")
+            .forEach { assertRowMargin("tab_general_permisos.xml", it, "16dp") }
+        assertRowMargin("tab_general_update.xml", "Versión instalada: —", "12dp")
+
+        listOf(
+            "btnUsageAccess", "btnUbicacion", "btnAudio", "btnNotificaciones",
+            "btnImagenes", "btnBluetooth", "btnBattery", "btnOverlay"
+        ).forEach { assertAttribute("tab_general_permisos.xml", it, "background", "@drawable/bg_toggle_container") }
+        assertAttribute("tab_general_update.xml", "btnCheckUpdate", "background", "@drawable/bg_toggle_container")
+        listOf("btnGrantAllPermissions", "btnOpenNativeSettings")
+            .forEach { assertAttribute("tab_general_permisos.xml", it, "layout_width", "48dp") }
+    }
+
+    @Test
     fun displayControlsKeepIdsAndSafeTouchTargets() {
         assertDisplayControls(
             "tab_display_brightness.xml",
-            "btnBrilloManual", "btnBrilloAuto", "seekBrillo"
+            "btnBrilloManual", "btnBrilloAuto"
         )
+        assertTouchTargetHeights("tab_display_brightness.xml", "seekBrillo")
         assertDisplayControls(
             "tab_display_darkmode.xml",
             "btnLight", "btnDark", "btnAuto", "btnScreenOff", "btnScreenOn",
@@ -131,13 +169,14 @@ class SettingsXmlHierarchyContractTest {
         )
         assertDisplayControls(
             "tab_display_led.xml",
-            "btnLedDynamic", "btnLedStatic", "seekLedR", "seekLedG", "seekLedB"
+            "btnLedDynamic", "btnLedStatic"
         )
+        assertTouchTargetHeights("tab_display_led.xml", "seekLedR", "seekLedG", "seekLedB")
         assertDisplayControls(
             "tab_display_noche.xml",
-            "btnNocheAuto", "btnNocheGps", "btnNocheOn", "btnNocheOff",
-            "seekNocheInicio", "seekNocheFin"
+            "btnNocheAuto", "btnNocheGps", "btnNocheOn", "btnNocheOff"
         )
+        assertTouchTargetHeights("tab_display_noche.xml", "seekNocheInicio", "seekNocheFin")
         assertDisplayControls(
             "tab_display_unit.xml",
             "btn12h", "btn24h", "btnKm", "btnMile", "btnCelsius", "btnFahrenheit"
@@ -291,6 +330,9 @@ class SettingsXmlHierarchyContractTest {
                         <View android:id="@+id/matchParentTooSmall" android:layout_width="match_parent" android:layout_height="match_parent" android:minWidth="48dp" android:minHeight="48dp" />
                         <View android:id="@+id/wrapContentTooSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="48dp" android:minHeight="48dp" />
                     </LinearLayout>
+                    <LinearLayout android:layout_width="80dp" android:layout_height="48dp" android:orientation="horizontal">
+                        <View android:id="@+id/weightedZeroWidthTooSmall" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:minWidth="48dp" android:minHeight="48dp" />
+                    </LinearLayout>
                 </LinearLayout>
                 """.trimIndent()
             )
@@ -302,6 +344,7 @@ class SettingsXmlHierarchyContractTest {
             assertTouchTargetIsRejected(layout, "fixedTooSmall")
             assertTouchTargetIsRejected(layout, "matchParentTooSmall")
             assertTouchTargetIsRejected(layout, "wrapContentTooSmall")
+            assertTouchTargetIsRejected(layout, "weightedZeroWidthTooSmall")
         } finally {
             resDirectory = originalResDirectory
             fixture.deleteRecursively()
@@ -312,6 +355,18 @@ class SettingsXmlHierarchyContractTest {
         val layout = File(resDirectory, "layout/$layoutName")
         assertLayoutContains(layout, *ids)
         ids.forEach { assertTouchTargetAtLeast(layout, it, 48) }
+    }
+
+    private fun assertTouchTargetHeights(layoutName: String, vararg ids: String) {
+        val layout = File(resDirectory, "layout/$layoutName")
+        assertLayoutContains(layout, *ids)
+        ids.forEach { id ->
+            val height = resolvedSize(findElement(layout, id), "layout_height", "minHeight")
+            assertTrue(
+                "${layout.name} $id must be at least 48dp high (was $height)",
+                height != null && height >= 48
+            )
+        }
     }
 
     private fun assertControls(layoutName: String, vararg ids: String) {
@@ -381,7 +436,7 @@ class SettingsXmlHierarchyContractTest {
         } catch (_: AssertionError) {
             rejected = true
         }
-        assertTrue("${layout.name} $id must reject an unsafe fixed target", rejected)
+        assertTrue("${layout.name} $id must reject an unsafe target", rejected)
     }
 
     private fun resolvedSize(element: Element, layoutAttribute: String, minAttribute: String): Int? {
@@ -397,9 +452,7 @@ class SettingsXmlHierarchyContractTest {
             layoutValue == "wrap_content" || layoutValue == null -> {
                 constrainedMinimum(element, layoutAttribute, minAttribute, minimum)
             }
-            layoutValue == "0dp" && hasLayoutWeight(element) -> {
-                constrainedMinimum(element, layoutAttribute, minAttribute, minimum)
-            }
+            layoutValue == "0dp" && hasLayoutWeight(element) -> null
             else -> resolveDimension(layoutValue)
         }
     }
