@@ -78,7 +78,7 @@ object WazeNavigationNotificationParser {
         return when {
             normalized.containsAny("rotonda", "glorieta", "roundabout") -> NavigationState.Maneuver.ROUNDABOUT
             normalized.containsAny("cambio de sentido", "media vuelta", "u-turn", "giro de 180") -> NavigationState.Maneuver.UTURN
-            normalized.containsAny("has llegado", "destino", "arrive", "destination") -> NavigationState.Maneuver.DESTINATION
+            isExplicitArrival(normalized) -> NavigationState.Maneuver.DESTINATION
             normalized.containsAny("izquierda", "left") -> NavigationState.Maneuver.TURN_LEFT
             normalized.containsAny("derecha", "right") -> NavigationState.Maneuver.TURN_RIGHT
             normalized.containsAny("recto", "continua", "continúa", "straight", "continue", "head") -> NavigationState.Maneuver.STRAIGHT

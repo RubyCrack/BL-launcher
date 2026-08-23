@@ -63,7 +63,26 @@ class WazeNavigationNotificationParserTest {
     }
 
     @Test
-    fun retainsNullableCompatibilityForArrivalAndIncidentalAlerts() {
+    fun classifiesGenericDestinationMentionsAsNotNavigation() {
+        assertEquals(
+            NavigationParseResult.NotNavigation,
+            WazeNavigationNotificationParser.parseResult(
+                title = "Waze",
+                text = "Revisa tu destino antes de comenzar",
+                sub = null,
+                big = null
+            )
+        )
+    }
+
+    @Test
+    fun retainsNullableCompatibilityForExplicitArrival() {
+        val result = WazeNavigationNotificationParser.parseResult(
+            title = "Waze",
+            text = "Has llegado a tu destino",
+            sub = null,
+            big = null
+        )
         val arrival = WazeNavigationNotificationParser.parse(
             title = "Waze",
             text = "Has llegado a tu destino",
@@ -71,18 +90,11 @@ class WazeNavigationNotificationParserTest {
             big = null
         )
 
+        require(result is NavigationParseResult.Success)
+        assertEquals(NavigationState.Maneuver.DESTINATION, result.state.maneuver)
         requireNotNull(arrival)
         assertEquals(NavigationState.Maneuver.DESTINATION, arrival.maneuver)
         assertEquals("", arrival.distance)
         assertEquals("Has llegado a tu destino", arrival.instruction)
-        assertEquals(
-            null,
-            WazeNavigationNotificationParser.parse(
-                title = "Waze",
-                text = "Revisa tu destino antes de comenzar",
-                sub = null,
-                big = null
-            )
-        )
     }
 }
