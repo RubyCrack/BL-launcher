@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.core.notifications
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,7 +46,7 @@ class NotificationReceiverLifecycleContractTest {
         assertTrue(connected.contains("listenerState.connect"))
         assertTrue(
             connected.contains(
-                "navigationCoordinator.onNotificationsInitialized(active.map(::toNavigationPayload))"
+                "navigationCoordinator.onNotificationsInitialized("
             )
         )
         assertTrue(
@@ -93,5 +94,59 @@ class NotificationReceiverLifecycleContractTest {
 
         assertTrue(posted.contains("if (!listenerState.onNotificationPosted"))
         assertTrue(removed.contains("if (!listenerState.onNotificationRemoved"))
+    }
+
+    @Test
+    fun navigationGraceUsesOneReplaceableMainLooperCallbackAndMonotonicClock() {
+        assertEquals(1, Regex("Handler\\(Looper\\.getMainLooper\\(\\)\\)").findAll(source).count())
+        assertTrue(source.contains("private val navigationExpiryCallback = Runnable"))
+        assertTrue(source.contains("SystemClock.elapsedRealtime()"))
+
+        val schedule = source.substringAfter("private fun scheduleNavigationExpiry")
+            .substringBefore("private fun cancelNavigationExpiry")
+
+        assertTrue(schedule.contains("removeCallbacks(navigationExpiryCallback)"))
+        assertTrue(schedule.contains("expiresAtMs - SystemClock.elapsedRealtime()"))
+        assertTrue(schedule.contains("postDelayed(navigationExpiryCallback"))
+        assertTrue(
+            schedule.indexOf("removeCallbacks(navigationExpiryCallback)") <
+                schedule.indexOf("postDelayed(navigationExpiryCallback")
+        )
+    }
+
+    @Test
+    fun applyingDecisionCancelsOldExpiryAndSchedulesOnlyAbsoluteDeadline() {
+        val apply = source.substringAfter("private fun applyNavigationDecision")
+            .substringBefore("private fun scheduleNavigationExpiry")
+
+        assertTrue(apply.contains("if (decision.cancelExpiry)"))
+        assertTrue(apply.contains("cancelNavigationExpiry()"))
+        assertTrue(apply.contains("decision.expiresAtMs?.let(::scheduleNavigationExpiry)"))
+    }
+
+    @Test
+    fun expiryCallbackReentersCoordinatorWithFreshMonotonicTime() {
+        val callback = source.substringAfter("private val navigationExpiryCallback = Runnable")
+            .substringBefore("companion object")
+
+        assertTrue(callback.contains("navigationCoordinator.onGraceExpired("))
+        assertTrue(callback.contains("SystemClock.elapsedRealtime()"))
+        assertTrue(callback.contains("applyNavigationDecision"))
+    }
+
+    @Test
+    fun teardownCancelsExpiryBeforeCoordinatorStateAndPublishedState() {
+        val cleanup = source.substringAfter("private fun limpiarEstadoServicio()")
+            .substringBefore("private fun processNavigationNotification")
+
+        val cancelIndex = cleanup.indexOf("cancelNavigationExpiry()")
+        val coordinatorIndex = cleanup.indexOf("navigationCoordinator.clear()")
+        val navigationStateIndex = cleanup.indexOf("NavigationState.clear()")
+        val disconnectIndex = cleanup.indexOf("listenerState.disconnect()")
+
+        assertTrue(cancelIndex >= 0)
+        assertTrue(cancelIndex < coordinatorIndex)
+        assertTrue(coordinatorIndex < navigationStateIndex)
+        assertTrue(navigationStateIndex < disconnectIndex)
     }
 }

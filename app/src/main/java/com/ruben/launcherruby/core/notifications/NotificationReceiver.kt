@@ -3,8 +3,12 @@ package com.ruben.launcherruby.core.notifications
 import android.app.Notification
 import android.content.ComponentName
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.ruben.launcherruby.features.maps.navigation.NavigationCoordinatorDecision
 import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationCoordinator
 import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationPayload
 import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationUpdate
@@ -13,6 +17,12 @@ import com.ruben.launcherruby.features.maps.navigation.NavigationState
 class NotificationReceiver : NotificationListenerService() {
 
     private val navigationCoordinator = NavigationNotificationCoordinator()
+    private val navigationExpiryHandler = Handler(Looper.getMainLooper())
+    private val navigationExpiryCallback = Runnable {
+        applyNavigationDecision(
+            navigationCoordinator.onGraceExpired(SystemClock.elapsedRealtime())
+        )
+    }
 
     companion object {
         private val listenerState = NotificationListenerState()
@@ -26,8 +36,11 @@ class NotificationReceiver : NotificationListenerService() {
         listenerState.connect(active.associate { notification ->
             notification.key to notification.packageName
         })
-        applyNavigationUpdate(
-            navigationCoordinator.onNotificationsInitialized(active.map(::toNavigationPayload))
+        applyNavigationDecision(
+            navigationCoordinator.onNotificationsInitialized(
+                active.map(::toNavigationPayload),
+                SystemClock.elapsedRealtime()
+            )
         )
     }
 
@@ -46,7 +59,7 @@ class NotificationReceiver : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
         if (!listenerState.onNotificationRemoved(sbn.key)) return
-        applyNavigationUpdate(navigationCoordinator.onNotificationRemoved(sbn.key))
+        applyNavigationDecision(navigationCoordinator.onNotificationRemoved(sbn.key))
     }
 
     override fun onDestroy() {
@@ -55,13 +68,19 @@ class NotificationReceiver : NotificationListenerService() {
     }
 
     private fun limpiarEstadoServicio() {
+        cancelNavigationExpiry()
         navigationCoordinator.clear()
         NavigationState.clear()
         listenerState.disconnect()
     }
 
     private fun processNavigationNotification(sbn: StatusBarNotification) {
-        applyNavigationUpdate(navigationCoordinator.onNotificationUpdated(toNavigationPayload(sbn)))
+        applyNavigationDecision(
+            navigationCoordinator.onNotificationUpdated(
+                toNavigationPayload(sbn),
+                SystemClock.elapsedRealtime()
+            )
+        )
     }
 
     private fun toNavigationPayload(sbn: StatusBarNotification): NavigationNotificationPayload {
@@ -79,12 +98,27 @@ class NotificationReceiver : NotificationListenerService() {
         )
     }
 
-    private fun applyNavigationUpdate(update: NavigationNotificationUpdate) {
-        when (update) {
+    private fun applyNavigationDecision(decision: NavigationCoordinatorDecision) {
+        if (decision.cancelExpiry) {
+            cancelNavigationExpiry()
+        }
+        decision.expiresAtMs?.let(::scheduleNavigationExpiry)
+
+        when (val update = decision.update) {
             is NavigationNotificationUpdate.Publish -> NavigationState.publish(update.state)
             NavigationNotificationUpdate.Clear -> NavigationState.clear()
             NavigationNotificationUpdate.Ignore -> Unit
         }
+    }
+
+    private fun scheduleNavigationExpiry(expiresAtMs: Long) {
+        navigationExpiryHandler.removeCallbacks(navigationExpiryCallback)
+        val delayMs = (expiresAtMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        navigationExpiryHandler.postDelayed(navigationExpiryCallback, delayMs)
+    }
+
+    private fun cancelNavigationExpiry() {
+        navigationExpiryHandler.removeCallbacks(navigationExpiryCallback)
     }
 
     private fun requestRebindIfSupported() {
