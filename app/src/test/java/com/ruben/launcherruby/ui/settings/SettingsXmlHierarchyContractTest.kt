@@ -155,6 +155,16 @@ class SettingsXmlHierarchyContractTest {
     }
 
     @Test
+    fun permissionBulkActionsKeepTheirSharedHorizontalContainer() {
+        assertPublicIdsShareParentWithOrientation(
+            "tab_general_permisos.xml",
+            "btnGrantAllPermissions",
+            "btnOpenNativeSettings",
+            "horizontal"
+        )
+    }
+
+    @Test
     fun displayControlsKeepIdsAndSafeTouchTargets() {
         assertDisplayControls(
             "tab_display_brightness.xml",
@@ -392,6 +402,26 @@ class SettingsXmlHierarchyContractTest {
             val height = resolvedSize(findElement(layout, id), "layout_height", "minHeight")
             assertEquals("$layoutName $id must preserve its effective height", expectedDp, height)
         }
+    }
+
+    private fun assertPublicIdsShareParentWithOrientation(
+        layoutName: String,
+        firstId: String,
+        secondId: String,
+        expectedOrientation: String
+    ) {
+        val layout = File(resDirectory, "layout/$layoutName")
+        val root = parseXml(layout).documentElement
+        val first = findElement(root, firstId)
+        val second = findElement(root, secondId)
+        assertTrue("$layoutName $firstId and $secondId must share a parent", first.parentNode === second.parentNode)
+        val parent = first.parentNode as? Element
+            ?: throw AssertionError("$layoutName $firstId parent must be an XML element")
+        assertEquals(
+            "$layoutName bulk-action parent must preserve its orientation",
+            expectedOrientation,
+            attribute(parent, "orientation")
+        )
     }
 
     private fun assertIdsAppearInOrder(layoutName: String, vararg ids: String) {
