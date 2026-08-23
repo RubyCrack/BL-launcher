@@ -423,9 +423,8 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnGrantAllPermissions"
-                android:layout_width="48dp"
+                android:layout_width="0dp"
                 android:layout_height="48dp"
-                android:minWidth="48dp"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:backgroundTint="#43A047"
@@ -435,9 +434,8 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnOpenNativeSettings"
-                android:layout_width="48dp"
+                android:layout_width="0dp"
                 android:layout_height="48dp"
-                android:minWidth="48dp"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:backgroundTint="#C62828"
