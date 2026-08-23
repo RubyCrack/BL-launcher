@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.settings
 import java.io.File
 import java.nio.file.Files
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.math.ceil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -110,14 +111,23 @@ class SettingsXmlHierarchyContractTest {
             "tab_general_permisos.xml",
             "rowUsageAccess", "btnUsageAccess", "rowUbicacion", "btnUbicacion", "rowAudio", "btnAudio",
             "rowNotificaciones", "btnNotificaciones", "rowImagenes", "btnImagenes", "rowBluetooth", "btnBluetooth",
-            "rowBattery", "btnBattery", "rowOverlay", "btnOverlay", "btnGrantAllPermissions", "btnOpenNativeSettings"
+            "rowBattery", "btnBattery", "rowOverlay", "btnOverlay"
+        )
+    }
+
+    @Test
+    fun bulkPermissionActionsFitTheMinimumSupportedSettingsWidth() {
+        assertWeightedPairFitsSupportedSettingsWidth(
+            "tab_general_permisos.xml",
+            "btnGrantAllPermissions",
+            "btnOpenNativeSettings"
         )
     }
 
     @Test
     fun functionsAndGeneralTabsPreserveVisualSemantics() {
-        listOf("tab_features_general.xml", "tab_features_driver.xml")
-            .forEach { assertSegmentedControlHeights(it, "50dp") }
+        assertEffectiveControlHeights("tab_features_general.xml", 50, "btnWidgetOff", "btnWidgetOn")
+        assertEffectiveControlHeights("tab_features_driver.xml", 50, "btnDriverOff", "btnDriverOn")
         listOf(
             "tab_features_general.xml" to "Mostrar Widget de Android",
             "tab_features_general.xml" to "App de Navegación",
@@ -147,8 +157,6 @@ class SettingsXmlHierarchyContractTest {
             "btnImagenes", "btnBluetooth", "btnBattery", "btnOverlay"
         ).forEach { assertAttribute("tab_general_permisos.xml", it, "background", "@drawable/bg_toggle_container") }
         assertAttribute("tab_general_update.xml", "btnCheckUpdate", "background", "@drawable/bg_toggle_container")
-        listOf("btnGrantAllPermissions", "btnOpenNativeSettings")
-            .forEach { assertAttribute("tab_general_permisos.xml", it, "layout_width", "48dp") }
     }
 
     @Test
@@ -333,6 +341,10 @@ class SettingsXmlHierarchyContractTest {
                     <LinearLayout android:layout_width="80dp" android:layout_height="48dp" android:orientation="horizontal">
                         <View android:id="@+id/weightedZeroWidthTooSmall" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:minWidth="48dp" android:minHeight="48dp" />
                     </LinearLayout>
+                    <LinearLayout android:layout_width="80dp" android:layout_height="48dp" android:orientation="horizontal">
+                        <View android:id="@+id/weightedBaseTooSmall" android:layout_width="48dp" android:layout_height="48dp" android:layout_weight="1" android:minWidth="48dp" android:minHeight="48dp" />
+                        <View android:id="@+id/weightedBaseSibling" android:layout_width="48dp" android:layout_height="48dp" android:layout_weight="1" android:minWidth="48dp" android:minHeight="48dp" />
+                    </LinearLayout>
                 </LinearLayout>
                 """.trimIndent()
             )
@@ -345,6 +357,7 @@ class SettingsXmlHierarchyContractTest {
             assertTouchTargetIsRejected(layout, "matchParentTooSmall")
             assertTouchTargetIsRejected(layout, "wrapContentTooSmall")
             assertTouchTargetIsRejected(layout, "weightedZeroWidthTooSmall")
+            assertTouchTargetIsRejected(layout, "weightedBaseTooSmall")
         } finally {
             resDirectory = originalResDirectory
             fixture.deleteRecursively()
@@ -376,6 +389,48 @@ class SettingsXmlHierarchyContractTest {
     private fun assertTouchTargets(layoutName: String, vararg ids: String) {
         val layout = File(resDirectory, "layout/$layoutName")
         ids.forEach { assertTouchTargetAtLeast(layout, it, 48) }
+    }
+
+    private fun assertEffectiveControlHeights(layoutName: String, expectedDp: Int, vararg ids: String) {
+        val layout = File(resDirectory, "layout/$layoutName")
+        ids.forEach { id ->
+            val height = resolvedSize(findElement(layout, id), "layout_height", "minHeight")
+            assertEquals("$layoutName $id must preserve its effective height", expectedDp, height)
+        }
+    }
+
+    private fun assertWeightedPairFitsSupportedSettingsWidth(layoutName: String, firstId: String, secondId: String) {
+        val layout = File(resDirectory, "layout/$layoutName")
+        val root = parseXml(layout).documentElement
+        val first = findElement(root, firstId)
+        val second = findElement(root, secondId)
+        assertTrue("$layoutName bulk actions must share a row", first.parentNode === second.parentNode)
+        val row = first.parentNode as Element
+        assertEquals("$layoutName bulk row must stay horizontal", "horizontal", attribute(row, "orientation"))
+        assertEquals("$layoutName bulk row must fill the tab width", "match_parent", attribute(row, "layout_width"))
+
+        val tabContent = elements(root.childNodes).single { it.tagName == "LinearLayout" }
+        val availableWidth = minimumSettingsSystemContentWidth() - horizontalPadding(tabContent)
+        val actions = listOf(first, second).map { action ->
+            val baseWidth = resolveDimension(attribute(action, "layout_width"))
+                ?: error("$layoutName ${action.getAttribute(ANDROID_ID)} has no fixed width base")
+            val weight = attribute(action, "layout_weight")?.toDoubleOrNull()
+                ?: error("$layoutName ${action.getAttribute(ANDROID_ID)} has no layout weight")
+            WeightedAction(baseWidth, weight, horizontalMargins(action))
+        }
+        val remainingWidth = availableWidth - actions.sumOf { it.baseWidth + it.margins }
+        assertTrue("$layoutName supported Settings width must leave weighted space", remainingWidth >= 0)
+
+        val totalWeight = actions.sumOf { it.weight }
+        assertTrue("$layoutName bulk actions must have positive weights", totalWeight > 0)
+        assertEquals("$layoutName bulk actions must retain equal weights", actions[0].weight, actions[1].weight, 0.0)
+        val allocations = actions.map { action ->
+            action.baseWidth + (remainingWidth * action.weight / totalWeight).toInt()
+        }
+        assertTrue("$layoutName bulk actions must split supported width evenly", allocations.maxOrNull()!! - allocations.minOrNull()!! <= 1)
+        allocations.forEach { width ->
+            assertTrue("$layoutName bulk action must be at least 48dp at the supported width (was $width)", width >= 48)
+        }
     }
 
     private fun assertIdsAppearInOrder(layoutName: String, vararg ids: String) {
@@ -443,6 +498,7 @@ class SettingsXmlHierarchyContractTest {
         val layoutValue = attribute(element, layoutAttribute)
         val minimum = resolveDimension(attribute(element, minAttribute))
         return when {
+            weightControlsDimension(element, layoutAttribute) -> null
             layoutValue == "match_parent" -> {
                 val parentSize = (element.parentNode as? Element)?.let {
                     resolvedSize(it, layoutAttribute, minAttribute)
@@ -452,9 +508,36 @@ class SettingsXmlHierarchyContractTest {
             layoutValue == "wrap_content" || layoutValue == null -> {
                 constrainedMinimum(element, layoutAttribute, minAttribute, minimum)
             }
-            layoutValue == "0dp" && hasLayoutWeight(element) -> null
             else -> resolveDimension(layoutValue)
         }
+    }
+
+    private fun minimumSettingsSystemContentWidth(): Int {
+        val activityLayout = parseXml(File(resDirectory, "layout/activity_settings.xml"))
+        val sidebar = findElement(activityLayout.documentElement, "sidebarContainer")
+        val settingsContent = findElement(activityLayout.documentElement, "contenidoSettings")
+        val sidebarWidth = ceil(
+            MIN_SUPPORTED_SETTINGS_SCREEN_WIDTH_DP * appAttribute(sidebar, "layout_constraintWidth_percent")!!.toDouble()
+        ).toInt()
+        val contentWidth = MIN_SUPPORTED_SETTINGS_SCREEN_WIDTH_DP - sidebarWidth -
+            (resolveDimension(attribute(sidebar, "layout_marginStart")) ?: 0) -
+            2 * (resolveDimension(attribute(settingsContent, "layout_margin")) ?: 0)
+        val systemRoot = parseXml(File(resDirectory, "layout/section_system.xml")).documentElement
+        return contentWidth - horizontalPadding(systemRoot)
+    }
+
+    private fun horizontalPadding(element: Element): Int {
+        val all = resolveDimension(attribute(element, "padding")) ?: 0
+        val start = resolveDimension(attribute(element, "paddingStart")) ?: all
+        val end = resolveDimension(attribute(element, "paddingEnd")) ?: all
+        return start + end
+    }
+
+    private fun horizontalMargins(element: Element): Int {
+        val all = resolveDimension(attribute(element, "layout_margin")) ?: 0
+        val start = resolveDimension(attribute(element, "layout_marginStart")) ?: all
+        val end = resolveDimension(attribute(element, "layout_marginEnd")) ?: all
+        return start + end
     }
 
     private fun constrainedMinimum(
@@ -478,6 +561,15 @@ class SettingsXmlHierarchyContractTest {
         ?.let { it > 0f }
         ?: false
 
+    private fun weightControlsDimension(element: Element, layoutAttribute: String): Boolean {
+        val parent = element.parentNode as? Element ?: return false
+        return hasLayoutWeight(element) && when (attribute(parent, "orientation")) {
+            "horizontal" -> layoutAttribute == "layout_width"
+            "vertical" -> layoutAttribute == "layout_height"
+            else -> false
+        }
+    }
+
     private fun resolveDimension(value: String?): Int? = when {
         value == null -> null
         value.endsWith("dp") -> value.removeSuffix("dp").toIntOrNull()
@@ -491,10 +583,17 @@ class SettingsXmlHierarchyContractTest {
         return styleItem(style, "android:$name")
     }
 
+    private fun appAttribute(element: Element, name: String): String? =
+        element.getAttributeNS(APP_NAMESPACE, name).takeIf { it.isNotBlank() }
+
     private fun findElement(layout: File, id: String): Element {
-        return elements(parseXml(layout).getElementsByTagName("*")).singleOrNull {
+        return findElement(parseXml(layout).documentElement, id)
+    }
+
+    private fun findElement(root: Element, id: String): Element {
+        return elements(root.ownerDocument.getElementsByTagName("*")).singleOrNull {
             it.getAttribute(ANDROID_ID) == "@+id/$id"
-        } ?: error("${layout.name} is missing $id")
+        } ?: error("${root.tagName} is missing $id")
     }
 
     private fun findTextElement(layoutName: String, text: String): Element {
@@ -577,6 +676,14 @@ class SettingsXmlHierarchyContractTest {
 
     private companion object {
         const val ANDROID_NAMESPACE = "http://schemas.android.com/apk/res/android"
+        const val APP_NAMESPACE = "http://schemas.android.com/apk/res-auto"
         const val ANDROID_ID = "android:id"
+        const val MIN_SUPPORTED_SETTINGS_SCREEN_WIDTH_DP = 1024
     }
+
+    private data class WeightedAction(
+        val baseWidth: Int,
+        val weight: Double,
+        val margins: Int
+    )
 }
