@@ -42,6 +42,79 @@ class SettingsXmlHierarchyContractTest {
     }
 
     @Test
+    fun functionsAndGeneralTabsKeepControllerOwnedViewsAndSafeTouchTargets() {
+        assertControls(
+            "tab_features_general.xml",
+            "btnWidgetOff", "btnWidgetOn",
+            "imgNavApp", "txtNavAppSeleccionada", "btnSeleccionarNavApp",
+            "imgPhoneApp", "txtPhoneAppSeleccionada", "btnSeleccionarPhoneApp",
+            "imgSearchApp", "txtSearchAppSeleccionada", "btnSeleccionarSearchApp"
+        )
+        assertIdsAppearInOrder(
+            "tab_features_general.xml",
+            "imgNavApp", "txtNavAppSeleccionada", "btnSeleccionarNavApp",
+            "imgPhoneApp", "txtPhoneAppSeleccionada", "btnSeleccionarPhoneApp",
+            "imgSearchApp", "txtSearchAppSeleccionada", "btnSeleccionarSearchApp"
+        )
+        assertTouchTargets(
+            "tab_features_general.xml",
+            "btnWidgetOff", "btnWidgetOn",
+            "btnSeleccionarNavApp", "btnSeleccionarPhoneApp", "btnSeleccionarSearchApp"
+        )
+
+        assertControls("tab_features_driver.xml", "btnDriverOff", "btnDriverOn")
+        assertIdsAppearInOrder("tab_features_driver.xml", "btnDriverOff", "btnDriverOn")
+        assertTouchTargets("tab_features_driver.xml", "btnDriverOff", "btnDriverOn")
+
+        assertControls(
+            "tab_general_about.xml",
+            "rowDeviceNameValue", "rowAndroidValue", "rowSoftwareValue",
+            "rowAppErrors", "rowAppErrorsValue"
+        )
+        assertTouchTargets("tab_general_about.xml", "rowAppErrors")
+
+        assertControls("tab_general_update.xml", "txtVersionInstalada", "btnCheckUpdate")
+        assertTouchTargets("tab_general_update.xml", "btnCheckUpdate")
+
+        assertControls(
+            "tab_general_exit.xml",
+            "rowMemoryInactivity", "memoryInactivityValue", "btnAndroidSettings", "btnExit", "btnReboot", "btnReset"
+        )
+        assertIdsAppearInOrder(
+            "tab_general_exit.xml",
+            "rowMemoryInactivity", "btnAndroidSettings", "btnExit", "btnReboot", "btnReset"
+        )
+        assertTouchTargets(
+            "tab_general_exit.xml",
+            "rowMemoryInactivity", "btnAndroidSettings", "btnExit", "btnReboot", "btnReset"
+        )
+
+        assertControls(
+            "tab_general_permisos.xml",
+            "rowUsageAccess", "estadoUsageAccess", "btnUsageAccess",
+            "rowUbicacion", "estadoUbicacion", "btnUbicacion",
+            "rowAudio", "estadoAudio", "btnAudio",
+            "rowNotificaciones", "estadoNotificaciones", "btnNotificaciones",
+            "rowImagenes", "estadoImagenes", "btnImagenes",
+            "rowBluetooth", "estadoBluetooth", "btnBluetooth",
+            "rowBattery", "estadoBattery", "btnBattery",
+            "rowOverlay", "estadoOverlay", "btnOverlay",
+            "btnGrantAllPermissions", "btnOpenNativeSettings"
+        )
+        assertIdsAppearInOrder(
+            "tab_general_permisos.xml",
+            "rowUsageAccess", "rowUbicacion", "rowAudio", "rowNotificaciones", "rowImagenes",
+            "rowBluetooth", "rowBattery", "rowOverlay", "btnGrantAllPermissions", "btnOpenNativeSettings"
+        )
+        assertTouchTargets(
+            "tab_general_permisos.xml",
+            "rowUsageAccess", "btnUsageAccess", "rowUbicacion", "btnUbicacion", "rowAudio", "btnAudio",
+            "rowNotificaciones", "btnNotificaciones", "rowImagenes", "btnImagenes", "rowBluetooth", "btnBluetooth",
+            "rowBattery", "btnBattery", "rowOverlay", "btnOverlay", "btnGrantAllPermissions", "btnOpenNativeSettings"
+        )
+    }
+
+    @Test
     fun displayControlsKeepIdsAndSafeTouchTargets() {
         assertDisplayControls(
             "tab_display_brightness.xml",
@@ -239,6 +312,26 @@ class SettingsXmlHierarchyContractTest {
         val layout = File(resDirectory, "layout/$layoutName")
         assertLayoutContains(layout, *ids)
         ids.forEach { assertTouchTargetAtLeast(layout, it, 48) }
+    }
+
+    private fun assertControls(layoutName: String, vararg ids: String) {
+        assertLayoutContains(File(resDirectory, "layout/$layoutName"), *ids)
+    }
+
+    private fun assertTouchTargets(layoutName: String, vararg ids: String) {
+        val layout = File(resDirectory, "layout/$layoutName")
+        ids.forEach { assertTouchTargetAtLeast(layout, it, 48) }
+    }
+
+    private fun assertIdsAppearInOrder(layoutName: String, vararg ids: String) {
+        val layoutIds = elements(parseXml(File(resDirectory, "layout/$layoutName")).getElementsByTagName("*"))
+            .map { it.getAttribute(ANDROID_ID).removePrefix("@+id/") }
+        val positions = ids.map { id ->
+            layoutIds.indexOf(id).also { position ->
+                assertTrue("$layoutName is missing $id", position >= 0)
+            }
+        }
+        assertEquals("$layoutName must preserve its functional order", positions.sorted(), positions)
     }
 
     private fun assertAttribute(layoutName: String, id: String, name: String, expected: String) {

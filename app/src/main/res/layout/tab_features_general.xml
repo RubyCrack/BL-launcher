@@ -12,81 +12,30 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="16dp">
-            
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Mostrar Widget de Android"
-                android:textColor="#FFFFFF"
-                android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
-                android:textStyle="bold" />
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="Mostrar Widget de Android" />
 
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="50dp"
-                android:orientation="horizontal"
-                android:background="@drawable/bg_segmented_control">
-
+            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
                 <TextView
                     android:id="@+id/btnWidgetOff"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="90dp"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="OFF"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:fontFamily="@font/montserrat"
-                    android:background="@drawable/bg_segment_item"
-                    android:clickable="true"
-                    android:focusable="true" />
+                    android:text="OFF" />
 
                 <TextView
                     android:id="@+id/btnWidgetOn"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="90dp"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="ON"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:fontFamily="@font/montserrat"
-                    android:background="@drawable/bg_segment_item"
-                    android:clickable="true"
-                    android:focusable="true" />
+                    android:text="ON" />
             </LinearLayout>
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="16dp">
-
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="App de Navegación"
-                android:textColor="#FFFFFF"
-                android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
-                android:textStyle="bold"/>
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="App de Navegación" />
 
             <ImageView
                 android:id="@+id/imgNavApp"
@@ -109,6 +58,8 @@
                 android:id="@+id/btnSeleccionarNavApp"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
                 android:text="CAMBIAR"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
@@ -121,26 +72,10 @@
                 android:focusable="true"/>
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="16dp">
-
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="App de Teléfono"
-                android:textColor="#FFFFFF"
-                android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
-                android:textStyle="bold"/>
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="App de Teléfono" />
 
             <ImageView
                 android:id="@+id/imgPhoneApp"
@@ -163,6 +98,8 @@
                 android:id="@+id/btnSeleccionarPhoneApp"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
                 android:text="CAMBIAR"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
@@ -175,26 +112,10 @@
                 android:focusable="true"/>
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="16dp">
-
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="App de Búsqueda"
-                android:textColor="#FFFFFF"
-                android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
-                android:textStyle="bold"/>
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="App de Búsqueda" />
 
             <ImageView
                 android:id="@+id/imgSearchApp"
@@ -217,6 +138,8 @@
                 android:id="@+id/btnSeleccionarSearchApp"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
                 android:text="CAMBIAR"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"

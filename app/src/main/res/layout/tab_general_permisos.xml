@@ -22,35 +22,23 @@
 
         <LinearLayout
             android:id="@+id/rowUsageAccess"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:layout_marginBottom="12dp">
+            style="@style/Widget.BL.Settings.Row"
+            android:minWidth="48dp">
             <TextView android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:text="Acceso de uso" android:textColor="#FFFFFF"
                 android:textSize="18sp" android:textStyle="bold" android:fontFamily="@font/montserrat" />
             <TextView android:id="@+id/estadoUsageAccess" android:layout_width="wrap_content"
                 android:layout_height="wrap_content" android:text="●" android:textSize="22sp" />
             <TextView android:id="@+id/btnUsageAccess" android:layout_width="wrap_content"
-                android:layout_height="44dp" android:layout_marginStart="16dp" android:text="Abrir"
+                android:layout_height="48dp" android:minWidth="48dp" android:layout_marginStart="16dp" android:text="Abrir"
                 android:gravity="center" android:paddingHorizontal="20dp" android:textColor="#AAFFFFFF"
-                android:background="@drawable/bg_toggle_container" />
+                android:background="@drawable/bg_action_btn" />
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowUbicacion"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="12dp">
+            style="@style/Widget.BL.Settings.Row"
+            android:minWidth="48dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -88,7 +76,8 @@
             <TextView
                 android:id="@+id/btnUbicacion"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:layout_marginStart="16dp"
                 android:text="Activar"
                 android:gravity="center"
@@ -96,21 +85,14 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowAudio"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="12dp">
+            style="@style/Widget.BL.Settings.Row"
+            android:minWidth="48dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -143,7 +125,8 @@
             <TextView
                 android:id="@+id/btnAudio"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:layout_marginStart="16dp"
                 android:text="Activar"
                 android:gravity="center"
@@ -151,21 +134,14 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowNotificaciones"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="12dp">
+            style="@style/Widget.BL.Settings.Row"
+            android:minWidth="48dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -198,7 +174,8 @@
             <TextView
                 android:id="@+id/btnNotificaciones"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:layout_marginStart="16dp"
                 android:text="Activar"
                 android:gravity="center"
@@ -206,21 +183,14 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowImagenes"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="12dp">
+            style="@style/Widget.BL.Settings.Row"
+            android:minWidth="48dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -253,7 +223,8 @@
             <TextView
                 android:id="@+id/btnImagenes"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:layout_marginStart="16dp"
                 android:text="Activar"
                 android:gravity="center"
@@ -261,21 +232,14 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowBluetooth"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="16dp">
+            style="@style/Widget.BL.Settings.Row"
+            android:minWidth="48dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -313,7 +277,8 @@
             <TextView
                 android:id="@+id/btnBluetooth"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:layout_marginStart="16dp"
                 android:text="Activar"
                 android:gravity="center"
@@ -321,21 +286,14 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowBattery"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="16dp">
+            style="@style/Widget.BL.Settings.Row"
+            android:minWidth="48dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -372,7 +330,8 @@
             <TextView
                 android:id="@+id/btnBattery"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:layout_marginStart="16dp"
                 android:text="Abrir"
                 android:gravity="center"
@@ -380,21 +339,14 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowOverlay"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="16dp">
+            style="@style/Widget.BL.Settings.Row"
+            android:minWidth="48dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -432,7 +384,8 @@
             <TextView
                 android:id="@+id/btnOverlay"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:layout_marginStart="16dp"
                 android:text="Abrir"
                 android:gravity="center"
@@ -440,7 +393,7 @@
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -464,6 +417,7 @@
                 android:id="@+id/btnGrantAllPermissions"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:backgroundTint="#43A047"
@@ -475,6 +429,7 @@
                 android:id="@+id/btnOpenNativeSettings"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:backgroundTint="#C62828"

@@ -23,13 +23,8 @@
 
         <LinearLayout
             android:id="@+id/rowMemoryInactivity"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:layout_marginBottom="12dp">
+            style="@style/Widget.BL.Settings.Row"
+            android:minWidth="48dp">
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -47,21 +42,12 @@
                 android:fontFamily="@font/montserrat" />
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="12dp">
-
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
                 android:id="@+id/btnAndroidSettings"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:gravity="center_vertical"
                 android:text="Ajustes de Android"
                 android:textColor="#FFFFFF"
@@ -74,21 +60,12 @@
                 android:focusable="true" />
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="12dp">
-
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
                 android:id="@+id/btnExit"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:gravity="center_vertical"
                 android:text="Salir del launcher"
                 android:textColor="#FFFFFF"
@@ -101,21 +78,12 @@
                 android:focusable="true" />
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="12dp">
-
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
                 android:id="@+id/btnReboot"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:gravity="center_vertical"
                 android:text="Reiniciar dispositivo"
                 android:textColor="#FFFFFF"
@@ -128,21 +96,12 @@
                 android:focusable="true" />
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_toggle_container"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
-            android:layout_marginBottom="12dp">
-
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
             <TextView
                 android:id="@+id/btnReset"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
                 android:gravity="center_vertical"
                 android:text="Restablecer ajustes"
                 android:textColor="#FF5252"
