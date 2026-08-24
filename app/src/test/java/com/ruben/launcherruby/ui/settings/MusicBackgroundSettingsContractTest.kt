@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,49 +21,151 @@ class MusicBackgroundSettingsContractTest {
     }
 
     @Test
-    fun controllerReadsAndWritesTheProfiledStyleThroughThePolicy() {
-        val method = methodBody("configureMusicBackgroundStyle")
+    fun backgroundReadsEveryProfiledKeyWithItsExistingDefault() {
+        assertAllReadsUseDefault(
+            "profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE",
+            "profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE)",
+            6
+        )
+        assertAllReadsUseDefault(
+            "profilePrefs.getString(Prefs.Key.MUSIC_BACKGROUND_STYLE",
+            "profilePrefs.getString(Prefs.Key.MUSIC_BACKGROUND_STYLE, Prefs.Default.MUSIC_BACKGROUND_STYLE)",
+            2
+        )
+        assertAllReadsUseDefault(
+            "profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND",
+            "profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND)",
+            4
+        )
+        assertAllReadsUseDefault(
+            "profilePrefs.getString(Prefs.Key.MUSIC_CANVAS_INTENSITY",
+            "profilePrefs.getString(Prefs.Key.MUSIC_CANVAS_INTENSITY, Prefs.Default.MUSIC_CANVAS_INTENSITY)",
+            1
+        )
+        assertDirectMethodContainsOnce("configureDynamicAlbumBackground", "profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE)")
+        assertDirectMethodContainsOnce("configureMusicBackgroundStyle", "profilePrefs.getString(Prefs.Key.MUSIC_BACKGROUND_STYLE, Prefs.Default.MUSIC_BACKGROUND_STYLE)")
+        assertDirectMethodContainsOnce("configureCanvasBackground", "profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND)")
+        assertDirectMethodContainsOnce("configureCanvasIntensity", "profilePrefs.getString(Prefs.Key.MUSIC_CANVAS_INTENSITY, Prefs.Default.MUSIC_CANVAS_INTENSITY)")
+    }
 
-        assertTrue(backgroundController.contains("MusicBackgroundStylePolicy"))
-        assertTrue(method.contains("MusicBackgroundStylePolicy.normalize"))
-        assertTrue(method.contains("Prefs.Key.MUSIC_BACKGROUND_STYLE"))
-        assertTrue(method.contains("profilePrefs.getString"))
-        assertTrue(method.contains("profilePrefs.putString"))
+    @Test
+    fun backgroundClicksPersistTheirExactExistingValues() {
+        assertListenerWrites("configureDynamicAlbumBackground", "binding.btnBgOff.setOnClickListener", "profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_OFF)")
+        assertListenerWrites("configureDynamicAlbumBackground", "binding.btnBgTheme.setOnClickListener", "profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_THEME)")
+        assertNestedListenerWrites("configureDynamicAlbumBackground", "binding.btnBgMusic.setOnClickListener", "onAccept =", "profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_MUSIC)")
+        assertListenerWrites("configureMusicBackgroundStyle", "binding.btnMusicBackgroundGradient.setOnClickListener", "profilePrefs.putString(Prefs.Key.MUSIC_BACKGROUND_STYLE, MusicBackgroundStylePolicy.GRADIENT)")
+        assertListenerWrites("configureMusicBackgroundStyle", "binding.btnMusicBackgroundArtwork.setOnClickListener", "profilePrefs.putString(Prefs.Key.MUSIC_BACKGROUND_STYLE, MusicBackgroundStylePolicy.ARTWORK)")
+        assertListenerWrites("configureCanvasBackground", "binding.btnMusicCanvasOff.setOnClickListener", "profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, false)")
+        assertNestedListenerWrites("configureCanvasBackground", "binding.btnMusicCanvasOn.setOnClickListener", "onAccept =", "profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, true)")
+        assertListenerWrites("configureCanvasIntensity", "binding.btnCanvasSoft.setOnClickListener", "profilePrefs.putString(Prefs.Key.MUSIC_CANVAS_INTENSITY, CANVAS_SOFT)")
+        assertListenerWrites("configureCanvasIntensity", "binding.btnCanvasMedium.setOnClickListener", "profilePrefs.putString(Prefs.Key.MUSIC_CANVAS_INTENSITY, CANVAS_MEDIUM)")
+        assertListenerWrites("configureCanvasIntensity", "binding.btnCanvasHigh.setOnClickListener", "profilePrefs.putString(Prefs.Key.MUSIC_CANVAS_INTENSITY, CANVAS_HIGH)")
+
+        assertEquals(3, KotlinSourceContract.occurrences(backgroundController, "profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE"))
+        assertEquals(2, KotlinSourceContract.occurrences(backgroundController, "profilePrefs.putString(Prefs.Key.MUSIC_BACKGROUND_STYLE"))
+        assertEquals(2, KotlinSourceContract.occurrences(backgroundController, "profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND"))
+        assertEquals(3, KotlinSourceContract.occurrences(backgroundController, "profilePrefs.putString(Prefs.Key.MUSIC_CANVAS_INTENSITY"))
     }
 
     @Test
     fun changingWidgetStyleDoesNotOverwriteCanvasPreference() {
-        assertFalse(
-            methodBody("configureMusicBackgroundStyle").contains("MUSIC_CANVAS_BACKGROUND")
-        )
+        assertFalse(methodBody("configureMusicBackgroundStyle").contains("MUSIC_CANVAS_BACKGROUND"))
     }
 
     @Test
     fun changingDynamicBackgroundModeDoesNotOverwriteCanvasPreference() {
-        assertFalse(
-            methodBody("configureDynamicAlbumBackground").contains("MUSIC_CANVAS_BACKGROUND")
-        )
+        assertFalse(methodBody("configureDynamicAlbumBackground").contains("MUSIC_CANVAS_BACKGROUND"))
     }
 
     @Test
-    fun canvasInitializationKeepsTheStoredSelection() {
-        val initialization = methodBody("configureCanvasBackground")
-            .substringBefore("binding.btnMusicCanvasOff.setOnClickListener")
+    fun canvasInitializationKeepsTheStoredSelectionWithoutPersisting() {
+        val initialization = KotlinSourceContract.directMethodStatements(backgroundController, "configureCanvasBackground")
 
-        assertFalse(initialization.contains("profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND"))
-        assertTrue(initialization.contains("updateCanvasBackgroundSelection(\n            binding,\n            storedCanvasOn"))
+        assertEquals(0, KotlinSourceContract.occurrences(initialization, "profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND"))
+        assertContainsOnce(initialization, "updateCanvasBackgroundSelection(binding, storedCanvasOn)")
     }
 
     @Test
-    fun backgroundDelegateOwnsOnlyItsProfiledKeys() {
+    fun canvasAndIntensityAvailabilityKeepTheirDependencyRules() {
+        val canvasAvailable = methodBody("isCanvasAvailable")
+        assertContainsOnce(canvasAvailable, "profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE) == Prefs.BG_MODE_MUSIC")
+        assertContainsOnce(canvasAvailable, "musicBackgroundStyle() == MusicBackgroundStylePolicy.GRADIENT")
+
+        val availability = KotlinSourceContract.directMethodStatements(backgroundController, "updateCanvasAvailability")
+        assertContainsOnce(availability, "val canvasEnabled = profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND)")
+        assertContainsOnce(availability, "val intensityAvailable = MusicBackgroundStylePolicy.areCanvasControlsEnabled(profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE), musicBackgroundStyle(), canvasEnabled)")
+        assertContainsOnce(availability, "setEnabledRecursive(binding.rowMusicCanvasBackground, canvasAvailable)")
+        assertContainsOnce(availability, "setEnabledRecursive(binding.rowMusicCanvasIntensity, intensityAvailable)")
+    }
+
+    @Test
+    fun canvasIntensityNormalizesSoftHighAndFallbackMedium() {
+        val normalization = methodBody("normalizeCanvasIntensity")
+
+        assertContainsOnce(normalization, "CANVAS_SOFT -> CANVAS_SOFT")
+        assertContainsOnce(normalization, "CANVAS_HIGH -> CANVAS_HIGH")
+        assertContainsOnce(normalization, "else -> CANVAS_MEDIUM")
+    }
+
+    @Test
+    fun backgroundDialogsShareOneReplacingAndClearedOwner() {
+        assertEquals(1, KotlinSourceContract.occurrences(backgroundController, "private var activeDialog: AlertDialog? = null"))
+        assertContainsOnce(methodBody("showDynamicAlbumPopup"), "replaceActiveDialog(dialog)")
+        assertContainsOnce(methodBody("showMusicCanvasPopup"), "replaceActiveDialog(dialog)")
+
+        val replacement = KotlinSourceContract.directMethodStatements(backgroundController, "replaceActiveDialog")
+        assertOrdered(replacement, "activeDialog?.dismiss()", "activeDialog = dialog", "dialog.setOnDismissListener")
+        val dismissListener = KotlinSourceContract.lambdaBodyAfter(methodBody("replaceActiveDialog"), "dialog.setOnDismissListener")
+        assertContainsOnce(dismissListener, "if (activeDialog === dialog) activeDialog = null")
+
+        val teardown = KotlinSourceContract.directMethodStatements(backgroundController, "dismissDialogs")
+        assertOrdered(teardown, "activeDialog?.dismiss()", "activeDialog = null")
+    }
+
+    @Test
+    fun backgroundDelegateRejectsPresentationWaveAndToggleKeys() {
         listOf(
-            "Prefs.Key.ANIMATED_BG_MODE",
-            "Prefs.Key.MUSIC_BACKGROUND_STYLE",
-            "Prefs.Key.MUSIC_CANVAS_BACKGROUND",
-            "Prefs.Key.MUSIC_CANVAS_INTENSITY"
-        ).forEach { key -> assertTrue(backgroundController.contains(key)) }
-        assertFalse(backgroundController.contains("Prefs.Key.WAVE_MODE"))
-        assertFalse(backgroundController.contains("Prefs.Key.MUSIC_PROGRESS_STYLE"))
+            "Prefs.Key.AUTO_RESUME",
+            "Prefs.Key.SHOW_MUSIC_WIDGET",
+            "Prefs.Key.VINYL_EFFECT",
+            "Prefs.Key.WAVE_MODE",
+            "Prefs.Key.MUSIC_PROGRESS_STYLE"
+        ).forEach { key -> assertFalse(KotlinSourceContract.code(backgroundController).contains(key)) }
+    }
+
+    private fun assertAllReadsUseDefault(readPrefix: String, expectedRead: String, expectedCount: Int) {
+        assertEquals(expectedCount, KotlinSourceContract.occurrences(backgroundController, readPrefix))
+        assertEquals(expectedCount, KotlinSourceContract.occurrences(backgroundController, expectedRead))
+    }
+
+    private fun assertDirectMethodContainsOnce(methodName: String, expected: String) {
+        assertContainsOnce(KotlinSourceContract.directMethodStatements(backgroundController, methodName), expected)
+    }
+
+    private fun assertListenerWrites(methodName: String, listener: String, expectedWrite: String) {
+        val listenerBody = KotlinSourceContract.lambdaBodyAfter(methodBody(methodName), listener)
+        assertContainsOnce(KotlinSourceContract.directStatements(listenerBody), expectedWrite)
+    }
+
+    private fun assertNestedListenerWrites(methodName: String, listener: String, nestedLambda: String, expectedWrite: String) {
+        val listenerBody = KotlinSourceContract.lambdaBodyAfter(methodBody(methodName), listener)
+        val nestedBody = KotlinSourceContract.lambdaBodyAfter(listenerBody, nestedLambda)
+        assertContainsOnce(KotlinSourceContract.directStatements(nestedBody), expectedWrite)
+    }
+
+    private fun assertContainsOnce(source: String, expected: String) {
+        assertEquals("Expected exactly one executable occurrence of $expected", 1, KotlinSourceContract.occurrences(source, expected))
+    }
+
+    private fun assertOrdered(source: String, vararg expected: String) {
+        val normalizedSource = KotlinSourceContract.normalize(source)
+        var previousIndex = -1
+        expected.forEach { statement ->
+            val index = normalizedSource.indexOf(KotlinSourceContract.normalize(statement))
+            assertTrue("Missing statement: $statement", index >= 0)
+            assertTrue("Statement is out of order: $statement", index > previousIndex)
+            previousIndex = index
+        }
     }
 
     private fun openingTag(id: String): String {
@@ -72,20 +175,5 @@ class MusicBackgroundSettingsContractTest {
         return layout.substring(layout.lastIndexOf('<', markerIndex), layout.indexOf('>', markerIndex) + 1)
     }
 
-    private fun methodBody(name: String): String {
-        val start = backgroundController.indexOf("private fun $name")
-        require(start >= 0) { "Missing method $name" }
-        val openingBrace = backgroundController.indexOf('{', start)
-        var depth = 0
-        for (index in openingBrace until backgroundController.length) {
-            when (backgroundController[index]) {
-                '{' -> depth++
-                '}' -> {
-                    depth--
-                    if (depth == 0) return backgroundController.substring(start, index + 1)
-                }
-            }
-        }
-        error("Unclosed method $name")
-    }
+    private fun methodBody(name: String): String = KotlinSourceContract.methodBody(backgroundController, name)
 }

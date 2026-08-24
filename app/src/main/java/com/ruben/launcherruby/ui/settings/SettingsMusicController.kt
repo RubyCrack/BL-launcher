@@ -116,35 +116,66 @@ class SettingsMusicController(
 
     private fun configureInfoButtons(binding: TabFeaturesMusicBinding) {
         binding.btnResumeInfo.setOnClickListener {
-            mostrarInfo("Auto Resume", "Intenta reanudar la música automáticamente al abrir el launcher o volver al coche.\n\n" +
-                "Funciona mejor con apps que exponen controles multimedia estándar. Si una app bloquea la reproducción automática, el launcher no fuerza nada.")
+            mostrarInfo(
+                "Auto Resume",
+                "Intenta reanudar la música automáticamente al abrir el launcher o volver al coche.\n\n" +
+                    "Funciona mejor con apps que exponen controles multimedia estándar. Si una app bloquea " +
+                    "la reproducción automática, el launcher no fuerza nada."
+            )
         }
         binding.btnAlbumBackgroundInfo.setOnClickListener {
-            mostrarInfo("Fondo dinámico", "Usa los colores dominantes de la carátula para animar el fondo del reproductor.\n\n" +
-                "Da más integración visual, pero puede cambiar mucho con algunas portadas y usar algo más de CPU/GPU.")
+            mostrarInfo(
+                "Fondo dinámico",
+                "Usa los colores dominantes de la carátula para animar el fondo del reproductor.\n\n" +
+                    "Da más integración visual, pero puede cambiar mucho con algunas portadas y usar algo " +
+                    "más de CPU/GPU."
+            )
         }
         binding.btnMusicCanvasInfo.setOnClickListener {
-            mostrarInfo("Canvas de canción", "Convierte la carátula en un fondo con movimiento tipo Canvas dentro del reproductor.\n\n" +
-                "Necesita Fondo dinámico activo. Se pausa con animaciones reducidas para cuidar el rendimiento.")
+            mostrarInfo(
+                "Canvas de canción",
+                "Convierte la carátula en un fondo con movimiento tipo Canvas dentro del reproductor.\n\n" +
+                    "Necesita Fondo dinámico activo. Se pausa con animaciones reducidas para cuidar el rendimiento."
+            )
         }
         binding.btnCanvasIntensityInfo.setOnClickListener {
-            mostrarInfo("Intensidad Canvas", "Controla cuánto movimiento tiene el Canvas: Suave prioriza lectura y fluidez, Medio es el equilibrio recomendado, y Alto es más vistoso pero más exigente.")
+            mostrarInfo(
+                "Intensidad Canvas",
+                "Controla cuánto movimiento tiene el Canvas: Suave prioriza lectura y fluidez, Medio es el " +
+                    "equilibrio recomendado, y Alto es más vistoso pero más exigente."
+            )
         }
         binding.btnVinylInfo.setOnClickListener {
-            mostrarInfo("Carátula giratoria", "Hace que la portada gire como un vinilo mientras hay música.\n\n" +
-                "Es solo visual y tiene coste bajo, aunque puede desactivarse si prefieres una pantalla más tranquila al conducir.")
+            mostrarInfo(
+                "Carátula giratoria",
+                "Hace que la portada gire como un vinilo mientras hay música.\n\n" +
+                    "Es solo visual y tiene coste bajo, aunque puede desactivarse si prefieres una pantalla " +
+                    "más tranquila al conducir."
+            )
         }
         binding.btnMusicWidgetInfo.setOnClickListener {
-            mostrarInfo("Widget de música", "Muestra u oculta el reproductor en la pantalla principal.\n\n" +
-                "Aunque lo ocultes, las apps de música siguen funcionando; solo se retira el widget del launcher.")
+            mostrarInfo(
+                "Widget de música",
+                "Muestra u oculta el reproductor en la pantalla principal.\n\n" +
+                    "Aunque lo ocultes, las apps de música siguen funcionando; solo se retira el widget del launcher."
+            )
         }
         binding.btnWaveInfo.setOnClickListener {
-            mostrarInfo("Visualizador de ondas", "Off lo desactiva. Simulado muestra una onda decorativa ligera. Reactivo intenta moverse con el audio real y necesita permiso de micrófono.\n\n" +
-                "Reactivo es el modo más llamativo, pero también el más exigente.")
+            mostrarInfo(
+                "Visualizador de ondas",
+                "Off lo desactiva. Simulado muestra una onda decorativa ligera. Reactivo intenta moverse " +
+                    "con el audio real y necesita permiso de micrófono.\n\n" +
+                    "Reactivo es el modo más llamativo, pero también el más exigente."
+            )
         }
         binding.btnProgressInfo.setOnClickListener {
-            mostrarInfo("Estilo de progreso", "Línea y Bloque muestran la posición de la canción y permiten tocar o arrastrar para avanzar si la app de música lo admite.\n\n" +
-                "Anillo rodea los controles y queda más integrado visualmente, pero es solo indicador: no se usa para buscar dentro de la canción.")
+            mostrarInfo(
+                "Estilo de progreso",
+                "Línea y Bloque muestran la posición de la canción y permiten tocar o arrastrar para avanzar " +
+                    "si la app de música lo admite.\n\n" +
+                    "Anillo rodea los controles y queda más integrado visualmente, pero es solo indicador: no " +
+                    "se usa para buscar dentro de la canción."
+            )
         }
     }
 
