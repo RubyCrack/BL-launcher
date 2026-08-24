@@ -66,9 +66,99 @@ class SettingsMusicDelegationContractTest {
 }
 
 internal object KotlinSourceContract {
-    fun code(source: String): String = source
-        .replace(Regex("/\\*[\\s\\S]*?\\*/"), " ")
-        .replace(Regex("//[^\\r\\n]*"), "")
+    fun code(source: String): String {
+        val result = StringBuilder(source.length)
+        var state = LexicalState.CODE
+        var blockCommentDepth = 0
+        var index = 0
+
+        fun mask(length: Int) {
+            repeat(length) { offset ->
+                val character = source[index + offset]
+                result.append(if (character == '\n' || character == '\r') character else ' ')
+            }
+            index += length
+        }
+
+        while (index < source.length) {
+            val character = source[index]
+            when (state) {
+                LexicalState.CODE -> when {
+                    source.startsWith("//", index) -> {
+                        mask(2)
+                        state = LexicalState.LINE_COMMENT
+                    }
+                    source.startsWith("/*", index) -> {
+                        mask(2)
+                        blockCommentDepth = 1
+                        state = LexicalState.BLOCK_COMMENT
+                    }
+                    source.startsWith("\"\"\"", index) -> {
+                        mask(3)
+                        state = LexicalState.MULTILINE_STRING
+                    }
+                    character == '"' -> {
+                        mask(1)
+                        state = LexicalState.STRING
+                    }
+                    character == '\'' -> {
+                        mask(1)
+                        state = LexicalState.CHARACTER
+                    }
+                    else -> {
+                        result.append(character)
+                        index++
+                    }
+                }
+                LexicalState.LINE_COMMENT -> {
+                    if (character == '\n' || character == '\r') {
+                        result.append(character)
+                        index++
+                        state = LexicalState.CODE
+                    } else {
+                        mask(1)
+                    }
+                }
+                LexicalState.BLOCK_COMMENT -> when {
+                    source.startsWith("/*", index) -> {
+                        mask(2)
+                        blockCommentDepth++
+                    }
+                    source.startsWith("*/", index) -> {
+                        mask(2)
+                        blockCommentDepth--
+                        if (blockCommentDepth == 0) state = LexicalState.CODE
+                    }
+                    else -> mask(1)
+                }
+                LexicalState.STRING -> when {
+                    character == '\\' && index + 1 < source.length -> mask(2)
+                    character == '"' -> {
+                        mask(1)
+                        state = LexicalState.CODE
+                    }
+                    else -> mask(1)
+                }
+                LexicalState.MULTILINE_STRING -> {
+                    if (source.startsWith("\"\"\"", index)) {
+                        mask(3)
+                        state = LexicalState.CODE
+                    } else {
+                        mask(1)
+                    }
+                }
+                LexicalState.CHARACTER -> when {
+                    character == '\\' && index + 1 < source.length -> mask(2)
+                    character == '\'' -> {
+                        mask(1)
+                        state = LexicalState.CODE
+                    }
+                    else -> mask(1)
+                }
+            }
+        }
+        return result.toString()
+    }
 
     fun normalize(source: String): String = code(source).replace(Regex("\\s+"), "")
 
@@ -138,5 +228,14 @@ internal object KotlinSourceContract {
             }
         }
         error("Unclosed block")
+    }
+
+    private enum class LexicalState {
+        CODE,
+        LINE_COMMENT,
+        BLOCK_COMMENT,
+        STRING,
+        MULTILINE_STRING,
+        CHARACTER
     }
 }
