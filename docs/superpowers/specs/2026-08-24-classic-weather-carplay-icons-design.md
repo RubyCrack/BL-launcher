@@ -15,7 +15,8 @@ sin cambiar la estructura del widget, su tamano visible de 38dp ni su comportami
 - Mantener el mapeo actual de `WeatherIconResolver` y sus codigos meteorologicos.
 - Mantener `imgWeatherIcon` a 38dp y la opacidad actual para datos antiguos.
 - Retirar el tinte global del tema exclusivamente para el icono del widget Classic.
-- Aplicar al icono una lista de color por condicion desde el controlador Classic.
+- Definir los colores semanticos en las rutas de cada `VectorDrawable` y limpiar el tinte
+  global desde el controlador Classic.
 
 No se modifica el widget Card o Performance, el modelo de datos, las preferencias, la red,
 la cache meteorologica ni se introducen bitmaps, animaciones o nuevos trabajos asincronos.
@@ -42,14 +43,15 @@ la cache meteorologica ni se introducen bitmaps, animaciones o nuevos trabajos a
 | `ic_weather_snow` | Nieve | Nube blanco azulada y copos azul hielo |
 | `ic_weather_thunderstorm` | Tormenta | Nube blanco azulada y rayo ambar |
 
-Los valores exactos deben definirse como constantes con contraste suficiente sobre
+Los valores exactos se declaran en las rutas de los vectores con contraste suficiente sobre
 `classic_card`; no se derivan del color de acento del tema.
 
 ## Renderizado y estados
 
 `HomeClassicDashboardController.renderWeather` seguira asignando el recurso mediante
-`WeatherUiState.iconRes`. Despues aplicara el color correspondiente al recurso con
-`ColorStateList`; el icono no volvera a recibir el tinte general de `applyThemeColors`.
+`WeatherUiState.iconRes`. El `ImageView` no conserva ningun tinte para que las rutas
+multicolor del vector se dibujen tal como fueron definidas; `applyThemeColors` tampoco
+restablece el tinte meteorologico.
 
 Para datos stale o de cache se conserva `state.staleAlpha`. La condicion meteorologica y su
 color no cambian al alternar el tema, para que la lectura sea estable. Temperatura, ciudad y
@@ -57,9 +59,10 @@ demas elementos del widget siguen usando los colores del tema actual.
 
 ## Pruebas y validacion
 
-- Pruebas JVM del mapeo recurso -> color para los siete iconos y fallback nublado.
-- Contrato del controlador Classic: cada `renderWeather` aplica el recurso y el color de
-  condicion; `applyThemeColors` no retine ni reestablece el tinte meteorologico.
+- Pruebas JVM de los recursos: los siete vectores mantienen su color semantico y el fallback
+  nublado del resolver no cambia.
+- Contrato del controlador Classic: `renderWeather` aplica el recurso y limpia un tinte previo;
+  `applyThemeColors` no tine ni reestablece el tinte meteorologico.
 - Compilacion Kotlin y Android Lint.
 - Revision manual posterior en radio Android 9: legibilidad en tema claro y en uno oscuro,
   datos cacheados, sol, lluvia, niebla, nieve y tormenta.
