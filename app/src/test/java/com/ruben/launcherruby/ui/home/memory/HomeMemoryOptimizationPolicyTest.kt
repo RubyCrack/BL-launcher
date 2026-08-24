@@ -63,35 +63,75 @@ class HomeMemoryOptimizationPolicyTest {
             "com.example.system" to application("com.example.system", system = true)
         )
         val result = HomeMemoryOptimizationPolicy.selectCandidates(
-            processes = emptyList(),
-            applications = applications,
-            lastUsedByPackage = mapOf("com.example.old" to 1_000L, "com.example.recent" to 3_999_500L),
-            protectedPackages = emptySet(),
-            activeNotificationPackages = emptySet(),
-            cachedImportanceThreshold = 400,
-            nowEpochMs = NOW,
-            inactivityThresholdMs = THRESHOLD,
-            mode = MemoryDiscoveryMode.LIMITED_COMPATIBILITY
+            MemoryEvaluationContext(
+                processes = emptyList(),
+                applications = applications,
+                lastUsedByPackage = mapOf("com.example.old" to 1_000L, "com.example.recent" to 3_999_500L),
+                protectedPackages = emptySet(),
+                activeNotificationPackages = emptySet(),
+                cachedImportanceThreshold = 400,
+                nowEpochMs = NOW,
+                inactivityThresholdMs = THRESHOLD,
+                mode = MemoryDiscoveryMode.LIMITED_COMPATIBILITY
+            )
         )
         assertEquals(linkedSetOf("com.example.old"), result)
     }
 
-    @Test fun limitedModeRejectsAppsWithDeclaredServices() {
+    @Test fun limitedModeAllowsStaleAppsWithDeclaredServices() {
         val application = application(PACKAGE, hasDeclaredServices = true)
 
         val result = HomeMemoryOptimizationPolicy.selectCandidates(
-            processes = emptyList(),
-            applications = mapOf(PACKAGE to application),
-            lastUsedByPackage = mapOf(PACKAGE to 1_000L),
-            protectedPackages = emptySet(),
-            activeNotificationPackages = emptySet(),
-            cachedImportanceThreshold = 400,
-            nowEpochMs = NOW,
-            inactivityThresholdMs = THRESHOLD,
-            mode = MemoryDiscoveryMode.LIMITED_COMPATIBILITY
+            MemoryEvaluationContext(
+                processes = emptyList(),
+                applications = mapOf(PACKAGE to application),
+                lastUsedByPackage = mapOf(PACKAGE to 1_000L),
+                protectedPackages = emptySet(),
+                activeNotificationPackages = emptySet(),
+                cachedImportanceThreshold = 400,
+                nowEpochMs = NOW,
+                inactivityThresholdMs = THRESHOLD,
+                mode = MemoryDiscoveryMode.LIMITED_COMPATIBILITY
+            )
         )
 
-        assertEquals(emptySet<String>(), result)
+        assertEquals(linkedSetOf(PACKAGE), result)
+    }
+
+    @Test fun evaluateReturnsDetailedExclusions() {
+        val applications = linkedMapOf(
+            "com.example.old" to application("com.example.old"),
+            "com.example.recent" to application("com.example.recent"),
+            "com.example.system" to application("com.example.system", system = true),
+            "com.example.protected" to application("com.example.protected"),
+            "com.example.notifying" to application("com.example.notifying")
+        )
+        val evaluation = HomeMemoryOptimizationPolicy.evaluate(
+            MemoryEvaluationContext(
+                processes = emptyList(),
+                applications = applications,
+                lastUsedByPackage = mapOf(
+                    "com.example.old" to 1_000L,
+                    "com.example.recent" to 3_999_500L,
+                    "com.example.system" to 1_000L,
+                    "com.example.protected" to 1_000L,
+                    "com.example.notifying" to 1_000L
+                ),
+                protectedPackages = setOf("com.example.protected"),
+                activeNotificationPackages = setOf("com.example.notifying"),
+                cachedImportanceThreshold = 400,
+                nowEpochMs = NOW,
+                inactivityThresholdMs = THRESHOLD,
+                mode = MemoryDiscoveryMode.LIMITED_COMPATIBILITY
+            )
+        )
+
+        assertEquals(linkedSetOf("com.example.old"), evaluation.candidates)
+        assertEquals(5, evaluation.totalAnalyzed)
+        assertEquals(MemoryExclusionReason.PROTECTED, evaluation.exclusions["com.example.protected"])
+        assertEquals(MemoryExclusionReason.ACTIVE_NOTIFICATION, evaluation.exclusions["com.example.notifying"])
+        assertEquals(MemoryExclusionReason.VENDOR_OR_SYSTEM, evaluation.exclusions["com.example.system"])
+        assertEquals(MemoryExclusionReason.RECENTLY_USED, evaluation.exclusions["com.example.recent"])
     }
 
     @Test fun strictModeAllowsExclusivelyCachedAppsWithDeclaredServices() {
@@ -113,30 +153,34 @@ class HomeMemoryOptimizationPolicyTest {
         updatedSystem: Boolean = false,
         enabled: Boolean = true
     ): Set<String> = HomeMemoryOptimizationPolicy.selectCandidates(
-        processes = listOf(ProcessSnapshot(listOf(PACKAGE), importance)),
-        applications = mapOf(PACKAGE to application(PACKAGE, system, updatedSystem, enabled)),
-        lastUsedByPackage = lastUsedEpochMs?.let { mapOf(PACKAGE to it) }.orEmpty(),
-        protectedPackages = if (protected) setOf(PACKAGE) else emptySet(),
-        activeNotificationPackages = if (notifying) setOf(PACKAGE) else emptySet(),
-        cachedImportanceThreshold = 400,
-        nowEpochMs = NOW,
-        inactivityThresholdMs = THRESHOLD,
-        mode = MemoryDiscoveryMode.STRICT_PROCESS
+        MemoryEvaluationContext(
+            processes = listOf(ProcessSnapshot(listOf(PACKAGE), importance)),
+            applications = mapOf(PACKAGE to application(PACKAGE, system, updatedSystem, enabled)),
+            lastUsedByPackage = lastUsedEpochMs?.let { mapOf(PACKAGE to it) }.orEmpty(),
+            protectedPackages = if (protected) setOf(PACKAGE) else emptySet(),
+            activeNotificationPackages = if (notifying) setOf(PACKAGE) else emptySet(),
+            cachedImportanceThreshold = 400,
+            nowEpochMs = NOW,
+            inactivityThresholdMs = THRESHOLD,
+            mode = MemoryDiscoveryMode.STRICT_PROCESS
+        )
     )
 
     private fun select(
         processes: List<ProcessSnapshot>,
         applications: Map<String, ApplicationSnapshot>
     ) = HomeMemoryOptimizationPolicy.selectCandidates(
-        processes,
-        applications,
-        mapOf(PACKAGE to 1_000L),
-        emptySet(),
-        emptySet(),
-        400,
-        NOW,
-        THRESHOLD,
-        MemoryDiscoveryMode.STRICT_PROCESS
+        MemoryEvaluationContext(
+            processes = processes,
+            applications = applications,
+            lastUsedByPackage = mapOf(PACKAGE to 1_000L),
+            protectedPackages = emptySet(),
+            activeNotificationPackages = emptySet(),
+            cachedImportanceThreshold = 400,
+            nowEpochMs = NOW,
+            inactivityThresholdMs = THRESHOLD,
+            mode = MemoryDiscoveryMode.STRICT_PROCESS
+        )
     )
 
     private fun application(

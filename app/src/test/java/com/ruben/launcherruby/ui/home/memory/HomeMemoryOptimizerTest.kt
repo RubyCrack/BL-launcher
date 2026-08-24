@@ -146,6 +146,77 @@ class HomeMemoryOptimizerTest {
         assertEquals(1, result.requestedPackageCount)
         assertEquals(1, result.failedRequestCount)
         assertEquals(60L, result.reclaimedBytes)
+        assertEquals(100L, result.memoryBeforeBytes)
+        assertEquals(160L, result.memoryAfterBytes)
+    }
+
+    @Test fun limitedModeSelectsStaleAppsWithDeclaredServices() = runBlocking {
+        val packageName = "com.example.withservice"
+        val backend = FakeMemoryOptimizationBackend(
+            processReads = mutableListOf(
+                listOf(ProcessSnapshot(listOf(LAUNCHER_PACKAGE), 100))
+            ),
+            applications = mapOf(
+                packageName to ApplicationSnapshot(
+                    packageName = packageName,
+                    isSystemApp = false,
+                    isUpdatedSystemApp = false,
+                    enabled = true,
+                    hasDeclaredServices = true
+                )
+            ),
+            lastUsed = mapOf(packageName to 1_000L),
+            hasNotificationAccess = true
+        )
+        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+        assertEquals(listOf(packageName), backend.requestedPackages)
+        assertEquals(1, result.requestedPackageCount)
+        assertEquals(1, result.candidateCount)
+    }
+
+    @Test fun exclusionBreakdownRecordsCorrectReasons() = runBlocking {
+        val protectedPkg = "com.example.protected"
+        val notifyingPkg = "com.example.notifying"
+        val vendorPkg = "com.jancar.service"
+        val recentPkg = "com.example.recent"
+        val candidatePkg = "com.example.stale"
+
+        val backend = FakeMemoryOptimizationBackend(
+            processReads = mutableListOf(
+                listOf(ProcessSnapshot(listOf(LAUNCHER_PACKAGE), 100))
+            ),
+            applications = mapOf(
+                protectedPkg to application(protectedPkg),
+                notifyingPkg to application(notifyingPkg),
+                vendorPkg to application(vendorPkg),
+                recentPkg to application(recentPkg),
+                candidatePkg to application(candidatePkg)
+            ),
+            lastUsed = mapOf(
+                protectedPkg to 1_000L,
+                notifyingPkg to 1_000L,
+                vendorPkg to 1_000L,
+                recentPkg to 3_900_000L, // Used recently (< 1h threshold from 4_000_000L)
+                candidatePkg to 1_000L
+            ),
+            hasNotificationAccess = true
+        ).apply {
+            notificationPackages = setOf(notifyingPkg)
+        }
+
+        val result = HomeMemoryOptimizer(backend).optimize({ setOf(protectedPkg) }, "1h")
+
+        assertEquals(listOf(candidatePkg), backend.requestedPackages)
+        assertEquals(5, result.totalAnalyzedCount)
+        assertEquals(1, result.candidateCount)
+        assertEquals(1, result.protectedCount)
+        assertEquals(1, result.activeNotificationCount)
+        assertEquals(1, result.vendorSystemCount)
+        assertEquals(1, result.recentlyUsedCount)
+        assertEquals("PROTECTED", result.exclusionBreakdown[protectedPkg])
+        assertEquals("ACTIVE_NOTIFICATION", result.exclusionBreakdown[notifyingPkg])
+        assertEquals("VENDOR_OR_SYSTEM", result.exclusionBreakdown[vendorPkg])
+        assertEquals("RECENTLY_USED", result.exclusionBreakdown[recentPkg])
     }
 
     private fun staleLimitedBackend(

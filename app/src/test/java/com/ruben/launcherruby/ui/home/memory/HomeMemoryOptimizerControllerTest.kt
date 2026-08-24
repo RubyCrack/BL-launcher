@@ -33,7 +33,7 @@ class HomeMemoryOptimizerControllerTest {
 
         assertEquals(listOf(setOf("launcher", "music")), protectedSnapshots)
         releaseOptimization.complete(Unit)
-        assertEquals(listOf("Optimización solicitada para 1 aplicación"), feedback)
+        assertEquals(listOf("1 solicitud de detención enviada"), feedback)
     }
 
     @Test
@@ -65,19 +65,37 @@ class HomeMemoryOptimizerControllerTest {
     @Test
     fun feedbackReportsOnlyPositiveMeasuredMemory() {
         assertEquals(
-            "Optimización solicitada para 2 aplicaciones · +3 MB disponibles",
+            "2 solicitudes de detención enviadas · +3 MB liberados (100 MB libres)",
             HomeMemoryOptimizationFeedback.message(
                 HomeMemoryOptimizationResult(
                     requestedPackageCount = 2,
                     reclaimedBytes = 3L * BYTES_PER_MB,
-                    failedRequestCount = 0
+                    failedRequestCount = 0,
+                    memoryAfterBytes = 100L * BYTES_PER_MB
                 )
             )
         )
         assertEquals(
-            "No hay aplicaciones en caché para optimizar",
+            "2 solicitudes de detención enviadas · 100 MB libres (sin cambios)",
             HomeMemoryOptimizationFeedback.message(
-                HomeMemoryOptimizationResult(0, 0L, 0)
+                HomeMemoryOptimizationResult(
+                    requestedPackageCount = 2,
+                    reclaimedBytes = 0L,
+                    failedRequestCount = 0,
+                    memoryAfterBytes = 100L * BYTES_PER_MB
+                )
+            )
+        )
+        assertEquals(
+            "Caché liberada · Sin apps inactivas para detener (100 MB libres)",
+            HomeMemoryOptimizationFeedback.message(
+                HomeMemoryOptimizationResult(0, 0L, 0, memoryAfterBytes = 100L * BYTES_PER_MB)
+            )
+        )
+        assertEquals(
+            "Caché liberada · Sin apps inactivas para detener",
+            HomeMemoryOptimizationFeedback.message(
+                HomeMemoryOptimizationResult(0, 0L, 0, memoryAfterBytes = 0L)
             )
         )
         assertEquals(
@@ -113,7 +131,7 @@ class HomeMemoryOptimizerControllerTest {
         val message = HomeMemoryOptimizationFeedback.message(
             HomeMemoryOptimizationResult(1, 0L, 0, HomeMemoryOptimizationStatus.COMPLETED)
         )
-        assertTrue(message.contains("solicitada"))
+        assertTrue(message.contains("solicitud") || message.contains("solicitudes"))
         assertFalse(message.contains("cerrada"))
     }
 

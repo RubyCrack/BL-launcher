@@ -225,6 +225,10 @@ object LauncherDiagnostics {
         appendLine("[system]")
         appendLine("summary=${snapshot.systemSummary}")
         appendLine("memory=${snapshot.memorySummary}")
+        val lastMemoryRelease = com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizer.lastResult
+        if (lastMemoryRelease != null) {
+            appendLine("memoryReleaseLastRun=status:${lastMemoryRelease.status} req:${lastMemoryRelease.requestedPackageCount} reclaimed:${lastMemoryRelease.reclaimedBytes / MB}MB mode:${lastMemoryRelease.mode} analyzed:${lastMemoryRelease.totalAnalyzedCount} candidates:${lastMemoryRelease.candidateCount} protected:${lastMemoryRelease.protectedCount}")
+        }
         appendLine("storage=${snapshot.storageSummary}")
         appendLine()
         val d = snapshot.display

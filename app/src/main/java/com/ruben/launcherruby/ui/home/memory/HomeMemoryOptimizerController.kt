@@ -37,13 +37,13 @@ internal class HomeMemoryOptimizerController(
 }
 
 internal object HomeMemoryOptimizationFeedback {
-    const val ERROR_MESSAGE = "No se pudo optimizar la memoria"
+    const val ERROR_MESSAGE = "No se pudo liberar memoria"
     private const val BYTES_PER_MB = 1024L * 1024L
 
     fun message(result: HomeMemoryOptimizationResult): String {
         when (result.status) {
             HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED ->
-                return "Concede acceso de uso para optimizar aplicaciones inactivas"
+                return "Concede acceso de uso para analizar aplicaciones inactivas"
             HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED ->
                 return "Concede acceso a notificaciones para proteger aplicaciones activas"
             HomeMemoryOptimizationStatus.UNSUPPORTED ->
@@ -53,16 +53,28 @@ internal object HomeMemoryOptimizationFeedback {
         if (result.requestedPackageCount == 0 && result.failedRequestCount > 0) {
             return ERROR_MESSAGE
         }
-        val base = when (result.requestedPackageCount) {
-            0 -> "No hay aplicaciones en caché para optimizar"
-            1 -> "Optimización solicitada para 1 aplicación"
-            else -> "Optimización solicitada para ${result.requestedPackageCount} aplicaciones"
+        val availMb = result.memoryAfterBytes / BYTES_PER_MB
+        if (result.requestedPackageCount == 0) {
+            return if (availMb > 0L) {
+                "Caché liberada · Sin apps inactivas para detener ($availMb MB libres)"
+            } else {
+                "Caché liberada · Sin apps inactivas para detener"
+            }
+        }
+        val reqStr = when (result.requestedPackageCount) {
+            1 -> "1 solicitud de detención enviada"
+            else -> "${result.requestedPackageCount} solicitudes de detención enviadas"
         }
         val reclaimedMb = result.reclaimedBytes / BYTES_PER_MB
-        return if (result.requestedPackageCount > 0 && reclaimedMb > 0L) {
-            "$base · +$reclaimedMb MB disponibles"
-        } else {
-            base
+        return when {
+            reclaimedMb > 0L && availMb > 0L ->
+                "$reqStr · +$reclaimedMb MB liberados ($availMb MB libres)"
+            reclaimedMb > 0L ->
+                "$reqStr · +$reclaimedMb MB liberados"
+            availMb > 0L ->
+                "$reqStr · $availMb MB libres (sin cambios)"
+            else ->
+                reqStr
         }
     }
 }
