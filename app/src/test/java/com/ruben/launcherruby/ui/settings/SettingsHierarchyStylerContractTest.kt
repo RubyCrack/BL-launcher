@@ -1,0 +1,230 @@
+package com.ruben.launcherruby.ui.settings
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SettingsHierarchyStylerContractTest {
+    private val source = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsHierarchyStyler.kt"
+    ).readText()
+
+    @Test
+    fun commonEntryNormalizesBlocksBeforeControlsAndContrastStartsUnpreserved() {
+        assertExactDirectStatements(
+            "applyCommonTabStyle",
+            """
+                normalizeDirectBlocks(root)
+                normalizeSettingsControls(root)
+            """.trimIndent()
+        )
+        assertExactDirectStatements(
+            "applyLightThemeContrast",
+            "adjustLightThemeContrast(root, preserveSurfaceText = false)"
+        )
+    }
+
+    @Test
+    fun directBlocksPreserveRootSelectionPaddingMarginsAndSubtabExclusion() {
+        val body = method("normalizeDirectBlocks")
+
+        assertOrdered(
+            body,
+            "is ScrollView -> root.getChildAt(0) as? LinearLayout",
+            "is LinearLayout -> root",
+            "else -> null",
+            "val horizontalPadding = dp(20)",
+            "if (content.paddingStart < horizontalPadding || content.paddingEnd < horizontalPadding)",
+            "maxOf(content.paddingStart, horizontalPadding)",
+            "content.paddingTop",
+            "maxOf(content.paddingEnd, horizontalPadding)",
+            "maxOf(content.paddingBottom, dp(28))",
+            "content.children.forEach"
+        )
+        assertOrdered(
+            body,
+            "if (child !is LinearLayout || child.background != null) return@forEach",
+            "if (child.tag == TAG_SUBTAB_BAR) return@forEach",
+            "if (child.layoutParams.width != ViewGroup.LayoutParams.MATCH_PARENT) return@forEach",
+            "child.background = controls.settingsCardBackground()",
+            "maxOf(child.paddingStart, dp(18))",
+            "maxOf(child.paddingTop, dp(16))",
+            "maxOf(child.paddingEnd, dp(18))",
+            "maxOf(child.paddingBottom, dp(16))",
+            "layoutParams.bottomMargin = maxOf(layoutParams.bottomMargin, dp(14))",
+            "child.layoutParams = layoutParams"
+        )
+    }
+
+    @Test
+    fun controlTraversalStylesParentThenEveryChildFromZeroToChildCount() {
+        val body = method("normalizeSettingsControls")
+
+        assertOrdered(
+            body,
+            "controls.normalizeSettingsControl(view)",
+            "if (view is ViewGroup)",
+            "for (index in 0 until view.childCount)",
+            "normalizeSettingsControls(view.getChildAt(index))"
+        )
+        assertTokensOnce(body, "view.minHeight", expectedCount = 0)
+    }
+
+    @Test
+    fun contrastStylesParentAndDividerBeforeTextOrEveryChild() {
+        val body = method("adjustLightThemeContrast")
+
+        assertOrdered(
+            body,
+            "controls.applyContrastControlStyles(view)",
+            "adjustLightThemeDivider(view)",
+            "is TextView -> adjustLightThemeText(view, preserveSurfaceText)",
+            "val preserveChildText = controls.backgroundColor(view)?.let",
+            "ThemeManager.luminance(it) < DARK_SURFACE_LUMINANCE",
+            "?: preserveSurfaceText",
+            "for (index in 0 until view.childCount)",
+            "adjustLightThemeContrast(view.getChildAt(index), preserveChildText)"
+        )
+    }
+
+    @Test
+    fun textTagsAndEarlyReturnsPreserveSectionAndDarkSurfaceBehavior() {
+        val body = method("adjustLightThemeText")
+
+        assertOrdered(
+            body,
+            "if (textView.tag == TAG_KEEP_LIGHT_TEXT && (!isLightThemeActive() || preserveSurfaceText))",
+            "textView.setTextColor(Color.WHITE)",
+            "return",
+            "if (textView.tag == TAG_SECTION_TAB)",
+            "textView.setTextColor(controls.sectionTabTextColor(textView.isSelected))",
+            "return",
+            "if (preserveSurfaceText) return",
+            "if (textView.background != null) return",
+            "val actual = textView.currentTextColor",
+            "val alpha = Color.alpha(actual)"
+        )
+    }
+
+    @Test
+    fun lightAndDarkTextBranchesPreserveThresholdsManagedColorsAndAlpha() {
+        val body = method("adjustLightThemeText")
+
+        assertOrdered(
+            body,
+            "if (isLightThemeActive())",
+            "if (ThemeManager.luminance(actual) < LIGHT_LUMINANCE_THRESHOLD) return",
+            "val palette = activePalette() ?: return",
+            "if (alpha < LIGHT_ALPHA_SEMITRANSPARENT)",
+            "palette.textSecondary",
+            "else",
+            "palette.textPrimary",
+            "Color.argb(",
+            "alpha.coerceAtLeast(LIGHT_ALPHA_MIN)",
+            "Color.red(base)",
+            "Color.green(base)",
+            "Color.blue(base)",
+            "else if (isManagedLightTextColor(actual))",
+            "textView.setTextColor(Color.argb(alpha, 255, 255, 255))"
+        )
+    }
+
+    @Test
+    fun managedLightColorsCompareRgbOfBothPaletteTextColors() {
+        val body = method("isManagedLightTextColor")
+
+        assertOrdered(
+            body,
+            "val palette = SettingsPalettePolicy.forTheme(\"Light\") ?: return false",
+            "val red = Color.red(color)",
+            "val green = Color.green(color)",
+            "val blue = Color.blue(color)",
+            "red == Color.red(palette.textPrimary)",
+            "green == Color.green(palette.textPrimary)",
+            "blue == Color.blue(palette.textPrimary)",
+            "red == Color.red(palette.textSecondary)",
+            "green == Color.green(palette.textSecondary)",
+            "blue == Color.blue(palette.textSecondary)"
+        )
+    }
+
+    @Test
+    fun dividerRecognizesEitherOnePixelDimensionAndUsesCurrentTheme() {
+        val body = method("adjustLightThemeDivider")
+
+        assertOrdered(
+            body,
+            "val layoutParams = view.layoutParams ?: return",
+            "if (layoutParams.height == 1 || layoutParams.width == 1)",
+            "controls.styleDivider(view, isLightThemeActive())"
+        )
+    }
+
+    @Test
+    fun hierarchyConstantsPreserveTagsLuminanceAndAlphaThresholds() {
+        val constants = KotlinSourceContract.rawLambdaBodyAfter(source, "private companion object")
+        listOf(
+            "TAG_SECTION_TAB = \"settings_section_tab\"",
+            "TAG_SUBTAB_BAR = \"settings_subtab_bar\"",
+            "TAG_KEEP_LIGHT_TEXT = \"settings_keep_light_text\"",
+            "LIGHT_ALPHA_SEMITRANSPARENT = 210",
+            "LIGHT_ALPHA_MIN = 180",
+            "LIGHT_LUMINANCE_THRESHOLD = 0.7",
+            "DARK_SURFACE_LUMINANCE = 0.45"
+        ).forEach { constant -> assertTokensOnce(constants, constant) }
+    }
+
+    @Test
+    fun hierarchyUsesPalettePolicyAndPreservesExactThemeLookupAndDpFormula() {
+        assertExactDirectStatements(
+            "activePalette",
+            "SettingsPalettePolicy.forTheme(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME))"
+        )
+        assertExactDirectStatements(
+            "isLightThemeActive",
+            "profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) == \"Light\""
+        )
+        assertExactDirectStatements(
+            "dp",
+            "(value * context.resources.displayMetrics.density).toInt()"
+        )
+    }
+
+    private fun method(name: String) = KotlinSourceContract.rawMethodBody(source, name)
+
+    private fun assertExactDirectStatements(name: String, expected: String) {
+        assertEquals(
+            "$name direct statements changed",
+            KotlinSourceContract.functionalTokens(expected),
+            KotlinSourceContract.functionalTokens(KotlinSourceContract.directRawMethodStatements(source, name))
+        )
+    }
+
+    private fun assertTokensOnce(scope: String, expected: String, expectedCount: Int = 1) {
+        assertEquals(
+            "Unexpected token count for: $expected",
+            expectedCount,
+            KotlinSourceContract.tokenOccurrences(scope, expected)
+        )
+    }
+
+    private fun assertOrdered(scope: String, vararg expected: String) {
+        val tokens = KotlinSourceContract.functionalTokens(scope)
+        var cursor = 0
+        expected.forEach { statement ->
+            val wanted = KotlinSourceContract.functionalTokens(statement)
+            val index = tokens.indexOfSubsequence(wanted, cursor)
+            assertTrue("Missing or out of order: $statement", index >= cursor)
+            cursor = index + wanted.size
+        }
+    }
+
+    private fun List<String>.indexOfSubsequence(wanted: List<String>, start: Int): Int {
+        if (wanted.isEmpty()) return start
+        for (index in start..size - wanted.size) {
+            if (subList(index, index + wanted.size) == wanted) return index
+        }
+        return -1
+    }
+}

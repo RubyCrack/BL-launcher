@@ -114,4 +114,23 @@ class KotlinSourceContractTest {
             it.contains("selectMode(\"static\", true)")
         })
     }
+
+    @Test
+    fun rawExpressionBodyPreservesLiteralAndStopsBeforeCompanionObject() {
+        val source = """
+            fun isLight(): Boolean =
+                prefs.getString("theme") == "Light"
+
+            private companion object {
+                const val VALUE = 1
+            }
+        """.trimIndent()
+
+        assertEquals(
+            KotlinSourceContract.functionalTokens("prefs.getString(\"theme\") == \"Light\""),
+            KotlinSourceContract.functionalTokens(
+                KotlinSourceContract.directRawMethodStatements(source, "isLight")
+            )
+        )
+    }
 }

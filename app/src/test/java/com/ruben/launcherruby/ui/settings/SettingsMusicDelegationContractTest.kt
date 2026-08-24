@@ -474,6 +474,14 @@ internal object KotlinSourceContract {
         val declaration = Regex("\\bfun\\s+${Regex.escape(name)}\\s*\\(").find(executable)
             ?: error("Missing method $name")
         val openingBrace = executable.indexOf('{', declaration.range.last)
+        val expressionStart = executable.indexOf('=', declaration.range.last)
+        if (expressionStart >= 0 && (openingBrace < 0 || expressionStart < openingBrace)) {
+            val nextMember = Regex(
+                "\\n\\s*(?:(?:private|internal|public|protected)\\s+)?" +
+                    "(?:fun\\s+|companion\\s+object\\b)"
+            ).find(executable, expressionStart + 1)
+            return source.substring(expressionStart, nextMember?.range?.first ?: source.length)
+        }
         require(openingBrace >= 0) { "Missing body for method $name" }
         val closingBrace = closingBraceIndex(executable, openingBrace)
         return source.substring(openingBrace, closingBrace + 1)
@@ -609,6 +617,15 @@ internal object KotlinSourceContract {
 
     fun directMethodStatements(source: String, name: String): String =
         directStatements(methodBody(source, name))
+
+    fun directRawMethodStatements(source: String, name: String): String {
+        val body = rawMethodBody(source, name)
+        return if (body.trimStart().startsWith("=") && '{' !in code(body)) {
+            body.substringAfter('=')
+        } else {
+            directStatements(body)
+        }
+    }
 
     fun directStatements(block: String): String {
         val executable = code(block)

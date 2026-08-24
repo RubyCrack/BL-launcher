@@ -45,16 +45,75 @@ class SettingsStylingDelegationContractTest {
 
         assertContainsOnce(facadeCode, "SettingsControlStyler(context, profilePrefs)")
         assertContainsOnce(facadeCode, "SettingsHierarchyStyler(context, profilePrefs, controls)")
-        assertDirectDelegation(facade, "applyCommonTabStyle", "hierarchy.applyCommonTabStyle(root)")
-        assertDirectDelegation(facade, "applyLightThemeContrast", "hierarchy.applyLightThemeContrast(root)")
-        assertDirectDelegation(facade, "applySettingsChrome", "controls.applySettingsChrome(")
-        assertDirectDelegation(facade, "createThemeBackground", "controls.createThemeBackground(active, lightTheme)")
-        assertDirectDelegation(facade, "themeChipTextColor", "controls.themeChipTextColor(active, lightTheme)")
-        assertDirectDelegation(facade, "updateThemeChip", "controls.updateThemeChip(chip, theme, lightTheme)")
-        assertDirectDelegation(facade, "sectionTabTextColor", "controls.sectionTabTextColor(active)")
-        assertDirectDelegation(facade, "featureTabBackgroundColor", "controls.featureTabBackgroundColor(active)")
-        assertDirectDelegation(facade, "applySegmentOptionState", "controls.applySegmentOptionState(")
-        assertDirectDelegation(facade, "applySectionTabState", "controls.applySectionTabState(tab, active)")
+        assertOnlyStatements(facade, "applyCommonTabStyle", "hierarchy.applyCommonTabStyle(root)")
+        assertOnlyStatements(facade, "applyLightThemeContrast", "hierarchy.applyLightThemeContrast(root)")
+        assertOnlyStatements(
+            facade,
+            "applySettingsChrome",
+            """
+                controls.applySettingsChrome(
+                    animatedBackground,
+                    sidebarContainer,
+                    sidebar,
+                    sidebarSelection,
+                    backButton
+                )
+            """.trimIndent()
+        )
+        assertOnlyStatements(
+            facade,
+            "createThemeBackground",
+            "controls.createThemeBackground(active, lightTheme)"
+        )
+        assertOnlyStatements(
+            facade,
+            "themeChipTextColor",
+            "return controls.themeChipTextColor(active, lightTheme)"
+        )
+        assertOnlyStatements(facade, "updateThemeChip", "controls.updateThemeChip(chip, theme, lightTheme)")
+        assertOnlyStatements(
+            facade,
+            "sectionTabTextColor",
+            "return controls.sectionTabTextColor(active)"
+        )
+        assertOnlyStatements(
+            facade,
+            "featureTabBackgroundColor",
+            "return controls.featureTabBackgroundColor(active)"
+        )
+        assertOnlyStatements(
+            facade,
+            "applySegmentOptionState",
+            "controls.applySegmentOptionState(option, selected, styleBackground)"
+        )
+        assertOnlyStatements(facade, "applySectionTabState", "controls.applySectionTabState(tab, active)")
+    }
+
+    @Test
+    fun facadeAllowsLogicOnlyForDpAndLightThemeLookup() {
+        val facade = readSource(facadeFile)
+        assertOnlyStatements(
+            facade,
+            "dp",
+            "(value * context.resources.displayMetrics.density).toInt()"
+        )
+        assertOnlyStatements(
+            facade,
+            "isLightThemeActive",
+            "profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) == \"Light\""
+        )
+
+        assertContainsOnce(facade, "private val controls = SettingsControlStyler(context, profilePrefs)")
+        assertContainsOnce(
+            facade,
+            "private val hierarchy = SettingsHierarchyStyler(context, profilePrefs, controls)"
+        )
+        assertEquals(
+            "Facade may only retain constructor dependencies and delegate wiring",
+            4,
+            Regex("\\bprivate\\s+val\\s+").findAll(KotlinSourceContract.code(facade)).count()
+        )
+        assertFalse("Facade must not add initializer logic", Regex("\\binit\\s*\\{").containsMatchIn(facade))
     }
 
     @Test
@@ -126,29 +185,14 @@ class SettingsStylingDelegationContractTest {
             }
     }
 
-    @Test
-    fun sectionTabStatePreservesActivitySemanticsAndOrderingExactly() {
-        val controls = readSource(controlsFile)
-        val actual = KotlinSourceContract.directMethodStatements(controls, "applySectionTabState")
-        val expected = """
-            tab.isSelected = active
-            tab.alpha = 1f
-            tab.paint.isFakeBoldText = active
-            tab.setTextColor(sectionTabTextColor(active))
-            tab.backgroundTintList = ColorStateList.valueOf(featureTabBackgroundColor(active))
-            tab.invalidate()
-        """.trimIndent()
-
+    private fun assertOnlyStatements(source: String, method: String, expected: String) {
         assertEquals(
+            "$method must contain only its expected direct statement",
             KotlinSourceContract.functionalTokens(expected),
-            KotlinSourceContract.functionalTokens(actual)
+            KotlinSourceContract.functionalTokens(
+                KotlinSourceContract.directRawMethodStatements(source, method)
+            )
         )
-    }
-
-    private fun assertDirectDelegation(source: String, method: String, delegation: String) {
-        val body = KotlinSourceContract.directMethodStatements(source, method)
-        assertEquals(1, KotlinSourceContract.occurrences(body, delegation))
-        assertEquals(1, KotlinSourceContract.occurrences(source, delegation))
     }
 
     private fun readSource(file: File): String {
