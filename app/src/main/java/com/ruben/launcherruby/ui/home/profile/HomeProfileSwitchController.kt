@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.ui.home.profile
 
 import android.app.Activity
-import android.content.Intent
 import android.widget.ImageView
 import android.widget.Toast
 import com.ruben.launcherruby.R
@@ -9,7 +8,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
-import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.image.ImageDecode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -40,7 +39,7 @@ internal class HomeProfileSwitchController(
         val photoPath = HomeProfileSwitchPolicy.photoPathForProfile(currentProfile, papaPhoto, rubenPhoto)
 
         if (photoPath.isNullOrBlank()) {
-            button.setImageResource(R.drawable.ic_sidebar_user)
+            setFallbackIcon(button)
             return
         }
 
@@ -50,12 +49,21 @@ internal class HomeProfileSwitchController(
                 ImageDecode.decodeForDisplay(photoPath, targetPx)
             }
             if (bitmap != null && !activity.isFinishing && !activity.isDestroyed) {
+                button.setPadding(0, 0, 0, 0)
+                button.scaleType = ImageView.ScaleType.CENTER_CROP
                 button.imageTintList = null
                 button.setImageBitmap(bitmap)
             } else {
-                button.setImageResource(R.drawable.ic_sidebar_user)
+                setFallbackIcon(button)
             }
         }
+    }
+
+    private fun setFallbackIcon(button: ImageView) {
+        val pad = (button.resources.displayMetrics.density * 14).toInt()
+        button.setPadding(pad, pad, pad, pad)
+        button.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        button.setImageResource(R.drawable.ic_sidebar_user)
     }
 
     fun toggleProfile() {
@@ -77,16 +85,11 @@ internal class HomeProfileSwitchController(
         profilePrefs.setActiveProfile(nextProfile)
         sessionCoordinator.activate(nextProfile)
 
-        Toast.makeText(
+        AlertUtils.show(
             activity,
-            activity.getString(R.string.perfil_cambiado, name),
-            Toast.LENGTH_SHORT
-        ).show()
+            activity.getString(R.string.perfil_cambiado, name)
+        )
 
-        val intent = Intent(activity, HomeActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-        activity.startActivity(intent)
-        activity.finish()
+        activity.recreate()
     }
 }

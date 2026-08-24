@@ -4,30 +4,21 @@ import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
+import com.ruben.launcherruby.R
 
 object AlertUtils {
 
-    // Handler singleton: una sola instancia por vida del proceso.
-    // Evita alocar Handler en cada llamada — barato pero no gratuito en Android 9.
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /**
-     * Muestra un Toast de forma segura desde cualquier hilo.
-     *
-     * v3.0 — eliminado el custom Toast con LayoutInflater:
-     *   - inflate() sobre eMMC lento puede costar 8–20 ms → jank garantizado
-     *     si coincide con un frame en el AC8257.
-     *   - Toast.view está deprecado desde API 30 y roto en varias ROMs chinas.
-     *   - El custom layout no justifica el coste en un entorno automotriz donde
-     *     la prioridad es frametime estable, no estética del Toast.
-     *
-     * Si se necesita un aviso visual más elaborado, usar una View overlay ligera
-     * gestionada por la Activity (sin inflation por evento).
-     *
-     * WeakReference eliminada: mainHandler.post() se despacha en el siguiente
-     * ciclo del Main Looper (~1 frame). El riesgo de leak por retener el context
-     * esos microsegundos es teórico. La complejidad añadida no compensa.
+     * Muestra un aviso con estilo dark glassmorphism acorde a la estética del Launcher.
+     * Seguro para llamar desde cualquier hilo o contexto.
      */
     fun show(context: Context?, message: String, iconRes: Int = 0) {
         if (context == null) return
@@ -38,9 +29,32 @@ object AlertUtils {
             if (context is Activity && (context.isFinishing || context.isDestroyed)) return@post
 
             try {
-                Toast.makeText(appCtx, message, Toast.LENGTH_SHORT).show()
+                val inflater = LayoutInflater.from(context)
+                val layout = inflater.inflate(R.layout.layout_custom_toast, null)
+                val txtMessage = layout.findViewById<TextView>(R.id.txtToastMessage)
+                val imgIcon = layout.findViewById<ImageView>(R.id.imgToastIcon)
+
+                txtMessage.text = message
+                if (iconRes != 0) {
+                    imgIcon.setImageResource(iconRes)
+                    imgIcon.visibility = View.VISIBLE
+                } else {
+                    imgIcon.visibility = View.GONE
+                }
+
+                @Suppress("DEPRECATION")
+                val toast = Toast(appCtx).apply {
+                    duration = Toast.LENGTH_SHORT
+                    view = layout
+                    setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, 100)
+                }
+                toast.show()
             } catch (_: Exception) {
-                // Silencioso
+                try {
+                    Toast.makeText(appCtx, message, Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                    // Silencioso
+                }
             }
         }
     }

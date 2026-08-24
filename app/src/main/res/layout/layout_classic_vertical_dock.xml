@@ -88,9 +88,10 @@
             android:layout_marginTop="16dp"
             android:background="@drawable/bg_classic_dock_button"
             android:contentDescription="@string/user_active_profile"
-            android:padding="14dp"
             android:scaleType="centerInside"
-            app:shapeAppearanceOverlay="@style/ShapeAppearance.MaterialComponents.SmallComponent"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.BL.Circle"
+            app:strokeWidth="1.5dp"
+            app:strokeColor="#33FFFFFF"
             app:srcCompat="@drawable/ic_sidebar_user"
             app:tint="@color/classic_text_primary" />
     </LinearLayout>

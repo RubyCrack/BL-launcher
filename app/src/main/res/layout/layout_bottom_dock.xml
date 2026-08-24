@@ -118,9 +118,10 @@
             android:layout_weight="1"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/user_active_profile"
-            android:padding="14dp"
             android:scaleType="centerInside"
-            app:shapeAppearanceOverlay="@style/ShapeAppearance.MaterialComponents.SmallComponent"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.BL.Circle"
+            app:strokeWidth="1.5dp"
+            app:strokeColor="#33FFFFFF"
             app:srcCompat="@drawable/ic_sidebar_user"
             app:tint="#AAFFFFFF"/>
         </LinearLayout>
