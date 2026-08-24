@@ -22,6 +22,32 @@ object NavigationNotificationParser {
         """\s+(?:dentro\s+de|en|in|within)\s*$""",
         RegexOption.IGNORE_CASE
     )
+    private val KNOWN_ALERT = Regex(
+        """\broad\s+hazard\b|\bhazard\s+(?:ahead|reported|on|at|in|near)\b|\b(?:heavy|slow|stopped)\s+traffic\b|\btraffic\s+(?:ahead|reported|jam|congestion|on|at|in|near)\b|\bpolice\s+(?:ahead|reported|on|at|in|near)\b|\b(?:stopped|stalled|disabled)\s+vehicle\b|\bvehicle\s+(?:stopped|stalled|disabled)\b|\b(?:accident|crash)\s*(?:(?:ahead|reported|on|at|in|near)\b|[:,;-])|\bpeligro\s+(?:en|reportado|cerca|delante)\b|\btr[aá]fico\s+(?:intenso|denso|detenido|lento|en|cerca|delante)\b|\bpolic[ií]a\s+(?:reportada|reportado|en|cerca|delante)\b|\b(?:veh[ií]culo|coche)\s+(?:detenido|parado|averiado)\b|\b(?:accidente|choque)\s*(?:(?:reportado|en|cerca|delante)\b|[:,;-])""",
+        RegexOption.IGNORE_CASE
+    )
+    private val KNOWN_ALERT_LABEL = Regex(
+        """\s*(?:road\s+hazard|hazard|traffic|police|accident|crash|peligro|tr[aá]fico|polic[ií]a|accidente|choque)\s*[.!]?\s*""",
+        RegexOption.IGNORE_CASE
+    )
+    private val ROUNDABOUT_ROUTE = Regex(
+        """\b(?:rotonda|glorieta|roundabout)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val UTURN_ROUTE = Regex(
+        """\b(?:cambio\s+de\s+sentido|media\s+vuelta|u-turn|giro\s+de\s+180)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val MERGE_ROUTE = Regex(
+        """\b(?:merge|incorp[oó]rate|incorp[oó]rese)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val LEFT_ROUTE = directionalRouteRegex("left", "izquierda")
+    private val RIGHT_ROUTE = directionalRouteRegex("right", "derecha")
+    private val STRAIGHT_ROUTE = Regex(
+        """\b(?:straight|recto)\b|\b(?:continue|go)\s+(?:straight|on|onto|along|toward|towards|for)\b|\b(?:contin[uú]a|sigue)\s+(?:recto|por|en|hacia)\b|\bhead\s+(?:straight|north(?:east|west)?|south(?:east|west)?|east|west|on|onto|along|toward|towards)\b""",
+        RegexOption.IGNORE_CASE
+    )
 
     fun parse(title: String?, text: String?, sub: String?, big: String?): NavigationState.State? =
         (parseResult(title, text, sub, big) as? NavigationParseResult.Success)?.state
@@ -39,6 +65,8 @@ object NavigationNotificationParser {
         if (fields.isEmpty()) return NavigationParseResult.NotNavigation
 
         val allText = fields.joinToString(" ")
+        if (fields.any(::isKnownAlert)) return NavigationParseResult.NotNavigation
+
         val distance = fields.firstNotNullOfOrNull { DISTANCE.find(it)?.value }?.normalizeSpaces().orEmpty()
         val eta = fields.firstNotNullOfOrNull { CLOCK.find(it)?.value }
             ?: fields.firstNotNullOfOrNull { MINUTES.find(it)?.value }
@@ -65,12 +93,13 @@ object NavigationNotificationParser {
                 NavigationParseResult.NotNavigation
             }
         }
-        if (instruction.isBlank() && !hasManeuverEvidence) {
+        if (instruction.isBlank()) {
             return NavigationParseResult.Malformed(
                 NavigationParseResult.Malformed.Reason.MISSING_INSTRUCTION,
                 fieldShape
             )
         }
+        if (!hasManeuverEvidence) return NavigationParseResult.NotNavigation
 
         return success(maneuver, distance, instruction, eta)
     }
@@ -91,26 +120,25 @@ object NavigationNotificationParser {
     )
 
     private fun inferManeuver(value: String): NavigationState.Maneuver {
-        val t = value.lowercase()
         return when {
-            t.containsAny("rotonda", "glorieta", "roundabout") -> NavigationState.Maneuver.ROUNDABOUT
-            t.containsAny("cambio de sentido", "media vuelta", "u-turn", "haz un giro de 180") -> NavigationState.Maneuver.UTURN
-            isExplicitArrival(t) -> NavigationState.Maneuver.DESTINATION
-            t.containsAny("incorpórate", "incorporate", "merge") -> NavigationState.Maneuver.STRAIGHT
-            t.containsAny("izquierda", "left") -> NavigationState.Maneuver.TURN_LEFT
-            t.containsAny("derecha", "right") -> NavigationState.Maneuver.TURN_RIGHT
-            t.containsAny(
-                "recto",
-                "continúa",
-                "continua",
-                "sigue",
-                "straight",
-                "continue",
-                "head"
-            ) -> NavigationState.Maneuver.STRAIGHT
+            ROUNDABOUT_ROUTE.containsMatchIn(value) -> NavigationState.Maneuver.ROUNDABOUT
+            UTURN_ROUTE.containsMatchIn(value) -> NavigationState.Maneuver.UTURN
+            isExplicitArrival(value) -> NavigationState.Maneuver.DESTINATION
+            MERGE_ROUTE.containsMatchIn(value) -> NavigationState.Maneuver.STRAIGHT
+            LEFT_ROUTE.containsMatchIn(value) -> NavigationState.Maneuver.TURN_LEFT
+            RIGHT_ROUTE.containsMatchIn(value) -> NavigationState.Maneuver.TURN_RIGHT
+            STRAIGHT_ROUTE.containsMatchIn(value) -> NavigationState.Maneuver.STRAIGHT
             else -> NavigationState.Maneuver.UNKNOWN
         }
     }
+
+    private fun directionalRouteRegex(english: String, spanish: String): Regex = Regex(
+        """\b(?:turn|bear)\s+(?:(?:slight|sharp)(?:ly)?\s+)?(?:to\s+the\s+)?$english\b|\b(?:slight|sharp)\s+$english\b|\bkeep\s+$english\b|\bexit\s+(?:to\s+the\s+)?$english\b|\b(?:take|use)\b[^.!?\n]{0,40}\bexit\b[^.!?\n]{0,20}\b$english\b|\b(?:gira|gire|giro|dobla|doble)\b[^.!?\n]{0,32}\b$spanish\b|\b(?:ligeramente|pronunciad[ao](?:mente)?)\s+(?:a\s+la\s+)?$spanish\b|\bmant[eé]n(?:te|gase)\s+(?:a\s+la\s+)?$spanish\b|\bsalida\s+(?:a\s+la\s+)?$spanish\b|\b(?:toma|tome|usa|utiliza|sal)\b[^.!?\n]{0,40}\b(?:salida\b[^.!?\n]{0,20})?$spanish\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun isKnownAlert(value: String): Boolean =
+        KNOWN_ALERT.containsMatchIn(value) || KNOWN_ALERT_LABEL.matches(value)
 
     private fun isExplicitArrival(value: String): Boolean = value.lowercase().containsAny(
         "has llegado",

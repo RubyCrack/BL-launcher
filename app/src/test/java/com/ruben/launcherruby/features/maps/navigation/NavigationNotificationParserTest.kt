@@ -47,6 +47,22 @@ class NavigationNotificationParserTest {
             maneuver = NavigationState.Maneuver.TURN_RIGHT,
             distance = "800 ft"
         )
+        assertSuccess(
+            title = "300 m",
+            text = "Exit right toward Centre",
+            sub = null,
+            big = null,
+            maneuver = NavigationState.Maneuver.TURN_RIGHT,
+            distance = "300 m"
+        )
+        assertSuccess(
+            title = "200 m",
+            text = "Turn right onto Police Street",
+            sub = null,
+            big = null,
+            maneuver = NavigationState.Maneuver.TURN_RIGHT,
+            distance = "200 m"
+        )
     }
 
     @Test
@@ -165,6 +181,91 @@ class NavigationNotificationParserTest {
                 sub = "12 min",
                 big = null
             )
+        )
+    }
+
+    @Test
+    fun rejectsKnownSpanishAndEnglishDistanceBearingAlerts() {
+        val alerts = listOf(
+            "Hazard ahead in 500 m",
+            "Peligro en la vía en 500 m",
+            "Heavy traffic at the roundabout in 1 mi",
+            "Tráfico intenso en la rotonda a 300 m",
+            "Police reported before turn right in 800 ft",
+            "Vehículo detenido a la derecha en 200 m",
+            "Accident near the roundabout in 2 km",
+            "Choque, gira a la izquierda en 400 m"
+        )
+
+        alerts.forEach { alert ->
+            assertEquals(
+                alert,
+                NavigationParseResult.NotNavigation,
+                NavigationNotificationParser.parseResult(
+                    title = "Google Maps",
+                    text = alert,
+                    sub = null,
+                    big = null
+                )
+            )
+        }
+    }
+
+    @Test
+    fun rejectsDistanceBearingNonRouteProseAndDoesNotMatchHeadInsideAhead() {
+        assertEquals(
+            NavigationParseResult.NotNavigation,
+            NavigationNotificationParser.parseResult(
+                title = "Google Maps",
+                text = "Picnic area ahead in 500 m",
+                sub = null,
+                big = null
+            )
+        )
+        assertEquals(
+            NavigationParseResult.NotNavigation,
+            NavigationNotificationParser.parseResult(
+                title = "Google Maps",
+                text = "Scenic viewpoint on the left",
+                sub = null,
+                big = null
+            )
+        )
+    }
+
+    @Test
+    fun preservesSlightAndSharpSpanishAndEnglishTurns() {
+        assertSuccess(
+            title = "200 m",
+            text = "Slight left onto Oak Street",
+            sub = null,
+            big = null,
+            maneuver = NavigationState.Maneuver.TURN_LEFT,
+            distance = "200 m"
+        )
+        assertSuccess(
+            title = "300 ft",
+            text = "Turn sharply right onto Main Street",
+            sub = null,
+            big = null,
+            maneuver = NavigationState.Maneuver.TURN_RIGHT,
+            distance = "300 ft"
+        )
+        assertSuccess(
+            title = "150 m",
+            text = "Gira ligeramente a la izquierda",
+            sub = null,
+            big = null,
+            maneuver = NavigationState.Maneuver.TURN_LEFT,
+            distance = "150 m"
+        )
+        assertSuccess(
+            title = "250 m",
+            text = "Giro pronunciado a la derecha",
+            sub = null,
+            big = null,
+            maneuver = NavigationState.Maneuver.TURN_RIGHT,
+            distance = "250 m"
         )
     }
 

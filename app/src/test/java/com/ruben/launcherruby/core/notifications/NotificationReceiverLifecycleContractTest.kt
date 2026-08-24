@@ -97,6 +97,18 @@ class NotificationReceiverLifecycleContractTest {
     }
 
     @Test
+    fun navigationPayloadBoundsEveryAndroidTextFieldBeforeCoordinatorUse() {
+        val payload = source.substringAfter("private fun toNavigationPayload")
+            .substringBefore("private fun applyNavigationDecision")
+
+        assertTrue(source.contains("NAVIGATION_PAYLOAD_FIELD_MAX_CHARS = 512"))
+        assertTrue(payload.contains("title = boundedNavigationPayloadText("))
+        assertTrue(payload.contains("text = boundedNavigationPayloadText("))
+        assertTrue(payload.contains("sub = boundedNavigationPayloadText("))
+        assertTrue(payload.contains("big = boundedNavigationPayloadText("))
+    }
+
+    @Test
     fun navigationGraceUsesOneReplaceableMainLooperCallbackAndMonotonicClock() {
         assertEquals(1, Regex("Handler\\(Looper\\.getMainLooper\\(\\)\\)").findAll(source).count())
         assertTrue(source.contains("private val navigationExpiryCallback = Runnable"))

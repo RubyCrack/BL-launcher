@@ -155,6 +155,42 @@ class NavigationNotificationCoordinatorTest {
     }
 
     @Test
+    fun unrelatedAlertNeverStealsOwnershipFromValidCandidate() {
+        val coordinator = NavigationNotificationCoordinator()
+        coordinator.onNotificationUpdated(mapsPayload(key = "maps"), nowMs = 100L)
+
+        val alert = coordinator.onNotificationUpdated(
+            wazeAlertPayload(key = "waze-alert"),
+            nowMs = 200L
+        )
+        val ownerRemoved = coordinator.onNotificationRemoved("maps")
+
+        assertSame(NavigationNotificationUpdate.Ignore, alert.update)
+        assertNull(alert.expiresAtMs)
+        assertFalse(alert.cancelExpiry)
+        assertSame(NavigationNotificationUpdate.Clear, ownerRemoved.update)
+    }
+
+    @Test
+    fun unrelatedOwnerAlertClearsWithoutStartingMalformedGrace() {
+        val coordinator = NavigationNotificationCoordinator()
+        coordinator.onNotificationUpdated(wazePayload(key = "owner"), nowMs = 100L)
+
+        val alert = coordinator.onNotificationUpdated(
+            wazeAlertPayload(key = "owner"),
+            nowMs = 200L
+        )
+
+        assertSame(NavigationNotificationUpdate.Clear, alert.update)
+        assertNull(alert.expiresAtMs)
+        assertTrue(alert.cancelExpiry)
+        assertSame(
+            NavigationNotificationUpdate.Ignore,
+            coordinator.onGraceExpired(nowMs = 15_200L).update
+        )
+    }
+
+    @Test
     fun removingOwnerDuringGraceClearsImmediatelyAndCancelsExpiry() {
         val coordinator = coordinatorInGrace(deadlineStartMs = 1_000L)
 
@@ -321,6 +357,16 @@ class NavigationNotificationCoordinatorTest {
         isOngoing = true,
         title = "Waze",
         text = "Gira a la derecha",
+        sub = null,
+        big = null
+    )
+
+    private fun wazeAlertPayload(key: String) = NavigationNotificationPayload(
+        key = key,
+        packageName = NavigationNotificationRouter.WAZE_PACKAGE,
+        isOngoing = true,
+        title = "Waze",
+        text = "Hazard ahead in 500 m",
         sub = null,
         big = null
     )

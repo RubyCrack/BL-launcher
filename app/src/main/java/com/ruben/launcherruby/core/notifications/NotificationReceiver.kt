@@ -21,6 +21,17 @@ import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationUpd
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 
+internal const val NAVIGATION_PAYLOAD_FIELD_MAX_CHARS = 512
+
+internal fun boundedNavigationPayloadText(value: CharSequence?): String? {
+    val stringValue = value?.toString() ?: return null
+    return if (stringValue.length <= NAVIGATION_PAYLOAD_FIELD_MAX_CHARS) {
+        stringValue
+    } else {
+        stringValue.substring(0, NAVIGATION_PAYLOAD_FIELD_MAX_CHARS)
+    }
+}
+
 class NotificationReceiver : NotificationListenerService() {
 
     private val navigationCoordinator = NavigationNotificationCoordinator()
@@ -109,10 +120,18 @@ class NotificationReceiver : NotificationListenerService() {
             key = sbn.key,
             packageName = sbn.packageName,
             isOngoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0,
-            title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
-            text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
-            sub = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
-            big = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
+            title = boundedNavigationPayloadText(
+                extras?.getCharSequence(Notification.EXTRA_TITLE)
+            ),
+            text = boundedNavigationPayloadText(
+                extras?.getCharSequence(Notification.EXTRA_TEXT)
+            ),
+            sub = boundedNavigationPayloadText(
+                extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)
+            ),
+            big = boundedNavigationPayloadText(
+                extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ),
             postedAtMillis = sbn.postTime
         )
     }

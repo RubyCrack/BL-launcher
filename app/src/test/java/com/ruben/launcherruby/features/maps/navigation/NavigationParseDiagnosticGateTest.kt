@@ -19,7 +19,7 @@ class NavigationParseDiagnosticGateTest {
     }
 
     @Test
-    fun changedSignatureIsAcceptedImmediatelyAndBecomesCurrentSignature() {
+    fun eachSignatureRetainsItsOwnRateLimitTimestamp() {
         val gate = NavigationParseDiagnosticGate()
         val maps = metadata()
         val waze = metadata(
@@ -29,19 +29,36 @@ class NavigationParseDiagnosticGateTest {
 
         assertTrue(gate.accept(maps, nowMs = 1_000L) != null)
         assertTrue(gate.accept(waze, nowMs = 1_001L) != null)
-        assertNull(gate.accept(waze, nowMs = 1_002L))
-        assertTrue(gate.accept(maps, nowMs = 1_003L) != null)
+        assertNull(gate.accept(maps, nowMs = 1_003L))
+        assertTrue(gate.accept(maps, nowMs = 31_000L) != null)
     }
 
     @Test
-    fun clockRollbackIsAcceptedOnceAndResetsTheRateLimitBaseline() {
+    fun clockRollbackAfterRejectedObservationClearsEverySignature() {
         val gate = NavigationParseDiagnosticGate()
-        val metadata = metadata()
+        val maps = metadata()
+        val waze = metadata(provider = NavigationNotificationProvider.WAZE)
 
-        assertTrue(gate.accept(metadata, nowMs = 10_000L) != null)
-        assertTrue(gate.accept(metadata, nowMs = 9_999L) != null)
-        assertNull(gate.accept(metadata, nowMs = 10_000L))
-        assertTrue(gate.accept(metadata, nowMs = 39_999L) != null)
+        assertTrue(gate.accept(maps, nowMs = 1_000L) != null)
+        assertNull(gate.accept(maps, nowMs = 2_000L))
+        assertTrue(gate.accept(waze, nowMs = 1_500L) != null)
+        assertTrue(gate.accept(maps, nowMs = 1_501L) != null)
+        assertNull(gate.accept(maps, nowMs = 1_502L))
+    }
+
+    @Test
+    fun leastRecentlyUsedSignatureIsEvictedAtThirtyTwoEntries() {
+        val gate = NavigationParseDiagnosticGate()
+        val signatures = (0..32).map(::metadataWithTitleLength)
+
+        signatures.take(32).forEach { signature ->
+            assertTrue(gate.accept(signature, nowMs = 0L) != null)
+        }
+        assertNull(gate.accept(signatures[0], nowMs = 1L))
+        assertTrue(gate.accept(signatures[32], nowMs = 2L) != null)
+
+        assertNull(gate.accept(signatures[0], nowMs = 3L))
+        assertTrue(gate.accept(signatures[1], nowMs = 3L) != null)
     }
 
     @Test
@@ -102,4 +119,20 @@ class NavigationParseDiagnosticGateTest {
             bigLength = 0
         )
     )
+
+    private fun metadataWithTitleLength(length: Int): NavigationMalformedMetadata =
+        NavigationMalformedMetadata(
+            provider = NavigationNotificationProvider.MAPS,
+            reason = NavigationParseResult.Malformed.Reason.MISSING_DISTANCE,
+            fieldShape = NavigationFieldShape(
+                titlePresent = true,
+                titleLength = length,
+                textPresent = false,
+                textLength = 0,
+                subPresent = false,
+                subLength = 0,
+                bigPresent = false,
+                bigLength = 0
+            )
+        )
 }
