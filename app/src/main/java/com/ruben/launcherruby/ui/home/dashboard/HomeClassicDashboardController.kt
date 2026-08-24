@@ -120,6 +120,7 @@ class HomeClassicDashboardController(
 
     fun renderWeather(state: WeatherUiState) {
         binding.txtWeatherTemperature.text = state.tempStr
+        binding.imgWeatherIcon.imageTintList = null
         binding.imgWeatherIcon.setImageResource(state.iconRes)
         binding.txtWeatherDescription.text = state.weatherDesc
         binding.txtWeatherCity.text = state.cityName
@@ -150,7 +151,6 @@ class HomeClassicDashboardController(
         binding.btnPlayPause.imageTintList = tint
         binding.btnVolumeDown.imageTintList = tint
         binding.btnVolumeUp.imageTintList = tint
-        binding.imgWeatherIcon.imageTintList = tint
         binding.txtWeatherCity.setTextColor(accent)
         binding.txtPhoneStatus.setTextColor(accent)
     }

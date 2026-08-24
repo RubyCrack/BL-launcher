@@ -91,6 +91,18 @@ class HomeClassicDashboardControllerContractTest {
     }
 
     @Test
+    fun weatherIconKeepsItsOwnSemanticVectorColors() {
+        val renderWeather = controller.substringAfter("fun renderWeather")
+            .substringBefore("fun onGnssSignal")
+        val applyThemeColors = controller.substringAfter("fun applyThemeColors")
+            .substringBefore("fun start")
+
+        assertTrue(renderWeather.contains("binding.imgWeatherIcon.imageTintList = null"))
+        assertTrue(renderWeather.contains("binding.imgWeatherIcon.setImageResource(state.iconRes)"))
+        assertFalse(applyThemeColors.contains("binding.imgWeatherIcon.imageTintList"))
+    }
+
+    @Test
     fun controllerBindsAndClearsConnectivitySettingsRows() {
         assertTrue(controller.contains("ClassicSettingsNavigator.from(context)"))
         assertTrue(controller.contains("binding.rowBluetooth.setOnClickListener"))
