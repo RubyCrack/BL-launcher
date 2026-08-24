@@ -219,8 +219,10 @@ background, widget style, and Canvas keys without implicitly rewriting them.
   Activity is finishing.
 - Unsupported or failed LED synchronization keeps the stored UI choice and
   follows the existing defensive hardware path.
-- Unknown stored mode values continue to normalize to their current safe
-  defaults.
+- Unknown stored modes preserve their current domain-specific fallback:
+  Motion/Canvas normalize to their existing defaults, an unknown night mode
+  renders no selected option with hour controls hidden, and any non-dynamic LED
+  mode renders the existing static controls.
 
 ## Testing
 
