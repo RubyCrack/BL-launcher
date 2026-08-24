@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.ui.settings
 
 import java.io.File
+import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertExactDirectStatements as assertOnlyStatements
+import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertExactSignature
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -117,6 +119,22 @@ class SettingsStylingDelegationContractTest {
     }
 
     @Test
+    fun facadeThemeForwardersPreserveExactDefaultsAndSignatures() {
+        val facade = readSource(facadeFile)
+
+        assertExactSignature(
+            facade,
+            "createThemeBackground",
+            "fun createThemeBackground(active: Boolean, lightTheme: Boolean = isLightThemeActive())"
+        )
+        assertExactSignature(
+            facade,
+            "themeChipTextColor",
+            "fun themeChipTextColor(active: Boolean, lightTheme: Boolean = isLightThemeActive()): Int"
+        )
+    }
+
+    @Test
     fun facadeContainsNoExtractedStylingOrTraversalImplementation() {
         val facade = KotlinSourceContract.code(readSource(facadeFile))
 
@@ -183,16 +201,6 @@ class SettingsStylingDelegationContractTest {
                 assertFalse("ControlStyler duplicates $lightColor", controls.contains(lightColor))
                 assertFalse("HierarchyStyler duplicates $lightColor", hierarchy.contains(lightColor))
             }
-    }
-
-    private fun assertOnlyStatements(source: String, method: String, expected: String) {
-        assertEquals(
-            "$method must contain only its expected direct statement",
-            KotlinSourceContract.functionalTokens(expected),
-            KotlinSourceContract.functionalTokens(
-                KotlinSourceContract.directRawMethodStatements(source, method)
-            )
-        )
     }
 
     private fun readSource(file: File): String {

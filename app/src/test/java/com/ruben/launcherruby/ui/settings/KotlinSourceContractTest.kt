@@ -133,4 +133,93 @@ class KotlinSourceContractTest {
             )
         )
     }
+
+    @Test
+    fun defaultParameterIsNotMistakenForBlockBodyExpression() {
+        val source = """
+            internal fun bind(enabled: Boolean = defaultEnabled()) {
+                render(enabled)
+            }
+        """.trimIndent()
+
+        assertEquals(
+            KotlinSourceContract.functionalTokens("{ render(enabled) }"),
+            KotlinSourceContract.functionalTokens(KotlinSourceContract.rawMethodBody(source, "bind"))
+        )
+    }
+
+    @Test
+    fun defaultParameterIsSeparateFromRealRunExpressionBody() {
+        val source = """
+            public inline fun bind(enabled: Boolean = defaultEnabled()) = run {
+                render(enabled)
+            }
+
+            private val nextMember = true
+        """.trimIndent()
+
+        assertEquals(
+            KotlinSourceContract.functionalTokens("= run { render(enabled) }"),
+            KotlinSourceContract.functionalTokens(KotlinSourceContract.rawMethodBody(source, "bind"))
+        )
+        assertEquals(
+            KotlinSourceContract.functionalTokens("render(enabled)"),
+            KotlinSourceContract.functionalTokens(
+                KotlinSourceContract.directRawMethodStatements(source, "bind")
+            )
+        )
+    }
+
+    @Test
+    fun rawSignaturePreservesDefaultAndExcludesBody() {
+        val source = """
+            internal fun bind(enabled: Boolean = defaultEnabled()): Int = run {
+                render(enabled)
+            }
+        """.trimIndent()
+
+        assertEquals(
+            KotlinSourceContract.functionalTokens(
+                "fun bind(enabled: Boolean = defaultEnabled()): Int"
+            ),
+            KotlinSourceContract.functionalTokens(
+                KotlinSourceContract.rawMethodSignature(source, "bind")
+            )
+        )
+    }
+
+    @Test
+    fun expressionBodyStopsBeforeModifiedFunctionMember() {
+        val source = """
+            fun first(value: Int = 1) = transform(value)
+
+            protected override fun second() {
+                consume()
+            }
+        """.trimIndent()
+
+        assertEquals(
+            KotlinSourceContract.functionalTokens("= transform(value)"),
+            KotlinSourceContract.functionalTokens(KotlinSourceContract.rawMethodBody(source, "first"))
+        )
+    }
+
+    @Test
+    fun directRawBlockStatementsPreserveStringLiterals() {
+        val source = """
+            fun resolve() {
+                val theme = policy.forTheme("Light")
+                return theme
+            }
+        """.trimIndent()
+
+        assertEquals(
+            KotlinSourceContract.functionalTokens(
+                "val theme = policy.forTheme(\"Light\") return theme"
+            ),
+            KotlinSourceContract.functionalTokens(
+                KotlinSourceContract.directRawMethodStatements(source, "resolve")
+            )
+        )
+    }
 }

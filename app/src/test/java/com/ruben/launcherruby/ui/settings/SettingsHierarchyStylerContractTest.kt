@@ -1,9 +1,12 @@
 package com.ruben.launcherruby.ui.settings
 
 import java.io.File
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertExactDirectStatements
+import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertNoTokens
+import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertOnlyMutations
+import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertOrdered
+import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertTokensOnce
 
 class SettingsHierarchyStylerContractTest {
     private val source = File(
@@ -13,6 +16,7 @@ class SettingsHierarchyStylerContractTest {
     @Test
     fun commonEntryNormalizesBlocksBeforeControlsAndContrastStartsUnpreserved() {
         assertExactDirectStatements(
+            source,
             "applyCommonTabStyle",
             """
                 normalizeDirectBlocks(root)
@@ -20,6 +24,7 @@ class SettingsHierarchyStylerContractTest {
             """.trimIndent()
         )
         assertExactDirectStatements(
+            source,
             "applyLightThemeContrast",
             "adjustLightThemeContrast(root, preserveSurfaceText = false)"
         )
@@ -55,6 +60,31 @@ class SettingsHierarchyStylerContractTest {
             "layoutParams.bottomMargin = maxOf(layoutParams.bottomMargin, dp(14))",
             "child.layoutParams = layoutParams"
         )
+        assertOnlyMutations(
+            body,
+            "content.setPadding(",
+            "content.setPadding(maxOf(content.paddingStart, horizontalPadding), content.paddingTop, maxOf(content.paddingEnd, horizontalPadding), maxOf(content.paddingBottom, dp(28)))"
+        )
+        assertOnlyMutations(
+            body,
+            "child.background =",
+            "child.background = controls.settingsCardBackground()"
+        )
+        assertOnlyMutations(
+            body,
+            "child.setPadding(",
+            "child.setPadding(maxOf(child.paddingStart, dp(18)), maxOf(child.paddingTop, dp(16)), maxOf(child.paddingEnd, dp(18)), maxOf(child.paddingBottom, dp(16)))"
+        )
+        assertOnlyMutations(
+            body,
+            "layoutParams.bottomMargin =",
+            "layoutParams.bottomMargin = maxOf(layoutParams.bottomMargin, dp(14))"
+        )
+        assertOnlyMutations(
+            body,
+            "child.layoutParams =",
+            "child.layoutParams = layoutParams"
+        )
     }
 
     @Test
@@ -68,7 +98,7 @@ class SettingsHierarchyStylerContractTest {
             "for (index in 0 until view.childCount)",
             "normalizeSettingsControls(view.getChildAt(index))"
         )
-        assertTokensOnce(body, "view.minHeight", expectedCount = 0)
+        assertNoTokens(body, "view.minHeight")
     }
 
     @Test
@@ -105,6 +135,15 @@ class SettingsHierarchyStylerContractTest {
             "val actual = textView.currentTextColor",
             "val alpha = Color.alpha(actual)"
         )
+        assertOnlyMutations(
+            body,
+            "textView.setTextColor(",
+            "textView.setTextColor(Color.WHITE)",
+            "textView.setTextColor(controls.sectionTabTextColor(textView.isSelected))",
+            "textView.setTextColor(Color.argb(alpha.coerceAtLeast(LIGHT_ALPHA_MIN), Color.red(base), Color.green(base), Color.blue(base)))",
+            "textView.setTextColor(Color.argb(alpha, 255, 255, 255))"
+        )
+        assertNoTokens(body, "textView.alpha =")
     }
 
     @Test
@@ -132,20 +171,17 @@ class SettingsHierarchyStylerContractTest {
 
     @Test
     fun managedLightColorsCompareRgbOfBothPaletteTextColors() {
-        val body = method("isManagedLightTextColor")
-
-        assertOrdered(
-            body,
-            "val palette = SettingsPalettePolicy.forTheme(\"Light\") ?: return false",
-            "val red = Color.red(color)",
-            "val green = Color.green(color)",
-            "val blue = Color.blue(color)",
-            "red == Color.red(palette.textPrimary)",
-            "green == Color.green(palette.textPrimary)",
-            "blue == Color.blue(palette.textPrimary)",
-            "red == Color.red(palette.textSecondary)",
-            "green == Color.green(palette.textSecondary)",
-            "blue == Color.blue(palette.textSecondary)"
+        assertExactDirectStatements(
+            source,
+            "isManagedLightTextColor",
+            """
+                val palette = SettingsPalettePolicy.forTheme("Light") ?: return false
+                val red = Color.red(color)
+                val green = Color.green(color)
+                val blue = Color.blue(color)
+                return (red == Color.red(palette.textPrimary) && green == Color.green(palette.textPrimary) && blue == Color.blue(palette.textPrimary)) ||
+                    (red == Color.red(palette.textSecondary) && green == Color.green(palette.textSecondary) && blue == Color.blue(palette.textSecondary))
+            """.trimIndent()
         )
     }
 
@@ -178,14 +214,17 @@ class SettingsHierarchyStylerContractTest {
     @Test
     fun hierarchyUsesPalettePolicyAndPreservesExactThemeLookupAndDpFormula() {
         assertExactDirectStatements(
+            source,
             "activePalette",
             "SettingsPalettePolicy.forTheme(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME))"
         )
         assertExactDirectStatements(
+            source,
             "isLightThemeActive",
             "profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) == \"Light\""
         )
         assertExactDirectStatements(
+            source,
             "dp",
             "(value * context.resources.displayMetrics.density).toInt()"
         )
@@ -193,38 +232,4 @@ class SettingsHierarchyStylerContractTest {
 
     private fun method(name: String) = KotlinSourceContract.rawMethodBody(source, name)
 
-    private fun assertExactDirectStatements(name: String, expected: String) {
-        assertEquals(
-            "$name direct statements changed",
-            KotlinSourceContract.functionalTokens(expected),
-            KotlinSourceContract.functionalTokens(KotlinSourceContract.directRawMethodStatements(source, name))
-        )
-    }
-
-    private fun assertTokensOnce(scope: String, expected: String, expectedCount: Int = 1) {
-        assertEquals(
-            "Unexpected token count for: $expected",
-            expectedCount,
-            KotlinSourceContract.tokenOccurrences(scope, expected)
-        )
-    }
-
-    private fun assertOrdered(scope: String, vararg expected: String) {
-        val tokens = KotlinSourceContract.functionalTokens(scope)
-        var cursor = 0
-        expected.forEach { statement ->
-            val wanted = KotlinSourceContract.functionalTokens(statement)
-            val index = tokens.indexOfSubsequence(wanted, cursor)
-            assertTrue("Missing or out of order: $statement", index >= cursor)
-            cursor = index + wanted.size
-        }
-    }
-
-    private fun List<String>.indexOfSubsequence(wanted: List<String>, start: Int): Int {
-        if (wanted.isEmpty()) return start
-        for (index in start..size - wanted.size) {
-            if (subList(index, index + wanted.size) == wanted) return index
-        }
-        return -1
-    }
 }

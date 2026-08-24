@@ -455,36 +455,40 @@ internal object KotlinSourceContract {
     fun normalize(source: String): String = code(source).replace(Regex("\\s+"), "")
 
     fun methodBody(source: String, name: String): String {
-        val executable = code(source)
-        val declaration = Regex("\\bfun\\s+${Regex.escape(name)}\\s*\\(").find(executable)
-            ?: error("Missing method $name")
-        val openingBrace = executable.indexOf('{', declaration.range.last)
-        val expressionStart = executable.indexOf('=', declaration.range.last)
-        if (expressionStart >= 0 && (openingBrace < 0 || expressionStart < openingBrace)) {
-            val nextMethod = Regex("\\n\\s*(?:(?:private|internal|public|protected)\\s+)?fun\\s+")
-                .find(executable, expressionStart + 1)
-            return executable.substring(expressionStart, nextMethod?.range?.first ?: executable.length)
-        }
-        require(openingBrace >= 0) { "Missing body for method $name" }
-        return bracedBlock(executable, openingBrace)
+        return code(rawMethodBody(source, name))
     }
 
     fun rawMethodBody(source: String, name: String): String {
         val executable = code(source)
         val declaration = Regex("\\bfun\\s+${Regex.escape(name)}\\s*\\(").find(executable)
             ?: error("Missing method $name")
-        val openingBrace = executable.indexOf('{', declaration.range.last)
-        val expressionStart = executable.indexOf('=', declaration.range.last)
+        val parametersStart = executable.indexOf('(', declaration.range.first)
+        val parametersEnd = closingDelimiterIndex(executable, parametersStart, '(', ')')
+        val openingBrace = executable.indexOf('{', parametersEnd + 1)
+        val expressionStart = executable.indexOf('=', parametersEnd + 1)
         if (expressionStart >= 0 && (openingBrace < 0 || expressionStart < openingBrace)) {
-            val nextMember = Regex(
-                "\\n\\s*(?:(?:private|internal|public|protected)\\s+)?" +
-                    "(?:fun\\s+|companion\\s+object\\b)"
-            ).find(executable, expressionStart + 1)
-            return source.substring(expressionStart, nextMember?.range?.first ?: source.length)
+            val bodyEnd = nextTopLevelMemberIndex(executable, expressionStart + 1) ?: source.length
+            return source.substring(expressionStart, bodyEnd)
         }
         require(openingBrace >= 0) { "Missing body for method $name" }
         val closingBrace = closingBraceIndex(executable, openingBrace)
         return source.substring(openingBrace, closingBrace + 1)
+    }
+
+    fun rawMethodSignature(source: String, name: String): String {
+        val executable = code(source)
+        val declaration = Regex("\\bfun\\s+${Regex.escape(name)}\\s*\\(").find(executable)
+            ?: error("Missing method $name")
+        val parametersStart = executable.indexOf('(', declaration.range.first)
+        val parametersEnd = closingDelimiterIndex(executable, parametersStart, '(', ')')
+        val openingBrace = executable.indexOf('{', parametersEnd + 1)
+        val expressionStart = executable.indexOf('=', parametersEnd + 1)
+        val bodyStart = when {
+            expressionStart >= 0 && (openingBrace < 0 || expressionStart < openingBrace) -> expressionStart
+            openingBrace >= 0 -> openingBrace
+            else -> error("Missing body for method $name")
+        }
+        return source.substring(declaration.range.first, bodyStart).trimEnd()
     }
 
     fun lambdaBodyAfter(source: String, anchor: String): String {
@@ -623,8 +627,22 @@ internal object KotlinSourceContract {
         return if (body.trimStart().startsWith("=") && '{' !in code(body)) {
             body.substringAfter('=')
         } else {
-            directStatements(body)
+            directRawStatements(body)
         }
+    }
+
+    private fun directRawStatements(block: String): String {
+        val executable = code(block)
+        val direct = StringBuilder(block.length)
+        var depth = 0
+        executable.forEachIndexed { index, character ->
+            when (character) {
+                '{' -> depth++
+                '}' -> depth--
+                else -> if (depth == 1) direct.append(block[index])
+            }
+        }
+        return direct.toString()
     }
 
     fun directStatements(block: String): String {
@@ -673,6 +691,49 @@ internal object KotlinSourceContract {
         error("Unclosed block")
     }
 
+    private fun closingDelimiterIndex(
+        source: String,
+        openingIndex: Int,
+        opening: Char,
+        closing: Char
+    ): Int {
+        require(openingIndex >= 0 && source[openingIndex] == opening) { "Missing opening $opening" }
+        var depth = 0
+        for (index in openingIndex until source.length) {
+            when (source[index]) {
+                opening -> depth++
+                closing -> {
+                    depth--
+                    if (depth == 0) return index
+                }
+            }
+        }
+        error("Unclosed $opening")
+    }
+
+    private fun nextTopLevelMemberIndex(source: String, start: Int): Int? {
+        var braceDepth = 0
+        var parenthesisDepth = 0
+        var bracketDepth = 0
+        var index = start
+        while (index < source.length) {
+            when (source[index]) {
+                '{' -> braceDepth++
+                '}' -> braceDepth--
+                '(' -> parenthesisDepth++
+                ')' -> parenthesisDepth--
+                '[' -> bracketDepth++
+                ']' -> bracketDepth--
+                '\n', '\r' -> if (braceDepth == 0 && parenthesisDepth == 0 && bracketDepth == 0) {
+                    val candidate = index + 1
+                    if (TOP_LEVEL_MEMBER.matchesAt(source, candidate)) return index
+                }
+            }
+            index++
+        }
+        return null
+    }
+
     private fun decodeStringLiteral(value: String): String {
         val decoded = StringBuilder(value.length)
         var index = 0
@@ -713,4 +774,10 @@ internal object KotlinSourceContract {
         MULTILINE_STRING,
         CHARACTER
     }
+
+    private val TOP_LEVEL_MEMBER = Regex(
+        "[ \\t]*(?:(?:private|internal|public|protected|override|open|final|abstract|" +
+            "suspend|inline|tailrec|operator|infix|external|const|lateinit)\\s+)*" +
+            "(?:fun|val|var|companion\\s+object|class|object)\\b"
+    )
 }

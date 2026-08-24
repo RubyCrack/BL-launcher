@@ -1,9 +1,11 @@
 package com.ruben.launcherruby.ui.settings
 
 import java.io.File
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertExactDirectStatements
+import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertOnlyMutations
+import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertOrdered
+import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertTokensOnce
 
 class SettingsControlStylerContractTest {
     private val source = File(
@@ -34,6 +36,34 @@ class SettingsControlStylerContractTest {
             body,
             "backButton.background = roundedSurface(palette?.backSurface ?: DARK_BACK_SURFACE, radiusDp = 12, strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE)"
         )
+        assertOnlyMutations(
+            body,
+            "animatedBackground.setColores(",
+            "animatedBackground.setColores(palette.backgroundPrimary, palette.backgroundSecondary)"
+        )
+        assertOnlyMutations(
+            body,
+            "sidebarContainer.setCardBackgroundColor(",
+            "sidebarContainer.setCardBackgroundColor(palette?.sidebarSurface ?: DARK_SIDEBAR_SURFACE)"
+        )
+        assertOnlyMutations(body, "sidebarContainer.cardElevation =", "sidebarContainer.cardElevation = dp(2).toFloat()")
+        assertOnlyMutations(body, "sidebarContainer.radius =", "sidebarContainer.radius = dp(18).toFloat()")
+        assertOnlyMutations(
+            body,
+            "sidebarContainer.strokeColor =",
+            "sidebarContainer.strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE"
+        )
+        assertOnlyMutations(body, "sidebar.background =", "sidebar.background = null")
+        assertOnlyMutations(
+            body,
+            "sidebarSelection.background =",
+            "sidebarSelection.background = roundedSurface(palette?.sidebarSelection ?: DARK_SIDEBAR_SELECTION, radiusDp = 14)"
+        )
+        assertOnlyMutations(
+            body,
+            "backButton.background =",
+            "backButton.background = roundedSurface(palette?.backSurface ?: DARK_BACK_SURFACE, radiusDp = 12, strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE)"
+        )
     }
 
     @Test
@@ -57,11 +87,31 @@ class SettingsControlStylerContractTest {
             "selected -> { setColor(Color.BLACK) setStroke(dp(2), Color.WHITE) }",
             "else -> { setColor(DARK_INLINE_CONTROL_SURFACE) setStroke(0, Color.TRANSPARENT) }"
         ).forEach { branch -> assertTokensOnce(body, branch) }
+        assertOnlyMutations(body, "option.isSelected =", "option.isSelected = selected")
+        assertOnlyMutations(body, "option.setTextColor(", "option.setTextColor(style.textColor)")
+        assertOnlyMutations(body, "option.alpha =", "option.alpha = style.alpha")
+        assertOnlyMutations(
+            body,
+            "setColor(",
+            "setColor(palette.selectedSurface)",
+            "setColor(palette.controlSurface)",
+            "setColor(Color.BLACK)",
+            "setColor(DARK_INLINE_CONTROL_SURFACE)"
+        )
+        assertOnlyMutations(
+            body,
+            "setStroke(",
+            "setStroke(dp(1), palette.cardStroke)",
+            "setStroke(0, Color.TRANSPARENT)",
+            "setStroke(dp(2), Color.WHITE)",
+            "setStroke(0, Color.TRANSPARENT)"
+        )
     }
 
     @Test
     fun sectionTabStatePreservesAllSixMutationsExactly() {
         assertExactDirectStatements(
+            source,
             "applySectionTabState",
             """
                 tab.isSelected = active
@@ -93,6 +143,14 @@ class SettingsControlStylerContractTest {
             "if (active && palette == null) setStroke(CHIP_STROKE_ACTIVE_WIDTH, Color.WHITE)",
             "else if (palette != null) setStroke(CHIP_STROKE_LIGHT_WIDTH, palette.cardStroke)"
         )
+        assertOnlyMutations(background, "setColor(", "setColor(")
+        assertOnlyMutations(background, "cornerRadius =", "cornerRadius = CHIP_CORNER_RADIUS")
+        assertOnlyMutations(
+            background,
+            "setStroke(",
+            "setStroke(CHIP_STROKE_ACTIVE_WIDTH, Color.WHITE)",
+            "setStroke(CHIP_STROKE_LIGHT_WIDTH, palette.cardStroke)"
+        )
 
         listOf(
             "active && palette != null -> palette.textPrimary",
@@ -117,6 +175,16 @@ class SettingsControlStylerContractTest {
             "(chip.background as? GradientDrawable)?.apply",
             "applyThemeChipBackground(current, lightTheme)"
         )
+        assertOnlyMutations(
+            update,
+            "chip.setTextColor(",
+            "chip.setTextColor(themeChipTextColor(current, lightTheme))"
+        )
+        assertOnlyMutations(
+            update,
+            "applyThemeChipBackground(",
+            "applyThemeChipBackground(current, lightTheme)"
+        )
         assertOrdered(
             drawable,
             "val palette = SettingsPalettePolicy.forTheme(if (lightTheme) \"Light\" else null)",
@@ -128,6 +196,18 @@ class SettingsControlStylerContractTest {
             "setColor(palette?.controlSurface ?: DARK_CHIP_BG)",
             "if (palette != null) CHIP_STROKE_LIGHT_WIDTH else 0",
             "palette?.cardStroke ?: Color.TRANSPARENT"
+        )
+        assertOnlyMutations(
+            drawable,
+            "setColor(",
+            "setColor(palette?.selectedSurface ?: Color.BLACK)",
+            "setColor(palette?.controlSurface ?: DARK_CHIP_BG)"
+        )
+        assertOnlyMutations(
+            drawable,
+            "setStroke(",
+            "setStroke(if (palette != null) CHIP_STROKE_LIGHT_WIDTH else CHIP_STROKE_ACTIVE_WIDTH, palette?.cardStroke ?: Color.WHITE)",
+            "setStroke(if (palette != null) CHIP_STROKE_LIGHT_WIDTH else 0, palette?.cardStroke ?: Color.TRANSPARENT)"
         )
     }
 
@@ -163,6 +243,21 @@ class SettingsControlStylerContractTest {
             "view.includeFontPadding = false",
             "view.gravity = view.gravity or android.view.Gravity.CENTER_VERTICAL"
         )
+        assertOnlyMutations(
+            normalize,
+            "view.minHeight =",
+            "view.minHeight = maxOf(view.minHeight, dp(64))"
+        )
+        assertOnlyMutations(
+            normalize,
+            "view.includeFontPadding =",
+            "view.includeFontPadding = false"
+        )
+        assertOnlyMutations(
+            normalize,
+            "view.gravity =",
+            "view.gravity = view.gravity or android.view.Gravity.CENTER_VERTICAL"
+        )
         assertOrdered(
             contrast,
             "styleSettingsSurface(view)",
@@ -186,12 +281,40 @@ class SettingsControlStylerContractTest {
             "button.setTextColor(palette?.textPrimary ?: Color.WHITE)",
             "button.isAllCaps = false"
         )
+        assertOnlyMutations(
+            material,
+            "button.backgroundTintList =",
+            "button.backgroundTintList = ColorStateList.valueOf(palette?.controlSurface ?: DARK_BUTTON_SURFACE)"
+        )
+        assertOnlyMutations(
+            material,
+            "button.strokeColor =",
+            "button.strokeColor = ColorStateList.valueOf(palette?.cardStroke ?: DARK_SURFACE_STROKE)"
+        )
+        assertOnlyMutations(material, "button.strokeWidth =", "button.strokeWidth = dp(1)")
+        assertOnlyMutations(material, "button.cornerRadius =", "button.cornerRadius = dp(12)")
+        assertOnlyMutations(
+            material,
+            "button.setTextColor(",
+            "button.setTextColor(palette?.textPrimary ?: Color.WHITE)"
+        )
+        assertOnlyMutations(material, "button.isAllCaps =", "button.isAllCaps = false")
         assertOrdered(
             inline,
             "val palette = activePalette() ?: return",
             "val tint = textView.backgroundTintList?.defaultColor ?: return",
             "if (tint != DARK_INLINE_CONTROL_SURFACE) return",
             "textView.backgroundTintList = ColorStateList.valueOf(palette.controlSurface)",
+            "textView.setTextColor(palette.textPrimary)"
+        )
+        assertOnlyMutations(
+            inline,
+            "textView.backgroundTintList =",
+            "textView.backgroundTintList = ColorStateList.valueOf(palette.controlSurface)"
+        )
+        assertOnlyMutations(
+            inline,
+            "textView.setTextColor(",
             "textView.setTextColor(palette.textPrimary)"
         )
     }
@@ -219,6 +342,18 @@ class SettingsControlStylerContractTest {
             surface,
             "else -> roundedSurface(palette?.cardSurface ?: DARK_CARD_SURFACE, radiusDp = 14, strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE)"
         )
+        assertOnlyMutations(
+            surface,
+            "group.setTag(",
+            "group.setTag(R.id.tag_settings_surface_kind, it)"
+        )
+        assertOnlyMutations(surface, "group.background =", "group.background = when (kind)")
+        assertOnlyMutations(
+            surface,
+            "roundedSurface(",
+            "roundedSurface(palette?.controlSurface ?: DARK_CONTROL_SURFACE, radiusDp = 24, strokeColor = palette?.cardStroke ?: DARK_CONTROL_STROKE)",
+            "roundedSurface(palette?.cardSurface ?: DARK_CARD_SURFACE, radiusDp = 14, strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE)"
+        )
     }
 
     @Test
@@ -231,12 +366,34 @@ class SettingsControlStylerContractTest {
             method("styleDivider"),
             "view.setBackgroundColor(if (lightTheme) LIGHT_DIVIDER else DARK_DIVIDER)"
         )
+        assertOnlyMutations(
+            method("styleDivider"),
+            "view.setBackgroundColor(",
+            "view.setBackgroundColor(if (lightTheme) LIGHT_DIVIDER else DARK_DIVIDER)"
+        )
         assertOrdered(
             method("roundedSurface"),
             "GradientDrawable().apply",
             "setColor(color)",
             "cornerRadius = dp(radiusDp).toFloat()",
             "if (strokeColor != null) setStroke(dp(1), strokeColor)"
+        )
+        assertOnlyMutations(method("roundedSurface"), "setColor(", "setColor(color)")
+        assertOnlyMutations(
+            method("roundedSurface"),
+            "cornerRadius =",
+            "cornerRadius = dp(radiusDp).toFloat()"
+        )
+        assertOnlyMutations(
+            method("roundedSurface"),
+            "setStroke(",
+            "setStroke(dp(1), strokeColor)"
+        )
+
+        assertExactDirectStatements(
+            source,
+            "backgroundColor",
+            "backgroundColor(view.background)"
         )
 
         val backgroundColor = KotlinSourceContract.rawLambdaBodyAfter(
@@ -284,38 +441,4 @@ class SettingsControlStylerContractTest {
 
     private fun method(name: String) = KotlinSourceContract.rawMethodBody(source, name)
 
-    private fun assertExactDirectStatements(name: String, expected: String) {
-        assertEquals(
-            "$name direct statements changed",
-            KotlinSourceContract.functionalTokens(expected),
-            KotlinSourceContract.functionalTokens(KotlinSourceContract.directRawMethodStatements(source, name))
-        )
-    }
-
-    private fun assertTokensOnce(scope: String, expected: String) {
-        assertEquals(
-            "Expected exactly once: $expected",
-            1,
-            KotlinSourceContract.tokenOccurrences(scope, expected)
-        )
-    }
-
-    private fun assertOrdered(scope: String, vararg expected: String) {
-        val tokens = KotlinSourceContract.functionalTokens(scope)
-        var cursor = 0
-        expected.forEach { statement ->
-            val wanted = KotlinSourceContract.functionalTokens(statement)
-            val index = tokens.indexOfSubsequence(wanted, cursor)
-            assertTrue("Missing or out of order: $statement", index >= cursor)
-            cursor = index + wanted.size
-        }
-    }
-
-    private fun List<String>.indexOfSubsequence(wanted: List<String>, start: Int): Int {
-        if (wanted.isEmpty()) return start
-        for (index in start..size - wanted.size) {
-            if (subList(index, index + wanted.size) == wanted) return index
-        }
-        return -1
-    }
 }
