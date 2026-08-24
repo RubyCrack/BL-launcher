@@ -12,15 +12,19 @@ import android.os.Looper
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.ruben.launcherruby.features.maps.navigation.NavigationMalformedMetadata
 import com.ruben.launcherruby.features.maps.navigation.NavigationCoordinatorDecision
+import com.ruben.launcherruby.features.maps.navigation.NavigationParseDiagnosticGate
 import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationCoordinator
 import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationPayload
 import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationUpdate
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 
 class NotificationReceiver : NotificationListenerService() {
 
     private val navigationCoordinator = NavigationNotificationCoordinator()
+    private val navigationParseDiagnosticGate = NavigationParseDiagnosticGate()
     private val navigationExpiryHandler = Handler(Looper.getMainLooper())
     private val navigationExpiryCallback = Runnable {
         applyNavigationDecision(
@@ -83,6 +87,7 @@ class NotificationReceiver : NotificationListenerService() {
     private fun limpiarEstadoServicio() {
         cancelNavigationExpiry()
         unregisterScreenOnReceiver()
+        navigationParseDiagnosticGate.reset()
         navigationCoordinator.clear()
         NavigationState.clear()
         listenerState.disconnect()
@@ -113,6 +118,7 @@ class NotificationReceiver : NotificationListenerService() {
     }
 
     private fun applyNavigationDecision(decision: NavigationCoordinatorDecision) {
+        decision.malformedMetadata?.let(::logMalformedNavigationDiagnostic)
         if (decision.cancelExpiry) {
             cancelNavigationExpiry()
         }
@@ -123,6 +129,17 @@ class NotificationReceiver : NotificationListenerService() {
             NavigationNotificationUpdate.Clear -> NavigationState.clear()
             NavigationNotificationUpdate.Ignore -> Unit
         }
+    }
+
+    private fun logMalformedNavigationDiagnostic(metadata: NavigationMalformedMetadata) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        val diagnostic = navigationParseDiagnosticGate.accept(
+            provider = metadata.provider,
+            reason = metadata.reason,
+            fieldShape = metadata.fieldShape,
+            nowMs = SystemClock.elapsedRealtime()
+        ) ?: return
+        CanBusDiagnosticLogger.log(diagnostic)
     }
 
     private fun scheduleNavigationExpiry(expiresAtMs: Long) {

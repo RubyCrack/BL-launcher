@@ -126,6 +126,36 @@ class NotificationReceiverLifecycleContractTest {
     }
 
     @Test
+    fun malformedDiagnosticsAreActiveGatedAndUseOnlySafeMetadata() {
+        val apply = source.substringAfter("private fun applyNavigationDecision")
+            .substringBefore("private fun scheduleNavigationExpiry")
+        val diagnostic = source.substringAfter("private fun logMalformedNavigationDiagnostic")
+            .substringBefore("private fun scheduleNavigationExpiry")
+
+        assertTrue(apply.contains("decision.malformedMetadata?.let(::logMalformedNavigationDiagnostic)"))
+        assertTrue(diagnostic.contains("if (!CanBusDiagnosticLogger.isAcceptingEvents) return"))
+        assertTrue(diagnostic.contains("navigationParseDiagnosticGate.accept("))
+        assertTrue(diagnostic.contains("CanBusDiagnosticLogger.log(diagnostic)"))
+        assertTrue(diagnostic.contains("metadata.provider"))
+        assertTrue(diagnostic.contains("metadata.reason"))
+        assertTrue(diagnostic.contains("metadata.fieldShape"))
+        assertTrue(
+            diagnostic.indexOf("if (!CanBusDiagnosticLogger.isAcceptingEvents) return") <
+                diagnostic.indexOf("navigationParseDiagnosticGate.accept(")
+        )
+        assertTrue(
+            diagnostic.indexOf("navigationParseDiagnosticGate.accept(") <
+                diagnostic.indexOf("CanBusDiagnosticLogger.log(diagnostic)")
+        )
+        assertFalse(diagnostic.contains("metadata.packageName"))
+        assertFalse(diagnostic.contains("metadata.key"))
+        assertFalse(diagnostic.contains("metadata.title"))
+        assertFalse(diagnostic.contains("metadata.text"))
+        assertFalse(diagnostic.contains("metadata.sub"))
+        assertFalse(diagnostic.contains("metadata.big"))
+    }
+
+    @Test
     fun expiryCallbackReentersCoordinatorWithFreshMonotonicTime() {
         val callback = source.substringAfter("private val navigationExpiryCallback = Runnable")
             .substringBefore("companion object")
@@ -178,12 +208,15 @@ class NotificationReceiverLifecycleContractTest {
 
         val cancelIndex = cleanup.indexOf("cancelNavigationExpiry()")
         val unregisterIndex = cleanup.indexOf("unregisterScreenOnReceiver()")
+        val diagnosticGateIndex = cleanup.indexOf("navigationParseDiagnosticGate.reset()")
         val coordinatorIndex = cleanup.indexOf("navigationCoordinator.clear()")
         val navigationStateIndex = cleanup.indexOf("NavigationState.clear()")
         val disconnectIndex = cleanup.indexOf("listenerState.disconnect()")
 
         assertTrue(cancelIndex >= 0)
         assertTrue(cancelIndex < unregisterIndex)
+        assertTrue(unregisterIndex < diagnosticGateIndex)
+        assertTrue(diagnosticGateIndex < coordinatorIndex)
         assertTrue(unregisterIndex < coordinatorIndex)
         assertTrue(coordinatorIndex < navigationStateIndex)
         assertTrue(navigationStateIndex < disconnectIndex)
