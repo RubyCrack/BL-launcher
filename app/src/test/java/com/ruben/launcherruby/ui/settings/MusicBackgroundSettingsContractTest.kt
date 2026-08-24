@@ -7,8 +7,8 @@ import org.junit.Test
 
 class MusicBackgroundSettingsContractTest {
     private val layout = File("src/main/res/layout/tab_features_music.xml").readText()
-    private val controller = File(
-        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsMusicController.kt"
+    private val backgroundController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsMusicBackgroundController.kt"
     ).readText()
 
     @Test
@@ -23,7 +23,7 @@ class MusicBackgroundSettingsContractTest {
     fun controllerReadsAndWritesTheProfiledStyleThroughThePolicy() {
         val method = methodBody("configureMusicBackgroundStyle")
 
-        assertTrue(controller.contains("MusicBackgroundStylePolicy"))
+        assertTrue(backgroundController.contains("MusicBackgroundStylePolicy"))
         assertTrue(method.contains("MusicBackgroundStylePolicy.normalize"))
         assertTrue(method.contains("Prefs.Key.MUSIC_BACKGROUND_STYLE"))
         assertTrue(method.contains("profilePrefs.getString"))
@@ -53,6 +53,18 @@ class MusicBackgroundSettingsContractTest {
         assertTrue(initialization.contains("updateCanvasBackgroundSelection(\n            binding,\n            storedCanvasOn"))
     }
 
+    @Test
+    fun backgroundDelegateOwnsOnlyItsProfiledKeys() {
+        listOf(
+            "Prefs.Key.ANIMATED_BG_MODE",
+            "Prefs.Key.MUSIC_BACKGROUND_STYLE",
+            "Prefs.Key.MUSIC_CANVAS_BACKGROUND",
+            "Prefs.Key.MUSIC_CANVAS_INTENSITY"
+        ).forEach { key -> assertTrue(backgroundController.contains(key)) }
+        assertFalse(backgroundController.contains("Prefs.Key.WAVE_MODE"))
+        assertFalse(backgroundController.contains("Prefs.Key.MUSIC_PROGRESS_STYLE"))
+    }
+
     private fun openingTag(id: String): String {
         val marker = "android:id=\"@+id/$id\""
         val markerIndex = layout.indexOf(marker)
@@ -61,16 +73,16 @@ class MusicBackgroundSettingsContractTest {
     }
 
     private fun methodBody(name: String): String {
-        val start = controller.indexOf("private fun $name")
+        val start = backgroundController.indexOf("private fun $name")
         require(start >= 0) { "Missing method $name" }
-        val openingBrace = controller.indexOf('{', start)
+        val openingBrace = backgroundController.indexOf('{', start)
         var depth = 0
-        for (index in openingBrace until controller.length) {
-            when (controller[index]) {
+        for (index in openingBrace until backgroundController.length) {
+            when (backgroundController[index]) {
                 '{' -> depth++
                 '}' -> {
                     depth--
-                    if (depth == 0) return controller.substring(start, index + 1)
+                    if (depth == 0) return backgroundController.substring(start, index + 1)
                 }
             }
         }

@@ -2,18 +2,15 @@ package com.ruben.launcherruby.ui.settings
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.view.View
-import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.R
-import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
-import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.ui.home.music.MusicBackgroundStylePolicy
+import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
+import com.ruben.launcherruby.ui.common.AlertUtils
 
 class SettingsMusicController(
     private val activity: AppCompatActivity,
@@ -21,33 +18,30 @@ class SettingsMusicController(
     private val updateButtonState: (TextView?, Boolean) -> Unit,
     private val mostrarInfo: (titulo: String, mensaje: String) -> Unit
 ) {
-
-    // FIX-AUDIT-4: diálogo modal rastreado para cerrarlo en onDestroy y evitar WindowLeaked.
     private var activeDialog: AlertDialog? = null
-
-    // Referencia débil al binding activo. Se usa en onRecordAudioPermissionGranted (callback
-    // asíncrono) para actualizar los botones de onda solo si el tab sigue visible.
+    private val backgroundController = SettingsMusicBackgroundController(
+        activity,
+        profilePrefs,
+        updateButtonState
+    )
     private var waveBinding: java.lang.ref.WeakReference<TabFeaturesMusicBinding>? = null
 
-    /** Cierra cualquier diálogo abierto. Llamar desde la Activity en onDestroy. */
     fun dismissDialogs() {
         activeDialog?.dismiss()
         activeDialog = null
+        backgroundController.dismissDialogs()
     }
 
     fun bind(binding: TabFeaturesMusicBinding) {
         waveBinding = java.lang.ref.WeakReference(binding)
         configureToggle(binding.btnResumeOff, binding.btnResumeOn, Prefs.Key.AUTO_RESUME, false)
         configureToggle(binding.btnMusicWidgetOff, binding.btnMusicWidgetOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)
-        configureDynamicAlbumBackground(binding)
-        configureMusicBackgroundStyle(binding)
-        configureCanvasBackground(binding)
-        configureCanvasIntensity(binding)
+        backgroundController.bind(binding)
         configureVinylEffect(binding)
         configureWave(binding)
         configureMusicProgressStyle(binding)
         configureInfoButtons(binding)
-        
+
         binding.btnTrueShuffleWeb.setOnClickListener {
             try {
                 val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://spotifyshuffler.com"))
@@ -78,210 +72,6 @@ class SettingsMusicController(
         buttonOn.setOnClickListener { update(true, true) }
     }
 
-    private fun configureDynamicAlbumBackground(binding: TabFeaturesMusicBinding) {
-        val mode = profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE)
-        updateAlbumBackgroundSelection(binding, mode)
-        
-        binding.btnBgOff.setOnClickListener {
-            profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_OFF)
-            updateAlbumBackgroundSelection(binding, Prefs.BG_MODE_OFF)
-            updateMusicBackgroundStyleAvailability(binding)
-            refreshCanvasPresentation(binding)
-        }
-        
-        binding.btnBgTheme.setOnClickListener {
-            profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_THEME)
-            updateAlbumBackgroundSelection(binding, Prefs.BG_MODE_THEME)
-            updateMusicBackgroundStyleAvailability(binding)
-            refreshCanvasPresentation(binding)
-        }
-        
-        binding.btnBgMusic.setOnClickListener {
-            if (profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE) == Prefs.BG_MODE_MUSIC) {
-                return@setOnClickListener
-            }
-            showDynamicAlbumPopup(
-                onAccept = {
-                    profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_MUSIC)
-                    updateAlbumBackgroundSelection(binding, Prefs.BG_MODE_MUSIC)
-                    updateMusicBackgroundStyleAvailability(binding)
-                    refreshCanvasPresentation(binding)
-                },
-                onCancel = { updateAlbumBackgroundSelection(binding, profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE)) }
-            )
-        }
-    }
-
-    private fun configureMusicBackgroundStyle(binding: TabFeaturesMusicBinding) {
-        fun update(style: String) {
-            val normalizedStyle = MusicBackgroundStylePolicy.normalize(style)
-            updateButtonState(
-                binding.btnMusicBackgroundGradient,
-                normalizedStyle == MusicBackgroundStylePolicy.GRADIENT
-            )
-            updateButtonState(
-                binding.btnMusicBackgroundArtwork,
-                normalizedStyle == MusicBackgroundStylePolicy.ARTWORK
-            )
-        }
-
-        update(
-            MusicBackgroundStylePolicy.normalize(
-                profilePrefs.getString(
-                    Prefs.Key.MUSIC_BACKGROUND_STYLE,
-                    Prefs.Default.MUSIC_BACKGROUND_STYLE
-                )
-            )
-        )
-        updateMusicBackgroundStyleAvailability(binding)
-
-        binding.btnMusicBackgroundGradient.setOnClickListener {
-            profilePrefs.putString(
-                Prefs.Key.MUSIC_BACKGROUND_STYLE,
-                MusicBackgroundStylePolicy.GRADIENT
-            )
-            update(MusicBackgroundStylePolicy.GRADIENT)
-            refreshCanvasPresentation(binding)
-        }
-        binding.btnMusicBackgroundArtwork.setOnClickListener {
-            profilePrefs.putString(
-                Prefs.Key.MUSIC_BACKGROUND_STYLE,
-                MusicBackgroundStylePolicy.ARTWORK
-            )
-            update(MusicBackgroundStylePolicy.ARTWORK)
-            refreshCanvasPresentation(binding)
-        }
-    }
-
-    private fun configureCanvasBackground(binding: TabFeaturesMusicBinding) {
-        val storedCanvasOn = profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND)
-        updateCanvasBackgroundSelection(
-            binding,
-            storedCanvasOn
-        )
-        updateCanvasAvailability(binding)
-
-        binding.btnMusicCanvasOff.setOnClickListener {
-            profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, false)
-            refreshCanvasPresentation(binding)
-        }
-        binding.btnMusicCanvasOn.setOnClickListener {
-            if (!isCanvasAvailable()) {
-                AlertUtils.show(activity, "Requiere Fondo Animado: Música y Fondo del widget: Gradiente")
-                return@setOnClickListener
-            }
-            if (profilePrefs.getBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, Prefs.Default.MUSIC_CANVAS_BACKGROUND)) {
-                return@setOnClickListener
-            }
-            showMusicCanvasPopup(
-                onAccept = {
-                    profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, true)
-                    refreshCanvasPresentation(binding)
-                },
-                onCancel = {
-                    refreshCanvasPresentation(binding)
-                }
-            )
-        }
-    }
-
-    private fun configureCanvasIntensity(binding: TabFeaturesMusicBinding) {
-        fun update(mode: String) {
-            updateButtonState(binding.btnCanvasSoft, mode == CANVAS_SOFT)
-            updateButtonState(binding.btnCanvasMedium, mode == CANVAS_MEDIUM)
-            updateButtonState(binding.btnCanvasHigh, mode == CANVAS_HIGH)
-        }
-
-        update(normalizeCanvasIntensity(profilePrefs.getString(Prefs.Key.MUSIC_CANVAS_INTENSITY, Prefs.Default.MUSIC_CANVAS_INTENSITY)))
-
-        binding.btnCanvasSoft.setOnClickListener {
-            profilePrefs.putString(Prefs.Key.MUSIC_CANVAS_INTENSITY, CANVAS_SOFT)
-            update(CANVAS_SOFT)
-        }
-        binding.btnCanvasMedium.setOnClickListener {
-            profilePrefs.putString(Prefs.Key.MUSIC_CANVAS_INTENSITY, CANVAS_MEDIUM)
-            update(CANVAS_MEDIUM)
-        }
-        binding.btnCanvasHigh.setOnClickListener {
-            profilePrefs.putString(Prefs.Key.MUSIC_CANVAS_INTENSITY, CANVAS_HIGH)
-            update(CANVAS_HIGH)
-        }
-        updateCanvasAvailability(binding)
-    }
-
-    private fun refreshCanvasPresentation(binding: TabFeaturesMusicBinding) {
-        updateCanvasBackgroundSelection(
-            binding,
-            profilePrefs.getBoolean(
-                Prefs.Key.MUSIC_CANVAS_BACKGROUND,
-                Prefs.Default.MUSIC_CANVAS_BACKGROUND
-            )
-        )
-        updateCanvasAvailability(binding)
-    }
-
-    private fun updateAlbumBackgroundSelection(binding: TabFeaturesMusicBinding, mode: Int) {
-        updateButtonState(binding.btnBgOff, mode == Prefs.BG_MODE_OFF)
-        updateButtonState(binding.btnBgTheme, mode == Prefs.BG_MODE_THEME)
-        updateButtonState(binding.btnBgMusic, mode == Prefs.BG_MODE_MUSIC)
-    }
-
-    private fun updateCanvasBackgroundSelection(binding: TabFeaturesMusicBinding, on: Boolean) {
-        updateButtonState(binding.btnMusicCanvasOff, !on)
-        updateButtonState(binding.btnMusicCanvasOn, on)
-    }
-
-    private fun updateCanvasAvailability(binding: TabFeaturesMusicBinding) {
-        val canvasAvailable = isCanvasAvailable()
-        val canvasEnabled = profilePrefs.getBoolean(
-            Prefs.Key.MUSIC_CANVAS_BACKGROUND,
-            Prefs.Default.MUSIC_CANVAS_BACKGROUND
-        )
-        val intensityAvailable = MusicBackgroundStylePolicy.areCanvasControlsEnabled(
-            profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE),
-            musicBackgroundStyle(),
-            canvasEnabled
-        )
-        setEnabledRecursive(binding.rowMusicCanvasBackground, canvasAvailable)
-        binding.rowMusicCanvasBackground.alpha = if (canvasAvailable) 1f else 0.42f
-        setEnabledRecursive(binding.rowMusicCanvasIntensity, intensityAvailable)
-        binding.rowMusicCanvasIntensity.alpha = if (intensityAvailable) 1f else 0.42f
-    }
-
-    private fun isCanvasAvailable(): Boolean =
-        profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE) ==
-            Prefs.BG_MODE_MUSIC && musicBackgroundStyle() == MusicBackgroundStylePolicy.GRADIENT
-
-    private fun musicBackgroundStyle(): String = MusicBackgroundStylePolicy.normalize(
-        profilePrefs.getString(
-            Prefs.Key.MUSIC_BACKGROUND_STYLE,
-            Prefs.Default.MUSIC_BACKGROUND_STYLE
-        )
-    )
-
-    private fun updateMusicBackgroundStyleAvailability(binding: TabFeaturesMusicBinding) {
-        val enabled = profilePrefs.getInt(
-            Prefs.Key.ANIMATED_BG_MODE,
-            Prefs.Default.ANIMATED_BG_MODE
-        ) == Prefs.BG_MODE_MUSIC
-        setEnabledRecursive(binding.rowMusicBackgroundStyle, enabled)
-        binding.rowMusicBackgroundStyle.alpha = if (enabled) 1f else 0.42f
-    }
-
-    private fun setEnabledRecursive(view: View, enabled: Boolean) {
-        view.isEnabled = enabled
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) setEnabledRecursive(view.getChildAt(i), enabled)
-        }
-    }
-
-    private fun normalizeCanvasIntensity(value: String): String =
-        when (value.lowercase()) {
-            CANVAS_SOFT -> CANVAS_SOFT
-            CANVAS_HIGH -> CANVAS_HIGH
-            else -> CANVAS_MEDIUM
-        }
-
     private fun configureVinylEffect(binding: TabFeaturesMusicBinding) {
         val buttonOff = binding.btnVinylOff
         val buttonOn = binding.btnVinylOn
@@ -292,12 +82,10 @@ class SettingsMusicController(
         }
 
         update(profilePrefs.getBoolean(Prefs.Key.VINYL_EFFECT, Prefs.Default.VINYL_EFFECT))
-        
         buttonOff.setOnClickListener {
             profilePrefs.putBoolean(Prefs.Key.VINYL_EFFECT, false)
             update(false)
         }
-        
         buttonOn.setOnClickListener {
             profilePrefs.putBoolean(Prefs.Key.VINYL_EFFECT, true)
             update(true)
@@ -312,7 +100,6 @@ class SettingsMusicController(
         }
 
         update(profilePrefs.getString(Prefs.Key.MUSIC_PROGRESS_STYLE, Prefs.Default.MUSIC_PROGRESS_STYLE))
-
         binding.btnProgressLine.setOnClickListener {
             profilePrefs.putString(Prefs.Key.MUSIC_PROGRESS_STYLE, PROGRESS_LINE)
             update(PROGRESS_LINE)
@@ -329,66 +116,35 @@ class SettingsMusicController(
 
     private fun configureInfoButtons(binding: TabFeaturesMusicBinding) {
         binding.btnResumeInfo.setOnClickListener {
-            mostrarInfo(
-                "Auto Resume",
-                "Intenta reanudar la música automáticamente al abrir el launcher o volver al coche.\n\n" +
-                    "Funciona mejor con apps que exponen controles multimedia estándar. Si una app bloquea " +
-                    "la reproducción automática, el launcher no fuerza nada."
-            )
+            mostrarInfo("Auto Resume", "Intenta reanudar la música automáticamente al abrir el launcher o volver al coche.\n\n" +
+                "Funciona mejor con apps que exponen controles multimedia estándar. Si una app bloquea la reproducción automática, el launcher no fuerza nada.")
         }
         binding.btnAlbumBackgroundInfo.setOnClickListener {
-            mostrarInfo(
-                "Fondo dinámico",
-                "Usa los colores dominantes de la carátula para animar el fondo del reproductor.\n\n" +
-                    "Da más integración visual, pero puede cambiar mucho con algunas portadas y usar algo " +
-                    "más de CPU/GPU."
-            )
+            mostrarInfo("Fondo dinámico", "Usa los colores dominantes de la carátula para animar el fondo del reproductor.\n\n" +
+                "Da más integración visual, pero puede cambiar mucho con algunas portadas y usar algo más de CPU/GPU.")
         }
         binding.btnMusicCanvasInfo.setOnClickListener {
-            mostrarInfo(
-                "Canvas de canción",
-                "Convierte la carátula en un fondo con movimiento tipo Canvas dentro del reproductor.\n\n" +
-                    "Necesita Fondo dinámico activo. Se pausa con animaciones reducidas para cuidar el rendimiento."
-            )
+            mostrarInfo("Canvas de canción", "Convierte la carátula en un fondo con movimiento tipo Canvas dentro del reproductor.\n\n" +
+                "Necesita Fondo dinámico activo. Se pausa con animaciones reducidas para cuidar el rendimiento.")
         }
         binding.btnCanvasIntensityInfo.setOnClickListener {
-            mostrarInfo(
-                "Intensidad Canvas",
-                "Controla cuánto movimiento tiene el Canvas: Suave prioriza lectura y fluidez, Medio es el " +
-                    "equilibrio recomendado, y Alto es más vistoso pero más exigente."
-            )
+            mostrarInfo("Intensidad Canvas", "Controla cuánto movimiento tiene el Canvas: Suave prioriza lectura y fluidez, Medio es el equilibrio recomendado, y Alto es más vistoso pero más exigente.")
         }
         binding.btnVinylInfo.setOnClickListener {
-            mostrarInfo(
-                "Carátula giratoria",
-                "Hace que la portada gire como un vinilo mientras hay música.\n\n" +
-                    "Es solo visual y tiene coste bajo, aunque puede desactivarse si prefieres una pantalla " +
-                    "más tranquila al conducir."
-            )
+            mostrarInfo("Carátula giratoria", "Hace que la portada gire como un vinilo mientras hay música.\n\n" +
+                "Es solo visual y tiene coste bajo, aunque puede desactivarse si prefieres una pantalla más tranquila al conducir.")
         }
         binding.btnMusicWidgetInfo.setOnClickListener {
-            mostrarInfo(
-                "Widget de música",
-                "Muestra u oculta el reproductor en la pantalla principal.\n\n" +
-                    "Aunque lo ocultes, las apps de música siguen funcionando; solo se retira el widget del launcher."
-            )
+            mostrarInfo("Widget de música", "Muestra u oculta el reproductor en la pantalla principal.\n\n" +
+                "Aunque lo ocultes, las apps de música siguen funcionando; solo se retira el widget del launcher.")
         }
         binding.btnWaveInfo.setOnClickListener {
-            mostrarInfo(
-                "Visualizador de ondas",
-                "Off lo desactiva. Simulado muestra una onda decorativa ligera. Reactivo intenta moverse " +
-                    "con el audio real y necesita permiso de micrófono.\n\n" +
-                    "Reactivo es el modo más llamativo, pero también el más exigente."
-            )
+            mostrarInfo("Visualizador de ondas", "Off lo desactiva. Simulado muestra una onda decorativa ligera. Reactivo intenta moverse con el audio real y necesita permiso de micrófono.\n\n" +
+                "Reactivo es el modo más llamativo, pero también el más exigente.")
         }
         binding.btnProgressInfo.setOnClickListener {
-            mostrarInfo(
-                "Estilo de progreso",
-                "Línea y Bloque muestran la posición de la canción y permiten tocar o arrastrar para avanzar " +
-                    "si la app de música lo admite.\n\n" +
-                    "Anillo rodea los controles y queda más integrado visualmente, pero es solo indicador: no " +
-                    "se usa para buscar dentro de la canción."
-            )
+            mostrarInfo("Estilo de progreso", "Línea y Bloque muestran la posición de la canción y permiten tocar o arrastrar para avanzar si la app de música lo admite.\n\n" +
+                "Anillo rodea los controles y queda más integrado visualmente, pero es solo indicador: no se usa para buscar dentro de la canción.")
         }
     }
 
@@ -433,34 +189,6 @@ class SettingsMusicController(
         updateButtonState(b.btnWaveReactive, mode == WAVE_REACTIVE)
     }
 
-    private fun showDynamicAlbumPopup(onAccept: () -> Unit, onCancel: () -> Unit) {
-        val view = activity.layoutInflater.inflate(R.layout.dialog_warning, null)
-        val dialog = AlertDialog.Builder(activity)
-            .setView(view)
-            .setCancelable(false)
-            .create()
-
-        view.findViewById<android.widget.TextView>(R.id.txtTitle).text = "Fondo de Álbum Dinámico"
-        view.findViewById<android.widget.TextView>(R.id.txtMessage).text = "Los colores de la carátula animarán el fondo de la música.\n\n" +
-                "Esto puede aumentar ligeramente el uso de CPU/GPU, causar cambios frecuentes de color, " +
-                "y reducir la legibilidad con algunas carátulas.\n\n" +
-                "Los detalles como las ondas y el progreso seguirán siendo dinámicos aunque desactives esta opción."
-        
-        view.findViewById<android.widget.Button>(R.id.btnAccept).setOnClickListener {
-            onAccept()
-            dialog.dismiss()
-        }
-        view.findViewById<android.widget.Button>(R.id.btnCancel).setOnClickListener {
-            onCancel()
-            dialog.dismiss()
-        }
-        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
-        activeDialog = dialog
-
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.show()
-    }
-
     private fun showReactivePopup(onAccept: () -> Unit) {
         val view = activity.layoutInflater.inflate(R.layout.dialog_warning, null)
         val dialog = AlertDialog.Builder(activity)
@@ -470,39 +198,10 @@ class SettingsMusicController(
 
         view.findViewById<android.widget.TextView>(R.id.txtTitle).text = "Modo Reactivo"
         view.findViewById<android.widget.TextView>(R.id.txtMessage).text = "Se requiere acceso al micrófono para visualizar el audio en tiempo real."
-        
         view.findViewById<android.widget.Button>(R.id.btnCancel).visibility = android.view.View.GONE
         view.findViewById<android.widget.Button>(R.id.btnAccept).text = "ENTENDIDO"
         view.findViewById<android.widget.Button>(R.id.btnAccept).setOnClickListener {
             onAccept()
-            dialog.dismiss()
-        }
-        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
-        activeDialog = dialog
-
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.show()
-    }
-
-    private fun showMusicCanvasPopup(onAccept: () -> Unit, onCancel: () -> Unit) {
-        val view = activity.layoutInflater.inflate(R.layout.dialog_warning, null)
-        val dialog = AlertDialog.Builder(activity)
-            .setView(view)
-            .setCancelable(false)
-            .create()
-
-        view.findViewById<android.widget.TextView>(R.id.txtTitle).text = "Canvas de Canción"
-        view.findViewById<android.widget.TextView>(R.id.txtMessage).text =
-            "El fondo usará la carátula para crear un movimiento tipo Canvas.\n\n" +
-                    "Es opcional y se pausará con el modo de animaciones reducidas, pero puede aumentar ligeramente el uso de GPU.\n\n" +
-                    "Requiere Fondo Dinámico activo."
-
-        view.findViewById<android.widget.Button>(R.id.btnAccept).setOnClickListener {
-            onAccept()
-            dialog.dismiss()
-        }
-        view.findViewById<android.widget.Button>(R.id.btnCancel).setOnClickListener {
-            onCancel()
             dialog.dismiss()
         }
         dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
@@ -520,8 +219,5 @@ class SettingsMusicController(
         private const val WAVE_OFF = "off"
         private const val WAVE_SIMULATED = "simulated"
         private const val WAVE_REACTIVE = "reactive"
-        private const val CANVAS_SOFT = "soft"
-        private const val CANVAS_MEDIUM = "medium"
-        private const val CANVAS_HIGH = "high"
     }
 }
