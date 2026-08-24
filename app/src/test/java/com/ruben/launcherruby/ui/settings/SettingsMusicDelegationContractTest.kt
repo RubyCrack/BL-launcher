@@ -13,6 +13,12 @@ class SettingsMusicDelegationContractTest {
     private val presentationController = File(
         "src/main/java/com/ruben/launcherruby/ui/settings/SettingsMusicPresentationController.kt"
     ).readText()
+    private val backgroundController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsMusicBackgroundController.kt"
+    ).readText()
+    private val waveController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsMusicWaveController.kt"
+    ).readText()
 
     @Test
     fun bindDelegatesEachMusicDomainExactlyOnceInCoordinatorOrder() {
@@ -79,7 +85,7 @@ class SettingsMusicDelegationContractTest {
     }
 
     @Test
-    fun presentationOwnsOnlyPresentationPreferencesAndTrueShuffleAction() {
+    fun presentationOwnsOnlyItsPreferencesAndExternalAction() {
         val presentationCode = KotlinSourceContract.code(presentationController)
         val expectedPreferences = setOf(
             "Prefs.Key.AUTO_RESUME",
@@ -94,6 +100,249 @@ class SettingsMusicDelegationContractTest {
 
         assertEquals(expectedPreferences, ownedPreferences)
         assertTrue(presentationCode.contains("Intent.ACTION_VIEW"))
+        listOf(controller, backgroundController, waveController).forEach { otherController ->
+            val otherCode = KotlinSourceContract.code(otherController)
+            expectedPreferences.forEach { key -> assertFalse(otherCode.contains(key)) }
+            listOf("Intent.ACTION_VIEW", "Uri.parse(", "startActivity(").forEach { action ->
+                assertFalse(otherCode.contains(action))
+            }
+            assertFalse(otherController.contains("https://spotifyshuffler.com"))
+        }
+    }
+
+    @Test
+    fun presentationBindUsesExactToggleDefaultsAndDomainMethods() {
+        val bind = KotlinSourceContract.directMethodStatements(presentationController, "bind")
+
+        assertContainsOnce(
+            bind,
+            "configureToggle(binding.btnResumeOff, binding.btnResumeOn, Prefs.Key.AUTO_RESUME, false)"
+        )
+        assertContainsOnce(
+            bind,
+            "configureToggle(binding.btnMusicWidgetOff, binding.btnMusicWidgetOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)"
+        )
+        assertContainsOnce(bind, "configureVinylEffect(binding)")
+        assertContainsOnce(bind, "configureMusicProgressStyle(binding)")
+        assertContainsOnce(bind, "configureInfoButtons(binding)")
+        assertContainsOnce(bind, "binding.btnTrueShuffleWeb.setOnClickListener")
+        assertContainsOnce(bind, "binding.btnTrueShuffleInfo.setOnClickListener")
+    }
+
+    @Test
+    fun genericToggleWritesOnlyFromExactOffAndOnListeners() {
+        val configureToggle = KotlinSourceContract.methodBody(presentationController, "configureToggle")
+        val update = KotlinSourceContract.lambdaBodyAfter(configureToggle, "fun update")
+        val offListener = KotlinSourceContract.lambdaBodyAfter(
+            configureToggle,
+            "buttonOff.setOnClickListener"
+        )
+        val onListener = KotlinSourceContract.lambdaBodyAfter(
+            configureToggle,
+            "buttonOn.setOnClickListener"
+        )
+
+        assertContainsOnce(update, "if (persist) profilePrefs.putBoolean(key, on)")
+        assertContainsOnce(update, "updateButtonState(buttonOff, !on)")
+        assertContainsOnce(update, "updateButtonState(buttonOn, on)")
+        assertContainsOnce(configureToggle, "update(profilePrefs.getBoolean(key, defaultValue), false)")
+        assertContainsOnce(offListener, "update(false, true)")
+        assertContainsOnce(onListener, "update(true, true)")
+    }
+
+    @Test
+    fun vinylUsesPrefsDefaultAndWritesExactBooleanValues() {
+        val vinyl = KotlinSourceContract.methodBody(presentationController, "configureVinylEffect")
+        val offListener = KotlinSourceContract.lambdaBodyAfter(vinyl, "buttonOff.setOnClickListener")
+        val onListener = KotlinSourceContract.lambdaBodyAfter(vinyl, "buttonOn.setOnClickListener")
+
+        assertContainsOnce(
+            vinyl,
+            "profilePrefs.getBoolean(Prefs.Key.VINYL_EFFECT, Prefs.Default.VINYL_EFFECT)"
+        )
+        assertContainsOnce(offListener, "profilePrefs.putBoolean(Prefs.Key.VINYL_EFFECT, false)")
+        assertContainsOnce(offListener, "update(false)")
+        assertOrdered(
+            offListener,
+            "profilePrefs.putBoolean(Prefs.Key.VINYL_EFFECT, false)",
+            "update(false)"
+        )
+        assertContainsOnce(onListener, "profilePrefs.putBoolean(Prefs.Key.VINYL_EFFECT, true)")
+        assertContainsOnce(onListener, "update(true)")
+        assertOrdered(
+            onListener,
+            "profilePrefs.putBoolean(Prefs.Key.VINYL_EFFECT, true)",
+            "update(true)"
+        )
+    }
+
+    @Test
+    fun progressUsesPrefsDefaultAndMapsLineBlockRingExactly() {
+        val progress = KotlinSourceContract.methodBody(
+            presentationController,
+            "configureMusicProgressStyle"
+        )
+        val update = KotlinSourceContract.lambdaBodyAfter(progress, "fun update")
+
+        assertContainsOnce(
+            progress,
+            "profilePrefs.getString(Prefs.Key.MUSIC_PROGRESS_STYLE, Prefs.Default.MUSIC_PROGRESS_STYLE)"
+        )
+        assertContainsOnce(update, "updateButtonState(binding.btnProgressLine, style == PROGRESS_LINE)")
+        assertContainsOnce(update, "updateButtonState(binding.btnProgressBlock, style == PROGRESS_BLOCK)")
+        assertContainsOnce(update, "updateButtonState(binding.btnProgressRing, style == PROGRESS_RING)")
+        assertProgressListener(progress, "binding.btnProgressLine.setOnClickListener", "PROGRESS_LINE")
+        assertProgressListener(progress, "binding.btnProgressBlock.setOnClickListener", "PROGRESS_BLOCK")
+        assertProgressListener(progress, "binding.btnProgressRing.setOnClickListener", "PROGRESS_RING")
+        assertTrue(presentationController.contains("const val PROGRESS_LINE = \"line\""))
+        assertTrue(presentationController.contains("const val PROGRESS_BLOCK = \"block\""))
+        assertTrue(presentationController.contains("const val PROGRESS_RING = \"ring\""))
+    }
+
+    @Test
+    fun trueShuffleUsesExactViewIntentUrlLaunchAndError() {
+        val bind = KotlinSourceContract.rawMethodBody(presentationController, "bind")
+        val listener = KotlinSourceContract.rawLambdaBodyAfter(
+            bind,
+            "binding.btnTrueShuffleWeb.setOnClickListener"
+        )
+        val listenerCode = KotlinSourceContract.code(listener)
+
+        assertContainsOnce(listenerCode, "Intent.ACTION_VIEW")
+        assertContainsOnce(listenerCode, "Uri.parse(")
+        assertContainsOnce(listenerCode, "activity.startActivity(intent)")
+        assertContainsOnce(listenerCode, "catch (e: Exception)")
+        assertContainsOnce(listenerCode, "AlertUtils.show(activity,")
+        assertOrdered(
+            listenerCode,
+            "val intent = Intent(Intent.ACTION_VIEW, Uri.parse(",
+            "activity.startActivity(intent)",
+            "catch (e: Exception)",
+            "AlertUtils.show(activity,"
+        )
+        assertEquals(
+            listOf(
+                "https://spotifyshuffler.com",
+                "Error: No hay un navegador web instalado en el coche."
+            ),
+            KotlinSourceContract.stringLiterals(listener)
+        )
+    }
+
+    @Test
+    fun informationListenersPreserveEveryTitleAndMessageByteForByte() {
+        val infoButtons = KotlinSourceContract.rawMethodBody(
+            presentationController,
+            "configureInfoButtons"
+        )
+        val bind = KotlinSourceContract.rawMethodBody(presentationController, "bind")
+
+        assertEquals(
+            8,
+            KotlinSourceContract.occurrences(
+                KotlinSourceContract.code(infoButtons),
+                ".setOnClickListener"
+            )
+        )
+        assertInfoListener(
+            infoButtons,
+            "binding.btnResumeInfo.setOnClickListener",
+            "Auto Resume",
+            "Intenta reanudar la música automáticamente al abrir el launcher o volver al coche.\n\n" +
+                "Funciona mejor con apps que exponen controles multimedia estándar. Si una app bloquea " +
+                "la reproducción automática, el launcher no fuerza nada."
+        )
+        assertInfoListener(
+            infoButtons,
+            "binding.btnAlbumBackgroundInfo.setOnClickListener",
+            "Fondo dinámico",
+            "Usa los colores dominantes de la carátula para animar el fondo del reproductor.\n\n" +
+                "Da más integración visual, pero puede cambiar mucho con algunas portadas y usar algo " +
+                "más de CPU/GPU."
+        )
+        assertInfoListener(
+            infoButtons,
+            "binding.btnMusicCanvasInfo.setOnClickListener",
+            "Canvas de canción",
+            "Convierte la carátula en un fondo con movimiento tipo Canvas dentro del reproductor.\n\n" +
+                "Necesita Fondo dinámico activo. Se pausa con animaciones reducidas para cuidar el rendimiento."
+        )
+        assertInfoListener(
+            infoButtons,
+            "binding.btnCanvasIntensityInfo.setOnClickListener",
+            "Intensidad Canvas",
+            "Controla cuánto movimiento tiene el Canvas: Suave prioriza lectura y fluidez, Medio es el " +
+                "equilibrio recomendado, y Alto es más vistoso pero más exigente."
+        )
+        assertInfoListener(
+            infoButtons,
+            "binding.btnVinylInfo.setOnClickListener",
+            "Carátula giratoria",
+            "Hace que la portada gire como un vinilo mientras hay música.\n\n" +
+                "Es solo visual y tiene coste bajo, aunque puede desactivarse si prefieres una pantalla " +
+                "más tranquila al conducir."
+        )
+        assertInfoListener(
+            infoButtons,
+            "binding.btnMusicWidgetInfo.setOnClickListener",
+            "Widget de música",
+            "Muestra u oculta el reproductor en la pantalla principal.\n\n" +
+                "Aunque lo ocultes, las apps de música siguen funcionando; solo se retira el widget del launcher."
+        )
+        assertInfoListener(
+            infoButtons,
+            "binding.btnWaveInfo.setOnClickListener",
+            "Visualizador de ondas",
+            "Off lo desactiva. Simulado muestra una onda decorativa ligera. Reactivo intenta moverse " +
+                "con el audio real y necesita permiso de micrófono.\n\n" +
+                "Reactivo es el modo más llamativo, pero también el más exigente."
+        )
+        assertInfoListener(
+            infoButtons,
+            "binding.btnProgressInfo.setOnClickListener",
+            "Estilo de progreso",
+            "Línea y Bloque muestran la posición de la canción y permiten tocar o arrastrar para avanzar " +
+                "si la app de música lo admite.\n\n" +
+                "Anillo rodea los controles y queda más integrado visualmente, pero es solo indicador: no " +
+                "se usa para buscar dentro de la canción."
+        )
+        assertInfoListener(
+            bind,
+            "binding.btnTrueShuffleInfo.setOnClickListener",
+            "True Shuffle",
+            "Abre la web Spotify Shuffler para reordenar tu playlist de forma 100% aleatoria real, evitando el algoritmo predictivo de Spotify."
+        )
+    }
+
+    private fun assertProgressListener(method: String, anchor: String, value: String) {
+        val listener = KotlinSourceContract.lambdaBodyAfter(method, anchor)
+        val write = "profilePrefs.putString(Prefs.Key.MUSIC_PROGRESS_STYLE, $value)"
+        val update = "update($value)"
+
+        assertContainsOnce(listener, write)
+        assertContainsOnce(listener, update)
+        assertOrdered(
+            listener,
+            write,
+            update
+        )
+    }
+
+    private fun assertInfoListener(container: String, anchor: String, title: String, message: String) {
+        val listener = KotlinSourceContract.rawLambdaBodyAfter(container, anchor)
+
+        assertContainsOnce(KotlinSourceContract.code(listener), "showInfo(")
+        assertEquals(listOf(title, message), KotlinSourceContract.stringLiterals(listener).let {
+            listOf(it.first(), it.drop(1).joinToString(""))
+        })
+    }
+
+    private fun assertContainsOnce(source: String, expected: String) {
+        assertEquals(
+            "Expected exactly one executable occurrence of $expected",
+            1,
+            KotlinSourceContract.occurrences(source, expected)
+        )
     }
 
     private fun assertOrdered(source: String, vararg expected: String) {
@@ -220,6 +469,16 @@ internal object KotlinSourceContract {
         return bracedBlock(executable, openingBrace)
     }
 
+    fun rawMethodBody(source: String, name: String): String {
+        val executable = code(source)
+        val declaration = Regex("\\bfun\\s+${Regex.escape(name)}\\s*\\(").find(executable)
+            ?: error("Missing method $name")
+        val openingBrace = executable.indexOf('{', declaration.range.last)
+        require(openingBrace >= 0) { "Missing body for method $name" }
+        val closingBrace = closingBraceIndex(executable, openingBrace)
+        return source.substring(openingBrace, closingBrace + 1)
+    }
+
     fun lambdaBodyAfter(source: String, anchor: String): String {
         val executable = code(source)
         val anchorIndex = executable.indexOf(anchor)
@@ -228,6 +487,38 @@ internal object KotlinSourceContract {
         require(openingBrace >= 0) { "Missing lambda body after $anchor" }
         return bracedBlock(executable, openingBrace)
     }
+
+    fun rawLambdaBodyAfter(source: String, anchor: String): String {
+        val executable = code(source)
+        val anchorIndex = executable.indexOf(anchor)
+        require(anchorIndex >= 0) { "Missing lambda anchor $anchor" }
+        val openingBrace = executable.indexOf('{', anchorIndex + anchor.length)
+        require(openingBrace >= 0) { "Missing lambda body after $anchor" }
+        val closingBrace = closingBraceIndex(executable, openingBrace)
+        return source.substring(openingBrace, closingBrace + 1)
+    }
+
+    fun ifBranchesAfter(source: String, conditionAnchor: String): Pair<String, String> {
+        val executable = code(source)
+        val conditionIndex = executable.indexOf(conditionAnchor)
+        require(conditionIndex >= 0) { "Missing if condition $conditionAnchor" }
+        val grantedOpeningBrace = executable.indexOf('{', conditionIndex + conditionAnchor.length)
+        require(grantedOpeningBrace >= 0) { "Missing granted branch for $conditionAnchor" }
+        val grantedClosingBrace = closingBraceIndex(executable, grantedOpeningBrace)
+        val elseMatch = Regex("\\belse\\b").find(executable, grantedClosingBrace + 1)
+            ?: error("Missing else branch for $conditionAnchor")
+        val deniedOpeningBrace = executable.indexOf('{', elseMatch.range.last + 1)
+        require(deniedOpeningBrace >= 0) { "Missing denied branch for $conditionAnchor" }
+
+        return bracedBlock(executable, grantedOpeningBrace) to
+            bracedBlock(executable, deniedOpeningBrace)
+    }
+
+    fun stringLiterals(source: String): List<String> =
+        Regex("\"(?:\\\\.|[^\"\\\\])*\"")
+            .findAll(source)
+            .map { decodeStringLiteral(it.value.substring(1, it.value.length - 1)) }
+            .toList()
 
     fun directMethodStatements(source: String, name: String): String =
         directStatements(methodBody(source, name))
@@ -260,17 +551,51 @@ internal object KotlinSourceContract {
     }
 
     private fun bracedBlock(source: String, openingBrace: Int): String {
+        val closingBrace = closingBraceIndex(source, openingBrace)
+        return source.substring(openingBrace, closingBrace + 1)
+    }
+
+    private fun closingBraceIndex(source: String, openingBrace: Int): Int {
         var depth = 0
         for (index in openingBrace until source.length) {
             when (source[index]) {
                 '{' -> depth++
                 '}' -> {
                     depth--
-                    if (depth == 0) return source.substring(openingBrace, index + 1)
+                    if (depth == 0) return index
                 }
             }
         }
         error("Unclosed block")
+    }
+
+    private fun decodeStringLiteral(value: String): String {
+        val decoded = StringBuilder(value.length)
+        var index = 0
+        while (index < value.length) {
+            val character = value[index]
+            if (character != '\\') {
+                decoded.append(character)
+                index++
+                continue
+            }
+
+            require(index + 1 < value.length) { "Incomplete string escape" }
+            decoded.append(
+                when (val escaped = value[index + 1]) {
+                    'n' -> '\n'
+                    'r' -> '\r'
+                    't' -> '\t'
+                    'b' -> '\b'
+                    '\\' -> '\\'
+                    '\"' -> '\"'
+                    '\'' -> '\''
+                    else -> error("Unsupported string escape: \\$escaped")
+                }
+            )
+            index += 2
+        }
+        return decoded.toString()
     }
 
     private enum class LexicalState {
