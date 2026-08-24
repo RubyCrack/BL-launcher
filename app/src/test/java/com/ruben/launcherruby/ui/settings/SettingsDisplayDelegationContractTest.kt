@@ -56,11 +56,19 @@ class SettingsDisplayDelegationContractTest {
     }
 
     @Test
-    fun nightBindingRendersUnknownModeWithoutSelectionOrVisibleHours() {
-        val bind = KotlinSourceContract.methodBody(nightModeController.readText(), "bind")
+    fun nightBindingOwnsExactModeMapSelectionAndHoursVisibility() {
+        val source = nightModeController.readText()
+        val bind = KotlinSourceContract.methodBody(source, "bind")
         val renderMode = KotlinSourceContract.lambdaBodyAfter(bind, "fun renderMode")
         val directBind = KotlinSourceContract.directStatements(bind)
 
+        listOf(
+            "\"auto\" to binding.btnNocheAuto",
+            "\"gps\" to binding.btnNocheGps",
+            "\"on\" to binding.btnNocheOn",
+            "\"off\" to binding.btnNocheOff"
+        ).forEach { assertContainsOnce(bind, it) }
+        assertEquals(4, KotlinSourceContract.occurrences(bind, " to binding.btnNoche"))
         assertContainsOnce(
             directBind,
             "SettingsDisplayModePolicy.selectedNightMode(profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE))"
@@ -71,9 +79,12 @@ class SettingsDisplayDelegationContractTest {
     }
 
     @Test
-    fun nightBindingRestoresHoursBeforeListenersWithoutInitialWrites() {
-        val bind = KotlinSourceContract.methodBody(nightModeController.readText(), "bind")
+    fun nightBindingRestoresExactHourDefaultsAndFormatBeforeListeners() {
+        val source = nightModeController.readText()
+        val bind = KotlinSourceContract.methodBody(source, "bind")
         val directBind = KotlinSourceContract.directStatements(bind)
+        val companion = KotlinSourceContract.rawLambdaBodyAfter(source, "private companion object")
+        val progressChanged = KotlinSourceContract.methodBody(source, "onProgressChanged")
 
         assertOrdered(
             directBind,
@@ -85,16 +96,148 @@ class SettingsDisplayDelegationContractTest {
             "binding.seekNocheInicio.setOnSeekBarChangeListener(",
             "binding.seekNocheFin.setOnSeekBarChangeListener("
         )
+        assertEquals(listOf("%02d:00"), KotlinSourceContract.stringLiterals(companion))
+        assertContainsOnce(progressChanged, "txt.text = TIME_FORMAT.format(progress)")
         assertEquals(0, KotlinSourceContract.occurrences(directBind, "profilePrefs.put"))
     }
 
     @Test
-    fun ledBindingKeepsListenerOrderAndSynchronizesOncePerCompletedChange() {
+    fun nightWritesOnlyFromExactModeClicksAndSliderStops() {
+        val source = nightModeController.readText()
+        val bind = KotlinSourceContract.methodBody(source, "bind")
+        val renderMode = KotlinSourceContract.lambdaBodyAfter(bind, "fun renderMode")
+        val stopTracking = KotlinSourceContract.methodBody(source, "onStopTrackingTouch")
+
+        assertContainsOnce(
+            renderMode,
+            "if (persist && mode != null) profilePrefs.putString(Prefs.Key.MODO_NOCHE, mode)"
+        )
+        assertContainsOnce(bind, "button.setOnClickListener { renderMode(mode, persist = true) }")
+        assertContainsOnce(
+            bind,
+            "createSeekBarListener(binding.txtNocheInicioValor, Prefs.Key.NOCHE_HORA_INI)"
+        )
+        assertContainsOnce(
+            bind,
+            "createSeekBarListener(binding.txtNocheFinValor, Prefs.Key.NOCHE_HORA_FIN)"
+        )
+        assertContainsOnce(stopTracking, "profilePrefs.putInt(key, seekBar?.progress ?: 0)")
+        assertEquals(1, KotlinSourceContract.occurrences(source, "profilePrefs.putString("))
+        assertEquals(1, KotlinSourceContract.occurrences(source, "profilePrefs.putInt("))
+        assertEquals(2, KotlinSourceContract.occurrences(source, "profilePrefs.put"))
+        assertEquals(
+            0,
+            KotlinSourceContract.occurrences(KotlinSourceContract.directStatements(bind), "profilePrefs.put")
+        )
+    }
+
+    @Test
+    fun ledModePolicyDrivesExactStatesVisibilityAndUserOnlyWrites() {
+        val source = ledController.readText()
+        val mode = KotlinSourceContract.methodBody(source, "configureMode")
+        val selectMode = KotlinSourceContract.lambdaBodyAfter(mode, "fun selectMode")
+        val directMode = KotlinSourceContract.directStatements(mode)
+        val dynamicClick = KotlinSourceContract.lambdaBodyAfter(
+            mode,
+            "binding.btnLedDynamic.setOnClickListener"
+        )
+        val staticClick = KotlinSourceContract.lambdaBodyAfter(
+            mode,
+            "binding.btnLedStatic.setOnClickListener"
+        )
+
+        assertContainsOnce(selectMode, "if (persist) profilePrefs.putString(Prefs.Key.LED_MODE, mode)")
+        assertOrdered(
+            selectMode,
+            "val dynamic = SettingsDisplayModePolicy.isDynamicLedMode(mode)",
+            "updateButtonState(binding.btnLedDynamic, dynamic)",
+            "updateButtonState(binding.btnLedStatic, !dynamic)",
+            "if (dynamic) View.GONE else View.VISIBLE"
+        )
+        assertContainsOnce(
+            directMode,
+            "selectMode(profilePrefs.getString(Prefs.Key.LED_MODE, \"dynamic\"), false)"
+        )
+        assertEquals(
+            KotlinSourceContract.normalize("selectMode(\"dynamic\", true)"),
+            KotlinSourceContract.normalize(KotlinSourceContract.directStatements(dynamicClick))
+        )
+        assertEquals(
+            KotlinSourceContract.normalize("selectMode(\"static\", true)"),
+            KotlinSourceContract.normalize(KotlinSourceContract.directStatements(staticClick))
+        )
+        assertEquals(1, KotlinSourceContract.occurrences(source, "profilePrefs.putString("))
+        assertEquals(0, KotlinSourceContract.occurrences(directMode, "profilePrefs.put"))
+    }
+
+    @Test
+    fun ledPreviewUsesExactRgbChannelsDrawableAndUppercaseHex() {
         val source = ledController.readText()
         val controls = KotlinSourceContract.methodBody(source, "configureColorControls")
-        val listener = KotlinSourceContract.methodBody(controls, "onStopTrackingTouch")
+        val rawPreview = KotlinSourceContract.rawLambdaBodyAfter(source, "fun updatePreview")
+        val preview = KotlinSourceContract.code(rawPreview)
+        val progressChanged = KotlinSourceContract.methodBody(controls, "onProgressChanged")
+
+        assertEquals(1, KotlinSourceContract.occurrences(preview, "Color.rgb("))
+        assertOrdered(
+            preview,
+            "val color = Color.rgb(",
+            "binding.seekLedR.progress",
+            "binding.seekLedG.progress",
+            "binding.seekLedB.progress",
+            "binding.viewLedColorPreview.background as? GradientDrawable",
+            "setColor(color)",
+            "binding.txtLedColorHex.text ="
+        )
+        assertEquals(listOf("#%02X%02X%02X"), KotlinSourceContract.stringLiterals(rawPreview))
+        assertOrdered(preview, "Color.red(color)", "Color.green(color)", "Color.blue(color)")
+        assertContainsOnce(progressChanged, "if (fromUser) updatePreview()")
+        assertEquals(0, KotlinSourceContract.occurrences(progressChanged, "profilePrefs.put"))
+        assertEquals(0, KotlinSourceContract.occurrences(progressChanged, "saveAndSynchronize()"))
+    }
+
+    @Test
+    fun ledSaveAndSynchronizePersistsAndSendsSameArgbExactlyOnce() {
+        val source = ledController.readText()
+        val controls = KotlinSourceContract.methodBody(source, "configureColorControls")
+        val save = KotlinSourceContract.lambdaBodyAfter(controls, "fun saveAndSynchronize")
+        val stop = KotlinSourceContract.methodBody(controls, "onStopTrackingTouch")
         val preset = KotlinSourceContract.rawLambdaBodyAfter(controls, "onSync =")
-        val initialRender = controls.substring(controls.indexOf("val storedColor"))
+        val bind = KotlinSourceContract.methodBody(source, "bind")
+        val preview = KotlinSourceContract.lambdaBodyAfter(controls, "fun updatePreview")
+
+        assertEquals(1, KotlinSourceContract.occurrences(save, "Color.rgb("))
+        assertOrdered(
+            save,
+            "val color = Color.rgb(",
+            "binding.seekLedR.progress",
+            "binding.seekLedG.progress",
+            "binding.seekLedB.progress",
+            "profilePrefs.putInt(Prefs.Key.LED_STATIC_COLOR, color)",
+            "ThemeManager.updatePhysicalButtonsColor(activity, color)"
+        )
+        assertEquals(1, KotlinSourceContract.occurrences(save, "profilePrefs.putInt("))
+        assertEquals(1, KotlinSourceContract.occurrences(save, "ThemeManager.updatePhysicalButtonsColor("))
+        assertEquals(3, KotlinSourceContract.occurrences(controls, "saveAndSynchronize()"))
+        assertEquals(
+            KotlinSourceContract.normalize("saveAndSynchronize()"),
+            KotlinSourceContract.normalize(KotlinSourceContract.directStatements(stop))
+        )
+        assertContainsOnce(preset, "saveAndSynchronize()")
+        assertEquals(1, KotlinSourceContract.occurrences(preset, "saveAndSynchronize()"))
+        val directControls = KotlinSourceContract.directStatements(controls)
+        assertEquals(1, KotlinSourceContract.occurrences(directControls, "fun saveAndSynchronize()"))
+        assertEquals(1, KotlinSourceContract.occurrences(directControls, "saveAndSynchronize()"))
+        assertEquals(0, KotlinSourceContract.occurrences(bind, "saveAndSynchronize()"))
+        assertEquals(0, KotlinSourceContract.occurrences(preview, "saveAndSynchronize()"))
+    }
+
+    @Test
+    fun ledBindingRestoresArgbAfterListenersAndRendersWithoutWritesOrSync() {
+        val source = ledController.readText()
+        val controls = KotlinSourceContract.methodBody(source, "configureColorControls")
+        val restoreAndPreset = controls.substring(controls.indexOf("val storedColor"))
+        val initialRender = restoreAndPreset.substringBefore("configurePresets(")
 
         assertOrdered(
             controls,
@@ -102,17 +245,16 @@ class SettingsDisplayDelegationContractTest {
             "profilePrefs.getInt(Prefs.Key.LED_STATIC_COLOR, Color.RED)"
         )
         assertOrdered(
-            initialRender,
+            restoreAndPreset,
             "profilePrefs.getInt(Prefs.Key.LED_STATIC_COLOR, Color.RED)",
             "binding.seekLedR.progress = Color.red(storedColor)",
             "binding.seekLedG.progress = Color.green(storedColor)",
             "binding.seekLedB.progress = Color.blue(storedColor)",
-            "updatePreview()"
+            "updatePreview()",
+            "configurePresets("
         )
-        assertContainsOnce(listener, "saveAndSynchronize()")
-        assertContainsOnce(preset, "saveAndSynchronize()")
-        assertEquals(1, KotlinSourceContract.occurrences(listener, "saveAndSynchronize()"))
-        assertEquals(1, KotlinSourceContract.occurrences(preset, "saveAndSynchronize()"))
+        assertEquals(0, KotlinSourceContract.occurrences(initialRender, "profilePrefs.put"))
+        assertEquals(0, KotlinSourceContract.occurrences(initialRender, "saveAndSynchronize()"))
     }
 
     @Test
@@ -453,9 +595,8 @@ class SettingsDisplayDelegationContractTest {
     private fun assertOnlyDirectCall(method: String, expected: String) {
         val direct = KotlinSourceContract.directMethodStatements(displayController, method)
 
-        assertEquals(1, KotlinSourceContract.occurrences(direct, expected))
+        assertEquals(KotlinSourceContract.normalize(expected), KotlinSourceContract.normalize(direct))
         assertEquals(1, KotlinSourceContract.occurrences(displayController, expected))
-        assertTrue(KotlinSourceContract.normalize(direct).contains(KotlinSourceContract.normalize(expected)))
     }
 
     private fun assertInfoListener(container: String, anchor: String, title: String, message: String) {
