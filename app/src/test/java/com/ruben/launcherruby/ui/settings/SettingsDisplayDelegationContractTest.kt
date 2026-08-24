@@ -16,6 +16,12 @@ class SettingsDisplayDelegationContractTest {
     private val brightnessController = File(
         "src/main/java/com/ruben/launcherruby/ui/settings/SettingsBrightnessController.kt"
     ).readText()
+    private val nightModeController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsNightModeController.kt"
+    )
+    private val ledController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsLedController.kt"
+    )
 
     @Test
     fun facadeDelegatesThemeMotionBrightnessAndStoredBrightnessExactlyOnce() {
@@ -25,15 +31,9 @@ class SettingsDisplayDelegationContractTest {
     }
 
     @Test
-    fun facadeKeepsNightAndLedUntilTheirDedicatedExtraction() {
-        val night = KotlinSourceContract.methodBody(displayController, "bindNoche")
-        val led = KotlinSourceContract.directMethodStatements(displayController, "bindLed")
-
-        assertContainsOnce(night, "profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)")
-        assertContainsOnce(night, "binding.seekNocheInicio.setOnSeekBarChangeListener(")
-        assertContainsOnce(night, "binding.seekNocheFin.setOnSeekBarChangeListener(")
-        assertContainsOnce(led, "setupLedMode(binding)")
-        assertContainsOnce(led, "setupLedColorControls(binding)")
+    fun facadeDelegatesAllFourDisplayDomainsExactlyOnce() {
+        assertOnlyDirectCall("bindNoche", "nightModeController.bind(binding)")
+        assertOnlyDirectCall("bindLed", "ledController.bind(binding)")
     }
 
     @Test
@@ -41,12 +41,103 @@ class SettingsDisplayDelegationContractTest {
         extractedPreferenceKeys.forEach { key ->
             assertFalse(KotlinSourceContract.code(displayController).contains(key))
         }
+        val facadeCode = KotlinSourceContract.code(displayController)
+        assertFalse(facadeCode.contains("SeekBar"))
+        assertFalse(facadeCode.contains("Color"))
+        assertFalse(facadeCode.contains("configurarPresetsLed"))
     }
 
     @Test
     fun delegatesOwnTheirExactPreferenceDomains() {
         assertEquals(themeMotionPreferenceKeys, preferenceKeys(themeMotionController))
         assertEquals(brightnessPreferenceKeys, preferenceKeys(brightnessController))
+        assertEquals(nightPreferenceKeys, preferenceKeys(nightModeController.readText()))
+        assertEquals(ledPreferenceKeys, preferenceKeys(ledController.readText()))
+    }
+
+    @Test
+    fun nightBindingRendersUnknownModeWithoutSelectionOrVisibleHours() {
+        val bind = KotlinSourceContract.methodBody(nightModeController.readText(), "bind")
+        val renderMode = KotlinSourceContract.lambdaBodyAfter(bind, "fun renderMode")
+        val directBind = KotlinSourceContract.directStatements(bind)
+
+        assertContainsOnce(
+            directBind,
+            "SettingsDisplayModePolicy.selectedNightMode(profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE))"
+        )
+        assertContainsOnce(renderMode, "updateButtonState(button, key == mode)")
+        assertContainsOnce(renderMode, "if (mode == \"auto\") View.VISIBLE else View.GONE")
+        assertEquals(0, KotlinSourceContract.occurrences(directBind, "profilePrefs.put"))
+    }
+
+    @Test
+    fun nightBindingRestoresHoursBeforeListenersWithoutInitialWrites() {
+        val bind = KotlinSourceContract.methodBody(nightModeController.readText(), "bind")
+        val directBind = KotlinSourceContract.directStatements(bind)
+
+        assertOrdered(
+            directBind,
+            "profilePrefs.getInt(Prefs.Key.NOCHE_HORA_INI, 21)",
+            "binding.seekNocheInicio.progress = startHour",
+            "binding.txtNocheInicioValor.text = TIME_FORMAT.format(startHour)",
+            "binding.seekNocheFin.progress = endHour",
+            "binding.txtNocheFinValor.text = TIME_FORMAT.format(endHour)",
+            "binding.seekNocheInicio.setOnSeekBarChangeListener(",
+            "binding.seekNocheFin.setOnSeekBarChangeListener("
+        )
+        assertEquals(0, KotlinSourceContract.occurrences(directBind, "profilePrefs.put"))
+    }
+
+    @Test
+    fun ledBindingKeepsListenerOrderAndSynchronizesOncePerCompletedChange() {
+        val source = ledController.readText()
+        val controls = KotlinSourceContract.methodBody(source, "configureColorControls")
+        val listener = KotlinSourceContract.methodBody(controls, "onStopTrackingTouch")
+        val preset = KotlinSourceContract.rawLambdaBodyAfter(controls, "onSync =")
+        val initialRender = controls.substring(controls.indexOf("val storedColor"))
+
+        assertOrdered(
+            controls,
+            "setOnSeekBarChangeListener(listener)",
+            "profilePrefs.getInt(Prefs.Key.LED_STATIC_COLOR, Color.RED)"
+        )
+        assertOrdered(
+            initialRender,
+            "profilePrefs.getInt(Prefs.Key.LED_STATIC_COLOR, Color.RED)",
+            "binding.seekLedR.progress = Color.red(storedColor)",
+            "binding.seekLedG.progress = Color.green(storedColor)",
+            "binding.seekLedB.progress = Color.blue(storedColor)",
+            "updatePreview()"
+        )
+        assertContainsOnce(listener, "saveAndSynchronize()")
+        assertContainsOnce(preset, "saveAndSynchronize()")
+        assertEquals(1, KotlinSourceContract.occurrences(listener, "saveAndSynchronize()"))
+        assertEquals(1, KotlinSourceContract.occurrences(preset, "saveAndSynchronize()"))
+    }
+
+    @Test
+    fun ledPresetsPreserveArgbPaletteDimensionsAndCompletionCallbackOrder() {
+        val presets = KotlinSourceContract.methodBody(ledController.readText(), "configurePresets")
+        val click = KotlinSourceContract.lambdaBodyAfter(presets, "setOnClickListener")
+
+        listOf(
+            "Color.RED", "Color.GREEN", "Color.BLUE", "Color.YELLOW",
+            "Color.CYAN", "Color.MAGENTA", "Color.WHITE"
+        ).forEach { assertContainsOnce(presets, it) }
+        assertOrdered(
+            presets,
+            "val size = dp(40)",
+            "val margin = dp(8)",
+            "LinearLayout.LayoutParams(size, size)",
+            "setMargins(margin, margin, margin, margin)"
+        )
+        assertOrdered(
+            click,
+            "red.progress = Color.red(color)",
+            "green.progress = Color.green(color)",
+            "blue.progress = Color.blue(color)",
+            "onSync()"
+        )
     }
 
     @Test
@@ -419,6 +510,16 @@ class SettingsDisplayDelegationContractTest {
             "Prefs.Key.BRILLO_MODO",
             "Prefs.Key.BRILLO_VALOR"
         )
-        val extractedPreferenceKeys = themeMotionPreferenceKeys + brightnessPreferenceKeys
+        val nightPreferenceKeys = setOf(
+            "Prefs.Key.MODO_NOCHE",
+            "Prefs.Key.NOCHE_HORA_INI",
+            "Prefs.Key.NOCHE_HORA_FIN"
+        )
+        val ledPreferenceKeys = setOf(
+            "Prefs.Key.LED_MODE",
+            "Prefs.Key.LED_STATIC_COLOR"
+        )
+        val extractedPreferenceKeys =
+            themeMotionPreferenceKeys + brightnessPreferenceKeys + nightPreferenceKeys + ledPreferenceKeys
     }
 }
