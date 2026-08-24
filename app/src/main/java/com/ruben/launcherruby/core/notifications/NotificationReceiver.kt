@@ -1,7 +1,11 @@
 package com.ruben.launcherruby.core.notifications
 
 import android.app.Notification
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -23,6 +27,14 @@ class NotificationReceiver : NotificationListenerService() {
             navigationCoordinator.onGraceExpired(SystemClock.elapsedRealtime())
         )
     }
+    private var pendingNavigationExpiryAtMs: Long? = null
+    private var screenOnReceiverRegistered = false
+    private val screenOnReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_ON) return
+            reconcileNavigationExpiryOnScreenOn()
+        }
+    }
 
     companion object {
         private val listenerState = NotificationListenerState()
@@ -42,6 +54,7 @@ class NotificationReceiver : NotificationListenerService() {
                 SystemClock.elapsedRealtime()
             )
         )
+        registerScreenOnReceiver()
     }
 
     override fun onListenerDisconnected() {
@@ -69,6 +82,7 @@ class NotificationReceiver : NotificationListenerService() {
 
     private fun limpiarEstadoServicio() {
         cancelNavigationExpiry()
+        unregisterScreenOnReceiver()
         navigationCoordinator.clear()
         NavigationState.clear()
         listenerState.disconnect()
@@ -113,12 +127,38 @@ class NotificationReceiver : NotificationListenerService() {
 
     private fun scheduleNavigationExpiry(expiresAtMs: Long) {
         navigationExpiryHandler.removeCallbacks(navigationExpiryCallback)
+        pendingNavigationExpiryAtMs = expiresAtMs
         val delayMs = (expiresAtMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         navigationExpiryHandler.postDelayed(navigationExpiryCallback, delayMs)
     }
 
     private fun cancelNavigationExpiry() {
         navigationExpiryHandler.removeCallbacks(navigationExpiryCallback)
+        pendingNavigationExpiryAtMs = null
+    }
+
+    private fun reconcileNavigationExpiryOnScreenOn() {
+        if (pendingNavigationExpiryAtMs == null) return
+        navigationExpiryHandler.removeCallbacks(navigationExpiryCallback)
+        navigationExpiryHandler.post(navigationExpiryCallback)
+    }
+
+    private fun registerScreenOnReceiver() {
+        if (screenOnReceiverRegistered) return
+        val filter = IntentFilter(Intent.ACTION_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenOnReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(screenOnReceiver, filter)
+        }
+        screenOnReceiverRegistered = true
+    }
+
+    private fun unregisterScreenOnReceiver() {
+        if (!screenOnReceiverRegistered) return
+        screenOnReceiverRegistered = false
+        runCatching { unregisterReceiver(screenOnReceiver) }
     }
 
     private fun requestRebindIfSupported() {

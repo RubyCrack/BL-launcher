@@ -106,6 +106,7 @@ class NotificationReceiverLifecycleContractTest {
             .substringBefore("private fun cancelNavigationExpiry")
 
         assertTrue(schedule.contains("removeCallbacks(navigationExpiryCallback)"))
+        assertTrue(schedule.contains("pendingNavigationExpiryAtMs = expiresAtMs"))
         assertTrue(schedule.contains("expiresAtMs - SystemClock.elapsedRealtime()"))
         assertTrue(schedule.contains("postDelayed(navigationExpiryCallback"))
         assertTrue(
@@ -135,18 +136,80 @@ class NotificationReceiverLifecycleContractTest {
     }
 
     @Test
-    fun teardownCancelsExpiryBeforeCoordinatorStateAndPublishedState() {
+    fun screenOnReceiverRegistersIdempotentlyAfterListenerConnection() {
+        val connected = source.substringAfter("override fun onListenerConnected()")
+            .substringBefore("override fun onListenerDisconnected()")
+        val register = source.substringAfter("private fun registerScreenOnReceiver()")
+            .substringBefore("private fun unregisterScreenOnReceiver()")
+
+        assertTrue(connected.contains("registerScreenOnReceiver()"))
+        assertTrue(
+            connected.indexOf("listenerState.connect") <
+                connected.indexOf("registerScreenOnReceiver()")
+        )
+        assertTrue(register.contains("if (screenOnReceiverRegistered) return"))
+        assertTrue(register.contains("IntentFilter(Intent.ACTION_SCREEN_ON)"))
+        assertTrue(register.contains("screenOnReceiverRegistered = true"))
+    }
+
+    @Test
+    fun screenOnWithPendingDeadlineImmediatelyPostsSameExpiryRunnable() {
+        val receiver = source.substringAfter("private val screenOnReceiver = object")
+            .substringBefore("companion object")
+        val reconcile = source.substringAfter("private fun reconcileNavigationExpiryOnScreenOn()")
+            .substringBefore("private fun registerScreenOnReceiver()")
+
+        assertTrue(receiver.contains("Intent.ACTION_SCREEN_ON"))
+        assertTrue(receiver.contains("reconcileNavigationExpiryOnScreenOn()"))
+        assertTrue(reconcile.contains("if (pendingNavigationExpiryAtMs == null) return"))
+        assertTrue(reconcile.contains("removeCallbacks(navigationExpiryCallback)"))
+        assertTrue(reconcile.contains("post(navigationExpiryCallback)"))
+        assertTrue(
+            reconcile.indexOf("removeCallbacks(navigationExpiryCallback)") <
+                reconcile.indexOf("post(navigationExpiryCallback)")
+        )
+        assertEquals(1, Regex("navigationExpiryCallback = Runnable").findAll(source).count())
+    }
+
+    @Test
+    fun teardownCancelsAndUnregistersBeforeCoordinatorAndPublishedStateReset() {
         val cleanup = source.substringAfter("private fun limpiarEstadoServicio()")
             .substringBefore("private fun processNavigationNotification")
 
         val cancelIndex = cleanup.indexOf("cancelNavigationExpiry()")
+        val unregisterIndex = cleanup.indexOf("unregisterScreenOnReceiver()")
         val coordinatorIndex = cleanup.indexOf("navigationCoordinator.clear()")
         val navigationStateIndex = cleanup.indexOf("NavigationState.clear()")
         val disconnectIndex = cleanup.indexOf("listenerState.disconnect()")
 
         assertTrue(cancelIndex >= 0)
-        assertTrue(cancelIndex < coordinatorIndex)
+        assertTrue(cancelIndex < unregisterIndex)
+        assertTrue(unregisterIndex < coordinatorIndex)
         assertTrue(coordinatorIndex < navigationStateIndex)
         assertTrue(navigationStateIndex < disconnectIndex)
+    }
+
+    @Test
+    fun screenOnReceiverUnregisterIsSafeAndIdempotent() {
+        val unregister = source.substringAfter("private fun unregisterScreenOnReceiver()")
+            .substringBefore("private fun requestRebindIfSupported()")
+
+        assertTrue(unregister.contains("if (!screenOnReceiverRegistered) return"))
+        assertTrue(unregister.contains("screenOnReceiverRegistered = false"))
+        assertTrue(unregister.contains("runCatching"))
+        assertTrue(unregister.contains("unregisterReceiver(screenOnReceiver)"))
+        assertTrue(
+            unregister.indexOf("screenOnReceiverRegistered = false") <
+                unregister.indexOf("unregisterReceiver(screenOnReceiver)")
+        )
+    }
+
+    @Test
+    fun expiryCancellationAlsoClearsPendingAbsoluteDeadline() {
+        val cancel = source.substringAfter("private fun cancelNavigationExpiry()")
+            .substringBefore("private fun reconcileNavigationExpiryOnScreenOn()")
+
+        assertTrue(cancel.contains("removeCallbacks(navigationExpiryCallback)"))
+        assertTrue(cancel.contains("pendingNavigationExpiryAtMs = null"))
     }
 }
