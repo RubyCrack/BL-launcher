@@ -59,7 +59,9 @@ class SettingsDisplayDelegationContractTest {
     fun nightBindingOwnsExactModeMapSelectionAndHoursVisibility() {
         val source = nightModeController.readText()
         val bind = KotlinSourceContract.methodBody(source, "bind")
+        val rawBind = KotlinSourceContract.rawMethodBody(source, "bind")
         val renderMode = KotlinSourceContract.lambdaBodyAfter(bind, "fun renderMode")
+        val rawRenderMode = KotlinSourceContract.rawLambdaBodyAfter(rawBind, "fun renderMode")
         val directBind = KotlinSourceContract.directStatements(bind)
 
         listOf(
@@ -67,14 +69,17 @@ class SettingsDisplayDelegationContractTest {
             "\"gps\" to binding.btnNocheGps",
             "\"on\" to binding.btnNocheOn",
             "\"off\" to binding.btnNocheOff"
-        ).forEach { assertContainsOnce(bind, it) }
+        ).forEach { assertFunctionalContainsOnce(rawBind, it) }
         assertEquals(4, KotlinSourceContract.occurrences(bind, " to binding.btnNoche"))
         assertContainsOnce(
             directBind,
             "SettingsDisplayModePolicy.selectedNightMode(profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE))"
         )
         assertContainsOnce(renderMode, "updateButtonState(button, key == mode)")
-        assertContainsOnce(renderMode, "if (mode == \"auto\") View.VISIBLE else View.GONE")
+        assertFunctionalContainsOnce(
+            rawRenderMode,
+            "binding.layoutHorasNoche.visibility = if (mode == \"auto\") View.VISIBLE else View.GONE"
+        )
         assertEquals(0, KotlinSourceContract.occurrences(directBind, "profilePrefs.put"))
     }
 
@@ -135,14 +140,15 @@ class SettingsDisplayDelegationContractTest {
     fun ledModePolicyDrivesExactStatesVisibilityAndUserOnlyWrites() {
         val source = ledController.readText()
         val mode = KotlinSourceContract.methodBody(source, "configureMode")
+        val rawMode = KotlinSourceContract.rawMethodBody(source, "configureMode")
         val selectMode = KotlinSourceContract.lambdaBodyAfter(mode, "fun selectMode")
         val directMode = KotlinSourceContract.directStatements(mode)
-        val dynamicClick = KotlinSourceContract.lambdaBodyAfter(
-            mode,
+        val dynamicClick = KotlinSourceContract.rawLambdaBodyAfter(
+            rawMode,
             "binding.btnLedDynamic.setOnClickListener"
         )
-        val staticClick = KotlinSourceContract.lambdaBodyAfter(
-            mode,
+        val staticClick = KotlinSourceContract.rawLambdaBodyAfter(
+            rawMode,
             "binding.btnLedStatic.setOnClickListener"
         )
 
@@ -154,17 +160,17 @@ class SettingsDisplayDelegationContractTest {
             "updateButtonState(binding.btnLedStatic, !dynamic)",
             "if (dynamic) View.GONE else View.VISIBLE"
         )
-        assertContainsOnce(
-            directMode,
+        assertFunctionalContainsOnce(
+            rawMode,
             "selectMode(profilePrefs.getString(Prefs.Key.LED_MODE, \"dynamic\"), false)"
         )
         assertEquals(
-            KotlinSourceContract.normalize("selectMode(\"dynamic\", true)"),
-            KotlinSourceContract.normalize(KotlinSourceContract.directStatements(dynamicClick))
+            KotlinSourceContract.functionalTokens("{ selectMode(\"dynamic\", true) }"),
+            KotlinSourceContract.functionalTokens(dynamicClick)
         )
         assertEquals(
-            KotlinSourceContract.normalize("selectMode(\"static\", true)"),
-            KotlinSourceContract.normalize(KotlinSourceContract.directStatements(staticClick))
+            KotlinSourceContract.functionalTokens("{ selectMode(\"static\", true) }"),
+            KotlinSourceContract.functionalTokens(staticClick)
         )
         assertEquals(1, KotlinSourceContract.occurrences(source, "profilePrefs.putString("))
         assertEquals(0, KotlinSourceContract.occurrences(directMode, "profilePrefs.put"))
@@ -613,6 +619,14 @@ class SettingsDisplayDelegationContractTest {
             "Expected exactly one executable occurrence of $expected",
             1,
             KotlinSourceContract.occurrences(source, expected)
+        )
+    }
+
+    private fun assertFunctionalContainsOnce(source: String, expected: String) {
+        assertEquals(
+            "Expected exactly one functional token occurrence of $expected",
+            1,
+            KotlinSourceContract.tokenOccurrences(source, expected)
         )
     }
 

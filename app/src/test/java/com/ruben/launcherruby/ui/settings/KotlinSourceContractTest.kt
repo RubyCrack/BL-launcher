@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KotlinSourceContractTest {
@@ -82,5 +83,35 @@ class KotlinSourceContractTest {
         """.trimIndent()
 
         assertEquals(1, KotlinSourceContract.occurrences(source, delegation))
+    }
+
+    @Test
+    fun functionalTokensDiscardCommentDecoysAndPreserveRealStringValues() {
+        val source = """
+            // selectMode("static", true)
+            /* selectMode("static", true) */
+            selectMode("dynamic", true)
+        """.trimIndent()
+
+        assertEquals(1, KotlinSourceContract.tokenOccurrences(source, "selectMode(\"dynamic\", true)"))
+        assertEquals(0, KotlinSourceContract.tokenOccurrences(source, "selectMode(\"static\", true)"))
+    }
+
+    @Test
+    fun escapedAndTripleQuotedDecoysRemainSingleStringTokens() {
+        val tripleQuote = "\"\"\""
+        val source = """
+            val escaped = "selectMode(\"static\", true)"
+            val multiline = $tripleQuote
+                selectMode("static", true)
+            $tripleQuote
+            selectMode("dynamic", true)
+        """.trimIndent()
+
+        assertEquals(1, KotlinSourceContract.tokenOccurrences(source, "selectMode(\"dynamic\", true)"))
+        assertEquals(0, KotlinSourceContract.tokenOccurrences(source, "selectMode(\"static\", true)"))
+        assertTrue(KotlinSourceContract.functionalTokens(source).any {
+            it.contains("selectMode(\"static\", true)")
+        })
     }
 }

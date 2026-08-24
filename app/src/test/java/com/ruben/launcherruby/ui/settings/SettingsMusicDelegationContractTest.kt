@@ -520,6 +520,93 @@ internal object KotlinSourceContract {
             .map { decodeStringLiteral(it.value.substring(1, it.value.length - 1)) }
             .toList()
 
+    fun functionalTokens(source: String): List<String> {
+        val tokens = mutableListOf<String>()
+        var index = 0
+
+        while (index < source.length) {
+            when {
+                source[index].isWhitespace() -> index++
+                source.startsWith("//", index) -> {
+                    index = source.indexOf('\n', index + 2).let { if (it < 0) source.length else it }
+                }
+                source.startsWith("/*", index) -> {
+                    var depth = 1
+                    index += 2
+                    while (index < source.length && depth > 0) {
+                        when {
+                            source.startsWith("/*", index) -> {
+                                depth++
+                                index += 2
+                            }
+                            source.startsWith("*/", index) -> {
+                                depth--
+                                index += 2
+                            }
+                            else -> index++
+                        }
+                    }
+                    require(depth == 0) { "Unclosed block comment" }
+                }
+                source.startsWith("\"\"\"", index) -> {
+                    val valueStart = index + 3
+                    val valueEnd = source.indexOf("\"\"\"", valueStart)
+                    require(valueEnd >= 0) { "Unclosed multiline string" }
+                    tokens += literalToken("STRING", source.substring(valueStart, valueEnd))
+                    index = valueEnd + 3
+                }
+                source[index] == '"' -> {
+                    val valueStart = index + 1
+                    index = valueStart
+                    while (index < source.length && source[index] != '"') {
+                        index += if (source[index] == '\\' && index + 1 < source.length) 2 else 1
+                    }
+                    require(index < source.length) { "Unclosed string" }
+                    tokens += literalToken(
+                        "STRING",
+                        decodeStringLiteral(source.substring(valueStart, index))
+                    )
+                    index++
+                }
+                source[index] == '\'' -> {
+                    val valueStart = index + 1
+                    index = valueStart
+                    while (index < source.length && source[index] != '\'') {
+                        index += if (source[index] == '\\' && index + 1 < source.length) 2 else 1
+                    }
+                    require(index < source.length) { "Unclosed character literal" }
+                    tokens += literalToken(
+                        "CHAR",
+                        decodeStringLiteral(source.substring(valueStart, index))
+                    )
+                    index++
+                }
+                source[index].isLetterOrDigit() || source[index] == '_' -> {
+                    val tokenStart = index
+                    while (
+                        index < source.length &&
+                        (source[index].isLetterOrDigit() || source[index] == '_')
+                    ) {
+                        index++
+                    }
+                    tokens += source.substring(tokenStart, index)
+                }
+                else -> {
+                    tokens += source[index].toString()
+                    index++
+                }
+            }
+        }
+        return tokens
+    }
+
+    fun tokenOccurrences(source: String, expected: String): Int {
+        val sourceTokens = functionalTokens(source)
+        val expectedTokens = functionalTokens(expected)
+        require(expectedTokens.isNotEmpty()) { "Expected functional tokens cannot be empty" }
+        return sourceTokens.windowed(expectedTokens.size).count { it == expectedTokens }
+    }
+
     fun directMethodStatements(source: String, name: String): String =
         directStatements(methodBody(source, name))
 
@@ -597,6 +684,9 @@ internal object KotlinSourceContract {
         }
         return decoded.toString()
     }
+
+    private fun literalToken(type: String, value: String): String =
+        "$type(${value.length}):$value"
 
     private enum class LexicalState {
         CODE,
