@@ -92,6 +92,7 @@ class HomeClassicDashboardController(
             views.btnNav = btnNav
             views.btnWeb = btnWeb
             views.btnSettings = btnSettings
+            views.btnProfile = btnProfile
         }
 
         binding.classicWeatherCard.setOnClickListener { onWeatherRefresh() }

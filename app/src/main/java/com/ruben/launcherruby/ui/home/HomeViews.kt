@@ -123,4 +123,5 @@ class HomeViews {
     lateinit var btnNav:      View
     lateinit var btnWeb:      View
     lateinit var btnSettings: View
+    var btnProfile:           ImageView? = null
 }

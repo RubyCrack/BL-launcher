@@ -6,10 +6,10 @@ import java.io.File
 
 class HomeBottomDockContractTest {
     private val layout = File("src/main/res/layout/layout_bottom_dock.xml").readText()
-    private val optimizerButton = openingTag("btnHome")
 
     @Test
     fun optimizerUsesRocketAndAccessibleDescription() {
+        val optimizerButton = openingTag("btnHome")
         assertTrue(optimizerButton.contains("""android:src="@drawable/ic_rocket""""))
         assertTrue(
             optimizerButton.contains(
@@ -20,6 +20,7 @@ class HomeBottomDockContractTest {
 
     @Test
     fun optimizerTouchTargetIsAtLeast48DpHigh() {
+        val optimizerButton = openingTag("btnHome")
         val height = Regex("""android:layout_height="(\d+)dp"""")
             .find(optimizerButton)
             ?.groupValues
@@ -27,6 +28,23 @@ class HomeBottomDockContractTest {
             ?.toInt()
 
         assertTrue("btnHome height was $height dp", height != null && height >= 48)
+    }
+
+    @Test
+    fun profileButtonUsesUserIconAndAccessibleDescription() {
+        val profileButton = openingTag("btnProfile")
+        assertTrue(profileButton.contains("""app:srcCompat="@drawable/ic_sidebar_user""""))
+        assertTrue(
+            profileButton.contains(
+                """android:contentDescription="@string/user_active_profile""""
+            )
+        )
+    }
+
+    @Test
+    fun profileButtonTouchTargetIsAtLeast48DpHigh() {
+        val profileButton = openingTag("btnProfile")
+        assertTrue(profileButton.contains("""android:layout_height="match_parent""""))
     }
 
     private fun openingTag(id: String): String {

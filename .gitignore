@@ -26,6 +26,8 @@ local.properties
 /.agents/
 /.claude/
 /CLAUDE.md
+/.codex/
+/AGENTS.md
 /.superpowers/
 /skills-lock.json
 

@@ -54,6 +54,7 @@ class HomeClassicLayoutContractTest {
             "btnWeb",
             "btnSettings",
             "btnHome",
+            "btnProfile",
             "btnApps",
         )
         val positions = orderedIds.map { id ->
@@ -72,10 +73,10 @@ class HomeClassicLayoutContractTest {
         assertTrue(primaryActions.contains("android:layout_weight=\"1\""))
         assertFalse(primaryActions.contains("@+id/btnApps"))
         assertTrue(openingTag(dockLayout, "btnSettings").contains("@drawable/ic_classic_settings"))
-        listOf("btnMusic", "btnPhone", "btnWeb", "btnSettings", "btnHome").forEach { id ->
+        listOf("btnMusic", "btnPhone", "btnWeb", "btnSettings", "btnHome", "btnProfile").forEach { id ->
             assertTrue(
-                "$id must keep 24dp from the previous dock action",
-                openingTag(dockLayout, id).contains("android:layout_marginTop=\"24dp\"")
+                "$id must keep 16dp from the previous dock action",
+                openingTag(dockLayout, id).contains("android:layout_marginTop=\"16dp\"")
             )
         }
     }

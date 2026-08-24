@@ -3,7 +3,6 @@ package com.ruben.launcherruby.ui.adapters
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.util.Log
-import android.util.LruCache
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -12,6 +11,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.hardware.apps.AppIconCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -21,47 +21,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * AppSelectionAdapter v1.2 — bindingAdapterPosition + IconCache + CleanScope
- *
- * FIXES v1.2 sobre v1.1:
- *
- * FIX-ADAPTER-POS: adapterPosition deprecated desde RecyclerView 1.2.
- *   Reemplazado por bindingAdapterPosition en VH init y en el guard de onBindViewHolder.
- *
- * FIX-ICON-CACHE: sin caché, cada bind (scroll / reapertura del dialog) cargaba
- *   el icono desde disco vía packageManager.getApplicationIcon(). En HUs con eMMC
- *   lento esto produce parpadeo y latencia perceptible. Añadido LruCache<String, Drawable>
- *   de 2 MB (conservador para un dialog modal con lista acotada). La caché vive en
- *   el adapter y se libera con él al cancelar adapterScope.
- *
- * FIX-SCOPE-DISPATCHER: adapterScope usaba SupervisorJob() + DispatcherProvider.main
- *   como dispatcher base, pero todos los launches lo sobreescribían con io.
- *   El dispatcher base del scope nunca se usaba → confuso. Cambiado a
- *   SupervisorJob() sin dispatcher explícito (hereda Default del contexto padre),
- *   dejando que cada launch declare su propio dispatcher de forma explícita.
- *
- * FIX-ITEM-ID-OVERFLOW: packageName.hashCode().toLong() con sign-extension →
- *   colisiones entre hashes negativos. Corregido con and 0xFFFFFFFFL.
+ * AppSelectionAdapter v1.3 — AppIconCache + CleanScope + Stable IDs
  */
 internal class AppSelectionAdapter(
     private val apps: List<Pair<String, String>>,
-    private val packageManager: PackageManager,
+    @Suppress("UNUSED_PARAMETER") private val packageManager: PackageManager? = null,
     private val onSelected: (label: String, packageName: String) -> Unit
 ) : RecyclerView.Adapter<AppSelectionAdapter.VH>() {
 
-    // FIX-SCOPE-DISPATCHER: sin dispatcher base explícito, cada launch lo declara.
     private val adapterScope = CoroutineScope(SupervisorJob())
-
-    // FIX-ICON-CACHE: 2 MB para dialog modal con lista acotada.
-    // sizeOf en KB: w * h * 4 / 1024
-    private val iconCache = object : LruCache<String, Drawable>(2 * 1024) {
-        override fun sizeOf(key: String, value: Drawable): Int {
-            val w = value.intrinsicWidth.coerceAtLeast(1)
-            val h = value.intrinsicHeight.coerceAtLeast(1)
-            return (w * h * 4) / 1024
-        }
-    }
-    private val iconCacheLock = Any()
 
     init {
         setHasStableIds(true)
@@ -75,7 +43,6 @@ internal class AppSelectionAdapter(
 
         init {
             itemView.setOnClickListener {
-                // FIX-ADAPTER-POS: reverted to adapterPosition for compatibility.
                 @Suppress("DEPRECATION")
                 val pos = adapterPosition
                 if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
@@ -90,8 +57,6 @@ internal class AppSelectionAdapter(
 
     override fun getItemCount(): Int = apps.size
 
-    // FNV-1a de 64 bits: evita que dos package names con el mismo String.hashCode()
-    // compartan estado en RecyclerView al usar IDs estables.
     override fun getItemId(position: Int): Long =
         AppSelectionIdPolicy.stableIdForPackage(apps[position].second)
 
@@ -104,20 +69,16 @@ internal class AppSelectionAdapter(
         holder.icon.setImageResource(android.R.drawable.sym_def_app_icon)
         if (pkg.isBlank()) return
 
-        // FIX-ICON-CACHE: hit de caché → bind síncrono, sin coroutine.
-        val cached = synchronized(iconCacheLock) { iconCache[pkg] }
+        val cached = AppIconCache[pkg]
         if (cached != null) {
             holder.icon.setImageDrawable(cached)
             return
         }
 
+        val appContext = holder.itemView.context.applicationContext
         holder.loadJob = adapterScope.launch(DispatcherProvider.io) {
             val icon: Drawable? = try {
-                // Double-check en IO: otro bind puede haber cacheado mientras esperábamos.
-                synchronized(iconCacheLock) { iconCache[pkg] }
-                    ?: packageManager.getApplicationIcon(pkg).also { d ->
-                        synchronized(iconCacheLock) { iconCache.put(pkg, d) }
-                    }
+                AppIconCache.load(appContext, pkg)
             } catch (e: Exception) {
                 Log.e(TAG, "Icon fail: ${e.message}")
                 null
@@ -126,7 +87,6 @@ internal class AppSelectionAdapter(
             if (!isActive || icon == null) return@launch
             withContext(DispatcherProvider.main) {
                 if (!isActive) return@withContext
-                // FIX-ADAPTER-POS: reverted to adapterPosition for compatibility.
                 @Suppress("DEPRECATION")
                 val currentPos = holder.adapterPosition
                 if (currentPos == RecyclerView.NO_POSITION ||
@@ -150,7 +110,6 @@ internal class AppSelectionAdapter(
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         super.onDetachedFromRecyclerView(recyclerView)
         adapterScope.cancel()
-        iconCache.evictAll()
     }
 
     private companion object {
