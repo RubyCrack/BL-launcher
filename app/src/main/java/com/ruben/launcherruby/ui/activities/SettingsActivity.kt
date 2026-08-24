@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -17,7 +16,6 @@ import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -64,20 +62,7 @@ import kotlinx.coroutines.Job
 import java.io.File
 import java.lang.ref.WeakReference
 
-/**
- * SettingsActivity — v4.5 Efficiency Master Edition.
- *
- * FIX #6 v4.5:
- * - cargarImagenAsync(): añadido inSampleSize + RGB_565. La versión anterior
- *   decodificaba el bitmap de wallpaper a resolución completa. En una radio con
- *   pantalla de 1024×600 decodificar una imagen de 3-4000px desperdicia 15-40 MB
- *   de RAM y bloquea el IO dispatcher más tiempo del necesario en el eMMC lento.
- *   Mismo patrón que ya existe en AdminActivity.cargarFotoOptimizado().
- *
- * - aplicarWallpaper(): idem — BitmapFactory.decodeFile sin sampling.
- *   WallpaperManager.setBitmap() también puede manejar un bitmap reducido
- *   (la resolución objetivo del wallpaper no supera la pantalla física).
- */
+/** Settings composition root and Android framework owner. */
 class SettingsActivity : AppCompatActivity() {
 
     private var ultimaSeccion = SettingsNavigationPolicy.DEFAULT.section.key
@@ -126,7 +111,7 @@ class SettingsActivity : AppCompatActivity() {
         SettingsWifiController(this, ::actualizarEstadoBoton)
     }
     private val settingsWifiController by settingsWifiControllerDelegate
-    private val settingsImageController by lazy {
+    private val settingsImageController: SettingsImageController by lazy {
         SettingsImageController(
             this,
             profilePrefs,
@@ -152,7 +137,13 @@ class SettingsActivity : AppCompatActivity() {
     }
     private val sidebarController by sidebarControllerDelegate
     private val settingsUserController by lazy {
-        SettingsUserController(this, prefs, profilePrefs, ::cargarImagenAsync, ::dpSettings)
+        SettingsUserController(
+            this,
+            prefs,
+            profilePrefs,
+            settingsImageController::loadImageAsync,
+            settingsUiStyler::dp
+        )
     }
     private val settingsDisplayController by lazy {
         com.ruben.launcherruby.ui.settings.SettingsDisplayController(
@@ -178,7 +169,7 @@ class SettingsActivity : AppCompatActivity() {
             settingsUiStyler,
             binding.animatedBackground,
             ::applySettingsVisualTheme,
-            ::cargarImagenAsync,
+            settingsImageController::loadImageAsync,
             pickWallpaper,
             pickSplash
         )
@@ -209,7 +200,7 @@ class SettingsActivity : AppCompatActivity() {
             themeController = settingsThemeController,
             displayController = settingsDisplayController,
             styler = settingsUiStyler,
-            updateTab = ::actualizarTabDisplay,
+            updateTab = settingsUiStyler::applySectionTabState,
             onTabChanged = { ultimoTab = it }
         )
     }
@@ -224,7 +215,7 @@ class SettingsActivity : AppCompatActivity() {
             musicController = settingsMusicController,
             gpsController = settingsGpsController,
             styler = settingsUiStyler,
-            updateTab = ::actualizarTabDisplay,
+            updateTab = settingsUiStyler::applySectionTabState,
             updateButton = ::actualizarEstadoBoton,
             onTabChanged = { ultimoTab = it }
         )
@@ -238,7 +229,7 @@ class SettingsActivity : AppCompatActivity() {
             generalController = settingsGeneralController,
             wifiController = settingsWifiController,
             styler = settingsUiStyler,
-            updateTab = ::actualizarTabDisplay,
+            updateTab = settingsUiStyler::applySectionTabState,
             onTabChanged = { ultimoTab = it }
         )
     }
@@ -254,7 +245,7 @@ class SettingsActivity : AppCompatActivity() {
             canLogController = settingsCanLogController,
             androidTweaksController = settingsAndroidTweaksController,
             styler = settingsUiStyler,
-            updateTab = ::actualizarTabDisplay,
+            updateTab = settingsUiStyler::applySectionTabState,
             onTabChanged = { ultimoTab = it }
         )
     }
@@ -279,13 +270,6 @@ class SettingsActivity : AppCompatActivity() {
         // que abrir el ajuste y tocar el seekbar reescribiera un mínimo de 2s y deshiciera la mejora
         // a 1 Hz. Ver docs/reverse_engineering/gps_findings.md (WIN 1).
 
-        // UI constants — extracted to avoid magic numbers (detekt MagicNumber)
-        private const val BRILLO_MIN                  = 10
-        private const val BRILLO_MAX                  = 100
-        private const val BRILLO_OFFSET               = 10
-        private const val BRILLO_DEFAULT              = 70
-        private const val BRILLO_DIVISOR              = 100f
-        private const val BRILLO_SEEK_DEFAULT         = 60
         private const val REQ_CAN_LOG_WRITE_STORAGE   = 2010
         // Tope de re-bind del tab Health: el bind hace ~25 setText + resolve* en Main y health
         // emite ~1Hz por telemetría → sin esto se repintaba la pestaña entera cada segundo mientras el tab
@@ -303,11 +287,25 @@ class SettingsActivity : AppCompatActivity() {
     // ── Activity Results ──────────────────────────────────────────────────
 
     private val pickWallpaper = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { procesarImagenSeleccionada(it, nombreImagenPerfil("wallpaper_custom.jpg"), Prefs.Key.WALLPAPER_PATH, true) }
+        uri?.let {
+            settingsImageController.processSelectedImage(
+                it,
+                settingsImageController.profileImageName("wallpaper_custom.jpg"),
+                Prefs.Key.WALLPAPER_PATH,
+                true
+            )
+        }
     }
 
     private val pickSplash = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { procesarImagenSeleccionada(it, nombreImagenPerfil("splash_custom.jpg"), Prefs.Key.SPLASH_PATH, false) }
+        uri?.let {
+            settingsImageController.processSelectedImage(
+                it,
+                settingsImageController.profileImageName("splash_custom.jpg"),
+                Prefs.Key.SPLASH_PATH,
+                false
+            )
+        }
     }
 
     private val pickCanLogFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -327,13 +325,6 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun elegirCarpetaCanLog() {
         pickCanLogFolder.launch(null)
-    }
-
-    private fun nombreImagenPerfil(baseName: String): String =
-        settingsImageController.profileImageName(baseName)
-
-    private fun procesarImagenSeleccionada(uri: Uri, nombre: String, prefKey: String, esWallpaper: Boolean) {
-        settingsImageController.processSelectedImage(uri, nombre, prefKey, esWallpaper)
     }
 
     // ── Ciclo de vida ─────────────────────────────────────────────────────
@@ -402,7 +393,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         enPrimerPlano = true
         window.ocultarBarrasSistema()
-        aplicarBrilloGuardado()
+        settingsDisplayController.applyStoredBrightness()
         ThemeManager.applyTheme(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), binding.animatedBackground)
         applySettingsVisualTheme()
         aplicarModoMovimientoSettings()
@@ -504,9 +495,6 @@ class SettingsActivity : AppCompatActivity() {
         tabHostController.show(contenedor, cacheKey, layoutRes, onShow, init)
     }
 
-    private fun dpSettings(value: Int): Int =
-        settingsUiStyler.dp(value)
-
     // ── SECCIÓN: USER ─────────────────────────────────────────────────────
 
     private fun mostrarSeccionUser() {
@@ -526,17 +514,6 @@ class SettingsActivity : AppCompatActivity() {
         ultimaSeccion = SettingsSection.APPEARANCE.key
         sidebarController.select(SettingsSection.APPEARANCE)
         settingsAppearanceSectionController.show(tabInicial, nestedTab)
-    }
-
-    private fun actualizarTabDisplay(tab: TextView, activo: Boolean) {
-        tab.isSelected = activo
-        tab.alpha = 1f
-        tab.paint.isFakeBoldText = activo
-        tab.setTextColor(settingsUiStyler.sectionTabTextColor(activo))
-        tab.backgroundTintList = android.content.res.ColorStateList.valueOf(
-            settingsUiStyler.featureTabBackgroundColor(activo)
-        )
-        tab.invalidate()
     }
 
     private fun aplicarModoMovimientoSettings() {
@@ -709,18 +686,6 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun aplicarBrillo(v: Float) {
         window.attributes = window.attributes.apply { screenBrightness = v.coerceIn(0.1f, 1.0f) }
-    }
-
-    private fun aplicarBrilloGuardado() {
-        if (profilePrefs.getString(Prefs.Key.BRILLO_MODO, "manual") == "manual") {
-            aplicarBrillo(profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, BRILLO_DEFAULT) / BRILLO_DIVISOR)
-        }
-    }
-
-
-
-    private fun cargarImagenAsync(path: String, imageView: ImageView?) {
-        settingsImageController.loadImageAsync(path, imageView)
     }
 
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, gr: IntArray) {

@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.ui.settings
 
 import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -77,6 +79,113 @@ class SettingsShellIntegrationContractTest {
             "super.onDestroy() must remain the final Activity statement",
             onDestroy.endsWith("super.onDestroy()")
         )
+    }
+
+    @Test
+    fun activityCompositionUsesControllerApisWithoutForwardingHelpers() {
+        assertEquals(
+            2,
+            KotlinSourceContract.occurrences(activity, "settingsImageController::loadImageAsync")
+        )
+        assertEquals(
+            1,
+            KotlinSourceContract.occurrences(activity, "settingsUiStyler::dp")
+        )
+        assertEquals(
+            4,
+            KotlinSourceContract.occurrences(activity, "settingsUiStyler::applySectionTabState")
+        )
+
+        val executable = KotlinSourceContract.code(activity)
+        listOf(
+            "actualizarTabDisplay",
+            "dpSettings",
+            "cargarImagenAsync",
+            "nombreImagenPerfil",
+            "procesarImagenSeleccionada",
+            "aplicarBrilloGuardado"
+        ).forEach { method ->
+            assertFalse(
+                "SettingsActivity must not declare forwarding helper $method",
+                Regex("\\bfun\\s+${Regex.escape(method)}\\s*\\(").containsMatchIn(executable)
+            )
+        }
+        assertTrue(Regex("\\bfun\\s+aplicarBrillo\\s*\\(").containsMatchIn(executable))
+    }
+
+    @Test
+    fun imageResultsPreserveProfileNamingKeysAndProcessingFlags() {
+        val wallpaper = KotlinSourceContract.rawLambdaBodyAfter(
+            activity,
+            "private val pickWallpaper = registerForActivityResult"
+        )
+        val splash = KotlinSourceContract.rawLambdaBodyAfter(
+            activity,
+            "private val pickSplash = registerForActivityResult"
+        )
+
+        StylingSourceContractAssertions.assertTokensOnce(
+            wallpaper,
+            "settingsImageController.profileImageName(\"wallpaper_custom.jpg\")"
+        )
+        StylingSourceContractAssertions.assertTokensOnce(
+            wallpaper,
+            "settingsImageController.processSelectedImage(" +
+                "it, settingsImageController.profileImageName(\"wallpaper_custom.jpg\"), " +
+                "Prefs.Key.WALLPAPER_PATH, true)"
+        )
+        StylingSourceContractAssertions.assertTokensOnce(
+            splash,
+            "settingsImageController.profileImageName(\"splash_custom.jpg\")"
+        )
+        StylingSourceContractAssertions.assertTokensOnce(
+            splash,
+            "settingsImageController.processSelectedImage(" +
+                "it, settingsImageController.profileImageName(\"splash_custom.jpg\"), " +
+                "Prefs.Key.SPLASH_PATH, false)"
+        )
+    }
+
+    @Test
+    fun activityRetainsFrameworkLaunchersRoutesAndPermissionCallback() {
+        assertEquals(
+            2,
+            KotlinSourceContract.occurrences(
+                activity,
+                "registerForActivityResult(ActivityResultContracts.OpenDocument())"
+            )
+        )
+        assertEquals(
+            1,
+            KotlinSourceContract.occurrences(
+                activity,
+                "registerForActivityResult(ActivityResultContracts.OpenDocumentTree())"
+            )
+        )
+        assertTrue(KotlinSourceContract.code(activity).contains("override fun onRequestPermissionsResult("))
+
+        val onCreate = KotlinSourceContract.methodBody(activity, "onCreate")
+        StylingSourceContractAssertions.assertOrdered(
+            onCreate,
+            "SettingsNavigationPolicy.restore(",
+            "SettingsNestedNavigationPolicy.restore(",
+            "mostrarRuta(route, nestedTab)"
+        )
+    }
+
+    @Test
+    fun onResumeAppliesStoredBrightnessThroughDisplayFacade() {
+        val onResume = KotlinSourceContract.methodBody(activity, "onResume")
+
+        assertEquals(
+            1,
+            KotlinSourceContract.occurrences(
+                onResume,
+                "settingsDisplayController.applyStoredBrightness()"
+            )
+        )
+        assertFalse(onResume.contains("Prefs.Key.BRILLO_MODO"))
+        assertFalse(onResume.contains("Prefs.Key.BRILLO_VALOR"))
     }
 
     @Test
