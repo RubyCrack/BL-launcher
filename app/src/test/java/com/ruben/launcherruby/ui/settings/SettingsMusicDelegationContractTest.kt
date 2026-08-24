@@ -10,47 +10,90 @@ class SettingsMusicDelegationContractTest {
     private val controller = File(
         "src/main/java/com/ruben/launcherruby/ui/settings/SettingsMusicController.kt"
     ).readText()
+    private val presentationController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsMusicPresentationController.kt"
+    ).readText()
 
     @Test
-    fun bindDelegatesBackgroundExactlyOnceInCoordinatorOrder() {
+    fun bindDelegatesEachMusicDomainExactlyOnceInCoordinatorOrder() {
         val bind = KotlinSourceContract.directMethodStatements(controller, "bind")
 
         assertEquals(1, KotlinSourceContract.occurrences(bind, "backgroundController.bind(binding)"))
         assertEquals(1, KotlinSourceContract.occurrences(controller, "backgroundController.bind(binding)"))
+        assertEquals(1, KotlinSourceContract.occurrences(bind, "presentationController.bind(binding)"))
+        assertEquals(1, KotlinSourceContract.occurrences(controller, "presentationController.bind(binding)"))
+        assertEquals(1, KotlinSourceContract.occurrences(bind, "waveController.bind(binding)"))
+        assertEquals(1, KotlinSourceContract.occurrences(controller, "waveController.bind(binding)"))
         assertOrdered(
             bind,
-            "configureToggle(binding.btnResumeOff, binding.btnResumeOn, Prefs.Key.AUTO_RESUME, false)",
-            "configureToggle(binding.btnMusicWidgetOff, binding.btnMusicWidgetOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)",
             "backgroundController.bind(binding)",
-            "configureVinylEffect(binding)",
-            "configureWave(binding)",
-            "configureMusicProgressStyle(binding)",
-            "configureInfoButtons(binding)"
+            "presentationController.bind(binding)",
+            "waveController.bind(binding)"
         )
     }
 
     @Test
-    fun dismissDialogsDelegatesBackgroundExactlyOnceAfterFacadeCleanup() {
+    fun dismissDialogsDelegatesBackgroundThenWaveExactlyOnce() {
         val dismissDialogs = KotlinSourceContract.directMethodStatements(controller, "dismissDialogs")
 
         assertEquals(1, KotlinSourceContract.occurrences(dismissDialogs, "backgroundController.dismissDialogs()"))
         assertEquals(1, KotlinSourceContract.occurrences(controller, "backgroundController.dismissDialogs()"))
+        assertEquals(1, KotlinSourceContract.occurrences(dismissDialogs, "waveController.dismissDialogs()"))
+        assertEquals(1, KotlinSourceContract.occurrences(controller, "waveController.dismissDialogs()"))
         assertOrdered(
             dismissDialogs,
-            "activeDialog?.dismiss()",
-            "activeDialog = null",
-            "backgroundController.dismissDialogs()"
+            "backgroundController.dismissDialogs()",
+            "waveController.dismissDialogs()"
         )
     }
 
     @Test
-    fun facadeDoesNotOwnBackgroundProfiledKeys() {
+    fun permissionCallbackDelegatesToWaveExactlyOnce() {
+        val permissionGranted = KotlinSourceContract.directMethodStatements(
+            controller,
+            "onRecordAudioPermissionGranted"
+        )
+
+        assertEquals(1, KotlinSourceContract.occurrences(permissionGranted, "waveController.onRecordAudioPermissionGranted()"))
+        assertEquals(1, KotlinSourceContract.occurrences(controller, "waveController.onRecordAudioPermissionGranted()"))
+    }
+
+    @Test
+    fun facadeOnlyCoordinatesMusicDelegates() {
         listOf(
             "Prefs.Key.ANIMATED_BG_MODE",
             "Prefs.Key.MUSIC_BACKGROUND_STYLE",
             "Prefs.Key.MUSIC_CANVAS_BACKGROUND",
-            "Prefs.Key.MUSIC_CANVAS_INTENSITY"
+            "Prefs.Key.MUSIC_CANVAS_INTENSITY",
+            "Prefs.Key.AUTO_RESUME",
+            "Prefs.Key.SHOW_MUSIC_WIDGET",
+            "Prefs.Key.VINYL_EFFECT",
+            "Prefs.Key.MUSIC_PROGRESS_STYLE",
+            "Prefs.Key.WAVE_MODE",
+            "WeakReference",
+            "AlertDialog",
+            "requestPermissions",
+            "checkSelfPermission",
+            "setOnClickListener"
         ).forEach { key -> assertFalse(KotlinSourceContract.code(controller).contains(key)) }
+    }
+
+    @Test
+    fun presentationOwnsOnlyPresentationPreferencesAndTrueShuffleAction() {
+        val presentationCode = KotlinSourceContract.code(presentationController)
+        val expectedPreferences = setOf(
+            "Prefs.Key.AUTO_RESUME",
+            "Prefs.Key.SHOW_MUSIC_WIDGET",
+            "Prefs.Key.VINYL_EFFECT",
+            "Prefs.Key.MUSIC_PROGRESS_STYLE"
+        )
+        val ownedPreferences = Regex("Prefs\\.Key\\.[A-Z_]+")
+            .findAll(presentationCode)
+            .map { it.value }
+            .toSet()
+
+        assertEquals(expectedPreferences, ownedPreferences)
+        assertTrue(presentationCode.contains("Intent.ACTION_VIEW"))
     }
 
     private fun assertOrdered(source: String, vararg expected: String) {
