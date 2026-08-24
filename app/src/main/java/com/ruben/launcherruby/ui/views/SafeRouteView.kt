@@ -79,6 +79,16 @@ class SafeRouteView @JvmOverloads constructor(
         style = Paint.Style.FILL
         color = COLOR_RANGE
     }
+    private val paintRangeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        color = Color.WHITE
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val paintBadgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        color = Color.WHITE
+        typeface = Typeface.DEFAULT_BOLD
+    }
 
     init {
         isClickable = true
@@ -196,8 +206,8 @@ class SafeRouteView @JvmOverloads constructor(
     }
 
     private fun updateRangeText() {
-        rangeText = if (hasValidRange()) "$rangeKm km" else ""
-        rangeTextWidth = if (rangeText.isNotEmpty()) paintSub.measureText(rangeText) else 0f
+        rangeText = if (hasValidRange()) "$rangeKm km" else "-- km"
+        rangeTextWidth = paintRangeText.measureText(rangeText)
     }
 
     private fun updateContentDescription() {
@@ -209,15 +219,17 @@ class SafeRouteView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         density = resources.displayMetrics.density
-        compact = h < 170f * density
-        paintTitle.textSize = if (compact) 11f * density else 14f * density
-        paintValue.textSize = if (compact) 30f * density else 46f * density
-        paintSub.textSize = if (compact) 11f * density else 14f * density
-        paintRangeStroke.strokeWidth = if (compact) 1.2f * density else 1.4f * density
+        compact = h < 140f * density
+        paintTitle.textSize = if (compact) 11f * density else 12f * density
+        paintValue.textSize = if (compact) 26f * density else (h * 0.17f).coerceIn(28f * density, 36f * density)
+        paintSub.textSize = if (compact) 10.5f * density else 12f * density
+        paintRangeText.textSize = if (compact) 11f * density else 15f * density
+        paintBadgeText.textSize = if (compact) 10f * density else 13.5f * density
+        paintRangeStroke.strokeWidth = if (compact) 1.2f * density else 1.5f * density
         updateRangeText()
-        badgeHalfWidth = if (compact) 50f * density else 64f * density
-        badgeHalfHeight = if (compact) 13f * density else 15f * density
-        badgeRadius = if (compact) 13f * density else 15f * density
+        badgeHalfWidth = if (compact) 44f * density else 66f * density
+        badgeHalfHeight = if (compact) 10f * density else 14f * density
+        badgeRadius = if (compact) 10f * density else 14f * density
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -244,8 +256,8 @@ class SafeRouteView @JvmOverloads constructor(
             paintSub.color = COLOR_SUB_DIM
             canvas.drawText(ellipsize(radarTitle, paintSub, w * 0.62f), cx, centerY + 29f * d, paintSub)
         } else {
-            paintValue.color = COLOR_SUB
-            canvas.drawText("Vía libre", cx, centerY, paintValue)
+            paintValue.color = COLOR_ACTIVE
+            canvas.drawText("VÍA LIBRE", cx, centerY, paintValue)
             paintValue.color = Color.WHITE
         }
 
@@ -259,41 +271,55 @@ class SafeRouteView @JvmOverloads constructor(
         val d = density
         val cx = w * 0.5f
 
-        canvas.drawText("RUTA SEGURA", cx, 42f * d, paintTitle)
+        val titleY = (h * 0.11f).coerceIn(18f * d, 24f * d)
+        canvas.drawText("RUTA SEGURA", cx, titleY, paintTitle)
 
         if (hasRadar) {
+            val subY = (h * 0.28f).coerceIn(44f * d, 58f * d)
             paintSub.color = if (radarAhead) COLOR_AHEAD else COLOR_SUB
-            canvas.drawText(if (radarAhead) "▲ RADAR DELANTE" else "RADAR CERCANO", cx, h * 0.40f, paintSub)
+            canvas.drawText(if (radarAhead) "▲ RADAR DELANTE" else "RADAR CERCANO", cx, subY, paintSub)
 
+            val valY = (h * 0.45f).coerceIn(72f * d, 96f * d)
             paintValue.color = if (radarAhead) COLOR_AHEAD else Color.WHITE
-            canvas.drawText(radarDistance, cx, h * 0.56f, paintValue)
+            canvas.drawText(radarDistance, cx, valY, paintValue)
 
+            val titleDescY = (h * 0.57f).coerceIn(92f * d, 122f * d)
             paintSub.color = COLOR_SUB_DIM
-            canvas.drawText(ellipsize(radarTitle, paintSub, w * 0.82f), cx, h * 0.56f + 24f * d, paintSub)
+            canvas.drawText(ellipsize(radarTitle, paintSub, w * 0.84f), cx, titleDescY, paintSub)
         } else {
-            paintValue.color = COLOR_SUB
-            canvas.drawText("Vía libre", cx, h * 0.52f, paintValue)
+            val valY = (h * 0.42f).coerceIn(68f * d, 92f * d)
+            paintValue.color = COLOR_ACTIVE
+            canvas.drawText("VÍA LIBRE", cx, valY, paintValue)
             paintValue.color = Color.WHITE
+
+            val subY = (h * 0.54f).coerceIn(88f * d, 116f * d)
+            paintSub.color = COLOR_SUB
+            canvas.drawText("Sin alertas en ruta", cx, subY, paintSub)
         }
 
-        drawRange(canvas, cx, h - 64f * d)
-        drawBadge(canvas, cx, h - 28f * d)
+        val rangeY = (h * 0.67f).coerceIn(108f * d, 146f * d)
+        drawRange(canvas, cx, rangeY)
+
+        val badgeY = h - (30f * d).coerceAtMost(h * 0.18f)
+        drawBadge(canvas, cx, badgeY)
     }
 
     private fun drawRange(canvas: Canvas, centerX: Float, centerY: Float) {
-        if (!hasValidRange()) return
         val d = density
-        val batteryWidth = if (compact) 28f * d else 34f * d
-        val batteryHeight = if (compact) 13f * d else 15f * d
-        val capWidth = 3f * d
-        val gap = 7f * d
-        val totalWidth = batteryWidth + capWidth + gap + rangeTextWidth
+        val valid = hasValidRange()
+        val batteryWidth = if (compact) 26f * d else 36f * d
+        val batteryHeight = if (compact) 12f * d else 16f * d
+        val capWidth = if (compact) 2.5f * d else 3.5f * d
+        val gap = if (compact) 6f * d else 8f * d
+        val displayText = if (valid) "$rangeKm km" else "-- km"
+        val textWidth = paintRangeText.measureText(displayText)
+        val totalWidth = batteryWidth + capWidth + gap + textWidth
         val left = centerX - totalWidth / 2f
         val top = centerY - batteryHeight / 2f
         val right = left + batteryWidth
         val bottom = top + batteryHeight
-        val fillInset = 3f * d
-        val fillLevel = (rangeKm / RANGE_VISUAL_FULL_KM).coerceIn(RANGE_VISUAL_MIN_FILL, 1f)
+        val fillInset = if (compact) 2f * d else 3f * d
+        val fillLevel = if (valid) (rangeKm / RANGE_VISUAL_FULL_KM).coerceIn(RANGE_VISUAL_MIN_FILL, 1f) else 0f
 
         paintRangeStroke.color = COLOR_SUB_DIM
         canvas.drawRoundRect(left, top, right, bottom, 4f * d, 4f * d, paintRangeStroke)
@@ -307,22 +333,24 @@ class SafeRouteView @JvmOverloads constructor(
             paintRangeStroke
         )
 
-        paintRangeFill.color = when {
-            rangeKm <= RANGE_WARNING_KM -> COLOR_IDLE
-            else -> COLOR_RANGE
+        if (valid && fillLevel > 0f) {
+            paintRangeFill.color = when {
+                rangeKm <= RANGE_WARNING_KM -> COLOR_IDLE
+                else -> COLOR_RANGE
+            }
+            canvas.drawRoundRect(
+                left + fillInset,
+                top + fillInset,
+                left + fillInset + (batteryWidth - fillInset * 2f) * fillLevel,
+                bottom - fillInset,
+                2f * d,
+                2f * d,
+                paintRangeFill
+            )
         }
-        canvas.drawRoundRect(
-            left + fillInset,
-            top + fillInset,
-            left + fillInset + (batteryWidth - fillInset * 2f) * fillLevel,
-            bottom - fillInset,
-            2f * d,
-            2f * d,
-            paintRangeFill
-        )
 
-        paintSub.color = Color.WHITE
-        canvas.drawText(rangeText, right + capWidth + gap + rangeTextWidth / 2f, centerY + 5f * d, paintSub)
+        paintRangeText.color = if (valid) Color.WHITE else COLOR_SUB_DIM
+        canvas.drawText(displayText, right + capWidth + gap + textWidth / 2f, centerY + 5.5f * d, paintRangeText)
     }
 
     private fun drawBadge(canvas: Canvas, centerX: Float, centerY: Float) {
@@ -339,8 +367,7 @@ class SafeRouteView @JvmOverloads constructor(
             badgeRadius,
             paintBadge
         )
-        paintSub.color = Color.WHITE
-        canvas.drawText(logBadgeState.label, centerX, centerY + 5f * d, paintSub)
+        canvas.drawText(logBadgeState.label, centerX, centerY + 5f * d, paintBadgeText)
         canvas.restore()
     }
 

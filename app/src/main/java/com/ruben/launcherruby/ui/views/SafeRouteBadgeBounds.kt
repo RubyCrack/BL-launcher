@@ -27,14 +27,15 @@ internal data class SafeRouteBadgeBounds(
             compact: Boolean,
             touchPadding: Float = 0f
         ): SafeRouteBadgeBounds {
-            val halfWidth = (if (compact) 50f else 64f) * density + touchPadding
-            val halfHeight = (if (compact) 13f else 15f) * density + touchPadding
+            val halfWidth = (if (compact) 44f else 66f) * density + touchPadding
+            val halfHeight = (if (compact) 10f else 14f) * density + touchPadding
             return if (compact) {
                 // drawCompact: drawBadge(canvas, w * 0.80f, centerY - 2f * d), centerY = h * 0.56f
                 SafeRouteBadgeBounds(width * 0.80f, height * 0.56f - 2f * density, halfWidth, halfHeight)
             } else {
-                // drawLarge: drawBadge(canvas, cx = w * 0.5f, h - 28f * d)
-                SafeRouteBadgeBounds(width * 0.5f, height - 28f * density, halfWidth, halfHeight)
+                // drawLarge: drawBadge(canvas, cx = w * 0.5f, h - (30f * density).coerceAtMost(height * 0.18f))
+                val badgeY = height - (30f * density).coerceAtMost(height * 0.18f)
+                SafeRouteBadgeBounds(width * 0.5f, badgeY, halfWidth, halfHeight)
             }
         }
     }

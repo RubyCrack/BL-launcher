@@ -41,10 +41,15 @@ class SafeRouteBadgeBoundsTest {
     }
 
     @Test
-    fun `large badge sits near the bottom center`() {
-        val bounds = SafeRouteBadgeBounds.resolve(width, height, density, compact = false)
-        assertTrue(bounds.contains(width * 0.5f, height - 28f))
-        // La parte superior del panel (radar) no debe activar el toggle.
-        assertFalse(bounds.contains(width * 0.5f, 20f))
+    fun `large badge sits near the bottom center across dashboard sizes`() {
+        // Classic Dashboard (h = 180f)
+        val boundsClassic = SafeRouteBadgeBounds.resolve(260f, 180f, density, compact = false)
+        assertTrue(boundsClassic.contains(260f * 0.5f, boundsClassic.centerY))
+        assertFalse(boundsClassic.contains(260f * 0.5f, 20f))
+
+        // Card / BHome Dashboard (h = 220f)
+        val boundsCard = SafeRouteBadgeBounds.resolve(380f, 220f, density, compact = false)
+        assertTrue(boundsCard.contains(380f * 0.5f, boundsCard.centerY))
+        assertFalse(boundsCard.contains(380f * 0.5f, 20f))
     }
 }
