@@ -26,8 +26,14 @@ class SettingsDisplayDelegationContractTest {
 
     @Test
     fun facadeKeepsNightAndLedUntilTheirDedicatedExtraction() {
-        assertEquals(1, KotlinSourceContract.occurrences(displayController, "fun bindNoche("))
-        assertEquals(1, KotlinSourceContract.occurrences(displayController, "fun bindLed("))
+        val night = KotlinSourceContract.methodBody(displayController, "bindNoche")
+        val led = KotlinSourceContract.directMethodStatements(displayController, "bindLed")
+
+        assertContainsOnce(night, "profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)")
+        assertContainsOnce(night, "binding.seekNocheInicio.setOnSeekBarChangeListener(")
+        assertContainsOnce(night, "binding.seekNocheFin.setOnSeekBarChangeListener(")
+        assertContainsOnce(led, "setupLedMode(binding)")
+        assertContainsOnce(led, "setupLedColorControls(binding)")
     }
 
     @Test
@@ -44,40 +50,297 @@ class SettingsDisplayDelegationContractTest {
     }
 
     @Test
-    fun motionDelegateRetainsSinglePolicyAndCallbackCadence() {
-        val code = KotlinSourceContract.code(themeMotionController)
+    fun themeBindPreservesDefaultClicksAndHasNoDirectWritesOrMotionCallbacks() {
+        val bind = KotlinSourceContract.methodBody(themeMotionController, "bind")
+        val rawBind = KotlinSourceContract.rawMethodBody(themeMotionController, "bind")
+        val select = KotlinSourceContract.lambdaBodyAfter(bind, "fun select")
+
+        assertEquals(listOf("light", "dark", "auto", "dark"), KotlinSourceContract.stringLiterals(rawBind))
+        assertContainsOnce(select, "if (persist) profilePrefs.putString(Prefs.Key.MODO_OSCURO, mode)")
+        assertContainsOnce(select, "updateButtonState(button, key == mode)")
+        assertContainsOnce(
+            bind,
+            "select(profilePrefs.getString(Prefs.Key.MODO_OSCURO, \"dark\"), false)"
+        )
+        assertContainsOnce(bind, "button.setOnClickListener { select(key, true) }")
+        assertContainsOnce(bind, "configureScreenOnButtons(binding)")
+        assertContainsOnce(bind, "configureMotionButtons(binding)")
+        assertEquals(0, KotlinSourceContract.occurrences(
+            KotlinSourceContract.directMethodStatements(themeMotionController, "bind"),
+            "profilePrefs.put"
+        ))
+        assertEquals(0, KotlinSourceContract.occurrences(bind, "applyMotionSettings()"))
+    }
+
+    @Test
+    fun keepScreenPreservesDefaultFlagsAndExactClicks() {
+        val setup = KotlinSourceContract.methodBody(themeMotionController, "configureScreenOnButtons")
+        val select = KotlinSourceContract.lambdaBodyAfter(setup, "fun select")
+
+        assertContainsOnce(select, "if (persist) profilePrefs.putBoolean(Prefs.Key.PANTALLA_ON, on)")
+        assertContainsOnce(select, "updateButtonState(buttonOff, !on)")
+        assertContainsOnce(select, "updateButtonState(buttonOn, on)")
+        assertOrdered(
+            select,
+            "if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)",
+            "else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)"
+        )
+        assertContainsOnce(setup, "select(profilePrefs.getBoolean(Prefs.Key.PANTALLA_ON, true), false)")
+        assertContainsOnce(setup, "buttonOff.setOnClickListener { select(false, true) }")
+        assertContainsOnce(setup, "buttonOn.setOnClickListener { select(true, true) }")
+    }
+
+    @Test
+    fun motionPresetsAndTogglesEachApplyExactlyOnce() {
         val motionSetup = KotlinSourceContract.methodBody(themeMotionController, "configureMotionButtons")
         val selectMode = KotlinSourceContract.lambdaBodyAfter(motionSetup, "fun selectMode")
         val switchToggled = KotlinSourceContract.lambdaBodyAfter(motionSetup, "fun onSwitchToggled")
 
-        assertEquals(3, KotlinSourceContract.occurrences(code, "MotionSettingsManager.normalize("))
-        assertEquals(3, KotlinSourceContract.occurrences(code, "MotionSettingsManager.config(profilePrefs)"))
+        listOf(
+            "MotionSettingsManager.MODE_OFF to binding.btnMotionOff",
+            "MotionSettingsManager.MODE_LOW to binding.btnMotionLow",
+            "MotionSettingsManager.MODE_MEDIUM to binding.btnMotionMedium",
+            "MotionSettingsManager.MODE_HIGH to binding.btnMotionHigh",
+            "MotionSettingsManager.MODE_CUSTOM to binding.btnMotionCustom"
+        ).forEach { assertContainsOnce(motionSetup, it) }
+        assertContainsOnce(motionSetup, "button.setOnClickListener { selectMode(mode, true) }")
+        assertContainsOnce(selectMode, "val normalized = MotionSettingsManager.normalize(mode)")
+        assertContainsOnce(selectMode, "if (persist) profilePrefs.putString(Prefs.Key.MOTION_MODE, normalized)")
+        assertOrdered(
+            selectMode,
+            "highlight(normalized)",
+            "renderSwitches(MotionSettingsManager.config(profilePrefs))",
+            "applyMotionSettings()"
+        )
         assertEquals(1, KotlinSourceContract.occurrences(selectMode, "applyMotionSettings()"))
         assertEquals(1, KotlinSourceContract.occurrences(switchToggled, "applyMotionSettings()"))
-        assertEquals(0, KotlinSourceContract.occurrences(
-            KotlinSourceContract.directMethodStatements(themeMotionController, "bind"),
+        assertOrdered(
+            switchToggled,
+            "profilePrefs.putBoolean(key, checked)",
+            "profilePrefs.putString(Prefs.Key.MOTION_MODE, MotionSettingsManager.MODE_CUSTOM)",
+            "highlight(MotionSettingsManager.MODE_CUSTOM)",
             "applyMotionSettings()"
-        ))
+        )
     }
 
     @Test
-    fun brightnessBindAndStoredApplyNeverPersistWithoutUserAction() {
-        val bind = KotlinSourceContract.methodBody(brightnessController, "bind")
-        val storedApply = KotlinSourceContract.methodBody(brightnessController, "applyStoredBrightness")
+    fun customMotionSeedsExactlySevenSwitchesAndSuppressesRenderSideEffects() {
+        val motionSetup = KotlinSourceContract.methodBody(themeMotionController, "configureMotionButtons")
+        val render = KotlinSourceContract.lambdaBodyAfter(motionSetup, "fun renderSwitches")
+        val switchToggled = KotlinSourceContract.lambdaBodyAfter(motionSetup, "fun onSwitchToggled")
+        val seedBranch = KotlinSourceContract.lambdaBodyAfter(
+            switchToggled,
+            "if (current != MotionSettingsManager.MODE_CUSTOM)"
+        )
 
-        assertEquals(0, KotlinSourceContract.occurrences(
-            KotlinSourceContract.directMethodStatements(brightnessController, "bind"),
-            "profilePrefs.put"
-        ))
-        assertEquals(0, KotlinSourceContract.occurrences(storedApply, "profilePrefs.put"))
-        assertEquals(1, KotlinSourceContract.occurrences(
+        val switchBindings = listOf(
+            "binding.switchMotionTouch" to "Prefs.Key.MOTION_CUSTOM_TOUCH",
+            "binding.switchMotionTransitions" to "Prefs.Key.MOTION_CUSTOM_TRANSITIONS",
+            "binding.switchMotionAmbient" to "Prefs.Key.MOTION_CUSTOM_AMBIENT",
+            "binding.switchMotionGlow" to "Prefs.Key.MOTION_CUSTOM_GLOW",
+            "binding.switchMotionFft" to "Prefs.Key.MOTION_CUSTOM_FFT",
+            "binding.switchMotionCanvas" to "Prefs.Key.MOTION_CUSTOM_CANVAS",
+            "binding.switchMotionMap" to "Prefs.Key.MOTION_CUSTOM_MAP"
+        )
+        switchBindings.forEach { (view, key) ->
+            assertContainsOnce(motionSetup, "$view to $key")
+            assertContainsOnce(seedBranch, "profilePrefs.putBoolean($key, seed.")
+        }
+        assertEquals(7, KotlinSourceContract.occurrences(seedBranch, "profilePrefs.putBoolean("))
+        assertOrdered(
+            render,
+            "suppress = true",
+            "binding.switchMotionTouch.isChecked = config.touch",
+            "binding.switchMotionTransitions.isChecked = config.transitions",
+            "binding.switchMotionAmbient.isChecked = config.ambient",
+            "binding.switchMotionGlow.isChecked = config.glow",
+            "binding.switchMotionFft.isChecked = config.fft",
+            "binding.switchMotionCanvas.isChecked = config.canvas",
+            "binding.switchMotionMap.isChecked = config.map",
+            "suppress = false"
+        )
+        assertEquals(0, KotlinSourceContract.occurrences(render, "profilePrefs.put"))
+        assertEquals(0, KotlinSourceContract.occurrences(render, "applyMotionSettings()"))
+        assertContainsOnce(motionSetup, "if (!suppress) onSwitchToggled(key, isChecked)")
+    }
+
+    @Test
+    fun motionInitialRenderAndReduceDrivingPreserveDefaultsWithoutCallbacks() {
+        val motionSetup = KotlinSourceContract.methodBody(themeMotionController, "configureMotionButtons")
+        val directSetup = KotlinSourceContract.directStatements(motionSetup)
+        val reduceListener = KotlinSourceContract.lambdaBodyAfter(
+            motionSetup,
+            "binding.switchReduceMotionDriving.setOnCheckedChangeListener"
+        )
+
+        assertContainsOnce(
+            directSetup,
+            "profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)"
+        )
+        assertContainsOnce(directSetup, "renderSwitches(MotionSettingsManager.config(profilePrefs))")
+        assertContainsOnce(
+            directSetup,
+            "profilePrefs.getBoolean(Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, Prefs.Default.REDUCE_MOTION_WHILE_DRIVING)"
+        )
+        assertContainsOnce(
+            reduceListener,
+            "profilePrefs.putBoolean(Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, isChecked)"
+        )
+        assertEquals(0, KotlinSourceContract.occurrences(directSetup, "profilePrefs.put"))
+        assertEquals(0, KotlinSourceContract.occurrences(directSetup, "applyMotionSettings()"))
+        assertEquals(0, KotlinSourceContract.occurrences(reduceListener, "applyMotionSettings()"))
+    }
+
+    @Test
+    fun motionInformationTextsRemainByteForByte() {
+        val info = KotlinSourceContract.rawMethodBody(themeMotionController, "configureMotionInfoButtons")
+
+        assertInfoListener(
+            info,
+            "binding.infoMotionPresets.setOnClickListener",
+            "Niveles de movimiento",
+            "Elige cuánta animación quieres en todo el launcher:\n\n" +
+                "• OFF — Sin animaciones. Máxima fluidez y mínimo consumo.\n" +
+                "• LOW — Solo lo esencial: feedback al tocar y transiciones de pantalla.\n" +
+                "• MED — Equilibrado: añade el fondo animado del panel. (Recomendado)\n" +
+                "• HIGH — Todos los efectos activos. El más vistoso, el que más CPU/GPU usa.\n" +
+                "• CUST — Tú eliges efecto por efecto en la lista de abajo."
+        )
+        assertInfoListener(
+            info,
+            "binding.infoMotionTouch.setOnClickListener",
+            "Feedback táctil",
+            "Pequeña animación de respuesta al pulsar botones e iconos (efecto de onda y " +
+                "escala). Hace que la interfaz se sienta más reactiva. Coste muy bajo."
+        )
+        assertInfoListener(
+            info,
+            "binding.infoMotionTransitions.setOnClickListener",
+            "Transiciones de pantalla",
+            "Animación al cambiar entre pantallas y secciones (deslizamientos y fundidos) " +
+                "en lugar de saltos secos. Coste bajo."
+        )
+        assertInfoListener(
+            info,
+            "binding.infoMotionAmbient.setOnClickListener",
+            "Fondo animado",
+            "El degradado del panel principal se mueve suavemente de forma continua, dando " +
+                "sensación de fondo \"vivo\". Coste medio: se dibuja sin parar mientras está visible."
+        )
+        assertInfoListener(
+            info,
+            "binding.infoMotionGlow.setOnClickListener",
+            "Aura de carátula",
+            "Un halo de luz alrededor de la carátula del álbum, con los colores dominantes de " +
+                "la propia portada. Efecto decorativo del reproductor. Coste medio."
+        )
+        assertInfoListener(
+            info,
+            "binding.infoMotionFft.setOnClickListener",
+            "Espectro FFT",
+            "Barras y ondas que reaccionan a la música en tiempo real, analizando el audio que " +
+                "suena. Es el efecto más pesado: úsalo solo si la radio va holgada de recursos."
+        )
+        assertInfoListener(
+            info,
+            "binding.infoMotionCanvas.setOnClickListener",
+            "Canvas de carátula",
+            "Movimiento tipo \"Canvas\": usa la carátula del álbum como fondo animado del " +
+                "reproductor. Requiere el fondo dinámico activo. Coste medio-alto."
+        )
+        assertInfoListener(
+            info,
+            "binding.infoMotionMap.setOnClickListener",
+            "Animaciones de mapa",
+            "Animaciones de la cámara del mapa (acercamientos y centrado suave) y de los " +
+                "marcadores. Si lo desactivas, el mapa se mueve de forma instantánea. Coste medio."
+        )
+    }
+
+    @Test
+    fun brightnessRestoresLevelProgressAndTextBeforeInstallingListener() {
+        val bind = KotlinSourceContract.methodBody(brightnessController, "bind")
+
+        assertOrdered(
+            bind,
+            "val storedLevel = SettingsBrightnessPolicy.normalizedLevel(",
+            "profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, 70)",
+            "binding.seekBrillo.progress = SettingsBrightnessPolicy.seekProgress(storedLevel)",
+            "binding.txtBrilloValor.text = \"${'$'}storedLevel%\"",
+            "binding.seekBrillo.setOnSeekBarChangeListener(",
+            "updateMode(profilePrefs.getString(Prefs.Key.BRILLO_MODO, \"manual\") == \"manual\", false)"
+        )
+    }
+
+    @Test
+    fun brightnessBindModeAndClicksHaveExactApplicationsAndWrites() {
+        val bind = KotlinSourceContract.methodBody(brightnessController, "bind")
+        val updateMode = KotlinSourceContract.lambdaBodyAfter(bind, "fun updateMode")
+        val modeBranches = KotlinSourceContract.ifBranchesAfter(updateMode, "if (manual)")
+        val manualClick = KotlinSourceContract.lambdaBodyAfter(
+            bind,
+            "binding.btnBrilloManual.setOnClickListener"
+        )
+        val autoClick = KotlinSourceContract.lambdaBodyAfter(
+            bind,
+            "binding.btnBrilloAuto.setOnClickListener"
+        )
+
+        assertContainsOnce(
+            updateMode,
+            "profilePrefs.putString(Prefs.Key.BRILLO_MODO, if (manual) \"manual\" else \"auto\")"
+        )
+        assertContainsOnce(modeBranches.first, "applyStoredBrightness()")
+        assertEquals(0, KotlinSourceContract.occurrences(modeBranches.first, "applyBrightness("))
+        assertContainsOnce(
+            modeBranches.second,
+            "applyBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)"
+        )
+        assertEquals(0, KotlinSourceContract.occurrences(modeBranches.second, "applyStoredBrightness()"))
+        assertContainsOnce(
             bind,
             "updateMode(profilePrefs.getString(Prefs.Key.BRILLO_MODO, \"manual\") == \"manual\", false)"
-        ))
-        assertEquals(1, KotlinSourceContract.occurrences(
+        )
+        assertContainsOnce(manualClick, "updateMode(true, true)")
+        assertContainsOnce(autoClick, "updateMode(false, true)")
+    }
+
+    @Test
+    fun brightnessSliderChangeAppliesOnceAndStopPersistsOnce() {
+        val bind = KotlinSourceContract.methodBody(brightnessController, "bind")
+        val progressChanged = KotlinSourceContract.methodBody(bind, "onProgressChanged")
+        val stopTracking = KotlinSourceContract.methodBody(bind, "onStopTrackingTouch")
+
+        assertContainsOnce(progressChanged, "val level = SettingsBrightnessPolicy.levelFromSeek(progress)")
+        assertContainsOnce(progressChanged, "binding.txtBrilloValor.text = \"${'$'}level%\"")
+        assertContainsOnce(
+            progressChanged,
+            "applyBrightness(SettingsBrightnessPolicy.windowBrightness(level))"
+        )
+        assertEquals(0, KotlinSourceContract.occurrences(progressChanged, "profilePrefs.put"))
+        assertContainsOnce(stopTracking, "profilePrefs.putInt(")
+        assertContainsOnce(stopTracking, "Prefs.Key.BRILLO_VALOR")
+        assertContainsOnce(
+            stopTracking,
+            "SettingsBrightnessPolicy.levelFromSeek(seekBar?.progress ?: 60)"
+        )
+        assertEquals(0, KotlinSourceContract.occurrences(stopTracking, "applyBrightness("))
+    }
+
+    @Test
+    fun storedBrightnessAppliesOnceOnlyForManualAndNeverPersists() {
+        val storedApply = KotlinSourceContract.methodBody(brightnessController, "applyStoredBrightness")
+
+        assertEquals(0, KotlinSourceContract.occurrences(storedApply, "profilePrefs.put"))
+        assertContainsOnce(
             storedApply,
             "if (profilePrefs.getString(Prefs.Key.BRILLO_MODO, \"manual\") == \"manual\")"
-        ))
+        )
+        assertContainsOnce(storedApply, "profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, 70)")
+        assertContainsOnce(
+            storedApply,
+            "applyBrightness(SettingsBrightnessPolicy.windowBrightness(storedLevel))"
+        )
         assertEquals(1, KotlinSourceContract.occurrences(storedApply, "applyBrightness("))
     }
 
@@ -102,6 +365,34 @@ class SettingsDisplayDelegationContractTest {
         assertEquals(1, KotlinSourceContract.occurrences(direct, expected))
         assertEquals(1, KotlinSourceContract.occurrences(displayController, expected))
         assertTrue(KotlinSourceContract.normalize(direct).contains(KotlinSourceContract.normalize(expected)))
+    }
+
+    private fun assertInfoListener(container: String, anchor: String, title: String, message: String) {
+        val listener = KotlinSourceContract.rawLambdaBodyAfter(container, anchor)
+
+        assertContainsOnce(KotlinSourceContract.code(listener), "showInfo(")
+        assertEquals(listOf(title, message), KotlinSourceContract.stringLiterals(listener).let {
+            listOf(it.first(), it.drop(1).joinToString(""))
+        })
+    }
+
+    private fun assertContainsOnce(source: String, expected: String) {
+        assertEquals(
+            "Expected exactly one executable occurrence of $expected",
+            1,
+            KotlinSourceContract.occurrences(source, expected)
+        )
+    }
+
+    private fun assertOrdered(source: String, vararg expected: String) {
+        val normalizedSource = KotlinSourceContract.normalize(source)
+        var previousIndex = -1
+        expected.forEach { statement ->
+            val index = normalizedSource.indexOf(KotlinSourceContract.normalize(statement))
+            assertTrue("Missing statement: $statement", index >= 0)
+            assertTrue("Statement is out of order: $statement", index > previousIndex)
+            previousIndex = index
+        }
     }
 
     private fun preferenceKeys(source: String): Set<String> =

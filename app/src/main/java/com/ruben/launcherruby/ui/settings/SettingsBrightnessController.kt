@@ -28,6 +28,12 @@ internal class SettingsBrightnessController(
             }
         }
 
+        val storedLevel = SettingsBrightnessPolicy.normalizedLevel(
+            profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, 70)
+        )
+        binding.seekBrillo.progress = SettingsBrightnessPolicy.seekProgress(storedLevel)
+        binding.txtBrilloValor.text = "$storedLevel%"
+
         binding.seekBrillo.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val level = SettingsBrightnessPolicy.levelFromSeek(progress)
@@ -44,12 +50,6 @@ internal class SettingsBrightnessController(
                 )
             }
         })
-
-        val storedLevel = SettingsBrightnessPolicy.normalizedLevel(
-            profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, 70)
-        )
-        binding.seekBrillo.progress = SettingsBrightnessPolicy.seekProgress(storedLevel)
-        binding.txtBrilloValor.text = "$storedLevel%"
 
         updateMode(profilePrefs.getString(Prefs.Key.BRILLO_MODO, "manual") == "manual", false)
         binding.btnBrilloManual.setOnClickListener { updateMode(true, true) }
