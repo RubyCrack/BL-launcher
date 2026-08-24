@@ -340,9 +340,7 @@ class HomeActivity : AppCompatActivity() {
             nightEndHour = {
                 profilePrefs.getInt(Prefs.Key.NOCHE_HORA_FIN, 7).coerceIn(0, 23)
             },
-            applyHeadlightTheme = { lights ->
-                aplicarTemaSeleccionadoManual(if (lights == true) "Dark" else prefsCache.uiTheme)
-            },
+            applyHeadlightTheme = { /* Desacoplado: las luces automáticas/DRL no deben forzar tema Dark */ },
             applyMapNight = { night -> mapManager?.setModoNoche(night) },
             applyModeAlpha = { alpha -> views.btnModoNoche?.alpha = alpha }
         )

@@ -186,12 +186,13 @@ class CircularGaugeView @JvmOverloads constructor(
         private const val UNKNOWN_VALUE_TEXT = "--"
 
         // Lerp ease-out frame-rate independent. Sin Math.pow(), sin JNI.
-        // alpha = LERP_BASE_ALPHA * (dt_ms / 16f). A 60fps α≈0.18, a 30fps α≈0.36.
-        private const val LERP_BASE_ALPHA = 0.18f
+        // alpha = LERP_BASE_ALPHA * (dt_ms / 16f). A 60fps α≈0.22, a 30fps α≈0.44.
+        private const val LERP_BASE_ALPHA = 0.22f
         private const val LERP_MIN_ALPHA  = 0.05f
-        private const val LERP_MAX_ALPHA  = 0.60f
+        private const val LERP_MAX_ALPHA  = 0.65f
 
-        private const val NEEDLE_SNAP_THRESHOLD = 0.01f
+        private const val NEEDLE_SNAP_FRACTION = 0.002f
+        private const val NEEDLE_SNAP_MIN      = 0.002f
         private const val NEEDLE_GLOW_OUTER_ALPHA = 38
         private const val NEEDLE_GLOW_MID_ALPHA = 102
     }
@@ -503,7 +504,9 @@ class CircularGaugeView @JvmOverloads constructor(
             lastFrameTimeNs = now
 
             val diff = targetValue - needleValue
-            if (abs(diff) > NEEDLE_SNAP_THRESHOLD) {
+            val range = maxValue - minValue
+            val snapThreshold = if (range > 0f) range * NEEDLE_SNAP_FRACTION else NEEDLE_SNAP_MIN
+            if (abs(diff) > snapThreshold) {
                 val dtMs  = dtNs / 1_000_000f
                 val alpha = (LERP_BASE_ALPHA * dtMs / 16f).coerceIn(LERP_MIN_ALPHA, LERP_MAX_ALPHA)
                 needleValue += diff * alpha

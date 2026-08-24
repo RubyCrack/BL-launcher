@@ -73,12 +73,18 @@ class AngularTachoView @JvmOverloads constructor(
         private val COLOR_YELLOW    = Color.parseColor("#FFC107")
         private val COLOR_LABEL     = Color.parseColor("#AAFFFFFF")
         private val COLOR_SUB       = Color.parseColor("#88FFFFFF")
+
+        private const val RPM_LERP_BASE_ALPHA = 0.28f
+        private const val RPM_LERP_MIN_ALPHA  = 0.08f
+        private const val RPM_LERP_MAX_ALPHA  = 0.65f
+        private const val RPM_SNAP_THRESHOLD  = 5f
     }
 
     // ── Estado ───────────────────────────────────────────────────────────
     private var rpmTarget  = 0f
     private var rpmDisplay = 0f
     private var rpmPeak    = 0f
+    private var lastFrameTimeNs = 0L
 
     // FIX-E: alpha del peak precomputado, sólo se recalcula en setRpm.
     private var peakAlpha  = 0
@@ -203,19 +209,6 @@ class AngularTachoView @JvmOverloads constructor(
     // Interpolator compartido — stateless, reutilizable sin restricciones.
     private val smoothInterpolator = AccelerateDecelerateInterpolator()
 
-    // FIX-B (v13): smoothAnimator reutilizado con setFloatValues.
-    private val smoothAnimator: ValueAnimator = ValueAnimator.ofFloat(0f, 0f).apply {
-        duration     = 180L
-        interpolator = smoothInterpolator
-        addUpdateListener {
-            val newRpm = it.animatedValue as Float
-            rpmDisplay = newRpm
-            // FIX-J (v14.2): marcar fill como sucio cuando rpmDisplay cambia.
-            fillPathDirty = true
-            invalidate()
-        }
-    }
-
     // FIX-A (v14.0): calibrationAnimator como campo de clase; nunca se alloca dos veces.
     private val calibrationAnimator: ValueAnimator = ValueAnimator.ofFloat(0f, MAX_RPM, 0f).apply {
         duration     = 1800L
@@ -262,10 +255,6 @@ class AngularTachoView @JvmOverloads constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     fun setRpm(rpm: Int) {
-        val now = android.os.SystemClock.uptimeMillis()
-        if (rpm != 0 && now - lastRpmUpdate < 50L) return
-        lastRpmUpdate = now
-
         val target = rpm.toFloat().coerceIn(0f, MAX_RPM)
         if (target == rpmTarget) return
         rpmTarget = target
@@ -283,7 +272,13 @@ class AngularTachoView @JvmOverloads constructor(
             removeCallbacks(demoModeRunnable)
             stopDemoMode()
         }
-        animateToRpm(target)
+
+        if (isAttachedToWindow) {
+            postInvalidateOnAnimation()
+        } else {
+            rpmDisplay = target
+            fillPathDirty = true
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -302,11 +297,10 @@ class AngularTachoView @JvmOverloads constructor(
         super.onWindowVisibilityChanged(visibility)
         val isVisible = visibility == VISIBLE
         if (isVisible) {
-            smoothAnimator.resume()
             calibrationAnimator.resume()
             demoAnimator?.resume()
         } else {
-            smoothAnimator.pause()
+            lastFrameTimeNs = 0L
             calibrationAnimator.pause()
             demoAnimator?.pause()
         }
@@ -317,8 +311,8 @@ class AngularTachoView @JvmOverloads constructor(
         removeCallbacks(demoStartRunnable)
         removeCallbacks(demoModeRunnable)
         stopDemoMode()
-        smoothAnimator.cancel()
         calibrationAnimator.cancel()
+        lastFrameTimeNs = 0L
         super.onDetachedFromWindow()
     }
 
@@ -498,6 +492,28 @@ class AngularTachoView @JvmOverloads constructor(
         val totalLen = measureMain.length
         if (totalLen <= 0f) return
 
+        if (!calibrationAnimator.isRunning && !demoActive) {
+            val now = android.os.SystemClock.elapsedRealtimeNanos()
+            val dtNs = if (lastFrameTimeNs == 0L) 16_000_000L
+                       else (now - lastFrameTimeNs).coerceAtMost(64_000_000L)
+            lastFrameTimeNs = now
+
+            val diff = rpmTarget - rpmDisplay
+            if (abs(diff) > RPM_SNAP_THRESHOLD) {
+                val dtMs = dtNs / 1_000_000f
+                val alpha = (RPM_LERP_BASE_ALPHA * dtMs / 16f).coerceIn(RPM_LERP_MIN_ALPHA, RPM_LERP_MAX_ALPHA)
+                rpmDisplay += diff * alpha
+                fillPathDirty = true
+                postInvalidateOnAnimation()
+            } else {
+                if (rpmDisplay != rpmTarget) {
+                    rpmDisplay = rpmTarget
+                    fillPathDirty = true
+                }
+                lastFrameTimeNs = 0L
+            }
+        }
+
         // FIX-J (v14.2): reconstruir paths sucios antes de dibujar.
         // Solo ocurre cuando rpmDisplay o rpmPeak han cambiado desde el
         // último frame; en frames sin cambio es un simple test de bool.
@@ -629,14 +645,6 @@ class AngularTachoView @JvmOverloads constructor(
         if (layerType != LAYER_TYPE_NONE) {
             setLayerType(LAYER_TYPE_NONE, null)
         }
-    }
-
-    // FIX-B (v13): animateToRpm reutiliza smoothAnimator con setFloatValues
-    private fun animateToRpm(target: Float) {
-        smoothAnimator.cancel()
-        applyLayerTypeForState()
-        smoothAnimator.setFloatValues(rpmDisplay, target)
-        if (isAttachedToWindow) smoothAnimator.start() else { rpmDisplay = target; fillPathDirty = true }
     }
 
     private fun startDemoMode() {
