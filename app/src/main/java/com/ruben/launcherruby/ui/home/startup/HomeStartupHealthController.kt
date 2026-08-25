@@ -6,6 +6,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.ui.common.InAppAlertPriority
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.music.MusicManager
@@ -41,7 +42,11 @@ class HomeStartupHealthController(
 
             if (issues.isNotEmpty()) {
                 healthToastShown = true
-                AlertUtils.show(activity, "Revisar: ${issues.take(MAX_VISIBLE_ISSUES).joinToString(" · ")}")
+                AlertUtils.show(
+                    activity,
+                    "Revisar: ${issues.take(MAX_VISIBLE_ISSUES).joinToString(" · ")}",
+                    priority = InAppAlertPriority.WARNING
+                )
             }
         }
     }

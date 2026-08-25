@@ -10,10 +10,13 @@ object AlertUtils {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /**
-     * Muestra un aviso nativo seguro desde cualquier hilo o contexto.
-     */
-    fun show(context: Context?, message: String, iconRes: Int = 0) {
+    /** Shows an in-app HUD when a screen is visible, otherwise keeps the native safe fallback. */
+    fun show(
+        context: Context?,
+        message: String,
+        iconRes: Int = 0,
+        priority: InAppAlertPriority = InAppAlertPriority.INFO
+    ) {
         if (context == null) return
 
         val appCtx = context.applicationContext
@@ -22,7 +25,9 @@ object AlertUtils {
             if (context is Activity && (context.isFinishing || context.isDestroyed)) return@post
 
             try {
-                Toast.makeText(appCtx, message, Toast.LENGTH_SHORT).show()
+                if (!InAppAlertManager.show(message, iconRes, priority)) {
+                    Toast.makeText(appCtx, message, Toast.LENGTH_SHORT).show()
+                }
             } catch (_: Exception) {
                 // Silencioso
             }

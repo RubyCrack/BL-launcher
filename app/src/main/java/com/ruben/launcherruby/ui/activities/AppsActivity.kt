@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.activities
 
 import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
+import com.ruben.launcherruby.ui.common.AlertUtils
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
@@ -171,11 +172,7 @@ class AppsActivity : AppCompatActivity() {
         )
         if (!abierta) {
             android.util.Log.w("AppsActivity", "No se pudo abrir ${app.packageName}/${app.activityName}")
-            android.widget.Toast.makeText(
-                this,
-                "No se pudo abrir ${app.label}",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
+            AlertUtils.show(this, "No se pudo abrir ${app.label}")
         }
     }
 

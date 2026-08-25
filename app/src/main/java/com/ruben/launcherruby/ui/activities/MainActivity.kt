@@ -22,6 +22,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.core.prefs.getSafeFloat
 import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
+import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.MusicManager
@@ -135,7 +136,7 @@ class MainActivity : AppCompatActivity() {
         detenerGPS()
         profileSessionCoordinator.clear()
         if (showToast) {
-            android.widget.Toast.makeText(this, "Sesión cerrada", android.widget.Toast.LENGTH_SHORT).show()
+            AlertUtils.show(this, "Sesión cerrada")
         }
         inflarUI()
     }

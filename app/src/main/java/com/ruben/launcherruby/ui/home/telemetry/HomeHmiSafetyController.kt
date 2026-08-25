@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.telemetry
 import android.content.Context
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.ui.common.InAppAlertPriority
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
@@ -36,9 +37,9 @@ class HomeHmiSafetyController(
     private fun notifyTransition(previous: ThermalLevel, current: ThermalLevel) {
         when {
             previous != ThermalLevel.HOT && current == ThermalLevel.HOT ->
-                AlertUtils.show(context, "Ahorro termico activo")
+                AlertUtils.show(context, "Ahorro termico activo", priority = InAppAlertPriority.WARNING)
             previous == ThermalLevel.HOT && current == ThermalLevel.NORMAL ->
-                AlertUtils.show(context, "Temperatura OK")
+                AlertUtils.show(context, "Temperatura OK", priority = InAppAlertPriority.SUCCESS)
         }
     }
 

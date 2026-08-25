@@ -1,6 +1,7 @@
 package com.ruben.launcherruby
 
 import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.ui.common.InAppAlertManager
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import android.app.Application
@@ -51,6 +52,7 @@ class BlackBirdApplication : Application() {
         super.onCreate()
         PerfProbe.startupMilestone(StartupMilestone.PROCESS_STARTED)
         PerfProbe.mark("App.onCreate.start")
+        InAppAlertManager.install(this)
         // Lo PRIMERO: fijar la zona horaria del proceso antes de cualquier formateo de fecha o log,
         // que ya usan LocalDateTime.now()/Date() (zona por defecto del proceso).
         aplicarZonaHorariaForzada()

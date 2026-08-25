@@ -3,42 +3,41 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:layout_margin="20dp"
-    app:cardBackgroundColor="#E6222634"
-    app:cardCornerRadius="28dp"
-    app:cardElevation="16dp"
-    app:strokeWidth="1.5dp"
-    app:strokeColor="#4DFFFFFF">
+    android:layout_marginHorizontal="20dp"
+    app:cardBackgroundColor="#E6181C26"
+    app:cardCornerRadius="26dp"
+    app:cardElevation="10dp"
+    app:strokeColor="#4DFFFFFF"
+    app:strokeWidth="1.5dp">
 
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:gravity="center"
-        android:paddingStart="28dp"
-        android:paddingEnd="28dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="14dp">
+        android:paddingStart="22dp"
+        android:paddingTop="13dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="13dp">
 
         <ImageView
-            android:id="@+id/imgToastIcon"
+            android:id="@+id/imgInAppAlertIcon"
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:layout_marginEnd="12dp"
-            android:visibility="gone"
-            android:src="@drawable/ic_sidebar_user"
-            app:tint="#FFFFFF" />
+            android:contentDescription="@null"
+            android:src="@drawable/ic_info_outline"
+            app:tint="#FFFFFFFF" />
 
         <TextView
-            android:id="@+id/txtToastMessage"
+            android:id="@+id/txtInAppAlertMessage"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Message"
-            android:textColor="#FFFFFF"
-            android:textSize="19sp"
+            android:maxWidth="560dp"
+            android:textColor="#FFFFFFFF"
+            android:textSize="18sp"
             android:fontFamily="sans-serif-condensed"
             android:textStyle="bold"
             android:letterSpacing="0.02" />
     </LinearLayout>
-
 </com.google.android.material.card.MaterialCardView>
