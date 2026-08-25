@@ -1382,13 +1382,15 @@ class HomeActivity : AppCompatActivity() {
                 views.musicProgress,
                 views.musicProgressBlock,
                 views.musicProgressRing,
+                views.musicProgressContainer,
                 views.albumCard,
                 views.txtTimeCurrent,
                 views.txtTimeTotal,
                 views.btnPlayPause,
                 views.controlsLayout,
                 views.btnPrev,
-                views.btnNext
+                views.btnNext,
+                views.btnSelectorMusica
             ),
             ui is Binding.Card
         )
@@ -2070,42 +2072,53 @@ class HomeActivity : AppCompatActivity() {
                 enableRepeat = state.soportaRepeat
             )
         }
-        val repeatOneIcon = if (useClassicPresentation) {
-            R.drawable.ic_classic_repeat_one
+
+        renderShuffleButton(views.btnShuffle, presentation, state.shuffleOn, accent, tenue)
+        renderRepeatButton(views.btnRepeat, presentation, state.repeatMode, useClassicPresentation, accent, tenue)
+    }
+
+    private fun renderShuffleButton(
+        button: View?,
+        presentation: MusicModeControlsPolicy.Presentation,
+        shuffleOn: Boolean,
+        accent: Int,
+        tenue: Int
+    ) {
+        val b = (button as? android.widget.ImageView) ?: return
+        b.visibility = if (presentation.showShuffle) View.VISIBLE else View.GONE
+        b.isEnabled = presentation.enableShuffle
+        b.alpha = if (presentation.enableShuffle) 1f else 0.45f
+        b.imageTintList = android.content.res.ColorStateList.valueOf(if (shuffleOn) accent else tenue)
+    }
+
+    private fun renderRepeatButton(
+        button: View?,
+        presentation: MusicModeControlsPolicy.Presentation,
+        repeatMode: Int,
+        useClassicPresentation: Boolean,
+        accent: Int,
+        tenue: Int
+    ) {
+        val b = (button as? android.widget.ImageView) ?: return
+        b.visibility = if (presentation.showRepeat) View.VISIBLE else View.GONE
+        b.isEnabled = presentation.enableRepeat
+        b.alpha = if (presentation.enableRepeat) 1f else 0.45f
+
+        val repeatOneIcon = if (useClassicPresentation) R.drawable.ic_classic_repeat_one else R.drawable.ic_repeat_one
+        val repeatIcon = if (useClassicPresentation) R.drawable.ic_classic_repeat else R.drawable.ic_repeat
+
+        val isRepeatActive = repeatMode == android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ONE ||
+            repeatMode == android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL ||
+            repeatMode == android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_GROUP
+
+        val icon = if (repeatMode == android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ONE) {
+            repeatOneIcon
         } else {
-            R.drawable.ic_repeat_one
+            repeatIcon
         }
-        val repeatIcon = if (useClassicPresentation) {
-            R.drawable.ic_classic_repeat
-        } else {
-            R.drawable.ic_repeat
-        }
-        views.btnShuffle?.let { b ->
-            b.visibility = if (presentation.showShuffle) View.VISIBLE else View.GONE
-            b.isEnabled = presentation.enableShuffle
-            b.alpha = if (presentation.enableShuffle) 1f else 0.45f
-            b.imageTintList = android.content.res.ColorStateList.valueOf(if (state.shuffleOn) accent else tenue)
-        }
-        views.btnRepeat?.let { b ->
-            b.visibility = if (presentation.showRepeat) View.VISIBLE else View.GONE
-            b.isEnabled = presentation.enableRepeat
-            b.alpha = if (presentation.enableRepeat) 1f else 0.45f
-            when (state.repeatMode) {
-                android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ONE -> {
-                    b.setImageResource(repeatOneIcon)
-                    b.imageTintList = android.content.res.ColorStateList.valueOf(accent)
-                }
-                android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL,
-                android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_GROUP -> {
-                    b.setImageResource(repeatIcon)
-                    b.imageTintList = android.content.res.ColorStateList.valueOf(accent)
-                }
-                else -> {
-                    b.setImageResource(repeatIcon)
-                    b.imageTintList = android.content.res.ColorStateList.valueOf(tenue)
-                }
-            }
-        }
+
+        b.setImageResource(icon)
+        b.imageTintList = android.content.res.ColorStateList.valueOf(if (isRepeatActive) accent else tenue)
     }
 
     private fun colorAcentoActual(): Int {

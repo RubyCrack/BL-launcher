@@ -81,6 +81,7 @@ class HomeViews {
     var musicProgressBlock: HorizontalFillProgressView? = null
     var musicProgressRing:  PillProgressView? = null
     var musicProgressTouch: View? = null
+    var musicProgressContainer: View? = null
     var musicAlbumBackdrop:  ImageView? = null
 
     // ── Phone card (sustituye al music widget durante una llamada BT) ──────

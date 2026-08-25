@@ -90,9 +90,8 @@ class HomeClassicLayoutContractTest {
         assertTrue(openingTag(layout, "musicAnimatedBackground").contains("layout_height=\"match_parent\""))
         assertTrue(openingTag(layout, "musicWidget").contains("android:padding=\"14dp\""))
 
-        val controls = elementBlock(layout, "controlsLayout")
         val orderedIds = listOf("btnShuffle", "btnPrev", "btnPlayPause", "btnNext", "btnRepeat")
-        val positions = orderedIds.map { controls.indexOf("@+id/$it") }
+        val positions = orderedIds.map { layout.indexOf("@+id/$it") }
         assertTrue("Music controls are missing", positions.all { it >= 0 })
         assertTrue("Music controls order changed", positions.zipWithNext().all { (left, right) -> left < right })
         orderedIds.forEach { id ->
@@ -106,12 +105,12 @@ class HomeClassicLayoutContractTest {
 
     @Test
     fun classicMusicMetadataIsReadableAndAlbumGlowDoesNotLookSelected() {
-        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_width=\"100dp\""))
-        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_height=\"100dp\""))
-        assertTrue(openingTag(layout, "albumGlowView").contains("android:layout_width=\"108dp\""))
-        assertTrue(openingTag(layout, "albumGlowView").contains("android:layout_height=\"108dp\""))
-        assertTrue(openingTag(layout, "txtSongName").contains("android:textSize=\"24sp\""))
-        assertTrue(openingTag(layout, "txtArtistAndAlbum").contains("android:textSize=\"18sp\""))
+        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_width=\"92dp\""))
+        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_height=\"92dp\""))
+        assertTrue(openingTag(layout, "albumGlowView").contains("android:layout_width=\"100dp\""))
+        assertTrue(openingTag(layout, "albumGlowView").contains("android:layout_height=\"100dp\""))
+        assertTrue(openingTag(layout, "txtSongName").contains("android:textSize=\"26sp\""))
+        assertTrue(openingTag(layout, "txtArtistAndAlbum").contains("android:textSize=\"19sp\""))
         assertTrue(openingTag(layout, "txtNextTrack").contains("android:textSize=\"16sp\""))
         listOf("txtSongName", "txtArtistAndAlbum", "txtNextTrack").forEach { id ->
             val tag = openingTag(layout, id)
@@ -137,10 +136,10 @@ class HomeClassicLayoutContractTest {
             openingTag(layout, "musicProgress").contains("android:layout_height=\"14dp\"")
         )
         assertTrue(
-            openingTag(layout, "musicProgressBlock").contains("android:layout_height=\"12dp\"")
+            openingTag(layout, "musicProgressBlock").contains("android:layout_height=\"14dp\"")
         )
         assertTrue(
-            openingTag(layout, "musicProgressRing").contains("android:layout_height=\"18dp\"")
+            openingTag(layout, "musicProgressRing").contains("android:layout_height=\"0dp\"")
         )
         assertDimensionAtLeast(layout, "progressContainer", "layout_height", 48)
         assertDimensionAtLeast(layout, "musicProgressTouch", "layout_height", 48)

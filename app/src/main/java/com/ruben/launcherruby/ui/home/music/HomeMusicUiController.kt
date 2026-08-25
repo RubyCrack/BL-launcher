@@ -4,12 +4,14 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.ProgressBar
 import com.ruben.launcherruby.ui.views.HorizontalFillProgressView
+import com.ruben.launcherruby.ui.views.MiniEqualizerView
 import com.ruben.launcherruby.ui.views.PillProgressView
 
 class HomeMusicUiController {
     private var musicProgress: ProgressBar? = null
     private var musicProgressBlock: HorizontalFillProgressView? = null
     private var musicProgressRing: PillProgressView? = null
+    private var musicProgressContainer: View? = null
     private var albumCard: View? = null
     private var txtTimeCurrent: View? = null
     private var txtTimeTotal: View? = null
@@ -17,25 +19,29 @@ class HomeMusicUiController {
     private var controlsLayout: View? = null
     private var btnPrev: View? = null
     private var btnNext: View? = null
+    private var btnSelectorMusica: View? = null
     private var isCardLayout = false
 
     data class MusicViews(
         val musicProgress: ProgressBar?,
         val musicProgressBlock: HorizontalFillProgressView?,
         val musicProgressRing: PillProgressView?,
+        val musicProgressContainer: View? = null,
         val albumCard: View?,
         val txtTimeCurrent: View?,
         val txtTimeTotal: View?,
         val btnPlayPause: View?,
         val controlsLayout: View?,
         val btnPrev: View?,
-        val btnNext: View?
+        val btnNext: View?,
+        val btnSelectorMusica: View? = null
     )
 
     fun bindViews(views: MusicViews, isCardLayout: Boolean) {
         this.musicProgress = views.musicProgress
         this.musicProgressBlock = views.musicProgressBlock
         this.musicProgressRing = views.musicProgressRing
+        this.musicProgressContainer = views.musicProgressContainer
         this.albumCard = views.albumCard
         this.txtTimeCurrent = views.txtTimeCurrent
         this.txtTimeTotal = views.txtTimeTotal
@@ -43,6 +49,7 @@ class HomeMusicUiController {
         this.controlsLayout = views.controlsLayout
         this.btnPrev = views.btnPrev
         this.btnNext = views.btnNext
+        this.btnSelectorMusica = views.btnSelectorMusica
         this.isCardLayout = isCardLayout
     }
 
@@ -59,6 +66,7 @@ class HomeMusicUiController {
         musicProgress?.visibility = timeline.showLine.toVisibility()
         musicProgressBlock?.visibility = timeline.showBlock.toVisibility()
         musicProgressRing?.visibility = timeline.showRing.toVisibility()
+        musicProgressContainer?.visibility = (timeline.showLine || timeline.showBlock).toVisibility()
         adjustCardAlbumForRing(timeline.showRing)
         txtTimeCurrent?.visibility = timeline.showTimes.toVisibility()
         txtTimeTotal?.visibility = timeline.showTimes.toVisibility()
@@ -66,6 +74,7 @@ class HomeMusicUiController {
 
         val playIcon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         (btnPlayPause as? ImageView)?.setImageResource(playIcon)
+        (btnSelectorMusica as? MiniEqualizerView)?.setPlaying(playing && !isRadio)
 
         val showControls = MusicControlsVisibilityPolicy.shouldShow(
             isRadio = isRadio,

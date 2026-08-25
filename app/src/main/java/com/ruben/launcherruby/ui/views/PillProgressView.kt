@@ -128,7 +128,7 @@ class PillProgressView @JvmOverloads constructor(
     }
 
     companion object {
-        private const val DEFAULT_STROKE_WIDTH_DP = 6.5f
+        private const val DEFAULT_STROKE_WIDTH_DP = 10f
         private const val TRACK_COLOR = 0x33FFFFFF
         private const val DEFAULT_PROGRESS_COLOR = 0xFF4CAF50.toInt()
     }

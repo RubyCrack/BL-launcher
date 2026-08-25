@@ -115,8 +115,8 @@
 
                 <ImageView
                     android:id="@+id/albumGlowView"
-                    android:layout_width="108dp"
-                    android:layout_height="108dp"
+                    android:layout_width="100dp"
+                    android:layout_height="100dp"
                     android:alpha="0.35"
                     android:importantForAccessibility="no"
                     android:scaleType="centerCrop"
@@ -127,8 +127,8 @@
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardAlbum"
-                    android:layout_width="100dp"
-                    android:layout_height="100dp"
+                    android:layout_width="92dp"
+                    android:layout_height="92dp"
                     app:cardCornerRadius="14dp"
                     app:cardElevation="0dp"
                     app:layout_constraintStart_toStartOf="parent"
@@ -143,23 +143,21 @@
                         tools:src="@drawable/ic_music_note" />
                 </com.google.android.material.card.MaterialCardView>
 
-                <ImageButton
+                <com.ruben.launcherruby.ui.views.MiniEqualizerView
                     android:id="@+id/btnSelectorMusica"
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Fuente de audio"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_music_note"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintTop_toTopOf="parent"
                     app:tint="@color/classic_accent" />
 
                 <ImageView
                     android:id="@+id/imgAppActual"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:layout_marginStart="14dp"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="12dp"
                     android:contentDescription="Aplicación de audio"
                     app:layout_constraintStart_toEndOf="@id/cardAlbum"
                     app:layout_constraintTop_toTopOf="@id/cardAlbum"
@@ -171,11 +169,10 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:ellipsize="end"
-                    android:fontFamily="sans-serif-condensed"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_text_primary"
-                    android:textSize="24sp"
+                    android:textSize="26sp"
                     android:textStyle="bold"
                     app:layout_constraintEnd_toStartOf="@id/btnSelectorMusica"
                     app:layout_constraintStart_toEndOf="@id/imgAppActual"
@@ -191,7 +188,7 @@
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_text_secondary"
-                    android:textSize="18sp"
+                    android:textSize="19sp"
                     app:layout_constraintEnd_toEndOf="@id/txtSongName"
                     app:layout_constraintStart_toStartOf="@id/txtSongName"
                     app:layout_constraintTop_toBottomOf="@id/txtSongName"
@@ -201,7 +198,7 @@
                     android:id="@+id/txtNextTrack"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
+                    android:layout_marginTop="4dp"
                     android:ellipsize="end"
                     android:includeFontPadding="false"
                     android:maxLines="1"
@@ -218,7 +215,7 @@
                     android:id="@+id/progressContainer"
                     android:layout_width="0dp"
                     android:layout_height="48dp"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="8dp"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toBottomOf="@id/cardAlbum">
@@ -237,14 +234,7 @@
                     <com.ruben.launcherruby.ui.views.HorizontalFillProgressView
                         android:id="@+id/musicProgressBlock"
                         android:layout_width="match_parent"
-                        android:layout_height="12dp"
-                        android:layout_gravity="center_vertical"
-                        android:visibility="gone" />
-
-                    <com.ruben.launcherruby.ui.views.PillProgressView
-                        android:id="@+id/musicProgressRing"
-                        android:layout_width="match_parent"
-                        android:layout_height="18dp"
+                        android:layout_height="14dp"
                         android:layout_gravity="center_vertical"
                         android:visibility="gone" />
 
@@ -262,9 +252,10 @@
                     android:layout_height="wrap_content"
                     android:text="0:00"
                     android:textColor="@color/classic_text_secondary"
-                    android:textSize="12sp"
-                    app:layout_constraintStart_toStartOf="@id/progressContainer"
-                    app:layout_constraintTop_toBottomOf="@id/progressContainer" />
+                    android:textSize="13.5sp"
+                    android:layout_marginBottom="4dp"
+                    app:layout_constraintBottom_toTopOf="@id/controlsLayout"
+                    app:layout_constraintStart_toStartOf="@id/controlsLayout" />
 
                 <TextView
                     android:id="@+id/txtTimeTotal"
@@ -272,75 +263,107 @@
                     android:layout_height="wrap_content"
                     android:text="0:00"
                     android:textColor="@color/classic_text_secondary"
-                    android:textSize="12sp"
-                    app:layout_constraintEnd_toEndOf="@id/progressContainer"
-                    app:layout_constraintTop_toBottomOf="@id/progressContainer" />
+                    android:textSize="13.5sp"
+                    android:layout_marginBottom="4dp"
+                    app:layout_constraintBottom_toTopOf="@id/controlsLayout"
+                    app:layout_constraintEnd_toEndOf="@id/controlsLayout" />
 
-                <LinearLayout
+                <!-- Shuffle (aleatorio) — flanquea la cápsula de controles a la izquierda -->
+                <ImageButton
+                    android:id="@+id/btnShuffle"
+                    android:layout_width="50dp"
+                    android:layout_height="50dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Aleatorio"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_classic_shuffle"
+                    app:tint="@color/classic_text_secondary"
+                    app:layout_constraintTop_toTopOf="@id/controlsLayout"
+                    app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
+                    app:layout_constraintEnd_toStartOf="@id/controlsLayout" />
+
+                <!-- Cápsula central con Anillo / Ring y 3 botones principales -->
+                <androidx.constraintlayout.widget.ConstraintLayout
                     android:id="@+id/controlsLayout"
-                    android:layout_width="wrap_content"
-                    android:layout_height="64dp"
-                    android:gravity="center"
-                    android:orientation="horizontal"
+                    android:layout_width="260dp"
+                    android:layout_height="76dp"
+                    android:layout_marginBottom="10dp"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toStartOf="parent">
 
                     <ImageButton
-                        android:id="@+id/btnShuffle"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:layout_marginHorizontal="10dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="Aleatorio"
-                        android:padding="13dp"
-                        android:src="@drawable/ic_classic_shuffle"
-                        app:tint="@color/classic_text_secondary" />
-
-                    <ImageButton
                         android:id="@+id/btnPrev"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:layout_marginHorizontal="12dp"
+                        android:layout_width="60dp"
+                        android:layout_height="60dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="Anterior"
-                        android:padding="15dp"
+                        android:padding="14dp"
                         android:src="@drawable/ic_radio_prev"
-                        app:tint="@color/classic_text_primary" />
+                        app:tint="@color/classic_text_primary"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toStartOf="@id/btnPlayPause"
+                        app:layout_constraintHorizontal_chainStyle="spread" />
 
                     <ImageButton
                         android:id="@+id/btnPlayPause"
-                        android:layout_width="64dp"
-                        android:layout_height="64dp"
-                        android:layout_marginHorizontal="12dp"
+                        android:layout_width="66dp"
+                        android:layout_height="66dp"
                         android:background="@drawable/bg_classic_dock_button"
                         android:contentDescription="Reproducir o pausar"
                         android:padding="15dp"
                         android:src="@drawable/ic_media_play"
-                        app:tint="@color/classic_accent" />
+                        app:tint="@color/classic_accent"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintStart_toEndOf="@id/btnPrev"
+                        app:layout_constraintEnd_toStartOf="@id/btnNext" />
 
                     <ImageButton
                         android:id="@+id/btnNext"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:layout_marginHorizontal="12dp"
+                        android:layout_width="60dp"
+                        android:layout_height="60dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="Siguiente"
-                        android:padding="15dp"
+                        android:padding="14dp"
                         android:src="@drawable/ic_radio_next"
-                        app:tint="@color/classic_text_primary" />
+                        app:tint="@color/classic_text_primary"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintStart_toEndOf="@id/btnPlayPause"
+                        app:layout_constraintEnd_toEndOf="parent" />
 
-                    <ImageButton
-                        android:id="@+id/btnRepeat"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:layout_marginHorizontal="10dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="Repetir"
-                        android:padding="13dp"
-                        android:src="@drawable/ic_classic_repeat"
-                        app:tint="@color/classic_text_secondary" />
-                </LinearLayout>
+                    <!-- Progreso: Ring/Pill (Rodea los 3 controles y se dibuja por encima del fondo de los botones) -->
+                    <com.ruben.launcherruby.ui.views.PillProgressView
+                        android:id="@+id/musicProgressRing"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:clickable="false"
+                        android:focusable="false"
+                        android:visibility="gone"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
+
+                <!-- Repeat (repetir) — flanquea la cápsula de controles a la derecha -->
+                <ImageButton
+                    android:id="@+id/btnRepeat"
+                    android:layout_width="50dp"
+                    android:layout_height="50dp"
+                    android:layout_marginStart="10dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Repetir"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_classic_repeat"
+                    app:tint="@color/classic_text_secondary"
+                    app:layout_constraintTop_toTopOf="@id/controlsLayout"
+                    app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
+                    app:layout_constraintStart_toEndOf="@id/controlsLayout" />
 
                 <com.ruben.launcherruby.ui.views.RadioWaveView
                     android:id="@+id/radioWaveView"
