@@ -1359,6 +1359,7 @@ class HomeActivity : AppCompatActivity() {
                 views.btnHome = b.bottomDock.btnHome; views.btnPhone = b.bottomDock.btnPhone; views.btnApps = b.bottomDock.btnApps; views.btnMusic = b.bottomDock.btnMusic
                 views.btnNav = b.bottomDock.btnNav; views.btnWeb = b.bottomDock.btnWeb; views.btnSettings = b.bottomDock.btnSettings
                 views.btnProfile = b.bottomDock.btnProfile
+                views.btnProfileTouchTarget = b.bottomDock.profileCell
                 views.animatedBackground = b.animatedBackground; views.radioWaveView = null
 
                 perfDashboard = HomePerformanceDashboardController(b, views, tripComputer).also {
@@ -2229,7 +2230,9 @@ class HomeActivity : AppCompatActivity() {
             }, fallbackUrl = "https://www.google.com")
         }
         views.btnSettings.setBounceClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        views.btnProfile?.let { profileBtn -> profileSwitchController.bind(profileBtn) }
+        views.btnProfile?.let { profileBtn ->
+            profileSwitchController.bind(profileBtn, views.btnProfileTouchTarget ?: profileBtn)
+        }
         views.btnSelectorMusica?.setOnClickListener { musicAppSelectorController.showSelector(it) }
         views.btnPlayPause?.setOnClickListener { musicManager.togglePlayPause() }
         views.btnNext?.setOnClickListener { musicManager.siguiente() }; views.btnPrev?.setOnClickListener { musicManager.anterior() }

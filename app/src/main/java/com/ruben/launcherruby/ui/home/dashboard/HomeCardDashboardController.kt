@@ -50,6 +50,7 @@ class HomeCardDashboardController(
         views.btnWeb = binding.bottomDock.btnWeb
         views.btnSettings = binding.bottomDock.btnSettings
         views.btnProfile = binding.bottomDock.btnProfile
+        views.btnProfileTouchTarget = binding.bottomDock.profileCell
         views.animatedBackground = binding.musicAnimatedBackground
         views.backgroundGradient = binding.backgroundGradient
         views.radioWaveView = binding.radioWaveView

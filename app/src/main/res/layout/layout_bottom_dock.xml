@@ -111,19 +111,29 @@
             android:src="@drawable/ic_gear"
             app:tint="#AAFFFFFF"/>
 
-        <com.google.android.material.imageview.ShapeableImageView
-            android:id="@+id/btnProfile"
+        <FrameLayout
+            android:id="@+id/profileCell"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
             android:contentDescription="@string/user_active_profile"
-            android:scaleType="centerInside"
-            app:shapeAppearanceOverlay="@style/ShapeAppearance.BL.Circle"
-            app:strokeWidth="1.5dp"
-            app:strokeColor="#33FFFFFF"
-            app:srcCompat="@drawable/ic_sidebar_user"
-            app:tint="#AAFFFFFF"/>
+            android:focusable="true">
+
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/btnProfile"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:scaleType="centerInside"
+                app:shapeAppearanceOverlay="@style/ShapeAppearance.BL.Circle"
+                app:strokeWidth="1.5dp"
+                app:strokeColor="#33FFFFFF"
+                app:srcCompat="@drawable/ic_sidebar_user"
+                app:tint="#AAFFFFFF" />
+        </FrameLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 </androidx.constraintlayout.widget.ConstraintLayout>

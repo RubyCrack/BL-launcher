@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.profile
 
 import android.app.Activity
+import android.view.View
 import android.widget.ImageView
 import android.widget.Toast
 import com.ruben.launcherruby.R
@@ -25,9 +26,9 @@ internal class HomeProfileSwitchController(
     private val scope: CoroutineScope
 ) {
 
-    fun bind(button: ImageView) {
+    fun bind(button: ImageView, tapTarget: View = button) {
         renderAvatar(button)
-        button.setOnClickListener {
+        tapTarget.setOnClickListener {
             toggleProfile()
         }
     }

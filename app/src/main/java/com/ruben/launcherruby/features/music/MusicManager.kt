@@ -20,6 +20,8 @@ import com.ruben.launcherruby.features.music.queue.QueueTrack
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
 import com.ruben.launcherruby.features.music.session.MusicAutoResumeCoordinator
 import com.ruben.launcherruby.features.music.session.MusicSessionConnectionController
+import com.ruben.launcherruby.features.music.session.MusicSessionStartGuard
+import com.ruben.launcherruby.features.music.session.MusicSessionStartResult
 import com.ruben.launcherruby.features.music.session.MusicNativeSourceCoordinator
 import com.ruben.launcherruby.features.music.session.SessionSelector
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
@@ -484,19 +486,25 @@ class MusicManager(
         if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
         val generation = lifecycleGeneration.incrementAndGet()
 
-        try {
-            sessionConnectionController.start()
-            iniciarDebounce(generation)
-            nativeSourceCoordinator.start(generation)
-        } catch (e: SecurityException) {
-            // Grant de notification-listener ausente o apuntando a un componente viejo
-            // (se concede por pkg/clase; renombrar la clase lo invalida — regresión 3.6.8).
-            // Visible en el log CAN para diagnosticar en campo sin adb.
-            Log.e("MusicManager", "Sin permiso: ${e.message}")
-            CanBusDiagnosticLogger.log(
-                "MUSIC_LISTENER_DENIED component=$NOTIFICATION_RECEIVER_CLASS " +
-                    "grantOk=${tienePermisoNotificaciones()} msg=${e.message}"
-            )
+        when (val result = MusicSessionStartGuard.run(sessionConnectionController::start)) {
+            MusicSessionStartResult.Started -> {
+                iniciarDebounce(generation)
+                nativeSourceCoordinator.start(generation)
+            }
+            is MusicSessionStartResult.PermissionDenied -> {
+                // Grant de notification-listener ausente o apuntando a un componente viejo.
+                Log.e("MusicManager", "Sin permiso: ${result.message}")
+                CanBusDiagnosticLogger.log(
+                    "MUSIC_LISTENER_DENIED component=$NOTIFICATION_RECEIVER_CLASS " +
+                        "grantOk=${tienePermisoNotificaciones()} msg=${result.message}"
+                )
+            }
+            is MusicSessionStartResult.Unavailable -> {
+                Log.e("MusicManager", "Servicio multimedia no disponible: ${result.failureType}")
+                CanBusDiagnosticLogger.log(
+                    "MUSIC_SESSION_UNAVAILABLE type=${result.failureType}"
+                )
+            }
         }
     }
 
@@ -685,7 +693,7 @@ class MusicManager(
         val state = ctrl.playbackState?.state
         if (state == PlaybackState.STATE_PLAYING) return true
         return runCatching {
-            ctrl.transportControls?.play()
+            ctrl.transportControls.play()
             true
         }.getOrDefault(false)
     }
@@ -699,7 +707,7 @@ class MusicManager(
             targetPackage = packageName,
             isAudioActive = isAudioActive,
             isStatePlaying = s.reproduciendo,
-            activePackage = s.paqueteApp ?: ctrl?.packageName,
+            activePackage = s.paqueteApp.takeIf { it.isNotBlank() } ?: ctrl?.packageName,
             hasActiveController = (ctrl != null),
             isControllerPlaying = isCtrlPlaying,
             isNativeRadio = isNativeRadio

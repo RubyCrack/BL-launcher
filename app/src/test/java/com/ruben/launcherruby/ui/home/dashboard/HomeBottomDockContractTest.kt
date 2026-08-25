@@ -33,18 +33,25 @@ class HomeBottomDockContractTest {
     @Test
     fun profileButtonUsesUserIconAndAccessibleDescription() {
         val profileButton = openingTag("btnProfile")
+        val profileCell = openingTag("profileCell")
         assertTrue(profileButton.contains("""app:srcCompat="@drawable/ic_sidebar_user""""))
         assertTrue(
-            profileButton.contains(
+            profileCell.contains(
                 """android:contentDescription="@string/user_active_profile""""
             )
         )
     }
 
     @Test
-    fun profileButtonTouchTargetIsAtLeast48DpHigh() {
+    fun profileAvatarIsSquareAndTheContainingCellKeepsTheFullDockTouchTarget() {
         val profileButton = openingTag("btnProfile")
-        assertTrue(profileButton.contains("""android:layout_height="match_parent""""))
+        val profileCell = openingTag("profileCell")
+
+        assertTrue(profileButton.contains("""android:layout_width="56dp""""))
+        assertTrue(profileButton.contains("""android:layout_height="56dp""""))
+        assertTrue(profileCell.contains("""android:layout_height="match_parent""""))
+        assertTrue(profileCell.contains("""android:clickable="true""""))
+        assertTrue(profileCell.contains("""android:contentDescription="@string/user_active_profile""""))
     }
 
     private fun openingTag(id: String): String {

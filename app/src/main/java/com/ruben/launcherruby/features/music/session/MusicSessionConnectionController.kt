@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
@@ -30,6 +31,7 @@ internal class MusicSessionConnectionController(
     private var mediaSessionManager: MediaSessionManager? = null
     private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
     private val callbackGate = MusicSessionCallbackGate()
+    private val callbackLeaseGate = MusicSessionCallbackLeaseGate<MediaSession.Token>()
 
     var activeController: MediaController? = null
         private set
@@ -40,29 +42,8 @@ internal class MusicSessionConnectionController(
     var isStarted: Boolean = false
         private set
 
-    private val mediaCallback = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) {
-            onMetadataChanged(activeController)
-        }
-
-        override fun onPlaybackStateChanged(state: PlaybackState?) {
-            onPlaybackChanged(activeController)
-        }
-
-        override fun onQueueChanged(queue: MutableList<android.media.session.MediaSession.QueueItem>?) {
-            onQueueChanged(activeController)
-        }
-    }
-
-    private val compatCallback = object : MediaControllerCompat.Callback() {
-        override fun onShuffleModeChanged(shuffleMode: Int) {
-            onShuffleChanged()
-        }
-
-        override fun onRepeatModeChanged(repeatMode: Int) {
-            onRepeatChanged()
-        }
-    }
+    private var mediaCallback: MediaController.Callback? = null
+    private var compatCallback: MediaControllerCompat.Callback? = null
 
     fun start() {
         if (isStarted) return
@@ -82,9 +63,12 @@ internal class MusicSessionConnectionController(
 
         try {
             manager.addOnActiveSessionsChangedListener(listener, notificationListenerComponent)
-            connect(manager.getActiveSessions(notificationListenerComponent) ?: emptyList())
+            connect(manager.getActiveSessions(notificationListenerComponent))
             isStarted = true
         } catch (e: SecurityException) {
+            stop()
+            throw e
+        } catch (e: RuntimeException) {
             stop()
             throw e
         }
@@ -92,15 +76,24 @@ internal class MusicSessionConnectionController(
 
     fun stop() {
         callbackGate.stop()
-        activeController?.unregisterCallback(mediaCallback)
+        callbackLeaseGate.release()
+        val currentController = activeController
+        val currentMediaCallback = mediaCallback
+        val currentCompatController = compatController
+        val currentCompatCallback = compatCallback
+        val currentSessionListener = sessionListener
+        val currentSessionManager = mediaSessionManager
+
+        BestEffortCleanup.runAll(
+            { currentMediaCallback?.let { currentController?.unregisterCallback(it) } },
+            { currentCompatCallback?.let { currentCompatController?.unregisterCallback(it) } },
+            { currentSessionListener?.let { currentSessionManager?.removeOnActiveSessionsChangedListener(it) } }
+        )
+
+        mediaCallback = null
         activeController = null
-
-        compatController?.unregisterCallback(compatCallback)
+        compatCallback = null
         compatController = null
-
-        sessionListener?.let { listener ->
-            mediaSessionManager?.removeOnActiveSessionsChangedListener(listener)
-        }
         sessionListener = null
         mediaSessionManager = null
         isStarted = false
@@ -112,8 +105,13 @@ internal class MusicSessionConnectionController(
             return
         }
 
-        activeController?.unregisterCallback(mediaCallback)
-        compatController?.unregisterCallback(compatCallback)
+        callbackLeaseGate.release()
+        BestEffortCleanup.runAll(
+            { mediaCallback?.let { callback -> activeController?.unregisterCallback(callback) } },
+            { compatCallback?.let { callback -> compatController?.unregisterCallback(callback) } }
+        )
+        mediaCallback = null
+        compatCallback = null
 
         activeController = next
         compatController = next?.sessionToken?.let { token ->
@@ -122,9 +120,56 @@ internal class MusicSessionConnectionController(
             }.getOrNull()
         }
 
-        activeController?.registerCallback(mediaCallback, mainHandler)
-        compatController?.registerCallback(compatCallback, mainHandler)
+        next?.let { controller ->
+            val lease = callbackLeaseGate.claim(controller.sessionToken)
+            mediaCallback = mediaCallback(controller, lease).also { callback ->
+                controller.registerCallback(callback, mainHandler)
+            }
+            compatCallback = compatCallback(controller, lease).also { callback ->
+                compatController?.registerCallback(callback, mainHandler)
+            }
+        }
         onControllerChanged(next)
         onQueueChanged(next)
+    }
+
+    private fun mediaCallback(
+        controller: MediaController,
+        lease: MusicSessionCallbackLeaseGate.Lease<MediaSession.Token>
+    ) = object : MediaController.Callback() {
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            if (callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                onMetadataChanged(controller)
+            }
+        }
+
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            if (callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                onPlaybackChanged(controller)
+            }
+        }
+
+        override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) {
+            if (callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                onQueueChanged(controller)
+            }
+        }
+    }
+
+    private fun compatCallback(
+        controller: MediaController,
+        lease: MusicSessionCallbackLeaseGate.Lease<MediaSession.Token>
+    ) = object : MediaControllerCompat.Callback() {
+        override fun onShuffleModeChanged(shuffleMode: Int) {
+            if (callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                onShuffleChanged()
+            }
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            if (callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                onRepeatChanged()
+            }
+        }
     }
 }

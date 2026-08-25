@@ -125,4 +125,5 @@ class HomeViews {
     lateinit var btnWeb:      View
     lateinit var btnSettings: View
     var btnProfile:           ImageView? = null
+    var btnProfileTouchTarget: View? = null
 }
