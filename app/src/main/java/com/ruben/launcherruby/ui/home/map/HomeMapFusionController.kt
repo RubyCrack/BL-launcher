@@ -8,6 +8,23 @@ import com.ruben.launcherruby.features.maps.location.LocationFusionAdapter
 import com.ruben.launcherruby.features.maps.location.GnssFixQuality
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 
+internal interface FusionTickerScheduler {
+    fun postDelayed(task: Runnable, delayMs: Long)
+    fun removeCallbacks(task: Runnable)
+}
+
+private class MainLooperFusionTickerScheduler : FusionTickerScheduler {
+    private val handler = Handler(Looper.getMainLooper())
+
+    override fun postDelayed(task: Runnable, delayMs: Long) {
+        handler.postDelayed(task, delayMs)
+    }
+
+    override fun removeCallbacks(task: Runnable) {
+        handler.removeCallbacks(task)
+    }
+}
+
 /**
  * Dueño de la fusión GPS+velocidad del mapa de Home, extraído de HomeActivity para
  * que la Activity no cargue ni el adapter ni el ciclo de vida del ticker.
@@ -32,21 +49,26 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
  * @param applyRealLocation      aplica un fix real (p.ej. modo noche + mapa).
  * @param applyPredictedLocation aplica una posición predicha del ticker (solo mapa).
  */
-class HomeMapFusionController(
+class HomeMapFusionController internal constructor(
     private val isFusionEnabled: () -> Boolean,
     vehicleSpeedSample: () -> com.ruben.launcherruby.features.maps.location.SpeedSample?,
     isReverse: () -> Boolean = { false },
     private val applyRealLocation: (Location) -> Unit,
-    private val applyPredictedLocation: (Location) -> Unit
+    private val applyPredictedLocation: (Location) -> Unit,
+    private val ticker: FusionTickerScheduler = MainLooperFusionTickerScheduler()
 ) {
     private val adapter = LocationFusionAdapter(
         vehicleSpeedSample = vehicleSpeedSample,
         isReverse = isReverse
     )
 
-    private val ticker = Handler(Looper.getMainLooper())
     private val transitionGate = FusionStateTransitionGate()
     private val tickRunnable: Runnable = Runnable {
+        if (!isFusionEnabled()) {
+            adapter.reset()
+            transitionGate.reset()
+            return@Runnable
+        }
         adapter.predict()?.let(applyPredictedLocation)
         recordFusionTransition()
         ticker.postDelayed(tickRunnable, TICK_MS)

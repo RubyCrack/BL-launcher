@@ -10,6 +10,11 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class DeferredClientStartupControllerTest {
+
+    @Test
+    fun `extern can is the last deferred client`() {
+        assertEquals(DeferredClientStep.EXTERN_CAN, DeferredClientStep.values().last())
+    }
     private class FatalClientError : Error("fatal")
 
     @Test

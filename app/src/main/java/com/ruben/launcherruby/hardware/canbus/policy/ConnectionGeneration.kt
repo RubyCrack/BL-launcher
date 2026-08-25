@@ -11,6 +11,8 @@ internal class ConnectionGeneration {
         generation.incrementAndGet()
     }
 
+    fun isCurrent(candidate: Long): Boolean = generation.get() == candidate
+
     fun consumeIfCurrent(candidate: Long): Boolean =
         generation.compareAndSet(candidate, candidate + 1L)
 }

@@ -195,6 +195,18 @@ class CarTelemetryManager(
             return cachedTelemetrySource
         }
 
+    fun refreshTelemetrySource() {
+        val refreshed = normalizeTelemetrySource(
+            profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE)
+        )
+        cachedTelemetrySource = refreshed
+        cachedTelemetrySourceTimeMs = android.os.SystemClock.elapsedRealtime()
+
+        val current = currentState()
+        val resolved = CarTelemetryStateReducer.resolvePriorities(current, refreshed)
+        if (resolved != current) emitCoalesced(resolved)
+    }
+
     private fun currentState(): CarState =
         synchronized(stateLock) { pendingState ?: _state.value }
 
@@ -343,6 +355,7 @@ class CarTelemetryManager(
         synchronized(receiverLock) {
             if (receptorRegistrado) return
             if (!scope.isActive) scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
+            refreshTelemetrySource()
             try {
                 connectionController.start()
             } catch (e: Exception) {

@@ -25,4 +25,14 @@ class ConnectionGenerationTest {
 
         assertFalse(generations.consumeIfCurrent(stale))
     }
+
+    @Test
+    fun `only latest setup generation can publish a binder`() {
+        val generations = ConnectionGeneration()
+        val stale = generations.next()
+        val current = generations.next()
+
+        assertFalse(generations.isCurrent(stale))
+        assertTrue(generations.isCurrent(current))
+    }
 }

@@ -4,6 +4,8 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 
 import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.hardware.canbus.policy.BinderReconnectGate
+import com.ruben.launcherruby.hardware.canbus.policy.ConnectionGeneration
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -14,6 +16,7 @@ import android.os.Parcel
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,14 +60,12 @@ object JancarExternCanClient {
 
     @Volatile private var bound = false
     @Volatile private var externBinder: IBinder? = null
+    private var deathRecipient: IBinder.DeathRecipient? = null
     private var appContext: Context? = null
     private val logGate = ChangedOrHeartbeatGate(EXTERN_LOG_HEARTBEAT_MS)
-
-    private val deathRecipient = IBinder.DeathRecipient {
-        CanBusDiagnosticLogger.log("EXTERN_BINDER_DIED")
-        externBinder = null
-        _state.update { it.copy(connected = false, lastEvent = "binder_died") }
-    }
+    private val bindingLock = Any()
+    private val generation = ConnectionGeneration()
+    private val reconnectGate = BinderReconnectGate()
 
     // ICanbusCallback.Stub que implementamos: CanbusExternServiceTools transacta contra
     // este Binder. Códigos y orden de lectura verificados en ICanbusCallback.java.
@@ -107,42 +108,52 @@ object JancarExternCanClient {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("EXTERN_SERVICE_CONNECTED component=$name")
+            reconnectGate.cancel()
+            val setupGeneration = generation.next()
             scope.launch {
                 runCatching {
                     val extern = getCanService(service) ?: error("getCanService(CanBusExternManager) returned null")
-                    externBinder = extern
-                    extern.linkToDeath(deathRecipient, 0)
-                    registerCallback(extern)
-                    _state.update { it.copy(connected = true, lastEvent = "service_connected") }
+                    if (!generation.isCurrent(setupGeneration)) return@runCatching
+                    check(installBinder(extern, setupGeneration)) { "linkToDeath failed" }
+                    check(registerCallback(extern)) { "registerCallback failed" }
+                    if (generation.isCurrent(setupGeneration)) {
+                        _state.update { it.copy(connected = true, lastEvent = "service_connected") }
+                    }
                 }.onFailure { error ->
                     CanBusDiagnosticLogger.log("EXTERN_SETUP_ERROR ${error.javaClass.simpleName}:${error.message}")
+                    if (generation.isCurrent(setupGeneration)) {
+                        invalidateBinder()
+                        _state.update { it.copy(connected = false, lastEvent = "setup_error") }
+                        scheduleReconnect("setup_error")
+                    }
                 }
             }
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
             CanBusDiagnosticLogger.log("EXTERN_SERVICE_DISCONNECTED component=$name")
-            externBinder = null
+            invalidateBinder()
             _state.update { it.copy(connected = false, lastEvent = "service_disconnected") }
+            scheduleReconnect("service_disconnected")
         }
 
         override fun onBindingDied(name: ComponentName) {
             CanBusDiagnosticLogger.log("EXTERN_BINDING_DIED component=$name")
-            externBinder = null
-            appContext?.let { context -> runCatching { context.unbindService(this) } }
-            bound = false
-            appContext?.let { start(it) }
+            invalidateBinder()
+            _state.update { it.copy(connected = false, lastEvent = "binding_died") }
+            scheduleReconnect("binding_died")
         }
 
         override fun onNullBinding(name: ComponentName) {
             CanBusDiagnosticLogger.log("EXTERN_NULL_BINDING component=$name")
-            appContext?.let { context -> runCatching { context.unbindService(this) } }
-            bound = false
+            invalidateBinder()
+            _state.update { it.copy(connected = false, lastEvent = "null_binding") }
+            scheduleReconnect("null_binding")
         }
     }
 
-    fun start(context: Context) {
-        if (bound) return
+    fun start(context: Context) = synchronized(bindingLock) {
+        if (bound) return@synchronized
         val contextApp = context.applicationContext
         appContext = contextApp
         val intent = Intent().setComponent(ComponentName(CAN_PACKAGE, CAN_SERVICE_CLASS))
@@ -152,6 +163,67 @@ object JancarExternCanClient {
             CanBusDiagnosticLogger.log("EXTERN_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
         }.getOrDefault(false)
         CanBusDiagnosticLogger.log("EXTERN_BIND_REQUEST accepted=$bound")
+        if (!bound) scheduleReconnect("bind_failed")
+    }
+
+    private fun installBinder(binder: IBinder, setupGeneration: Long): Boolean =
+        synchronized(bindingLock) {
+            if (!generation.isCurrent(setupGeneration)) return@synchronized false
+            unlinkBinderLocked()
+            val recipient = IBinder.DeathRecipient {
+                if (!generation.consumeIfCurrent(setupGeneration)) return@DeathRecipient
+                val cleared = synchronized(bindingLock) {
+                    if (externBinder !== binder) return@synchronized false
+                    externBinder = null
+                    deathRecipient = null
+                    true
+                }
+                if (cleared) {
+                    CanBusDiagnosticLogger.log("EXTERN_BINDER_DIED")
+                    _state.update { it.copy(connected = false, lastEvent = "binder_died") }
+                    scheduleReconnect("binder_died")
+                }
+            }
+            runCatching {
+                binder.linkToDeath(recipient, 0)
+                externBinder = binder
+                deathRecipient = recipient
+                true
+            }.getOrDefault(false)
+        }
+
+    private fun invalidateBinder() = synchronized(bindingLock) {
+        generation.invalidate()
+        unlinkBinderLocked()
+    }
+
+    private fun unlinkBinderLocked() {
+        val current = externBinder
+        val recipient = deathRecipient
+        if (current != null && recipient != null) {
+            runCatching { current.unlinkToDeath(recipient, 0) }
+        }
+        externBinder = null
+        deathRecipient = null
+    }
+
+    private fun scheduleReconnect(reason: String) {
+        val reconnectGeneration = reconnectGate.request() ?: return
+        CanBusDiagnosticLogger.log(
+            "EXTERN_RECONNECT_SCHEDULED reason=$reason delayMs=$RECONNECT_DELAY_MS"
+        )
+        scope.launch {
+            delay(RECONNECT_DELAY_MS)
+            if (!reconnectGate.consume(reconnectGeneration)) return@launch
+            val context = appContext ?: return@launch
+            synchronized(bindingLock) {
+                if (bound) runCatching { context.unbindService(connection) }
+                bound = false
+                generation.invalidate()
+                unlinkBinderLocked()
+            }
+            start(context)
+        }
     }
 
     private fun getCanService(uiBinder: IBinder): IBinder? {
@@ -165,11 +237,13 @@ object JancarExternCanClient {
         }
     }
 
-    private fun registerCallback(binder: IBinder) {
-        transact(binder, EXTERN_SERVICE_DESCRIPTOR, TRANSACTION_REGISTER_CALLBACK) { data ->
+    private fun registerCallback(binder: IBinder): Boolean {
+        val reply = transact(binder, EXTERN_SERVICE_DESCRIPTOR, TRANSACTION_REGISTER_CALLBACK) { data ->
             data.writeStrongBinder(callback)
-        }?.recycle()
+        } ?: return false
+        reply.recycle()
         CanBusDiagnosticLogger.log("EXTERN_CALLBACK_REGISTERED")
+        return true
     }
 
     private fun transact(
@@ -286,5 +360,6 @@ object JancarExternCanClient {
     private const val CB_ON_HVAC_INFO = 8
 
     private const val EXTERN_LOG_HEARTBEAT_MS = 30_000L
+    private const val RECONNECT_DELAY_MS = 1_000L
     private const val UNKNOWN_INT = Int.MIN_VALUE
 }

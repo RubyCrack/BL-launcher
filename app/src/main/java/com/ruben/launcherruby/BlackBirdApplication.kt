@@ -36,6 +36,7 @@ class BlackBirdApplication : Application() {
                     DeferredClientStep.RADIO -> JancarRadioClient.start(this)
                     DeferredClientStep.BLUETOOTH -> JancarBluetoothClient.start(this)
                     DeferredClientStep.SYSTEM -> JancarSystemClient.start(this)
+                    DeferredClientStep.EXTERN_CAN -> JancarExternCanClient.start(this)
                 }
             },
             onMark = { step, event ->
@@ -69,11 +70,10 @@ class BlackBirdApplication : Application() {
         // autoarranque esté desactivado. startSession comparte el mismo executor y
         // queda ordenado después de esta recuperación.
         CanBusDiagnosticLogger.initialize(this)
-        // Estos cuatro clientes alimentan seguridad y telemetría del dashboard; deben estar
+        // Estos clientes alimentan seguridad y telemetría visible del dashboard; deben estar
         // listos incluso antes de que Home llegue a dibujarse.
         JancarCanBusClient.start(this)
         JancarCarServiceClient.start(this)
-        JancarExternCanClient.start(this)
         JancarMcuEventMonitor.start(this)
         PerfProbe.mark("App.criticalClients.ready")
 

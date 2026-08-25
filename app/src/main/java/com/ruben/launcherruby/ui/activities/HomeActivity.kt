@@ -1125,6 +1125,7 @@ class HomeActivity : AppCompatActivity() {
             }
             HomeStartupResumeMode.WARM -> applyWarmResumeState()
         }
+        viewModel.carManager.refreshTelemetrySource()
         consumePendingProfileRefresh(resumeMode)
         albumArtController.onResume()
         if (resumeMode == HomeStartupResumeMode.WARM) {

@@ -5,7 +5,8 @@ enum class DeferredClientStep(val reportName: String) {
     MEDIA_SOURCE("media_source"),
     RADIO("radio"),
     BLUETOOTH("bluetooth"),
-    SYSTEM("system")
+    SYSTEM("system"),
+    EXTERN_CAN("extern_can")
 }
 
 class DeferredClientStartupController(

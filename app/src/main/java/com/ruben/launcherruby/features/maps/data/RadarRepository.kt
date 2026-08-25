@@ -24,6 +24,44 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
+private const val RADAR_QUERY_RADIUS_METERS = 10_000
+private val RADAR_QUERY_TEMPLATE = """
+    [out:json][timeout:10];
+    (
+      nwr["highway"="speed_camera"](around:$RADAR_QUERY_RADIUS_METERS,%s,%s);
+      nwr["enforcement"="maxspeed"](around:$RADAR_QUERY_RADIUS_METERS,%s,%s);
+    );
+    out center tags;
+""".trimIndent()
+
+internal fun buildRadarOverpassQuery(latitude: Double, longitude: Double): String {
+    val latitudeText = latitude.toString()
+    val longitudeText = longitude.toString()
+    return String.format(
+        RADAR_QUERY_TEMPLATE,
+        latitudeText,
+        longitudeText,
+        latitudeText,
+        longitudeText
+    )
+}
+
+internal fun radarCoordinatesOrNull(
+    latitude: Double,
+    longitude: Double,
+    hasLatitude: Boolean,
+    hasLongitude: Boolean
+): Pair<Double, Double>? =
+    if (
+        hasLatitude && hasLongitude &&
+        latitude.isFinite() && longitude.isFinite() &&
+        latitude in -90.0..90.0 && longitude in -180.0..180.0
+    ) {
+        latitude to longitude
+    } else {
+        null
+    }
+
 /**
  * RadarRepository v6.3 — AC8257 Hardened Edition
  *
@@ -77,7 +115,6 @@ class RadarRepository {
     )
 
     companion object {
-        private const val RADIO_METROS        = 10_000
         private const val TIMEOUT_CONSULTA_MS = 30_000L
         // Backoff exponencial: base 15s que dobla con cada fallo consecutivo (15→30→60→120→…)
         // hasta un techo de 5 min. Overpass es un servicio gratuito con cuota; martillearlo cada
@@ -91,19 +128,6 @@ class RadarRepository {
         private const val WAY_ID_OFFSET       = 1_000_000_000_000L
         private const val RELATION_ID_OFFSET  = 2_000_000_000_000L
         private const val TAG                 = "RadarRepository"
-
-        // FIX-QUERY-ALLOC: la plantilla de la query es estática — trimIndent() y la
-        // construcción del String multilinea solo ocurren una vez en class-loading,
-        // no en cada llamada a consultar(). Solo el formateo final con lat/lng es runtime.
-        private val QUERY_TEMPLATE = """
-            [out:json][timeout:10];
-            (
-              nwr["highway"="speed_camera"](around:$RADIO_METROS,%s,%s);
-              nwr["enforcement"="maxspeed"](around:$RADIO_METROS,%s,%s);
-              nwr["man_made"="surveillance"]["surveillance:type"="camera"](around:$RADIO_METROS,%s,%s);
-            );
-            out center tags;
-        """.trimIndent()
 
         // FIX-E: singleton de proceso — un solo pool de conexiones y thread pool OkHttp.
         private val clienteHttp: OkHttpClient = OkHttpClient.Builder()
@@ -215,9 +239,7 @@ class RadarRepository {
 
         // FIX-QUERY-ALLOC: String.format sobre la plantilla constante — solo el
         // formateo de coordenadas ocurre aquí; trimIndent() ya no se ejecuta en runtime.
-        val latStr = lat.toString()
-        val lngStr = lng.toString()
-        val query  = String.format(QUERY_TEMPLATE, latStr, lngStr, latStr, lngStr, latStr, lngStr)
+        val query = buildRadarOverpassQuery(lat, lng)
 
         val request = Request.Builder()
             .url("https://overpass-api.de/api/interpreter")
@@ -319,7 +341,8 @@ class RadarRepository {
         var lon      = 0.0
         var maxspeed = ""
         var tipo     = "node"
-        var hasLatLon = false
+        var hasLatitude = false
+        var hasLongitude = false
 
         reader.beginObject()
         while (reader.hasNext()) {
@@ -328,17 +351,18 @@ class RadarRepository {
                 "id"     -> id = reader.nextLong()
                 "lat"    -> {
                     lat = reader.nextDouble()
-                    hasLatLon = true
+                    hasLatitude = true
                 }
                 "lon"    -> {
                     lon = reader.nextDouble()
-                    hasLatLon = true
+                    hasLongitude = true
                 }
                 "center" -> {
                     parsearCenter(reader)?.let { center ->
                         lat = center.first
                         lon = center.second
-                        hasLatLon = true
+                        hasLatitude = true
+                        hasLongitude = true
                     }
                 }
                 "tags"   -> maxspeed = parsearTags(reader)
@@ -347,8 +371,13 @@ class RadarRepository {
         }
         reader.endObject()
 
-        if (id == 0L || !hasLatLon) return null
-        return RadarInfo(buildStableId(tipo, id), LatLng(lat, lon), buildTitulo(maxspeed))
+        val coordinates = radarCoordinatesOrNull(lat, lon, hasLatitude, hasLongitude) ?: return null
+        if (id == 0L) return null
+        return RadarInfo(
+            buildStableId(tipo, id),
+            LatLng(coordinates.first, coordinates.second),
+            buildTitulo(maxspeed)
+        )
     }
 
     private fun parsearCenter(reader: JsonReader): Pair<Double, Double>? {

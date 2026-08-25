@@ -5,6 +5,8 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.diagnostics.JancarStatusDiagnosticData
 import com.ruben.launcherruby.hardware.canbus.diagnostics.asBatteryVoltageLogValue
+import com.ruben.launcherruby.hardware.canbus.policy.BinderReconnectGate
+import com.ruben.launcherruby.hardware.canbus.policy.ConnectionGeneration
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -68,16 +70,14 @@ object JancarCarServiceClient {
     private var bound = false
     @Volatile
     private var binder: IBinder? = null
+    private var deathRecipient: IBinder.DeathRecipient? = null
     private var appContext: Context? = null
     private var pollJob: Job? = null
+    private val bindingLock = Any()
+    private val generation = ConnectionGeneration()
+    private val reconnectGate = BinderReconnectGate()
     @Volatile private var lastLoggedCanBoxInfo: String = ""
     private val sampleLogGate = ChangedOrHeartbeatGate(ICAR_LOG_HEARTBEAT_MS)
-
-    private val deathRecipient = IBinder.DeathRecipient {
-        CanBusDiagnosticLogger.log("ICAR_BINDER_DIED")
-        binder = null
-        publishConnection(false, "binder_died")
-    }
 
     // ICarCallback.Stub que implementamos nosotros: el CarService transacta contra
     // este Binder para empujar cambios (event-driven) en vez de que sondeemos. Códigos
@@ -117,8 +117,12 @@ object JancarCarServiceClient {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("ICAR_SERVICE_CONNECTED component=$name")
-            binder = service
-            runCatching { service.linkToDeath(deathRecipient, 0) }
+            reconnectGate.cancel()
+            if (!installBinder(service)) {
+                publishConnection(false, "binder_link_failed")
+                scheduleReconnect("setup_error")
+                return
+            }
             publishConnection(true, "service_connected")
             registerCarCallbacks(service)
             startPolling()
@@ -126,29 +130,28 @@ object JancarCarServiceClient {
 
         override fun onServiceDisconnected(name: ComponentName) {
             CanBusDiagnosticLogger.log("ICAR_SERVICE_DISCONNECTED component=$name")
-            binder = null
+            invalidateBinder()
             publishConnection(false, "service_disconnected")
+            scheduleReconnect("service_disconnected")
         }
 
         override fun onBindingDied(name: ComponentName) {
             CanBusDiagnosticLogger.log("ICAR_BINDING_DIED component=$name")
-            binder = null
+            invalidateBinder()
             publishConnection(false, "binding_died")
-            appContext?.let { context -> runCatching { context.unbindService(this) } }
-            bound = false
-            appContext?.let { start(it) }
+            scheduleReconnect("binding_died")
         }
 
         override fun onNullBinding(name: ComponentName) {
             CanBusDiagnosticLogger.log("ICAR_NULL_BINDING component=$name")
+            invalidateBinder()
             publishConnection(false, "null_binding")
-            appContext?.let { context -> runCatching { context.unbindService(this) } }
-            bound = false
+            scheduleReconnect("null_binding")
         }
     }
 
-    fun start(context: Context) {
-        if (bound) return
+    fun start(context: Context) = synchronized(bindingLock) {
+        if (bound) return@synchronized
         val contextApp = context.applicationContext
         appContext = contextApp
         val intent = Intent(SERVICE_ACTION).setComponent(ComponentName(SERVICE_PACKAGE, SERVICE_CLASS))
@@ -159,6 +162,72 @@ object JancarCarServiceClient {
         }.getOrDefault(false)
         publishConnection(false, if (bound) "binding_requested" else "bind_failed")
         CanBusDiagnosticLogger.log("ICAR_BIND_REQUEST accepted=$bound component=$SERVICE_PACKAGE/$SERVICE_CLASS")
+        if (!bound) scheduleReconnect("bind_failed")
+    }
+
+    private fun installBinder(service: IBinder): Boolean = synchronized(bindingLock) {
+        invalidateBinderLocked()
+        val currentGeneration = generation.next()
+        val recipient = IBinder.DeathRecipient {
+            if (!generation.consumeIfCurrent(currentGeneration)) return@DeathRecipient
+            val cleared = synchronized(bindingLock) {
+                if (binder !== service) return@synchronized false
+                binder = null
+                deathRecipient = null
+                true
+            }
+            if (cleared) {
+                CanBusDiagnosticLogger.log("ICAR_BINDER_DIED")
+                publishConnection(false, "binder_died")
+                scheduleReconnect("binder_died")
+            }
+        }
+        return@synchronized runCatching {
+            service.linkToDeath(recipient, 0)
+            binder = service
+            deathRecipient = recipient
+            true
+        }.getOrElse { error ->
+            generation.invalidate()
+            CanBusDiagnosticLogger.log(
+                "ICAR_LINK_ERROR ${error.javaClass.simpleName}:${error.message}"
+            )
+            false
+        }
+    }
+
+    private fun invalidateBinder() = synchronized(bindingLock) {
+        generation.invalidate()
+        invalidateBinderLocked()
+    }
+
+    private fun invalidateBinderLocked() {
+        val current = binder
+        val recipient = deathRecipient
+        if (current != null && recipient != null) {
+            runCatching { current.unlinkToDeath(recipient, 0) }
+        }
+        binder = null
+        deathRecipient = null
+    }
+
+    private fun scheduleReconnect(reason: String) {
+        val reconnectGeneration = reconnectGate.request() ?: return
+        CanBusDiagnosticLogger.log(
+            "ICAR_RECONNECT_SCHEDULED reason=$reason delayMs=$RECONNECT_DELAY_MS"
+        )
+        scope.launch {
+            delay(RECONNECT_DELAY_MS)
+            if (!reconnectGate.consume(reconnectGeneration)) return@launch
+            val context = appContext ?: return@launch
+            synchronized(bindingLock) {
+                if (bound) runCatching { context.unbindService(connection) }
+                bound = false
+                generation.invalidate()
+                invalidateBinderLocked()
+            }
+            start(context)
+        }
     }
 
     fun captureSnapshot() {
@@ -540,6 +609,7 @@ object JancarCarServiceClient {
     private const val BATTERY_MIN_V = 6f
     private const val BATTERY_MAX_V = 32f
     private const val POLL_INTERVAL_MS = 1_000L
+    private const val RECONNECT_DELAY_MS = 1_000L
     private const val UNKNOWN_INT = Int.MIN_VALUE
     private val UNKNOWN_FLOAT = Float.NaN
 }
