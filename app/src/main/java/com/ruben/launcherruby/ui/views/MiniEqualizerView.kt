@@ -13,7 +13,7 @@ import kotlin.math.sin
 
 /**
  * Mini-Ecualizador animado para la fuente de audio en cabecera de música.
- * Muestra 3 barras con extremos redondeados que oscilan a 60 FPS cuando se
+ * Muestra 3 barras con extremos redondeados que oscilan a 30 FPS cuando se
  * está reproduciendo música y se posan en reposo estático al pausar (0% CPU).
  */
 class MiniEqualizerView @JvmOverloads constructor(
@@ -114,7 +114,7 @@ class MiniEqualizerView @JvmOverloads constructor(
         }
 
         if (needsAnotherFrame && isShown) {
-            postInvalidateOnAnimation()
+            postInvalidateDelayed(FRAME_INTERVAL_MS)
         }
     }
 
@@ -138,6 +138,7 @@ class MiniEqualizerView @JvmOverloads constructor(
         private const val BAR_COUNT = 3
         private val FREQUENCIES = doubleArrayOf(6.2, 9.4, 7.3)
         private val PHASES = doubleArrayOf(0.0, 1.8, 3.6)
+        private const val FRAME_INTERVAL_MS = 33L
         private const val DEFAULT_COLOR = 0xFF4CAF50.toInt()
     }
 }

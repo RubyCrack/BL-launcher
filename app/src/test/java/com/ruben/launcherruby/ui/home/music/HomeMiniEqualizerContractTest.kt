@@ -35,4 +35,18 @@ class HomeMiniEqualizerContractTest {
             viewSource.contains("val paint = barPaint ?: return")
         )
     }
+
+    @Test
+    fun miniEqualizerAnimationIsLimitedToThirtyFps() {
+        val viewSource = File("src/main/java/com/ruben/launcherruby/ui/views/MiniEqualizerView.kt").readText()
+
+        assertTrue(
+            "MiniEqualizerView should use a 33 ms frame interval",
+            viewSource.contains("private const val FRAME_INTERVAL_MS = 33L")
+        )
+        assertTrue(
+            "Continuous frames should use the 30 FPS delayed scheduler",
+            viewSource.contains("postInvalidateDelayed(FRAME_INTERVAL_MS)")
+        )
+    }
 }
