@@ -51,8 +51,14 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
         removeBannerImmediately()
         val view = LayoutInflater.from(activity).inflate(R.layout.layout_in_app_banner, content, false)
         view.findViewById<TextView>(R.id.txtInAppAlertMessage).text = message
+
+        val iconStyle = InAppAlertIconStyleResolver.resolve(iconRes, priority)
+
+        (view as? com.google.android.material.card.MaterialCardView)?.strokeColor = iconStyle.strokeTint
+
         view.findViewById<ImageView>(R.id.imgInAppAlertIcon).apply {
-            setImageResource(if (iconRes != 0) iconRes else R.drawable.ic_info_outline)
+            setImageResource(iconStyle.iconRes)
+            imageTintList = iconStyle.iconTint?.let(android.content.res.ColorStateList::valueOf)
         }
         view.setOnClickListener { dismiss() }
         content.addView(
