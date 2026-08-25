@@ -16,4 +16,10 @@ class HomeMusicProgressAccessibilityContractTest {
         assertTrue(source.contains("ACTION_SCROLL_BACKWARD"))
         assertTrue(source.contains("musicManager.seekTo(targetMs)"))
     }
+
+    @Test
+    fun ringProgressRemainsASeekTargetWithoutCoveringControls() {
+        assertTrue(source.contains("configureSeekTarget(views.musicProgressRing)"))
+        assertTrue(source.contains("isTrackHit(event.x, event.y)"))
+    }
 }

@@ -16,6 +16,7 @@ import com.ruben.launcherruby.features.music.policy.PendingSeekTracker
 import com.ruben.launcherruby.features.music.policy.PlaybackPositionEstimator
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.views.PillProgressView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -123,15 +124,30 @@ class HomeMusicProgressController(
         val soportado = isSeekProgresoActivo(state)
         views.musicProgressTouch?.visibility = if (soportado) View.VISIBLE else View.GONE
         views.musicProgressTouch?.isEnabled = soportado
+        views.musicProgressRing?.isEnabled = soportado
         if (!soportado) progressSeekingByUser = false
     }
 
     @SuppressLint("ClickableViewAccessibility")
     fun configurarSeekProgreso() {
-        views.musicProgressTouch?.let { seekOverlay ->
-            configureSeekAccessibility(seekOverlay)
-            seekOverlay.setOnTouchListener { view, event ->
-                manejarTouchSeekProgreso(view, event)
+        configureSeekTarget(views.musicProgressTouch)
+        configureSeekTarget(views.musicProgressRing)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun configureSeekTarget(seekTarget: View?) {
+        seekTarget?.let { target ->
+            configureSeekAccessibility(target)
+            target.setOnTouchListener { view, event ->
+                if (
+                    view is PillProgressView &&
+                    event.actionMasked == MotionEvent.ACTION_DOWN &&
+                    !view.isTrackHit(event.x, event.y)
+                ) {
+                    false
+                } else {
+                    manejarTouchSeekProgreso(view, event)
+                }
             }
         }
     }

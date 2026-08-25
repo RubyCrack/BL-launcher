@@ -81,6 +81,19 @@ class PillProgressView @JvmOverloads constructor(
         invalidate()
     }
 
+    /** Only the outline is a seek target so the transport buttons remain directly tappable. */
+    fun isTrackHit(x: Float, y: Float): Boolean {
+        val tolerance = resources.displayMetrics.density * TRACK_TOUCH_TOLERANCE_DP
+        if (x < bounds.left - tolerance || x > bounds.right + tolerance ||
+            y < bounds.top - tolerance || y > bounds.bottom + tolerance
+        ) {
+            return false
+        }
+        val inset = progressPaint.strokeWidth / 2f + tolerance
+        return x <= bounds.left + inset || x >= bounds.right - inset ||
+            y <= bounds.top + inset || y >= bounds.bottom - inset
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val strokeHalf = progressPaint.strokeWidth / 2f
@@ -129,6 +142,7 @@ class PillProgressView @JvmOverloads constructor(
 
     companion object {
         private const val DEFAULT_STROKE_WIDTH_DP = 10f
+        private const val TRACK_TOUCH_TOLERANCE_DP = 8f
         private const val TRACK_COLOR = 0x33FFFFFF
         private const val DEFAULT_PROGRESS_COLOR = 0xFF4CAF50.toInt()
     }
