@@ -6,6 +6,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.artwork.AlbumArtProcessor
 import com.ruben.launcherruby.features.music.policy.AutoResumePolicy
+import com.ruben.launcherruby.features.music.policy.InFlightKeyGate
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
 import com.ruben.launcherruby.features.music.policy.LatestPackageRequestGate
 import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
@@ -322,6 +323,7 @@ class MusicManager(
     private val appLabelCache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 20
     }
+    private val appLabelLoadGate = InFlightKeyGate<String>()
     private val fallbackLookupGate = LatestPackageRequestGate()
 
     private val _state = MutableStateFlow(MusicState())
@@ -519,6 +521,7 @@ class MusicManager(
         autoResumeWaitJob?.cancel()
         autoResumeWaitJob = null
         autoResumeCoordinator.clear()
+        appLabelLoadGate.clear()
         fallbackLookupGate.clear()
         nativeSourceCoordinator.stop()
         _nextTrack.value = null
@@ -959,17 +962,22 @@ class MusicManager(
         synchronized(appLabelCache) {
             if (appLabelCache.containsKey(packageName)) return
         }
+        if (!scope.isActive || !appLabelLoadGate.acquire(packageName)) return
         val generation = lifecycleGeneration.get()
         scope.launch(DispatcherProvider.io) {
-            val label = runCatching {
-                val info = context.packageManager.getApplicationInfo(packageName, 0)
-                context.packageManager.getApplicationLabel(info).toString()
-            }.getOrDefault(packageName)
-            if (generation != lifecycleGeneration.get()) return@launch
-            synchronized(appLabelCache) {
-                appLabelCache[packageName] = label
+            try {
+                val label = runCatching {
+                    val info = context.packageManager.getApplicationInfo(packageName, 0)
+                    context.packageManager.getApplicationLabel(info).toString()
+                }.getOrDefault(packageName)
+                if (generation != lifecycleGeneration.get()) return@launch
+                synchronized(appLabelCache) {
+                    appLabelCache[packageName] = label
+                }
+                requestUpdate()
+            } finally {
+                appLabelLoadGate.release(packageName)
             }
-            requestUpdate()
         }
     }
 
