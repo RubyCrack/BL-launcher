@@ -7,6 +7,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.artwork.AlbumArtProcessor
 import com.ruben.launcherruby.features.music.policy.AutoResumePolicy
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
+import com.ruben.launcherruby.features.music.policy.LatestPackageRequestGate
 import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 import com.ruben.launcherruby.features.music.policy.OptimisticPlayPausePolicy
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
@@ -321,6 +322,7 @@ class MusicManager(
     private val appLabelCache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 20
     }
+    private val fallbackLookupGate = LatestPackageRequestGate()
 
     private val _state = MutableStateFlow(MusicState())
     // OPTIMISTIC-PLAYPAUSE: expectativa del toque + último estado real de la sesión.
@@ -517,6 +519,7 @@ class MusicManager(
         autoResumeWaitJob?.cancel()
         autoResumeWaitJob = null
         autoResumeCoordinator.clear()
+        fallbackLookupGate.clear()
         nativeSourceCoordinator.stop()
         _nextTrack.value = null
 
@@ -1108,25 +1111,33 @@ class MusicManager(
         // FIX-PKG-IO: getApplicationInfo() puede bloquear el PackageManager 50-200ms en
         // eMMC lento del AC8257. Se mueve a DispatcherProvider.io; la publicación del
         // estado resultante ocurre en Main. Mismo patrón que precargarNombreApp().
+        val requestedPackage = paquetePreferido.orEmpty()
+        val lease = fallbackLookupGate.acquire(requestedPackage) ?: return
         scope.launch(DispatcherProvider.io) {
-            val packageName = paquetePreferido?.takeIf { pkg ->
-                pkg.isNotBlank() && runCatching {
-                    context.packageManager.getApplicationInfo(pkg, 0)
-                    true
-                }.getOrDefault(false)
-            } ?: ""
-            // Cambiar a Main para escribir en _state y publicar al UI
-            withContext(DispatcherProvider.main) {
-                val nativeRadioActive = fuenteEsRadioNativa(packageName)
-                statePublisher.publishNoControllerFallback(
-                    generation = generation,
-                    state = MusicState(
-                        paqueteApp = packageName,
-                        appName = packageName.takeIf { it.isNotBlank() }?.let(::obtenerNombreApp).orEmpty(),
-                        esRadio = nativeRadioActive,
-                        radioUsesSkip = nativeRadioActive
+            try {
+                val packageName = requestedPackage.takeIf { pkg ->
+                    pkg.isNotBlank() && runCatching {
+                        context.packageManager.getApplicationInfo(pkg, 0)
+                        true
+                    }.getOrDefault(false)
+                }.orEmpty()
+                // Cambiar a Main para escribir en _state y publicar al UI
+                withContext(DispatcherProvider.main) {
+                    if (!fallbackLookupGate.isCurrent(lease)) return@withContext
+                    val nativeRadioActive = fuenteEsRadioNativa(packageName)
+                    statePublisher.publishNoControllerFallback(
+                        generation = generation,
+                        state = MusicState(
+                            paqueteApp = packageName,
+                            appName = packageName.takeIf { it.isNotBlank() }
+                                ?.let(::obtenerNombreApp).orEmpty(),
+                            esRadio = nativeRadioActive,
+                            radioUsesSkip = nativeRadioActive
+                        )
                     )
-                )
+                }
+            } finally {
+                fallbackLookupGate.release(lease)
             }
         }
     }
