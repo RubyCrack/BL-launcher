@@ -47,29 +47,46 @@ class HomeAlbumArtLayoutContractTest {
         val homeActivity = File(
             "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
         ).readText()
-        val controller = File(
-            "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
-        ).readText()
+        val controller = controllerSource()
+        val coordinator = coordinatorSource()
 
         assertFalse(homeActivity.contains("mostrarIconoRadioEnCaratula"))
         assertFalse(controller.contains("onShowRadioIcon"))
-        assertTrue(controller.contains("AppIconCache.load(appContext"))
+        assertTrue(controller.contains("private fun renderRadioIcon("))
+        assertFalse(controller.contains("AppIconCache.load(appContext"))
+        assertTrue(coordinator.contains("AppIconCache.load(appContext"))
     }
 
     @Test
-    fun trimMemoryCancelsAndReleasesSnapshotJobsWithoutRecyclingViewBitmaps() {
-        val controller = File(
-            "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
-        ).readText()
-        val trimMemory = controller.substringAfter("fun onTrimMemory()")
-            .substringBefore("// ── Lógica interna")
+    fun albumArtControllerDelegatesAsyncOwnership() {
+        val controller = controllerSource()
+        val coordinator = coordinatorSource()
 
-        assertTrue(trimMemory.contains("albumSnapshotReadJob?.cancel()"))
-        assertTrue(trimMemory.contains("albumSnapshotWriteJob?.cancel()"))
-        assertTrue(trimMemory.contains("albumSnapshotReadJob = null"))
-        assertTrue(trimMemory.contains("albumSnapshotWriteJob = null"))
+        assertTrue(controller.contains("HomeAlbumArtAsyncCoordinator.create("))
+        assertTrue(controller.contains("asyncCoordinator.onTrimMemory()"))
+        assertTrue(controller.contains("asyncCoordinator.onDestroy()"))
+        assertFalse(controller.contains("albumSnapshotReadJob"))
+        assertFalse(controller.contains("radioIconJob"))
+        assertTrue(coordinator.contains("AppIconCache.load(appContext"))
+    }
+
+    @Test
+    fun trimMemoryDoesNotRecycleVisibleViewBitmaps() {
+        val trimMemory = controllerSource()
+            .substringAfter("fun onTrimMemory()")
+            .substringBefore("fun onLowMemory()")
+
+        assertTrue(trimMemory.contains("asyncCoordinator.onTrimMemory()"))
         assertFalse(trimMemory.contains(".recycle()"))
     }
+
+    private fun controllerSource(): String = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
+    ).readText()
+
+    private fun coordinatorSource(): String = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtAsyncCoordinator.kt"
+    ).readText()
 
     private fun openingTag(layout: String, id: String): String {
         val marker = "android:id=\"@+id/$id\""

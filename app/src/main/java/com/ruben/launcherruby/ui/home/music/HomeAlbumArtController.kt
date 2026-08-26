@@ -19,13 +19,10 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicArtworkPublication
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotKey
-import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotStore
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
-import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViews
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,28 +60,25 @@ class HomeAlbumArtController(
     private val backdropTransitionAllowed: () -> Boolean = { true }
 ) {
     private val appContext = context.applicationContext
+    private val asyncCoordinator = HomeAlbumArtAsyncCoordinator.create(
+        context = appContext,
+        scope = lifecycleScope
+    )
 
     private var cachePaletteKey: Long = -1L
     private var cachePaletteResult: HomePaletteExtractor.Result? = null
     private var paletteSolicitadaKey: Long = -1L
     private var dynamicMusicPaletteApplied = false
     private var hasVisibleAlbumArt = false
-    private var albumFallbackJob: Job? = null
-    private var albumSnapshotReadJob: Job? = null
-    private var albumSnapshotWriteJob: Job? = null
-    private var radioIconJob: Job? = null
     private var blurJob: Job? = null
     private var paletteJob: Job? = null
     private val handoffState = HomeAlbumArtHandoffState()
     private val acceptedArtworkTracks = HomeAcceptedArtworkTrackState()
     private val fallbackLifecycle = HomeAlbumArtFallbackLifecycleState()
-    private val snapshotWriteState = HomeAlbumArtSnapshotWriteState()
-    private val snapshotStore = AlbumArtSnapshotStore(appContext)
     private var visibleArtworkKey: AlbumArtSnapshotKey? = null
     private var visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
     private var latestPublication = musicManager.artworkPublicationFlow.value
     private var currentPublicationToken: HomeAlbumArtHandoffState.PublicationToken? = null
-    private var pendingRadioIconKey: AlbumArtSnapshotKey? = null
     private var lastRenderedArtwork: RenderedArtwork? = null
     private val backdropController = HomeMusicBackdropController(
         context = appContext,
@@ -161,15 +155,8 @@ class HomeAlbumArtController(
         if (clearedVisible) clearVisibleArtwork(clearBackdrop = usesRadioIcon)
 
         if (usesRadioIcon) {
-            if (pendingRadioIconKey != null && pendingRadioIconKey != key) {
-                radioIconJob?.cancel()
-                radioIconJob = null
-                pendingRadioIconKey = null
-            }
-            albumSnapshotReadJob?.cancel()
-            albumSnapshotReadJob = null
-            albumFallbackJob?.cancel()
-            albumFallbackJob = null
+            asyncCoordinator.cancelSnapshotRead()
+            asyncCoordinator.cancelFallback()
             fallbackLifecycle.clear()
             handoffState.invalidateSnapshotRequests()
             showRadioIcon(
@@ -180,14 +167,15 @@ class HomeAlbumArtController(
             return
         }
 
-        val wasWaitingForRadioIcon = pendingRadioIconKey != null
-        radioIconJob?.cancel()
-        radioIconJob = null
-        pendingRadioIconKey = null
+        val wasWaitingForRadioIcon = asyncCoordinator.hasPendingRadioIcon
         publication.artwork?.let { bitmap ->
+            asyncCoordinator.cancelSnapshotRead()
+            asyncCoordinator.cancelRadioIcon()
+            asyncCoordinator.cancelFallback()
             renderRealArtwork(publication, key, transition.token, bitmap)
             return
         }
+        asyncCoordinator.cancelRadioIcon()
 
         val startsNewHandoff = transition.keyChanged ||
             transition.trackChanged ||
@@ -195,8 +183,7 @@ class HomeAlbumArtController(
             clearedVisible ||
             wasWaitingForRadioIcon
         if (startsNewHandoff) {
-            albumSnapshotReadJob?.cancel()
-            albumSnapshotReadJob = null
+            asyncCoordinator.cancelSnapshotRead()
         }
         if (startsNewHandoff || transition.playbackStatusChanged) {
             programarFallbackCaratula(restartDeadline = startsNewHandoff)
@@ -229,10 +216,8 @@ class HomeAlbumArtController(
             esCaratulaParaPalette = publication.state.esCaratulaParaPalette
         )
         if (renderedArtwork == lastRenderedArtwork) {
-            albumFallbackJob?.cancel()
-            albumFallbackJob = null
-            albumSnapshotReadJob?.cancel()
-            albumSnapshotReadJob = null
+            asyncCoordinator.cancelFallback()
+            asyncCoordinator.cancelSnapshotRead()
             handoffState.onRealArtwork()
             fallbackLifecycle.clear()
             persistSnapshotIfEligible(key, publication.state, bitmap)
@@ -328,8 +313,7 @@ class HomeAlbumArtController(
     fun onPause() {
         presentationLifecycle.pause()
         fallbackLifecycle.pause()
-        albumFallbackJob?.cancel()
-        albumFallbackJob = null
+        asyncCoordinator.cancelFallback()
         paletteJob?.cancel()
         paletteJob = null
         blurJob?.cancel()
@@ -340,25 +324,13 @@ class HomeAlbumArtController(
     fun onDestroy() {
         presentationLifecycle.pause()
         fallbackLifecycle.pause()
-        albumFallbackJob?.cancel()
-        albumSnapshotReadJob?.cancel()
-        albumSnapshotWriteJob?.cancel()
-        radioIconJob?.cancel()
-        albumFallbackJob = null
-        albumSnapshotReadJob = null
-        albumSnapshotWriteJob = null
-        radioIconJob = null
-        pendingRadioIconKey = null
+        asyncCoordinator.onDestroy()
         blurResourceOwner.onDestroy()
         backdropController.onDestroy()
     }
 
     fun onTrimMemory() {
-        albumSnapshotReadJob?.cancel()
-        albumSnapshotWriteJob?.cancel()
-        albumSnapshotReadJob = null
-        albumSnapshotWriteJob = null
-        snapshotWriteState.onTrimMemory()
+        asyncCoordinator.onTrimMemory()
         blurResourceOwner.onUiHidden()
         cachePaletteResult = null
         cachePaletteKey = -1L
@@ -386,14 +358,13 @@ class HomeAlbumArtController(
         isRealArtwork: Boolean = true
     ) {
         if (!handoffState.isCurrent(token)) return
-        albumFallbackJob?.cancel()
-        albumFallbackJob = null
+        asyncCoordinator.cancelFallback()
         hasVisibleAlbumArt = true
         visibleArtworkKey = key.takeIf { it.isValid }
         visibleArtworkOwnership = HomeAlbumArtOwnership.MUSIC
         if (isRealArtwork) {
-            albumSnapshotReadJob?.cancel()
-            albumSnapshotReadJob = null
+            asyncCoordinator.cancelSnapshotRead()
+            asyncCoordinator.cancelRadioIcon()
             handoffState.onRealArtwork()
             fallbackLifecycle.clear()
             persistSnapshotIfEligible(key, state, bitmap)
@@ -443,17 +414,20 @@ class HomeAlbumArtController(
     private fun loadSnapshot(key: AlbumArtSnapshotKey) {
         if (!key.isValid) return
         val request = handoffState.activate(key)
-        albumSnapshotReadJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            val cached = snapshotStore.read(key) ?: return@launch
+        asyncCoordinator.readSnapshot(
+            key = key,
+            canDeliver = {
+                val token = currentPublicationToken
+                token != null &&
+                    !isActivityDestroyed() &&
+                    handoffState.accepts(request) &&
+                    handoffState.isCurrent(token)
+            }
+        ) { cached ->
             val token = currentPublicationToken
-            if (
-                token == null ||
-                isActivityDestroyed() ||
-                !handoffState.accepts(request) ||
-                !handoffState.isCurrent(token)
-            ) {
+            if (token == null) {
                 if (!cached.isRecycled) cached.recycle()
-                return@launch
+                return@readSnapshot
             }
             processArtwork(
                 bitmap = cached,
@@ -479,31 +453,26 @@ class HomeAlbumArtController(
         ) {
             return
         }
-        if (radioIconJob?.isActive == true && pendingRadioIconKey == key) return
-
-        AppIconCache[packageName]?.let { icon ->
-            renderRadioIcon(icon, key)
-            return
-        }
+        val request = HomeAlbumArtRadioRequest(
+            packageName = packageName,
+            key = key,
+            publicationToken = token
+        )
         if (packageName.isBlank()) {
             renderRadioIcon(null, key)
             return
         }
 
-        pendingRadioIconKey = key
-        radioIconJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            val icon = withContext(DispatcherProvider.io) {
-                AppIconCache.load(appContext, packageName)
+        asyncCoordinator.requestRadioIcon(
+            request = request,
+            canDeliver = {
+                !isActivityDestroyed() &&
+                    handoffState.isCurrent(token) &&
+                    handoffState.activeKey == key &&
+                    latestPublication.state.esRadio
             }
-            if (
-                isActivityDestroyed() ||
-                handoffState.activeKey != key ||
-                !latestPublication.state.esRadio
-            ) {
-                return@launch
-            }
+        ) { icon ->
             renderRadioIcon(icon, key)
-            pendingRadioIconKey = null
         }
     }
 
@@ -529,9 +498,8 @@ class HomeAlbumArtController(
     }
 
     private fun programarFallbackCaratula(restartDeadline: Boolean = false) {
-        albumFallbackJob?.cancel()
+        asyncCoordinator.cancelFallback()
         if (latestPublication.state.esRadio) {
-            albumFallbackJob = null
             return
         }
         val delayMs = fallbackLifecycle.nextDelay(
@@ -541,29 +509,24 @@ class HomeAlbumArtController(
             restart = restartDeadline
         )
         if (delayMs == null) {
-            albumFallbackJob = null
             return
         }
-        albumFallbackJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            delay(delayMs)
-            val keepVisibleWhilePaused =
-                hasVisibleAlbumArt &&
-                    views.imgAlbum?.drawable != null &&
-                    latestPublication.state.playbackStatus == PlaybackStatus.PAUSED
-            if (
-                isActive &&
+        asyncCoordinator.scheduleFallback(
+            delayMs = delayMs,
+            canDeliver = {
+                val keepVisibleWhilePaused =
+                    hasVisibleAlbumArt &&
+                        views.imgAlbum?.drawable != null &&
+                        latestPublication.state.playbackStatus == PlaybackStatus.PAUSED
                 fallbackLifecycle.canDeliver &&
-                !isActivityDestroyed() &&
-                !keepVisibleWhilePaused
-            ) {
-                aplicarPlaceholderMusica()
+                    !isActivityDestroyed() &&
+                    !keepVisibleWhilePaused
             }
-        }
+        ) { aplicarPlaceholderMusica() }
     }
 
     private fun aplicarPlaceholderMusica() {
-        albumFallbackJob?.cancel()
-        albumFallbackJob = null
+        asyncCoordinator.cancelFallback()
         hasVisibleAlbumArt = false
         visibleArtworkKey = null
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
@@ -649,17 +612,7 @@ class HomeAlbumArtController(
             bitmapIdentity = System.identityHashCode(bitmap),
             bitmapGeneration = bitmap.generationId
         )
-        val reservation = snapshotWriteState.begin(write) ?: return
-
-        albumSnapshotWriteJob?.cancel()
-        albumSnapshotWriteJob = lifecycleScope.launch(DispatcherProvider.io) {
-            var success = false
-            try {
-                success = snapshotStore.write(key, bitmap)
-            } finally {
-                snapshotWriteState.complete(reservation, success)
-            }
-        }
+        asyncCoordinator.writeSnapshot(write, bitmap)
     }
 
     private fun aplicarFondoDinamico(bitmap: Bitmap) {
