@@ -5,12 +5,18 @@ import android.graphics.drawable.Drawable
 import com.ruben.launcherruby.features.music.MusicArtworkSource
 import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotKey
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import java.util.concurrent.Executors
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,6 +61,81 @@ class HomeAlbumArtAsyncCoordinatorTest {
         assertTrue(loading.complete(null))
     }
 
+    @Test fun cancelSnapshotReadCancelsPendingOperation() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        var cancelled = false
+        val coordinator = coordinator(
+            snapshotRead = {
+                started.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled = true
+                }
+            }
+        )
+
+        coordinator.readSnapshot(key("spotify"), canDeliver = { true }) { }
+        started.await()
+        coordinator.cancelSnapshotRead()
+
+        assertTrue(cancelled)
+    }
+
+    @Test fun cancelRadioIconRejectsLoadThatCompletesDuringCancellation() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val delivered = mutableListOf<Drawable?>()
+        val coordinator = coordinator(
+            loadRadioIcon = {
+                started.complete(Unit)
+                try {
+                    awaitCancellation()
+                } catch (_: CancellationException) {
+                    null
+                }
+            }
+        )
+
+        coordinator.requestRadioIcon(radioRequest(revision = 1L), canDeliver = { true }) {
+            delivered += it
+        }
+        started.await()
+        coordinator.cancelRadioIcon()
+
+        assertTrue(delivered.isEmpty())
+    }
+
+    @Test fun radioIconLoadUsesIoDispatcher() = runBlocking {
+        val lifecycleDispatcher = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "album-art-lifecycle")
+        }.asCoroutineDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + lifecycleDispatcher)
+        val scopeThread = CompletableDeferred<String>()
+        val loadThread = CompletableDeferred<String>()
+        val delivered = CompletableDeferred<Unit>()
+        try {
+            scope.launch {
+                scopeThread.complete(Thread.currentThread().name)
+            }
+            val coordinator = coordinator(
+                scope = scope,
+                loadRadioIcon = {
+                    loadThread.complete(Thread.currentThread().name)
+                    null
+                }
+            )
+
+            coordinator.requestRadioIcon(radioRequest(revision = 1L), canDeliver = { true }) {
+                delivered.complete(Unit)
+            }
+
+            assertNotEquals(scopeThread.await(), loadThread.await())
+            delivered.await()
+        } finally {
+            lifecycleDispatcher.close()
+        }
+    }
+
     @Test fun destroyRejectsFallbackDelivery() = runBlocking {
         val delivered = mutableListOf<Unit>()
         val coordinator = coordinator()
@@ -67,12 +148,13 @@ class HomeAlbumArtAsyncCoordinatorTest {
     }
 
     private fun coordinator(
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         snapshotRead: suspend (AlbumArtSnapshotKey) -> Bitmap? = { null },
         snapshotWrite: suspend (AlbumArtSnapshotKey, Bitmap) -> Boolean = { _, _ -> false },
         cachedIcon: (String) -> Drawable? = { null },
         loadRadioIcon: suspend (String) -> Drawable? = { null }
     ) = HomeAlbumArtAsyncCoordinator(
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        scope = scope,
         readSnapshotValue = snapshotRead,
         writeSnapshotValue = snapshotWrite,
         cachedRadioIcon = cachedIcon,

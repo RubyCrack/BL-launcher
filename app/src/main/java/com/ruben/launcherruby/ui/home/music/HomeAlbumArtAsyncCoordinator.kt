@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.music
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotKey
 import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotStore
 import com.ruben.launcherruby.hardware.apps.AppIconCache
@@ -11,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class HomeAlbumArtAsyncCoordinator(
     private val scope: CoroutineScope,
@@ -35,8 +37,8 @@ internal class HomeAlbumArtAsyncCoordinator(
         canDeliver: () -> Boolean,
         onReady: (Bitmap) -> Unit
     ) {
-        snapshotReadJob?.cancel()
         val ticket = requests.begin(HomeAlbumArtAsyncSlot.SNAPSHOT_READ)
+        snapshotReadJob?.cancel()
         snapshotReadJob = scope.launch {
             val bitmap = runSafely(null) { readSnapshotValue(key) } ?: return@launch
             if (requests.isCurrent(ticket) && canDeliver() && !destroyed) {
@@ -48,9 +50,9 @@ internal class HomeAlbumArtAsyncCoordinator(
     }
 
     fun cancelSnapshotRead() {
+        requests.cancel(HomeAlbumArtAsyncSlot.SNAPSHOT_READ)
         snapshotReadJob?.cancel()
         snapshotReadJob = null
-        requests.cancel(HomeAlbumArtAsyncSlot.SNAPSHOT_READ)
     }
 
     fun writeSnapshot(write: HomeAlbumArtSnapshotWrite, bitmap: Bitmap) {
@@ -76,7 +78,11 @@ internal class HomeAlbumArtAsyncCoordinator(
         radioIconJob = scope.launch {
             try {
                 val icon = runSafely(null) { cachedRadioIcon(request.packageName) }
-                    ?: runSafely(null) { loadRadioIconValue(request.packageName) }
+                    ?: runSafely(null) {
+                        withContext(DispatcherProvider.io) {
+                            loadRadioIconValue(request.packageName)
+                        }
+                    }
                 if (requests.isCurrent(ticket) && canDeliver() && !destroyed) {
                     onReady(icon)
                 }
@@ -87,9 +93,9 @@ internal class HomeAlbumArtAsyncCoordinator(
     }
 
     fun cancelRadioIcon() {
+        requests.cancel(HomeAlbumArtAsyncSlot.RADIO_ICON)
         radioIconJob?.cancel()
         radioIconJob = null
-        requests.cancel(HomeAlbumArtAsyncSlot.RADIO_ICON)
     }
 
     fun scheduleFallback(
