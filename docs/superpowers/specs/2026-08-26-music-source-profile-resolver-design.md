@@ -68,6 +68,10 @@ Package normalization preserves the existing behavior:
 - If no native-radio package can be resolved, the visual package falls back to the controller
   package exactly as it does today.
 
+The resolver returns persistent and visual packages together in one immutable result so both
+values are derived from the same source/preference facts and the installed-package fallback is
+invoked at most once.
+
 ## MusicManager Delegation
 
 `MusicManager` keeps facade helpers only where they gather live facts or presentation data. It
@@ -82,6 +86,11 @@ continues to own:
 
 The old profile constants, fallback map, source-priority helpers and package-normalization rules
 must not remain duplicated in `MusicManager` after delegation.
+
+`MusicManager` keeps an explicit cache-valid flag alongside the nullable effective profile. This
+distinguishes "not calculated" from the valid "calculated with no special profile" result used by
+regular music applications. Every event that previously cleared the nullable profile invalidates
+both cache fields through one helper.
 
 ## Compatibility and Behavior
 
@@ -108,10 +117,12 @@ current manager implementation.
 2. Source-priority tests cover radio, Bluetooth, OEM proxy and regular package combinations.
 3. Profile-priority tests cover native-radio proxy, known profile, generic radio and no profile.
 4. Package-normalization tests cover preferred native radio, catalog fallback and regular apps.
-5. A contract test proves `MusicManager` delegates and no longer owns duplicate profile maps.
-6. Existing `MusicStateBuilder` tests migrate mechanically to `MusicAppProfile`.
-7. All music tests, complete unit suite, `lintDebug`, quick audit and `git diff --check` pass.
-8. No APK is generated.
+5. Tests prove persistent/visual package resolution shares one lazy fallback evaluation.
+6. A contract test proves `MusicManager` delegates and no longer owns duplicate profile maps.
+7. A cache contract proves resolved-null profiles are retained and invalidation is centralized.
+8. Existing `MusicStateBuilder` tests migrate mechanically to `MusicAppProfile`.
+9. All music tests, complete unit suite, `lintDebug`, quick audit and `git diff --check` pass.
+10. No APK is generated.
 
 ## Deferred Work
 

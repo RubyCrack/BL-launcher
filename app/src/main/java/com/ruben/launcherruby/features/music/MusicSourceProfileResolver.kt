@@ -3,6 +3,11 @@ package com.ruben.launcherruby.features.music
 import android.media.session.PlaybackState
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
 
+internal data class MusicSessionPackageResolution(
+    val persistentPackage: String?,
+    val visualPackage: String
+)
+
 internal class MusicSourceProfileResolver {
     fun source(input: MediaSourceResolver.Input): MediaSourceResolver.Source =
         MediaSourceResolver.resolve(input)
@@ -11,40 +16,32 @@ internal class MusicSourceProfileResolver {
         packageName: String,
         source: MediaSourceResolver.Source,
         genericRadioDetected: () -> Boolean
-    ): MusicAppProfile? = when {
-        source == MediaSourceResolver.Source.NATIVE_RADIO -> PROXY_RADIO_PROFILE
-        FALLBACK_PROFILES.containsKey(packageName) -> FALLBACK_PROFILES[packageName]
-        genericRadioDetected() -> GENERIC_RADIO_PROFILE
-        else -> null
+    ): MusicAppProfile? {
+        if (source == MediaSourceResolver.Source.NATIVE_RADIO) return PROXY_RADIO_PROFILE
+        FALLBACK_PROFILES[packageName]?.let { return it }
+        return if (genericRadioDetected()) GENERIC_RADIO_PROFILE else null
     }
 
     fun fallbackProfile(packageName: String): MusicAppProfile? = FALLBACK_PROFILES[packageName]
 
-    fun persistentPackage(
+    fun resolvePackages(
         controllerPackage: String,
         source: MediaSourceResolver.Source,
         preferredPackage: String?,
         preferredPackageIsNativeRadio: Boolean,
         preferredNativeRadioPackage: () -> String?
-    ): String? {
-        if (source != MediaSourceResolver.Source.NATIVE_RADIO) return controllerPackage
-        return preferredPackage.takeIf { preferredPackageIsNativeRadio }
-            ?: preferredNativeRadioPackage()
+    ): MusicSessionPackageResolution {
+        val persistent = if (source == MediaSourceResolver.Source.NATIVE_RADIO) {
+            preferredPackage.takeIf { preferredPackageIsNativeRadio }
+                ?: preferredNativeRadioPackage()
+        } else {
+            controllerPackage
+        }
+        return MusicSessionPackageResolution(
+            persistentPackage = persistent,
+            visualPackage = persistent ?: controllerPackage
+        )
     }
-
-    fun visualPackage(
-        controllerPackage: String,
-        source: MediaSourceResolver.Source,
-        preferredPackage: String?,
-        preferredPackageIsNativeRadio: Boolean,
-        preferredNativeRadioPackage: () -> String?
-    ): String = persistentPackage(
-        controllerPackage = controllerPackage,
-        source = source,
-        preferredPackage = preferredPackage,
-        preferredPackageIsNativeRadio = preferredPackageIsNativeRadio,
-        preferredNativeRadioPackage = preferredNativeRadioPackage
-    ) ?: controllerPackage
 
     private companion object {
         const val RADIO_SOURCE_NAME = "Radio"

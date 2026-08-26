@@ -124,69 +124,72 @@ class MusicSourceProfileResolverTest {
 
     @Test
     fun `native radio persistence prefers valid saved package then catalog fallback`() {
+        val preferred = resolver.resolvePackages(
+            controllerPackage = "com.jancar.services",
+            source = MediaSourceResolver.Source.NATIVE_RADIO,
+            preferredPackage = "com.jancar.radio",
+            preferredPackageIsNativeRadio = true,
+            preferredNativeRadioPackage = { "com.xyauto.radio" }
+        )
         assertEquals(
             "com.jancar.radio",
-            resolver.persistentPackage(
-                controllerPackage = "com.jancar.services",
-                source = MediaSourceResolver.Source.NATIVE_RADIO,
-                preferredPackage = "com.jancar.radio",
-                preferredPackageIsNativeRadio = true,
-                preferredNativeRadioPackage = { "com.xyauto.radio" }
-            )
+            preferred.persistentPackage
+        )
+        assertEquals("com.jancar.radio", preferred.visualPackage)
+
+        val fallback = resolver.resolvePackages(
+            controllerPackage = "com.jancar.services",
+            source = MediaSourceResolver.Source.NATIVE_RADIO,
+            preferredPackage = "com.spotify.music",
+            preferredPackageIsNativeRadio = false,
+            preferredNativeRadioPackage = { "com.xyauto.radio" }
         )
         assertEquals(
             "com.xyauto.radio",
-            resolver.persistentPackage(
-                controllerPackage = "com.jancar.services",
-                source = MediaSourceResolver.Source.NATIVE_RADIO,
-                preferredPackage = "com.spotify.music",
-                preferredPackageIsNativeRadio = false,
-                preferredNativeRadioPackage = { "com.xyauto.radio" }
-            )
+            fallback.persistentPackage
         )
+        assertEquals("com.xyauto.radio", fallback.visualPackage)
     }
 
     @Test
     fun `regular package passes through and missing radio fallback keeps controller visually`() {
-        assertEquals(
-            "com.spotify.music",
-            resolver.persistentPackage(
-                controllerPackage = "com.spotify.music",
-                source = MediaSourceResolver.Source.STANDARD,
-                preferredPackage = "com.jancar.radio",
-                preferredPackageIsNativeRadio = true,
-                preferredNativeRadioPackage = { null }
-            )
+        val regular = resolver.resolvePackages(
+            controllerPackage = "com.spotify.music",
+            source = MediaSourceResolver.Source.STANDARD,
+            preferredPackage = "com.jancar.radio",
+            preferredPackageIsNativeRadio = true,
+            preferredNativeRadioPackage = { null }
         )
-        assertEquals(
-            "com.jancar.services",
-            resolver.visualPackage(
-                controllerPackage = "com.jancar.services",
-                source = MediaSourceResolver.Source.NATIVE_RADIO,
-                preferredPackage = null,
-                preferredPackageIsNativeRadio = false,
-                preferredNativeRadioPackage = { null }
-            )
+        assertEquals("com.spotify.music", regular.persistentPackage)
+        assertEquals("com.spotify.music", regular.visualPackage)
+
+        val missingRadio = resolver.resolvePackages(
+            controllerPackage = "com.jancar.services",
+            source = MediaSourceResolver.Source.NATIVE_RADIO,
+            preferredPackage = null,
+            preferredPackageIsNativeRadio = false,
+            preferredNativeRadioPackage = { null }
         )
+        assertNull(missingRadio.persistentPackage)
+        assertEquals("com.jancar.services", missingRadio.visualPackage)
     }
 
     @Test
     fun `installed radio fallback stays lazy when preferred package is already valid`() {
         var fallbackLookups = 0
 
-        assertEquals(
-            "com.jancar.radio",
-            resolver.persistentPackage(
-                controllerPackage = "com.jancar.services",
-                source = MediaSourceResolver.Source.NATIVE_RADIO,
-                preferredPackage = "com.jancar.radio",
-                preferredPackageIsNativeRadio = true,
-                preferredNativeRadioPackage = {
-                    fallbackLookups++
-                    "com.xyauto.radio"
-                }
-            )
+        val resolution = resolver.resolvePackages(
+            controllerPackage = "com.jancar.services",
+            source = MediaSourceResolver.Source.NATIVE_RADIO,
+            preferredPackage = "com.jancar.radio",
+            preferredPackageIsNativeRadio = true,
+            preferredNativeRadioPackage = {
+                fallbackLookups++
+                "com.xyauto.radio"
+            }
         )
+        assertEquals("com.jancar.radio", resolution.persistentPackage)
+        assertEquals("com.jancar.radio", resolution.visualPackage)
         assertEquals(0, fallbackLookups)
     }
 

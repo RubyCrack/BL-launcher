@@ -32,8 +32,8 @@
 - Produce: `MusicAppProfile(esRadio, nombreMostrable, ignorarDuracion, estadosReproduciendo, usaSkipParaEmisora, esRadioNativa)`.
 - Produce: `MusicSourceProfileResolver.source(input: MediaSourceResolver.Input)`.
 - Produce: `profile(packageName, source, genericRadioDetected)`.
-- Produce: `persistentPackage(controllerPackage, source, preferredPackage, preferredPackageIsNativeRadio, preferredNativeRadioPackage)` with a lazy fallback provider.
-- Produce: `visualPackage(...)` with controller-package fallback.
+- Produce: `resolvePackages(controllerPackage, source, preferredPackage, preferredPackageIsNativeRadio, preferredNativeRadioPackage)` with a lazy fallback provider.
+- Produce: `MusicSessionPackageResolution(persistentPackage, visualPackage)`.
 
 - [ ] **Step 1: Write failing characterization tests**
 
@@ -90,7 +90,7 @@ fun profile(
 }
 ```
 
-Package persistence returns the controller package unless the source is native radio. For native radio, use a valid preferred native-radio package first and then invoke the supplied catalog fallback lazily. Visual package falls back to the controller package when persistence returns null.
+Package persistence returns the controller package unless the source is native radio. For native radio, use a valid preferred native-radio package first and then invoke the supplied catalog fallback lazily. Compute it once and return persistent and visual packages together; visual package falls back to the controller package when persistence is null.
 
 - [ ] **Step 4: Run resolver tests and commit**
 
@@ -108,6 +108,7 @@ git commit -m "refactor: extract music source profile rules"
 - Modify: `app/src/main/java/com/ruben/launcherruby/features/music/MusicStateBuilder.kt`
 - Modify: `app/src/test/java/com/ruben/launcherruby/features/music/MusicStateBuilderTest.kt`
 - Create: `app/src/test/java/com/ruben/launcherruby/features/music/MusicManagerSourceProfileDelegationContractTest.kt`
+- Create: `app/src/test/java/com/ruben/launcherruby/features/music/MusicManagerProfileCacheContractTest.kt`
 
 **Interfaces:**
 - Consume `MusicAppProfile` and `MusicSourceProfileResolver` from Task 1.
@@ -140,6 +141,10 @@ private fun fuenteNativa(packageName: String?) =
 ```
 
 Pass `radioDetector.esRadioGenerica(meta, playbackState)` into resolver profile selection. For package normalization, compute catalog booleans and preferred native-radio package in the manager and pass them as immutable arguments. Keep native RDS labels and app labels unchanged.
+
+Use one `resolveSessionPackages()` adapter to gather package facts and consume the resolver's
+persistent/visual result. Add `perfilCacheResolved` plus `invalidatePerfilCache()` so a resolved
+null profile is cached until the same callbacks that previously assigned `perfilCache = null`.
 
 - [ ] **Step 5: Run all music tests and commit**
 

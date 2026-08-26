@@ -16,8 +16,11 @@ class MusicManagerSourceProfileDelegationContractTest {
         assertTrue(source.contains("sourceProfileResolver.source(sourceInput(packageName))"))
         assertTrue(source.contains("sourceProfileResolver.profile("))
         assertTrue(source.contains("sourceProfileResolver.fallbackProfile(packageName)"))
-        assertTrue(source.contains("sourceProfileResolver.persistentPackage("))
-        assertTrue(source.contains("sourceProfileResolver.visualPackage("))
+        assertTrue(source.contains("sourceProfileResolver.resolvePackages("))
+        assertTrue(source.contains("resolveSessionPackages(ctrlPackage).persistentPackage"))
+        assertTrue(source.contains("resolveSessionPackages(ctrlPackage).visualPackage"))
+        assertFalse(source.contains("sourceProfileResolver.persistentPackage("))
+        assertFalse(source.contains("sourceProfileResolver.visualPackage("))
 
         assertFalse(source.contains("GENERIC_RADIO_PROFILE"))
         assertFalse(source.contains("PROXY_RADIO_PROFILE"))

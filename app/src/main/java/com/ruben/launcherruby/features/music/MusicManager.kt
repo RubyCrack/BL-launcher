@@ -186,6 +186,7 @@ class MusicManager(
     private val playbackSnapshotResolver = MusicPlaybackSnapshotResolver(BLUETOOTH_METADATA_TTL_MS)
 
     private var perfilCache: MusicAppProfile? = null
+    private var perfilCacheResolved = false
 
     private fun perfilEfectivo(
         packageName: String,
@@ -232,11 +233,11 @@ class MusicManager(
      * fuente real es la radio nativa, normaliza al paquete de radio (no a "Bluetooth"/"services").
      * Para fuentes reales (BT music, apps de terceros) devuelve el paquete tal cual.
      */
-    private fun paquetePersistibleParaSesion(ctrlPackage: String): String? {
+    private fun resolveSessionPackages(ctrlPackage: String): MusicSessionPackageResolution {
         val source = fuenteNativa(ctrlPackage)
         val preferredPackage = paquetePreferido
         val nativeRadio = source == MediaSourceResolver.Source.NATIVE_RADIO
-        return sourceProfileResolver.persistentPackage(
+        return sourceProfileResolver.resolvePackages(
             controllerPackage = ctrlPackage,
             source = source,
             preferredPackage = preferredPackage,
@@ -247,32 +248,34 @@ class MusicManager(
             }
         )
     }
+
+    private fun paquetePersistibleParaSesion(ctrlPackage: String): String? =
+        resolveSessionPackages(ctrlPackage).persistentPackage
 
     /**
      * Paquete que debe ver la UI. La radio FM puede llegar por MediaSession de
      * com.jancar.services/bluetooth/music, pero visualmente debe comportarse como la app Radio.
      */
-    private fun paqueteVisualParaSesion(ctrlPackage: String): String {
-        val source = fuenteNativa(ctrlPackage)
-        val preferredPackage = paquetePreferido
-        val nativeRadio = source == MediaSourceResolver.Source.NATIVE_RADIO
-        return sourceProfileResolver.visualPackage(
-            controllerPackage = ctrlPackage,
-            source = source,
-            preferredPackage = preferredPackage,
-            preferredPackageIsNativeRadio = nativeRadio && preferredPackage != null &&
-                JancarAppCatalog.isNativeRadioPackage(preferredPackage),
-            preferredNativeRadioPackage = {
-                JancarAppCatalog.preferredNativeRadioPackage(context)
-            }
-        )
+    private fun paqueteVisualParaSesion(ctrlPackage: String): String =
+        resolveSessionPackages(ctrlPackage).visualPackage
+
+    private fun perfilActual(): MusicAppProfile? {
+        if (perfilCacheResolved) return perfilCache
+        val controller = controladorActivo ?: return null
+        return perfilEfectivo(
+            controller.packageName,
+            controller.metadata,
+            controller.playbackState
+        ).also { profile ->
+            perfilCache = profile
+            perfilCacheResolved = true
+        }
     }
 
-    private fun perfilActual(): MusicAppProfile? =
-        perfilCache ?: controladorActivo?.let { ctrl ->
-            perfilEfectivo(ctrl.packageName, ctrl.metadata, ctrl.playbackState)
-                .also { perfilCache = it }
-        }
+    private fun invalidatePerfilCache() {
+        perfilCache = null
+        perfilCacheResolved = false
+    }
 
     // ─────────────────────────────────────────────────────────────────────
 
@@ -333,13 +336,13 @@ class MusicManager(
             selectController = ::seleccionarSesionActiva,
             onControllerChanged = ::onSessionControllerChanged,
             onMetadataChanged = { controller ->
-                perfilCache = null
+                invalidatePerfilCache()
                 autoResumeController.evaluate(autoResumeSession(controller))
                 publishNextTrack(controller)
                 debounceRequestUpdate()
             },
             onPlaybackChanged = { controller ->
-                perfilCache = null
+                invalidatePerfilCache()
                 autoResumeController.evaluate(autoResumeSession(controller))
                 publishNextTrack(controller)
                 requestUpdate()
@@ -399,7 +402,7 @@ class MusicManager(
         isCurrentGeneration = { it == lifecycleGeneration.get() },
         isNativeRadioPackage = JancarAppCatalog::isNativeRadioPackage,
         onStateRefreshRequested = {
-            perfilCache = null
+            invalidatePerfilCache()
             requestUpdate()
         },
         onNativeRadioReady = { packageName ->
@@ -509,7 +512,7 @@ class MusicManager(
             reproduciendoReal = false
             lastMetadataDiagnostic = null
             albumArt.reset()
-            perfilCache               = null
+            invalidatePerfilCache()
             radioDetector.reset()
         }
     }
@@ -786,7 +789,7 @@ class MusicManager(
 
     private fun onSessionControllerChanged(nuevo: MediaController?) {
         _nextTrack.value = null
-        perfilCache = null
+        invalidatePerfilCache()
         stateBuilder.reset()
         playbackSnapshotResolver.reset()
         radioDetector.reset()
