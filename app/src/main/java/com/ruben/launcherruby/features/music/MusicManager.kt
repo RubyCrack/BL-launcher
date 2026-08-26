@@ -963,7 +963,8 @@ class MusicManager(
         synchronized(appLabelCache) {
             if (appLabelCache.containsKey(packageName)) return
         }
-        if (!scope.isActive || !appLabelLoadGate.acquire(packageName)) return
+        if (!scope.isActive) return
+        val loadLease = appLabelLoadGate.acquire(packageName) ?: return
         val generation = lifecycleGeneration.get()
         scope.launch(DispatcherProvider.io) {
             try {
@@ -977,7 +978,7 @@ class MusicManager(
                 }
                 requestUpdate()
             } finally {
-                appLabelLoadGate.release(packageName)
+                appLabelLoadGate.release(loadLease)
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.features.music.policy
 
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -10,31 +11,34 @@ class InFlightKeyGateTest {
     fun `duplicate key is rejected until the current work finishes`() {
         val gate = InFlightKeyGate<String>()
 
-        assertTrue(gate.acquire("com.spotify.music"))
-        assertFalse(gate.acquire("com.spotify.music"))
+        val lease = gate.acquire("com.spotify.music")!!
+        assertNull(gate.acquire("com.spotify.music"))
 
-        gate.release("com.spotify.music")
+        gate.release(lease)
 
-        assertTrue(gate.acquire("com.spotify.music"))
+        assertNotNull(gate.acquire("com.spotify.music"))
     }
 
     @Test
     fun `different keys can run concurrently`() {
         val gate = InFlightKeyGate<String>()
 
-        assertTrue(gate.acquire("com.spotify.music"))
-        assertTrue(gate.acquire("deezer.android.app"))
+        assertNotNull(gate.acquire("com.spotify.music"))
+        assertNotNull(gate.acquire("deezer.android.app"))
     }
 
     @Test
     fun `clear permits a fresh request for every key`() {
         val gate = InFlightKeyGate<String>()
-        gate.acquire("com.spotify.music")
+        val stale = gate.acquire("com.spotify.music")!!
         gate.acquire("deezer.android.app")
 
         gate.clear()
+        val current = gate.acquire("com.spotify.music")!!
+        gate.release(stale)
 
-        assertTrue(gate.acquire("com.spotify.music"))
-        assertTrue(gate.acquire("deezer.android.app"))
+        assertTrue(gate.isCurrent(current))
+        assertNull(gate.acquire("com.spotify.music"))
+        assertNotNull(gate.acquire("deezer.android.app"))
     }
 }
