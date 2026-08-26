@@ -524,6 +524,7 @@ class MusicManager(
         appLabelLoadGate.clear()
         fallbackLookupGate.clear()
         nativeSourceCoordinator.stop()
+        onAutoResumeReady = null
         _nextTrack.value = null
 
         sessionConnectionController.stop()
