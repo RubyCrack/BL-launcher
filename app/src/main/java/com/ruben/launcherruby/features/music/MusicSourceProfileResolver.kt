@@ -1,0 +1,96 @@
+package com.ruben.launcherruby.features.music
+
+import android.media.session.PlaybackState
+import com.ruben.launcherruby.features.music.session.MediaSourceResolver
+
+internal class MusicSourceProfileResolver {
+    private val radioStates = setOf(
+        PlaybackState.STATE_PLAYING,
+        PlaybackState.STATE_BUFFERING
+    )
+    private val genericRadioProfile = MusicAppProfile(
+        esRadio = true,
+        ignorarDuracion = true,
+        estadosReproduciendo = radioStates,
+        usaSkipParaEmisora = true
+    )
+    private val proxyRadioProfile = MusicAppProfile(
+        esRadio = true,
+        nombreMostrable = RADIO_SOURCE_NAME,
+        ignorarDuracion = true,
+        estadosReproduciendo = radioStates,
+        usaSkipParaEmisora = true,
+        esRadioNativa = true
+    )
+    private val fallbackProfiles = mapOf(
+        "com.android.car.radio" to radio("Radio FM", skip = false, native = true),
+        "fm.rockfm.radio" to radio("Rock FM"),
+        "com.ivoox.app.android" to radio("iVoox"),
+        "es.cope.android" to radio("COPE"),
+        "com.onda.android" to radio("Onda Cero"),
+        "es.cadenaser.android" to radio("Cadena SER"),
+        "com.mytuner.radio" to radio("myTuner Radio"),
+        "com.radio.fmradio" to radio("FM Radio", skip = false, native = true),
+        "com.jancar.radio" to radio(RADIO_SOURCE_NAME, skip = false, native = true),
+        "com.xyauto.radio" to radio(RADIO_SOURCE_NAME, skip = false, native = true)
+    )
+
+    fun source(input: MediaSourceResolver.Input): MediaSourceResolver.Source =
+        MediaSourceResolver.resolve(input)
+
+    fun profile(
+        packageName: String,
+        source: MediaSourceResolver.Source,
+        genericRadioDetected: Boolean
+    ): MusicAppProfile? = when {
+        source == MediaSourceResolver.Source.NATIVE_RADIO -> proxyRadioProfile
+        fallbackProfiles.containsKey(packageName) -> fallbackProfiles[packageName]
+        genericRadioDetected -> genericRadioProfile
+        else -> null
+    }
+
+    fun fallbackProfile(packageName: String): MusicAppProfile? = fallbackProfiles[packageName]
+
+    fun persistentPackage(
+        controllerPackage: String,
+        source: MediaSourceResolver.Source,
+        preferredPackage: String?,
+        preferredPackageIsNativeRadio: Boolean,
+        preferredNativeRadioPackage: String?
+    ): String? {
+        if (source != MediaSourceResolver.Source.NATIVE_RADIO) return controllerPackage
+        return preferredPackage.takeIf { preferredPackageIsNativeRadio }
+            ?: preferredNativeRadioPackage
+    }
+
+    fun visualPackage(
+        controllerPackage: String,
+        source: MediaSourceResolver.Source,
+        preferredPackage: String?,
+        preferredPackageIsNativeRadio: Boolean,
+        preferredNativeRadioPackage: String?
+    ): String = persistentPackage(
+        controllerPackage = controllerPackage,
+        source = source,
+        preferredPackage = preferredPackage,
+        preferredPackageIsNativeRadio = preferredPackageIsNativeRadio,
+        preferredNativeRadioPackage = preferredNativeRadioPackage
+    ) ?: controllerPackage
+
+    private fun radio(
+        name: String,
+        skip: Boolean = true,
+        native: Boolean = false
+    ) = MusicAppProfile(
+        esRadio = true,
+        nombreMostrable = name,
+        ignorarDuracion = true,
+        estadosReproduciendo = radioStates,
+        usaSkipParaEmisora = skip,
+        esRadioNativa = native
+    )
+
+    private companion object {
+        const val RADIO_SOURCE_NAME = "Radio"
+    }
+}
