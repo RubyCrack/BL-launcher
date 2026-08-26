@@ -459,6 +459,7 @@ class HomeAlbumArtController(
             publicationToken = token
         )
         if (packageName.isBlank()) {
+            asyncCoordinator.cancelRadioIcon()
             renderRadioIcon(null, key)
             return
         }

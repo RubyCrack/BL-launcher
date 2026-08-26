@@ -23,9 +23,17 @@ internal class HomeAlbumArtAsyncCoordinator(
     private val requests: HomeAlbumArtAsyncRequestState = HomeAlbumArtAsyncRequestState(),
     private val snapshotWrites: HomeAlbumArtSnapshotWriteState = HomeAlbumArtSnapshotWriteState()
 ) {
+    private data class RadioDelivery(
+        val ticket: HomeAlbumArtAsyncRequestState.Ticket,
+        val request: HomeAlbumArtRadioRequest,
+        val canDeliver: () -> Boolean,
+        val onReady: (Drawable?) -> Unit
+    )
+
     private var snapshotReadJob: Job? = null
     private var snapshotWriteJob: Job? = null
     private var radioIconJob: Job? = null
+    private var radioDelivery: RadioDelivery? = null
     private var fallbackJob: Job? = null
     private var destroyed = false
 
@@ -37,6 +45,7 @@ internal class HomeAlbumArtAsyncCoordinator(
         canDeliver: () -> Boolean,
         onReady: (Bitmap) -> Unit
     ) {
+        if (destroyed) return
         val ticket = requests.begin(HomeAlbumArtAsyncSlot.SNAPSHOT_READ)
         snapshotReadJob?.cancel()
         snapshotReadJob = scope.launch {
@@ -56,6 +65,7 @@ internal class HomeAlbumArtAsyncCoordinator(
     }
 
     fun writeSnapshot(write: HomeAlbumArtSnapshotWrite, bitmap: Bitmap) {
+        if (destroyed) return
         val reservation = snapshotWrites.begin(write) ?: return
         snapshotWriteJob?.cancel()
         snapshotWriteJob = scope.launch {
@@ -73,8 +83,21 @@ internal class HomeAlbumArtAsyncCoordinator(
         canDeliver: () -> Boolean,
         onReady: (Drawable?) -> Unit
     ) {
-        val ticket = requests.beginRadio(request) ?: return
+        if (destroyed) return
+        val ticket = requests.beginRadio(request)
+        if (ticket == null) {
+            val activeDelivery = radioDelivery ?: return
+            if (requests.isCurrent(activeDelivery.ticket)) {
+                radioDelivery = activeDelivery.copy(
+                    request = request,
+                    canDeliver = canDeliver,
+                    onReady = onReady
+                )
+            }
+            return
+        }
         radioIconJob?.cancel()
+        radioDelivery = RadioDelivery(ticket, request, canDeliver, onReady)
         radioIconJob = scope.launch {
             try {
                 val icon = runSafely(null) { cachedRadioIcon(request.packageName) }
@@ -83,17 +106,25 @@ internal class HomeAlbumArtAsyncCoordinator(
                             loadRadioIconValue(request.packageName)
                         }
                     }
-                if (requests.isCurrent(ticket) && canDeliver() && !destroyed) {
-                    onReady(icon)
+                val delivery = radioDelivery
+                if (
+                    delivery?.ticket === ticket &&
+                    requests.currentRadioRequest(ticket) == delivery.request &&
+                    delivery.canDeliver() &&
+                    !destroyed
+                ) {
+                    delivery.onReady(icon)
                 }
             } finally {
                 requests.completeRadio(ticket)
+                if (radioDelivery?.ticket === ticket) radioDelivery = null
             }
         }
     }
 
     fun cancelRadioIcon() {
         requests.cancel(HomeAlbumArtAsyncSlot.RADIO_ICON)
+        radioDelivery = null
         radioIconJob?.cancel()
         radioIconJob = null
     }
@@ -103,6 +134,7 @@ internal class HomeAlbumArtAsyncCoordinator(
         canDeliver: () -> Boolean,
         onFallback: () -> Unit
     ) {
+        if (destroyed) return
         fallbackJob?.cancel()
         val ticket = requests.begin(HomeAlbumArtAsyncSlot.FALLBACK)
         fallbackJob = scope.launch {
@@ -128,10 +160,15 @@ internal class HomeAlbumArtAsyncCoordinator(
 
     fun onDestroy() {
         destroyed = true
+        radioDelivery = null
         snapshotReadJob?.cancel()
         snapshotWriteJob?.cancel()
         radioIconJob?.cancel()
         fallbackJob?.cancel()
+        snapshotReadJob = null
+        snapshotWriteJob = null
+        radioIconJob = null
+        fallbackJob = null
         requests.cancelAll()
     }
 

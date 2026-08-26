@@ -12,6 +12,13 @@ internal data class HomeAlbumArtRadioRequest(
     val packageName: String,
     val key: AlbumArtSnapshotKey,
     val publicationToken: HomeAlbumArtHandoffState.PublicationToken
+) {
+    val loadIdentity = HomeAlbumArtRadioLoadIdentity(packageName, key)
+}
+
+internal data class HomeAlbumArtRadioLoadIdentity(
+    val packageName: String,
+    val key: AlbumArtSnapshotKey
 )
 
 internal class HomeAlbumArtAsyncRequestState {
@@ -30,10 +37,16 @@ internal class HomeAlbumArtAsyncRequestState {
         Ticket(slot, ++generations[slot.ordinal])
 
     fun beginRadio(request: HomeAlbumArtRadioRequest): Ticket? {
-        if (activeRadioRequest == request) return null
+        if (activeRadioRequest?.loadIdentity == request.loadIdentity) {
+            activeRadioRequest = request
+            return null
+        }
         activeRadioRequest = request
         return begin(HomeAlbumArtAsyncSlot.RADIO_ICON)
     }
+
+    fun currentRadioRequest(ticket: Ticket): HomeAlbumArtRadioRequest? =
+        activeRadioRequest?.takeIf { isCurrent(ticket) }
 
     fun completeRadio(ticket: Ticket) {
         if (isCurrent(ticket)) activeRadioRequest = null

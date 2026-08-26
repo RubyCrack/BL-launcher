@@ -80,6 +80,19 @@ class HomeAlbumArtLayoutContractTest {
         assertFalse(trimMemory.contains(".recycle()"))
     }
 
+    @Test
+    fun blankRadioPackageCancelsPendingLoadBeforeRenderingFallback() {
+        val blankPackageBranch = controllerSource()
+            .substringAfter("if (packageName.isBlank())")
+            .substringBefore("asyncCoordinator.requestRadioIcon(")
+
+        assertTrue(blankPackageBranch.contains("asyncCoordinator.cancelRadioIcon()"))
+        assertTrue(
+            blankPackageBranch.indexOf("asyncCoordinator.cancelRadioIcon()") <
+                blankPackageBranch.indexOf("renderRadioIcon(null, key)")
+        )
+    }
+
     private fun controllerSource(): String = File(
         "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
     ).readText()

@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.home.music
 
 import com.ruben.launcherruby.features.music.MusicArtworkSource
 import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotKey
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
@@ -31,10 +32,26 @@ class HomeAlbumArtAsyncRequestStateTest {
         assertTrue(state.hasPendingRadio)
     }
 
-    @Test fun changedRadioRequestInvalidatesPreviousTicket() {
+    @Test fun sameRadioLoadIdentityUpdatesPublicationWithoutInvalidatingTicket() {
+        val state = HomeAlbumArtAsyncRequestState()
+        val active = requireNotNull(state.beginRadio(radioRequest(revision = 1L)))
+
+        val duplicate = state.beginRadio(radioRequest(revision = 2L))
+
+        assertNull(duplicate)
+        assertTrue(state.isCurrent(active))
+        assertEquals(
+            2L,
+            requireNotNull(state.currentRadioRequest(active)).publicationToken.source.revision
+        )
+    }
+
+    @Test fun changedRadioLoadIdentityInvalidatesPreviousTicket() {
         val state = HomeAlbumArtAsyncRequestState()
         val old = requireNotNull(state.beginRadio(radioRequest(revision = 1L)))
-        val current = requireNotNull(state.beginRadio(radioRequest(revision = 2L)))
+        val current = requireNotNull(
+            state.beginRadio(radioRequest(revision = 2L, packageName = "com.other.radio"))
+        )
 
         assertFalse(state.isCurrent(old))
         assertTrue(state.isCurrent(current))
@@ -54,10 +71,13 @@ class HomeAlbumArtAsyncRequestStateTest {
         assertFalse(state.hasPendingRadio)
     }
 
-    private fun radioRequest(revision: Long): HomeAlbumArtRadioRequest {
-        val key = AlbumArtSnapshotKey("RUBEN", "com.jancar.radio")
+    private fun radioRequest(
+        revision: Long,
+        packageName: String = "com.jancar.radio"
+    ): HomeAlbumArtRadioRequest {
+        val key = AlbumArtSnapshotKey("RUBEN", packageName)
         val source = MusicArtworkSource(
-            packageName = "com.jancar.radio",
+            packageName = packageName,
             title = "Radio",
             revision = revision
         )

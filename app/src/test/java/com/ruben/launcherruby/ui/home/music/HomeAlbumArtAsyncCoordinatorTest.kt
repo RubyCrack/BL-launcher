@@ -61,6 +61,25 @@ class HomeAlbumArtAsyncCoordinatorTest {
         assertTrue(loading.complete(null))
     }
 
+    @Test fun sameRadioLoadUsesLatestPublicationDeliveryWithoutRestarting() = runBlocking {
+        val loading = CompletableDeferred<Drawable?>()
+        val deliveredRevisions = mutableListOf<Long>()
+        var loads = 0
+        val coordinator = coordinator(loadRadioIcon = { loads++; loading.await() })
+
+        coordinator.requestRadioIcon(radioRequest(revision = 1L), canDeliver = { true }) {
+            deliveredRevisions += 1L
+        }
+        coordinator.requestRadioIcon(radioRequest(revision = 2L), canDeliver = { true }) {
+            deliveredRevisions += 2L
+        }
+
+        assertEquals(1, loads)
+        assertTrue(loading.complete(null))
+        yield()
+        assertEquals(listOf(2L), deliveredRevisions)
+    }
+
     @Test fun cancelSnapshotReadCancelsPendingOperation() = runBlocking {
         val started = CompletableDeferred<Unit>()
         var cancelled = false
@@ -78,6 +97,27 @@ class HomeAlbumArtAsyncCoordinatorTest {
         coordinator.readSnapshot(key("spotify"), canDeliver = { true }) { }
         started.await()
         coordinator.cancelSnapshotRead()
+
+        assertTrue(cancelled)
+    }
+
+    @Test fun trimMemoryCancelsPendingSnapshotRead() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        var cancelled = false
+        val coordinator = coordinator(
+            snapshotRead = {
+                started.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled = true
+                }
+            }
+        )
+
+        coordinator.readSnapshot(key("spotify"), canDeliver = { true }) { }
+        started.await()
+        coordinator.onTrimMemory()
 
         assertTrue(cancelled)
     }
@@ -144,6 +184,37 @@ class HomeAlbumArtAsyncCoordinatorTest {
         coordinator.onDestroy()
         yield()
 
+        assertTrue(delivered.isEmpty())
+    }
+
+    @Test fun destroyCancelsPendingRadioAndRejectsLaterRequests() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        var loads = 0
+        val cancelled = CompletableDeferred<Unit>()
+        val delivered = mutableListOf<Drawable?>()
+        val coordinator = coordinator(
+            loadRadioIcon = {
+                loads++
+                started.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled.complete(Unit)
+                }
+            }
+        )
+
+        coordinator.requestRadioIcon(radioRequest(revision = 1L), canDeliver = { true }) {
+            delivered += it
+        }
+        started.await()
+        coordinator.onDestroy()
+        coordinator.requestRadioIcon(radioRequest(revision = 2L), canDeliver = { true }) {
+            delivered += it
+        }
+        cancelled.await()
+
+        assertEquals(1, loads)
         assertTrue(delivered.isEmpty())
     }
 
