@@ -40,7 +40,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
         val album: String,
         val artistRaw: String?,
         val artista: String,
-        val perfil: MusicManager.AppProfile?,
+        val perfil: MusicAppProfile?,
         val packageName: String,
         val reproduciendo: Boolean,
         val caratulaProcesada: Bitmap?,
@@ -124,7 +124,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
     private fun esRadioNativaSinCaratula(
         titulo: String,
         artista: String,
-        perfil: MusicManager.AppProfile?,
+        perfil: MusicAppProfile?,
         perfilFallbackEsRadioNativa: Boolean
     ): Boolean {
         if (perfil?.esRadio != true) return false
@@ -148,7 +148,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
         return result
     }
 
-    private fun esCaratulaGenerica(artistRaw: String?, perfil: MusicManager.AppProfile?): Boolean {
+    private fun esCaratulaGenerica(artistRaw: String?, perfil: MusicAppProfile?): Boolean {
         if (perfil?.esRadio != true) return false
         return !(artistRaw ?: "").contains(" - ")
     }

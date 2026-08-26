@@ -32,7 +32,7 @@
 - Produce: `MusicAppProfile(esRadio, nombreMostrable, ignorarDuracion, estadosReproduciendo, usaSkipParaEmisora, esRadioNativa)`.
 - Produce: `MusicSourceProfileResolver.source(input: MediaSourceResolver.Input)`.
 - Produce: `profile(packageName, source, genericRadioDetected)`.
-- Produce: `persistentPackage(controllerPackage, source, preferredPackage, preferredPackageIsNativeRadio, preferredNativeRadioPackage)`.
+- Produce: `persistentPackage(controllerPackage, source, preferredPackage, preferredPackageIsNativeRadio, preferredNativeRadioPackage)` with a lazy fallback provider.
 - Produce: `visualPackage(...)` with controller-package fallback.
 
 - [ ] **Step 1: Write failing characterization tests**
@@ -81,16 +81,16 @@ Implement profile priority exactly:
 fun profile(
     packageName: String,
     source: MediaSourceResolver.Source,
-    genericRadioDetected: Boolean
+    genericRadioDetected: () -> Boolean
 ): MusicAppProfile? = when {
     source == MediaSourceResolver.Source.NATIVE_RADIO -> proxyRadioProfile
     fallbackProfiles.containsKey(packageName) -> fallbackProfiles[packageName]
-    genericRadioDetected -> genericRadioProfile
+    genericRadioDetected() -> genericRadioProfile
     else -> null
 }
 ```
 
-Package persistence returns the controller package unless the source is native radio. For native radio, use a valid preferred native-radio package first and then the supplied catalog fallback. Visual package falls back to the controller package when persistence returns null.
+Package persistence returns the controller package unless the source is native radio. For native radio, use a valid preferred native-radio package first and then invoke the supplied catalog fallback lazily. Visual package falls back to the controller package when persistence returns null.
 
 - [ ] **Step 4: Run resolver tests and commit**
 

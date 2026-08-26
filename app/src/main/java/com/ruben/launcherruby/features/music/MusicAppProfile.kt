@@ -2,7 +2,7 @@ package com.ruben.launcherruby.features.music
 
 import android.media.session.PlaybackState
 
-internal data class MusicAppProfile(
+data class MusicAppProfile(
     val esRadio: Boolean = false,
     val nombreMostrable: String? = null,
     val ignorarDuracion: Boolean = false,

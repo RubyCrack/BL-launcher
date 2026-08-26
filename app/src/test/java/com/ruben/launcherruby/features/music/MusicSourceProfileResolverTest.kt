@@ -35,7 +35,7 @@ class MusicSourceProfileResolverTest {
                 resolver.profile(
                     packageName = packageName,
                     source = MediaSourceResolver.Source.STANDARD,
-                    genericRadioDetected = false
+                    genericRadioDetected = { false }
                 )
             )
         }
@@ -48,7 +48,7 @@ class MusicSourceProfileResolverTest {
             resolver.profile(
                 packageName = "fm.rockfm.radio",
                 source = MediaSourceResolver.Source.NATIVE_RADIO,
-                genericRadioDetected = true
+                genericRadioDetected = { true }
             )
         )
     }
@@ -60,7 +60,7 @@ class MusicSourceProfileResolverTest {
             resolver.profile(
                 packageName = "fm.rockfm.radio",
                 source = MediaSourceResolver.Source.STANDARD,
-                genericRadioDetected = true
+                genericRadioDetected = { true }
             )
         )
     }
@@ -72,16 +72,38 @@ class MusicSourceProfileResolverTest {
             resolver.profile(
                 packageName = "unknown.radio",
                 source = MediaSourceResolver.Source.STANDARD,
-                genericRadioDetected = true
+                genericRadioDetected = { true }
             )
         )
         assertNull(
             resolver.profile(
                 packageName = "com.spotify.music",
                 source = MediaSourceResolver.Source.STANDARD,
-                genericRadioDetected = false
+                genericRadioDetected = { false }
             )
         )
+    }
+
+    @Test
+    fun `generic detection remains lazy when a higher priority rule resolves profile`() {
+        var evaluations = 0
+        val genericDetection = {
+            evaluations++
+            true
+        }
+
+        resolver.profile(
+            packageName = "unknown.radio",
+            source = MediaSourceResolver.Source.NATIVE_RADIO,
+            genericRadioDetected = genericDetection
+        )
+        resolver.profile(
+            packageName = "fm.rockfm.radio",
+            source = MediaSourceResolver.Source.STANDARD,
+            genericRadioDetected = genericDetection
+        )
+
+        assertEquals(0, evaluations)
     }
 
     @Test
@@ -109,7 +131,7 @@ class MusicSourceProfileResolverTest {
                 source = MediaSourceResolver.Source.NATIVE_RADIO,
                 preferredPackage = "com.jancar.radio",
                 preferredPackageIsNativeRadio = true,
-                preferredNativeRadioPackage = "com.xyauto.radio"
+                preferredNativeRadioPackage = { "com.xyauto.radio" }
             )
         )
         assertEquals(
@@ -119,7 +141,7 @@ class MusicSourceProfileResolverTest {
                 source = MediaSourceResolver.Source.NATIVE_RADIO,
                 preferredPackage = "com.spotify.music",
                 preferredPackageIsNativeRadio = false,
-                preferredNativeRadioPackage = "com.xyauto.radio"
+                preferredNativeRadioPackage = { "com.xyauto.radio" }
             )
         )
     }
@@ -133,7 +155,7 @@ class MusicSourceProfileResolverTest {
                 source = MediaSourceResolver.Source.STANDARD,
                 preferredPackage = "com.jancar.radio",
                 preferredPackageIsNativeRadio = true,
-                preferredNativeRadioPackage = null
+                preferredNativeRadioPackage = { null }
             )
         )
         assertEquals(
@@ -143,9 +165,29 @@ class MusicSourceProfileResolverTest {
                 source = MediaSourceResolver.Source.NATIVE_RADIO,
                 preferredPackage = null,
                 preferredPackageIsNativeRadio = false,
-                preferredNativeRadioPackage = null
+                preferredNativeRadioPackage = { null }
             )
         )
+    }
+
+    @Test
+    fun `installed radio fallback stays lazy when preferred package is already valid`() {
+        var fallbackLookups = 0
+
+        assertEquals(
+            "com.jancar.radio",
+            resolver.persistentPackage(
+                controllerPackage = "com.jancar.services",
+                source = MediaSourceResolver.Source.NATIVE_RADIO,
+                preferredPackage = "com.jancar.radio",
+                preferredPackageIsNativeRadio = true,
+                preferredNativeRadioPackage = {
+                    fallbackLookups++
+                    "com.xyauto.radio"
+                }
+            )
+        )
+        assertEquals(0, fallbackLookups)
     }
 
     private fun radio(

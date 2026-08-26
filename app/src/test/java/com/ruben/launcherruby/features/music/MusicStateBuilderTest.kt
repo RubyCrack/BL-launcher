@@ -55,7 +55,7 @@ class MusicStateBuilderTest {
         album = "",
         artistRaw = null,
         artista = "Radio",
-        perfil = MusicManager.AppProfile(esRadio = true, esRadioNativa = true),
+        perfil = MusicAppProfile(esRadio = true, esRadioNativa = true),
         packageName = "com.jancar.radio",
         reproduciendo = true,
         caratulaProcesada = null,

@@ -115,15 +115,6 @@ class MusicManager(
     // JancarAppCatalog.launch con FLAG_ACTIVITY_NEW_TASK) son válidos con app context.
     private val context: Context = context.applicationContext
 
-    data class AppProfile(
-        val esRadio: Boolean = false,
-        val nombreMostrable: String? = null,
-        val ignorarDuracion: Boolean = false,
-        val estadosReproduciendo: Set<Int> = setOf(PlaybackState.STATE_PLAYING),
-        val usaSkipParaEmisora: Boolean = false,
-        val esRadioNativa: Boolean = false
-    )
-
     data class MusicState(
         val titulo: String = "",
         val artista: String = "",
@@ -176,61 +167,14 @@ class MusicManager(
         private const val BLUETOOTH_METADATA_TTL_MS = 5_000L
         private const val MEDIA_ACTION_MIN_INTERVAL_MS = 600L
 
-        private val RADIO_STATES = setOf(
-            PlaybackState.STATE_PLAYING,
-            PlaybackState.STATE_BUFFERING
-        )
-
-        private val GENERIC_RADIO_PROFILE = AppProfile(
-            esRadio              = true,
-            nombreMostrable      = null,
-            ignorarDuracion      = true,
-            estadosReproduciendo = RADIO_STATES,
-            usaSkipParaEmisora   = true
-        )
-
-        // Radio FM nativa surfaceada por un proxy OEM (com.jancar.services / bluetooth / music).
-        // El cambio de emisora se hace por skipToNext()/skipToPrevious() sobre la sesión proxy:
-        // JancarMediaSession ("SecondaryJanCarMediaSession") enruta onSkipToNext → RadioService.next(),
-        // que es lo que realmente sintoniza. (Verificado en las APKs NUEVOS: FmService NO escucha
-        // android.intent.action.FM_SEEK, solo fmradio.seek.next/previous → por eso NO usamos FM_SEEK.)
-        private val PROXY_RADIO_PROFILE = AppProfile(
-            esRadio              = true,
-            nombreMostrable      = NOMBRE_FUENTE_RADIO,
-            ignorarDuracion      = true,
-            estadosReproduciendo = RADIO_STATES,
-            usaSkipParaEmisora   = true,
-            esRadioNativa        = true
-        )
-
-        private fun radioApp(nombre: String, usaSkip: Boolean = true, nativa: Boolean = false) = AppProfile(
-            esRadio              = true,
-            nombreMostrable      = nombre,
-            ignorarDuracion      = true,
-            estadosReproduciendo = RADIO_STATES,
-            usaSkipParaEmisora   = usaSkip,
-            esRadioNativa        = nativa
-        )
-
-        // Perfiles estáticos: una sola instanciación para todas las recreaciones.
-        private val PERFILES_FALLBACK: Map<String, AppProfile> = mapOf(
-            "com.android.car.radio" to radioApp("Radio FM", usaSkip = false, nativa = true),
-            "fm.rockfm.radio"       to radioApp("Rock FM"),
-            "com.ivoox.app.android" to radioApp("iVoox"),
-            "es.cope.android"       to radioApp("COPE"),
-            "com.onda.android"      to radioApp("Onda Cero"),
-            "es.cadenaser.android"  to radioApp("Cadena SER"),
-            "com.mytuner.radio"     to radioApp("myTuner Radio"),
-            "com.radio.fmradio"     to radioApp("FM Radio", usaSkip = false, nativa = true),
-            "com.jancar.radio"      to radioApp("Radio", usaSkip = false, nativa = true),
-            "com.xyauto.radio"      to radioApp("Radio", usaSkip = false, nativa = true),
-        )
-
     }
 
     // ── Perfiles explícitos ───────────────────────────────────────────────
 
-    private fun perfilPara(packageName: String): AppProfile? = PERFILES_FALLBACK[packageName]
+    private val sourceProfileResolver = MusicSourceProfileResolver()
+
+    private fun perfilPara(packageName: String): MusicAppProfile? =
+        sourceProfileResolver.fallbackProfile(packageName)
 
     // ── Detección heurística de radio genérica ────────────────────────────
     // Extraída de este God-manager a RadioMetadataDetector (regex de frecuencia +
@@ -241,24 +185,17 @@ class MusicManager(
     private val stateBuilder = MusicStateBuilder(radioDetector)
     private val playbackSnapshotResolver = MusicPlaybackSnapshotResolver(BLUETOOTH_METADATA_TTL_MS)
 
-    private var perfilCache: AppProfile? = null
+    private var perfilCache: MusicAppProfile? = null
 
     private fun perfilEfectivo(
         packageName: String,
         meta: MediaMetadata?,
         playbackState: PlaybackState?
-    ): AppProfile? {
-        // Señal determinista: si el head unit reporta la radio nativa como fuente activa y la
-        // sesión la publica un paquete proxy del OEM (services/bluetooth/music), es radio aunque
-        // su metadata no parezca frecuencia. Evita mostrarla como "Bluetooth"/"JANCAR IVI Services".
-        if (fuenteEsRadioNativa(packageName)) {
-            return PROXY_RADIO_PROFILE
-        }
-        perfilPara(packageName)?.let { return it }
-        return if (radioDetector.esRadioGenerica(meta, playbackState)) {
-            GENERIC_RADIO_PROFILE
-        } else null
-    }
+    ): MusicAppProfile? = sourceProfileResolver.profile(
+        packageName = packageName,
+        source = fuenteNativa(packageName),
+        genericRadioDetected = { radioDetector.esRadioGenerica(meta, playbackState) }
+    )
 
     private fun sourceInput(packageName: String?): MediaSourceResolver.Input = MediaSourceResolver.Input(
         radioSourceActive = JancarMediaSourceClient.isRadioActive,
@@ -271,7 +208,7 @@ class MusicManager(
     )
 
     private fun fuenteNativa(packageName: String?): MediaSourceResolver.Source =
-        MediaSourceResolver.resolve(sourceInput(packageName))
+        sourceProfileResolver.source(sourceInput(packageName))
 
     /** La fuente de audio nativa activa es la radio y la sesión la publica radio/proxy OEM. */
     private fun fuenteEsRadioNativa(packageName: String?): Boolean =
@@ -295,22 +232,43 @@ class MusicManager(
      * fuente real es la radio nativa, normaliza al paquete de radio (no a "Bluetooth"/"services").
      * Para fuentes reales (BT music, apps de terceros) devuelve el paquete tal cual.
      */
-    private fun paquetePersistibleParaSesion(ctrlPackage: String): String? =
-        if (fuenteEsRadioNativa(ctrlPackage)) {
-            paquetePreferido?.takeIf { JancarAppCatalog.isNativeRadioPackage(it) }
-                ?: JancarAppCatalog.preferredNativeRadioPackage(context)
-        } else {
-            ctrlPackage
-        }
+    private fun paquetePersistibleParaSesion(ctrlPackage: String): String? {
+        val source = fuenteNativa(ctrlPackage)
+        val preferredPackage = paquetePreferido
+        val nativeRadio = source == MediaSourceResolver.Source.NATIVE_RADIO
+        return sourceProfileResolver.persistentPackage(
+            controllerPackage = ctrlPackage,
+            source = source,
+            preferredPackage = preferredPackage,
+            preferredPackageIsNativeRadio = nativeRadio && preferredPackage != null &&
+                JancarAppCatalog.isNativeRadioPackage(preferredPackage),
+            preferredNativeRadioPackage = {
+                JancarAppCatalog.preferredNativeRadioPackage(context)
+            }
+        )
+    }
 
     /**
      * Paquete que debe ver la UI. La radio FM puede llegar por MediaSession de
      * com.jancar.services/bluetooth/music, pero visualmente debe comportarse como la app Radio.
      */
-    private fun paqueteVisualParaSesion(ctrlPackage: String): String =
-        paquetePersistibleParaSesion(ctrlPackage) ?: ctrlPackage
+    private fun paqueteVisualParaSesion(ctrlPackage: String): String {
+        val source = fuenteNativa(ctrlPackage)
+        val preferredPackage = paquetePreferido
+        val nativeRadio = source == MediaSourceResolver.Source.NATIVE_RADIO
+        return sourceProfileResolver.visualPackage(
+            controllerPackage = ctrlPackage,
+            source = source,
+            preferredPackage = preferredPackage,
+            preferredPackageIsNativeRadio = nativeRadio && preferredPackage != null &&
+                JancarAppCatalog.isNativeRadioPackage(preferredPackage),
+            preferredNativeRadioPackage = {
+                JancarAppCatalog.preferredNativeRadioPackage(context)
+            }
+        )
+    }
 
-    private fun perfilActual(): AppProfile? =
+    private fun perfilActual(): MusicAppProfile? =
         perfilCache ?: controladorActivo?.let { ctrl ->
             perfilEfectivo(ctrl.packageName, ctrl.metadata, ctrl.playbackState)
                 .also { perfilCache = it }
@@ -1097,7 +1055,7 @@ class MusicManager(
     private fun publicarEstadoControlador(
         generation: Long,
         ctrl: MediaController,
-        perfil: AppProfile?,
+        perfil: MusicAppProfile?,
         snapshot: MusicPlaybackSnapshotResolver.Snapshot,
         caratulaRaw: Bitmap?
     ) {
@@ -1163,7 +1121,7 @@ class MusicManager(
         packageName: String,
         artistRaw: String?,
         albumArtistRaw: String?,
-        perfil: AppProfile?
+        perfil: MusicAppProfile?
     ): String {
         var artista = artistRaw ?: albumArtistRaw ?: ""
         if (artista.isEmpty()) {

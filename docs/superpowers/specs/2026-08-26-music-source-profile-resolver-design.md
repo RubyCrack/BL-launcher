@@ -28,7 +28,7 @@ preferred installed native-radio package.
 
 ### MusicAppProfile
 
-`MusicAppProfile` is an internal top-level data model in the music feature package. It preserves
+`MusicAppProfile` is a top-level data model in the music feature package. It preserves
 the current fields exactly:
 
 - `esRadio`
@@ -92,7 +92,7 @@ must not remain duplicated in `MusicManager` after delegation.
 - Native radio CAN/light state is not introduced into theme or source decisions.
 - `MusicManager` public Home-facing methods and flows remain unchanged.
 
-The nested `MusicManager.AppProfile` implementation type is replaced by the internal
+The nested `MusicManager.AppProfile` implementation type is replaced by the top-level
 `MusicAppProfile` model. It is not consumed outside the music feature and is not an application
 runtime API.
 
