@@ -17,8 +17,7 @@ class MusicManagerLifecycleContractTest {
         assertInOrder(
             release,
             "lifecycleGeneration.incrementAndGet()",
-            "appLabelLoadGate.clear()",
-            "fallbackLookupGate.clear()",
+            "packageMetadataResolver.clear()",
             "nativeSourceCoordinator.stop()",
             "onAutoResumeReady = null",
             "sessionConnectionController.stop()",

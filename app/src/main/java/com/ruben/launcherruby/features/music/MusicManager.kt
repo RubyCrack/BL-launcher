@@ -4,10 +4,11 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.artwork.AlbumArtProcessor
+import com.ruben.launcherruby.features.music.packageinfo.AndroidMusicPackageBackend
+import com.ruben.launcherruby.features.music.packageinfo.AndroidMusicPackageTaskRunner
+import com.ruben.launcherruby.features.music.packageinfo.MusicPackageMetadataResolver
 import com.ruben.launcherruby.features.music.policy.AutoResumePolicy
-import com.ruben.launcherruby.features.music.policy.InFlightKeyGate
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
-import com.ruben.launcherruby.features.music.policy.LatestPackageRequestGate
 import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 import com.ruben.launcherruby.features.music.policy.OptimisticPlayPausePolicy
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
@@ -317,15 +318,11 @@ class MusicManager(
 
     // ─────────────────────────────────────────────────────────────────────
 
-    // FIX-CACHE: appLabelCache con límite LRU de 20 entradas.
-    // HashMap sin cota nunca libera memoria — en una head unit con muchas apps
-    // instaladas acumularía strings indefinidamente. 20 cubre todas las apps
-    // de música reales con margen.
-    private val appLabelCache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 20
-    }
-    private val appLabelLoadGate = InFlightKeyGate<String>()
-    private val fallbackLookupGate = LatestPackageRequestGate()
+    private val packageMetadataResolver = MusicPackageMetadataResolver(
+        backend = AndroidMusicPackageBackend(context),
+        taskRunner = AndroidMusicPackageTaskRunner { scope },
+        isCurrentGeneration = { it == lifecycleGeneration.get() }
+    )
 
     private val _state = MutableStateFlow(MusicState())
     // OPTIMISTIC-PLAYPAUSE: expectativa del toque + último estado real de la sesión.
@@ -534,8 +531,7 @@ class MusicManager(
         autoResumeWaitJob?.cancel()
         autoResumeWaitJob = null
         autoResumeController.clear()
-        appLabelLoadGate.clear()
-        fallbackLookupGate.clear()
+        packageMetadataResolver.clear()
         nativeSourceCoordinator.stop()
         onAutoResumeReady = null
         _nextTrack.value = null
@@ -938,26 +934,10 @@ class MusicManager(
     }
 
     private fun precargarNombreApp(packageName: String) {
-        synchronized(appLabelCache) {
-            if (appLabelCache.containsKey(packageName)) return
-        }
         if (!scope.isActive) return
-        val loadLease = appLabelLoadGate.acquire(packageName) ?: return
         val generation = lifecycleGeneration.get()
-        scope.launch(DispatcherProvider.io) {
-            try {
-                val label = runCatching {
-                    val info = context.packageManager.getApplicationInfo(packageName, 0)
-                    context.packageManager.getApplicationLabel(info).toString()
-                }.getOrDefault(packageName)
-                if (generation != lifecycleGeneration.get()) return@launch
-                synchronized(appLabelCache) {
-                    appLabelCache[packageName] = label
-                }
-                requestUpdate()
-            } finally {
-                appLabelLoadGate.release(loadLease)
-            }
+        packageMetadataResolver.preload(packageName, generation) {
+            requestUpdate()
         }
     }
 
@@ -1096,37 +1076,21 @@ class MusicManager(
             return
         }
         playbackSnapshotResolver.reset()
-        // FIX-PKG-IO: getApplicationInfo() puede bloquear el PackageManager 50-200ms en
-        // eMMC lento del AC8257. Se mueve a DispatcherProvider.io; la publicación del
-        // estado resultante ocurre en Main. Mismo patrón que precargarNombreApp().
         val requestedPackage = paquetePreferido.orEmpty()
-        val lease = fallbackLookupGate.acquire(requestedPackage) ?: return
-        scope.launch(DispatcherProvider.io) {
-            try {
-                val packageName = requestedPackage.takeIf { pkg ->
-                    pkg.isNotBlank() && runCatching {
-                        context.packageManager.getApplicationInfo(pkg, 0)
-                        true
-                    }.getOrDefault(false)
-                }.orEmpty()
-                // Cambiar a Main para escribir en _state y publicar al UI
-                withContext(DispatcherProvider.main) {
-                    if (!fallbackLookupGate.isCurrent(lease)) return@withContext
-                    val nativeRadioActive = fuenteEsRadioNativa(packageName)
-                    statePublisher.publishNoControllerFallback(
-                        generation = generation,
-                        state = MusicState(
-                            paqueteApp = packageName,
-                            appName = packageName.takeIf { it.isNotBlank() }
-                                ?.let(::obtenerNombreApp).orEmpty(),
-                            esRadio = nativeRadioActive,
-                            radioUsesSkip = nativeRadioActive
-                        )
-                    )
-                }
-            } finally {
-                fallbackLookupGate.release(lease)
-            }
+        packageMetadataResolver.resolveFallback(
+            requestedPackage = requestedPackage,
+            generation = generation
+        ) { presentation ->
+            val nativeRadioActive = fuenteEsRadioNativa(presentation.packageName)
+            statePublisher.publishNoControllerFallback(
+                generation = generation,
+                state = MusicState(
+                    paqueteApp = presentation.packageName,
+                    appName = presentation.appName,
+                    esRadio = nativeRadioActive,
+                    radioUsesSkip = nativeRadioActive
+                )
+            )
         }
     }
 
@@ -1213,5 +1177,5 @@ class MusicManager(
     }
 
     private fun obtenerNombreApp(packageName: String): String =
-        synchronized(appLabelCache) { appLabelCache[packageName] } ?: packageName
+        packageMetadataResolver.labelFor(packageName)
 }
