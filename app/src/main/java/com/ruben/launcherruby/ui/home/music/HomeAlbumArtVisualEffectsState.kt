@@ -76,18 +76,23 @@ internal class HomeAlbumArtVisualEffectsState {
     fun onMemoryPressure() {
         if (destroyed) return
         invalidateWork()
-        cachedIdentity = null
-        cachedPalette = null
+        clearCache()
     }
 
     fun onDestroy() {
         destroyed = true
         active = false
         invalidateWork()
+        clearCache()
     }
 
     private fun invalidateWork() {
         auraGeneration++
         paletteGeneration++
+    }
+
+    private fun clearCache() {
+        cachedIdentity = null
+        cachedPalette = null
     }
 }

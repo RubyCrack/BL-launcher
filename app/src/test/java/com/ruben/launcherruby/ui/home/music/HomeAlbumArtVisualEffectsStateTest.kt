@@ -63,4 +63,25 @@ class HomeAlbumArtVisualEffectsStateTest {
         assertNull(state.beginAura(identity))
         assertEquals(HomeAlbumArtPaletteRequest.Rejected, state.beginPalette(identity))
     }
+
+    @Test
+    fun destroyInvalidatesPendingWorkAndCannotBeReactivated() {
+        val state = HomeAlbumArtVisualEffectsState()
+        val identity = ArtworkIdentity(1, 1)
+        val palette = state.beginPalette(identity) as HomeAlbumArtPaletteRequest.Start
+        state.completePalette(palette.ticket, HomePaletteExtractor.Result(1, 2, null))
+        val aura = requireNotNull(state.beginAura(identity))
+
+        state.onDestroy()
+        state.onResume()
+
+        assertFalse(state.isCurrent(aura))
+        assertNull(state.beginAura(identity))
+        assertEquals(HomeAlbumArtPaletteRequest.Rejected, state.beginPalette(identity))
+        assertNull(state.privateField("cachedIdentity"))
+        assertNull(state.privateField("cachedPalette"))
+    }
+
+    private fun HomeAlbumArtVisualEffectsState.privateField(name: String): Any? =
+        javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this)
 }
