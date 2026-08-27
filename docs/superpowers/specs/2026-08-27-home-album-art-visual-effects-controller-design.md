@@ -75,7 +75,7 @@ El controlador solo iniciara aura cuando `HomeAlbumArtController` determine que:
 
 El algoritmo, dispatcher y bitmap de entrada no cambiaran. Si aura no corresponde, el consumidor limpiara `albumGlowView` exactamente como ahora.
 
-Un aura obsoleta no se entregara. Si el productor crea un bitmap nuevo que queda obsoleto antes del callback, se liberara cuando sea seguro y nunca reemplazara el aura vigente.
+Un aura obsoleta no se entregara y nunca reemplazara el aura vigente. No se reciclara el bitmap descartado: `BlurUtils` reutiliza dos buffers globales y uno puede seguir visible en un `ImageView`; `BlurUtils.releaseAsync` es la unica autoridad de liberacion.
 
 ## Palette y cache
 
@@ -104,7 +104,7 @@ Ningun callback puede alcanzar vistas despues de `onDestroy`.
 
 Los fallos de blur o Palette se trataran como ausencia de resultado y no alcanzaran la actividad. `CancellationException` se relanzara para mantener cancelacion estructurada.
 
-El nuevo controlador no retendra `Activity`, `View`, `HomeViews`, preferencias ni estados musicales. Podra conservar temporalmente el bitmap capturado por un `Job` solo durante la solicitud activa. Los resultados de aura rechazados se reciclaran cuando no sean compartidos con una vista o cache vigente.
+El nuevo controlador no retendra `Activity`, `View`, `HomeViews`, preferencias ni estados musicales. Podra conservar temporalmente el bitmap capturado por un `Job` solo durante la solicitud activa. Los resultados de aura rechazados se descartaran sin reciclar porque pertenecen al doble buffer compartido de `BlurUtils`.
 
 ## Pruebas
 
