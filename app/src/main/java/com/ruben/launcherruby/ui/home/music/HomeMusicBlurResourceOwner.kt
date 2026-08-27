@@ -7,20 +7,6 @@ internal class HomeMusicBlurResourceOwner(
     private val onVisualEffectsDestroy: () -> Unit,
     private val requestBlurRelease: () -> Unit
 ) {
-    @Suppress("UNUSED_PARAMETER")
-    constructor(
-        cancelBackdropWork: () -> Unit,
-        cancelAuraWork: () -> Unit,
-        cancelPaletteWork: () -> Unit,
-        requestBlurRelease: () -> Unit
-    ) : this(
-        cancelBackdropWork = cancelBackdropWork,
-        onVisualEffectsUiHidden = { cancelAuraWork(); cancelPaletteWork() },
-        onVisualEffectsLowMemory = { cancelAuraWork(); cancelPaletteWork() },
-        onVisualEffectsDestroy = { cancelAuraWork(); cancelPaletteWork() },
-        requestBlurRelease = requestBlurRelease
-    )
-
     fun onUiHidden() {
         cancelBackdropWork()
         onVisualEffectsUiHidden()

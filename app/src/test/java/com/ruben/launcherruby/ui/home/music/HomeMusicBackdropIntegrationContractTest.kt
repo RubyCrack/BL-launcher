@@ -12,6 +12,9 @@ class HomeMusicBackdropIntegrationContractTest {
     private val homeActivity = File(
         "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
     ).readText()
+    private val blurResourceOwner = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/music/HomeMusicBlurResourceOwner.kt"
+    ).readText()
 
     @Test
     fun albumControllerOwnsBackdropWithTaskInterfaces() {
@@ -161,9 +164,13 @@ class HomeMusicBackdropIntegrationContractTest {
             pause,
             "presentationLifecycle.pause()",
             "fallbackLifecycle.pause()",
-            "paletteJob?.cancel()",
-            "blurJob?.cancel()",
+            "visualEffectsController.onPause()",
             "backdropController.onPause()"
+        )
+        assertInOrder(
+            resume,
+            "visualEffectsController.onResume()",
+            "onMusicPublication(musicManager.artworkPublicationFlow.value)"
         )
         assertTrue(resume.contains("fallbackLifecycle.resume()"))
         assertTrue(resume.contains("fallbackLifecycle.shouldRearmOnResume("))
@@ -180,7 +187,21 @@ class HomeMusicBackdropIntegrationContractTest {
         assertTrue(albumController.contains("private val blurResourceOwner = HomeMusicBlurResourceOwner("))
         assertTrue(trim.contains("blurResourceOwner.onUiHidden()"))
         assertTrue(lowMemory.contains("blurResourceOwner.onLowMemory()"))
-        assertTrue(albumController.contains("requestBlurRelease = BlurUtils::releaseAsync"))
+        assertTrue(albumController.contains(
+            "onVisualEffectsUiHidden = visualEffectsController::onMemoryPressure"
+        ))
+        assertTrue(albumController.contains(
+            "onVisualEffectsLowMemory = visualEffectsController::onMemoryPressure"
+        ))
+        assertTrue(albumController.contains(
+            "onVisualEffectsDestroy = visualEffectsController::onDestroy"
+        ))
+        assertTrue(albumController.countMatches("BlurUtils::releaseAsync") == 1)
+        assertFalse(albumController.contains("cancelAuraWork ="))
+        assertFalse(albumController.contains("cancelPaletteWork ="))
+        assertFalse(blurResourceOwner.contains("\n    constructor("))
+        assertFalse(blurResourceOwner.contains("cancelAuraWork"))
+        assertFalse(blurResourceOwner.contains("cancelPaletteWork"))
         assertFalse(albumController.contains("HomeMusicBackdropResourceRelease"))
         assertFalse(homeActivity.contains("BlurUtils.release"))
     }

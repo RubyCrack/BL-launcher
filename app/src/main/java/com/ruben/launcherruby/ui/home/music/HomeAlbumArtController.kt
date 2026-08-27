@@ -15,17 +15,12 @@ import com.ruben.launcherruby.ui.views.BlurUtils
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicArtworkPublication
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotKey
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViews
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * HomeAlbumArtController — gestiona el ciclo de vida de la carátula musical.
@@ -65,13 +60,8 @@ class HomeAlbumArtController(
         scope = lifecycleScope
     )
 
-    private var cachePaletteKey: Long = -1L
-    private var cachePaletteResult: HomePaletteExtractor.Result? = null
-    private var paletteSolicitadaKey: Long = -1L
     private var dynamicMusicPaletteApplied = false
     private var hasVisibleAlbumArt = false
-    private var blurJob: Job? = null
-    private var paletteJob: Job? = null
     private val handoffState = HomeAlbumArtHandoffState()
     private val acceptedArtworkTracks = HomeAcceptedArtworkTrackState()
     private val fallbackLifecycle = HomeAlbumArtFallbackLifecycleState()
@@ -91,16 +81,14 @@ class HomeAlbumArtController(
     )
     private val presentationLifecycle = HomeMusicPresentationLifecycleState()
     private val backdropRefreshState = HomeMusicBackdropRefreshState()
+    private val visualEffectsController = HomeAlbumArtVisualEffectsController(
+        scope = lifecycleScope
+    )
     private val blurResourceOwner = HomeMusicBlurResourceOwner(
         cancelBackdropWork = backdropController::onTrimMemory,
-        cancelAuraWork = {
-            blurJob?.cancel()
-            blurJob = null
-        },
-        cancelPaletteWork = {
-            paletteJob?.cancel()
-            paletteJob = null
-        },
+        onVisualEffectsUiHidden = visualEffectsController::onMemoryPressure,
+        onVisualEffectsLowMemory = visualEffectsController::onMemoryPressure,
+        onVisualEffectsDestroy = visualEffectsController::onDestroy,
         requestBlurRelease = BlurUtils::releaseAsync
     )
 
@@ -298,6 +286,7 @@ class HomeAlbumArtController(
         presentationLifecycle.resume()
         fallbackLifecycle.resume()
         backdropController.onResume()
+        visualEffectsController.onResume()
         onMusicPublication(musicManager.artworkPublicationFlow.value)
         refreshBackdropPresentation()
         if (
@@ -314,10 +303,7 @@ class HomeAlbumArtController(
         presentationLifecycle.pause()
         fallbackLifecycle.pause()
         asyncCoordinator.cancelFallback()
-        paletteJob?.cancel()
-        paletteJob = null
-        blurJob?.cancel()
-        blurJob = null
+        visualEffectsController.onPause()
         backdropController.onPause()
     }
 
@@ -332,14 +318,10 @@ class HomeAlbumArtController(
     fun onTrimMemory() {
         asyncCoordinator.onTrimMemory()
         blurResourceOwner.onUiHidden()
-        cachePaletteResult = null
-        cachePaletteKey = -1L
         dynamicMusicPaletteApplied = false
     }
 
     fun onLowMemory() {
-        cachePaletteResult = null
-        cachePaletteKey = -1L
         blurResourceOwner.onLowMemory()
     }
 
@@ -378,7 +360,7 @@ class HomeAlbumArtController(
             if (state.esCaratulaParaPalette && prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC) {
                 aplicarFondoDinamico(bitmap)
             } else {
-                paletteJob?.cancel()
+                visualEffectsController.cancelPalette()
                 dynamicMusicPaletteApplied = false
                 views.animatedBackground?.visibility =
                     if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
@@ -391,22 +373,20 @@ class HomeAlbumArtController(
     }
 
     private fun aplicarEfectoAura(bitmap: Bitmap) {
-        if (!presentationLifecycle.allowsDecorativeWork) return
-        blurJob?.cancel()
         if (
+            presentationLifecycle.allowsDecorativeWork &&
             decorativeEffectsAllowed() &&
             prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC &&
             prefsCache.motion.glow
         ) {
-            blurJob = lifecycleScope.launch(DispatcherProvider.default) {
-                val blurred = BlurUtils.createGlassmorphismAura(appContext, bitmap)
-                withContext(DispatcherProvider.mainImmediate) {
-                    if (isActive && presentationLifecycle.allowsDecorativeWork) {
-                        views.albumGlowView?.setImageBitmap(blurred)
-                    }
-                }
-            }
+            visualEffectsController.requestAura(
+                identity = artworkIdentity(bitmap),
+                produce = { BlurUtils.createGlassmorphismAura(appContext, bitmap) },
+                canDeliver = { presentationLifecycle.allowsDecorativeWork },
+                onReady = { blurred -> views.albumGlowView?.setImageBitmap(blurred) }
+            )
         } else {
+            visualEffectsController.cancelAura()
             views.albumGlowView?.setImageDrawable(null)
         }
     }
@@ -482,8 +462,8 @@ class HomeAlbumArtController(
         visibleArtworkKey = key.takeIf { it.isValid }
         visibleArtworkOwnership = HomeAlbumArtOwnership.RADIO
         lastRenderedArtwork = null
-        paletteJob?.cancel()
-        blurJob?.cancel()
+        visualEffectsController.cancelPalette()
+        visualEffectsController.cancelAura()
         dynamicMusicPaletteApplied = false
         if (icon != null) {
             views.imgAlbum?.setImageDrawable(icon)
@@ -533,8 +513,8 @@ class HomeAlbumArtController(
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
         lastRenderedArtwork = null
         fallbackLifecycle.clear()
-        paletteJob?.cancel()
-        blurJob?.cancel()
+        visualEffectsController.cancelPalette()
+        visualEffectsController.cancelAura()
         dynamicMusicPaletteApplied = false
         views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
         views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
@@ -549,8 +529,8 @@ class HomeAlbumArtController(
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
         lastRenderedArtwork = null
         fallbackLifecycle.clear()
-        paletteJob?.cancel()
-        blurJob?.cancel()
+        visualEffectsController.cancelPalette()
+        visualEffectsController.cancelAura()
         dynamicMusicPaletteApplied = false
         views.imgAlbum?.setImageDrawable(null)
         views.albumGlowView?.setImageDrawable(null)
@@ -618,37 +598,22 @@ class HomeAlbumArtController(
 
     private fun aplicarFondoDinamico(bitmap: Bitmap) {
         if (!presentationLifecycle.allowsDecorativeWork) return
-        val key = paletteKey(bitmap)
-        cachePaletteResult?.takeIf { cachePaletteKey == key }?.let {
-            aplicarPaletteResult(it)
-            return
-        }
-
-        paletteSolicitadaKey = key
-        paletteJob?.cancel()
-        paletteJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            val result = withContext(DispatcherProvider.default) {
-                HomePaletteExtractor.extract(bitmap)
-            } ?: return@launch
-
-            if (
-                !isActive ||
-                isActivityDestroyed() ||
-                paletteSolicitadaKey != key ||
-                !latestPublication.state.esCaratulaParaPalette ||
-                !presentationLifecycle.allowsDecorativeWork
-            ) {
-                return@launch
-            }
-
-            cachePaletteKey = key
-            cachePaletteResult = result
-            aplicarPaletteResult(result)
-        }
+        visualEffectsController.requestPalette(
+            identity = artworkIdentity(bitmap),
+            produce = { HomePaletteExtractor.extract(bitmap) },
+            canDeliver = {
+                !isActivityDestroyed() &&
+                    latestPublication.state.esCaratulaParaPalette &&
+                    presentationLifecycle.allowsDecorativeWork
+            },
+            onReady = ::aplicarPaletteResult
+        )
     }
 
-    private fun paletteKey(bitmap: Bitmap): Long =
-        (System.identityHashCode(bitmap).toLong() shl 32) xor bitmap.generationId.toLong()
+    private fun artworkIdentity(bitmap: Bitmap) = ArtworkIdentity(
+        bitmapIdentity = System.identityHashCode(bitmap),
+        generationId = bitmap.generationId
+    )
 
     private fun aplicarPaletteResult(result: HomePaletteExtractor.Result) {
         if (isActivityDestroyed()) return

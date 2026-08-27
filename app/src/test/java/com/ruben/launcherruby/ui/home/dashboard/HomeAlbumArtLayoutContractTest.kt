@@ -71,6 +71,23 @@ class HomeAlbumArtLayoutContractTest {
     }
 
     @Test
+    fun albumArtControllerDelegatesVisualEffectsOwnership() {
+        val controller = controllerSource()
+
+        assertTrue(controller.contains("HomeAlbumArtVisualEffectsController("))
+        listOf(
+            "blurJob",
+            "paletteJob",
+            "cachePaletteKey",
+            "cachePaletteResult",
+            "paletteSolicitadaKey"
+        ).forEach { removed -> assertFalse(controller.contains(removed)) }
+        assertTrue(controller.contains("visualEffectsController.requestAura("))
+        assertTrue(controller.contains("visualEffectsController.requestPalette("))
+        assertTrue(controller.contains("private fun aplicarPaletteResult("))
+    }
+
+    @Test
     fun trimMemoryDoesNotRecycleVisibleViewBitmaps() {
         val trimMemory = controllerSource()
             .substringAfter("fun onTrimMemory()")
