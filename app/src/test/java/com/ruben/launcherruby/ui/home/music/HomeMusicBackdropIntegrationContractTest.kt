@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.music
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -180,9 +181,16 @@ class HomeMusicBackdropIntegrationContractTest {
     }
 
     @Test
-    fun albumControllerIsTheSingleBlurResourceOwner() {
+    fun blurReleaseIsWiredOnceAndCoordinatedOnlyByResourceOwner() {
         val trim = kotlinBlock(albumController, "fun onTrimMemory()")
         val lowMemory = kotlinBlock(albumController, "fun onLowMemory()")
+        val productionSources = productionKotlinSources()
+        val blurReleaseReferences = productionSources.flatMap { source ->
+            BLUR_RELEASE_REFERENCE.findAll(source.contents).map { source.path }.toList()
+        }
+        val releaseInvocations = productionSources.flatMap { source ->
+            RELEASE_CALLBACK_INVOCATION.findAll(source.contents).map { source.path }.toList()
+        }
 
         assertTrue(albumController.contains("private val blurResourceOwner = HomeMusicBlurResourceOwner("))
         assertTrue(trim.contains("blurResourceOwner.onUiHidden()"))
@@ -196,7 +204,17 @@ class HomeMusicBackdropIntegrationContractTest {
         assertTrue(albumController.contains(
             "onVisualEffectsDestroy = visualEffectsController::onDestroy"
         ))
-        assertTrue(albumController.countMatches("BlurUtils::releaseAsync") == 1)
+        assertEquals(
+            "Unauthorized production BlurUtils.releaseAsync reference",
+            listOf(HOME_ALBUM_ART_CONTROLLER_PATH),
+            blurReleaseReferences
+        )
+        assertEquals(
+            "Blur release must only be coordinated by HomeMusicBlurResourceOwner",
+            List(3) { HOME_MUSIC_BLUR_RESOURCE_OWNER_PATH },
+            releaseInvocations
+        )
+        assertTrue(albumController.contains("requestBlurRelease = BlurUtils::releaseAsync"))
         assertFalse(albumController.contains("cancelAuraWork ="))
         assertFalse(albumController.contains("cancelPaletteWork ="))
         assertFalse(blurResourceOwner.contains("\n    constructor("))
@@ -254,4 +272,32 @@ class HomeMusicBackdropIntegrationContractTest {
 
     private fun String.countMatches(value: String): Int =
         windowed(value.length).count { it == value }
+
+    private fun productionKotlinSources(): List<ProductionSource> {
+        val root = File("src/main/java")
+        return root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .map { file ->
+                ProductionSource(
+                    path = file.relativeTo(root).invariantSeparatorsPath,
+                    contents = file.readText()
+                )
+            }
+            .sortedBy(ProductionSource::path)
+            .toList()
+    }
+
+    private data class ProductionSource(
+        val path: String,
+        val contents: String
+    )
+
+    private companion object {
+        const val HOME_ALBUM_ART_CONTROLLER_PATH =
+            "com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
+        const val HOME_MUSIC_BLUR_RESOURCE_OWNER_PATH =
+            "com/ruben/launcherruby/ui/home/music/HomeMusicBlurResourceOwner.kt"
+        val BLUR_RELEASE_REFERENCE = Regex("""BlurUtils\s*(?:::|\.)\s*releaseAsync""")
+        val RELEASE_CALLBACK_INVOCATION = Regex("""requestBlurRelease\s*\(\s*\)""")
+    }
 }

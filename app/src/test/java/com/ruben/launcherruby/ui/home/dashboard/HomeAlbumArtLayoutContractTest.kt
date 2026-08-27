@@ -88,6 +88,75 @@ class HomeAlbumArtLayoutContractTest {
     }
 
     @Test
+    fun albumArtControllerPreservesAuraDelegationGatesAndCallbacks() {
+        val aura = kotlinBlock(controllerSource(), "private fun aplicarEfectoAura(")
+
+        assertKotlinContains(
+            aura,
+            """
+                if (
+                    presentationLifecycle.allowsDecorativeWork &&
+                    decorativeEffectsAllowed() &&
+                    prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC &&
+                    prefsCache.motion.glow
+                ) {
+                    visualEffectsController.requestAura(
+                        identity = artworkIdentity(bitmap),
+                        produce = { BlurUtils.createGlassmorphismAura(appContext, bitmap) },
+                        canDeliver = { presentationLifecycle.allowsDecorativeWork },
+                        onReady = { blurred -> views.albumGlowView?.setImageBitmap(blurred) }
+                    )
+                } else {
+                    visualEffectsController.cancelAura()
+                    views.albumGlowView?.setImageDrawable(null)
+                }
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun albumArtControllerPreservesPaletteDelegationGatesAndCallbacks() {
+        val controller = controllerSource()
+        val processArtwork = kotlinBlock(controller, "private fun processArtwork(")
+        val dynamicBackground = kotlinBlock(controller, "private fun aplicarFondoDinamico(")
+
+        assertKotlinContains(
+            processArtwork,
+            """
+                if (state.esCaratulaParaPalette && prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC) {
+                    aplicarFondoDinamico(bitmap)
+                } else {
+                    visualEffectsController.cancelPalette()
+            """.trimIndent()
+        )
+        assertKotlinContains(
+            dynamicBackground,
+            """
+                if (!presentationLifecycle.allowsDecorativeWork) return
+                visualEffectsController.requestPalette(
+                    identity = artworkIdentity(bitmap),
+                    produce = { HomePaletteExtractor.extract(bitmap) },
+                    canDeliver = {
+                        !isActivityDestroyed() &&
+                            latestPublication.state.esCaratulaParaPalette &&
+                            presentationLifecycle.allowsDecorativeWork
+                    },
+                    onReady = ::aplicarPaletteResult
+                )
+            """.trimIndent()
+        )
+        assertKotlinContains(
+            controller,
+            """
+                private fun artworkIdentity(bitmap: Bitmap) = ArtworkIdentity(
+                    bitmapIdentity = System.identityHashCode(bitmap),
+                    generationId = bitmap.generationId
+                )
+            """.trimIndent()
+        )
+    }
+
+    @Test
     fun trimMemoryDoesNotRecycleVisibleViewBitmaps() {
         val trimMemory = controllerSource()
             .substringAfter("fun onTrimMemory()")
@@ -117,6 +186,35 @@ class HomeAlbumArtLayoutContractTest {
     private fun coordinatorSource(): String = File(
         "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtAsyncCoordinator.kt"
     ).readText()
+
+    private fun assertKotlinContains(source: String, expected: String) {
+        assertTrue(
+            "Missing Kotlin contract: $expected",
+            source.withoutWhitespace().contains(expected.withoutWhitespace())
+        )
+    }
+
+    private fun kotlinBlock(source: String, marker: String): String {
+        val markerIndex = source.indexOf(marker)
+        require(markerIndex >= 0) { "Missing Kotlin block $marker" }
+        val openingBrace = source.indexOf('{', markerIndex)
+        require(openingBrace >= 0) { "Missing opening brace for $marker" }
+        var depth = 0
+        var index = openingBrace
+        while (index < source.length) {
+            when (source[index]) {
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) return source.substring(openingBrace + 1, index)
+                }
+            }
+            index++
+        }
+        error("Unclosed Kotlin block $marker")
+    }
+
+    private fun String.withoutWhitespace(): String = filterNot(Char::isWhitespace)
 
     private fun openingTag(layout: String, id: String): String {
         val marker = "android:id=\"@+id/$id\""
