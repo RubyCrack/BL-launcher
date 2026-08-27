@@ -3,14 +3,22 @@ package com.ruben.launcherruby.ui.home.music
 import android.graphics.Bitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.ArrayDeque
+import java.util.concurrent.Executors
+import kotlin.coroutines.CoroutineContext
 
 class HomeAlbumArtVisualEffectsControllerTest {
 
@@ -90,6 +98,129 @@ class HomeAlbumArtVisualEffectsControllerTest {
         assertEquals(2, extractions)
     }
 
+    @Test fun cancellingPaletteRejectsNonCooperativeResultBeforeItCanCache() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val delivered = mutableListOf<HomePaletteExtractor.Result>()
+        val stale = HomePaletteExtractor.Result(1, 2, null)
+        val fresh = HomePaletteExtractor.Result(3, 4, null)
+        var extractions = 0
+        val identity = ArtworkIdentity(1, 1)
+        val controller = controller()
+
+        controller.requestPalette(
+            identity = identity,
+            produce = {
+                withContext(NonCancellable) {
+                    started.complete(Unit)
+                    release.await()
+                    stale
+                }
+            },
+            canDeliver = { true },
+            onReady = delivered::add
+        )
+        started.await()
+        controller.cancelPalette()
+        release.complete(Unit)
+        yield()
+
+        controller.requestPalette(
+            identity = identity,
+            produce = { extractions++; fresh },
+            canDeliver = { true },
+            onReady = delivered::add
+        )
+        yield()
+
+        assertEquals(1, extractions)
+        assertEquals(listOf(fresh), delivered)
+    }
+
+    @Test fun cachedPaletteCallbackIsRejectedAfterDestroy() = runBlocking {
+        val deliveryDispatcher = QueuedDispatcher()
+        val delivered = mutableListOf<HomePaletteExtractor.Result>()
+        val result = HomePaletteExtractor.Result(1, 2, null)
+        val identity = ArtworkIdentity(1, 1)
+        val controller = controller(deliveryDispatcher = deliveryDispatcher)
+
+        controller.requestPalette(
+            identity = identity,
+            produce = { result },
+            canDeliver = { true },
+            onReady = {}
+        )
+        deliveryDispatcher.runAll()
+        controller.requestPalette(
+            identity = identity,
+            produce = { error("cached palette should not extract") },
+            canDeliver = { true },
+            onReady = delivered::add
+        )
+        controller.onDestroy()
+        deliveryDispatcher.runAll()
+
+        assertTrue(delivered.isEmpty())
+    }
+
+    @Test fun producerAndCallbackUseTheirInjectedDispatchers() = runBlocking {
+        val workerDispatcher = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "album-art-worker")
+        }.asCoroutineDispatcher()
+        val deliveryDispatcher = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "album-art-delivery")
+        }.asCoroutineDispatcher()
+        try {
+            val workerThread = CompletableDeferred<String>()
+            val deliveryThread = CompletableDeferred<String>()
+            val controller = controller(
+                workerDispatcher = workerDispatcher,
+                deliveryDispatcher = deliveryDispatcher
+            )
+
+            controller.requestPalette(
+                identity = ArtworkIdentity(1, 1),
+                produce = {
+                    workerThread.complete(Thread.currentThread().name)
+                    HomePaletteExtractor.Result(1, 2, null)
+                },
+                canDeliver = { true },
+                onReady = { deliveryThread.complete(Thread.currentThread().name) }
+            )
+
+            assertTrue(workerThread.await().startsWith("album-art-worker"))
+            assertTrue(deliveryThread.await().startsWith("album-art-delivery"))
+        } finally {
+            workerDispatcher.close()
+            deliveryDispatcher.close()
+        }
+    }
+
+    @Test fun errorFromProducerIsNotConvertedToEmptyResult() = runBlocking {
+        val expected = AssertionError("fatal")
+        val reported = CompletableDeferred<Throwable>()
+        val controller = controller(
+            scope = CoroutineScope(
+                SupervisorJob() + Dispatchers.Unconfined + CoroutineExceptionHandler { _, error ->
+                    reported.complete(error)
+                }
+            )
+        )
+
+        controller.requestPalette(
+            identity = ArtworkIdentity(1, 1),
+            produce = { throw expected },
+            canDeliver = { true },
+            onReady = {}
+        )
+        yield()
+
+        assertTrue(reported.isCompleted)
+        val actual = reported.await()
+        assertTrue(actual is AssertionError)
+        assertEquals(expected.message, actual.message)
+    }
+
     @Test fun cancellationExceptionDoesNotDeliverAura() = runBlocking {
         val delivered = mutableListOf<Bitmap>()
         val controller = controller()
@@ -120,9 +251,21 @@ class HomeAlbumArtVisualEffectsControllerTest {
         assertEquals(0, extractions)
     }
 
-    private fun controller() = HomeAlbumArtVisualEffectsController(
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-        workerDispatcher = Dispatchers.Unconfined,
-        deliveryDispatcher = Dispatchers.Unconfined
-    )
+    private fun controller(
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        workerDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        deliveryDispatcher: CoroutineDispatcher = Dispatchers.Unconfined
+    ) = HomeAlbumArtVisualEffectsController(scope, workerDispatcher, deliveryDispatcher)
+
+    private class QueuedDispatcher : CoroutineDispatcher() {
+        private val tasks = ArrayDeque<Runnable>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            tasks.addLast(block)
+        }
+
+        fun runAll() {
+            while (tasks.isNotEmpty()) tasks.removeFirst().run()
+        }
+    }
 }

@@ -19,6 +19,23 @@ class HomeAlbumArtVisualEffectsStateTest {
     }
 
     @Test
+    fun cancellingSlotInvalidatesOnlyThatSlot() {
+        val state = HomeAlbumArtVisualEffectsState()
+        val aura = requireNotNull(state.beginAura(ArtworkIdentity(1, 1)))
+        val palette = state.beginPalette(ArtworkIdentity(1, 1)) as HomeAlbumArtPaletteRequest.Start
+
+        state.cancel(HomeAlbumArtVisualEffectSlot.AURA)
+
+        assertFalse(state.isCurrent(aura))
+        assertTrue(state.isCurrent(palette.ticket))
+
+        state.cancel(HomeAlbumArtVisualEffectSlot.PALETTE)
+
+        assertFalse(state.isCurrent(palette.ticket))
+        assertFalse(state.completePalette(palette.ticket, HomePaletteExtractor.Result(1, 2, null)))
+    }
+
+    @Test
     fun completedPaletteIsReturnedFromSingleEntryCache() {
         val state = HomeAlbumArtVisualEffectsState()
         val identity = ArtworkIdentity(1, 1)

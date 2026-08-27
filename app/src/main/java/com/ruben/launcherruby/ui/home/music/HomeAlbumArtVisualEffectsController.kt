@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.music
 
 import android.graphics.Bitmap
+import androidx.annotation.MainThread
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -9,6 +10,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Coordinates decorative album-art work owned by [HomeAlbumArtController].
+ *
+ * Integration invokes every mutable entry point from `lifecycleScope` on Main. Producers run on
+ * [workerDispatcher]; ticket validation, [HomeAlbumArtVisualEffectsState.completePalette], and
+ * callbacks run on [deliveryDispatcher], which is Main in production.
+ */
 internal class HomeAlbumArtVisualEffectsController(
     private val scope: CoroutineScope,
     private val workerDispatcher: CoroutineDispatcher = DispatcherProvider.default,
@@ -22,6 +30,7 @@ internal class HomeAlbumArtVisualEffectsController(
     private var cachedPaletteDeliveryGeneration = 0L
     private var destroyed = false
 
+    @MainThread
     fun requestAura(
         identity: ArtworkIdentity,
         produce: suspend () -> Bitmap?,
@@ -47,6 +56,7 @@ internal class HomeAlbumArtVisualEffectsController(
         }
     }
 
+    @MainThread
     fun requestPalette(
         identity: ArtworkIdentity,
         produce: suspend () -> HomePaletteExtractor.Result?,
@@ -70,9 +80,12 @@ internal class HomeAlbumArtVisualEffectsController(
                         val result = runSafely(null) {
                             withContext(workerDispatcher) { produce() }
                         } ?: return@launch
-                        if (!state.completePalette(ticket, result)) return@launch
                         withContext(deliveryDispatcher) {
-                            if (paletteTicket === ticket && state.isCurrent(ticket) && canDeliver()) {
+                            if (
+                                paletteTicket === ticket &&
+                                state.completePalette(ticket, result) &&
+                                canDeliver()
+                            ) {
                                 onReady(result)
                             }
                         }
@@ -86,35 +99,43 @@ internal class HomeAlbumArtVisualEffectsController(
         }
     }
 
+    @MainThread
     fun cancelAura() {
+        state.cancel(HomeAlbumArtVisualEffectSlot.AURA)
         auraTicket = null
         auraJob?.cancel()
         auraJob = null
     }
 
+    @MainThread
     fun cancelPalette() {
+        state.cancel(HomeAlbumArtVisualEffectSlot.PALETTE)
         paletteTicket = null
         cachedPaletteDeliveryGeneration++
         paletteJob?.cancel()
         paletteJob = null
     }
 
+    @MainThread
     fun onPause() {
         state.onPause()
         cancelAura()
         cancelPalette()
     }
 
+    @MainThread
     fun onResume() {
         state.onResume()
     }
 
+    @MainThread
     fun onMemoryPressure() {
         state.onMemoryPressure()
         cancelAura()
         cancelPalette()
     }
 
+    @MainThread
     fun onDestroy() {
         destroyed = true
         state.onDestroy()
@@ -137,7 +158,9 @@ internal class HomeAlbumArtVisualEffectsController(
     }
 
     private suspend fun <T> runSafely(defaultValue: T, operation: suspend () -> T): T =
-        runCatching { operation() }.getOrElse { error ->
+        try {
+            operation()
+        } catch (error: Exception) {
             if (error is CancellationException) throw error
             defaultValue
         }

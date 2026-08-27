@@ -63,6 +63,13 @@ internal class HomeAlbumArtVisualEffectsState {
         return true
     }
 
+    fun cancel(slot: HomeAlbumArtVisualEffectSlot) {
+        when (slot) {
+            HomeAlbumArtVisualEffectSlot.AURA -> auraGeneration++
+            HomeAlbumArtVisualEffectSlot.PALETTE -> paletteGeneration++
+        }
+    }
+
     fun onPause() {
         if (destroyed) return
         active = false
@@ -87,8 +94,8 @@ internal class HomeAlbumArtVisualEffectsState {
     }
 
     private fun invalidateWork() {
-        auraGeneration++
-        paletteGeneration++
+        cancel(HomeAlbumArtVisualEffectSlot.AURA)
+        cancel(HomeAlbumArtVisualEffectSlot.PALETTE)
     }
 
     private fun clearCache() {
