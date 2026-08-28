@@ -188,7 +188,7 @@ class HomeMusicBackdropIntegrationContractTest {
         val productionSources = productionKotlinSources()
         val blurReleaseReferences = blurReleaseOwnershipSites(productionSources)
             .map(BlurReleaseSite::path)
-        val releaseInvocations = releaseCallbackInvocationPaths(productionSources)
+        val releaseInvocations = resourceOwnerReleaseCallbackInvocationPaths(productionSources)
 
         assertTrue(albumController.contains("private val blurResourceOwner = HomeMusicBlurResourceOwner("))
         assertTrue(trim.contains("blurResourceOwner.onUiHidden()"))
@@ -238,17 +238,28 @@ class HomeMusicBackdropIntegrationContractTest {
             "baselineProfile",
             "baselineProfileRelease"
         )
+        val sourceLanguages = listOf("java", "kotlin")
 
         try {
             (productionSourceSets + nonProductionSourceSets).forEach { sourceSet ->
-                val source = sourceRoot.resolve("$sourceSet/java/sample/Mutation.kt")
-                requireNotNull(source.parentFile).mkdirs()
-                source.writeText("object Mutation { fun release() = BlurUtils.releaseAsync() }")
+                sourceLanguages.forEach { language ->
+                    val source = sourceRoot.resolve(
+                        "$sourceSet/$language/sample/${language}Mutation.kt"
+                    )
+                    requireNotNull(source.parentFile).mkdirs()
+                    source.writeText(
+                        "object Mutation { fun release() = BlurUtils.releaseAsync() }"
+                    )
+                }
             }
 
             val productionSources = productionKotlinSources(sourceRoot)
             val expectedPaths = productionSourceSets
-                .map { "$it/java/sample/Mutation.kt" }
+                .flatMap { sourceSet ->
+                    sourceLanguages.map { language ->
+                        "$sourceSet/$language/sample/${language}Mutation.kt"
+                    }
+                }
                 .sorted()
 
             assertEquals(expectedPaths, productionSources.map(ProductionSource::path))
@@ -321,6 +332,43 @@ class HomeMusicBackdropIntegrationContractTest {
     }
 
     @Test
+    fun blurReleaseScannerPreservesExecutableRegularAndRawStringInterpolations() {
+        val tripleQuote = "\"\"\""
+        val mutations = linkedMapOf(
+            "regular qualified interpolation" to
+                "val text = \"prefix \${run { BlurUtils.releaseAsync() }} suffix\"",
+            "raw aliased interpolation" to """
+                import com.ruben.launcherruby.ui.views.BlurUtils.releaseAsync as releaseBlur
+                val text = ${tripleQuote}prefix ${'$'}{run { releaseBlur() }} suffix${tripleQuote}
+            """.trimIndent()
+        )
+
+        mutations.forEach { (label, contents) ->
+            val sites = blurReleaseOwnershipSites(
+                listOf(ProductionSource("release/kotlin/sample/Mutation.kt", contents))
+            )
+
+            assertEquals("Interpolation mutation not detected: $label", 1, sites.size)
+        }
+    }
+
+    @Test
+    fun resourceOwnerReleaseCountIgnoresUnrelatedSameNamedCalls() {
+        val productionSources = productionKotlinSources() + ProductionSource(
+            path = "debug/kotlin/sample/Unrelated.kt",
+            contents = """
+                fun requestBlurRelease() = Unit
+                fun unrelated() = requestBlurRelease()
+            """.trimIndent()
+        )
+
+        assertEquals(
+            List(3) { HOME_MUSIC_BLUR_RESOURCE_OWNER_PATH },
+            resourceOwnerReleaseCallbackInvocationPaths(productionSources)
+        )
+    }
+
+    @Test
     fun activityKeepsBackdropStateInsideAlbumControllerAndPerformanceNullable() {
         val initViews = kotlinBlock(homeActivity, "private fun initViews()")
 
@@ -374,10 +422,12 @@ class HomeMusicBackdropIntegrationContractTest {
             .asSequence()
             .filter(File::isDirectory)
             .filter { classifySourceSet(it.name) == SourceSetClassification.PRODUCTION }
-            .map { sourceSet -> sourceSet.resolve("java") }
+            .flatMap { sourceSet ->
+                PRODUCTION_SOURCE_LANGUAGE_DIRS.asSequence().map(sourceSet::resolve)
+            }
             .filter(File::isDirectory)
-            .flatMap { javaRoot ->
-                javaRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .flatMap { languageRoot ->
+                languageRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }
             }
             .map { file ->
                 ProductionSource(
@@ -439,16 +489,23 @@ class HomeMusicBackdropIntegrationContractTest {
         offsets.sorted().map { offset -> BlurReleaseSite(source.path, offset) }
     }
 
-    private fun releaseCallbackInvocationPaths(sources: List<ProductionSource>): List<String> =
-        sources.flatMap { source ->
-            RELEASE_CALLBACK_INVOCATION.findAll(sanitizeKotlin(source.contents))
-                .map { source.path }
+    private fun resourceOwnerReleaseCallbackInvocationPaths(
+        sources: List<ProductionSource>
+    ): List<String> {
+        val owner = sources.single { it.path == HOME_MUSIC_BLUR_RESOURCE_OWNER_PATH }
+        val ownerClass = kotlinBlock(
+            sanitizeKotlin(owner.contents),
+            "internal class HomeMusicBlurResourceOwner("
+        )
+        return RESOURCE_OWNER_LIFECYCLE_METHODS.flatMap { marker ->
+            RELEASE_CALLBACK_INVOCATION.findAll(kotlinBlock(ownerClass, marker))
+                .map { owner.path }
                 .toList()
         }
+    }
 
     private fun sanitizeKotlin(source: String): String {
         val sanitized = source.toCharArray()
-        var index = 0
 
         fun mask(position: Int) {
             if (sanitized[position] != '\n' && sanitized[position] != '\r') {
@@ -461,57 +518,108 @@ class HomeMusicBackdropIntegrationContractTest {
             mask(position + 1)
         }
 
-        while (index < source.length) {
-            when {
-                source.startsWith("//", index) -> {
-                    while (index < source.length && source[index] != '\n') {
-                        mask(index++)
-                    }
-                }
-                source.startsWith("/*", index) -> {
-                    var depth = 1
-                    maskPair(index)
-                    index += 2
-                    while (index < source.length && depth > 0) {
-                        when {
-                            source.startsWith("/*", index) -> {
-                                depth++
-                                maskPair(index)
-                                index += 2
-                            }
-                            source.startsWith("*/", index) -> {
-                                depth--
-                                maskPair(index)
-                                index += 2
-                            }
-                            else -> mask(index++)
-                        }
-                    }
-                }
-                source.startsWith("\"\"\"", index) -> {
-                    repeat(3) { mask(index++) }
-                    while (index < source.length && !source.startsWith("\"\"\"", index)) {
-                        mask(index++)
-                    }
-                    if (index < source.length) repeat(3) { mask(index++) }
-                }
-                source[index] == '"' || source[index] == '\'' -> {
-                    val delimiter = source[index]
-                    mask(index++)
-                    var escaped = false
-                    while (index < source.length) {
-                        val character = source[index]
-                        mask(index++)
-                        when {
-                            escaped -> escaped = false
-                            character == '\\' -> escaped = true
-                            character == delimiter -> break
-                        }
-                    }
-                }
-                else -> index++
-            }
+        fun maskLineComment(start: Int): Int {
+            var index = start
+            while (index < source.length && source[index] != '\n') mask(index++)
+            return index
         }
+
+        fun maskBlockComment(start: Int): Int {
+            var depth = 1
+            var index = start
+            maskPair(index)
+            index += 2
+            while (index < source.length && depth > 0) {
+                when {
+                    source.startsWith("/*", index) -> {
+                        depth++
+                        maskPair(index)
+                        index += 2
+                    }
+                    source.startsWith("*/", index) -> {
+                        depth--
+                        maskPair(index)
+                        index += 2
+                    }
+                    else -> mask(index++)
+                }
+            }
+            return index
+        }
+
+        fun maskCharacterLiteral(start: Int): Int {
+            var index = start
+            mask(index++)
+            var escaped = false
+            while (index < source.length) {
+                val character = source[index]
+                mask(index++)
+                when {
+                    escaped -> escaped = false
+                    character == '\\' -> escaped = true
+                    character == '\'' -> break
+                }
+            }
+            return index
+        }
+
+        lateinit var sanitizeCode: (start: Int, stopAtInterpolationEnd: Boolean) -> Int
+        lateinit var maskString: (start: Int, raw: Boolean) -> Int
+
+        maskString = string@{ start, raw ->
+            val delimiterLength = if (raw) 3 else 1
+            var index = start
+            repeat(delimiterLength) { mask(index++) }
+            while (index < source.length) {
+                when {
+                    source.startsWith("\${", index) -> {
+                        mask(index)
+                        index = sanitizeCode(index + 2, true)
+                    }
+                    raw && source.startsWith("\"\"\"", index) -> {
+                        repeat(3) { mask(index++) }
+                        return@string index
+                    }
+                    !raw && source[index] == '"' -> {
+                        mask(index++)
+                        return@string index
+                    }
+                    !raw && source[index] == '\\' -> {
+                        mask(index++)
+                        if (index < source.length) mask(index++)
+                    }
+                    else -> mask(index++)
+                }
+            }
+            index
+        }
+
+        sanitizeCode = code@{ start, stopAtInterpolationEnd ->
+            var braceDepth = if (stopAtInterpolationEnd) 1 else 0
+            var index = start
+            while (index < source.length) {
+                when {
+                    source.startsWith("//", index) -> index = maskLineComment(index)
+                    source.startsWith("/*", index) -> index = maskBlockComment(index)
+                    source.startsWith("\"\"\"", index) -> index = maskString(index, true)
+                    source[index] == '"' -> index = maskString(index, false)
+                    source[index] == '\'' -> index = maskCharacterLiteral(index)
+                    stopAtInterpolationEnd && source[index] == '{' -> {
+                        braceDepth++
+                        index++
+                    }
+                    stopAtInterpolationEnd && source[index] == '}' -> {
+                        braceDepth--
+                        index++
+                        if (braceDepth == 0) return@code index
+                    }
+                    else -> index++
+                }
+            }
+            index
+        }
+
+        sanitizeCode(0, false)
         return String(sanitized)
     }
 
@@ -548,6 +656,12 @@ class HomeMusicBackdropIntegrationContractTest {
             "testFixtures",
             "benchmark",
             "baselineProfile"
+        )
+        val PRODUCTION_SOURCE_LANGUAGE_DIRS = listOf("java", "kotlin")
+        val RESOURCE_OWNER_LIFECYCLE_METHODS = listOf(
+            "fun onUiHidden()",
+            "fun onLowMemory()",
+            "fun onDestroy()"
         )
         val KOTLIN_IMPORT = Regex(
             """(?m)^[\t ]*import[\t ]+""" +
