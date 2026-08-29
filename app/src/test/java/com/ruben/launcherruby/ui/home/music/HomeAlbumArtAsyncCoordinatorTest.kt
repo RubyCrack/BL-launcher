@@ -50,13 +50,21 @@ class HomeAlbumArtAsyncCoordinatorTest {
 
     @Test fun duplicateRadioRequestStartsOnlyOneLoad() = runBlocking {
         val loading = CompletableDeferred<Drawable?>()
+        val started = CompletableDeferred<Unit>()
         var loads = 0
         val request = radioRequest(revision = 1L)
-        val coordinator = coordinator(loadRadioIcon = { loads++; loading.await() })
+        val coordinator = coordinator(
+            loadRadioIcon = {
+                loads++
+                started.complete(Unit)
+                loading.await()
+            }
+        )
 
         coordinator.requestRadioIcon(request, canDeliver = { true }) { }
         coordinator.requestRadioIcon(request, canDeliver = { true }) { }
 
+        started.await()
         assertEquals(1, loads)
         assertTrue(loading.complete(null))
     }
