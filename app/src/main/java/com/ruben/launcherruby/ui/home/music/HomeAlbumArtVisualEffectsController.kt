@@ -3,6 +3,9 @@ package com.ruben.launcherruby.ui.home.music
 import android.graphics.Bitmap
 import androidx.annotation.MainThread
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.ui.views.BlurOperationDispatcher
+import com.ruben.launcherruby.ui.views.BlurOperationHandle
+import com.ruben.launcherruby.ui.views.BlurUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -21,9 +24,10 @@ internal class HomeAlbumArtVisualEffectsController(
     private val scope: CoroutineScope,
     private val workerDispatcher: CoroutineDispatcher = DispatcherProvider.default,
     private val deliveryDispatcher: CoroutineDispatcher = DispatcherProvider.mainImmediate,
+    private val blurOperations: BlurOperationDispatcher = BlurUtils.operationDispatcher,
     private val state: HomeAlbumArtVisualEffectsState = HomeAlbumArtVisualEffectsState()
 ) {
-    private var auraJob: Job? = null
+    private var auraOperation: BlurOperationHandle? = null
     private var paletteJob: Job? = null
     private var auraTicket: HomeAlbumArtVisualEffectTicket? = null
     private var paletteTicket: HomeAlbumArtVisualEffectTicket? = null
@@ -39,19 +43,16 @@ internal class HomeAlbumArtVisualEffectsController(
     ) {
         val ticket = state.beginAura(identity) ?: return
         auraTicket = ticket
-        auraJob?.cancel()
-        auraJob = scope.launch {
-            try {
-                val aura = runSafely(null) {
-                    withContext(workerDispatcher) { produce() }
-                } ?: return@launch
-                withContext(deliveryDispatcher) {
-                    if (auraTicket === ticket && state.isCurrent(ticket) && canDeliver()) {
-                        onReady(aura)
-                    }
+        auraOperation?.cancel()
+        auraOperation = blurOperations.submit(onFailure = ::reportFailure) {
+            val aura = runSafely(null) {
+                withContext(workerDispatcher) { produce() }
+            } ?: return@submit
+            ensureActive()
+            withContext(deliveryDispatcher) {
+                if (auraTicket === ticket && state.isCurrent(ticket) && canDeliver()) {
+                    onReady(aura)
                 }
-            } finally {
-                if (auraTicket === ticket) auraJob = null
             }
         }
     }
@@ -103,8 +104,8 @@ internal class HomeAlbumArtVisualEffectsController(
     fun cancelAura() {
         state.cancel(HomeAlbumArtVisualEffectSlot.AURA)
         auraTicket = null
-        auraJob?.cancel()
-        auraJob = null
+        auraOperation?.cancel()
+        auraOperation = null
     }
 
     @MainThread
@@ -164,4 +165,8 @@ internal class HomeAlbumArtVisualEffectsController(
             if (error is CancellationException) throw error
             defaultValue
         }
+
+    private fun reportFailure(failure: Throwable) {
+        scope.launch(deliveryDispatcher) { throw failure }
+    }
 }

@@ -104,7 +104,10 @@ class HomeAlbumArtLayoutContractTest {
                         identity = artworkIdentity(bitmap),
                         produce = { BlurUtils.createGlassmorphismAura(appContext, bitmap) },
                         canDeliver = { presentationLifecycle.allowsDecorativeWork },
-                        onReady = { blurred -> views.albumGlowView?.setImageBitmap(blurred) }
+                        onReady = { blurred ->
+                            views.albumGlowView?.setImageBitmap(blurred)
+                            BlurUtils.markGlassmorphismAuraPresented(blurred)
+                        }
                     )
                 } else {
                     visualEffectsController.cancelAura()

@@ -22,7 +22,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 object BlurUtils {
     private val lock = Any()
     private val SCALE_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val releaseDispatcher = BlurResourceReleaseDispatcher(
+    internal val operationDispatcher = BlurOperationDispatcher(
         dispatcher = DispatcherProvider.default,
         release = ::releaseNow
     )
@@ -34,20 +34,20 @@ object BlurUtils {
     private var cachedDownscaled: Bitmap? = null
     
     // Double-buffering para los bitmaps de salida y engañar a setImageBitmap
-    private var outputIndex = 0
+    private val auraBufferState = BlurAuraBufferState()
     private var outputBitmaps: Array<Bitmap>? = null
 
     /**
      * Solicita fuera de Main la liberacion del contexto RenderScript y de los bitmaps cacheados.
-     * El dispatcher vive con el proceso y [releaseNow] comparte el lock de los productores, por
-     * lo que una Activity nueva puede reconstruir los recursos de forma segura.
+     * El dispatcher vive con el proceso y comparte una cola FIFO con todos los productores. La
+     * liberacion queda detras del trabajo ya iniciado y delante de cualquier solicitud posterior.
      *
      * NO recicla los outputBitmaps: uno puede estar mostrándose en un ImageView (reciclarlo
      * provocaría "trying to use a recycled bitmap"). Soltamos la referencia y deja que el GC
      * lo libere cuando el view deje de usarlo.
      */
     fun releaseAsync() {
-        releaseDispatcher.request()
+        operationDispatcher.requestRelease()
     }
 
     private fun releaseNow() {
@@ -55,11 +55,11 @@ object BlurUtils {
             releaseRenderScriptResources()
             cachedDownscaled = null
             outputBitmaps = null
-            outputIndex = 0
+            auraBufferState.reset()
         }
     }
 
-    fun createGlassmorphismAura(context: Context, original: Bitmap): Bitmap? {
+    internal fun createGlassmorphismAura(context: Context, original: Bitmap): Bitmap? {
         if (original.width == 0 || original.height == 0) return null
 
         synchronized(lock) {
@@ -74,7 +74,14 @@ object BlurUtils {
         }
     }
 
-    fun createMusicBackdrop(context: Context, original: Bitmap): Bitmap? {
+    internal fun markGlassmorphismAuraPresented(aura: Bitmap) {
+        synchronized(lock) {
+            val index = outputBitmaps?.indexOfFirst { it === aura } ?: -1
+            if (index >= 0) auraBufferState.markPresented(index)
+        }
+    }
+
+    internal fun createMusicBackdrop(context: Context, original: Bitmap): Bitmap? {
         if (original.width == 0 || original.height == 0) return null
 
         synchronized(lock) {
@@ -120,8 +127,7 @@ object BlurUtils {
     ): Bitmap {
         ensureRenderScript(context, downscaled)
 
-        outputIndex = (outputIndex + 1) % 2
-        val currentOutput = outputs[outputIndex]
+        val currentOutput = outputs[auraBufferState.nextCandidateIndex()]
         renderBlur(downscaled)
         checkNotNull(allocOut).copyTo(currentOutput)
         return currentOutput

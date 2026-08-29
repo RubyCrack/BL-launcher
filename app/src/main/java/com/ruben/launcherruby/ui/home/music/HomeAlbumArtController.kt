@@ -25,9 +25,10 @@ import com.ruben.launcherruby.ui.home.HomeViews
 /**
  * HomeAlbumArtController — gestiona el ciclo de vida de la carátula musical.
  *
- * Extraído de HomeActivity (paso 3 del troceado) para aislar:
- *   - 9 variables de estado (palette cache, fallback job, aura blur, hasRealAlbumArt…)
- *   - 11 funciones (actualizarCaratula, aplicarFondoDinamico, aplicarEfectoAura, …)
+ * Extraído de HomeActivity (paso 3 del troceado) para aislar la publicación y presentación de
+ * carátula. El trabajo/cache de aura y Palette pertenece a [HomeAlbumArtVisualEffectsController],
+ * el backdrop a [HomeMusicBackdropController] y la liberación global a
+ * [HomeMusicBlurResourceOwner].
  *
  * Entrada pública:
  *   - [onMusicPublication]: llamar desde el collector de artworkPublicationFlow.
@@ -383,7 +384,10 @@ class HomeAlbumArtController(
                 identity = artworkIdentity(bitmap),
                 produce = { BlurUtils.createGlassmorphismAura(appContext, bitmap) },
                 canDeliver = { presentationLifecycle.allowsDecorativeWork },
-                onReady = { blurred -> views.albumGlowView?.setImageBitmap(blurred) }
+                onReady = { blurred ->
+                    views.albumGlowView?.setImageBitmap(blurred)
+                    BlurUtils.markGlassmorphismAuraPresented(blurred)
+                }
             )
         } else {
             visualEffectsController.cancelAura()

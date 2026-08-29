@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.music
 
 import android.graphics.Bitmap
+import com.ruben.launcherruby.ui.views.BlurOperationDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -21,6 +22,30 @@ import java.util.concurrent.Executors
 import kotlin.coroutines.CoroutineContext
 
 class HomeAlbumArtVisualEffectsControllerTest {
+
+    @Test fun queuedObsoleteAuraProducerCannotEnterBlurWork() = runBlocking {
+        val blurDispatcher = QueuedDispatcher()
+        val blurOperations = BlurOperationDispatcher(blurDispatcher) {}
+        val mutations = mutableListOf<String>()
+        val controller = controller(blurOperations = blurOperations)
+
+        controller.requestAura(
+            identity = ArtworkIdentity(1, 1),
+            produce = { mutations += "obsolete"; null },
+            canDeliver = { true },
+            onReady = {}
+        )
+        controller.requestAura(
+            identity = ArtworkIdentity(2, 1),
+            produce = { mutations += "current"; null },
+            canDeliver = { true },
+            onReady = {}
+        )
+
+        blurDispatcher.runAll()
+
+        assertEquals(listOf("current"), mutations)
+    }
 
     @Test fun replacingAuraCancelsPreviousProducer() = runBlocking {
         val suspended = CompletableDeferred<Bitmap?>()
@@ -163,6 +188,38 @@ class HomeAlbumArtVisualEffectsControllerTest {
         assertTrue(delivered.isEmpty())
     }
 
+    @Test fun newerPaletteRequestRejectsQueuedCachedDelivery() = runBlocking {
+        val deliveryDispatcher = QueuedDispatcher()
+        val delivered = mutableListOf<HomePaletteExtractor.Result>()
+        val cached = HomePaletteExtractor.Result(1, 2, null)
+        val fresh = HomePaletteExtractor.Result(3, 4, null)
+        val controller = controller(deliveryDispatcher = deliveryDispatcher)
+
+        controller.requestPalette(
+            identity = ArtworkIdentity(1, 1),
+            produce = { cached },
+            canDeliver = { true },
+            onReady = {}
+        )
+        deliveryDispatcher.runAll()
+        controller.requestPalette(
+            identity = ArtworkIdentity(1, 1),
+            produce = { error("cached palette should not extract") },
+            canDeliver = { true },
+            onReady = delivered::add
+        )
+        controller.requestPalette(
+            identity = ArtworkIdentity(2, 1),
+            produce = { fresh },
+            canDeliver = { true },
+            onReady = delivered::add
+        )
+
+        deliveryDispatcher.runAll()
+
+        assertEquals(listOf(fresh), delivered)
+    }
+
     @Test fun producerAndCallbackUseTheirInjectedDispatchers() = runBlocking {
         val workerDispatcher = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "album-art-worker")
@@ -221,6 +278,35 @@ class HomeAlbumArtVisualEffectsControllerTest {
         assertEquals(expected.message, actual.message)
     }
 
+    @Test fun fatalAuraFailureIsReportedWithoutStoppingSerializedBlurWork() = runBlocking {
+        val blurDispatcher = QueuedDispatcher()
+        val events = mutableListOf<String>()
+        val reported = CompletableDeferred<Throwable>()
+        val scope = CoroutineScope(
+            SupervisorJob() + Dispatchers.Unconfined + CoroutineExceptionHandler { _, error ->
+                reported.complete(error)
+            }
+        )
+        val blurOperations = BlurOperationDispatcher(blurDispatcher) {}
+        val expected = AssertionError("aura-fatal")
+        val controller = controller(scope = scope, blurOperations = blurOperations)
+
+        controller.requestAura(
+            identity = ArtworkIdentity(1, 1),
+            produce = { throw expected },
+            canDeliver = { true },
+            onReady = {}
+        )
+        blurOperations.submit(onFailure = { throw it }) { events += "next" }
+
+        blurDispatcher.runAll()
+
+        val actual = reported.await()
+        assertTrue(actual is AssertionError)
+        assertEquals(expected.message, actual.message)
+        assertEquals(listOf("next"), events)
+    }
+
     @Test fun cancellationExceptionDoesNotDeliverAura() = runBlocking {
         val delivered = mutableListOf<Bitmap>()
         val controller = controller()
@@ -254,8 +340,14 @@ class HomeAlbumArtVisualEffectsControllerTest {
     private fun controller(
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         workerDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
-        deliveryDispatcher: CoroutineDispatcher = Dispatchers.Unconfined
-    ) = HomeAlbumArtVisualEffectsController(scope, workerDispatcher, deliveryDispatcher)
+        deliveryDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        blurOperations: BlurOperationDispatcher = BlurOperationDispatcher(Dispatchers.Unconfined) {}
+    ) = HomeAlbumArtVisualEffectsController(
+        scope = scope,
+        workerDispatcher = workerDispatcher,
+        deliveryDispatcher = deliveryDispatcher,
+        blurOperations = blurOperations
+    )
 
     private class QueuedDispatcher : CoroutineDispatcher() {
         private val tasks = ArrayDeque<Runnable>()

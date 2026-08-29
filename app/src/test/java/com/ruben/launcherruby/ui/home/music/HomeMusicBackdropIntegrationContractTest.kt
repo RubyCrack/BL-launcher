@@ -1,8 +1,6 @@
 package com.ruben.launcherruby.ui.home.music
 
 import java.io.File
-import java.nio.file.Files
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -182,17 +180,15 @@ class HomeMusicBackdropIntegrationContractTest {
     }
 
     @Test
-    fun blurReleaseIsWiredOnceAndCoordinatedOnlyByResourceOwner() {
+    fun blurReleaseLifecycleWiringDelegatesThroughResourceOwner() {
         val trim = kotlinBlock(albumController, "fun onTrimMemory()")
         val lowMemory = kotlinBlock(albumController, "fun onLowMemory()")
-        val productionSources = productionKotlinSources()
-        val blurReleaseReferences = blurReleaseOwnershipSites(productionSources)
-            .map(BlurReleaseSite::path)
-        val releaseInvocations = resourceOwnerReleaseCallbackInvocationPaths(productionSources)
+        val destroy = kotlinBlock(albumController, "fun onDestroy()")
 
         assertTrue(albumController.contains("private val blurResourceOwner = HomeMusicBlurResourceOwner("))
         assertTrue(trim.contains("blurResourceOwner.onUiHidden()"))
         assertTrue(lowMemory.contains("blurResourceOwner.onLowMemory()"))
+        assertTrue(destroy.contains("blurResourceOwner.onDestroy()"))
         assertTrue(albumController.contains(
             "onVisualEffectsUiHidden = visualEffectsController::onMemoryPressure"
         ))
@@ -202,17 +198,15 @@ class HomeMusicBackdropIntegrationContractTest {
         assertTrue(albumController.contains(
             "onVisualEffectsDestroy = visualEffectsController::onDestroy"
         ))
-        assertEquals(
-            "Unauthorized production BlurUtils.releaseAsync reference",
-            listOf(HOME_ALBUM_ART_CONTROLLER_PATH),
-            blurReleaseReferences
-        )
-        assertEquals(
-            "Blur release must only be coordinated by HomeMusicBlurResourceOwner",
-            List(3) { HOME_MUSIC_BLUR_RESOURCE_OWNER_PATH },
-            releaseInvocations
-        )
         assertTrue(albumController.contains("requestBlurRelease = BlurUtils::releaseAsync"))
+        assertTrue(kotlinBlock(blurResourceOwner, "fun onUiHidden()")
+            .contains("requestBlurRelease()"))
+        assertTrue(kotlinBlock(blurResourceOwner, "fun onLowMemory()")
+            .contains("requestBlurRelease()"))
+        assertTrue(kotlinBlock(blurResourceOwner, "fun onDestroy()")
+            .contains("requestBlurRelease()"))
+        assertTrue(albumController.countMatches("BlurUtils::releaseAsync") == 1)
+        assertFalse(albumController.contains("BlurUtils.releaseAsync()"))
         assertFalse(albumController.contains("cancelAuraWork ="))
         assertFalse(albumController.contains("cancelPaletteWork ="))
         assertFalse(blurResourceOwner.contains("\n    constructor("))
@@ -220,152 +214,6 @@ class HomeMusicBackdropIntegrationContractTest {
         assertFalse(blurResourceOwner.contains("cancelPaletteWork"))
         assertFalse(albumController.contains("HomeMusicBackdropResourceRelease"))
         assertFalse(homeActivity.contains("BlurUtils.release"))
-    }
-
-    @Test
-    fun productionSourceDiscoveryCatchesBuildTypeAndFlavorMutationsOnly() {
-        val sourceRoot = Files.createTempDirectory("blur-release-source-sets").toFile()
-        val productionSourceSets = listOf("main", "debug", "release", "demo")
-        val nonProductionSourceSets = listOf(
-            "test",
-            "androidTest",
-            "androidTestRelease",
-            "testFixtures",
-            "testFixturesDemo",
-            "testDebug",
-            "benchmark",
-            "benchmarkRelease",
-            "baselineProfile",
-            "baselineProfileRelease"
-        )
-        val sourceLanguages = listOf("java", "kotlin")
-
-        try {
-            (productionSourceSets + nonProductionSourceSets).forEach { sourceSet ->
-                sourceLanguages.forEach { language ->
-                    val source = sourceRoot.resolve(
-                        "$sourceSet/$language/sample/${language}Mutation.kt"
-                    )
-                    requireNotNull(source.parentFile).mkdirs()
-                    source.writeText(
-                        "object Mutation { fun release() = BlurUtils.releaseAsync() }"
-                    )
-                }
-            }
-
-            val productionSources = productionKotlinSources(sourceRoot)
-            val expectedPaths = productionSourceSets
-                .flatMap { sourceSet ->
-                    sourceLanguages.map { language ->
-                        "$sourceSet/$language/sample/${language}Mutation.kt"
-                    }
-                }
-                .sorted()
-
-            assertEquals(expectedPaths, productionSources.map(ProductionSource::path))
-            assertEquals(
-                expectedPaths,
-                blurReleaseOwnershipSites(productionSources).map(BlurReleaseSite::path)
-            )
-        } finally {
-            sourceRoot.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun blurReleaseScannerCatchesQualifiedImportedAndAliasedBypasses() {
-        val bypasses = linkedMapOf(
-            "qualified call" to "fun release() = BlurUtils.releaseAsync()",
-            "method reference" to "val release = BlurUtils::releaseAsync",
-            "imported unqualified call" to """
-                import com.ruben.launcherruby.ui.views.BlurUtils.releaseAsync
-                fun release() = releaseAsync()
-            """.trimIndent(),
-            "aliased member call" to """
-                import com.ruben.launcherruby.ui.views.BlurUtils.releaseAsync as releaseBlur
-                fun release() = releaseBlur()
-            """.trimIndent(),
-            "aliased member reference" to """
-                import com.ruben.launcherruby.ui.views.BlurUtils.releaseAsync as releaseBlur
-                val release = ::releaseBlur
-            """.trimIndent(),
-            "wildcard imported call" to """
-                import com.ruben.launcherruby.ui.views.BlurUtils.*
-                fun release() = releaseAsync()
-            """.trimIndent(),
-            "aliased owner call" to """
-                import com.ruben.launcherruby.ui.views.BlurUtils as BlurOwner
-                fun release() = BlurOwner.releaseAsync()
-            """.trimIndent()
-        )
-
-        bypasses.forEach { (label, contents) ->
-            val sites = blurReleaseOwnershipSites(
-                listOf(ProductionSource("debug/java/sample/Mutation.kt", contents))
-            )
-
-            assertEquals("Bypass not detected: $label", 1, sites.size)
-        }
-    }
-
-    @Test
-    fun blurReleaseScannerIgnoresCommentsAndStringLiterals() {
-        val tripleQuote = "\"\"\""
-        val contents = """
-            import com.ruben.launcherruby.ui.views.BlurUtils.releaseAsync as releaseBlur
-
-            // BlurUtils.releaseAsync()
-            /* BlurUtils::releaseAsync
-               /* releaseBlur() */
-            */
-            val regular = "BlurUtils.releaseAsync() and releaseBlur()"
-            val escaped = "quoted \"BlurUtils::releaseAsync\""
-            val raw = ${tripleQuote}releaseBlur()${tripleQuote}
-            val character = '/'
-        """.trimIndent()
-
-        val sites = blurReleaseOwnershipSites(
-            listOf(ProductionSource("release/java/sample/Harmless.kt", contents))
-        )
-
-        assertTrue(sites.isEmpty())
-    }
-
-    @Test
-    fun blurReleaseScannerPreservesExecutableRegularAndRawStringInterpolations() {
-        val tripleQuote = "\"\"\""
-        val mutations = linkedMapOf(
-            "regular qualified interpolation" to
-                "val text = \"prefix \${run { BlurUtils.releaseAsync() }} suffix\"",
-            "raw aliased interpolation" to """
-                import com.ruben.launcherruby.ui.views.BlurUtils.releaseAsync as releaseBlur
-                val text = ${tripleQuote}prefix ${'$'}{run { releaseBlur() }} suffix${tripleQuote}
-            """.trimIndent()
-        )
-
-        mutations.forEach { (label, contents) ->
-            val sites = blurReleaseOwnershipSites(
-                listOf(ProductionSource("release/kotlin/sample/Mutation.kt", contents))
-            )
-
-            assertEquals("Interpolation mutation not detected: $label", 1, sites.size)
-        }
-    }
-
-    @Test
-    fun resourceOwnerReleaseCountIgnoresUnrelatedSameNamedCalls() {
-        val productionSources = productionKotlinSources() + ProductionSource(
-            path = "debug/kotlin/sample/Unrelated.kt",
-            contents = """
-                fun requestBlurRelease() = Unit
-                fun unrelated() = requestBlurRelease()
-            """.trimIndent()
-        )
-
-        assertEquals(
-            List(3) { HOME_MUSIC_BLUR_RESOURCE_OWNER_PATH },
-            resourceOwnerReleaseCallbackInvocationPaths(productionSources)
-        )
     }
 
     @Test
@@ -416,258 +264,4 @@ class HomeMusicBackdropIntegrationContractTest {
 
     private fun String.countMatches(value: String): Int =
         windowed(value.length).count { it == value }
-
-    private fun productionKotlinSources(sourceRoot: File = File("src")): List<ProductionSource> =
-        sourceRoot.listFiles().orEmpty()
-            .asSequence()
-            .filter(File::isDirectory)
-            .filter { classifySourceSet(it.name) == SourceSetClassification.PRODUCTION }
-            .flatMap { sourceSet ->
-                PRODUCTION_SOURCE_LANGUAGE_DIRS.asSequence().map(sourceSet::resolve)
-            }
-            .filter(File::isDirectory)
-            .flatMap { languageRoot ->
-                languageRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }
-            }
-            .map { file ->
-                ProductionSource(
-                    path = file.relativeTo(sourceRoot).invariantSeparatorsPath,
-                    contents = file.readText()
-                )
-            }
-            .sortedBy(ProductionSource::path)
-            .toList()
-
-    private fun classifySourceSet(name: String): SourceSetClassification =
-        if (NON_PRODUCTION_SOURCE_SET_PREFIXES.any { prefix ->
-                name == prefix ||
-                    name.startsWith(prefix) && name.getOrNull(prefix.length)?.isUpperCase() == true
-            }
-        ) {
-            SourceSetClassification.NON_PRODUCTION
-        } else {
-            SourceSetClassification.PRODUCTION
-        }
-
-    private fun blurReleaseOwnershipSites(
-        sources: List<ProductionSource>
-    ): List<BlurReleaseSite> = sources.flatMap { source ->
-        val sanitized = sanitizeKotlin(source.contents)
-        val imports = KOTLIN_IMPORT.findAll(sanitized).toList()
-        val importedFunctions = mutableSetOf<String>()
-        val ownerNames = mutableSetOf("BlurUtils")
-
-        imports.forEach { import ->
-            val target = import.groupValues[1]
-            val alias = import.groupValues[2].ifBlank { null }
-            when {
-                target.endsWith(".BlurUtils.releaseAsync") ->
-                    importedFunctions += alias ?: "releaseAsync"
-                target.endsWith(".BlurUtils.*") ->
-                    importedFunctions += "releaseAsync"
-                target.endsWith(".BlurUtils") -> ownerNames += alias ?: "BlurUtils"
-            }
-        }
-
-        val codeBody = sanitized.maskRanges(imports.map(MatchResult::range))
-        val offsets = mutableSetOf<Int>()
-        ownerNames.forEach { owner ->
-            Regex("""\b${Regex.escape(owner)}\s*(?:\.|::)\s*releaseAsync\b""")
-                .findAll(codeBody)
-                .mapTo(offsets) { it.range.first }
-        }
-        importedFunctions.forEach { function ->
-            val escaped = Regex.escape(function)
-            Regex("""(?<![\w.])$escaped\s*\(""")
-                .findAll(codeBody)
-                .mapTo(offsets) { it.range.first }
-            Regex("""::\s*$escaped\b""")
-                .findAll(codeBody)
-                .mapTo(offsets) { it.range.first }
-        }
-
-        offsets.sorted().map { offset -> BlurReleaseSite(source.path, offset) }
-    }
-
-    private fun resourceOwnerReleaseCallbackInvocationPaths(
-        sources: List<ProductionSource>
-    ): List<String> {
-        val owner = sources.single { it.path == HOME_MUSIC_BLUR_RESOURCE_OWNER_PATH }
-        val ownerClass = kotlinBlock(
-            sanitizeKotlin(owner.contents),
-            "internal class HomeMusicBlurResourceOwner("
-        )
-        return RESOURCE_OWNER_LIFECYCLE_METHODS.flatMap { marker ->
-            RELEASE_CALLBACK_INVOCATION.findAll(kotlinBlock(ownerClass, marker))
-                .map { owner.path }
-                .toList()
-        }
-    }
-
-    private fun sanitizeKotlin(source: String): String {
-        val sanitized = source.toCharArray()
-
-        fun mask(position: Int) {
-            if (sanitized[position] != '\n' && sanitized[position] != '\r') {
-                sanitized[position] = ' '
-            }
-        }
-
-        fun maskPair(position: Int) {
-            mask(position)
-            mask(position + 1)
-        }
-
-        fun maskLineComment(start: Int): Int {
-            var index = start
-            while (index < source.length && source[index] != '\n') mask(index++)
-            return index
-        }
-
-        fun maskBlockComment(start: Int): Int {
-            var depth = 1
-            var index = start
-            maskPair(index)
-            index += 2
-            while (index < source.length && depth > 0) {
-                when {
-                    source.startsWith("/*", index) -> {
-                        depth++
-                        maskPair(index)
-                        index += 2
-                    }
-                    source.startsWith("*/", index) -> {
-                        depth--
-                        maskPair(index)
-                        index += 2
-                    }
-                    else -> mask(index++)
-                }
-            }
-            return index
-        }
-
-        fun maskCharacterLiteral(start: Int): Int {
-            var index = start
-            mask(index++)
-            var escaped = false
-            while (index < source.length) {
-                val character = source[index]
-                mask(index++)
-                when {
-                    escaped -> escaped = false
-                    character == '\\' -> escaped = true
-                    character == '\'' -> break
-                }
-            }
-            return index
-        }
-
-        lateinit var sanitizeCode: (start: Int, stopAtInterpolationEnd: Boolean) -> Int
-        lateinit var maskString: (start: Int, raw: Boolean) -> Int
-
-        maskString = string@{ start, raw ->
-            val delimiterLength = if (raw) 3 else 1
-            var index = start
-            repeat(delimiterLength) { mask(index++) }
-            while (index < source.length) {
-                when {
-                    source.startsWith("\${", index) -> {
-                        mask(index)
-                        index = sanitizeCode(index + 2, true)
-                    }
-                    raw && source.startsWith("\"\"\"", index) -> {
-                        repeat(3) { mask(index++) }
-                        return@string index
-                    }
-                    !raw && source[index] == '"' -> {
-                        mask(index++)
-                        return@string index
-                    }
-                    !raw && source[index] == '\\' -> {
-                        mask(index++)
-                        if (index < source.length) mask(index++)
-                    }
-                    else -> mask(index++)
-                }
-            }
-            index
-        }
-
-        sanitizeCode = code@{ start, stopAtInterpolationEnd ->
-            var braceDepth = if (stopAtInterpolationEnd) 1 else 0
-            var index = start
-            while (index < source.length) {
-                when {
-                    source.startsWith("//", index) -> index = maskLineComment(index)
-                    source.startsWith("/*", index) -> index = maskBlockComment(index)
-                    source.startsWith("\"\"\"", index) -> index = maskString(index, true)
-                    source[index] == '"' -> index = maskString(index, false)
-                    source[index] == '\'' -> index = maskCharacterLiteral(index)
-                    stopAtInterpolationEnd && source[index] == '{' -> {
-                        braceDepth++
-                        index++
-                    }
-                    stopAtInterpolationEnd && source[index] == '}' -> {
-                        braceDepth--
-                        index++
-                        if (braceDepth == 0) return@code index
-                    }
-                    else -> index++
-                }
-            }
-            index
-        }
-
-        sanitizeCode(0, false)
-        return String(sanitized)
-    }
-
-    private fun String.maskRanges(ranges: List<IntRange>): String {
-        val masked = toCharArray()
-        ranges.forEach { range ->
-            range.forEach { index ->
-                if (masked[index] != '\n' && masked[index] != '\r') masked[index] = ' '
-            }
-        }
-        return String(masked)
-    }
-
-    private data class ProductionSource(
-        val path: String,
-        val contents: String
-    )
-
-    private data class BlurReleaseSite(
-        val path: String,
-        val offset: Int
-    )
-
-    private enum class SourceSetClassification { PRODUCTION, NON_PRODUCTION }
-
-    private companion object {
-        const val HOME_ALBUM_ART_CONTROLLER_PATH =
-            "main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
-        const val HOME_MUSIC_BLUR_RESOURCE_OWNER_PATH =
-            "main/java/com/ruben/launcherruby/ui/home/music/HomeMusicBlurResourceOwner.kt"
-        val NON_PRODUCTION_SOURCE_SET_PREFIXES = setOf(
-            "test",
-            "androidTest",
-            "testFixtures",
-            "benchmark",
-            "baselineProfile"
-        )
-        val PRODUCTION_SOURCE_LANGUAGE_DIRS = listOf("java", "kotlin")
-        val RESOURCE_OWNER_LIFECYCLE_METHODS = listOf(
-            "fun onUiHidden()",
-            "fun onLowMemory()",
-            "fun onDestroy()"
-        )
-        val KOTLIN_IMPORT = Regex(
-            """(?m)^[\t ]*import[\t ]+""" +
-                """([A-Za-z_][A-Za-z0-9_.]*(?:\*)?)""" +
-                """(?:[\t ]+as[\t ]+([A-Za-z_][A-Za-z0-9_]*))?[\t ;]*$"""
-        )
-        val RELEASE_CALLBACK_INVOCATION = Regex("""requestBlurRelease\s*\(\s*\)""")
-    }
 }

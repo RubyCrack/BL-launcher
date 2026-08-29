@@ -9,8 +9,8 @@ import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.views.BlurOperationHandle
 import com.ruben.launcherruby.ui.views.BlurUtils
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,7 +27,7 @@ class HomeMusicBackdropController(
     private val appContext = context.applicationContext
     private val backdropState = HomeMusicBackdropState(initiallyActive = false)
 
-    private var backdropJob: Job? = null
+    private var backdropOperation: BlurOperationHandle? = null
     private var displayedBackdrop: Bitmap? = null
     private var activeTransition: TransitionDrawable? = null
     private var transitionRunnable: Runnable? = null
@@ -44,11 +44,12 @@ class HomeMusicBackdropController(
         )
         val token = backdropState.begin(identity) ?: return
 
-        backdropJob?.cancel()
-        backdropJob = lifecycleScope.launch(DispatcherProvider.default) {
+        backdropOperation?.cancel()
+        backdropOperation = BlurUtils.operationDispatcher.submit(onFailure = ::reportFailure) {
             val processed = BlurUtils.createMusicBackdrop(appContext, bitmap)
             var published = false
             try {
+                ensureActive()
                 withContext(DispatcherProvider.mainImmediate) {
                     if (
                         !isActive ||
@@ -77,8 +78,8 @@ class HomeMusicBackdropController(
     }
 
     fun onFallback() {
-        backdropJob?.cancel()
-        backdropJob = null
+        backdropOperation?.cancel()
+        backdropOperation = null
         backdropState.clear()
         showFallback()
     }
@@ -107,8 +108,8 @@ class HomeMusicBackdropController(
     }
 
     fun onDestroy() {
-        backdropJob?.cancel()
-        backdropJob = null
+        backdropOperation?.cancel()
+        backdropOperation = null
         cancelBackdropTransition()
         backdropState.clear()
         displayedBackdrop = null
@@ -194,8 +195,12 @@ class HomeMusicBackdropController(
     }
 
     private fun cancelBackdropWork() {
-        backdropJob?.cancel()
-        backdropJob = null
+        backdropOperation?.cancel()
+        backdropOperation = null
+    }
+
+    private fun reportFailure(failure: Throwable) {
+        lifecycleScope.launch(DispatcherProvider.mainImmediate) { throw failure }
     }
 
     private fun collapseBackdropTransition() {
