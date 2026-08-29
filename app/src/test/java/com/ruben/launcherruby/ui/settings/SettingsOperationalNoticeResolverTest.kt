@@ -1,0 +1,117 @@
+package com.ruben.launcherruby.ui.settings
+
+import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
+import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.features.maps.MapDiagnostics
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SettingsOperationalNoticeResolverTest {
+    private val resolver = SettingsOperationalNoticeResolver()
+
+    @Test
+    fun networkWithoutConfigurationFailureCreatesOneMapNetWarning() {
+        val notices = resolver.resolve(input(map = mapState(internetLikelyOk = false)))
+
+        assertEquals(listOf(SettingsOperationalNotice.Id.MAP_NET), notices.map { it.id })
+        assertEquals(SettingsOperationalNotice.Action.OPEN_CONNECTIVITY_SETTINGS, notices.single().action)
+        assertTrue(notices.single().dismissible)
+    }
+
+    @Test
+    fun mapConfigurationFailureDoesNotMasqueradeAsMapNet() {
+        val notices = resolver.resolve(
+            input(map = mapState(apiKeyPresent = false, internetLikelyOk = false))
+        )
+
+        assertTrue(notices.any { it.id == SettingsOperationalNotice.Id.MAP_CONFIGURATION })
+        assertTrue(notices.none { it.id == SettingsOperationalNotice.Id.MAP_NET })
+        assertFalse(notices.first { it.id == SettingsOperationalNotice.Id.MAP_CONFIGURATION }.dismissible)
+    }
+
+    @Test
+    fun missingTorqueIsDismissibleForTheCurrentSession() {
+        val notices = resolver.resolve(input(torqueLaunchable = false))
+
+        assertTrue(notices.single { it.id == SettingsOperationalNotice.Id.TORQUE_UNAVAILABLE }.dismissible)
+        assertTrue(
+            resolver.resolve(
+                input(
+                    torqueLaunchable = false,
+                    dismissedIds = setOf(SettingsOperationalNotice.Id.TORQUE_UNAVAILABLE)
+                )
+            ).none { it.id == SettingsOperationalNotice.Id.TORQUE_UNAVAILABLE }
+        )
+    }
+
+    @Test
+    fun healthyInputHasNoOperationalNotices() {
+        assertTrue(resolver.resolve(input()).isEmpty())
+    }
+
+    @Test
+    fun explicitOperationalIssuesRemainIndividuallyActionable() {
+        val notices = resolver.resolve(
+            input(
+                locationPermissionGranted = false,
+                notificationListenerEnabled = false,
+                telemetryStatus = LauncherEventBus.TelemetryStatus.TIMEOUT,
+                appStates = listOf(
+                    LauncherDiagnostics.AppState(
+                        label = "Navegación",
+                        packageName = "com.example.nav",
+                        installed = true,
+                        launchable = false
+                    )
+                )
+            )
+        )
+
+        assertEquals(
+            listOf(
+                SettingsOperationalNotice.Id.LOCATION_PERMISSION,
+                SettingsOperationalNotice.Id.NOTIFICATION_LISTENER,
+                SettingsOperationalNotice.Id.TELEMETRY_TIMEOUT,
+                SettingsOperationalNotice.Id.APP_NOT_LAUNCHABLE
+            ),
+            notices.map { it.id }
+        )
+    }
+
+    private fun input(
+        map: MapDiagnostics.State = mapState(),
+        torqueLaunchable: Boolean = true,
+        locationPermissionGranted: Boolean = true,
+        notificationListenerEnabled: Boolean = true,
+        telemetryStatus: LauncherEventBus.TelemetryStatus = LauncherEventBus.TelemetryStatus.UNKNOWN,
+        appStates: List<LauncherDiagnostics.AppState> = emptyList(),
+        dismissedIds: Set<SettingsOperationalNotice.Id> = emptySet()
+    ) = SettingsOperationalNoticeInput(
+        map = map,
+        torqueLaunchable = torqueLaunchable,
+        locationPermissionGranted = locationPermissionGranted,
+        notificationListenerEnabled = notificationListenerEnabled,
+        telemetryStatus = telemetryStatus,
+        appStates = appStates,
+        dismissedIds = dismissedIds
+    )
+
+    private fun mapState(
+        apiKeyPresent: Boolean = true,
+        playServicesOk: Boolean = true,
+        internetLikelyOk: Boolean = true,
+        lastMapReadyAgeMs: Long? = 1_000L,
+        lastError: String? = null,
+        lastErrorFatal: Boolean = false
+    ) = MapDiagnostics.State(
+        apiKeyPresent = apiKeyPresent,
+        playServicesOk = playServicesOk,
+        playServicesStatus = if (playServicesOk) "OK" else "SERVICE_MISSING",
+        internetLikelyOk = internetLikelyOk,
+        lastMapReadyAgeMs = lastMapReadyAgeMs,
+        lastError = lastError,
+        lastErrorFatal = lastErrorFatal
+    )
+}
