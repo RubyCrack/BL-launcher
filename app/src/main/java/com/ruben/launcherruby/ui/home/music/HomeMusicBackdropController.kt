@@ -12,7 +12,6 @@ import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.views.BlurOperationHandle
 import com.ruben.launcherruby.ui.views.BlurUtils
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class HomeMusicBackdropController(
@@ -42,10 +41,18 @@ class HomeMusicBackdropController(
             bitmapIdentity = System.identityHashCode(bitmap),
             generationId = bitmap.generationId
         )
-        val token = backdropState.begin(identity) ?: return
+        val keepsDisplayedBackdrop = backdropState.hasCurrent(identity)
+        val token = backdropState.begin(identity)
+
+        if (keepsDisplayedBackdrop) {
+            backdropOperation?.cancel()
+            backdropOperation = null
+            return
+        }
+        if (token == null) return
 
         backdropOperation?.cancel()
-        backdropOperation = BlurUtils.operationDispatcher.submit(onFailure = ::reportFailure) {
+        backdropOperation = BlurUtils.operationDispatcher.submit(onFailure = { throw it }) {
             val processed = BlurUtils.createMusicBackdrop(appContext, bitmap)
             var published = false
             try {
@@ -197,10 +204,6 @@ class HomeMusicBackdropController(
     private fun cancelBackdropWork() {
         backdropOperation?.cancel()
         backdropOperation = null
-    }
-
-    private fun reportFailure(failure: Throwable) {
-        lifecycleScope.launch(DispatcherProvider.mainImmediate) { throw failure }
     }
 
     private fun collapseBackdropTransition() {

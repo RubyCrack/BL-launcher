@@ -23,7 +23,11 @@ class HomeMusicBackdropState(
 
     fun begin(identity: ArtworkIdentity): RequestToken? {
         if (!active) return null
-        if (currentIdentity == identity || pendingToken?.identity == identity) return null
+        if (currentIdentity == identity) {
+            pendingToken = null
+            return null
+        }
+        if (pendingToken?.identity == identity) return null
         return RequestToken(++nextRequestId, identity).also { pendingToken = it }
     }
 

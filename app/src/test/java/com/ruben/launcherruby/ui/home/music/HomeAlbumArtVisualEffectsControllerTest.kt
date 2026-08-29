@@ -282,14 +282,12 @@ class HomeAlbumArtVisualEffectsControllerTest {
         val blurDispatcher = QueuedDispatcher()
         val events = mutableListOf<String>()
         val reported = CompletableDeferred<Throwable>()
-        val scope = CoroutineScope(
-            SupervisorJob() + Dispatchers.Unconfined + CoroutineExceptionHandler { _, error ->
-                reported.complete(error)
-            }
-        )
         val blurOperations = BlurOperationDispatcher(blurDispatcher) {}
         val expected = AssertionError("aura-fatal")
-        val controller = controller(scope = scope, blurOperations = blurOperations)
+        val controller = controller(
+            blurOperations = blurOperations,
+            operationFailureReporter = { reported.complete(it) }
+        )
 
         controller.requestAura(
             identity = ArtworkIdentity(1, 1),
@@ -305,6 +303,31 @@ class HomeAlbumArtVisualEffectsControllerTest {
         assertTrue(actual is AssertionError)
         assertEquals(expected.message, actual.message)
         assertEquals(listOf("next"), events)
+    }
+
+    @Test fun fatalAuraFailureIsReportedWhenLifecycleScopeIsAlreadyCancelled() = runBlocking {
+        val blurDispatcher = QueuedDispatcher()
+        val reported = CompletableDeferred<Throwable>()
+        val lifecycleJob = SupervisorJob().apply { cancel() }
+        val expected = AssertionError("post-destroy-fatal")
+        val controller = controller(
+            scope = CoroutineScope(lifecycleJob + Dispatchers.Unconfined),
+            blurOperations = BlurOperationDispatcher(blurDispatcher) {},
+            operationFailureReporter = { reported.complete(it) }
+        )
+
+        controller.requestAura(
+            identity = ArtworkIdentity(1, 1),
+            produce = { throw expected },
+            canDeliver = { true },
+            onReady = {}
+        )
+        blurDispatcher.runAll()
+
+        assertTrue(reported.isCompleted)
+        val actual = reported.await()
+        assertTrue(actual is AssertionError)
+        assertEquals(expected.message, actual.message)
     }
 
     @Test fun cancellationExceptionDoesNotDeliverAura() = runBlocking {
@@ -341,12 +364,14 @@ class HomeAlbumArtVisualEffectsControllerTest {
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         workerDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
         deliveryDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
-        blurOperations: BlurOperationDispatcher = BlurOperationDispatcher(Dispatchers.Unconfined) {}
+        blurOperations: BlurOperationDispatcher = BlurOperationDispatcher(Dispatchers.Unconfined) {},
+        operationFailureReporter: (Throwable) -> Unit = { throw it }
     ) = HomeAlbumArtVisualEffectsController(
         scope = scope,
         workerDispatcher = workerDispatcher,
         deliveryDispatcher = deliveryDispatcher,
-        blurOperations = blurOperations
+        blurOperations = blurOperations,
+        operationFailureReporter = operationFailureReporter
     )
 
     private class QueuedDispatcher : CoroutineDispatcher() {

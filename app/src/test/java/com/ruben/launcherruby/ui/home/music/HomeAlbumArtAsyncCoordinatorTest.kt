@@ -71,20 +71,30 @@ class HomeAlbumArtAsyncCoordinatorTest {
 
     @Test fun sameRadioLoadUsesLatestPublicationDeliveryWithoutRestarting() = runBlocking {
         val loading = CompletableDeferred<Drawable?>()
+        val started = CompletableDeferred<Unit>()
+        val delivered = CompletableDeferred<Unit>()
         val deliveredRevisions = mutableListOf<Long>()
         var loads = 0
-        val coordinator = coordinator(loadRadioIcon = { loads++; loading.await() })
+        val coordinator = coordinator(
+            loadRadioIcon = {
+                loads++
+                started.complete(Unit)
+                loading.await()
+            }
+        )
 
         coordinator.requestRadioIcon(radioRequest(revision = 1L), canDeliver = { true }) {
             deliveredRevisions += 1L
         }
         coordinator.requestRadioIcon(radioRequest(revision = 2L), canDeliver = { true }) {
             deliveredRevisions += 2L
+            delivered.complete(Unit)
         }
 
+        started.await()
         assertEquals(1, loads)
         assertTrue(loading.complete(null))
-        yield()
+        delivered.await()
         assertEquals(listOf(2L), deliveredRevisions)
     }
 

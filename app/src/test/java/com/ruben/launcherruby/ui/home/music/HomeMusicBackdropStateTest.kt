@@ -85,6 +85,21 @@ class HomeMusicBackdropStateTest {
     }
 
     @Test
+    fun returningToDisplayedArtworkInvalidatesPendingReplacement() {
+        val state = HomeMusicBackdropState()
+        val artworkA = ArtworkIdentity(1, 1)
+        val artworkB = ArtworkIdentity(2, 1)
+        state.complete(state.begin(artworkA)!!)
+        val pendingB = state.begin(artworkB)!!
+
+        assertNull(state.begin(artworkA))
+
+        assertFalse(state.isPending(pendingB))
+        assertFalse(state.complete(pendingB))
+        assertTrue(state.hasCurrent(artworkA))
+    }
+
+    @Test
     fun pendingNullOnNormalResumeKeepsDisplayedArtwork() {
         val refresh = HomeMusicBackdropRefreshState()
         val presentation = HomeMusicBackdropPresentationKey("RUBEN", 2, "artwork")

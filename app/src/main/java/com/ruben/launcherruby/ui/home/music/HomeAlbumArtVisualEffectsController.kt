@@ -25,6 +25,7 @@ internal class HomeAlbumArtVisualEffectsController(
     private val workerDispatcher: CoroutineDispatcher = DispatcherProvider.default,
     private val deliveryDispatcher: CoroutineDispatcher = DispatcherProvider.mainImmediate,
     private val blurOperations: BlurOperationDispatcher = BlurUtils.operationDispatcher,
+    private val operationFailureReporter: (Throwable) -> Unit = { throw it },
     private val state: HomeAlbumArtVisualEffectsState = HomeAlbumArtVisualEffectsState()
 ) {
     private var auraOperation: BlurOperationHandle? = null
@@ -44,7 +45,7 @@ internal class HomeAlbumArtVisualEffectsController(
         val ticket = state.beginAura(identity) ?: return
         auraTicket = ticket
         auraOperation?.cancel()
-        auraOperation = blurOperations.submit(onFailure = ::reportFailure) {
+        auraOperation = blurOperations.submit(onFailure = operationFailureReporter) {
             val aura = runSafely(null) {
                 withContext(workerDispatcher) { produce() }
             } ?: return@submit
@@ -165,8 +166,4 @@ internal class HomeAlbumArtVisualEffectsController(
             if (error is CancellationException) throw error
             defaultValue
         }
-
-    private fun reportFailure(failure: Throwable) {
-        scope.launch(deliveryDispatcher) { throw failure }
-    }
 }
