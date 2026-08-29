@@ -367,11 +367,16 @@
 
                 <com.ruben.launcherruby.ui.views.RadioWaveView
                     android:id="@+id/radioWaveView"
-                    android:layout_width="1dp"
-                    android:layout_height="1dp"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginBottom="8dp"
                     android:visibility="gone"
                     app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent" />
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintTop_toBottomOf="@id/cardAlbum"
+                    app:layout_constraintBottom_toTopOf="@id/controlsLayout"
+                    app:layout_constraintVertical_bias="0" />
             </androidx.constraintlayout.widget.ConstraintLayout>
 
             <FrameLayout
