@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -17,6 +18,11 @@ internal class SettingsHealthActionsController(
     private val activity: AppCompatActivity,
     private val profilePrefs: ProfilePrefsManager
 ) {
+    private val operationalNoticesControllerDelegate = lazy {
+        SettingsOperationalNoticesController(activity)
+    }
+    private val operationalNoticesController by operationalNoticesControllerDelegate
+
     fun bindTorque(button: TextView) {
         val torqueIntent = activity.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE)
         button.alpha = if (torqueIntent == null) 0.45f else 1f
@@ -66,14 +72,12 @@ internal class SettingsHealthActionsController(
         }
     }
 
-    fun bindAlerts(button: TextView, alertDetails: List<String>) {
-        button.alpha = if (alertDetails.isEmpty()) 0.55f else 1f
-        button.text = if (alertDetails.isEmpty()) "SIN AVISOS" else "VER AVISOS"
-        button.setOnClickListener {
-            val message = alertDetails
-                .ifEmpty { listOf("Todo correcto en el diagnostico rapido.") }
-                .joinToString("\n")
-            AlertUtils.show(activity, message)
+    fun bindAlerts(button: TextView, diagnostics: LauncherDiagnostics.Snapshot) =
+        operationalNoticesController.bind(button, diagnostics)
+
+    fun dismissDialogs() {
+        if (operationalNoticesControllerDelegate.isInitialized()) {
+            operationalNoticesControllerDelegate.value.dismissDialogs()
         }
     }
 

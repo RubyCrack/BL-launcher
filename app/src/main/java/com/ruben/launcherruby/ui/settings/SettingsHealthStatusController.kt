@@ -89,7 +89,7 @@ class SettingsHealthStatusController internal constructor(
         binding.rowBluetoothValue.text = resolveBluetoothState()
         binding.rowMemoryValue.text = diagnostics.memorySummary
         binding.rowAppsValue.text = SettingsHealthFormatter.apps(diagnostics.appStates, activity.packageName)
-        actionsController.bindAlerts(binding.btnShowDiagnosticAlerts, diagnostics.alertDetails)
+        actionsController.bindAlerts(binding.btnShowDiagnosticAlerts, diagnostics)
         actionsController.bindRadioMode(binding)
     }
 

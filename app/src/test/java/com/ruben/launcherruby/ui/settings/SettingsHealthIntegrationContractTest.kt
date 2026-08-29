@@ -70,7 +70,7 @@ class SettingsHealthIntegrationContractTest {
             "actionsController.bindTelemetrySource(binding)",
             "actionsController.bindTorque(binding.btnOpenTorque)",
             "actionsController.bindMap(binding.btnTestMap)",
-            "actionsController.bindAlerts(binding.btnShowDiagnosticAlerts, diagnostics.alertDetails)",
+            "actionsController.bindAlerts(binding.btnShowDiagnosticAlerts, diagnostics)",
             "actionsController.bindRadioMode(binding)"
         ).forEach { delegation -> assertTrue(bind.contains(delegation)) }
 

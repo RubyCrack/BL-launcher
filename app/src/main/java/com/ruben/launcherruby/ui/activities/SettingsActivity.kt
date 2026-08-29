@@ -87,9 +87,10 @@ class SettingsActivity : AppCompatActivity() {
             ::solicitarOemLogcatConPermiso
         )
     }
-    private val settingsHealthActionsController by lazy {
+    private val settingsHealthActionsControllerDelegate = lazy {
         SettingsHealthActionsController(this, profilePrefs)
     }
+    private val settingsHealthActionsController by settingsHealthActionsControllerDelegate
     private val settingsHealthStatusController by lazy {
         SettingsHealthStatusController(this, prefs, profilePrefs, settingsHealthActionsController)
     }
@@ -440,6 +441,9 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 if (settingsAppSelectorControllerDelegate.isInitialized()) {
                     settingsAppSelectorControllerDelegate.value.dismissDialogs()
+                }
+                if (settingsHealthActionsControllerDelegate.isInitialized()) {
+                    settingsHealthActionsControllerDelegate.value.dismissDialogs()
                 }
                 if (settingsConnectionsSectionControllerDelegate.isInitialized()) {
                     settingsConnectionsSectionController.clear()
