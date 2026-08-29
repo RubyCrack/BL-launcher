@@ -21,7 +21,7 @@ class SettingsHealthActionsContractTest {
             "fun bindTorque(button: TextView)",
             "fun bindMap(button: TextView)",
             "fun bindTelemetrySource(binding: TabGeneralHealthBinding)",
-            "fun bindAlerts(button: TextView, alertDetails: List<String>)",
+            "fun bindAlerts(button: TextView, diagnostics: LauncherDiagnostics.Snapshot)",
             "fun bindRadioMode(binding: TabGeneralHealthBinding)"
         ).forEach { signature -> assertTrue(source.contains(signature)) }
     }
@@ -64,7 +64,7 @@ class SettingsHealthActionsContractTest {
             "actionsController.bindTorque(binding.btnOpenTorque)",
             "actionsController.bindMap(binding.btnTestMap)",
             "actionsController.bindTelemetrySource(binding)",
-            "actionsController.bindAlerts(binding.btnShowDiagnosticAlerts, diagnostics.alertDetails)",
+            "actionsController.bindAlerts(binding.btnShowDiagnosticAlerts, diagnostics)",
             "actionsController.bindRadioMode(binding)"
         ).forEach { delegation -> assertTrue(healthController.contains(delegation)) }
     }
