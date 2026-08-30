@@ -40,6 +40,11 @@ class PrefsScopeTest {
         assertEquals(declaradas, clasificadas)
     }
 
+    @Test fun splashKeys_areRetired() {
+        assertTrue(clavesDeclaradas().none { it == "splash_path" || it == "splash_prepared_path" })
+        assertTrue(PrefsScope.ALL.none { it == "splash_path" || it == "splash_prepared_path" })
+    }
+
     @Test fun ningunaClave_esPerfiladaYGlobalALaVez() {
         val solapadas = PrefsScope.PROFILED intersect PrefsScope.GLOBAL
         assertTrue("Claves clasificadas en PROFILED y GLOBAL a la vez: $solapadas", solapadas.isEmpty())
