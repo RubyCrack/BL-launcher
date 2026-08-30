@@ -12,7 +12,6 @@ import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabFeaturesDashboardBinding
-import com.ruben.launcherruby.databinding.TabFeaturesSplashBinding
 import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.settings.SettingsUiStyler
@@ -26,8 +25,7 @@ class SettingsThemeController(
     private val animatedBackgroundView: AnimatedGradientView?,
     private val onThemeApplied: () -> Unit,
     private val cargarImagenAsync: (String, ImageView) -> Unit,
-    private val pickWallpaper: ActivityResultLauncher<Array<String>>,
-    private val pickSplash: ActivityResultLauncher<Array<String>>
+    private val pickWallpaper: ActivityResultLauncher<Array<String>>
 ) {
 
     fun bindDashboard(binding: TabFeaturesDashboardBinding) {
@@ -229,12 +227,5 @@ class SettingsThemeController(
         val hasCustom = profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH) != null
         binding.dotWallpaperDefault.visibility = if (hasCustom) View.GONE else View.VISIBLE
         binding.dotWallpaperCustom.visibility  = if (hasCustom) View.VISIBLE else View.GONE
-    }
-
-    fun bindSplash(binding: TabFeaturesSplashBinding) {
-        profilePrefs.getNullableString(Prefs.Key.SPLASH_PATH)?.let {
-            if (File(it).exists()) cargarImagenAsync(it, binding.imgSplashPreview)
-        }
-        binding.btnBrowseSplash.setOnClickListener { pickSplash.launch(arrayOf("image/*")) }
     }
 }

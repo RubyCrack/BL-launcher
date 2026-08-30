@@ -13,6 +13,15 @@ class SettingsShellIntegrationContractTest {
     private val connectionsController = File(
         "src/main/java/com/ruben/launcherruby/ui/settings/SettingsConnectionsSectionController.kt"
     ).readText()
+    private val appearanceController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsAppearanceSectionController.kt"
+    ).readText()
+    private val themeController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsThemeController.kt"
+    ).readText()
+    private val imageController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsImageController.kt"
+    ).readText()
 
     @Test
     fun activityDelegatesSidebarAndConnectionsLifecycle() {
@@ -114,42 +123,30 @@ class SettingsShellIntegrationContractTest {
     }
 
     @Test
-    fun imageResultsPreserveProfileNamingKeysAndProcessingFlags() {
+    fun imageResultUsesWallpaperSpecificProcessing() {
         val wallpaper = KotlinSourceContract.rawLambdaBodyAfter(
             activity,
             "private val pickWallpaper = registerForActivityResult"
         )
-        val splash = KotlinSourceContract.rawLambdaBodyAfter(
-            activity,
-            "private val pickSplash = registerForActivityResult"
-        )
 
         StylingSourceContractAssertions.assertTokensOnce(
             wallpaper,
-            "settingsImageController.profileImageName(\"wallpaper_custom.jpg\")"
+            "settingsImageController.processSelectedWallpaper(" +
+                "it, settingsImageController.profileImageName(\"wallpaper_custom.jpg\"))"
         )
-        StylingSourceContractAssertions.assertTokensOnce(
-            wallpaper,
-            "settingsImageController.processSelectedImage(" +
-                "it, settingsImageController.profileImageName(\"wallpaper_custom.jpg\"), " +
-                "Prefs.Key.WALLPAPER_PATH, true)"
-        )
-        StylingSourceContractAssertions.assertTokensOnce(
-            splash,
-            "settingsImageController.profileImageName(\"splash_custom.jpg\")"
-        )
-        StylingSourceContractAssertions.assertTokensOnce(
-            splash,
-            "settingsImageController.processSelectedImage(" +
-                "it, settingsImageController.profileImageName(\"splash_custom.jpg\"), " +
-                "Prefs.Key.SPLASH_PATH, false)"
-        )
+        assertFalse(activity.contains("pickSplash"))
+        assertFalse(activity.contains("Prefs.Key.SPLASH_PATH"))
+        listOf(appearanceController, themeController, imageController).forEach { controller ->
+            listOf("Splash", "splash", "isWallpaper").forEach { obsoleteToken ->
+                assertFalse("Settings background controllers must not contain $obsoleteToken", controller.contains(obsoleteToken))
+            }
+        }
     }
 
     @Test
     fun activityRetainsFrameworkLaunchersRoutesAndPermissionCallback() {
         assertEquals(
-            2,
+            1,
             KotlinSourceContract.occurrences(
                 activity,
                 "registerForActivityResult(ActivityResultContracts.OpenDocument())"

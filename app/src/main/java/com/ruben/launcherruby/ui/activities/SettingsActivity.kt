@@ -121,9 +121,6 @@ class SettingsActivity : AppCompatActivity() {
             ::isDestroyed,
             onWallpaperSaved = {
                 settingsAppearanceSectionController.onWallpaperSaved()
-            },
-            onSplashSaved = {
-                settingsAppearanceSectionController.onSplashSaved()
             }
         )
     }
@@ -171,8 +168,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.animatedBackground,
             ::applySettingsVisualTheme,
             settingsImageController::loadImageAsync,
-            pickWallpaper,
-            pickSplash
+            pickWallpaper
         )
     }
     private val settingsGeneralControllerDelegate = lazy {
@@ -289,22 +285,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private val pickWallpaper = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
-            settingsImageController.processSelectedImage(
+            settingsImageController.processSelectedWallpaper(
                 it,
-                settingsImageController.profileImageName("wallpaper_custom.jpg"),
-                Prefs.Key.WALLPAPER_PATH,
-                true
-            )
-        }
-    }
-
-    private val pickSplash = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let {
-            settingsImageController.processSelectedImage(
-                it,
-                settingsImageController.profileImageName("splash_custom.jpg"),
-                Prefs.Key.SPLASH_PATH,
-                false
+                settingsImageController.profileImageName("wallpaper_custom.jpg")
             )
         }
     }

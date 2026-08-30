@@ -23,43 +23,25 @@ class SettingsImageController(
     private val lifecycleScope: LifecycleCoroutineScope,
     private val ioDispatcher: CoroutineDispatcher,
     private val isActivityDestroyed: () -> Boolean,
-    private val onWallpaperSaved: () -> Unit,
-    private val onSplashSaved: () -> Unit
+    private val onWallpaperSaved: () -> Unit
 ) {
 
     fun profileImageName(baseName: String): String =
         "${profilePrefs.activeProfile.lowercase()}_$baseName"
 
-    fun processSelectedImage(uri: Uri, name: String, prefKey: String, isWallpaper: Boolean) {
+    fun processSelectedWallpaper(uri: Uri, name: String) {
         lifecycleScope.launch {
-            val path = FileUtils.guardarImagenLocal(context, uri, name)
-            if (path != null) {
-                val preparedKey = if (isWallpaper) {
-                    Prefs.Key.WALLPAPER_PREPARED_PATH
-                } else {
-                    Prefs.Key.SPLASH_PREPARED_PATH
-                }
-                // El original ya está escrito de forma atómica (guardarImagenLocal: tmp→rename).
-                // Limpiamos la preparada ANTES de apuntar el pref al original nuevo y de preparar:
-                // si Settings se cierra (corrutina cancelada) durante el procesado, no debe quedar
-                // una copia preparada de la imagen ANTERIOR junto al original nuevo; mientras tanto
-                // el render cae al original nuevo con decode legacy. Fase 1.2.
-                profilePrefs.remove(preparedKey)
-                profilePrefs.putString(prefKey, path)
-                if (isWallpaper) LauncherBackgrounds.invalidateWallpaperCache()
-                val prepared = withContext(ioDispatcher) {
-                    LauncherBackgrounds.prepareForFramebuffer(context, path)
-                }
-                if (prepared != null) profilePrefs.putString(preparedKey, prepared)
-                if (isWallpaper) {
-                    applyWallpaper(path)
-                    AlertUtils.show(context, "Imagen guardada ✓")
-                    onWallpaperSaved()
-                } else {
-                    AlertUtils.show(context, "Imagen guardada ✓")
-                    onSplashSaved()
-                }
+            val path = FileUtils.guardarImagenLocal(context, uri, name) ?: return@launch
+            profilePrefs.remove(Prefs.Key.WALLPAPER_PREPARED_PATH)
+            profilePrefs.putString(Prefs.Key.WALLPAPER_PATH, path)
+            LauncherBackgrounds.invalidateWallpaperCache()
+            val prepared = withContext(ioDispatcher) {
+                LauncherBackgrounds.prepareForFramebuffer(context, path)
             }
+            if (prepared != null) profilePrefs.putString(Prefs.Key.WALLPAPER_PREPARED_PATH, prepared)
+            applyWallpaper(path)
+            AlertUtils.show(context, "Imagen guardada ✓")
+            onWallpaperSaved()
         }
     }
 

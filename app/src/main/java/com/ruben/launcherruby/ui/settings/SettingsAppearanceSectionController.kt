@@ -7,7 +7,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.children
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.SectionAppearanceBinding
-import com.ruben.launcherruby.databinding.TabAppearanceBackgroundsBinding
 import com.ruben.launcherruby.databinding.TabAppearanceDisplayBinding
 import com.ruben.launcherruby.databinding.TabAppearanceEffectsBinding
 import com.ruben.launcherruby.databinding.TabAppearanceThemeBinding
@@ -16,7 +15,6 @@ import com.ruben.launcherruby.databinding.TabDisplayDarkmodeBinding
 import com.ruben.launcherruby.databinding.TabDisplayLedBinding
 import com.ruben.launcherruby.databinding.TabDisplayNocheBinding
 import com.ruben.launcherruby.databinding.TabFeaturesDashboardBinding
-import com.ruben.launcherruby.databinding.TabFeaturesSplashBinding
 import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
 
 internal class SettingsAppearanceSectionController(
@@ -32,7 +30,6 @@ internal class SettingsAppearanceSectionController(
     private enum class DarkModeContent { THEME, EFFECTS, SCREEN }
 
     private var activeTab = "home"
-    private var backgroundSubtab = "wallpaper"
     private var displaySubtab = "brightness"
     private var themeSubtab = "visual"
     private var effectsSubtab = "motion"
@@ -76,21 +73,11 @@ internal class SettingsAppearanceSectionController(
     }
 
     fun onWallpaperSaved() {
-        backgroundSubtab = "wallpaper"
         tabHost.invalidate("theme_wall")
-        tabHost.invalidate("appearance_backgrounds")
-        show("backgrounds")
-    }
-
-    fun onSplashSaved() {
-        backgroundSubtab = "splash"
-        tabHost.invalidate("theme_spl")
-        tabHost.invalidate("appearance_backgrounds")
         show("backgrounds")
     }
 
     fun currentNestedTab(): String? = when (activeTab) {
-        "backgrounds" -> backgroundSubtab
         "display" -> displaySubtab
         "theme" -> themeSubtab
         "effects" -> effectsSubtab
@@ -137,26 +124,8 @@ internal class SettingsAppearanceSectionController(
         }
     }
 
-    private fun showSplash(container: FrameLayout) {
-        tabHost.show(container, "theme_spl", R.layout.tab_features_splash) { view ->
-            themeController.bindSplash(TabFeaturesSplashBinding.bind(view))
-        }
-    }
-
     private fun showBackgrounds(container: FrameLayout) {
-        tabHost.show(container, "appearance_backgrounds", R.layout.tab_appearance_backgrounds) { view ->
-            val group = TabAppearanceBackgroundsBinding.bind(view)
-            fun select(wallpaper: Boolean) {
-                backgroundSubtab = if (wallpaper) "wallpaper" else "splash"
-                updateTab(group.tabWallpaper, wallpaper)
-                updateTab(group.tabSplash, !wallpaper)
-                if (wallpaper) showWallpaper(group.backgroundsContent) else showSplash(group.backgroundsContent)
-                onTabChanged("backgrounds")
-            }
-            group.tabWallpaper.setOnClickListener { select(true) }
-            group.tabSplash.setOnClickListener { select(false) }
-            select(backgroundSubtab != "splash")
-        }
+        showWallpaper(container)
     }
 
     private fun showDisplay(container: FrameLayout) {
@@ -259,7 +228,6 @@ internal class SettingsAppearanceSectionController(
 
     private fun restoreNestedTab(tab: String, nestedTab: String?) {
         when (tab) {
-            "backgrounds" -> nestedTab?.let { backgroundSubtab = it }
             "display" -> nestedTab?.let { displaySubtab = it }
             "theme" -> nestedTab?.let { themeSubtab = it }
             "effects" -> nestedTab?.let { effectsSubtab = it }
