@@ -344,6 +344,27 @@ class HomeStagedStartupControllerTest {
         assertTrue(controller.isSettled)
     }
 
+    @Test fun `completed startup remains settled after repeated lifecycle re-entry`() {
+        val events = mutableListOf<String>()
+        val scheduler = FakeHomeStartupScheduler()
+        val controller = controller(scheduler, events)
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+        scheduler.runAll()
+        val completedEvents = events.toList()
+
+        controller.onPaused()
+        controller.onResumed()
+        controller.onPaused()
+        controller.onResumed()
+        scheduler.runAll()
+
+        assertTrue(controller.isSettled)
+        assertEquals(completedEvents, events)
+    }
+
     @Test fun `destroyed instance callbacks stay silent while recreated instance completes once`() {
         val scheduler = FakeHomeStartupScheduler()
         val destroyedEvents = mutableListOf<String>()
@@ -432,6 +453,12 @@ private class FakeHomeStartupScheduler : HomeStartupScheduler {
         val task = tasks.removeAt(index)
         clockMs = task.dueAtMs
         task.runnable.run()
+    }
+
+    fun runAll() {
+        while (tasks.isNotEmpty()) {
+            runNext(tasks.minOf { it.dueAtMs } - clockMs)
+        }
     }
 
     fun runStaleAt(dueAtMs: Long) {
