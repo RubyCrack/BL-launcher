@@ -14,7 +14,7 @@ class PerfProbeSettingsMonitorContractTest {
     fun settingsMonitorReusesTheSingleFrameMetricsListener() {
         assertEquals(1, "addOnFrameMetricsAvailableListener(".countIn(source))
         assertTrue(source.contains("fun startSettingsResourceMonitoring("))
-        assertTrue(source.contains("fun stopSettingsResourceMonitoring()"))
+        assertTrue(source.contains("fun stopSettingsResourceMonitoring("))
         assertTrue(source.contains("fun settingsResourceFrameStats()"))
         assertTrue(source.contains("val settingsResourceActive = settingsFrameLoadMonitor.isActive"))
         assertTrue(source.contains("settingsResourceActive = settingsResourceActive"))

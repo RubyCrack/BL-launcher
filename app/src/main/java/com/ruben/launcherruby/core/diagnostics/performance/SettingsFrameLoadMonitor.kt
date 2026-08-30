@@ -3,18 +3,21 @@ package com.ruben.launcherruby.core.diagnostics.performance
 internal class SettingsFrameLoadMonitor {
     private val lock = Any()
     private var accumulator = FrameStatsAccumulator()
+    private var currentSession = 0L
 
     @Volatile
     var isActive: Boolean = false
         private set
 
-    fun start(frameBudgetNanos: Long) = synchronized(lock) {
+    fun start(frameBudgetNanos: Long): Long = synchronized(lock) {
+        currentSession++
         accumulator = FrameStatsAccumulator(frameBudgetNanos)
         isActive = true
+        currentSession
     }
 
-    fun stop() {
-        isActive = false
+    fun stop(session: Long) = synchronized(lock) {
+        if (session == currentSession) isActive = false
     }
 
     fun record(frameDurationNanos: Long, gpuApproxNanos: Long) {

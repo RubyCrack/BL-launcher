@@ -147,7 +147,10 @@ internal class SettingsSystemSectionController(
                     canLogController.bind(binding)
                 }
                 healthController.showOnlySection(view, binding, page)
-                healthController.startLiveUpdates(binding) { state ->
+                healthController.startLiveUpdates(
+                    binding = binding,
+                    monitorResources = page == SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS
+                ) { state ->
                     canLogController.updateCanLogState(binding, state)
                     healthController.showOnlySection(view, binding, page)
                 }

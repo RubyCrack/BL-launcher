@@ -17,6 +17,25 @@ class SettingsXmlHierarchyContractTest {
     ).readText()
 
     @Test
+    fun diagnosticsResourceRowsKeepCompactLabelsAndSafeHeight() {
+        val layout = File("src/main/res/layout/tab_general_health.xml")
+        val rows = mapOf(
+            "rowSystemMemoryValue" to "RAM sistema",
+            "rowLauncherMemoryValue" to "BL-LAUNCHER",
+            "rowLauncherCpuValue" to "CPU app",
+            "rowRenderLoadValue" to "Render GPU~"
+        )
+
+        assertLayoutContains(layout, *rows.keys.toTypedArray())
+        rows.forEach { (id, label) ->
+            val row = semanticRowAncestor(findElement(layout, id))
+                ?: error("tab_general_health.xml $id has no semantic row")
+            assertEquals("$label must remain the row label", label, attribute(findTextElement(layout.name, label), "text"))
+            assertEquals("$id must preserve a 64dp row", 64, resolvedSize(row, "layout_height", "minHeight"))
+        }
+    }
+
+    @Test
     fun functionsUseCanonicalFeatureLayoutNames() {
         assertTrue(File("src/main/res/layout/tab_features_general.xml").isFile)
         assertTrue(File("src/main/res/layout/tab_features_driver.xml").isFile)

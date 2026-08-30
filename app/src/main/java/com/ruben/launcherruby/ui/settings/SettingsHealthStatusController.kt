@@ -23,11 +23,17 @@ import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.events.LauncherEventBus
@@ -43,6 +49,7 @@ class SettingsHealthStatusController internal constructor(
     private val profilePrefs: ProfilePrefsManager,
     private val actionsController: SettingsHealthActionsController
 ) {
+    private val resourceSampler = SettingsResourceSampler(activity)
 
     enum class AdvancedPage {
         STATUS,
@@ -87,7 +94,6 @@ class SettingsHealthStatusController internal constructor(
         binding.rowGpsValue.text = resolveGpsState(health, nowElapsedMs)
         binding.rowWeatherValue.text = resolveWeatherState(nowEpochMs)
         binding.rowBluetoothValue.text = resolveBluetoothState()
-        binding.rowMemoryValue.text = diagnostics.memorySummary
         binding.rowAppsValue.text = SettingsHealthFormatter.apps(diagnostics.appStates, activity.packageName)
         actionsController.bindAlerts(binding.btnShowDiagnosticAlerts, diagnostics)
         actionsController.bindRadioMode(binding)
@@ -293,6 +299,35 @@ class SettingsHealthStatusController internal constructor(
         return if (adapter.isEnabled) "ON" else "OFF"
     }
 
+    private fun renderResources(
+        binding: TabGeneralHealthBinding,
+        snapshot: SettingsResourceSnapshot
+    ) {
+        val text = SettingsResourceFormatter.format(snapshot, Locale.getDefault())
+        binding.rowSystemMemoryValue.text = text.systemRam
+        binding.rowLauncherMemoryValue.text = text.launcherMemory
+        binding.rowLauncherCpuValue.text = text.launcherCpu
+        binding.rowRenderLoadValue.text = text.renderLoad
+    }
+
+    private fun resourceSnapshots() = flow {
+        val monitorSession = PerfProbe.startSettingsResourceMonitoring(displayRefreshRate())
+        try {
+            while (currentCoroutineContext().isActive) {
+                val snapshot = withContext(Dispatchers.Default) {
+                    resourceSampler.sample(PerfProbe.settingsResourceFrameStats())
+                }
+                emit(snapshot)
+                delay(RESOURCE_SAMPLE_PERIOD_MS)
+            }
+        } finally {
+            PerfProbe.stopSettingsResourceMonitoring(monitorSession)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun displayRefreshRate(): Float = activity.windowManager.defaultDisplay.refreshRate
+
     /**
      * Refresco en vivo de la pestaña Health mientras está visible: re-bind de salud
      * (throttle a 1×/s para coalescer ráfagas de telemetría) y estado del log CAN, vía
@@ -302,6 +337,7 @@ class SettingsHealthStatusController internal constructor(
     @OptIn(FlowPreview::class)
     fun startLiveUpdates(
         binding: TabGeneralHealthBinding,
+        monitorResources: Boolean = false,
         onCanLogState: (CanBusDiagnosticLogger.SessionState) -> Unit
     ): Job = activity.lifecycleScope.launch {
         // flowWithLifecycle suspende la colección al pasar a STOPPED y la retoma al volver
@@ -318,10 +354,18 @@ class SettingsHealthStatusController internal constructor(
                 .flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)
                 .collectLatest { state -> onCanLogState(state) }
         }
+        if (monitorResources) {
+            launch {
+                resourceSnapshots()
+                    .flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)
+                    .collect { snapshot -> renderResources(binding, snapshot) }
+            }
+        }
     }
 
     private companion object {
         private const val HEALTH_BIND_THROTTLE_MS = 1000L
+        private const val RESOURCE_SAMPLE_PERIOD_MS = 2000L
         private const val HEADER_MIN_HEIGHT_DP = 56
         private const val HEADER_CORNER_RADIUS_DP = 12f
         private const val HEADER_STROKE_WIDTH_DP = 1

@@ -61,7 +61,6 @@ class SettingsHealthIntegrationContractTest {
             "binding.rowGpsValue.text = resolveGpsState(",
             "binding.rowWeatherValue.text = resolveWeatherState(",
             "binding.rowBluetoothValue.text = resolveBluetoothState()",
-            "binding.rowMemoryValue.text =",
             "binding.rowAppsValue.text = SettingsHealthFormatter.apps("
         ).forEach { assignment -> assertTrue(bind.contains(assignment)) }
 
@@ -88,6 +87,31 @@ class SettingsHealthIntegrationContractTest {
     }
 
     @Test
+    fun diagnosticsResourceMonitorRendersFourRowsOffMainAndStopsWithLifecycle() {
+        val render = block(healthControllerSource, "private fun renderResources")
+        listOf(
+            "binding.rowSystemMemoryValue.text = text.systemRam",
+            "binding.rowLauncherMemoryValue.text = text.launcherMemory",
+            "binding.rowLauncherCpuValue.text = text.launcherCpu",
+            "binding.rowRenderLoadValue.text = text.renderLoad"
+        ).forEach { assignment -> assertTrue(render.contains(assignment)) }
+
+        val updates = block(healthControllerSource, "private fun resourceSnapshots")
+        assertTrue(updates.contains("withContext(Dispatchers.Default)"))
+        assertTrue(updates.contains("delay(RESOURCE_SAMPLE_PERIOD_MS)"))
+        assertTrue(updates.contains("PerfProbe.startSettingsResourceMonitoring("))
+        assertTrue(updates.contains("finally"))
+        assertTrue(updates.contains("PerfProbe.stopSettingsResourceMonitoring(monitorSession)"))
+        assertTrue(healthControllerSource.contains("private const val RESOURCE_SAMPLE_PERIOD_MS = 2000L"))
+
+        val liveUpdates = block(healthControllerSource, "fun startLiveUpdates")
+        assertTrue(liveUpdates.contains("if (monitorResources)"))
+        assertTrue(liveUpdates.contains("resourceSnapshots()"))
+        assertTrue(liveUpdates.contains(".flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)"))
+        assertTrue(liveUpdates.contains(".collect { snapshot -> renderResources(binding, snapshot) }"))
+    }
+
+    @Test
     fun liveUpdatesKeepSampledStartedHealthAndStartedCanLogFlows() {
         val liveUpdates = block(healthControllerSource, "fun startLiveUpdates")
         val healthFlow = liveUpdates.substring(
@@ -110,7 +134,7 @@ class SettingsHealthIntegrationContractTest {
         val initialBind = page.indexOf("healthController.bind(binding, LauncherEventBus.health.value)")
         val conditionalCanLog = page.indexOf("canLogController.bind(binding)")
         val filter = page.indexOf("healthController.showOnlySection(view, binding, page)")
-        val liveJob = page.indexOf("healthController.startLiveUpdates(binding)")
+        val liveJob = page.indexOf("healthController.startLiveUpdates(")
 
         assertTrue(initialBind >= 0)
         assertTrue(conditionalCanLog > initialBind)
@@ -120,8 +144,13 @@ class SettingsHealthIntegrationContractTest {
         assertTrue(page.contains("page == SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS"))
         assertTrue(page.contains("canLogController.updateCanLogState(binding, state)"))
         assertTrue(
+            page.contains(
+                "monitorResources = page == SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS"
+            )
+        )
+        assertTrue(
             Regex(
-                "healthController\\.startLiveUpdates\\(binding\\) \\{ state ->[\\s\\S]*?" +
+                "healthController\\.startLiveUpdates\\([\\s\\S]*?\\) \\{ state ->[\\s\\S]*?" +
                     "\\n\\s*}\\n\\s*},\\n\\s*init = \\{ }"
             ).containsMatchIn(page)
         )

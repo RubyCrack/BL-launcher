@@ -152,12 +152,11 @@ object PerfProbe {
 
     val isActive: Boolean get() = active
 
-    fun startSettingsResourceMonitoring(refreshRateHz: Float) {
+    fun startSettingsResourceMonitoring(refreshRateHz: Float): Long =
         settingsFrameLoadMonitor.start(PerformanceReportPolicy.frameBudgetNanos(refreshRateHz))
-    }
 
-    fun stopSettingsResourceMonitoring() {
-        settingsFrameLoadMonitor.stop()
+    fun stopSettingsResourceMonitoring(session: Long) {
+        settingsFrameLoadMonitor.stop(session)
     }
 
     fun settingsResourceFrameStats(): SectionStats? = settingsFrameLoadMonitor.snapshot()
