@@ -97,6 +97,7 @@ class SettingsHealthIntegrationContractTest {
         ).forEach { assignment -> assertTrue(render.contains(assignment)) }
 
         val updates = block(healthControllerSource, "private fun resourceSnapshots")
+        assertTrue(updates.contains("val resourceSampler = SettingsResourceSampler(activity)"))
         assertTrue(updates.contains("withContext(Dispatchers.Default)"))
         assertTrue(updates.contains("delay(RESOURCE_SAMPLE_PERIOD_MS)"))
         assertTrue(updates.contains("PerfProbe.startSettingsResourceMonitoring("))

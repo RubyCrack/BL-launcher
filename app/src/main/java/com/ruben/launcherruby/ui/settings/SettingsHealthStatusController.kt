@@ -49,8 +49,6 @@ class SettingsHealthStatusController internal constructor(
     private val profilePrefs: ProfilePrefsManager,
     private val actionsController: SettingsHealthActionsController
 ) {
-    private val resourceSampler = SettingsResourceSampler(activity)
-
     enum class AdvancedPage {
         STATUS,
         TELEMETRY,
@@ -311,6 +309,7 @@ class SettingsHealthStatusController internal constructor(
     }
 
     private fun resourceSnapshots() = flow {
+        val resourceSampler = SettingsResourceSampler(activity)
         val monitorSession = PerfProbe.startSettingsResourceMonitoring(displayRefreshRate())
         try {
             while (currentCoroutineContext().isActive) {
