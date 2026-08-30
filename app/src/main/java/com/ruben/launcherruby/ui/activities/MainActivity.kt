@@ -94,7 +94,9 @@ class MainActivity : AppCompatActivity() {
         val requestedProfile = intent.getStringExtra(EXTRA_LAUNCH_PROFILE)
         when {
             intent.getBooleanExtra(EXTRA_FORCE_PROFILE_SELECTOR, false) -> inflarUI()
-            requestedProfile != null -> profileLaunchController.launchProfile(requestedProfile)
+            requestedProfile != null -> {
+                if (!profileLaunchController.launchProfile(requestedProfile)) inflarUI()
+            }
             else -> {
                 val tieneHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
                 when (

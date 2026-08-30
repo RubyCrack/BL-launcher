@@ -2,6 +2,8 @@ package com.ruben.launcherruby.ui.main.profile
 
 import com.ruben.launcherruby.core.prefs.Prefs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MainProfileLaunchPolicyTest {
@@ -37,5 +39,16 @@ class MainProfileLaunchPolicyTest {
             MainProfileLaunchTarget.ExternalApp("com.spotify.music"),
             MainProfileLaunchPolicy.resolveTarget("com.spotify.music", "com.blackbird")
         )
+    }
+
+    @Test
+    fun knownProfilesAreSupported() {
+        assertTrue(MainProfileLaunchPolicy.isSupportedProfile("PAPA"))
+        assertTrue(MainProfileLaunchPolicy.isSupportedProfile("RUBEN"))
+    }
+
+    @Test
+    fun unknownProfileIsRejected() {
+        assertFalse(MainProfileLaunchPolicy.isSupportedProfile("UNKNOWN"))
     }
 }

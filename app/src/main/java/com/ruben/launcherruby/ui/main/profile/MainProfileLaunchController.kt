@@ -36,7 +36,8 @@ internal class MainProfileLaunchController(
         profile: String,
         reuseHome: Boolean = false,
         activateSession: Boolean = false
-    ) {
+    ): Boolean {
+        if (!MainProfileLaunchPolicy.isSupportedProfile(profile)) return false
         profilePrefs.setActiveProfile(profile)
         if (activateSession) sessionCoordinator.activate(profile)
 
@@ -54,6 +55,7 @@ internal class MainProfileLaunchController(
                 target.packageName
             )
         }
+        return true
     }
 
     private fun launchExternalOrRecover(preferenceKey: String, packageName: String) {
