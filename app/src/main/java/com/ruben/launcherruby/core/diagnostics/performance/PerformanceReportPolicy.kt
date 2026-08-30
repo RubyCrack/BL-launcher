@@ -12,8 +12,9 @@ internal object PerformanceReportPolicy {
         perfActive: Boolean,
         fpsActive: Boolean,
         startupMapActive: Boolean,
-        startupStageActive: Boolean = false
-    ): Boolean = perfActive || fpsActive || startupMapActive || startupStageActive
+        startupStageActive: Boolean = false,
+        settingsResourceActive: Boolean = false
+    ): Boolean = perfActive || fpsActive || startupMapActive || startupStageActive || settingsResourceActive
 
     private const val DEFAULT_REFRESH_RATE_HZ = 60f
     private const val MIN_USEFUL_SESSION_MS = 60_000L

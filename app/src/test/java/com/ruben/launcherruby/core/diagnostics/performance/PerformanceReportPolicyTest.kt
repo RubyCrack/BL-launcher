@@ -59,6 +59,15 @@ class PerformanceReportPolicyTest {
         ))
     }
 
+    @Test fun settingsResourceMonitorKeepsFrameListenerActiveWithoutExportSession() {
+        assertTrue(PerformanceReportPolicy.shouldCaptureFrame(
+            perfActive = false,
+            fpsActive = false,
+            startupMapActive = false,
+            settingsResourceActive = true
+        ))
+    }
+
     @Test fun manualAndMapCaptureRemainActiveAfterStartupStageCaptureStops() {
         val startupState = StartupFrameCaptureState()
         startupState.requestStop()

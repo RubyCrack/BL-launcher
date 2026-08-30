@@ -139,6 +139,7 @@ object PerfProbe {
     private var sessionRefreshRateHz = 60f
     private var sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(60f)
     private var sessionFrameStats = FrameStatsAccumulator(sessionFrameBudgetNanos)
+    private val settingsFrameLoadMonitor = SettingsFrameLoadMonitor()
 
     private class Sample(
         val elapsedMs: Long, val javaUsedKb: Long, val javaMaxKb: Long,
@@ -150,6 +151,16 @@ object PerfProbe {
     private var droppedSamples = 0               // guarded by `samples` lock
 
     val isActive: Boolean get() = active
+
+    fun startSettingsResourceMonitoring(refreshRateHz: Float) {
+        settingsFrameLoadMonitor.start(PerformanceReportPolicy.frameBudgetNanos(refreshRateHz))
+    }
+
+    fun stopSettingsResourceMonitoring() {
+        settingsFrameLoadMonitor.stop()
+    }
+
+    fun settingsResourceFrameStats(): SectionStats? = settingsFrameLoadMonitor.snapshot()
 
     // Resultado de la última sesión, para que el diagnóstico explique por qué hay (o no) archivo.
     // Escrito en el hilo de export, leído desde el hilo del diagnóstico → @Volatile.
@@ -363,12 +374,14 @@ object PerfProbe {
         val fpsActive = FrameMetricsLogger.isActive
         val startupMapActive = startupMapTrace.isCapturing()
         val startupStageActive = startupFrameNanos != null
+        val settingsResourceActive = settingsFrameLoadMonitor.isActive
         if (
             !PerformanceReportPolicy.shouldCaptureFrame(
-                perfActive,
-                fpsActive,
-                startupMapActive,
-                startupStageActive
+                perfActive = perfActive,
+                fpsActive = fpsActive,
+                startupMapActive = startupMapActive,
+                startupStageActive = startupStageActive,
+                settingsResourceActive = settingsResourceActive
             )
         ) {
             return
@@ -393,6 +406,13 @@ object PerfProbe {
                 layoutMeasureNanos = metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION),
                 drawNanos = metrics.getMetric(FrameMetrics.DRAW_DURATION),
                 gpuNanos = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) +
+                    metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)
+            )
+        }
+        if (settingsResourceActive) {
+            settingsFrameLoadMonitor.record(
+                frameDurationNanos = ns,
+                gpuApproxNanos = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) +
                     metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)
             )
         }
