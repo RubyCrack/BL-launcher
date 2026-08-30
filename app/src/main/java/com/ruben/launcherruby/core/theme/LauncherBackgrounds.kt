@@ -8,8 +8,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.Rect
-import android.graphics.drawable.BitmapDrawable
-import android.view.Window
 import android.widget.ImageView
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -30,12 +28,12 @@ internal object LauncherBackgroundCachePolicy {
 }
 
 /**
- * Render del wallpaper y el splash personalizados del perfil activo.
+ * Render del wallpaper personalizado del perfil activo.
  *
- * Cierra un hueco real: `WALLPAPER_PATH`/`SPLASH_PATH` se guardaban (y el wallpaper se fijaba como
- * fondo del SISTEMA vía WallpaperManager), pero NADA los dibujaba dentro del launcher —su fondo
- * opaco (`backgroundGradient`) tapaba el wallpaper del sistema, y el splash no se leía nunca. El
- * HOME del OEM sí redibuja su propio fondo (`Page_PopWallpaper` → `updateMainBackground` →
+ * Cierra un hueco real: `WALLPAPER_PATH` se guardaba (y el wallpaper se fijaba como fondo del
+ * SISTEMA vía WallpaperManager), pero NADA lo dibujaba dentro del launcher —su fondo opaco
+ * (`backgroundGradient`) tapaba el wallpaper del sistema. El HOME del OEM sí redibuja su propio
+ * fondo (`Page_PopWallpaper` → `updateMainBackground` →
  * `Page_Main.setBackground(getDrawableFromPath)`); esto replica ese patrón.
  *
  * Wallpaper: se pinta sobre el ImageView `backgroundGradient` con un scrim oscuro para mantener
@@ -186,24 +184,6 @@ object LauncherBackgrounds {
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         img.setImageBitmap(bmp)
         img.setColorFilter(Color.argb(WALLPAPER_SCRIM_ALPHA, 0, 0, 0), PorterDuff.Mode.SRC_ATOP)
-    }
-
-    /**
-     * Fija el splash personalizado como fondo de ventana durante el arranque de la Activity.
-     * Solo decodifica si el usuario configuró un splash (opt-in) → coste cero por defecto. Llamar
-     * pronto en onCreate (tras setTheme), antes de inflar el contenido.
-     */
-    fun applyCustomSplash(context: Context, window: Window, profilePrefs: ProfilePrefsManager) {
-        val prepared = existingPath(profilePrefs, Prefs.Key.SPLASH_PREPARED_PATH)
-        // El splash se decodifica SÍNCRONO en onCreate (debe estar antes del primer frame), así que
-        // se prioriza velocidad de arranque sobre el banding: RGB_565 incluso para la copia
-        // preparada. El wallpaper sí usa ARGB_8888 porque se decodifica en IO (renderWallpaper).
-        val bmp = if (prepared != null) {
-            decodePrepared(prepared, Bitmap.Config.RGB_565)
-        } else {
-            existingPath(profilePrefs, Prefs.Key.SPLASH_PATH)?.let { decodeSampled(it) }
-        } ?: return
-        window.setBackgroundDrawable(BitmapDrawable(context.resources, bmp))
     }
 
     /** Copia preparada: ya cabe en el framebuffer → decode sin muestrear en la config indicada. */

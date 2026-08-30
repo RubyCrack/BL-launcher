@@ -32,9 +32,8 @@
         <item name="android:windowBackground">@color/home_launch_bg</item>
     </style>
 
-    <!-- Splash screen: fondo personalizado (aquí sí necesitamos fondo para evitar parpadeo blanco) -->
-    <style name="Theme.LauncherRuby.Splash" parent="Theme.LauncherRuby">
-        <item name="android:windowBackground">@drawable/splash_background</item>
+    <style name="Theme.LauncherRuby.Launch" parent="Theme.LauncherRuby">
+        <item name="android:windowBackground">@color/home_launch_bg</item>
     </style>
 
     <!--

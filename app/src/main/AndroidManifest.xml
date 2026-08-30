@@ -75,7 +75,7 @@
             android:name=".ui.activities.MainActivity"
             android:exported="false"
             android:stateNotNeeded="true"
-            android:theme="@style/Theme.LauncherRuby.Splash"
+            android:theme="@style/Theme.LauncherRuby.Launch"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:windowSoftInputMode="stateAlwaysHidden"

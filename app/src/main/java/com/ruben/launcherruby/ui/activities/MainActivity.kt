@@ -77,14 +77,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var profileLaunchController: MainProfileLaunchController
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        setTheme(R.style.Theme_LauncherRuby)
         super.onCreate(savedInstanceState)
         profilePhotoController = MainProfilePhotoController(lifecycleScope)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.attachFrames(this, "Main") // PerfProbe (temporary diagnostic)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // Splash personalizado: setTheme(Theme_LauncherRuby) deja windowBackground=@null, así que sin
-        // esto el splash del usuario nunca se vería. Solo decodifica si hay SPLASH_PATH (opt-in).
-        LauncherBackgrounds.applyCustomSplash(this, window, profilePrefs)
 
         prefs = getSharedPreferences(Prefs.FILE, MODE_PRIVATE)
         profileLaunchController = MainProfileLaunchController(
@@ -267,6 +263,7 @@ class MainActivity : AppCompatActivity() {
         esPrimerInicio = true
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        window.setBackgroundDrawable(null)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Main.contentView.ready")
         if (!::musicManager.isInitialized) {
             // FIX-CTX-LEAK: applicationContext, no `this`. MusicManager registra un listener

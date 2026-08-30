@@ -76,7 +76,6 @@ import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedSourceCoordinator
 import com.ruben.launcherruby.ui.home.theme.HomeNightModeController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropTransitionPolicy
-import com.ruben.launcherruby.ui.home.startup.HomeEntryPresentationPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeSecondaryReleaseReason
 import com.ruben.launcherruby.ui.home.startup.HomeStagedStartupController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPhasePolicy
@@ -748,11 +747,6 @@ class HomeActivity : AppCompatActivity() {
                     startActivity(MainActivity.launchProfileIntent(this, action.profile))
                     finish()
                     return true
-                }
-                // MainActivity aplicaba este fondo antes de que Home fuese la entrada pública.
-                // Solo es necesario para el destino interno y debe usar el perfil ya resuelto.
-                if (HomeEntryPresentationPolicy.shouldApplySplash(initialCreate)) {
-                    LauncherBackgrounds.applyCustomSplash(this, window, profilePrefs)
                 }
                 if (!initialCreate) {
                     pendingProfileRefresh.markPending()
