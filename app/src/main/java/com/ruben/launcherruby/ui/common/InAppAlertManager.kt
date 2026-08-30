@@ -24,12 +24,21 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
     private const val DISPLAY_DURATION_MS = 3_000L
     private const val ENTER_DURATION_MS = 280L
     private const val EXIT_DURATION_MS = 240L
+    private const val STARTUP_ALERT_EXPIRY_MS = 5_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var resumedActivity = WeakReference<Activity>(null)
     private var banner: View? = null
     private var activePriority: InAppAlertPriority? = null
     private var dismissTask: Runnable? = null
+    private var pendingStartupAlert: PendingStartupAlert? = null
+    private var pendingStartupExpiryTask: Runnable? = null
+
+    private data class PendingStartupAlert(
+        val message: String,
+        val iconRes: Int,
+        val priority: InAppAlertPriority
+    )
 
     fun install(application: Application) {
         application.registerActivityLifecycleCallbacks(this)
@@ -87,8 +96,28 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
         return true
     }
 
+    /**
+     * Startup-only path: waits briefly for a visible Activity instead of using a system Toast.
+     * Generic callers must continue using [AlertUtils.show] so background work keeps its fallback.
+     */
+    fun showStartup(
+        message: String,
+        iconRes: Int = 0,
+        priority: InAppAlertPriority = InAppAlertPriority.WARNING
+    ) {
+        check(Looper.myLooper() == Looper.getMainLooper()) { "Must run on the main thread" }
+        if (show(message, iconRes, priority)) return
+
+        val pending = pendingStartupAlert
+        if (!StartupAlertQueuePolicy.shouldReplace(pending?.priority, priority)) return
+
+        pendingStartupAlert = PendingStartupAlert(message, iconRes, priority)
+        schedulePendingStartupExpiry()
+    }
+
     override fun onActivityResumed(activity: Activity) {
         resumedActivity = WeakReference(activity)
+        deliverPendingStartupAlert()
     }
 
     override fun onActivityPaused(activity: Activity) {
@@ -115,6 +144,29 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
         dismissTask = Runnable { dismiss() }.also {
             mainHandler.postDelayed(it, DISPLAY_DURATION_MS)
         }
+    }
+
+    private fun deliverPendingStartupAlert() {
+        val pending = pendingStartupAlert ?: return
+        clearPendingStartupAlert()
+        show(pending.message, pending.iconRes, pending.priority)
+    }
+
+    private fun schedulePendingStartupExpiry() {
+        pendingStartupExpiryTask?.let(mainHandler::removeCallbacks)
+        pendingStartupExpiryTask = Runnable { expirePendingStartupAlert() }.also {
+            mainHandler.postDelayed(it, STARTUP_ALERT_EXPIRY_MS)
+        }
+    }
+
+    private fun expirePendingStartupAlert() {
+        clearPendingStartupAlert()
+    }
+
+    private fun clearPendingStartupAlert() {
+        pendingStartupExpiryTask?.let(mainHandler::removeCallbacks)
+        pendingStartupExpiryTask = null
+        pendingStartupAlert = null
     }
 
     private fun dismiss() {
