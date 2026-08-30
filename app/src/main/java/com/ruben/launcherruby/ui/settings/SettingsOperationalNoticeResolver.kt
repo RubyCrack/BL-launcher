@@ -5,7 +5,9 @@ import com.ruben.launcherruby.core.events.LauncherEventBus
 internal class SettingsOperationalNoticeResolver {
     fun resolve(input: SettingsOperationalNoticeInput): List<SettingsOperationalNotice> = buildList {
         addMapNotice(input)
-        if (!input.torqueLaunchable) add(torqueUnavailableNotice())
+        if (input.telemetrySource == TORQUE_SOURCE && !input.torqueLaunchable) {
+            add(torqueUnavailableNotice())
+        }
         if (!input.locationPermissionGranted) add(locationPermissionNotice())
         if (!input.notificationListenerEnabled) add(notificationListenerNotice())
         if (input.telemetryStatus == LauncherEventBus.TelemetryStatus.TIMEOUT) add(telemetryTimeoutNotice())
@@ -96,4 +98,8 @@ internal class SettingsOperationalNoticeResolver {
             "o no exponer una actividad de inicio compatible.",
         dismissible = true
     )
+
+    private companion object {
+        private const val TORQUE_SOURCE = "torque"
+    }
 }

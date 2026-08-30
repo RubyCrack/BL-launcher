@@ -8,10 +8,12 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.ui.common.AlertUtils
 
 internal class SettingsOperationalNoticesController(
     private val activity: AppCompatActivity,
+    private val profilePrefs: ProfilePrefsManager,
     private val resolver: SettingsOperationalNoticeResolver = SettingsOperationalNoticeResolver()
 ) {
     private val dismissedIds = mutableSetOf<SettingsOperationalNotice.Id>()
@@ -130,6 +132,10 @@ internal class SettingsOperationalNoticesController(
             SettingsOperationalNoticeInput(
                 map = diagnostics.maps,
                 torqueLaunchable = diagnostics.torqueLaunchable,
+                telemetrySource = profilePrefs.getString(
+                    Prefs.Key.TELEMETRY_SOURCE,
+                    Prefs.Default.TELEMETRY_SOURCE
+                ).lowercase(),
                 locationPermissionGranted = diagnostics.permissionStates
                     .firstOrNull { it.first == LOCATION_PERMISSION_KEY }
                     ?.second ?: true,

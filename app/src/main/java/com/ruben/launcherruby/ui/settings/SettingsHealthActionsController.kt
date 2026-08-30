@@ -19,7 +19,7 @@ internal class SettingsHealthActionsController(
     private val profilePrefs: ProfilePrefsManager
 ) {
     private val operationalNoticesControllerDelegate = lazy {
-        SettingsOperationalNoticesController(activity)
+        SettingsOperationalNoticesController(activity, profilePrefs)
     }
     private val operationalNoticesController by operationalNoticesControllerDelegate
 

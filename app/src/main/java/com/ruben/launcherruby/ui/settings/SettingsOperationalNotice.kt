@@ -37,6 +37,7 @@ internal data class SettingsOperationalNotice(
 internal data class SettingsOperationalNoticeInput(
     val map: MapDiagnostics.State,
     val torqueLaunchable: Boolean,
+    val telemetrySource: String,
     val locationPermissionGranted: Boolean,
     val notificationListenerEnabled: Boolean,
     val telemetryStatus: LauncherEventBus.TelemetryStatus,

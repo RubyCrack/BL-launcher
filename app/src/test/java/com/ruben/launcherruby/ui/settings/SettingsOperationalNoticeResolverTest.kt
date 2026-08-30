@@ -33,17 +33,25 @@ class SettingsOperationalNoticeResolverTest {
 
     @Test
     fun missingTorqueIsDismissibleForTheCurrentSession() {
-        val notices = resolver.resolve(input(torqueLaunchable = false))
+        val notices = resolver.resolve(input(torqueLaunchable = false, telemetrySource = "torque"))
 
         assertTrue(notices.single { it.id == SettingsOperationalNotice.Id.TORQUE_UNAVAILABLE }.dismissible)
         assertTrue(
             resolver.resolve(
                 input(
                     torqueLaunchable = false,
+                    telemetrySource = "torque",
                     dismissedIds = setOf(SettingsOperationalNotice.Id.TORQUE_UNAVAILABLE)
                 )
             ).none { it.id == SettingsOperationalNotice.Id.TORQUE_UNAVAILABLE }
         )
+    }
+
+    @Test
+    fun missingTorqueIsIgnoredWhenAnotherTelemetrySourceIsSelected() {
+        val notices = resolver.resolve(input(torqueLaunchable = false, telemetrySource = "icar"))
+
+        assertTrue(notices.none { it.id == SettingsOperationalNotice.Id.TORQUE_UNAVAILABLE })
     }
 
     @Test
@@ -83,6 +91,7 @@ class SettingsOperationalNoticeResolverTest {
     private fun input(
         map: MapDiagnostics.State = mapState(),
         torqueLaunchable: Boolean = true,
+        telemetrySource: String = "auto",
         locationPermissionGranted: Boolean = true,
         notificationListenerEnabled: Boolean = true,
         telemetryStatus: LauncherEventBus.TelemetryStatus = LauncherEventBus.TelemetryStatus.UNKNOWN,
@@ -91,6 +100,7 @@ class SettingsOperationalNoticeResolverTest {
     ) = SettingsOperationalNoticeInput(
         map = map,
         torqueLaunchable = torqueLaunchable,
+        telemetrySource = telemetrySource,
         locationPermissionGranted = locationPermissionGranted,
         notificationListenerEnabled = notificationListenerEnabled,
         telemetryStatus = telemetryStatus,
