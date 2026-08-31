@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.core.theme
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class MotionSettingsManagerTest {
@@ -32,5 +33,19 @@ class MotionSettingsManagerTest {
             MotionSettingsManager.MotionConfig(true, true, true, true, true, true, true),
             MotionSettingsManager.presetConfig(MotionSettingsManager.MODE_HIGH)
         )
+    }
+
+    @Test
+    fun legacyAliasesAndModeOnlyHelpersAreNotExposed() {
+        val legacyFields = setOf("MODE_NORMAL", "MODE_REDUCED")
+        val legacyMethods = setOf(
+            "allowsAmbientMotion",
+            "allowsDecorativeMotion",
+            "allowsTouchFeedback",
+            "allowsScreenTransitions"
+        )
+
+        assertFalse(MotionSettingsManager::class.java.fields.any { it.name in legacyFields })
+        assertFalse(MotionSettingsManager::class.java.methods.any { it.name in legacyMethods })
     }
 }

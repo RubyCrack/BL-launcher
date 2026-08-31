@@ -11,10 +11,6 @@ object MotionSettingsManager {
     const val MODE_OFF = "off"
     const val MODE_CUSTOM = "custom"
 
-    // Aliases legacy: prefs antiguas usaban normal/reduced.
-    const val MODE_NORMAL = MODE_MEDIUM
-    const val MODE_REDUCED = MODE_LOW
-
     /**
      * Estado resuelto de las 7 capacidades de movimiento. Es la única fuente de
      * verdad que consumen Home/Main: para los presets se deriva del tier, para
@@ -70,13 +66,4 @@ object MotionSettingsManager {
         )
     }
 
-    // ── Helpers legacy basados en mode (presets). Los consumidores que deban
-    //    respetar CUSTOM usan config()/MotionConfig, no estas funciones. ──
-    fun allowsAmbientMotion(mode: String?): Boolean = presetConfig(mode).ambient
-
-    fun allowsDecorativeMotion(mode: String?): Boolean = presetConfig(mode).glow
-
-    fun allowsTouchFeedback(mode: String?): Boolean = normalize(mode) != MODE_OFF
-
-    fun allowsScreenTransitions(mode: String?): Boolean = normalize(mode) != MODE_OFF
 }
