@@ -15,6 +15,9 @@ class HomeClassicDashboardControllerContractTest {
     private val cardController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeCardDashboardController.kt"
     ).readText()
+    private val musicModeController = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/music/HomeMusicModeControlsController.kt"
+    ).readText()
 
     @Test
     fun activityDelegatesClassicOwnership() {
@@ -54,14 +57,19 @@ class HomeClassicDashboardControllerContractTest {
     }
 
     @Test
-    fun classicMusicModePresentationDoesNotLeakIntoCardDashboard() {
+    fun activityDelegatesMusicModePresentationWithoutLeakingClassicRulesIntoCard() {
         val renderer = activity.substringAfter("private fun actualizarShuffleRepeat")
             .substringBefore("private fun colorAcentoActual")
 
         assertTrue(renderer.contains("val useClassicPresentation = classicDashboard != null"))
-        assertTrue(renderer.contains("if (useClassicPresentation)"))
-        assertTrue(renderer.contains("R.drawable.ic_repeat_one"))
-        assertTrue(renderer.contains("R.drawable.ic_classic_repeat_one"))
+        assertTrue(renderer.contains("musicModeControlsController.render("))
+        assertTrue(renderer.contains("isRadio = musicManager.esRadioActiva()"))
+        assertFalse(renderer.contains("MusicModeControlsPolicy.resolve("))
+        assertFalse(renderer.contains("R.drawable.ic_repeat_one"))
+        assertFalse(renderer.contains("R.drawable.ic_classic_repeat_one"))
+        assertTrue(musicModeController.contains("if (useClassicPresentation)"))
+        assertTrue(musicModeController.contains("R.drawable.ic_repeat_one"))
+        assertTrue(musicModeController.contains("R.drawable.ic_classic_repeat_one"))
     }
 
     @Test
@@ -74,10 +82,12 @@ class HomeClassicDashboardControllerContractTest {
     }
 
     @Test
-    fun activityOwnsOriginalSharedProgressColor() {
+    fun activityDelegatesSharedProgressColor() {
         assertFalse(controller.contains("binding.musicProgress.progressTintList = tint"))
         assertTrue(activity.contains("private fun aplicarColorProgreso(color: Int)"))
-        assertTrue(activity.contains("ColorUtils.setAlphaComponent(color, 51)"))
+        assertTrue(activity.contains("musicModeControlsController.applyProgressColor(color)"))
+        assertFalse(activity.contains("ColorUtils.setAlphaComponent(color, 51)"))
+        assertTrue(musicModeController.contains("ColorUtils.setAlphaComponent(color, TRACK_ALPHA)"))
     }
 
     @Test

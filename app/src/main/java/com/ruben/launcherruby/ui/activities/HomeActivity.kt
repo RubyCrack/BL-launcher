@@ -54,6 +54,7 @@ import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizer
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizerController
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryProtectedPackages
 import com.ruben.launcherruby.ui.home.music.HomeMusicAppSelectorController
+import com.ruben.launcherruby.ui.home.music.HomeMusicModeControlsController
 import com.ruben.launcherruby.ui.home.music.HomeMusicProgressController
 import com.ruben.launcherruby.ui.home.music.HomeMusicStateCoordinator
 import com.ruben.launcherruby.ui.home.music.HomeMusicTextController
@@ -61,7 +62,6 @@ import com.ruben.launcherruby.ui.home.HomePhoneCardController
 import com.ruben.launcherruby.ui.home.music.HomeRadioWaveController
 import com.ruben.launcherruby.ui.home.music.HomeMusicUiController
 import com.ruben.launcherruby.ui.home.profile.HomeProfileSwitchController
-import com.ruben.launcherruby.ui.home.music.MusicModeControlsPolicy
 import com.ruben.launcherruby.ui.home.music.NextTrackTextFormatter
 import com.ruben.launcherruby.ui.home.music.HomeAlbumArtController
 import com.ruben.launcherruby.ui.home.HomePrefsCache
@@ -493,6 +493,9 @@ class HomeActivity : AppCompatActivity() {
             lastTimestamp = { musicStateCoordinator.lastTimestampMs },
             isActivityGone = { isDestroyed || isFinishing }
         )
+    }
+    private val musicModeControlsController by lazy {
+        HomeMusicModeControlsController(views)
     }
     private val radioWaveController by lazy {
         HomeRadioWaveController(
@@ -2043,78 +2046,14 @@ class HomeActivity : AppCompatActivity() {
 
     private fun isMusicCanvasActivo(): Boolean = albumArtController.isMusicCanvasActivo()
 
-    /**
-     * Refleja shuffle/repeat en sus botones: tinta acento cuando están activos, blanco tenue
-     * cuando no, y alterna el icono de repeat (todas las pistas ↔ una pista). Solo visibles para música
-     * que soporta esos modos (Spotify sí); ocultos en radio o si la sesión no los expone.
-     */
     private fun actualizarShuffleRepeat(state: MusicManager.MusicState) {
-        val esRadio = musicManager.esRadioActiva()
-        val accent = colorAcentoActual()
-        val tenue = 0x80FFFFFF.toInt()
         val useClassicPresentation = classicDashboard != null
-        val presentation = if (useClassicPresentation) {
-            MusicModeControlsPolicy.resolve(
-                packageName = state.paqueteApp,
-                isRadio = esRadio,
-                supportsShuffle = state.soportaShuffle,
-                supportsRepeat = state.soportaRepeat
-            )
-        } else {
-            MusicModeControlsPolicy.Presentation(
-                showShuffle = !esRadio && state.soportaShuffle,
-                enableShuffle = state.soportaShuffle,
-                showRepeat = !esRadio && state.soportaRepeat,
-                enableRepeat = state.soportaRepeat
-            )
-        }
-
-        renderShuffleButton(views.btnShuffle, presentation, state.shuffleOn, accent, tenue)
-        renderRepeatButton(views.btnRepeat, presentation, state.repeatMode, useClassicPresentation, accent, tenue)
-    }
-
-    private fun renderShuffleButton(
-        button: View?,
-        presentation: MusicModeControlsPolicy.Presentation,
-        shuffleOn: Boolean,
-        accent: Int,
-        tenue: Int
-    ) {
-        val b = (button as? android.widget.ImageView) ?: return
-        b.visibility = if (presentation.showShuffle) View.VISIBLE else View.GONE
-        b.isEnabled = presentation.enableShuffle
-        b.alpha = if (presentation.enableShuffle) 1f else 0.45f
-        b.imageTintList = android.content.res.ColorStateList.valueOf(if (shuffleOn) accent else tenue)
-    }
-
-    private fun renderRepeatButton(
-        button: View?,
-        presentation: MusicModeControlsPolicy.Presentation,
-        repeatMode: Int,
-        useClassicPresentation: Boolean,
-        accent: Int,
-        tenue: Int
-    ) {
-        val b = (button as? android.widget.ImageView) ?: return
-        b.visibility = if (presentation.showRepeat) View.VISIBLE else View.GONE
-        b.isEnabled = presentation.enableRepeat
-        b.alpha = if (presentation.enableRepeat) 1f else 0.45f
-
-        val repeatOneIcon = if (useClassicPresentation) R.drawable.ic_classic_repeat_one else R.drawable.ic_repeat_one
-        val repeatIcon = if (useClassicPresentation) R.drawable.ic_classic_repeat else R.drawable.ic_repeat
-
-        val isRepeatActive = repeatMode == android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ONE ||
-            repeatMode == android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL ||
-            repeatMode == android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_GROUP
-
-        val icon = if (repeatMode == android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ONE) {
-            repeatOneIcon
-        } else {
-            repeatIcon
-        }
-
-        b.setImageResource(icon)
-        b.imageTintList = android.content.res.ColorStateList.valueOf(if (isRepeatActive) accent else tenue)
+        musicModeControlsController.render(
+            state = state,
+            isRadio = musicManager.esRadioActiva(),
+            useClassicPresentation = useClassicPresentation,
+            accent = colorAcentoActual()
+        )
     }
 
     private fun colorAcentoActual(): Int {
@@ -2123,18 +2062,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun aplicarColorProgreso(color: Int) {
-        val tint = android.content.res.ColorStateList.valueOf(color)
-        views.musicProgress?.progressTintList = tint
-
-        val trackColor = androidx.core.graphics.ColorUtils.setAlphaComponent(color, 51)
-        val trackTint = android.content.res.ColorStateList.valueOf(trackColor)
-        views.musicProgress?.progressBackgroundTintList = trackTint
-
-        views.musicProgressBlock?.setProgressColor(color)
-        views.musicProgressBlock?.setTrackColor(trackColor)
-
-        views.musicProgressRing?.setProgressColor(color)
-        views.musicProgressRing?.setTrackColor(trackColor)
+        musicModeControlsController.applyProgressColor(color)
     }
 
     @SuppressLint("MissingPermission")
