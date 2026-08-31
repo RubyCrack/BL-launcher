@@ -1,0 +1,53 @@
+package com.ruben.launcherruby.ui.settings
+
+internal data class SettingsProcessMemorySample(
+    val processName: String,
+    val packageNames: List<String>,
+    val pssKb: Long
+)
+
+internal data class SettingsExternalAppMemoryEntry(
+    val packageName: String,
+    val label: String,
+    val pssKb: Long
+)
+
+internal object SettingsExternalAppMemoryRanker {
+
+    fun rank(
+        samples: List<SettingsProcessMemorySample>,
+        launcherPackageName: String,
+        labelsByPackage: Map<String, String>,
+        limit: Int = DEFAULT_LIMIT
+    ): List<SettingsExternalAppMemoryEntry> {
+        val pssByPackage = samples
+            .asSequence()
+            .filter { it.pssKb > 0L }
+            .mapNotNull { sample ->
+                val processPackage = sample.processName.substringBefore(':')
+                val packageName = if (processPackage in sample.packageNames) {
+                    processPackage
+                } else {
+                    sample.packageNames.singleOrNull()
+                }
+                packageName?.let { it to sample.pssKb }
+            }
+            .filter { (packageName, _) -> packageName != launcherPackageName }
+            .groupingBy { it.first }
+            .fold(0L) { total, sample -> total + sample.second }
+
+        return pssByPackage
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<String, Long>> { it.value }.thenBy { it.key })
+            .take(limit.coerceAtLeast(0))
+            .map { (packageName, pssKb) ->
+                SettingsExternalAppMemoryEntry(
+                    packageName = packageName,
+                    label = labelsByPackage[packageName] ?: packageName,
+                    pssKb = pssKb
+                )
+            }
+    }
+
+    private const val DEFAULT_LIMIT = 3
+}
