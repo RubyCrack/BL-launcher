@@ -22,6 +22,20 @@ class SettingsExternalAppMemoryReaderTest {
     }
 
     @Test
+    fun ignoresTrailingProcessesWhenPssResponseIsShorter() {
+        val backend = FakeBackend(
+            processes = (1..4).map { SettingsVisibleProcess(it, "app.$it", listOf("app.$it")) },
+            pssKb = listOf(20L, 50L)
+        )
+
+        val snapshot = SettingsExternalAppMemoryReader(backend).read()
+
+        assertEquals(SettingsExternalAppMemoryStatus.PARTIAL, snapshot.status)
+        assertEquals(listOf("app.2", "app.1"), snapshot.apps.map { it.packageName })
+        assertEquals(listOf(50L, 20L), snapshot.apps.map { it.pssKb })
+    }
+
+    @Test
     fun excludesOwnAndInvalidProcessesBeforeBoundedPssRead() {
         val backend = FakeBackend(
             launcherPackageName = "launcher.app",
