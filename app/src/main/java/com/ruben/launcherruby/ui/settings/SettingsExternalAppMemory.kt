@@ -12,6 +12,23 @@ internal data class SettingsExternalAppMemoryEntry(
     val pssKb: Long
 )
 
+internal data class SettingsVisibleProcess(
+    val pid: Int,
+    val processName: String,
+    val packageNames: List<String>
+)
+
+internal enum class SettingsExternalAppMemoryStatus {
+    PARTIAL,
+    NO_VISIBLE_PROCESSES,
+    UNAVAILABLE
+}
+
+internal data class SettingsExternalAppMemorySnapshot(
+    val status: SettingsExternalAppMemoryStatus,
+    val apps: List<SettingsExternalAppMemoryEntry>
+)
+
 internal object SettingsExternalAppMemoryRanker {
 
     fun rank(
