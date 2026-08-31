@@ -3,6 +3,12 @@ package com.ruben.launcherruby.ui.settings
 import android.app.ActivityManager
 import android.content.Context
 
+private fun loadPackageManagerLabel(context: Context, packageName: String): String? = runCatching {
+    val packageManager = context.packageManager
+    val applicationInfo = packageManager.getApplicationInfo(packageName, 0)
+    packageManager.getApplicationLabel(applicationInfo).toString()
+}.getOrNull()
+
 internal interface SettingsExternalAppMemoryBackend {
     val launcherPackageName: String
 
@@ -65,16 +71,27 @@ internal class SettingsExternalAppMemoryReader(
     }
 }
 
-internal class AndroidSettingsExternalAppMemoryBackend(context: Context) :
-    SettingsExternalAppMemoryBackend {
+internal class AndroidSettingsExternalAppMemoryBackend private constructor(
+    override val launcherPackageName: String,
+    private val activityManager: ActivityManager?,
+    private val loadPackageManagerLabel: (String) -> String?
+) : SettingsExternalAppMemoryBackend {
 
-    private val appContext = context.applicationContext
-    private val activityManager =
-        appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-    private val packageManager = appContext.packageManager
+    constructor(context: Context) : this(
+        launcherPackageName = context.applicationContext.packageName,
+        activityManager = context.applicationContext
+            .getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager,
+        loadPackageManagerLabel = { packageName ->
+            loadPackageManagerLabel(context.applicationContext, packageName)
+        }
+    )
+
+    internal constructor(
+        launcherPackageName: String,
+        loadPackageManagerLabel: (String) -> String?
+    ) : this(launcherPackageName, null, loadPackageManagerLabel)
+
     private val labelsByPackage = mutableMapOf<String, String?>()
-
-    override val launcherPackageName: String = appContext.packageName
 
     override fun visibleProcesses(): List<SettingsVisibleProcess>? = runCatching {
         activityManager?.runningAppProcesses?.map { process ->
@@ -90,10 +107,11 @@ internal class AndroidSettingsExternalAppMemoryBackend(context: Context) :
         activityManager?.getProcessMemoryInfo(pids.toIntArray())?.map { it.totalPss.toLong() }
     }.getOrNull()
 
-    override fun loadLabel(packageName: String): String? = labelsByPackage.getOrPut(packageName) {
-        runCatching {
-            val applicationInfo = packageManager.getApplicationInfo(packageName, 0)
-            packageManager.getApplicationLabel(applicationInfo).toString()
-        }.getOrNull()
+    override fun loadLabel(packageName: String): String? {
+        if (packageName in labelsByPackage) return labelsByPackage[packageName]
+
+        return loadPackageManagerLabel(packageName).also { label ->
+            labelsByPackage[packageName] = label
+        }
     }
 }
