@@ -150,7 +150,7 @@ class HomeMemoryOptimizerTest {
         assertEquals(160L, result.memoryAfterBytes)
     }
 
-    @Test fun limitedModeDoesNotRequestCleanupForAppsWithDeclaredServices() = runBlocking {
+    @Test fun limitedModeRequestsCleanupForStaleAppsWithDeclaredServices() = runBlocking {
         val packageName = "com.example.withservice"
         val backend = FakeMemoryOptimizationBackend(
             processReads = mutableListOf(
@@ -169,9 +169,9 @@ class HomeMemoryOptimizerTest {
             hasNotificationAccess = true
         )
         val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
-        assertEquals(emptyList<String>(), backend.requestedPackages)
-        assertEquals(0, result.requestedPackageCount)
-        assertEquals(0, result.candidateCount)
+        assertEquals(listOf(packageName), backend.requestedPackages)
+        assertEquals(1, result.requestedPackageCount)
+        assertEquals(1, result.candidateCount)
     }
 
     @Test fun exclusionBreakdownRecordsCorrectReasons() = runBlocking {

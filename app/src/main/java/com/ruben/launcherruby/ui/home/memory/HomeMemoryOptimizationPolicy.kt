@@ -10,7 +10,6 @@ internal enum class MemoryExclusionReason {
     ACTIVE_NOTIFICATION,
     VENDOR_OR_SYSTEM,
     DISABLED,
-    DECLARED_SERVICE,
     RECENTLY_USED,
     NOT_CACHED_PROCESS
 }
@@ -70,8 +69,6 @@ internal object HomeMemoryOptimizationPolicy {
                 isVendorPackage(packageName) || application?.isSystemApp == true || application?.isUpdatedSystemApp == true ->
                     MemoryExclusionReason.VENDOR_OR_SYSTEM
                 application == null || !application.enabled -> MemoryExclusionReason.DISABLED
-                context.mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY && application.hasDeclaredServices ->
-                    MemoryExclusionReason.DECLARED_SERVICE
                 !isStale(context.lastUsedByPackage[packageName], context.nowEpochMs, context.inactivityThresholdMs) ->
                     MemoryExclusionReason.RECENTLY_USED
                 context.mode == MemoryDiscoveryMode.STRICT_PROCESS &&

@@ -239,7 +239,7 @@ object Prefs {
         const val RADIO_REAL_MODE    = false
         const val THERMAL_WATCHDOG_ON = false
         const val AUTO_START_CAN_LOG = true
-        const val MEMORY_INACTIVITY = "1h"
+        const val MEMORY_INACTIVITY = "5m"
         const val TELEMETRY_SOURCE    = "auto"
     }
 

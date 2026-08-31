@@ -4,10 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SettingsMemoryOptimizerStateTest {
-    @Test fun invalidStoredValueRendersOneHour() {
+    @Test fun invalidStoredValueRendersRecommendedFiveMinutes() {
         val state = SettingsMemoryOptimizerState(current = { "broken" }, persist = {})
-        assertEquals("1h", state.currentOption().id)
-        assertEquals("1 hora", state.currentOption().label)
+        assertEquals("5m", state.currentOption().id)
+        assertEquals("5 minutos (recomendado)", state.currentOption().label)
     }
 
     @Test fun selectingOptionPersistsNormalizedId() {

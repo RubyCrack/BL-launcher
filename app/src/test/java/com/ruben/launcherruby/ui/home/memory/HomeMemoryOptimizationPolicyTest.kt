@@ -78,7 +78,7 @@ class HomeMemoryOptimizationPolicyTest {
         assertEquals(linkedSetOf("com.example.old"), result)
     }
 
-    @Test fun limitedModeProtectsAppsWithDeclaredServices() {
+    @Test fun limitedModeAllowsStaleUserAppsWithDeclaredServices() {
         val application = application(PACKAGE, hasDeclaredServices = true)
 
         val result = HomeMemoryOptimizationPolicy.selectCandidates(
@@ -95,7 +95,7 @@ class HomeMemoryOptimizationPolicyTest {
             )
         )
 
-        assertEquals(emptySet<String>(), result)
+        assertEquals(linkedSetOf(PACKAGE), result)
     }
 
     @Test fun evaluateReturnsDetailedExclusions() {
