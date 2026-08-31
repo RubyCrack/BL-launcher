@@ -24,9 +24,17 @@ internal fun interface SettingsResourceReader {
 
 internal class SettingsResourceSampler(
     private val reader: SettingsResourceReader,
-    private val cpuPolicy: ProcessCpuUsagePolicy = ProcessCpuUsagePolicy()
+    private val cpuPolicy: ProcessCpuUsagePolicy = ProcessCpuUsagePolicy(),
+    private val externalAppMemorySampler: SettingsExternalAppMemorySampler? = null
 ) {
-    constructor(context: Context) : this(AndroidSettingsResourceReader(context.applicationContext))
+    constructor(context: Context) : this(
+        reader = AndroidSettingsResourceReader(context.applicationContext),
+        externalAppMemorySampler = SettingsExternalAppMemorySampler(
+            SettingsExternalAppMemoryReader(
+                AndroidSettingsExternalAppMemoryBackend(context.applicationContext)
+            )
+        )
+    )
 
     fun sample(frameStats: SectionStats?): SettingsResourceSnapshot {
         val raw = reader.read()
@@ -40,7 +48,12 @@ internal class SettingsResourceSampler(
             javaHeapUsedBytes = raw.javaHeapUsedBytes?.takeIf { it >= 0L },
             javaHeapMaxBytes = raw.javaHeapMaxBytes?.takeIf { it > 0L },
             processCpuPercent = cpuPercent,
-            frameStats = frameStats
+            frameStats = frameStats,
+            externalApps = externalAppMemorySampler?.sample(raw.elapsedMs)
+                ?: SettingsExternalAppMemorySnapshot(
+                    status = SettingsExternalAppMemoryStatus.UNAVAILABLE,
+                    apps = emptyList()
+                )
         )
     }
 

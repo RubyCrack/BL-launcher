@@ -29,6 +29,33 @@ internal data class SettingsExternalAppMemorySnapshot(
     val apps: List<SettingsExternalAppMemoryEntry>
 )
 
+internal class SettingsExternalAppMemorySampler(
+    private val reader: SettingsExternalAppMemoryReader
+) {
+    private var cachedSnapshot: SettingsExternalAppMemorySnapshot? = null
+    private var lastReadElapsedMs: Long? = null
+
+    fun sample(nowElapsedMs: Long): SettingsExternalAppMemorySnapshot {
+        val previousReadElapsedMs = lastReadElapsedMs
+        if (
+            cachedSnapshot == null ||
+            previousReadElapsedMs == null ||
+            nowElapsedMs < previousReadElapsedMs ||
+            nowElapsedMs - previousReadElapsedMs >= REFRESH_INTERVAL_MS
+        ) {
+            return reader.read().also { snapshot ->
+                cachedSnapshot = snapshot
+                lastReadElapsedMs = nowElapsedMs
+            }
+        }
+        return cachedSnapshot!!
+    }
+
+    internal companion object {
+        const val REFRESH_INTERVAL_MS = 6_000L
+    }
+}
+
 internal object SettingsExternalAppMemoryRanker {
 
     fun rank(

@@ -9,7 +9,11 @@ internal data class SettingsResourceSnapshot(
     val javaHeapUsedBytes: Long?,
     val javaHeapMaxBytes: Long?,
     val processCpuPercent: Double?,
-    val frameStats: SectionStats?
+    val frameStats: SectionStats?,
+    val externalApps: SettingsExternalAppMemorySnapshot = SettingsExternalAppMemorySnapshot(
+        status = SettingsExternalAppMemoryStatus.UNAVAILABLE,
+        apps = emptyList()
+    )
 )
 
 internal data class SettingsResourceText(
