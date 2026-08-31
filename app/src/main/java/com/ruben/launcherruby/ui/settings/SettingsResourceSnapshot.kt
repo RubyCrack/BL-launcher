@@ -20,5 +20,6 @@ internal data class SettingsResourceText(
     val systemRam: String,
     val launcherMemory: String,
     val launcherCpu: String,
-    val renderLoad: String
+    val renderLoad: String,
+    val externalApps: String
 )

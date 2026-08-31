@@ -17,7 +17,8 @@ internal object SettingsResourceFormatter {
                 ?.takeIf(Double::isFinite)
                 ?.let { "${it.roundToInt()} %" }
                 ?: "CALENTANDO",
-            renderLoad = formatRenderLoad(snapshot, locale)
+            renderLoad = formatRenderLoad(snapshot, locale),
+            externalApps = formatExternalApps(snapshot)
         )
 
     private fun formatSystemRam(snapshot: SettingsResourceSnapshot, locale: Locale): String {
@@ -49,10 +50,24 @@ internal object SettingsResourceFormatter {
         return "GPU~ ${decimal(stats.avgGpuMs, locale)} ms · ${stats.jankPercent.roundToInt()} % lento"
     }
 
+    private fun formatExternalApps(snapshot: SettingsResourceSnapshot): String {
+        val appLines = snapshot.externalApps.apps
+            .take(MAX_VISIBLE_APPS)
+            .joinToString("\n") { app -> "${app.label} · ${app.pssKb / KIB_PER_MIB} MB" }
+        val status = when (snapshot.externalApps.status) {
+            SettingsExternalAppMemoryStatus.PARTIAL -> "DATOS PARCIALES"
+            SettingsExternalAppMemoryStatus.NO_VISIBLE_PROCESSES -> "SIN PROCESOS VISIBLES"
+            SettingsExternalAppMemoryStatus.UNAVAILABLE -> "NO DISPONIBLE"
+        }
+        return listOfNotNull(appLines.takeIf(String::isNotEmpty), status).joinToString("\n")
+    }
+
     private fun decimal(value: Double, locale: Locale): String =
         NumberFormat.getNumberInstance(locale).apply {
             minimumFractionDigits = 1
             maximumFractionDigits = 1
             isGroupingUsed = false
         }.format(value)
+
+    private const val MAX_VISIBLE_APPS = 3
 }

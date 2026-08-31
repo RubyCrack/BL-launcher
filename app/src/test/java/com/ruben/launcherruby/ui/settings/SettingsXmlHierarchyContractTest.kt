@@ -17,12 +17,13 @@ class SettingsXmlHierarchyContractTest {
     ).readText()
 
     @Test
-    fun diagnosticsResourceRowsKeepCompactLabelsAndSafeHeight() {
+    fun diagnosticsResourceRowsKeepCompactLabelsAndSafeHeights() {
         val layout = File("src/main/res/layout/tab_general_health.xml")
         val rows = mapOf(
-            "rowSystemMemoryValue" to "RAM sistema",
-            "rowLauncherMemoryValue" to "BL-LAUNCHER",
+            "rowSystemMemoryValue" to "RAM total del sistema",
+            "rowLauncherMemoryValue" to "RAM de BL-LAUNCHER",
             "rowLauncherCpuValue" to "CPU app",
+            "rowExternalAppsValue" to "Aplicaciones visibles",
             "rowRenderLoadValue" to "Render GPU~"
         )
 
@@ -31,8 +32,30 @@ class SettingsXmlHierarchyContractTest {
             val row = semanticRowAncestor(findElement(layout, id))
                 ?: error("tab_general_health.xml $id has no semantic row")
             assertEquals("$label must remain the row label", label, attribute(findTextElement(layout.name, label), "text"))
-            assertEquals("$id must preserve a 64dp row", 64, resolvedSize(row, "layout_height", "minHeight"))
+            val expectedHeight = if (id == "rowExternalAppsValue") 96 else 64
+            assertEquals("$id must preserve its safe row height", expectedHeight, resolvedSize(row, "layout_height", "minHeight"))
         }
+
+        assertIdsAppearInOrder(
+            layout.name,
+            "rowLauncherCpuValue",
+            "rowExternalAppsValue",
+            "rowRenderLoadValue"
+        )
+
+        val externalAppsValue = findElement(layout, "rowExternalAppsValue")
+        val externalAppsRow = semanticRowAncestor(externalAppsValue)
+            ?: error("tab_general_health.xml rowExternalAppsValue has no semantic row")
+        assertEquals("@drawable/bg_toggle_container", attribute(externalAppsRow, "background"))
+        assertEquals("false", attribute(externalAppsRow, "clickable"))
+        assertEquals("16dp", attribute(externalAppsRow, "paddingHorizontal"))
+        assertEquals("12dp", attribute(externalAppsRow, "paddingVertical"))
+        assertEquals("420dp", attribute(externalAppsValue, "maxWidth"))
+        assertEquals("14sp", attribute(externalAppsValue, "textSize"))
+        assertEquals("@font/montserrat", attribute(externalAppsValue, "fontFamily"))
+        assertEquals("bold", attribute(externalAppsValue, "textStyle"))
+        assertEquals("end", attribute(externalAppsValue, "gravity"))
+        assertEquals("false", attribute(externalAppsValue, "singleLine"))
     }
 
     @Test

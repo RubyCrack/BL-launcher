@@ -784,7 +784,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="RAM sistema"
+            android:text="RAM total del sistema"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/montserrat" />
@@ -815,7 +815,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="BL-LAUNCHER"
+            android:text="RAM de BL-LAUNCHER"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/montserrat" />
@@ -858,6 +858,42 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
+            android:fontFamily="@font/montserrat"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="96dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/bg_toggle_container"
+        android:clickable="false"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp"
+        android:layout_marginBottom="12dp">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Aplicaciones visibles"
+            android:textColor="#AAFFFFFF"
+            android:textSize="16sp"
+            android:fontFamily="@font/montserrat" />
+
+        <TextView
+            android:id="@+id/rowExternalAppsValue"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxWidth="420dp"
+            android:gravity="end"
+            android:textAlignment="viewEnd"
+            android:singleLine="false"
+            android:text="NO DISPONIBLE"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
             android:fontFamily="@font/montserrat"
             android:textStyle="bold" />
     </LinearLayout>

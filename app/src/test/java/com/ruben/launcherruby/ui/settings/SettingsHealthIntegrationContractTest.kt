@@ -87,12 +87,13 @@ class SettingsHealthIntegrationContractTest {
     }
 
     @Test
-    fun diagnosticsResourceMonitorRendersFourRowsOffMainAndStopsWithLifecycle() {
+    fun diagnosticsResourceMonitorRendersFiveRowsOffMainAndStopsWithLifecycle() {
         val render = block(healthControllerSource, "private fun renderResources")
         listOf(
             "binding.rowSystemMemoryValue.text = text.systemRam",
             "binding.rowLauncherMemoryValue.text = text.launcherMemory",
             "binding.rowLauncherCpuValue.text = text.launcherCpu",
+            "binding.rowExternalAppsValue.text = text.externalApps",
             "binding.rowRenderLoadValue.text = text.renderLoad"
         ).forEach { assignment -> assertTrue(render.contains(assignment)) }
 

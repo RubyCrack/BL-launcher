@@ -305,6 +305,7 @@ class SettingsHealthStatusController internal constructor(
         binding.rowSystemMemoryValue.text = text.systemRam
         binding.rowLauncherMemoryValue.text = text.launcherMemory
         binding.rowLauncherCpuValue.text = text.launcherCpu
+        binding.rowExternalAppsValue.text = text.externalApps
         binding.rowRenderLoadValue.text = text.renderLoad
     }
 

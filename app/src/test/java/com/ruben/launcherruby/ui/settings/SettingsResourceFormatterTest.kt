@@ -54,6 +54,50 @@ class SettingsResourceFormatterTest {
         assertEquals("SIN MUESTRAS", text.renderLoad)
     }
 
+    @Test
+    fun visibleAppsFormatAsCompactLinesWithPartialStatus() {
+        val external = SettingsExternalAppMemorySnapshot(
+            SettingsExternalAppMemoryStatus.PARTIAL,
+            listOf(
+                SettingsExternalAppMemoryEntry("spotify", "Spotify", 214L * 1_024L),
+                SettingsExternalAppMemoryEntry("maps", "Google Maps", 176L * 1_024L),
+                SettingsExternalAppMemoryEntry("radio", "Radio", 128L * 1_024L),
+                SettingsExternalAppMemoryEntry("music", "Music", 96L * 1_024L)
+            )
+        )
+
+        val text = SettingsResourceFormatter.format(completeSnapshot().copy(externalApps = external), Locale.US)
+
+        assertEquals(
+            "Spotify · 214 MB\nGoogle Maps · 176 MB\nRadio · 128 MB\nDATOS PARCIALES",
+            text.externalApps
+        )
+    }
+
+    @Test
+    fun noVisibleExternalAppsExplainTheEmptyDiagnostic() {
+        val external = SettingsExternalAppMemorySnapshot(
+            SettingsExternalAppMemoryStatus.NO_VISIBLE_PROCESSES,
+            emptyList()
+        )
+
+        val text = SettingsResourceFormatter.format(completeSnapshot().copy(externalApps = external), Locale.US)
+
+        assertEquals("SIN PROCESOS VISIBLES", text.externalApps)
+    }
+
+    @Test
+    fun unavailableExternalAppsExplainTheUnavailableDiagnostic() {
+        val external = SettingsExternalAppMemorySnapshot(
+            SettingsExternalAppMemoryStatus.UNAVAILABLE,
+            emptyList()
+        )
+
+        val text = SettingsResourceFormatter.format(completeSnapshot().copy(externalApps = external), Locale.US)
+
+        assertEquals("NO DISPONIBLE", text.externalApps)
+    }
+
     private fun completeSnapshot() = SettingsResourceSnapshot(
         totalRamBytes = 2_048L * MIB,
         availableRamBytes = 700L * MIB,
