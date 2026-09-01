@@ -7,13 +7,11 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
 import android.media.AudioManager
 import android.media.session.PlaybackState
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
-import android.util.TypedValue
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ImageView
@@ -55,6 +53,7 @@ import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizerController
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryProtectedPackages
 import com.ruben.launcherruby.ui.home.music.HomeMusicAppSelectorController
 import com.ruben.launcherruby.ui.home.music.HomeMusicModeControlsController
+import com.ruben.launcherruby.ui.home.music.HomeNativeRadioPresentationController
 import com.ruben.launcherruby.ui.home.music.HomeMusicProgressController
 import com.ruben.launcherruby.ui.home.music.HomeMusicStateCoordinator
 import com.ruben.launcherruby.ui.home.music.HomeMusicTextController
@@ -140,7 +139,6 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.views.RadioWaveView
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
-import com.ruben.launcherruby.ui.views.AutoResizeTextView
 import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
 import com.ruben.launcherruby.ui.home.navigation.HomeNavigationController
 import kotlinx.coroutines.*
@@ -300,11 +298,6 @@ class HomeActivity : AppCompatActivity() {
     private var cacheUltimoColorBordeRpm: Int? = null
     private var cacheUltimoReloj:     String? = null
     private var cacheUltimoPaquete:   String? = null
-    private var radioWaveDefaultHeight = 0
-    private var songTextNormalSizePx = 0f
-    private var artistTextNormalSizePx = 0f
-    private var songTextNormalTypeface: Typeface? = null
-    private var fmTunerModeActive = false
     // Rendering del dashboard "performance" (gauges + textos de estado). Null salvo
     // cuando el binding activo es Performance. Ver HomePerformanceDashboardController.
     private var perfDashboard: HomePerformanceDashboardController? = null
@@ -497,6 +490,13 @@ class HomeActivity : AppCompatActivity() {
     private val musicModeControlsController by lazy {
         HomeMusicModeControlsController(views)
     }
+    private val nativeRadioPresentationController by lazy {
+        HomeNativeRadioPresentationController(
+            views = views,
+            density = resources.displayMetrics.density,
+            isCard = { ui is Binding.Card }
+        )
+    }
     private val radioWaveController by lazy {
         HomeRadioWaveController(
             views = views,
@@ -608,7 +608,7 @@ class HomeActivity : AppCompatActivity() {
             views            = views,
             musicManager     = musicManager,
             vinylController  = vinylController,
-            fmTunerActive    = { fmTunerModeActive },
+            fmTunerActive    = { nativeRadioPresentationController.isActive },
             isActivityDestroyed = { isDestroyed || isFinishing },
             onApplyTheme        = ::aplicarTemaSeleccionado,
             onApplyCanvasMode   = ::aplicarModoCanvasMusical,
@@ -631,7 +631,7 @@ class HomeActivity : AppCompatActivity() {
         HomeMusicStateCoordinator(
             HomeMusicStateCoordinator.Output(
                 updateControls = ::actualizarVisibilidadControles,
-                updateNativeRadio = ::actualizarModoRadioFmNativa,
+                updateNativeRadio = nativeRadioPresentationController::render,
                 manageRadioWave = { radioWaveController.gestionar(it) },
                 hideRadioWave = { radioWaveController.ocultar() },
                 updateAppIcon = ::actualizarIconoApp,
@@ -1374,7 +1374,7 @@ class HomeActivity : AppCompatActivity() {
 
     /** Presentation-only bindings intentionally wait until the dashboard is visible. */
     private fun finishDeferredViewBindings() {
-        cacheMusicUiDefaults()
+        nativeRadioPresentationController.cacheDefaults()
         locationStatusController.bindIcons(views.iconGps, views.iconBluetooth)
         musicUiController.bindViews(
             HomeMusicUiController.MusicViews(
@@ -1421,75 +1421,6 @@ class HomeActivity : AppCompatActivity() {
         views.radioWaveView?.setThermalGlow(thermal)
 
         perfDashboard?.setMetalGlow(metal)
-    }
-
-    private fun cacheMusicUiDefaults() {
-        val waveHeight = views.radioWaveView?.layoutParams?.height ?: 0
-        if (radioWaveDefaultHeight <= 0 && waveHeight > 0) radioWaveDefaultHeight = waveHeight
-        if (songTextNormalSizePx <= 0f) {
-            views.txtSongName?.let { view ->
-                songTextNormalSizePx = view.textSize
-                songTextNormalTypeface = view.typeface
-            }
-        }
-        if (artistTextNormalSizePx <= 0f) {
-            views.txtArtistAndAlbum?.let { artistTextNormalSizePx = it.textSize }
-        }
-    }
-
-    private fun actualizarModoRadioFmNativa(state: MusicManager.MusicState) {
-        val activar = state.esRadioNativaSinCaratula
-        if (activar == fmTunerModeActive) return
-        fmTunerModeActive = activar
-
-        // La radio nativa sin carátula se muestra como una pista normal: el icono de la app
-        // de radio ocupa el hueco de la carátula (lo carga HomeAlbumArtController), con el
-        // nombre RDS como título, la frecuencia como subtítulo,
-        // su onda y los controles de emisora. (Antes este modo ocultaba la carátula y mostraba
-        // texto gigante de sintonizador.)
-        views.albumCard?.apply { animate().cancel(); visibility = View.VISIBLE; alpha = 1f }
-        views.imgAlbum?.apply { animate().cancel(); visibility = View.VISIBLE; alpha = 1f }
-        views.txtArtistAndAlbum?.apply {
-            animate().cancel()
-            visibility = if (activar && text.isNullOrBlank()) View.GONE else View.VISIBLE
-            alpha = 1f
-        }
-        views.albumGlowView?.apply {
-            animate().cancel()
-            visibility = if (activar) View.GONE else View.VISIBLE
-            alpha = 0f
-        }
-
-        restablecerTextoCancion()
-        configurarRadioWaveSintonizador(activar)
-    }
-
-    /** Restaura tipografía/tamaño normales del título y artista (sin modo tuner gigante). */
-    private fun restablecerTextoCancion() {
-        val song = views.txtSongName ?: return
-        (song as? AutoResizeTextView)?.autoResizeEnabled = true
-        song.setTypeface(songTextNormalTypeface, Typeface.BOLD)
-        if (songTextNormalSizePx > 0f) {
-            song.setTextSize(TypedValue.COMPLEX_UNIT_PX, songTextNormalSizePx)
-        }
-        if (artistTextNormalSizePx > 0f) {
-            views.txtArtistAndAlbum?.setTextSize(TypedValue.COMPLEX_UNIT_PX, artistTextNormalSizePx)
-        }
-    }
-
-    private fun configurarRadioWaveSintonizador(activar: Boolean) {
-        val wave = views.radioWaveView ?: return
-        val params = wave.layoutParams ?: return
-        val targetHeight = if (activar) {
-            val heightDp = if (cardUi != null) FM_WAVE_CARD_HEIGHT_DP else FM_WAVE_HEIGHT_DP
-            (resources.displayMetrics.density * heightDp).toInt()
-        } else {
-            radioWaveDefaultHeight.takeIf { it > 0 } ?: params.height
-        }
-        if (params.height != targetHeight) {
-            params.height = targetHeight
-            wave.layoutParams = params
-        }
     }
 
     private fun iniciarRelojCoroutine() {
@@ -1804,7 +1735,7 @@ class HomeActivity : AppCompatActivity() {
     // el comportamiento previo para no apagar efectos en perfiles existentes.
     private fun actualizarGlowAnimador(state: MusicManager.MusicState) {
         if (isStartupMotionAllowed() &&
-            state.reproduciendo && !fmTunerModeActive && prefsCache.motion.glow &&
+            state.reproduciendo && !nativeRadioPresentationController.isActive && prefsCache.motion.glow &&
             thermalBudgetController.level != ThermalLevel.HOT && !thermalBudgetController.motionSuppressedBySpeed
         ) {
             if (albumGlowAnimator == null && views.albumGlowView != null) {
@@ -2291,8 +2222,6 @@ class HomeActivity : AppCompatActivity() {
         private const val REQ_RECORD_AUDIO = 1001
         private const val REQ_CAN_LOG_WRITE_STORAGE = 1002
         private const val GATING_TACHO_MS = 25L
-        private const val FM_WAVE_HEIGHT_DP = 72f
-        private const val FM_WAVE_CARD_HEIGHT_DP = 52f
         private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
         private const val THERMAL_WATCHDOG_INTERVAL_MS = 10_000L
         // Pasado este margen sin fix GPS nuevo, no se reduce el movimiento decorativo con una
