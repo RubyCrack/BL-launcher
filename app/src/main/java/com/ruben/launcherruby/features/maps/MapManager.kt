@@ -361,7 +361,7 @@ class MapManager(
 
     private fun onProcessedFix(fix: MapProcessedFix) {
         if (liberado.get()) return
-        radarCoordinator.queryIfNeeded(googleMap, fix.location, fix.latitude, fix.longitude)
+        radarCoordinator.queryIfNeeded(fix.location, fix.latitude, fix.longitude)
         val radar = radarCoordinator.relevantRadar(
             location = fix.location,
             bearingDegrees = fix.bearingDegrees,
@@ -373,7 +373,7 @@ class MapManager(
             radar = radar
         )
         registrarRadarDiagnostic(fix.location, fix.bearingDegrees, radar)
-        googleMap?.let { map -> radarCoordinator.animateNearby(map, fix.location) }
+        radarCoordinator.animateNearby(fix.location)
     }
 
     private fun registrarRadarDiagnostic(

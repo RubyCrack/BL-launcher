@@ -104,12 +104,11 @@ internal class MapRadarCoordinator(
     }
 
     fun queryIfNeeded(
-        map: GoogleMap?,
         location: Location,
         latitude: Double,
         longitude: Double
     ) {
-        if (map != null) attachMap(map)
+        val map = attachedMap?.get()
         if (enabled && !released && map != null) {
             loadCacheIfNeeded(map, location, latitude, longitude)
         }
@@ -234,7 +233,8 @@ internal class MapRadarCoordinator(
         cacheProbePolicy.reset()
     }
 
-    fun animateNearby(map: GoogleMap, location: Location) {
+    fun animateNearby(location: Location) {
+        val map = attachedMap?.get() ?: return
         if (enabled && !released) overlay.animarRadarCercano(map, location)
     }
 
