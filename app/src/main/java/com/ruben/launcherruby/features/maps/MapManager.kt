@@ -13,9 +13,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.MapView
-import com.google.android.gms.maps.OnMapReadyCallback
 import com.google.android.gms.maps.model.*
-import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import java.lang.ref.WeakReference
@@ -87,7 +85,7 @@ class MapManager(
     private val onNavegacion: ((distancia: String, calle: String) -> Unit)? = null,
     private val onAutoCenterPausedChanged: (Boolean) -> Unit = {},
     onStartupPhase: (StartupMapPhase, String?) -> Unit = { _, _ -> }
-) : OnMapReadyCallback {
+) {
 
     companion object {
         private const val RADAR_DIAGNOSTIC_MIN_INTERVAL_MS = 30_000L
@@ -106,24 +104,9 @@ class MapManager(
     private val context: Context = context.applicationContext
     private val prefsManager = ProfilePrefsManager(this.context)
 
-    // FIX-MAPVIEW-LEAK: mapView pasa de `val` de constructor a `var` nullable para poder
-    // anularlo en liberar(). El MapView de GMS retiene la Activity vía View.mContext; mientras
-    // MapManager mantuviese el `val`, cualquier cosa que mantuviese vivo el MapManager (p.ej. un
-    // callback de radar en vuelo sobre el pool de OkHttp) pinneaba la HomeActivity destruida.
-    // Detectado por LeakCanary: clienteHttp(static) → AsyncCall → onResultado → MapManager →
-    // mapView → HomeActivity(mDestroyed=true).
-    private var mapView: MapView? = mapView
-
-    var googleMap: GoogleMap? = null
-        private set
-
     private val liberado   = AtomicBoolean(false)
-    private val startupPhaseEmitter = MapStartupPhaseEmitter(onStartupPhase)
 
     private var marcadorDestino:  Marker? = null
-
-    private var esModoNocheActivo  = true
-    private var modoEstiloUsuario  = "auto"
 
     // Cada emisor de radar tiene su PROPIO par firma+timestamp. Antes compartían uno solo, así que
     // RADAR_QUERY_SKIPPED y RADAR_RELEVANT (firmas distintas, ticks alternos) se reseteaban mutuamente
@@ -140,30 +123,28 @@ class MapManager(
     private val radarCoordinator = MapRadarCoordinator(
         cacheStore = RadarCacheStore(context.filesDir)
     )
-    private val assetLoader = MapAssetLoader()
+    private val surfaceController = MapSurfaceController(
+        context = context,
+        mapView = mapView,
+        onMapAttached = ::attachMap,
+        onMapDetached = ::detachMap,
+        onGesture = { cameraController.pauseAutoCenter(SystemClock.elapsedRealtime()) },
+        onCarIconLoaded = cameraController::setCarIcon,
+        onMapLoaded = { onMapLoaded?.invoke() },
+        onStartupPhase = onStartupPhase
+    )
 
     fun inicializar(savedInstanceState: Bundle?) {
         // FIX-INSTANCIA-RACE: AtomicReference.set() es thread-safe.
         instanciaActiva.set(WeakReference(this))
-        runCatching {
-            startupPhaseEmitter.emit(StartupMapPhase.MAP_VIEW_CREATE_START)
-            mapView?.onCreate(savedInstanceState)
-            startupPhaseEmitter.emit(StartupMapPhase.MAP_VIEW_CREATE_END)
-            startupPhaseEmitter.emit(StartupMapPhase.GET_MAP_ASYNC_START)
-            mapView?.getMapAsync(this)
-            startupPhaseEmitter.emit(StartupMapPhase.GET_MAP_ASYNC_END)
-        }.onFailure { error ->
-            MapDiagnostics.markFatalError("MapView init: ${error.message ?: error.javaClass.simpleName}")
-            startupPhaseEmitter.fail(error)
-            Log.e(TAG, "No se pudo inicializar MapView: $error")
-        }
+        surfaceController.initialize(savedInstanceState)
     }
 
-    fun iniciar()  { mapView?.onStart() }
-    fun reanudar() { mapView?.onResume() }
-    fun pausar()   { mapView?.onPause() }
-    fun detener()  { mapView?.onStop() }
-    fun bajaMemoria() { mapView?.onLowMemory() }
+    fun iniciar() = surfaceController.start()
+    fun reanudar() = surfaceController.resume()
+    fun pausar() = surfaceController.pause()
+    fun detener() = surfaceController.stop()
+    fun bajaMemoria() = surfaceController.onLowMemory()
 
     /**
      * FIX-SAVESTATE: MapView requiere onSaveInstanceState para persistir su
@@ -171,19 +152,15 @@ class MapManager(
      * desde su propio onSaveInstanceState.
      */
     fun guardarEstado(outState: Bundle) {
-        if (!liberado.get()) mapView?.onSaveInstanceState(outState)
+        surfaceController.saveState(outState)
     }
 
     fun setModoNoche(activo: Boolean) {
-        if (esModoNocheActivo == activo) return
-        esModoNocheActivo = activo
-        if (modoEstiloUsuario == "auto") aplicarEstiloMapa()
+        surfaceController.setNightMode(activo)
     }
 
     fun setPreferenciaEstilo(modo: String) {
-        if (modoEstiloUsuario == modo) return
-        modoEstiloUsuario = modo
-        aplicarEstiloMapa()
+        surfaceController.setStylePreference(modo)
     }
 
     fun setRadaresActivos(activos: Boolean) {
@@ -199,8 +176,7 @@ class MapManager(
     }
 
     fun liberar() {
-        liberado.set(true)
-        startupPhaseEmitter.release()
+        if (liberado.getAndSet(true)) return
         // FIX-INSTANCIA-RACE: CAS para no borrar una instancia nueva si se
         // creó otra antes de que esta completase liberar().
         instanciaActiva.compareAndSet(
@@ -211,148 +187,30 @@ class MapManager(
         marcadorDestino?.remove()
         marcadorDestino = null
 
-        val map = googleMap
-        if (map != null) {
-            map.setOnCameraMoveStartedListener(null)
-            map.setOnMapLoadedCallback(null)
-            cameraController.detachMap(map)
-            radarCoordinator.detachMap(map)
-        }
+        surfaceController.detachCurrentMap()
         cameraController.release()
         radarCoordinator.release()
-
-        assetLoader.release()
-
-        mapView?.onDestroy()
-        // FIX-MAPVIEW-LEAK: soltar el MapView (y el GoogleMap que cuelga de él) tras onDestroy.
-        // Sin esto, MapManager retenía el MapView → View.mContext → HomeActivity destruida si algo
-        // mantenía vivo el manager (callback de radar en vuelo). Romper la referencia aquí libera la
-        // Activity aunque el manager sobreviva unos ms a un callback de OkHttp en curso.
-        mapView = null
-        googleMap = null
+        surfaceController.release()
 
         ultimoRadarRelevantLogMs = 0L
         ultimaFirmaRadarRelevant = ""
     }
 
-    override fun onMapReady(map: GoogleMap) {
-        if (liberado.get()) return
-        startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_START)
-        try {
-            googleMap = map
-            radarCoordinator.attachMap(map)
-
-            // FIX-PREFS-GETPREFS: reutilizar el manager cacheado en esta ruta del hilo principal.
-            radarCoordinator.setEnabled(prefsManager.getBoolean(Prefs.Key.RADAR_ON, true))
-
-            map.uiSettings.isCompassEnabled = false
-            map.uiSettings.isMapToolbarEnabled = false
-            map.uiSettings.isZoomControlsEnabled = false
-            map.isTrafficEnabled = false
-            map.isBuildingsEnabled = false
-            map.isIndoorEnabled = false
-            map.setOnCameraMoveStartedListener { reason ->
-                if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
-                    cameraController.pauseAutoCenter(SystemClock.elapsedRealtime())
-                }
-            }
-            // El dashboard card no tiene el dock lateral que justifica este desplazamiento.
-            val tipoDashboard = prefsManager.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
-            if (tipoDashboard != "card") {
-                val leftPaddingPx = (300 * context.resources.displayMetrics.density).toInt()
-                map.setPadding(leftPaddingPx, 0, 0, 0)
-            }
-
-            try {
-                map.isMyLocationEnabled = false
-            } catch (e: SecurityException) {
-                MapDiagnostics.markError("Map location permission: ${e.message ?: "SecurityException"}")
-                Log.e(TAG, "Permiso ubicación no concedido")
-            }
-
-            cameraController.setCarIcon(null)
-            crearIconoCocheAsync()
-            radarCoordinator.initialize()
-            aplicarEstiloMapa()
-
-            cameraController.attachMap(map, fallbackPosition())
-
-            map.setOnMapLoadedCallback {
-                if (liberado.get()) return@setOnMapLoadedCallback
-                startupPhaseEmitter.emit(StartupMapPhase.MAP_LOADED)
-                onMapLoaded?.invoke()
-            }
-            MapDiagnostics.markMapReady()
-            startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
-        } catch (error: Exception) {
-            cameraController.detachMap(map)
-            radarCoordinator.detachMap(map)
-            googleMap = null
-            MapDiagnostics.markFatalError("Map ready config: ${error.javaClass.simpleName}")
-            startupPhaseEmitter.fail(error)
-            Log.e(TAG, "No se pudo configurar GoogleMap", error)
-        }
-    }
-
-    private fun aplicarEstiloMapa() {
-        val map = googleMap ?: return
-        val resId = resolverEstiloMapaResId()
-        
-        assetLoader.loadStyle(resId, context) { options ->
-            if (!liberado.get() && googleMap === map && resolverEstiloMapaResId() == resId) {
-                aplicarOpcionesEstilo(map, options)
-            }
-        }
-    }
-
     fun notificarCambioTemaLauncher() {
-        if (modoEstiloUsuario == "theme") {
-            aplicarEstiloMapa()
-        }
+        surfaceController.notifyLauncherThemeChanged()
     }
 
-    private fun resolverTemaDinamico(): Int {
-        // FIX-PREFS-ALLOC: usa el prefsManager de instancia ya existente en lugar
-        // de crear un ProfilePrefsManager nuevo en cada cambio de tema o tick de noche.
-        val theme = prefsManager.getString(Prefs.Key.UI_THEME, "Dark")
-        return when (theme) {
-            "Sky Glass" -> R.raw.map_style_sky_glass
-            "Rose Dusk" -> R.raw.map_style_rose_dusk
-            "Emerald Night" -> R.raw.map_style_emerald_night
-            "Arctic Drive" -> R.raw.map_style_arctic_drive
-            "Midnight Drive" -> R.raw.map_style_midnight_drive
-            "Dark" -> R.raw.map_style_dark
-            "Light" -> R.raw.map_style_light
-            else -> R.raw.map_style_theme
-        }
+    private fun attachMap(map: GoogleMap) {
+        radarCoordinator.attachMap(map)
+        radarCoordinator.setEnabled(prefsManager.getBoolean(Prefs.Key.RADAR_ON, true))
+        cameraController.setCarIcon(null)
+        radarCoordinator.initialize()
+        cameraController.attachMap(map, fallbackPosition())
     }
 
-    private fun resolverEstiloMapaResId(): Int {
-        if (modoEstiloUsuario == "theme") {
-            return resolverTemaDinamico()
-        }
-        return when (modoEstiloUsuario) {
-            "light" -> R.raw.map_style_light
-            "dark"  -> R.raw.map_style_dark
-            "racing" -> R.raw.map_style_racing
-            else    -> if (esModoNocheActivo) resolverTemaDinamico() else R.raw.map_style_light
-        }
-    }
-
-    private fun aplicarOpcionesEstilo(map: GoogleMap, options: MapStyleOptions) {
-        try {
-            map.setMapStyle(options)
-        } catch (e: Exception) {
-            MapDiagnostics.markError("Map apply style: ${e.message ?: e.javaClass.simpleName}")
-            Log.e(TAG, "No se pudo aplicar el estilo JSON: $e")
-        }
-    }
-
-    private fun crearIconoCocheAsync() {
-        assetLoader.loadCarIcon(context) { _, desc ->
-            if (liberado.get()) return@loadCarIcon
-            cameraController.setCarIcon(desc)
-        }
+    private fun detachMap(map: GoogleMap) {
+        cameraController.detachMap(map)
+        radarCoordinator.detachMap(map)
     }
 
     fun actualizarPosicion(location: Location) {

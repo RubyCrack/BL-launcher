@@ -38,27 +38,21 @@ class MapManagerCameraIntegrationContractTest {
     }
 
     @Test
-    fun releaseClearsMapOwnedObjectsAndListenersBeforeDestroyingMapView() {
+    fun releaseDetachesSurfaceBeforeReleasingMapConsumers() {
         val release = source.substringAfter("fun liberar()")
-            .substringBefore("override fun onMapReady")
-        val destroyIndex = release.indexOf("mapView?.onDestroy()")
+            .substringBefore("fun actualizarPosicion")
+        val detachIndex = release.indexOf("surfaceController.detachCurrentMap()")
+        val surfaceReleaseIndex = release.indexOf("surfaceController.release()")
 
-        assertTrue(destroyIndex >= 0)
+        assertTrue(detachIndex >= 0)
+        assertTrue(surfaceReleaseIndex >= 0)
         assertTrue(release.contains("marcadorDestino?.remove()"))
         assertTrue(release.contains("marcadorDestino = null"))
-        assertTrue(release.contains("setOnCameraMoveStartedListener(null)"))
-        assertTrue(release.contains("setOnMapLoadedCallback(null)"))
-        assertTrue(release.contains("cameraController.detachMap(map)"))
-        assertTrue(release.contains("radarCoordinator.detachMap(map)"))
-
-        listOf(
-            "marcadorDestino?.remove()",
-            "setOnCameraMoveStartedListener(null)",
-            "setOnMapLoadedCallback(null)",
-            "cameraController.detachMap(map)",
-            "radarCoordinator.detachMap(map)"
-        ).forEach { operation ->
-            assertTrue("$operation must precede MapView.onDestroy()", release.indexOf(operation) < destroyIndex)
-        }
+        assertTrue(detachIndex < release.indexOf("cameraController.release()"))
+        assertTrue(detachIndex < release.indexOf("radarCoordinator.release()"))
+        assertTrue(release.indexOf("cameraController.release()") < surfaceReleaseIndex)
+        assertTrue(release.indexOf("radarCoordinator.release()") < surfaceReleaseIndex)
+        assertFalse(source.contains("private var mapView"))
+        assertFalse(source.contains("override fun onMapReady"))
     }
 }

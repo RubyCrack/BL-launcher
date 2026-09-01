@@ -1,0 +1,234 @@
+package com.ruben.launcherruby.features.maps
+
+import android.content.Context
+import android.os.Bundle
+import android.util.Log
+import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.MapView
+import com.google.android.gms.maps.OnMapReadyCallback
+import com.google.android.gms.maps.model.BitmapDescriptor
+import com.google.android.gms.maps.model.MapStyleOptions
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+
+internal class MapSurfaceController(
+    context: Context,
+    mapView: MapView,
+    private val onMapAttached: (GoogleMap) -> Unit,
+    private val onMapDetached: (GoogleMap) -> Unit,
+    private val onGesture: () -> Unit,
+    private val onCarIconLoaded: (BitmapDescriptor) -> Unit,
+    private val onMapLoaded: () -> Unit,
+    onStartupPhase: (StartupMapPhase, String?) -> Unit
+) : OnMapReadyCallback {
+    companion object {
+        private const val TAG = "MapSurfaceController"
+    }
+
+    private val context = context.applicationContext
+    private val prefsManager = ProfilePrefsManager(this.context)
+    private val assetLoader = MapAssetLoader()
+    private val startupPhaseEmitter = MapStartupPhaseEmitter(onStartupPhase)
+
+    private var mapView: MapView? = mapView
+    private var attachedMap: GoogleMap? = null
+    private var released = false
+    private var nightModeEnabled = true
+    private var stylePreference = "auto"
+
+    fun initialize(savedInstanceState: Bundle?) {
+        runCatching {
+            startupPhaseEmitter.emit(StartupMapPhase.MAP_VIEW_CREATE_START)
+            mapView?.onCreate(savedInstanceState)
+            startupPhaseEmitter.emit(StartupMapPhase.MAP_VIEW_CREATE_END)
+            startupPhaseEmitter.emit(StartupMapPhase.GET_MAP_ASYNC_START)
+            mapView?.getMapAsync(this)
+            startupPhaseEmitter.emit(StartupMapPhase.GET_MAP_ASYNC_END)
+        }.onFailure { error ->
+            MapDiagnostics.markFatalError("MapView init: ${error.message ?: error.javaClass.simpleName}")
+            startupPhaseEmitter.fail(error)
+            Log.e(TAG, "No se pudo inicializar MapView: $error")
+        }
+    }
+
+    fun start() {
+        mapView?.onStart()
+    }
+
+    fun resume() {
+        mapView?.onResume()
+    }
+
+    fun pause() {
+        mapView?.onPause()
+    }
+
+    fun stop() {
+        mapView?.onStop()
+    }
+
+    fun onLowMemory() {
+        mapView?.onLowMemory()
+    }
+
+    fun saveState(outState: Bundle) {
+        if (!released) mapView?.onSaveInstanceState(outState)
+    }
+
+    fun setNightMode(enabled: Boolean) {
+        if (nightModeEnabled == enabled) return
+        nightModeEnabled = enabled
+        if (stylePreference == "auto") applyMapStyle()
+    }
+
+    fun setStylePreference(mode: String) {
+        if (stylePreference == mode) return
+        stylePreference = mode
+        applyMapStyle()
+    }
+
+    fun notifyLauncherThemeChanged() {
+        if (stylePreference == "theme") applyMapStyle()
+    }
+
+    override fun onMapReady(map: GoogleMap) {
+        if (released) return
+        if (attachedMap === map) return
+        detachCurrentMap()
+        startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_START)
+        var mapPublished = false
+        try {
+            map.uiSettings.isCompassEnabled = false
+            map.uiSettings.isMapToolbarEnabled = false
+            map.uiSettings.isZoomControlsEnabled = false
+            map.isTrafficEnabled = false
+            map.isBuildingsEnabled = false
+            map.isIndoorEnabled = false
+            map.setOnCameraMoveStartedListener { reason ->
+                if (!released && attachedMap === map &&
+                    reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE
+                ) {
+                    onGesture()
+                }
+            }
+
+            val dashboardType = prefsManager.getString(
+                Prefs.Key.DASHBOARD_TIPO,
+                Prefs.Default.DASHBOARD_TIPO
+            )
+            if (dashboardType != "card") {
+                val leftPaddingPx = (300 * context.resources.displayMetrics.density).toInt()
+                map.setPadding(leftPaddingPx, 0, 0, 0)
+            }
+
+            try {
+                map.isMyLocationEnabled = false
+            } catch (error: SecurityException) {
+                MapDiagnostics.markError(
+                    "Map location permission: ${error.message ?: "SecurityException"}"
+                )
+                Log.e(TAG, "Permiso ubicación no concedido")
+            }
+
+            attachedMap = map
+            loadCarIcon(map)
+            applyMapStyle()
+            map.setOnMapLoadedCallback {
+                if (!released && attachedMap === map) {
+                    startupPhaseEmitter.emit(StartupMapPhase.MAP_LOADED)
+                    onMapLoaded()
+                }
+            }
+
+            mapPublished = true
+            onMapAttached(map)
+            MapDiagnostics.markMapReady()
+            startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
+        } catch (error: Exception) {
+            if (attachedMap === map) {
+                attachedMap = null
+                clearMapListeners(map)
+                if (mapPublished) onMapDetached(map)
+            }
+            MapDiagnostics.markFatalError("Map ready config: ${error.javaClass.simpleName}")
+            startupPhaseEmitter.fail(error)
+            Log.e(TAG, "No se pudo configurar GoogleMap", error)
+        }
+    }
+
+    fun detachCurrentMap() {
+        val map = attachedMap
+        attachedMap = null
+        if (map != null) {
+            clearMapListeners(map)
+            onMapDetached(map)
+        }
+    }
+
+    fun release() {
+        if (released) return
+        released = true
+        detachCurrentMap()
+        startupPhaseEmitter.release()
+        assetLoader.release()
+        mapView?.onDestroy()
+        mapView = null
+    }
+
+    private fun applyMapStyle() {
+        val map = attachedMap ?: return
+        val resId = resolveStyleResId()
+        assetLoader.loadStyle(resId, context) { options ->
+            if (!released && attachedMap === map && resolveStyleResId() == resId) {
+                applyStyleOptions(map, options)
+            }
+        }
+    }
+
+    private fun loadCarIcon(map: GoogleMap) {
+        assetLoader.loadCarIcon(context) { _, descriptor ->
+            if (!released && attachedMap === map) onCarIconLoaded(descriptor)
+        }
+    }
+
+    private fun resolveDynamicTheme(): Int {
+        return when (prefsManager.getString(Prefs.Key.UI_THEME, "Dark")) {
+            "Sky Glass" -> R.raw.map_style_sky_glass
+            "Rose Dusk" -> R.raw.map_style_rose_dusk
+            "Emerald Night" -> R.raw.map_style_emerald_night
+            "Arctic Drive" -> R.raw.map_style_arctic_drive
+            "Midnight Drive" -> R.raw.map_style_midnight_drive
+            "Dark" -> R.raw.map_style_dark
+            "Light" -> R.raw.map_style_light
+            else -> R.raw.map_style_theme
+        }
+    }
+
+    private fun resolveStyleResId(): Int {
+        if (stylePreference == "theme") return resolveDynamicTheme()
+        return when (stylePreference) {
+            "light" -> R.raw.map_style_light
+            "dark" -> R.raw.map_style_dark
+            "racing" -> R.raw.map_style_racing
+            else -> if (nightModeEnabled) resolveDynamicTheme() else R.raw.map_style_light
+        }
+    }
+
+    private fun applyStyleOptions(map: GoogleMap, options: MapStyleOptions) {
+        try {
+            map.setMapStyle(options)
+        } catch (error: Exception) {
+            MapDiagnostics.markError(
+                "Map apply style: ${error.message ?: error.javaClass.simpleName}"
+            )
+            Log.e(TAG, "No se pudo aplicar el estilo JSON: $error")
+        }
+    }
+
+    private fun clearMapListeners(map: GoogleMap) {
+        map.setOnCameraMoveStartedListener(null)
+        map.setOnMapLoadedCallback(null)
+    }
+}
