@@ -10,36 +10,54 @@ class MapManagerSurfaceIntegrationContractTest {
     private val source = File(
         "src/main/java/com/ruben/launcherruby/features/maps/MapManager.kt"
     ).readText()
+    private val attachBody = source
+        .substringAfter("private fun attachMap(map: GoogleMap) {")
+        .substringBefore("private fun detachMap(map: GoogleMap)")
+    private val detachBody = source
+        .substringAfter("private fun detachMap(map: GoogleMap) {")
+        .substringBefore("fun actualizarPosicion(location: Location)")
 
     @Test
     fun facadeOwnsNoMapViewOrGoogleMapState() {
+        val mapStateDeclaration = Regex(
+            """\b(?:val|var)\s+\w+\s*:\s*(?:MapView|GoogleMap)\??(?=\s|=|$)"""
+        )
+
         assertTrue(source.contains("private val surfaceController = MapSurfaceController("))
         assertTrue(source.contains("private val cameraController = MapCameraController("))
-        assertFalse(source.contains("private var mapView:"))
-        assertFalse(source.contains("var googleMap:"))
-        assertFalse(source.contains(": OnMapReadyCallback"))
+        assertFalse(mapStateDeclaration.containsMatchIn(source))
+        assertFalse(Regex("""\bOnMapReadyCallback\b""").containsMatchIn(source))
     }
 
     @Test
-    fun attachFailureRollsBackBothMapConsumers() {
-        val attach = source.substringAfter("private fun attachMap(map: GoogleMap)")
-            .substringBefore("private fun detachMap(map: GoogleMap)")
-        val cameraAttach = attach.indexOf("cameraController.attachMap(map")
-        val radarAttach = attach.indexOf("radarCoordinator.attachMap(map)")
-        val rollback = attach.substringAfter("catch (error: Exception)")
+    fun attachTransactionOrdersSetupAndRollback() {
+        val cameraAttach = attachBody.indexOf("cameraController.attachMap(map")
+        val tryBlock = attachBody.indexOf("try {")
+        val radarAttach = attachBody.indexOf("radarCoordinator.attachMap(map)")
+        val radarEnabled = attachBody.indexOf("radarCoordinator.setEnabled(")
+        val radarInitialize = attachBody.indexOf("radarCoordinator.initialize()")
+        val catchBlock = attachBody.indexOf("catch (error: Exception)")
+        val radarDetach = attachBody.indexOf("radarCoordinator.detachMap(map)")
+        val cameraDetach = attachBody.indexOf("cameraController.detachMap(map)")
+        val rethrow = attachBody.indexOf("throw error")
+        val functionEnd = attachBody.lastIndexOf("}")
+        val catchEnd = attachBody.lastIndexOf("}", functionEnd - 1)
 
         assertTrue(cameraAttach >= 0)
-        assertTrue(radarAttach > cameraAttach)
-        assertTrue(rollback.contains("radarCoordinator.detachMap(map)"))
-        assertTrue(rollback.contains("cameraController.detachMap(map)"))
-        assertTrue(rollback.contains("throw error"))
+        assertTrue(cameraAttach < tryBlock)
+        assertTrue(tryBlock < radarAttach)
+        assertTrue(radarAttach < radarEnabled)
+        assertTrue(radarEnabled < radarInitialize)
+        assertTrue(radarInitialize < catchBlock)
+        assertTrue(catchBlock < radarDetach)
+        assertTrue(radarDetach < cameraDetach)
+        assertTrue(cameraDetach < rethrow)
+        assertTrue(rethrow < catchEnd)
     }
 
     @Test
-    fun attachAndDetachAreSymmetric() {
-        assertTrue(source.contains("cameraController.attachMap(map"))
-        assertTrue(source.contains("radarCoordinator.attachMap(map)"))
-        assertTrue(source.contains("cameraController.detachMap(map)"))
-        assertTrue(source.contains("radarCoordinator.detachMap(map)"))
+    fun detachDisconnectsBothAttachedMapConsumers() {
+        assertTrue(detachBody.contains("cameraController.detachMap(map)"))
+        assertTrue(detachBody.contains("radarCoordinator.detachMap(map)"))
     }
 }
