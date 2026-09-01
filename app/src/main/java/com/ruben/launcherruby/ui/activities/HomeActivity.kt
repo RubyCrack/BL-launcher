@@ -52,6 +52,7 @@ import com.ruben.launcherruby.ui.home.memory.HomeMemoryProtectedPackages
 import com.ruben.launcherruby.ui.home.music.HomeMusicAppSelectorController
 import com.ruben.launcherruby.ui.home.music.HomeAlbumGlowController
 import com.ruben.launcherruby.ui.home.music.HomeMusicModeControlsController
+import com.ruben.launcherruby.ui.home.music.HomeMusicAppIconController
 import com.ruben.launcherruby.ui.home.music.HomeNativeRadioPresentationController
 import com.ruben.launcherruby.ui.home.music.HomeMusicProgressController
 import com.ruben.launcherruby.ui.home.music.HomeMusicStateCoordinator
@@ -296,7 +297,6 @@ class HomeActivity : AppCompatActivity() {
     private var cacheUltimasRpm:      String? = null
     private var cacheUltimoColorBordeRpm: Int? = null
     private var cacheUltimoReloj:     String? = null
-    private var cacheUltimoPaquete:   String? = null
     // Rendering del dashboard "performance" (gauges + textos de estado). Null salvo
     // cuando el binding activo es Performance. Ver HomePerformanceDashboardController.
     private var perfDashboard: HomePerformanceDashboardController? = null
@@ -487,6 +487,14 @@ class HomeActivity : AppCompatActivity() {
     private val musicModeControlsController by lazy {
         HomeMusicModeControlsController(views)
     }
+    private val musicAppIconController by lazy {
+        HomeMusicAppIconController(
+            scope = lifecycleScope,
+            context = applicationContext,
+            views = views,
+            onDefaultIconRendered = ::aplicarTemaSeleccionado
+        )
+    }
     private val nativeRadioPresentationController by lazy {
         HomeNativeRadioPresentationController(
             views = views,
@@ -632,7 +640,7 @@ class HomeActivity : AppCompatActivity() {
                 updateNativeRadio = nativeRadioPresentationController::render,
                 manageRadioWave = { radioWaveController.gestionar(it) },
                 hideRadioWave = { radioWaveController.ocultar() },
-                updateAppIcon = ::actualizarIconoApp,
+                updateAppIcon = { musicAppIconController.render(it.paqueteApp) },
                 updateProgress = { musicProgressController.actualizarProgreso(it) },
                 updateAnimatedBackground = ::actualizarAnimadorFondoMusical,
                 updateModes = ::actualizarShuffleRepeat,
@@ -645,13 +653,6 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private var accentViews: List<View> = emptyList()
-
-    // FIX #8: lifecycleScope con mainImmediate.
-    // FIX-ICON-JOB: la carga de icono hacía PackageManager.getApplicationIcon (decode en
-    // eMMC lento del AC8257) en un launch fire-and-forget no cancelable. Con una fuente de
-    // radio que cambia de paquete en ráfaga se acumulaban varios decodes simultáneos aunque
-    // solo el último se usara. Job único: se cancela el anterior antes de lanzar el nuevo.
-    private var iconJob: Job? = null
 
     // FIX v3.4.5: Gating de Telemetría.
     private var ultimoUpdateVisualTacho = 0L
@@ -1235,7 +1236,7 @@ class HomeActivity : AppCompatActivity() {
         mapManager?.bajaMemoria()
         // Liberar recursos regenerables con UI oculta y bajo presión severa también en foreground.
         // Los RUNNING_* siguen siendo señales necesarias para Android 9/AC8257.
-        // No se toca cacheUltimoPaquete: la view sigue reteniendo el icono visible.
+        // La view sigue reteniendo el icono visible aunque se vacíe la caché regenerable.
         if (HomeMemoryPressurePolicy.shouldReleaseUiResources(level)) {
             AppIconCache.trim()
             albumArtController.onTrimMemory()
@@ -1264,7 +1265,7 @@ class HomeActivity : AppCompatActivity() {
         musicProgressController.detener()
         radioWaveController.detener()
         phoneCardController.stop() // Limpieza defensiva explícita (también está en onPause)
-        iconJob?.cancel()
+        musicAppIconController.onDestroy()
         mapFusionController.stop()
         detenerGPS()
         mapManager?.liberar()
@@ -1778,46 +1779,6 @@ class HomeActivity : AppCompatActivity() {
         )
     }
 
-
-    private fun actualizarIconoApp(state: MusicManager.MusicState) {
-        if (state.paqueteApp == cacheUltimoPaquete) return
-        cacheUltimoPaquete = state.paqueteApp
-
-        if (state.paqueteApp.isEmpty()) {
-            views.btnMusic.setImageResource(R.drawable.ic_music_note)
-            aplicarTemaSeleccionado()
-            return
-        }
-
-        // Dos ImageView (widget + dock): cada una recibe su PROPIA copia del icono.
-        // AppIconCache entrega copias independientes (newDrawable().mutate()), así que pedir
-        // por vista evita compartir una instancia mutable entre imgAppActual y btnMusic.
-        if (AppIconCache[state.paqueteApp] != null) {
-            views.imgAppActual?.setImageDrawable(AppIconCache[state.paqueteApp])
-            views.btnMusic.setImageDrawable(AppIconCache[state.paqueteApp])
-            views.btnMusic.imageTintList = null
-            return
-        }
-
-        iconJob?.cancel()
-        iconJob = lifecycleScope.launch {
-            val cargado = withContext(DispatcherProvider.io) {
-                AppIconCache.load(applicationContext, state.paqueteApp) != null
-            }
-            if (!isDestroyed && state.paqueteApp == cacheUltimoPaquete && cargado) {
-                views.imgAppActual?.setImageDrawable(AppIconCache[state.paqueteApp])
-                views.btnMusic.setImageDrawable(AppIconCache[state.paqueteApp])
-                views.btnMusic.imageTintList = null
-            } else if (!isDestroyed && state.paqueteApp == cacheUltimoPaquete) {
-                // FIX-ICON-CACHE: la app no está instalada → limpiar cacheUltimoPaquete
-                // para que la próxima actualización de estado (con otra app) no quede
-                // bloqueada por la guardia `if (state.paqueteApp == cacheUltimoPaquete)`.
-                cacheUltimoPaquete = null
-                views.btnMusic.setImageResource(R.drawable.ic_music_note)
-                aplicarTemaSeleccionado()
-            }
-        }
-    }
 
     private fun aplicarTemaSeleccionado(
         reason: HomeThemeApplyReason = HomeThemeApplyReason.REGULAR
