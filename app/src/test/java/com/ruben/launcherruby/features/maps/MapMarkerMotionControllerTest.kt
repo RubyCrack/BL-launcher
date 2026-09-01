@@ -2,7 +2,11 @@ package com.ruben.launcherruby.features.maps
 
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.BitmapDescriptor
+import com.google.android.gms.dynamic.IObjectWrapper
+import java.lang.reflect.Proxy
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,15 +53,39 @@ class MapMarkerMotionControllerTest {
         assertTrue(harness.cameraFrameRendered)
     }
 
+    @Test
+    fun detachMapRemovesMarkerAndNextUpdateCreatesOneWithPreservedIcon() {
+        val harness = MotionHarness()
+        val icon = bitmapDescriptor()
+        harness.controller.setIcon(icon)
+        harness.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        harness.controller.update(MOVED_POSITION, 10f, MOVING_SPEED_MPS, 950L)
+        val cancelsBeforeDetach = harness.animator.cancelCount
+
+        harness.controller.detachMap()
+        harness.controller.update(MOVED_POSITION, 10f, MOVING_SPEED_MPS, 950L)
+
+        assertEquals(2, harness.markers.size)
+        assertTrue(harness.markers.first().removed)
+        assertSame(icon, harness.createdIcons.first())
+        assertSame(icon, harness.createdIcons.last())
+        assertEquals(cancelsBeforeDetach + 1, harness.animator.cancelCount)
+        assertFalse(harness.animator.released)
+    }
+
     private class MotionHarness {
         var followCamera = true
         var cameraFrameRendered = false
         val animator = FakeMarkerAnimator()
-        private val marker = FakeMarkerHandle()
+        val markers = mutableListOf<FakeMarkerHandle>()
+        val createdIcons = mutableListOf<BitmapDescriptor?>()
         val controller = MapMarkerMotionController(
-            markerFactory = MapMarkerFactory { destination, _ ->
-                marker.position = destination
-                marker
+            markerFactory = MapMarkerFactory { destination, icon ->
+                createdIcons += icon
+                FakeMarkerHandle().also { marker ->
+                    marker.position = destination
+                    markers += marker
+                }
             },
             positionController = positionController(),
             shouldFollowCamera = { followCamera },
@@ -73,9 +101,13 @@ class MapMarkerMotionControllerTest {
     }
 
     private class FakeMarkerHandle : MapMarkerHandle {
+        var removed = false
         override var position: LatLng = POSITION
         override var rotation: Float = 0f
         override fun setIcon(icon: BitmapDescriptor) = Unit
+        override fun remove() {
+            removed = true
+        }
     }
 
     private class FakeMarkerAnimator : MapMarkerAnimator {
@@ -83,6 +115,8 @@ class MapMarkerMotionControllerTest {
         private var onFrame: (Float) -> Unit = {}
         private var onEnd: () -> Unit = {}
         private var onCancel: () -> Unit = {}
+        var cancelCount = 0
+        var released = false
 
         fun attach(onFrame: (Float) -> Unit, onEnd: () -> Unit, onCancel: () -> Unit) {
             this.onFrame = onFrame
@@ -92,14 +126,27 @@ class MapMarkerMotionControllerTest {
 
         fun render(fraction: Float) = onFrame(fraction)
         override fun start() = Unit
-        override fun cancel() = Unit
-        override fun release() = Unit
+        override fun cancel() {
+            cancelCount++
+            onCancel()
+        }
+        override fun release() {
+            released = true
+        }
     }
 
     private companion object {
         const val MOVING_SPEED_MPS = 5f
         val POSITION = LatLng(40.0, -3.0)
         val MOVED_POSITION = LatLng(40.00001, -3.0)
+
+        fun bitmapDescriptor(): BitmapDescriptor {
+            val wrapper = Proxy.newProxyInstance(
+                IObjectWrapper::class.java.classLoader,
+                arrayOf(IObjectWrapper::class.java)
+            ) { _, _, _ -> null } as IObjectWrapper
+            return BitmapDescriptor(wrapper)
+        }
 
         fun positionController() = MapPositionController(
             maxAccuracyM = 50f,

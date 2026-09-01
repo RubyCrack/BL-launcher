@@ -19,6 +19,7 @@ internal interface MapMarkerHandle {
     var position: LatLng
     var rotation: Float
     fun setIcon(icon: BitmapDescriptor)
+    fun remove()
 }
 
 internal fun interface MapMarkerFactory {
@@ -72,6 +73,8 @@ private class GoogleMapMarkerHandle(
     override fun setIcon(icon: BitmapDescriptor) {
         marker.setIcon(icon)
     }
+
+    override fun remove() = marker.remove()
 }
 
 private object AndroidMapMarkerAnimatorFactory : MapMarkerAnimatorFactory {
@@ -219,10 +222,30 @@ internal class MapMarkerMotionController(
 
     fun release() {
         animator.release()
+        marker?.remove()
         marker = null
         icon = null
         from = null
         target = null
+        clearRenderedState()
+    }
+
+    fun detachMap() {
+        animator.cancel()
+        marker?.remove()
+        marker = null
+        from = null
+        target = null
+        clearRenderedState()
+    }
+
+    private fun clearRenderedState() {
+        fromBearing = 0f
+        targetBearing = 0f
+        lastFraction = 0f
+        lastRenderedBearing = -1f
+        lastRenderedLatitude = Double.MAX_VALUE
+        lastRenderedLongitude = Double.MAX_VALUE
     }
 
     private fun renderFrame(fraction: Float) {

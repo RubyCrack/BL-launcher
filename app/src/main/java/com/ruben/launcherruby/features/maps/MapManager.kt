@@ -6,17 +6,11 @@ import com.ruben.launcherruby.features.maps.radar.MapRadarCoordinator
 import com.ruben.launcherruby.features.maps.radar.RadarCacheStore
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.location.Location
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.HandlerThread
-import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.OnMapReadyCallback
@@ -28,7 +22,6 @@ import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.abs
 
 /**
  * MapManager v6.3 — Prefs-Cleanup Edition
@@ -97,30 +90,7 @@ class MapManager(
 ) : OnMapReadyCallback {
 
     companion object {
-        // PERF: fallback conservador cuando el coche está casi parado.
-        private const val UMBRAL_CAM_MOVIMIENTO_M    = 2.0f
-        // THERMAL-CAM: cadencia calmada en WARM/HOT. Cada moveCamera fuerza un redraw GL
-        // del mapa; en el GE8300 bajar la cámara de ~20 Hz a ~5 Hz y exigir más movimiento
-        // recorta la carga GPU del tile del mapa sin dejar de seguir la posición.
-        private const val UMBRAL_CAM_MOVIMIENTO_CALMADO_M    = 6.0f
-        // Deadband del marcador con el coche parado: por debajo de la velocidad de "en marcha"
-        // (CAMERA_SMOOTH_MIN_SPEED_MPS) un destino dentro de este radio no relanza la animación
-        // del icono. Evita que el jitter del GPS a 0 km/h (~1-2 m, visible en los logs) anime el
-        // marcador en el sitio y queme GPU/redibujado en vano.
-        private const val MARKER_STATIONARY_DEADBAND_M = 2.0f
-        private const val UMBRAL_CAM_ROTACION_GRADOS = 5.0f
-        private const val CAMERA_FOLLOW_MIN_FRAME_MS = 50L
-        private const val CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS = 200L
-        private const val CAMERA_SMOOTH_MIN_SPEED_MPS = 1.0f
-
-        private const val DURACION_INTERP_MS         = 950L
-        private const val GPS_DIAGNOSTIC_MIN_INTERVAL_MS = 5_000L
         private const val RADAR_DIAGNOSTIC_MIN_INTERVAL_MS = 30_000L
-        private const val MPS_TO_KMH                 = 3.6f
-
-        private const val COCHE_ANCHO_PX             = 48
-        private const val COCHE_ALTO_PX              = 80
-        private const val LOCATION_ACCURACY_MAX_M    = 80f
 
         private const val TAG                        = "MapManager"
 
@@ -132,16 +102,6 @@ class MapManager(
 
         fun getInstancia(): MapManager? = instanciaActiva.get()?.get()
     }
-
-    // Snapshot inmutable transferido de hilo GPS a Main como una sola unidad coherente.
-    private data class GpsSnapshot(
-        val location:     Location,
-        val lat:          Double,
-        val lng:          Double,
-        val tieneBearing: Boolean,
-        val bearingGps:   Float,
-        val ahoraMs:      Long
-    )
 
     private val context: Context = context.applicationContext
     private val prefsManager = ProfilePrefsManager(this.context)
@@ -157,88 +117,29 @@ class MapManager(
     var googleMap: GoogleMap? = null
         private set
 
-    private val uiHandler = Handler(Looper.getMainLooper())
     private val liberado   = AtomicBoolean(false)
     private val startupPhaseEmitter = MapStartupPhaseEmitter(onStartupPhase)
 
     private var marcadorDestino:  Marker? = null
-    private var miUbicacion:      LatLng? = null
 
     private var esModoNocheActivo  = true
     private var modoEstiloUsuario  = "auto"
 
-    private var ultimoBearing:        Float  = 0f
-    private val headingReliabilityLatch = MapHeadingReliabilityLatch()
-
-    private var ultimaCamaraPosicion: LatLng? = null
-    private var ultimoCamaraBearing:  Float   = -1f
-    private var cameraMoveRevision: Long = 0L
-    private var ultimoBearingEsFiable = false
-    private var ultimaVelocidadMps: Float = 0f
-    private var ultimoGpsDiagnosticLogMs: Long = 0L
     // Cada emisor de radar tiene su PROPIO par firma+timestamp. Antes compartían uno solo, así que
     // RADAR_QUERY_SKIPPED y RADAR_RELEVANT (firmas distintas, ticks alternos) se reseteaban mutuamente
     // el throttle y nunca dedupaban → ~60% del log CAN era ruido. Separarlos restaura el límite de 5 s.
     private var ultimoRadarRelevantLogMs: Long = 0L
     private var ultimaFirmaRadarRelevant: String = ""
 
-    // FIX-DISTBUFFER: pre-allocado para Location.distanceBetween en moverCamaraSiNecesario.
-    private val distBuffer = FloatArray(1)
-    private val positionController = MapPositionController(
-        maxAccuracyM = LOCATION_ACCURACY_MAX_M,
-        movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,
-        stationaryMarkerDeadbandM = MARKER_STATIONARY_DEADBAND_M,
-        cameraMovementThresholdM = UMBRAL_CAM_MOVIMIENTO_M,
-        calmCameraMovementThresholdM = UMBRAL_CAM_MOVIMIENTO_CALMADO_M,
-        cameraBearingThresholdDegrees = UMBRAL_CAM_ROTACION_GRADOS,
-        cameraFrameIntervalMs = CAMERA_FOLLOW_MIN_FRAME_MS,
-        calmCameraFrameIntervalMs = CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS,
-        minAnimationDurationMs = 100L,
-        maxAnimationDurationMs = 2_000L,
-        defaultAnimationDurationMs = DURACION_INTERP_MS
-    )
-    private val cameraPolicy = MapCameraPolicy()
-    private val cameraProfileUpdateGate = MapCameraProfileUpdateGate()
-    private val cameraDiagnostics = MapCameraDiagnostics(
-        isAcceptingEvents = { CanBusDiagnosticLogger.isAcceptingEvents },
-        log = { message -> CanBusDiagnosticLogger.log(message) }
-    )
-    private val autoCenterCoordinator = MapAutoCenterCoordinator(
-        onPausedChanged = onAutoCenterPausedChanged,
-        onTransition = cameraDiagnostics::autoCenterTransition
-    )
-    private val autoCenterResumeRunnable = Runnable(::resumeAutoCenterAtDeadline)
-
-    private val markerMotionController = MapMarkerMotionController(
-        markerFactory = GoogleMapMarkerFactory { googleMap },
-        positionController = positionController,
-        shouldFollowCamera = { marcadorDestino == null && !isAutoCenterPaused() },
-        onInitialPosition = ::actualizarCamaraEnVivo,
-        onCameraFrame = ::moverCamaraSiNecesario,
-        movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,
-        defaultAnimationDurationMs = DURACION_INTERP_MS
+    private val cameraController = MapCameraController(
+        onProcessedFix = ::onProcessedFix,
+        onAutoCenterPausedChanged = onAutoCenterPausedChanged
     )
 
     private val radarCoordinator = MapRadarCoordinator(
         cacheStore = RadarCacheStore(context.filesDir)
     )
     private val assetLoader = MapAssetLoader()
-
-    private val gpsUpdateCoordinator = MapGpsUpdateCoordinator<GpsSnapshot>(
-        schedule = uiHandler::post,
-        deliver = { snapshot ->
-            if (!liberado.get()) {
-                procesarTickGpsEnMain(
-                    snapshot.location,
-                    snapshot.lat,
-                    snapshot.lng,
-                    snapshot.tieneBearing,
-                    snapshot.bearingGps,
-                    snapshot.ahoraMs
-                )
-            }
-        }
-    )
 
     fun inicializar(savedInstanceState: Bundle?) {
         // FIX-INSTANCIA-RACE: AtomicReference.set() es thread-safe.
@@ -288,12 +189,8 @@ class MapManager(
         radarCoordinator.setEnabled(activos)
     }
 
-    // THERMAL-CAM: en WARM/HOT la cámara sigue la posición a ~5 Hz y con umbral de
-    // movimiento mayor. Lo activa HomeActivity.aplicarPresupuestoTermico.
-    private var camaraCalmadaPorTemperatura = false
-
     fun setCamaraCalmada(calmada: Boolean) {
-        camaraCalmadaPorTemperatura = calmada
+        cameraController.setCalmMode(calmada)
     }
 
     fun setAnimacionesDecorativas(activas: Boolean) {
@@ -302,8 +199,6 @@ class MapManager(
 
     fun liberar() {
         liberado.set(true)
-        uiHandler.removeCallbacks(autoCenterResumeRunnable)
-        autoCenterCoordinator.release()
         startupPhaseEmitter.release()
         // FIX-INSTANCIA-RACE: CAS para no borrar una instancia nueva si se
         // creó otra antes de que esta completase liberar().
@@ -312,12 +207,9 @@ class MapManager(
             null
         )
 
-        markerMotionController.release()
-        headingReliabilityLatch.reset()
-
+        googleMap?.let(cameraController::detachMap)
+        cameraController.release()
         radarCoordinator.release()
-        gpsUpdateCoordinator.release()
-        uiHandler.removeCallbacksAndMessages(null)
 
         assetLoader.release()
 
@@ -329,10 +221,6 @@ class MapManager(
         mapView = null
         googleMap = null
 
-        ultimaCamaraPosicion = null
-        ultimoCamaraBearing  = -1f
-        ultimaVelocidadMps = 0f
-        ultimoGpsDiagnosticLogMs = 0L
         ultimoRadarRelevantLogMs = 0L
         ultimaFirmaRadarRelevant = ""
     }
@@ -355,7 +243,7 @@ class MapManager(
             map.isIndoorEnabled = false
             map.setOnCameraMoveStartedListener { reason ->
                 if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
-                    pauseAutoCenter(SystemClock.elapsedRealtime())
+                    cameraController.pauseAutoCenter(SystemClock.elapsedRealtime())
                 }
             }
             // El dashboard card no tiene el dock lateral que justifica este desplazamiento.
@@ -372,13 +260,12 @@ class MapManager(
                 Log.e(TAG, "Permiso ubicación no concedido")
             }
 
-            markerMotionController.setIcon(null)
+            cameraController.setCarIcon(null)
             crearIconoCocheAsync()
             radarCoordinator.initialize()
             aplicarEstiloMapa()
 
-            // Centrar la cámara si el GPS ya emitió antes de que el mapa estuviera listo.
-            miUbicacion?.let(::centrarCamaraInicial) ?: centrarEnUbicacionConfigurada()
+            cameraController.attachMap(map, fallbackPosition())
 
             map.setOnMapLoadedCallback {
                 if (liberado.get()) return@setOnMapLoadedCallback
@@ -388,6 +275,7 @@ class MapManager(
             MapDiagnostics.markMapReady()
             startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
         } catch (error: Exception) {
+            cameraController.detachMap(map)
             radarCoordinator.detachMap(map)
             googleMap = null
             MapDiagnostics.markFatalError("Map ready config: ${error.javaClass.simpleName}")
@@ -453,223 +341,29 @@ class MapManager(
     private fun crearIconoCocheAsync() {
         assetLoader.loadCarIcon(context) { _, desc ->
             if (liberado.get()) return@loadCarIcon
-            markerMotionController.setIcon(desc)
+            cameraController.setCarIcon(desc)
         }
     }
 
     fun actualizarPosicion(location: Location) {
+        cameraController.updateLocation(location)
+    }
+
+    private fun onProcessedFix(fix: MapProcessedFix) {
         if (liberado.get()) return
-        if (!debeAceptarUbicacion(location)) return
-
-        // El coordinador conserva solo el snapshot más reciente mientras Main está ocupado.
-        gpsUpdateCoordinator.submit(GpsSnapshot(
-            location     = Location(location),
-            lat          = location.latitude,
-            lng          = location.longitude,
-            tieneBearing = location.hasBearing() && location.speed > 0.5f,
-            bearingGps   = location.bearing,
-            // CONTRATO DE RELOJ: ahoraMs solo se usa para restas de tiempo
-            // (velocidad inferida, duración de animación, throttle de log). Debe ser
-            // monotónico — SystemClock.elapsedRealtime(), NUNCA System.currentTimeMillis():
-            // en la head unit el reloj de pared salta al recibir hora por GPS/CAN tras el
-            // boot; un salto atrás dejaría deltaMs<=0 (velocidad inferida clavada en 0) y
-            // uno adelante inflaría el dt. Mismo contrato que LocationFusionEngine.
-            ahoraMs      = SystemClock.elapsedRealtime()
-        ))
-    }
-
-    /**
-     * Cuerpo del tick GPS ejecutado en Main thread.
-     * FIX-COMPLEXITY (S3776): extraído de actualizarPosicion() para reducir
-     * complejidad cognitiva. Sin cambio de comportamiento.
-     */
-    private fun procesarTickGpsEnMain(
-        location: Location,
-        nuevoLat: Double,
-        nuevoLng: Double,
-        tieneBearing: Boolean,
-        bearingGps: Float,
-        ahoraMs: Long
-    ) {
-        val velocidadGps = if (location.hasSpeed()) location.speed else 0f
-        val distanciaInferida = calcularDistanciaDesdeUltimaPosicion(nuevoLat, nuevoLng)
-        positionController.resolveTick(ahoraMs, velocidadGps, distanciaInferida)
-        ultimaVelocidadMps = positionController.effectiveSpeedMps
-        registrarMuestraGpsDiagnostic(location, nuevoLat, nuevoLng, tieneBearing, bearingGps, ahoraMs)
-
-        val heading = headingReliabilityLatch.update(
-            speedMps = ultimaVelocidadMps,
-            bearing = bearingGps.takeIf { tieneBearing }
-        )
-        ultimoBearing = heading.bearing
-        ultimoBearingEsFiable = heading.isReliable
-
-        val nuevaPosicion = LatLng(nuevoLat, nuevoLng)
-        miUbicacion = nuevaPosicion
-        val profile = cameraPolicy.resolve(ultimaVelocidadMps * MPS_TO_KMH)
-        val markerUpdate = markerMotionController.update(
-            destination = nuevaPosicion,
-            bearing = ultimoBearing,
-            speedMps = ultimaVelocidadMps,
-            animationDurationMs = positionController.animationDurationMs
-        )
-        val profileUpdate = cameraProfileUpdateGate.resolve(
-            profile = profile,
-            cameraFrameHandledOrPending = markerUpdate.cameraFrameHandledOrPending
-        )
-        if (profileUpdate == MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE) {
-            cameraDiagnostics.cameraProfileChanged(profile)
-        }
-        if (
-            profileUpdate == MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE &&
-            marcadorDestino == null
-        ) {
-            val revisionBeforeForcedUpdate = cameraMoveRevision
-            actualizarCamaraEnVivo(nuevaPosicion, ultimoBearing, profile)
-            if (cameraMoveRevision != revisionBeforeForcedUpdate) {
-                cameraProfileUpdateGate.recordApplied(profile)
-                cameraDiagnostics.cameraProfileChanged(profile)
-                ultimaCamaraPosicion = nuevaPosicion
-                ultimoCamaraBearing = ultimoBearing
-                positionController.recordCameraFollowFrame(ahoraMs)
-            }
-        }
-
-        radarCoordinator.queryIfNeeded(googleMap, location, nuevoLat, nuevoLng)
-        actualizarSafetyState(location, tieneBearing, bearingGps)
-
-        googleMap?.let { map ->
-            radarCoordinator.animateNearby(map, location)
-        }
-    }
-
-    private fun calcularDistanciaDesdeUltimaPosicion(nuevoLat: Double, nuevoLng: Double): Float {
-        val posicionAnterior = miUbicacion ?: return 0f
-        Location.distanceBetween(
-            posicionAnterior.latitude,
-            posicionAnterior.longitude,
-            nuevoLat,
-            nuevoLng,
-            distBuffer
-        )
-        return distBuffer[0]
-    }
-
-    private fun actualizarSafetyState(location: Location, tieneBearing: Boolean, bearingGps: Float) {
-        val bearing = if (tieneBearing) bearingGps else null
+        radarCoordinator.queryIfNeeded(googleMap, fix.location, fix.latitude, fix.longitude)
         val radar = radarCoordinator.relevantRadar(
-            location = location,
-            bearingDegrees = bearing,
-            speedKmh = ultimaVelocidadMps * MPS_TO_KMH
+            location = fix.location,
+            bearingDegrees = fix.bearingDegrees,
+            speedKmh = fix.speedKmh
         )
         MapSafetyState.update(
-            headingDegrees = bearing,
-            hasHeading = tieneBearing,
+            headingDegrees = fix.bearingDegrees,
+            hasHeading = fix.bearingDegrees != null,
             radar = radar
         )
-        registrarRadarDiagnostic(location, bearing, radar)
-    }
-
-    private fun debeAceptarUbicacion(location: Location): Boolean {
-        // AUDIT Codex mapas #2: el primer fix ya NO se acepta incondicionalmente.
-        // Antes `if (miUbicacion == null) return true` colaba un primer fix de
-        // accuracy pésima (p.ej. fix de red a varios km) → cámara saltando lejos.
-        // Ahora el primer fix pasa el mismo filtro de precisión; mientras tanto se
-        // mantiene la ubicación configurada (centrarEnUbicacionConfigurada).
-        return positionController.acceptsLocation(location.hasAccuracy(), location.accuracy)
-    }
-
-    private fun moverCamaraSiNecesario(posicion: LatLng, bearing: Float) {
-        if (isAutoCenterPaused()) return
-
-        if (ultimaVelocidadMps >= CAMERA_SMOOTH_MIN_SPEED_MPS) {
-            val now = SystemClock.elapsedRealtime()
-            if (!positionController.shouldFollowMovingCamera(
-                    now,
-                    camaraCalmadaPorTemperatura,
-                    hasPreviousPosition = ultimaCamaraPosicion != null
-                )
-            ) return
-            ultimaCamaraPosicion = posicion
-            ultimoCamaraBearing = bearing
-            actualizarCamaraEnVivo(posicion, bearing)
-            return
-        }
-
-        val previousPosition = ultimaCamaraPosicion
-        val shouldMove = previousPosition == null || positionController.shouldMoveStationaryCamera(
-            distanceM = distanciaLatLng(posicion, previousPosition),
-            bearingDeltaDegrees = distanciaAngularAbs(bearing, ultimoCamaraBearing),
-            calm = camaraCalmadaPorTemperatura
-        )
-        if (!shouldMove) return
-
-        ultimaCamaraPosicion = posicion
-        ultimoCamaraBearing  = bearing
-        actualizarCamaraEnVivo(posicion, bearing)
-    }
-
-    private fun actualizarCamaraEnVivo(posicion: LatLng, bearing: Float): Boolean =
-        actualizarCamaraEnVivo(
-            posicion = posicion,
-            bearing = bearing,
-            profile = cameraPolicy.resolve(ultimaVelocidadMps * MPS_TO_KMH)
-        )
-
-    private fun actualizarCamaraEnVivo(
-        posicion: LatLng,
-        bearing: Float,
-        profile: MapCameraProfile
-    ): Boolean {
-        // moveCamera en lugar de animateCamera: Maps ya recibe posiciones
-        // interpoladas por MapMarkerMotionController. animateCamera añadiría un segundo
-        // ValueAnimator que competiría por GPU con el del marcador.
-
-        if (isAutoCenterPaused()) return false
-
-        val target = if (profile.usesDirectionalFollow && ultimoBearingEsFiable) {
-            val projected = cameraPolicy.project(
-                position = GeoCoordinate(posicion.latitude, posicion.longitude),
-                bearingDegrees = bearing,
-                distanceM = profile.forwardDistanceM
-            )
-            LatLng(projected.latitude, projected.longitude)
-        } else {
-            posicion
-        }
-
-        val camara = CameraPosition.Builder()
-            .target(target)
-            .zoom(profile.zoom)
-            .bearing(bearing)
-            .tilt(profile.tiltDegrees)
-            .build()
-        val map = googleMap ?: return false
-        map.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
-        cameraMoveRevision++
-        return true
-    }
-
-    private fun registrarMuestraGpsDiagnostic(
-        location: Location,
-        lat: Double,
-        lng: Double,
-        tieneBearing: Boolean,
-        bearingGps: Float,
-        ahoraMs: Long
-    ) {
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
-        if (ahoraMs - ultimoGpsDiagnosticLogMs < GPS_DIAGNOSTIC_MIN_INTERVAL_MS) return
-
-        ultimoGpsDiagnosticLogMs = ahoraMs
-        val speedKmh = if (location.hasSpeed()) location.speed * MPS_TO_KMH else null
-        val accuracy = if (location.hasAccuracy()) formatFloat(location.accuracy) else "--"
-        val bearing = if (tieneBearing) formatFloat(bearingGps) else "--"
-        CanBusDiagnosticLogger.log(
-            "GPS_SAMPLE lat=${formatDouble(lat)} lng=${formatDouble(lng)} " +
-                "speedKmh=${speedKmh?.let(::formatFloat) ?: "--"} " +
-                "bearing=$bearing accuracyM=$accuracy provider=${location.provider ?: "--"}"
-            )
+        registrarRadarDiagnostic(fix.location, fix.bearingDegrees, radar)
+        googleMap?.let { map -> radarCoordinator.animateNearby(map, fix.location) }
     }
 
     private fun registrarRadarDiagnostic(
@@ -718,16 +412,7 @@ class MapManager(
     private fun sanitizeLogValue(value: String): String =
         value.replace(' ', '_').replace('\n', '_').replace('\r', '_')
 
-    private fun isAutoCenterPaused(): Boolean =
-        autoCenterCoordinator.isPaused(SystemClock.elapsedRealtime())
-
-    private fun centrarCamaraInicial(posicion: LatLng) {
-        resumeAutoCenter()
-        actualizarCamaraEnVivo(posicion, ultimoBearing)
-    }
-
-    private fun centrarEnUbicacionConfigurada() {
-        resumeAutoCenter()
+    private fun fallbackPosition(): LatLng {
         val lat = prefsManager.getCoordinate(
             Prefs.Key.LAT_DEFAULT,
             Prefs.Key.LAT_DEFAULT_STR,
@@ -738,39 +423,16 @@ class MapManager(
             Prefs.Key.LON_DEFAULT_STR,
             Prefs.Default.LON_DEFAULT
         )
-        actualizarCamaraEnVivo(LatLng(lat, lng), 0f)
-    }
-
-    private fun distanciaAngularAbs(a: Float, b: Float): Float {
-        var diff = (a - b) % 360f
-        if (diff > 180f) diff -= 360f
-        if (diff < -180f) diff += 360f
-        return abs(diff)
+        return LatLng(lat, lng)
     }
 
     fun centrarEnMiUbicacion() {
-        if (liberado.get()) return
-        uiHandler.post {
-            if (liberado.get()) return@post
-            resumeAutoCenter()
-            miUbicacion?.let { pos ->
-                actualizarCamaraEnVivo(pos, ultimoBearing)
-            }
-        }
+        cameraController.centerOnCurrentLocation()
     }
 
-    fun zoomIn() = zoomManually(CameraUpdateFactory.zoomIn())
+    fun zoomIn() = cameraController.zoomIn()
 
-    fun zoomOut() = zoomManually(CameraUpdateFactory.zoomOut())
-
-    private fun zoomManually(cameraUpdate: com.google.android.gms.maps.CameraUpdate) {
-        if (liberado.get()) return
-        uiHandler.post {
-            if (liberado.get()) return@post
-            pauseAutoCenter(SystemClock.elapsedRealtime())
-            googleMap?.moveCamera(cameraUpdate)
-        }
-    }
+    fun zoomOut() = cameraController.zoomOut()
 
     fun buscar(consulta: String) {
         try {
@@ -790,44 +452,6 @@ class MapManager(
     fun limpiarBusqueda() {
         marcadorDestino?.remove()
         marcadorDestino = null
-        miUbicacion?.let { pos ->
-            uiHandler.post {
-                if (liberado.get()) return@post
-                resumeAutoCenter()
-                actualizarCamaraEnVivo(pos, ultimoBearing)
-            }
-        }
-    }
-
-    private fun pauseAutoCenter(nowMs: Long) {
-        val deadlineMs = autoCenterCoordinator.pause(nowMs) ?: return
-        uiHandler.removeCallbacks(autoCenterResumeRunnable)
-        uiHandler.postDelayed(autoCenterResumeRunnable, (deadlineMs - nowMs).coerceAtLeast(0L))
-    }
-
-    private fun resumeAutoCenter() {
-        uiHandler.removeCallbacks(autoCenterResumeRunnable)
-        autoCenterCoordinator.resume()
-    }
-
-    private fun resumeAutoCenterAtDeadline() {
-        if (liberado.get()) return
-        if (isAutoCenterPaused()) return
-        miUbicacion?.let { actualizarCamaraEnVivo(it, ultimoBearing) }
-    }
-
-
-    /**
-     * FIX-DISTBUFFER: FloatArray(1) pre-allocado — cero alloc por llamada.
-     * Solo usado en moverCamaraSiNecesario donde la precisión Haversine
-     * es necesaria para el umbral métrico de cámara.
-     */
-    private fun distanciaLatLng(p1: LatLng, p2: LatLng): Float {
-        Location.distanceBetween(
-            p1.latitude, p1.longitude,
-            p2.latitude, p2.longitude,
-            distBuffer
-        )
-        return distBuffer[0]
+        cameraController.centerOnCurrentLocation()
     }
 }
