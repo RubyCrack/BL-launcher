@@ -56,7 +56,7 @@ class HomeNativeRadioPresentationContractTest {
             "nativeRadioPresentationController.cacheDefaults()",
             "updateNativeRadio = nativeRadioPresentationController::render",
             "fmTunerActive    = { nativeRadioPresentationController.isActive }",
-            "!nativeRadioPresentationController.isActive"
+            "nativeRadioActive = nativeRadioPresentationController.isActive"
         ).forEach { expected ->
             assertTrue("Missing Home delegation: $expected", activity.contains(expected))
         }

@@ -17,7 +17,6 @@ import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.animation.ValueAnimator
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -36,7 +35,6 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
-import com.ruben.launcherruby.ui.common.FrameIntervalGate
 import com.ruben.launcherruby.ui.home.startup.HomeAutoLaunchController
 import com.ruben.launcherruby.ui.home.HomeAppFallbackController
 import com.ruben.launcherruby.ui.home.HomeClockFormatter
@@ -52,6 +50,7 @@ import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizer
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizerController
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryProtectedPackages
 import com.ruben.launcherruby.ui.home.music.HomeMusicAppSelectorController
+import com.ruben.launcherruby.ui.home.music.HomeAlbumGlowController
 import com.ruben.launcherruby.ui.home.music.HomeMusicModeControlsController
 import com.ruben.launcherruby.ui.home.music.HomeNativeRadioPresentationController
 import com.ruben.launcherruby.ui.home.music.HomeMusicProgressController
@@ -372,7 +371,7 @@ class HomeActivity : AppCompatActivity() {
                     if (hot) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
             },
             aplicarNivelesTermicos = { level ->
-                ThermalRenderBudget.intervalMs(level)?.let(albumGlowFrameGate::updateInterval)
+                ThermalRenderBudget.intervalMs(level)?.let(albumGlowController::updateFrameInterval)
                 vinylController.setThermalLevel(level)
                 radioWaveController.setThermalLevel(level)
                 // THERMAL-CAM: cámara del mapa calmada (~5 Hz, umbral mayor) desde WARM.
@@ -387,9 +386,7 @@ class HomeActivity : AppCompatActivity() {
                 views.animatedBackground?.pausarAnimador()
                 views.phoneAnimatedBackground?.pausarAnimador()
                 radioWaveController.ocultar()
-                albumGlowAnimator?.cancel()
-                views.albumGlowView?.alpha = 0f
-                views.albumGlowView?.visibility = View.GONE
+                albumGlowController.suppress()
                 // FIX-RIPPLE-HMI: el ripple INFINITE de radares también es motion decorativo.
                 mapManager?.setAnimacionesDecorativas(false)
             },
@@ -497,6 +494,9 @@ class HomeActivity : AppCompatActivity() {
             isCard = { ui is Binding.Card }
         )
     }
+    private val albumGlowController by lazy {
+        HomeAlbumGlowController(views)
+    }
     private val radioWaveController by lazy {
         HomeRadioWaveController(
             views = views,
@@ -565,8 +565,6 @@ class HomeActivity : AppCompatActivity() {
     // no a cada emisión de McuState (freno/ACC/keys).
     private var ultimoReverseActive: Boolean? = null
     private var cacheRealTelemetryState: TelemetryUiState? = null
-    private var albumGlowAnimator: ValueAnimator? = null
-    private val albumGlowFrameGate = FrameIntervalGate(ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS)
     private val needleSweepController by lazy {
         HomeNeedleSweepController(
             applyValues = ::aplicarValoresSweep,
@@ -1223,9 +1221,7 @@ class HomeActivity : AppCompatActivity() {
         // FIX-A4: Pausar/cancelar animators INFINITE para que no mantengan
         // referencias fuertes a views de la Activity mientras está en background.
         // Sin esto, el LMK del AC8257 no puede reclamar la Activity.
-        albumGlowAnimator?.cancel()
-        views.albumGlowView?.alpha = 0f
-        views.albumGlowView?.visibility = View.GONE
+        albumGlowController.onPause()
         vinylController.onPause()
         mapFusionController.stop()
         phoneCardController.stop()
@@ -1262,8 +1258,7 @@ class HomeActivity : AppCompatActivity() {
         classicDashboard = null
         super.onDestroy()
         // FIX-A4+M1: Cancelar animators INFINITE para liberar referencias a views.
-        albumGlowAnimator?.cancel()
-        albumGlowAnimator = null
+        albumGlowController.onDestroy()
         vinylController.onDestroy()
         albumArtController.onDestroy()
         musicProgressController.detener()
@@ -1505,9 +1500,7 @@ class HomeActivity : AppCompatActivity() {
         if (reverseActive) {
             phoneCardController.onMotionPolicyChanged()
             views.animatedBackground?.pausarAnimador()
-            albumGlowAnimator?.cancel()
-            views.albumGlowView?.alpha = 0f
-            views.albumGlowView?.visibility = View.GONE
+            albumGlowController.suppress()
             radioWaveController.ocultar()
             mapManager?.pausar()
         } else {
@@ -1734,45 +1727,16 @@ class HomeActivity : AppCompatActivity() {
     // Canvas controla el fondo animado especial; el aura de carátula conserva
     // el comportamiento previo para no apagar efectos en perfiles existentes.
     private fun actualizarGlowAnimador(state: MusicManager.MusicState) {
-        if (isStartupMotionAllowed() &&
-            state.reproduciendo && !nativeRadioPresentationController.isActive && prefsCache.motion.glow &&
-            thermalBudgetController.level != ThermalLevel.HOT && !thermalBudgetController.motionSuppressedBySpeed
-        ) {
-            if (albumGlowAnimator == null && views.albumGlowView != null) {
-                albumGlowAnimator = ValueAnimator.ofFloat(0.4f, 0.9f).apply {
-                    duration = 3000
-                    repeatMode = ValueAnimator.REVERSE
-                    repeatCount = ValueAnimator.INFINITE
-                    addUpdateListener { animator ->
-                        if (albumGlowFrameGate.shouldRun(SystemClock.uptimeMillis())) {
-                            views.albumGlowView?.alpha = animator.animatedValue as Float
-                        }
-                    }
-                    addListener(object : android.animation.AnimatorListenerAdapter() {
-                        override fun onAnimationStart(animation: android.animation.Animator) {
-                            albumGlowFrameGate.reset()
-                            views.albumGlowView?.alpha = 0.4f
-                            views.albumGlowView?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                        }
-                        override fun onAnimationEnd(animation: android.animation.Animator) {
-                            views.albumGlowView?.setLayerType(View.LAYER_TYPE_NONE, null)
-                        }
-                        override fun onAnimationCancel(animation: android.animation.Animator) {
-                            albumGlowFrameGate.reset()
-                            views.albumGlowView?.setLayerType(View.LAYER_TYPE_NONE, null)
-                        }
-                    })
-                }
-            }
-            if (views.albumGlowView?.visibility != View.VISIBLE) {
-                views.albumGlowView?.visibility = View.VISIBLE
-                albumGlowAnimator?.start()
-            }
-        } else {
-            albumGlowAnimator?.cancel()
-            views.albumGlowView?.alpha = 0f
-            views.albumGlowView?.visibility = View.GONE
-        }
+        albumGlowController.update(
+            state = state,
+            environment = HomeAlbumGlowController.Environment(
+                startupMotionAllowed = isStartupMotionAllowed(),
+                glowEnabled = prefsCache.motion.glow,
+                thermalHot = thermalBudgetController.level == ThermalLevel.HOT,
+                suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
+                nativeRadioActive = nativeRadioPresentationController.isActive
+            )
+        )
     }
 
     override fun onRequestPermissionsResult(
@@ -1920,9 +1884,7 @@ class HomeActivity : AppCompatActivity() {
         if (!isStartupMotionAllowed()) {
             phoneCardController.onMotionPolicyChanged()
             views.animatedBackground?.pausarAnimador()
-            albumGlowAnimator?.cancel()
-            views.albumGlowView?.alpha = 0f
-            views.albumGlowView?.visibility = View.GONE
+            albumGlowController.suppress()
             radioWaveController.ocultar()
             mapManager?.setAnimacionesDecorativas(false)
             return
@@ -1934,9 +1896,7 @@ class HomeActivity : AppCompatActivity() {
         actualizarAnimadorFondoMusical()
         phoneCardController.onMotionPolicyChanged()
         if (!m.glow || !decorativeMotionAllowed) {
-            albumGlowAnimator?.cancel()
-            views.albumGlowView?.alpha = 0f
-            views.albumGlowView?.visibility = View.GONE
+            albumGlowController.suppress()
         }
         // La onda es exclusiva de radio y se rige por waveMode (no por motion.fft):
         // dejamos que radioWaveController.gestionar decida en cada caso.
