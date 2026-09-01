@@ -176,7 +176,7 @@ class MapManager(
     }
 
     fun liberar() {
-        if (liberado.getAndSet(true)) return
+        if (!liberado.compareAndSet(false, true)) return
         // FIX-INSTANCIA-RACE: CAS para no borrar una instancia nueva si se
         // creó otra antes de que esta completase liberar().
         instanciaActiva.compareAndSet(
@@ -201,11 +201,17 @@ class MapManager(
     }
 
     private fun attachMap(map: GoogleMap) {
-        radarCoordinator.attachMap(map)
-        radarCoordinator.setEnabled(prefsManager.getBoolean(Prefs.Key.RADAR_ON, true))
         cameraController.setCarIcon(null)
-        radarCoordinator.initialize()
         cameraController.attachMap(map, fallbackPosition())
+        try {
+            radarCoordinator.attachMap(map)
+            radarCoordinator.setEnabled(prefsManager.getBoolean(Prefs.Key.RADAR_ON, true))
+            radarCoordinator.initialize()
+        } catch (error: Exception) {
+            radarCoordinator.detachMap(map)
+            cameraController.detachMap(map)
+            throw error
+        }
     }
 
     private fun detachMap(map: GoogleMap) {

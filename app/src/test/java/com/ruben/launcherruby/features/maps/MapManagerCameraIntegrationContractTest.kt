@@ -46,6 +46,8 @@ class MapManagerCameraIntegrationContractTest {
 
         assertTrue(detachIndex >= 0)
         assertTrue(surfaceReleaseIndex >= 0)
+        assertTrue(release.contains("liberado.compareAndSet(false, true)"))
+        assertTrue(release.contains("instanciaActiva.compareAndSet("))
         assertTrue(release.contains("marcadorDestino?.remove()"))
         assertTrue(release.contains("marcadorDestino = null"))
         assertTrue(detachIndex < release.indexOf("cameraController.release()"))

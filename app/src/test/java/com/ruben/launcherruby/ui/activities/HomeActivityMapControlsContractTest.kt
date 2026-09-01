@@ -11,10 +11,10 @@ class HomeActivityMapControlsContractTest {
         .readText()
 
     @Test
-    fun cardZoomControlsDelegateToMapManager() {
+    fun cardMapControlsDelegateToMapManager() {
         assertTrue(source.contains("onMapZoomIn = { mapManager?.zoomIn() }"))
         assertTrue(source.contains("onMapZoomOut = { mapManager?.zoomOut() }"))
-        assertFalse(source.contains("mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomIn())"))
-        assertFalse(source.contains("mapManager?.googleMap?.moveCamera(CameraUpdateFactory.zoomOut())"))
+        assertTrue(source.contains("onMapCenter = { mapManager?.centrarEnMiUbicacion() }"))
+        assertFalse(source.contains("mapManager?.googleMap"))
     }
 }
