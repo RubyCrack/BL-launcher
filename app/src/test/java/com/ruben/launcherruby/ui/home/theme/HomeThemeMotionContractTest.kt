@@ -1,0 +1,34 @@
+package com.ruben.launcherruby.ui.home.theme
+
+import java.io.File
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HomeThemeMotionContractTest {
+    private val activity = File(
+        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+    ).readText()
+
+    @Test
+    fun activityDelegatesThemeAndMotionWithoutOwningTheirRules() {
+        val normalized = activity.replace(Regex("\\s+"), " ")
+        assertTrue(normalized.contains("HomeThemeMotionController("))
+        assertTrue(normalized.contains("restaurarPreferenciaMovimiento = themeMotionController::applyMotionPreference"))
+        assertTrue(normalized.contains("updateAnimatedBackground = themeMotionController::updateAnimatedBackground"))
+        assertTrue(normalized.contains("onApplyCanvasMode = themeMotionController::applyCanvasMode"))
+        assertFalse(activity.contains("private fun aplicarPreferenciaMovimiento()"))
+        assertFalse(activity.contains("private fun actualizarAnimadorFondoMusical()"))
+        assertFalse(activity.contains("private fun aplicarModoCanvasMusical()"))
+        assertFalse(activity.contains("private fun aplicarTemaSeleccionadoManual("))
+        listOf(
+            "albumArtController::clearDynamicPalette",
+            "albumArtController::reevaluateBackdropTransition",
+            "phoneCardController::onMotionPolicyChanged",
+            "albumGlowController::suppress",
+            "radioWaveController::ocultar"
+        ).forEach { eagerReference ->
+            assertFalse("Eager lazy-controller reference: $eagerReference", activity.contains(eagerReference))
+        }
+    }
+}

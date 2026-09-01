@@ -18,6 +18,9 @@ class HomeClassicDashboardControllerContractTest {
     private val musicModeController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/music/HomeMusicModeControlsController.kt"
     ).readText()
+    private val themeMotionController = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/theme/HomeThemeMotionController.kt"
+    ).readText()
 
     @Test
     fun activityDelegatesClassicOwnership() {
@@ -97,7 +100,7 @@ class HomeClassicDashboardControllerContractTest {
         assertTrue(controller.contains("GradientDrawable.Orientation.TL_BR"))
         assertTrue(controller.contains("binding.classicSpeedThemeBackground.background"))
         assertTrue(controller.contains("classicSpeedometer.setAccentColor(style.accentColor)"))
-        assertTrue(activity.contains("dashboard.applyThemeColors("))
+        assertTrue(themeMotionController.contains("dashboard.applyThemeColors("))
     }
 
     @Test

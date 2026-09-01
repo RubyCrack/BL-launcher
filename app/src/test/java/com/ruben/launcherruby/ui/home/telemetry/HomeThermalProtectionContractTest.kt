@@ -12,6 +12,9 @@ class HomeThermalProtectionContractTest {
     private val phoneController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/HomePhoneCardController.kt"
     ).readText()
+    private val themeMotionController = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/theme/HomeThemeMotionController.kt"
+    ).readText()
 
     @Test
     fun thermalWatchdogHasItsOwnTenSecondCadence() {
@@ -46,8 +49,10 @@ class HomeThermalProtectionContractTest {
         ))
         assertTrue(kotlinBlock(homeActivity, "private fun aplicarEstadoMarchaAtras(")
             .contains("phoneCardController.onMotionPolicyChanged()"))
-        assertTrue(kotlinBlock(homeActivity, "private fun aplicarPreferenciaMovimiento()")
-            .contains("phoneCardController.onMotionPolicyChanged()"))
+        assertTrue(kotlinBlock(
+            themeMotionController,
+            "private fun applyMotionPreference(snapshot: Environment)"
+        ).contains("port.notifyPhoneMotionPolicy()"))
     }
 
     private fun kotlinBlock(source: String, marker: String): String {

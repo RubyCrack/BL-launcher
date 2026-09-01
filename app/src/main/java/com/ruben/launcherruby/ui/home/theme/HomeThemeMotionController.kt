@@ -1,0 +1,201 @@
+package com.ruben.launcherruby.ui.home.theme
+
+import android.view.View
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.theme.LauncherBackgrounds
+import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
+import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationPolicy
+import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
+import kotlinx.coroutines.CoroutineScope
+
+internal interface HomeThemeMotionPort {
+    fun renderTheme(
+        theme: String,
+        reason: HomeThemeApplyReason,
+        animatedBackgroundEnabled: Boolean
+    )
+    fun clearDynamicPalette()
+    fun reevaluateBackdropTransition()
+    fun applyCanvas(intensity: String, active: Boolean)
+    fun resumeAnimatedBackground()
+    fun pauseAnimatedBackground()
+    fun notifyPhoneMotionPolicy()
+    fun suppressAlbumGlow()
+    fun manageRadioWave()
+    fun hideRadioWave()
+    fun setMapDecorativeMotion(enabled: Boolean)
+}
+
+internal class HomeThemeMotionController(
+    private val port: HomeThemeMotionPort,
+    private val environment: () -> Environment,
+    private val animatedBackgroundEnabled: () -> Boolean = {
+        environment().animatedBackgroundEnabled
+    }
+) {
+    data class Environment(
+        val animatedBackgroundEnabled: Boolean,
+        val canvasIntensity: String,
+        val musicCanvasActive: Boolean,
+        val startupMotionAllowed: Boolean,
+        val ambientMotionEnabled: Boolean,
+        val musicPlaying: Boolean,
+        val glowEnabled: Boolean,
+        val mapMotionEnabled: Boolean,
+        val thermalHot: Boolean,
+        val suppressedBySpeed: Boolean,
+        val reverseActive: Boolean
+    )
+
+    fun applyTheme(
+        theme: String,
+        applyMotion: Boolean = true,
+        reason: HomeThemeApplyReason = HomeThemeApplyReason.REGULAR
+    ) {
+        port.renderTheme(theme, reason, animatedBackgroundEnabled())
+        if (!applyMotion) {
+            port.pauseAnimatedBackground()
+            return
+        }
+        val snapshot = environment()
+        port.clearDynamicPalette()
+        applyCanvasMode(snapshot)
+        applyMotionPreference(snapshot)
+    }
+
+    fun applyMotionPreference() {
+        applyMotionPreference(environment())
+    }
+
+    fun applyCanvasMode() {
+        applyCanvasMode(environment())
+    }
+
+    fun updateAnimatedBackground() {
+        updateAnimatedBackground(environment())
+    }
+
+    private fun applyMotionPreference(snapshot: Environment) {
+        port.reevaluateBackdropTransition()
+        if (!snapshot.startupMotionAllowed) {
+            port.notifyPhoneMotionPolicy()
+            port.pauseAnimatedBackground()
+            port.suppressAlbumGlow()
+            port.hideRadioWave()
+            port.setMapDecorativeMotion(false)
+            return
+        }
+
+        val decorativeMotionAllowed = snapshot.decorativeMotionAllowed()
+        applyCanvasMode(snapshot)
+        updateAnimatedBackground(snapshot)
+        port.notifyPhoneMotionPolicy()
+        if (!snapshot.glowEnabled || !decorativeMotionAllowed) {
+            port.suppressAlbumGlow()
+        }
+        if (decorativeMotionAllowed) {
+            port.manageRadioWave()
+        } else {
+            port.hideRadioWave()
+        }
+        port.setMapDecorativeMotion(snapshot.mapMotionEnabled && decorativeMotionAllowed)
+    }
+
+    private fun applyCanvasMode(snapshot: Environment) {
+        port.applyCanvas(snapshot.canvasIntensity, snapshot.musicCanvasActive)
+    }
+
+    private fun updateAnimatedBackground(snapshot: Environment) {
+        val shouldAnimate = snapshot.startupMotionAllowed &&
+            snapshot.ambientMotionEnabled &&
+            snapshot.musicPlaying &&
+            snapshot.decorativeMotionAllowed()
+        if (shouldAnimate) {
+            port.resumeAnimatedBackground()
+        } else {
+            port.pauseAnimatedBackground()
+        }
+    }
+
+    private fun Environment.decorativeMotionAllowed(): Boolean =
+        !thermalHot && !suppressedBySpeed && !reverseActive
+}
+
+internal class AndroidHomeThemeMotionPort(
+    private val scope: CoroutineScope,
+    private val views: HomeViews,
+    private val profilePrefs: ProfilePrefsManager,
+    private val accentViews: () -> List<View>,
+    private val classicDashboard: () -> HomeClassicDashboardController?,
+    private val applyProgressColor: (Int) -> Unit,
+    private val notifyMapThemeChanged: () -> Unit,
+    private val isHostAlive: () -> Boolean,
+    private val clearDynamicPaletteAction: () -> Unit,
+    private val reevaluateBackdropAction: () -> Unit,
+    private val phoneMotionAction: () -> Unit,
+    private val suppressGlowAction: () -> Unit,
+    private val manageRadioWaveAction: () -> Unit,
+    private val hideRadioWaveAction: () -> Unit,
+    private val mapDecorativeMotionAction: (Boolean) -> Unit
+) : HomeThemeMotionPort {
+
+    override fun renderTheme(
+        theme: String,
+        reason: HomeThemeApplyReason,
+        animatedBackgroundEnabled: Boolean
+    ) {
+        val coldShell = reason == HomeThemeApplyReason.COLD_SHELL
+        val wallpaperActive = !coldShell && LauncherBackgrounds.isWallpaperActive(profilePrefs)
+        val wallpaperVisible = if (coldShell) {
+            LauncherBackgrounds.renderCachedWallpaper(views.backgroundGradient, profilePrefs)
+        } else {
+            wallpaperActive
+        }
+        if (HomeStartupPresentationPolicy.shouldRenderWallpaper(reason)) {
+            LauncherBackgrounds.renderWallpaper(
+                scope,
+                views.backgroundGradient,
+                profilePrefs,
+                R.drawable.bg_map_gradient,
+                isHostAlive
+            )
+        }
+
+        ThemeManager.applyTheme(
+            theme,
+            views.animatedBackground,
+            if (wallpaperVisible) null else views.backgroundGradient,
+            accentViews()
+        )
+        val colors = ThemeManager.getThemeColors(theme)
+        classicDashboard()?.let { dashboard ->
+            dashboard.applyThemeColors(colors.primary, colors.secondary, colors.accent)
+            applyProgressColor(colors.accent)
+        }
+        views.animatedBackground?.visibility =
+            if (animatedBackgroundEnabled) View.VISIBLE else View.GONE
+        notifyMapThemeChanged()
+    }
+
+    override fun clearDynamicPalette() = clearDynamicPaletteAction()
+    override fun reevaluateBackdropTransition() = reevaluateBackdropAction()
+    override fun applyCanvas(intensity: String, active: Boolean) {
+        views.animatedBackground?.setCanvasIntensity(intensity)
+        views.animatedBackground?.setCanvasMode(active)
+    }
+    override fun resumeAnimatedBackground() {
+        views.animatedBackground?.reanudarAnimador()
+    }
+    override fun pauseAnimatedBackground() {
+        views.animatedBackground?.pausarAnimador()
+    }
+    override fun notifyPhoneMotionPolicy() = phoneMotionAction()
+    override fun suppressAlbumGlow() = suppressGlowAction()
+    override fun manageRadioWave() = manageRadioWaveAction()
+    override fun hideRadioWave() = hideRadioWaveAction()
+    override fun setMapDecorativeMotion(enabled: Boolean) = mapDecorativeMotionAction(enabled)
+}

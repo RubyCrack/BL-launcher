@@ -15,6 +15,9 @@ class HomeMusicBackdropIntegrationContractTest {
     private val blurResourceOwner = File(
         "src/main/java/com/ruben/launcherruby/ui/home/music/HomeMusicBlurResourceOwner.kt"
     ).readText()
+    private val themeMotionController = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/theme/HomeThemeMotionController.kt"
+    ).readText()
 
     @Test
     fun albumControllerOwnsBackdropWithTaskInterfaces() {
@@ -81,14 +84,17 @@ class HomeMusicBackdropIntegrationContractTest {
 
     @Test
     fun centralMotionReevaluationCollapsesBackdropCrossfadesWhenAnyGateCloses() {
-        val motion = kotlinBlock(homeActivity, "private fun aplicarPreferenciaMovimiento()")
+        val motion = kotlinBlock(
+            themeMotionController,
+            "private fun applyMotionPreference(snapshot: Environment)"
+        )
         val thermalBudget = kotlinBlock(homeActivity, "private val thermalBudgetController by lazy")
         val calmDecorations = kotlinBlock(thermalBudget, "calmarDecoraciones =")
         val reverse = kotlinBlock(homeActivity, "private fun aplicarEstadoMarchaAtras(")
 
         assertTrue(albumController.contains("fun reevaluateBackdropTransition()"))
         assertTrue(albumController.contains("backdropController.onTransitionPolicyChanged()"))
-        assertTrue(motion.contains("albumArtController.reevaluateBackdropTransition()"))
+        assertTrue(motion.contains("port.reevaluateBackdropTransition()"))
         assertTrue(calmDecorations.contains("albumArtController.reevaluateBackdropTransition()"))
         assertTrue(reverse.contains("albumArtController.reevaluateBackdropTransition()"))
         assertTrue(homeActivity.contains("HomeMusicBackdropTransitionPolicy.allowsCrossfade("))
@@ -136,7 +142,7 @@ class HomeMusicBackdropIntegrationContractTest {
         assertInOrder(
             warmResume,
             "restoreStartupEssentialsState()",
-            "aplicarTemaSeleccionado()"
+            "themeMotionController.applyTheme(prefsCache.uiTheme)"
         )
         assertInOrder(
             onResume,
@@ -148,7 +154,7 @@ class HomeMusicBackdropIntegrationContractTest {
         )
         assertTrue(route.contains("pendingProfileRefresh.markPending()"))
         assertFalse(route.contains("refreshFunctionalHomeState()"))
-        assertFalse(route.contains("aplicarTemaSeleccionado()"))
+        assertFalse(route.contains("themeMotionController.applyTheme("))
         assertFalse(route.contains("albumArtController.onActiveProfileChanged()"))
     }
 

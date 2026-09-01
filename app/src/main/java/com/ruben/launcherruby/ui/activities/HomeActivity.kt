@@ -73,6 +73,8 @@ import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedSourceCoordinator
 import com.ruben.launcherruby.ui.home.theme.HomeNightModeController
+import com.ruben.launcherruby.ui.home.theme.AndroidHomeThemeMotionPort
+import com.ruben.launcherruby.ui.home.theme.HomeThemeMotionController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropTransitionPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeSecondaryReleaseReason
@@ -100,7 +102,6 @@ import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchPolicy
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchTarget
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.ui.common.AlertUtils
-import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.core.prefs.getSafeString
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.ui.home.telemetry.HomeThermalBudgetController
@@ -278,8 +279,8 @@ class HomeActivity : AppCompatActivity() {
             refreshPreferences = prefsCache::refresh,
             rebuildAccentViews = { accentViews = buildAccentViews() },
             applyStaticTheme = {
-                aplicarTemaSeleccionadoManual(
-                    prefsCache.uiTheme,
+                themeMotionController.applyTheme(
+                    theme = prefsCache.uiTheme,
                     applyMotion = false,
                     reason = HomeThemeApplyReason.COLD_SHELL
                 )
@@ -390,7 +391,7 @@ class HomeActivity : AppCompatActivity() {
                 // FIX-RIPPLE-HMI: el ripple INFINITE de radares también es motion decorativo.
                 mapManager?.setAnimacionesDecorativas(false)
             },
-            restaurarPreferenciaMovimiento = ::aplicarPreferenciaMovimiento,
+            restaurarPreferenciaMovimiento = themeMotionController::applyMotionPreference,
             refrescarDecoracionesMusica = {
                 actualizarGlowAnimador(
                     musicStateCoordinator.currentState ?: musicManager.state.value
@@ -492,7 +493,9 @@ class HomeActivity : AppCompatActivity() {
             scope = lifecycleScope,
             context = applicationContext,
             views = views,
-            onDefaultIconRendered = ::aplicarTemaSeleccionado
+            onDefaultIconRendered = {
+                themeMotionController.applyTheme(prefsCache.uiTheme)
+            }
         )
     }
     private val nativeRadioPresentationController by lazy {
@@ -616,8 +619,8 @@ class HomeActivity : AppCompatActivity() {
             vinylController  = vinylController,
             fmTunerActive    = { nativeRadioPresentationController.isActive },
             isActivityDestroyed = { isDestroyed || isFinishing },
-            onApplyTheme        = ::aplicarTemaSeleccionado,
-            onApplyCanvasMode   = ::aplicarModoCanvasMusical,
+            onApplyTheme        = { themeMotionController.applyTheme(prefsCache.uiTheme) },
+            onApplyCanvasMode   = themeMotionController::applyCanvasMode,
             onApplyProgressColor = ::aplicarColorProgreso,
             onSyncLeds          = ::sincronizarLedsFisicos,
             accentColor         = ::colorAcentoActual,
@@ -633,6 +636,35 @@ class HomeActivity : AppCompatActivity() {
             }
         )
     }
+    private val themeMotionController: HomeThemeMotionController by lazy(LazyThreadSafetyMode.NONE) {
+        HomeThemeMotionController(
+            port = AndroidHomeThemeMotionPort(
+                scope = lifecycleScope,
+                views = views,
+                profilePrefs = profilePrefs,
+                accentViews = { accentViews },
+                classicDashboard = { classicDashboard },
+                applyProgressColor = ::aplicarColorProgreso,
+                notifyMapThemeChanged = { mapManager?.notificarCambioTemaLauncher() },
+                isHostAlive = { !isFinishing && !isDestroyed },
+                clearDynamicPaletteAction = { albumArtController.clearDynamicPalette() },
+                reevaluateBackdropAction = {
+                    albumArtController.reevaluateBackdropTransition()
+                },
+                phoneMotionAction = { phoneCardController.onMotionPolicyChanged() },
+                suppressGlowAction = { albumGlowController.suppress() },
+                manageRadioWaveAction = {
+                    radioWaveController.gestionar(musicManager.state.value)
+                },
+                hideRadioWaveAction = { radioWaveController.ocultar() },
+                mapDecorativeMotionAction = { mapManager?.setAnimacionesDecorativas(it) }
+            ),
+            environment = ::themeMotionEnvironment,
+            animatedBackgroundEnabled = {
+                prefsCache.animatedBgMode != Prefs.BG_MODE_OFF
+            }
+        )
+    }
     private val musicStateCoordinator by lazy {
         HomeMusicStateCoordinator(
             HomeMusicStateCoordinator.Output(
@@ -642,7 +674,7 @@ class HomeActivity : AppCompatActivity() {
                 hideRadioWave = { radioWaveController.ocultar() },
                 updateAppIcon = { musicAppIconController.render(it.paqueteApp) },
                 updateProgress = { musicProgressController.actualizarProgreso(it) },
-                updateAnimatedBackground = ::actualizarAnimadorFondoMusical,
+                updateAnimatedBackground = themeMotionController::updateAnimatedBackground,
                 updateModes = ::actualizarShuffleRepeat,
                 updateGlow = ::actualizarGlowAnimador,
                 updateVinyl = { vinylController.onMusicStateChanged(it) },
@@ -859,7 +891,10 @@ class HomeActivity : AppCompatActivity() {
                 },
                 applyThermalMotion = thermalBudgetController::reaplicar,
                 applyThemeMotion = {
-                    aplicarTemaSeleccionado(HomeThemeApplyReason.COLD_DECORATIVE)
+                    themeMotionController.applyTheme(
+                        prefsCache.uiTheme,
+                        reason = HomeThemeApplyReason.COLD_DECORATIVE
+                    )
                 },
                 applyAlbumArt = albumArtController::reaplicarFondoMusicalActual,
                 applyEffects = ::aplicarWowModeEfectos,
@@ -1132,7 +1167,7 @@ class HomeActivity : AppCompatActivity() {
     private fun consumePendingProfileRefresh(resumeMode: HomeStartupResumeMode) {
         val plan = pendingProfileRefresh.consume(resumeMode) ?: return
         if (plan.refreshPreferences) refreshFunctionalHomeState()
-        if (plan.applyTheme) aplicarTemaSeleccionado()
+        if (plan.applyTheme) themeMotionController.applyTheme(prefsCache.uiTheme)
         if (plan.notifyAlbumController) albumArtController.onActiveProfileChanged()
     }
 
@@ -1190,7 +1225,7 @@ class HomeActivity : AppCompatActivity() {
         publishFrameMetricsSection()
         actualizarFallbackMapa()
         thermalBudgetController.reaplicar()
-        aplicarTemaSeleccionado()
+        themeMotionController.applyTheme(prefsCache.uiTheme)
         aplicarWowModeEfectos()
         val musicState = musicStateCoordinator.currentState ?: musicManager.state.value
         // INSTRUMENTACIÓN BUG #2/#3: marca el momento del refresco SÍNCRONO de controles en onResume,
@@ -1483,7 +1518,7 @@ class HomeActivity : AppCompatActivity() {
 
         // FIX-MCU-TRANSITION: McuState también emite por freno, ACC y key events —
         // sin esta guardia, cada pisada de freno re-ejecutaba mapView.onResume(),
-        // radioWaveController.gestionar() y aplicarPreferenciaMovimiento() en Main Thread.
+        // radioWaveController.gestionar() y la preferencia de movimiento en Main Thread.
         // Solo nos interesa la TRANSICIÓN de marcha atrás.
         if (state.reverseActive == ultimoReverseActive) return
         ultimoReverseActive = state.reverseActive
@@ -1505,7 +1540,7 @@ class HomeActivity : AppCompatActivity() {
             radioWaveController.ocultar()
             mapManager?.pausar()
         } else {
-            aplicarPreferenciaMovimiento()
+            themeMotionController.applyMotionPreference()
             if (isStartupMotionAllowed()) {
                 radioWaveController.gestionar(musicManager.state.value)
             }
@@ -1780,124 +1815,19 @@ class HomeActivity : AppCompatActivity() {
     }
 
 
-    private fun aplicarTemaSeleccionado(
-        reason: HomeThemeApplyReason = HomeThemeApplyReason.REGULAR
-    ) {
-        aplicarTemaSeleccionadoManual(prefsCache.uiTheme, reason = reason)
-    }
-
-    private fun aplicarTemaSeleccionadoManual(
-        tema: String,
-        applyMotion: Boolean = true,
-        reason: HomeThemeApplyReason = HomeThemeApplyReason.REGULAR
-    ) {
-        val accent = accentViews
-        // Wallpaper personalizado: si está activo, lo pintamos sobre backgroundGradient (con scrim)
-        // y NO dejamos que el tema lo tinte (filterImg=null). render() va ANTES de applyTheme para
-        // que el caso "sin wallpaper" restaure el degradado + limpie el scrim previo, y el tema
-        // reaplique su tint. Ver core/common/LauncherBackgrounds.
-        val coldShell = reason == HomeThemeApplyReason.COLD_SHELL
-        val wallpaperActivo = !coldShell &&
-            LauncherBackgrounds.isWallpaperActive(profilePrefs)
-        val wallpaperVisible = if (coldShell) {
-            LauncherBackgrounds.renderCachedWallpaper(
-                views.backgroundGradient,
-                profilePrefs
-            )
-        } else {
-            wallpaperActivo
-        }
-        if (HomeStartupPresentationPolicy.shouldRenderWallpaper(reason)) {
-            LauncherBackgrounds.renderWallpaper(
-                lifecycleScope,
-                views.backgroundGradient,
-                profilePrefs,
-                R.drawable.bg_map_gradient
-            ) { !isFinishing && !isDestroyed }
-        }
-        ThemeManager.applyTheme(
-            tema,
-            views.animatedBackground,
-            if (wallpaperVisible) null else views.backgroundGradient,
-            accent
-        )
-        val themeColors = ThemeManager.getThemeColors(tema)
-        classicDashboard?.let { dashboard ->
-            dashboard.applyThemeColors(
-                themeColors.primary,
-                themeColors.secondary,
-                themeColors.accent
-            )
-            aplicarColorProgreso(themeColors.accent)
-        }
-        views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
-        mapManager?.notificarCambioTemaLauncher()
-        if (!applyMotion) {
-            views.animatedBackground?.pausarAnimador()
-            return
-        }
-        albumArtController.clearDynamicPalette()
-        aplicarModoCanvasMusical()
-        aplicarPreferenciaMovimiento()
-    }
-
-    private fun aplicarPreferenciaMovimiento() {
-        albumArtController.reevaluateBackdropTransition()
-        if (!isStartupMotionAllowed()) {
-            phoneCardController.onMotionPolicyChanged()
-            views.animatedBackground?.pausarAnimador()
-            albumGlowController.suppress()
-            radioWaveController.ocultar()
-            mapManager?.setAnimacionesDecorativas(false)
-            return
-        }
-        val m = prefsCache.motion
-        val decorativeMotionAllowed = thermalBudgetController.level != ThermalLevel.HOT &&
-            !thermalBudgetController.motionSuppressedBySpeed && ultimoReverseActive != true
-        aplicarModoCanvasMusical()
-        actualizarAnimadorFondoMusical()
-        phoneCardController.onMotionPolicyChanged()
-        if (!m.glow || !decorativeMotionAllowed) {
-            albumGlowController.suppress()
-        }
-        // La onda es exclusiva de radio y se rige por waveMode (no por motion.fft):
-        // dejamos que radioWaveController.gestionar decida en cada caso.
-        if (decorativeMotionAllowed) {
-            radioWaveController.gestionar(musicManager.state.value)
-        } else {
-            radioWaveController.ocultar()
-        }
-        mapManager?.setAnimacionesDecorativas(m.map && decorativeMotionAllowed)
-    }
-
-    private fun aplicarModoCanvasMusical() {
-        views.animatedBackground?.let { background ->
-            background.setCanvasIntensity(prefsCache.musicCanvasIntensity)
-            background.setCanvasMode(isMusicCanvasActivo())
-        }
-    }
-
-    /**
-     * Gobierna el animador del fondo de la card de música.
-     *
-     * Solo se mueve si el movimiento ambiental está permitido (motion.ambient) Y hay
-     * música sonando. Con la música parada el gradiente queda estático: nada que
-     * acompañar, y se evita despertar la CPU cada ~100ms en idle (GE8300).
-     * La propia view ya se pausa también al ocultarse la ventana.
-     */
-    private fun actualizarAnimadorFondoMusical() {
-        val debeAnimar = isStartupMotionAllowed() &&
-            prefsCache.motion.ambient && musicManager.estaReproduciendo() &&
-            thermalBudgetController.level != ThermalLevel.HOT && !thermalBudgetController.motionSuppressedBySpeed &&
-            ultimoReverseActive != true
-        if (debeAnimar) {
-            views.animatedBackground?.reanudarAnimador()
-        } else {
-            views.animatedBackground?.pausarAnimador()
-        }
-    }
-
-    private fun isMusicCanvasActivo(): Boolean = albumArtController.isMusicCanvasActivo()
+    private fun themeMotionEnvironment() = HomeThemeMotionController.Environment(
+        animatedBackgroundEnabled = prefsCache.animatedBgMode != Prefs.BG_MODE_OFF,
+        canvasIntensity = prefsCache.musicCanvasIntensity,
+        musicCanvasActive = albumArtController.isMusicCanvasActivo(),
+        startupMotionAllowed = isStartupMotionAllowed(),
+        ambientMotionEnabled = prefsCache.motion.ambient,
+        musicPlaying = musicManager.estaReproduciendo(),
+        glowEnabled = prefsCache.motion.glow,
+        mapMotionEnabled = prefsCache.motion.map,
+        thermalHot = thermalBudgetController.level == ThermalLevel.HOT,
+        suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
+        reverseActive = ultimoReverseActive == true
+    )
 
     private fun actualizarShuffleRepeat(state: MusicManager.MusicState) {
         val useClassicPresentation = classicDashboard != null
