@@ -24,10 +24,31 @@ internal data class MapProcessedFix(
     val speedKmh: Float
 )
 
+internal class MapAttachmentGate<T : Any> {
+    private var attached = WeakReference<T>(null)
+
+    fun attach(candidate: T): Boolean {
+        if (current() != null) return false
+        attached = WeakReference(candidate)
+        return true
+    }
+
+    fun detach(candidate: T): Boolean {
+        if (current() !== candidate) return false
+        attached.clear()
+        return true
+    }
+
+    fun current(): T? = attached.get()
+
+    fun clear() = attached.clear()
+}
+
 /** Owns the GPS-to-marker-and-camera runtime independently from the map surface. */
 internal class MapCameraController(
     private val onProcessedFix: (MapProcessedFix) -> Unit,
     onAutoCenterPausedChanged: (Boolean) -> Unit,
+    private val canFollowCamera: () -> Boolean,
     private val uiHandler: Handler = Handler(Looper.getMainLooper())
 ) {
     private companion object {
@@ -54,7 +75,7 @@ internal class MapCameraController(
     )
 
     private val released = AtomicBoolean(false)
-    private var attachedMap: WeakReference<GoogleMap>? = null
+    private val mapAttachment = MapAttachmentGate<GoogleMap>()
     private var miUbicacion: LatLng? = null
     private var ultimoBearing = 0f
     private var ultimaCamaraPosicion: LatLng? = null
@@ -94,7 +115,7 @@ internal class MapCameraController(
     private val markerMotionController = MapMarkerMotionController(
         markerFactory = GoogleMapMarkerFactory(::currentMap),
         positionController = positionController,
-        shouldFollowCamera = { !isAutoCenterPaused() },
+        shouldFollowCamera = { canFollowCamera() && !isAutoCenterPaused() },
         onInitialPosition = ::actualizarCamaraEnVivo,
         onCameraFrame = ::moverCamaraSiNecesario,
         movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,
@@ -118,16 +139,14 @@ internal class MapCameraController(
 
     fun attachMap(map: GoogleMap, fallbackPosition: LatLng) {
         if (released.get()) return
-        val previousMap = currentMap()
-        if (previousMap !== map) markerMotionController.detachMap()
-        attachedMap = WeakReference(map)
+        if (!mapAttachment.attach(map)) return
+        markerMotionController.detachMap()
         miUbicacion?.let(::centrarCamaraInicial) ?: centrarCamaraInicial(fallbackPosition, 0f)
     }
 
     fun detachMap(map: GoogleMap) {
-        if (currentMap() !== map) return
+        if (!mapAttachment.detach(map)) return
         markerMotionController.detachMap()
-        attachedMap = null
         ultimaCamaraPosicion = null
         ultimoCamaraBearing = -1f
     }
@@ -185,7 +204,7 @@ internal class MapCameraController(
         headingReliabilityLatch.reset()
         gpsUpdateCoordinator.release()
         uiHandler.removeCallbacksAndMessages(null)
-        attachedMap = null
+        mapAttachment.clear()
         miUbicacion = null
         ultimaCamaraPosicion = null
         ultimoCamaraBearing = -1f
@@ -230,7 +249,10 @@ internal class MapCameraController(
         if (profileUpdate == MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE) {
             cameraDiagnostics.cameraProfileChanged(profile)
         }
-        if (profileUpdate == MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE) {
+        if (
+            profileUpdate == MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE &&
+            canFollowCamera()
+        ) {
             val revisionBeforeForcedUpdate = cameraMoveRevision
             actualizarCamaraEnVivo(nuevaPosicion, ultimoBearing, profile)
             if (cameraMoveRevision != revisionBeforeForcedUpdate) {
@@ -387,7 +409,7 @@ internal class MapCameraController(
         miUbicacion?.let { actualizarCamaraEnVivo(it, ultimoBearing) }
     }
 
-    private fun currentMap(): GoogleMap? = attachedMap?.get()
+    private fun currentMap(): GoogleMap? = mapAttachment.current()
 
     private fun distanciaLatLng(p1: LatLng, p2: LatLng): Float {
         Location.distanceBetween(

@@ -133,7 +133,8 @@ class MapManager(
 
     private val cameraController = MapCameraController(
         onProcessedFix = ::onProcessedFix,
-        onAutoCenterPausedChanged = onAutoCenterPausedChanged
+        onAutoCenterPausedChanged = onAutoCenterPausedChanged,
+        canFollowCamera = { marcadorDestino == null }
     )
 
     private val radarCoordinator = MapRadarCoordinator(
@@ -207,7 +208,16 @@ class MapManager(
             null
         )
 
-        googleMap?.let(cameraController::detachMap)
+        marcadorDestino?.remove()
+        marcadorDestino = null
+
+        val map = googleMap
+        if (map != null) {
+            map.setOnCameraMoveStartedListener(null)
+            map.setOnMapLoadedCallback(null)
+            cameraController.detachMap(map)
+            radarCoordinator.detachMap(map)
+        }
         cameraController.release()
         radarCoordinator.release()
 
