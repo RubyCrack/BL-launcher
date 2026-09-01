@@ -61,7 +61,8 @@ class HomeAlbumGlowContractTest {
             "glowEnabled = prefsCache.motion.glow",
             "thermalHot = thermalBudgetController.level == ThermalLevel.HOT",
             "suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed",
-            "nativeRadioActive = nativeRadioPresentationController.isActive"
+            "nativeRadioActive = nativeRadioPresentationController.isActive",
+            "reverseActive = ultimoReverseActive == true"
         ).forEach { expected ->
             assertTrue("Missing Home glow delegation: $expected", activity.contains(expected))
         }

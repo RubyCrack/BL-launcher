@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Mantener alpha `0.4f..0.9f`, duracion `3000L`, reverse infinito y capa hardware.
-- Mantener todas las reglas actuales de reproduccion, FM, movimiento, temperatura y velocidad.
+- Mantener todas las reglas actuales de reproduccion, FM, movimiento, temperatura y velocidad, y bloquear de forma duradera el glow durante marcha atras.
 - No modificar `HomeAlbumArtController`, layouts, recursos, Palette, blur ni backdrop.
 - No introducir `Activity`, `Context`, coroutines, handlers u observers.
 - Toda supresion debe cancelar, poner alpha `0f`, restaurar capa software y ocultar la vista.
@@ -43,7 +43,7 @@ interface HomeAlbumGlowAnimatorPort {
 }
 ```
 
-Probar baseline permitido y cada bloqueo independiente: no reproduccion, movimiento desactivado, preferencia glow apagada, HOT, velocidad y radio nativa. Con puerto falso, comprobar que `update` llama show/suppress, `updateFrameInterval` conserva el valor, `onPause` suprime y `onDestroy` destruye.
+Probar baseline permitido y cada bloqueo independiente: no reproduccion, movimiento desactivado, preferencia glow apagada, HOT, velocidad, radio nativa y marcha atras. Con puerto falso, comprobar que `update` llama show/suppress, `updateFrameInterval` conserva el valor, `onPause` suprime y `onDestroy` destruye.
 
 - [ ] **Step 2: Ejecutar RED**
 
@@ -53,7 +53,7 @@ Expected: FAIL por controlador, politica y puerto inexistentes.
 
 - [ ] **Step 3: Implementar politica y controlador minimos**
 
-Crear `Environment` con los cinco booleanos de la especificacion. `HomeAlbumGlowPolicy.allows(playing, environment)` usa una conjuncion directa. El controlador no almacena estado adicional y solo traduce llamadas al puerto.
+Crear `Environment` con los seis booleanos de la especificacion. `HomeAlbumGlowPolicy.allows(playing, environment)` usa una conjuncion directa. El controlador no almacena estado adicional y solo traduce llamadas al puerto.
 
 - [ ] **Step 4: Ejecutar GREEN**
 

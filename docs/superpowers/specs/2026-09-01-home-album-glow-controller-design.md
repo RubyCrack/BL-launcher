@@ -29,8 +29,9 @@ Se creara `HomeAlbumGlowController` en `ui/home/music`. El controlador principal
 - `thermalHot`
 - `suppressedBySpeed`
 - `nativeRadioActive`
+- `reverseActive`
 
-La reproduccion se toma de `MusicState.reproduciendo`. Una politica pura `HomeAlbumGlowPolicy` devolvera true solo cuando hay reproduccion, movimiento permitido, glow habilitado, temperatura no HOT, ausencia de supresion por velocidad y radio nativa inactiva.
+La reproduccion se toma de `MusicState.reproduciendo`. Una politica pura `HomeAlbumGlowPolicy` devolvera true solo cuando hay reproduccion, movimiento permitido, glow habilitado, temperatura no HOT, ausencia de supresion por velocidad, radio nativa inactiva y marcha atras desactivada. Este ultimo bloqueo es duradero: una nueva emision musical no puede reactivar el glow mientras la marcha atras siga activa.
 
 El constructor Android recibira `HomeViews` y creara un adaptador privado propietario de `ValueAnimator` y `FrameIntervalGate`. No recibira `Activity` ni `Context`.
 
@@ -74,7 +75,7 @@ El controlador no registra observers, listeners externos, coroutines ni handlers
 
 ## Verificacion
 
-- Tests JVM de `HomeAlbumGlowPolicy` para cada condicion de bloqueo.
+- Tests JVM de `HomeAlbumGlowPolicy` para cada condicion de bloqueo, incluida una emision musical durante marcha atras.
 - Tests JVM del controlador con puerto falso para show, suppress, intervalo, pausa y destroy.
 - Contrato Android para rango, duracion, repeat, frame gate y capas.
 - Contrato de integracion que prohíba propiedad directa del animador en `HomeActivity`.

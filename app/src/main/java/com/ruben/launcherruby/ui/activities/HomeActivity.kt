@@ -1734,7 +1734,8 @@ class HomeActivity : AppCompatActivity() {
                 glowEnabled = prefsCache.motion.glow,
                 thermalHot = thermalBudgetController.level == ThermalLevel.HOT,
                 suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
-                nativeRadioActive = nativeRadioPresentationController.isActive
+                nativeRadioActive = nativeRadioPresentationController.isActive,
+                reverseActive = ultimoReverseActive == true
             )
         )
     }

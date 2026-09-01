@@ -69,6 +69,16 @@ class HomeAlbumGlowControllerTest {
     }
 
     @Test
+    fun policyRejectsReverseEvenAfterAnotherMusicUpdate() {
+        assertFalse(
+            HomeAlbumGlowPolicy.allows(
+                playing = true,
+                environment = allowedEnvironment().copy(reverseActive = true)
+            )
+        )
+    }
+
+    @Test
     fun controllerShowsAllowedPlayingStateAndSuppressesBlockedState() {
         val animator = FakeAnimatorPort()
         val controller = HomeAlbumGlowController(animator)
@@ -100,7 +110,8 @@ class HomeAlbumGlowControllerTest {
         glowEnabled = true,
         thermalHot = false,
         suppressedBySpeed = false,
-        nativeRadioActive = false
+        nativeRadioActive = false,
+        reverseActive = false
     )
 
     private class FakeAnimatorPort : HomeAlbumGlowAnimatorPort {

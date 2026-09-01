@@ -26,7 +26,8 @@ internal object HomeAlbumGlowPolicy {
         environment.glowEnabled &&
         !environment.thermalHot &&
         !environment.suppressedBySpeed &&
-        !environment.nativeRadioActive
+        !environment.nativeRadioActive &&
+        !environment.reverseActive
 }
 
 class HomeAlbumGlowController(
@@ -39,7 +40,8 @@ class HomeAlbumGlowController(
         val glowEnabled: Boolean,
         val thermalHot: Boolean,
         val suppressedBySpeed: Boolean,
-        val nativeRadioActive: Boolean
+        val nativeRadioActive: Boolean,
+        val reverseActive: Boolean
     )
 
     fun update(state: MusicManager.MusicState, environment: Environment) {
