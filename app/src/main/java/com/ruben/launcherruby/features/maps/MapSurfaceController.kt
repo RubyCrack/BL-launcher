@@ -133,7 +133,6 @@ internal class MapSurfaceController(
             }
 
             attachedMap = map
-            loadCarIcon(map)
             applyMapStyle()
             map.setOnMapLoadedCallback {
                 if (!released && attachedMap === map) {
@@ -144,6 +143,7 @@ internal class MapSurfaceController(
 
             mapPublished = true
             onMapAttached(map)
+            loadCarIcon(map)
             MapDiagnostics.markMapReady()
             startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
         } catch (error: Exception) {

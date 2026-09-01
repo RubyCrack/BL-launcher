@@ -52,4 +52,18 @@ class MapSurfaceControllerContractTest {
         assertTrue(release.indexOf("detachCurrentMap()") < release.indexOf("mapView?.onDestroy()"))
         assertTrue(release.contains("if (released) return"))
     }
+
+    @Test
+    fun attachesMapBeforeRequestingCarIcon() {
+        val ready = source.readText()
+            .substringAfter("override fun onMapReady(map: GoogleMap)")
+            .substringBefore("fun detachCurrentMap()")
+
+        val attachIndex = ready.indexOf("onMapAttached(map)")
+        val loadCarIconIndex = ready.indexOf("loadCarIcon(map)")
+
+        assertTrue(attachIndex >= 0)
+        assertTrue(loadCarIconIndex >= 0)
+        assertTrue(attachIndex < loadCarIconIndex)
+    }
 }
