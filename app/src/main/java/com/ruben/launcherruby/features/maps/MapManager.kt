@@ -184,16 +184,25 @@ class MapManager(
             null
         )
 
-        marcadorDestino?.remove()
-        marcadorDestino = null
-
-        surfaceController.detachCurrentMap()
-        cameraController.release()
-        radarCoordinator.release()
-        surfaceController.release()
-
-        ultimoRadarRelevantLogMs = 0L
-        ultimaFirmaRadarRelevant = ""
+        BestEffortCleanupRunner.run(
+            { marcadorDestino?.remove() },
+            { marcadorDestino = null },
+            {
+                MapReleaseCleanup.run(
+                    detachSurface = { surfaceController.detachCurrentMap() },
+                    releaseCamera = { cameraController.release() },
+                    releaseRadar = { radarCoordinator.release() },
+                    releaseSurface = { surfaceController.release() }
+                )?.let { throw it }
+            },
+            {
+                ultimoRadarRelevantLogMs = 0L
+                ultimaFirmaRadarRelevant = ""
+            }
+        )?.let { failure ->
+            MapDiagnostics.markError("MapManager release: ${failure.javaClass.simpleName}")
+            Log.e(TAG, "Fallo al liberar MapManager", failure)
+        }
     }
 
     fun notificarCambioTemaLauncher() {
@@ -215,8 +224,10 @@ class MapManager(
     }
 
     private fun detachMap(map: GoogleMap) {
-        cameraController.detachMap(map)
-        radarCoordinator.detachMap(map)
+        MapConsumerDetachCleanup.run(
+            detachCamera = { cameraController.detachMap(map) },
+            detachRadar = { radarCoordinator.detachMap(map) }
+        )?.let { throw it }
     }
 
     fun actualizarPosicion(location: Location) {

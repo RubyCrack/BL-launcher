@@ -96,10 +96,10 @@ internal class MapSurfaceController(
     override fun onMapReady(map: GoogleMap) {
         if (released) return
         if (attachedMap === map) return
-        detachCurrentMap()
-        startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_START)
         var mapPublished = false
         try {
+            detachCurrentMap()
+            startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_START)
             map.uiSettings.isCompassEnabled = false
             map.uiSettings.isMapToolbarEnabled = false
             map.uiSettings.isZoomControlsEnabled = false
@@ -134,23 +134,24 @@ internal class MapSurfaceController(
 
             attachedMap = map
             applyMapStyle()
+            mapPublished = true
+            onMapAttached(map)
+            loadCarIcon(map)
             map.setOnMapLoadedCallback {
                 if (!released && attachedMap === map) {
                     startupPhaseEmitter.emit(StartupMapPhase.MAP_LOADED)
                     onMapLoaded()
                 }
             }
-
-            mapPublished = true
-            onMapAttached(map)
-            loadCarIcon(map)
             MapDiagnostics.markMapReady()
             startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             if (attachedMap === map) {
                 attachedMap = null
-                clearMapListeners(map)
-                if (mapPublished) onMapDetached(map)
+                BestEffortCleanupRunner.run(
+                    { clearMapListeners(map) },
+                    { if (mapPublished) onMapDetached(map) }
+                )?.takeIf { it !== error }?.let(error::addSuppressed)
             }
             MapDiagnostics.markFatalError("Map ready config: ${error.javaClass.simpleName}")
             startupPhaseEmitter.fail(error)
@@ -159,22 +160,27 @@ internal class MapSurfaceController(
     }
 
     fun detachCurrentMap() {
-        val map = attachedMap
+        val map = attachedMap ?: return
         attachedMap = null
-        if (map != null) {
-            clearMapListeners(map)
-            onMapDetached(map)
-        }
+        BestEffortCleanupRunner.run(
+            { clearMapListeners(map) },
+            { onMapDetached(map) }
+        )?.let { throw it }
     }
 
     fun release() {
         if (released) return
         released = true
-        detachCurrentMap()
-        startupPhaseEmitter.release()
-        assetLoader.release()
-        mapView?.onDestroy()
-        mapView = null
+        MapSurfaceReleaseCleanup.run(
+            detachMap = { detachCurrentMap() },
+            releaseStartup = { startupPhaseEmitter.release() },
+            releaseAssets = { assetLoader.release() },
+            destroyMapView = { mapView?.onDestroy() },
+            clearMapView = { mapView = null }
+        )?.let { failure ->
+            MapDiagnostics.markError("Map surface release: ${failure.javaClass.simpleName}")
+            Log.e(TAG, "Fallo al liberar la superficie del mapa", failure)
+        }
     }
 
     private fun applyMapStyle() {
@@ -228,7 +234,9 @@ internal class MapSurfaceController(
     }
 
     private fun clearMapListeners(map: GoogleMap) {
-        map.setOnCameraMoveStartedListener(null)
-        map.setOnMapLoadedCallback(null)
+        BestEffortCleanupRunner.run(
+            { map.setOnCameraMoveStartedListener(null) },
+            { map.setOnMapLoadedCallback(null) }
+        )?.let { throw it }
     }
 }

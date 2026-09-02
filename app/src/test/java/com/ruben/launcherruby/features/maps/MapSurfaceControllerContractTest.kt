@@ -49,21 +49,26 @@ class MapSurfaceControllerContractTest {
         assertTrue(ready.indexOf("map.uiSettings.isCompassEnabled = false") < ready.indexOf("onMapAttached(map)"))
         assertTrue(ready.indexOf("onMapAttached(map)") < ready.indexOf("MAP_READY_CONFIGURED"))
         assertTrue(detach.indexOf("attachedMap = null") < detach.indexOf("onMapDetached(map)"))
+        assertTrue(detach.contains("BestEffortCleanupRunner.run("))
         assertTrue(release.indexOf("detachCurrentMap()") < release.indexOf("mapView?.onDestroy()"))
+        assertTrue(release.contains("MapSurfaceReleaseCleanup.run("))
         assertTrue(release.contains("if (released) return"))
     }
 
     @Test
-    fun attachesMapBeforeRequestingCarIcon() {
+    fun attachesMapAndRequestsCarIconBeforeRegisteringLoadedCallback() {
         val ready = source.readText()
             .substringAfter("override fun onMapReady(map: GoogleMap)")
             .substringBefore("fun detachCurrentMap()")
 
         val attachIndex = ready.indexOf("onMapAttached(map)")
         val loadCarIconIndex = ready.indexOf("loadCarIcon(map)")
+        val loadedCallbackIndex = ready.indexOf("map.setOnMapLoadedCallback")
 
         assertTrue(attachIndex >= 0)
         assertTrue(loadCarIconIndex >= 0)
+        assertTrue(loadedCallbackIndex >= 0)
         assertTrue(attachIndex < loadCarIconIndex)
+        assertTrue(loadCarIconIndex < loadedCallbackIndex)
     }
 }
