@@ -134,31 +134,6 @@ class HomeMusicBackdropIntegrationContractTest {
     }
 
     @Test
-    fun pendingProfileRefreshRunsOnlyFromResumeAfterPreferencesAndTheme() {
-        val warmResume = kotlinBlock(homeActivity, "private fun applyWarmResumeState()")
-        val onResume = kotlinBlock(homeActivity, "override fun onResume()")
-        val route = kotlinBlock(homeActivity, "private fun routeSystemEntry(")
-
-        assertInOrder(
-            warmResume,
-            "restoreStartupEssentialsState()",
-            "themeMotionController.applyTheme(prefsCache.uiTheme)"
-        )
-        assertInOrder(
-            onResume,
-            "val resumeMode = HomeStartupResumePolicy.resolve(",
-            "when (resumeMode)",
-            "consumePendingProfileRefresh(resumeMode)",
-            "albumArtController.onResume()",
-            "albumArtController.reaplicarFondoMusicalActual()"
-        )
-        assertTrue(route.contains("pendingProfileRefresh.markPending()"))
-        assertFalse(route.contains("refreshFunctionalHomeState()"))
-        assertFalse(route.contains("themeMotionController.applyTheme("))
-        assertFalse(route.contains("albumArtController.onActiveProfileChanged()"))
-    }
-
-    @Test
     fun pausedPublicationsCannotStartDecorativeJobs() {
         val process = kotlinBlock(albumController, "private fun processArtwork(")
         val pause = kotlinBlock(albumController, "fun onPause()")

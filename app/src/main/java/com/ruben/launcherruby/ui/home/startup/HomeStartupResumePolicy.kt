@@ -20,14 +20,18 @@ internal class HomePendingProfileRefreshState {
         pending = true
     }
 
-    fun consume(resumeMode: HomeStartupResumeMode): HomePendingProfileRefreshPlan? {
-        if (!pending) return null
-        pending = false
-        return HomePendingProfileRefreshPlan(
+    fun consume(
+        resumeMode: HomeStartupResumeMode,
+        apply: (HomePendingProfileRefreshPlan) -> Unit
+    ) {
+        if (!pending) return
+        val plan = HomePendingProfileRefreshPlan(
             refreshPreferences = resumeMode == HomeStartupResumeMode.INITIAL,
             applyTheme = resumeMode != HomeStartupResumeMode.WARM,
             notifyAlbumController = true
         )
+        apply(plan)
+        pending = false
     }
 }
 

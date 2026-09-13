@@ -43,7 +43,7 @@ class HomeNavigationControllerContractTest {
         assertTrue(activity.contains("navigationController.bind("))
         assertTrue(activity.contains("navigationController.showLoading(d, c)"))
         assertTrue(activity.contains("navigationController.render(s)"))
-        assertTrue(activity.contains("navigationController.render(NavigationState.State())"))
+        assertTrue(activity.contains("navigationController.render(NavigationState.state.value)"))
         assertFalse(activity.contains("fun activarNavegacionUI("))
         assertFalse(activity.contains("fun onNavigationStateChanged("))
         assertFalse(activity.contains("fun iconoManiobra("))

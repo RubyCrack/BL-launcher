@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.hardware.canbus
 
+import com.ruben.launcherruby.ui.home.JavapBytecode
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,11 +18,20 @@ class TelemetrySourceRefreshContractTest {
 
     @Test
     fun `home refreshes telemetry source whenever it resumes`() {
-        val source = source("ui/activities/HomeActivity.kt")
-        val onResume = source.substringAfter("override fun onResume()")
-            .substringBefore("private fun consumePendingProfileRefresh")
-
-        assertTrue(onResume.contains("viewModel.carManager.refreshTelemetrySource()"))
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method(
+                "com.ruben.launcherruby.ui.activities.HomeActivity\$resumeCoordinator\$2\$1",
+                "public void refreshTelemetrySource();"
+            ),
+            JavapBytecode.invocation("CarTelemetryManager.refreshTelemetrySource:")
+        )
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method(
+                "com.ruben.launcherruby.ui.home.startup.HomeResumeCoordinator",
+                "public final com.ruben.launcherruby.ui.home.startup.HomeResumeResult resume();"
+            ),
+            JavapBytecode.invocation("HomeResumePort.refreshTelemetrySource:")
+        )
     }
 
     private fun source(relativePath: String): String =
