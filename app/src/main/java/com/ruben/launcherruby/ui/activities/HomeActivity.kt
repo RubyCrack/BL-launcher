@@ -88,9 +88,10 @@ import com.ruben.launcherruby.ui.home.startup.HomeEssentialStartupActions
 import com.ruben.launcherruby.ui.home.startup.HomeSecondaryStartupActions
 import com.ruben.launcherruby.ui.home.startup.HomeDecorativeStartupActions
 import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
-import com.ruben.launcherruby.ui.home.startup.HomeStartupResumeMode
 import com.ruben.launcherruby.ui.home.startup.HomeStartupResumePolicy
-import com.ruben.launcherruby.ui.home.startup.HomePendingProfileRefreshState
+import com.ruben.launcherruby.ui.home.startup.HomeResumeCoordinator
+import com.ruben.launcherruby.ui.home.startup.HomeResumePort
+import com.ruben.launcherruby.ui.home.startup.HomeResumeResult
 import com.ruben.launcherruby.ui.home.startup.HomeStartupScheduler
 import com.ruben.launcherruby.ui.home.startup.StartupOperation
 import com.ruben.launcherruby.ui.home.startup.StartupOperationRunner
@@ -197,7 +198,46 @@ class HomeActivity : AppCompatActivity() {
     private val profileSessionCoordinator by lazy {
         ProfileSessionCoordinator(SharedPreferencesProfileSessionStore(prefs))
     }
-    private val pendingProfileRefresh = HomePendingProfileRefreshState()
+    private val resumeCoordinator by lazy(LazyThreadSafetyMode.NONE) {
+        HomeResumeCoordinator(object : HomeResumePort {
+            override fun isHostAvailable() = !isFinishing && !isDestroyed && ::ui.isInitialized
+            override fun cancelPendingReturn() = autoLaunchController.cancelPendingReturn()
+            override fun synchronizeActivityProfile() { profilePrefs.activeProfile }
+            override fun hasDashboardChanged() = profilePrefs.getString(
+                Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO
+            ) != dashboardActual
+            override fun synchronizeManagerProfile() { viewModel.synchronizeActiveProfile() }
+            override fun registerTelemetry() = viewModel.registrarTelemetria()
+            override fun resumeMode() = HomeStartupResumePolicy.resolve(
+                isSettled = stagedStartupController.isSettled,
+                essentialsCompleted = stagedStartupController.hasCompletedEssentials,
+                secondaryCompleted = stagedStartupController.hasCompletedSecondary
+            )
+            override fun readReverseState(): Boolean =
+                com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive.also {
+                    ultimoReverseActive = it
+                }
+            override fun beginResume() {
+                classicDashboard?.resume()
+                stagedStartupController.onResumed()
+            }
+            override fun resumeMap() { mapManager?.reanudar() }
+            override fun restoreEssentials() = restoreStartupEssentialsState()
+            override fun restoreSecondary() = restoreStartupSecondaryState()
+            override fun applyWarmPresentation() = applyWarmResumeState()
+            override fun refreshTelemetrySource() = viewModel.carManager.refreshTelemetrySource()
+            override fun refreshPreferences() = refreshFunctionalHomeState()
+            override fun applyTheme() = themeMotionController.applyTheme(prefsCache.uiTheme)
+            override fun notifyAlbumProfile() = albumArtController.onActiveProfileChanged()
+            override fun resumeAlbum() = albumArtController.onResume()
+            override fun reapplyAlbum() = albumArtController.reaplicarFondoMusicalActual()
+            override fun suppressForReverse() = aplicarEstadoMarchaAtras(true)
+            override fun onFailure(operation: String, error: Exception) {
+                PerfProbe.mark("Home.resume.$operation.failed:${error.javaClass.simpleName}")
+                Log.e("HomeActivity", "Home resume $operation failed", error)
+            }
+        })
+    }
     private val clockFormatter by lazy { HomeClockFormatter() }
     private val autoLaunchController by lazy {
         HomeAutoLaunchController(
@@ -783,7 +823,7 @@ class HomeActivity : AppCompatActivity() {
                     return true
                 }
                 if (!initialCreate) {
-                    pendingProfileRefresh.markPending()
+                    resumeCoordinator.markProfileRefreshPending()
                 }
             }
         }
@@ -1091,7 +1131,11 @@ class HomeActivity : AppCompatActivity() {
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 it.iniciar()
             }
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            // This map may be created after onResume and before the MCU collector starts.
+            if (
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
+            ) {
                 it.reanudar()
             }
         }
@@ -1110,9 +1154,7 @@ class HomeActivity : AppCompatActivity() {
         stagedStartupController.onStarted()
         val mapInitializedNow = initializePendingMapIfSafe()
         if (!mapInitializedNow) mapManager?.iniciar()
-        if (stagedStartupController.hasCompletedEssentials) {
-            viewModel.registrarTelemetria()
-        }
+        resumeCoordinator.registerTelemetryIfReady(stagedStartupController.hasCompletedEssentials)
     }
 
     override fun onStop() {
@@ -1130,45 +1172,11 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        classicDashboard?.resume()
-        stagedStartupController.onResumed()
-        autoLaunchController.cancelPendingReturn()
-        if (profilePrefs.getString(
-                Prefs.Key.DASHBOARD_TIPO,
-                Prefs.Default.DASHBOARD_TIPO
-            ) != dashboardActual
-        ) {
-            recreate()
-            return
-        }
-        mapManager?.reanudar()
-        val resumeMode = HomeStartupResumePolicy.resolve(
-            isSettled = stagedStartupController.isSettled,
-            essentialsCompleted = stagedStartupController.hasCompletedEssentials,
-            secondaryCompleted = stagedStartupController.hasCompletedSecondary
-        )
-        when (resumeMode) {
-            HomeStartupResumeMode.INITIAL -> Unit
-            HomeStartupResumeMode.RESTORE_ESSENTIALS -> restoreStartupEssentialsState()
-            HomeStartupResumeMode.RESTORE_SECONDARY -> {
-                restoreStartupEssentialsState()
-                restoreStartupSecondaryState()
-            }
-            HomeStartupResumeMode.WARM -> applyWarmResumeState()
-        }
-        viewModel.carManager.refreshTelemetrySource()
-        consumePendingProfileRefresh(resumeMode)
-        albumArtController.onResume()
-        if (resumeMode == HomeStartupResumeMode.WARM) {
-            albumArtController.reaplicarFondoMusicalActual()
-        }
-    }
-
-    private fun consumePendingProfileRefresh(resumeMode: HomeStartupResumeMode) {
-        val plan = pendingProfileRefresh.consume(resumeMode) ?: return
-        if (plan.refreshPreferences) refreshFunctionalHomeState()
-        if (plan.applyTheme) themeMotionController.applyTheme(prefsCache.uiTheme)
-        if (plan.notifyAlbumController) albumArtController.onActiveProfileChanged()
+        val result = resumeCoordinator.resume()
+        // onStart may already have scheduled cold stages; a failed profile preflight must
+        // not let those stages run when Android subsequently reports RESUMED.
+        if (result != HomeResumeResult.RESUMED) stagedStartupController.onPaused()
+        if (result == HomeResumeResult.RECREATE) recreate()
     }
 
     private fun applyShellPresentation() {
@@ -1220,8 +1228,6 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun applyWarmResumeState() {
-        restoreStartupEssentialsState()
-        restoreStartupSecondaryState()
         publishFrameMetricsSection()
         actualizarFallbackMapa()
         thermalBudgetController.reaplicar()
@@ -1236,12 +1242,7 @@ class HomeActivity : AppCompatActivity() {
         musicProgressController.actualizarSeekProgreso(musicState)
         vinylController.onPreferenceChanged()
 
-        // Si volvemos a Home con la marcha atrás aún puesta, re-aplicar la pausa: el collector de
-        // McuState la trata como TRANSICIÓN y no re-dispara para un estado repetido, así que sin
-        // esto el mapa y las animaciones reanudadas arriba se quedarían corriendo en marcha atrás.
-        if (ultimoReverseActive == true) aplicarEstadoMarchaAtras(true)
-
-        navigationController.render(NavigationState.State())
+        navigationController.render(NavigationState.state.value)
 
         sincronizarLedsFisicos(null)
     }

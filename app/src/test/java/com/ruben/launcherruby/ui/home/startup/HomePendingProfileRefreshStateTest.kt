@@ -16,9 +16,9 @@ class HomePendingProfileRefreshStateTest {
                 applyTheme = false,
                 notifyAlbumController = true
             ),
-            state.consume(HomeStartupResumeMode.WARM)
+            capture(state, HomeStartupResumeMode.WARM)
         )
-        assertNull(state.consume(HomeStartupResumeMode.WARM))
+        assertNull(capture(state, HomeStartupResumeMode.WARM))
     }
 
     @Test
@@ -32,7 +32,16 @@ class HomePendingProfileRefreshStateTest {
                 applyTheme = true,
                 notifyAlbumController = true
             ),
-            state.consume(HomeStartupResumeMode.INITIAL)
+            capture(state, HomeStartupResumeMode.INITIAL)
         )
+    }
+
+    private fun capture(
+        state: HomePendingProfileRefreshState,
+        mode: HomeStartupResumeMode
+    ): HomePendingProfileRefreshPlan? {
+        var result: HomePendingProfileRefreshPlan? = null
+        state.consume(mode) { result = it }
+        return result
     }
 }
