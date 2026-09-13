@@ -554,6 +554,7 @@ class HomeActivity : AppCompatActivity() {
             scope = lifecycleScope,
             musicManager = musicManager,
             waveMode = { prefsCache.waveMode },
+            environment = ::radioWaveEnvironment,
             hasAudioPermission = {
                 ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED
@@ -570,6 +571,13 @@ class HomeActivity : AppCompatActivity() {
             }
         )
     }
+    private fun radioWaveEnvironment(): HomeRadioWaveController.Environment = HomeRadioWaveController.Environment(
+        hostAvailable = !isFinishing && !isDestroyed,
+        startupMotionAllowed = isStartupMotionAllowed(),
+        suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
+        reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
+    )
+
     private val phoneCardController: HomePhoneCardController by lazy {
         HomePhoneCardController(
             phoneWidgetProvider = { views.phoneWidget },
@@ -1175,7 +1183,12 @@ class HomeActivity : AppCompatActivity() {
         val result = resumeCoordinator.resume()
         // onStart may already have scheduled cold stages; a failed profile preflight must
         // not let those stages run when Android subsequently reports RESUMED.
-        if (result != HomeResumeResult.RESUMED) stagedStartupController.onPaused()
+        if (result == HomeResumeResult.RESUMED) {
+            radioWaveController.onResume()
+        } else {
+            radioWaveController.detener()
+            stagedStartupController.onPaused()
+        }
         if (result == HomeResumeResult.RECREATE) recreate()
     }
 
@@ -1248,6 +1261,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        radioWaveController.detener()
         stagedStartupController.onPaused()
         musicManager.onHomeForegroundChanged(false)
         classicDashboard?.pause()
@@ -1263,7 +1277,6 @@ class HomeActivity : AppCompatActivity() {
         mapFusionController.stop()
         phoneCardController.stop()
         detenerGPS()
-        radioWaveController.detener()
         mapManager?.pausar()
     }
 

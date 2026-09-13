@@ -28,6 +28,7 @@ class HomeLifecycleContractTest {
     fun onPause_preservesControllerOrderingAroundSuper() {
         JavapBytecode.assertInOrder(
             homeMethod("protected void onPause();"),
+            JavapBytecode.invocation("HomeRadioWaveController.detener:"),
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
             JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:"),
             JavapBytecode.invocation("HomeAlbumArtController.onPause:"),
@@ -35,7 +36,6 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomeVinylController.onPause:"),
             JavapBytecode.invocation("HomeMapFusionController.stop:"),
             JavapBytecode.invocation("HomePhoneCardController.stop:"),
-            JavapBytecode.invocation("HomeRadioWaveController.detener:"),
             JavapBytecode.invocation("MapManager.pausar:")
         )
     }
