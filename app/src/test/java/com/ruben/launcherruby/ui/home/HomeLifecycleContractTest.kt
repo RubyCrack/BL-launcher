@@ -30,6 +30,7 @@ class HomeLifecycleContractTest {
             homeMethod("protected void onPause();"),
             JavapBytecode.invocation("HomeRadioWaveController.detener:"),
             JavapBytecode.invocation("HomeVinylController.onPause:"),
+            JavapBytecode.invocation("HomeThemeMotionController.onPause:"),
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
             JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:"),
             JavapBytecode.invocation("HomeAlbumArtController.onPause:"),
@@ -59,6 +60,7 @@ class HomeLifecycleContractTest {
     fun onDestroy_releasesOwnersAroundSuper() {
         JavapBytecode.assertInOrder(
             homeMethod("protected void onDestroy();"),
+            JavapBytecode.invocation("HomeThemeMotionController.onDestroy:"),
             JavapBytecode.invocation("HomeStagedStartupController.onDestroyed:"),
             JavapBytecode.invocation("View.removeCallbacks:"),
             JavapBytecode.invocation("PerfProbe.cancelStartupMapTrace\$app:"),

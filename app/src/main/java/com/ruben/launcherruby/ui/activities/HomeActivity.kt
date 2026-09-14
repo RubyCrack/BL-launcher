@@ -718,7 +718,8 @@ class HomeActivity : AppCompatActivity() {
             environment = ::themeMotionEnvironment,
             animatedBackgroundEnabled = {
                 prefsCache.animatedBgMode != Prefs.BG_MODE_OFF
-            }
+            },
+            isHostAlive = { !isFinishing && !isDestroyed }
         )
     }
     private val musicStateCoordinator by lazy {
@@ -1194,9 +1195,11 @@ class HomeActivity : AppCompatActivity() {
         if (result == HomeResumeResult.RESUMED) {
             radioWaveController.onResume()
             vinylController.onResume()
+            themeMotionController.onResume()
         } else {
             radioWaveController.detener()
             vinylController.onPause()
+            themeMotionController.onPause()
             stagedStartupController.onPaused()
         }
         if (result == HomeResumeResult.RECREATE) recreate()
@@ -1273,12 +1276,12 @@ class HomeActivity : AppCompatActivity() {
     override fun onPause() {
         radioWaveController.detener()
         vinylController.onPause()
+        themeMotionController.onPause()
         stagedStartupController.onPaused()
         musicManager.onHomeForegroundChanged(false)
         classicDashboard?.pause()
         albumArtController.onPause()
         super.onPause()
-        views.animatedBackground?.pausarAnimador()
         FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
         // FIX-A4: Pausar/cancelar animators INFINITE para que no mantengan
         // referencias fuertes a views de la Activity mientras está en background.
@@ -1303,6 +1306,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        themeMotionController.onDestroy()
         stagedStartupController.onDestroyed()
         window.decorView.removeCallbacks(mapInitializationRunnable)
         window.decorView.removeCallbacks(postMapStartupRunnable)
@@ -1851,7 +1855,7 @@ class HomeActivity : AppCompatActivity() {
         mapMotionEnabled = prefsCache.motion.map,
         thermalHot = thermalBudgetController.level == ThermalLevel.HOT,
         suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
-        reverseActive = ultimoReverseActive == true
+        reverseActive = JancarMcuEventMonitor.state.value.reverseActive
     )
 
     private fun actualizarShuffleRepeat(state: MusicManager.MusicState) {

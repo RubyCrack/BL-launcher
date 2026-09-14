@@ -35,8 +35,12 @@ internal class HomeThemeMotionController(
     private val environment: () -> Environment,
     private val animatedBackgroundEnabled: () -> Boolean = {
         environment().animatedBackgroundEnabled
-    }
+    },
+    private val isHostAlive: () -> Boolean = { true }
 ) {
+    private var resumed = false
+    private var destroyed = false
+
     data class Environment(
         val animatedBackgroundEnabled: Boolean,
         val canvasIntensity: String,
@@ -56,6 +60,7 @@ internal class HomeThemeMotionController(
         applyMotion: Boolean = true,
         reason: HomeThemeApplyReason = HomeThemeApplyReason.REGULAR
     ) {
+        if (destroyed) return
         port.renderTheme(theme, reason, animatedBackgroundEnabled())
         if (!applyMotion) {
             port.pauseAnimatedBackground()
@@ -68,15 +73,37 @@ internal class HomeThemeMotionController(
     }
 
     fun applyMotionPreference() {
+        if (destroyed) return
         applyMotionPreference(environment())
     }
 
     fun applyCanvasMode() {
+        if (destroyed) return
         applyCanvasMode(environment())
     }
 
     fun updateAnimatedBackground() {
+        if (destroyed) return
         updateAnimatedBackground(environment())
+    }
+
+    fun onResume() {
+        if (destroyed) return
+        resumed = true
+        updateAnimatedBackground()
+    }
+
+    fun onPause() {
+        if (destroyed) return
+        resumed = false
+        port.pauseAnimatedBackground()
+    }
+
+    fun onDestroy() {
+        if (destroyed) return
+        destroyed = true
+        resumed = false
+        port.pauseAnimatedBackground()
     }
 
     private fun applyMotionPreference(snapshot: Environment) {
@@ -110,7 +137,10 @@ internal class HomeThemeMotionController(
     }
 
     private fun updateAnimatedBackground(snapshot: Environment) {
-        val shouldAnimate = snapshot.startupMotionAllowed &&
+        val shouldAnimate = resumed &&
+            isHostAlive() &&
+            snapshot.animatedBackgroundEnabled &&
+            snapshot.startupMotionAllowed &&
             snapshot.ambientMotionEnabled &&
             snapshot.musicPlaying &&
             snapshot.decorativeMotionAllowed()
