@@ -16,251 +16,318 @@ import kotlinx.coroutines.launch
 import kotlin.math.exp
 import kotlin.math.pow
 
-/**
- * HomeVinylController — gestiona el efecto de rotación de vinilo sobre la card de álbum.
- *
- * Extraído de HomeActivity (paso 2 del troceado) para aislar el estado y la lógica del vinilo
- * (8 variables de estado, 12 funciones, 14 constantes) del resto de la Activity.
- *
- * Entrada:
- *   - [onMusicStateChanged]: llamar en cada nuevo MusicState para actualizar velocidad y hold.
- *   - [onNewAlbumArt]: llamar cuando llega (o desaparece) una nueva carátula.
- *   - [onPreferenceChanged]: llamar tras refrescar prefs para aplicar vinilo/cuadrado al instante.
- *   - [onPause] / [onDestroy]: delegar los callbacks de ciclo de vida de la Activity.
- *
- * Sin dependencias de Context ni de View directas salvo la card recibida via [cardProvider].
- * El [cardProvider] permite resolver la view en el momento de uso (post-inflate) sin retener
- * una referencia propia a la jerarquía de vistas.
- */
+interface HomeVinylPort {
+    fun card(): HomeVinylCard?
+    fun startSpin(onFrame: () -> Long?, onFinished: () -> Unit): HomeVinylWork
+    fun scheduleHandoff(delayMs: Long, onExpired: () -> Unit): HomeVinylWork
+}
+
+interface HomeVinylCard {
+    val height: Int
+    var radius: Float
+    var rotation: Float
+    fun setHardwareLayer(enabled: Boolean)
+    fun setRectangularRadius()
+}
+
+interface HomeVinylWork { fun cancel() }
+
+/** Owns vinyl eligibility, its single frame loop, and the artwork handoff work. */
 class HomeVinylController(
-    private val lifecycleScope: LifecycleCoroutineScope,
-    private val prefsCache: HomePrefsCache,
-    private val cardProvider: () -> MaterialCardView?,
+    private val port: HomeVinylPort,
+    private val vinylEnabled: () -> Boolean,
     private val stateProvider: () -> MusicManager.MusicState?,
     private val timestampProvider: () -> Long,
-    private val isActivityDestroyed: () -> Boolean,
-    private val motionAllowed: () -> Boolean = { true }
+    private val isHostAvailable: () -> Boolean,
+    private val motionAllowed: () -> Boolean = { true },
+    private val nowMs: () -> Long = SystemClock::elapsedRealtime
 ) {
-    private var vinylSpinJob: Job? = null
-    private var vinylEaseBackJob: Job? = null
+    constructor(
+        lifecycleScope: LifecycleCoroutineScope,
+        prefsCache: HomePrefsCache,
+        cardProvider: () -> MaterialCardView?,
+        stateProvider: () -> MusicManager.MusicState?,
+        timestampProvider: () -> Long,
+        isActivityDestroyed: () -> Boolean,
+        motionAllowed: () -> Boolean = { true }
+    ) : this(
+        AndroidHomeVinylPort(lifecycleScope, cardProvider), { prefsCache.vinylEffect }, stateProvider,
+        timestampProvider, { !isActivityDestroyed() }, motionAllowed
+    )
+
+    private var resumed = false
+    private var destroyed = false
+    private var thermalLevel = ThermalLevel.NORMAL
+    private var spinWork: HomeVinylWork? = null
+    private var handoffWork: HomeVinylWork? = null
+    private var activeCard: HomeVinylCard? = null
+    private var spinGeneration = 0L
+    private var activeSpinGeneration: Long? = null
+    private var handoffGeneration = 0L
     private var vinylSpeedHoldUntilMs = 0L
     private var vinylEndHoldUntilMs = 0L
-    private var vinylCurrentSpeed = VINYL_NORMAL_SPEED
-    private var vinylTargetSpeed = VINYL_NORMAL_SPEED
+    private var vinylCurrentSpeed = NORMAL_SPEED
+    private var vinylTargetSpeed = NORMAL_SPEED
     private var vinylLastFrameMs = 0L
     private var lastVinylSpinUpMs = 0L
-    private var thermalLevel = ThermalLevel.NORMAL
 
-    // ── Puntos de entrada públicos ────────────────────────────────────────
-
-    fun onMusicStateChanged(state: MusicManager.MusicState) {
-        extenderHoldViniloTrasPausa(state)
-        actualizarEfectoVinilo(debeGirarVinilo(state))
+    fun onResume() {
+        if (destroyed) return
+        resumed = true
+        reevaluate()
     }
 
-    /**
-     * Llamar cuando llega (hasBitmap=true) o desaparece (hasBitmap=false) una carátula.
-     * Con bitmap real: intenta mantener el impulso del vinilo durante la transición de portada.
-     * En ambos casos: sincroniza velocidad y giro con el estado de música actual.
-     */
+    /** Close eligibility before cancellation so late STARTED callbacks cannot restart it. */
+    fun onPause() {
+        if (destroyed) return
+        resumed = false
+        stopMotion(clearHolds = true)
+    }
+
+    /** Terminal cleanup; late callbacks must be inert. */
+    fun onDestroy() {
+        if (destroyed) return
+        destroyed = true
+        resumed = false
+        stopMotion(clearHolds = true)
+        activeCard = null
+    }
+
+    fun onMusicStateChanged(state: MusicManager.MusicState) {
+        if (destroyed) return
+        extendHoldAfterPause(state)
+        updateEffect(shouldSpin(state))
+    }
+
     fun onNewAlbumArt(hasBitmap: Boolean) {
-        if (hasBitmap) mantenerImpulsoViniloSiHayTransicion()
+        if (destroyed) return
+        if (hasBitmap && allowsAnimation()) maintainArtworkMomentum()
         val state = stateProvider()
-        state?.let(::extenderHoldViniloTrasPausa)
-        actualizarEfectoVinilo(state?.let(::debeGirarVinilo) == true)
+        state?.let(::extendHoldAfterPause)
+        updateEffect(state?.let(::shouldSpin) == true)
     }
 
     fun onPreferenceChanged() {
-        val state = stateProvider()
-        actualizarEfectoVinilo(state?.let(::debeGirarVinilo) == true)
+        if (destroyed) return
+        if (!vinylEnabled()) {
+            stopMotion(clearHolds = true, resetRotation = true)
+            port.card()?.setRectangularRadius()
+        } else {
+            reevaluate()
+        }
+    }
+
+    fun onMotionPolicyChanged() {
+        if (!destroyed) reevaluate()
     }
 
     fun setThermalLevel(level: ThermalLevel) {
         if (thermalLevel == level) return
         thermalLevel = level
-        if (level == ThermalLevel.HOT) {
-            pausarVinylSpin(cardProvider())
-        }
+        onMotionPolicyChanged()
     }
 
-    fun onPause() {
-        pausarVinylSpin(cardProvider())
-        vinylEaseBackJob?.cancel()
-        vinylEaseBackJob = null
+    private fun reevaluate() {
+        val state = stateProvider()
+        updateEffect(state?.let(::shouldSpin) == true)
     }
 
-    fun onDestroy() {
-        vinylSpinJob?.cancel()
-        vinylSpinJob = null
-        vinylEaseBackJob?.cancel()
-        vinylEaseBackJob = null
-    }
-
-    // ── Lógica interna ────────────────────────────────────────────────────
-
-    private fun actualizarEfectoVinilo(reproduciendo: Boolean) {
-        val card = cardProvider() ?: return
-        if (!motionAllowed()) {
-            pausarVinylSpin(card)
+    private fun updateEffect(shouldSpin: Boolean) {
+        if (!vinylEnabled()) {
+            stopMotion(clearHolds = true, resetRotation = true)
+            port.card()?.setRectangularRadius()
             return
         }
-        if (thermalLevel == ThermalLevel.HOT) {
-            pausarVinylSpin(card)
+        if (!allowsAnimation()) {
+            stopMotion(clearHolds = true)
             return
         }
-        if (prefsCache.vinylEffect) {
-            val radius = card.height.toFloat() / 2f
-            if (radius > 0) card.radius = radius
-            if (reproduciendo) iniciarVinylSpin(card) else pausarVinylSpin(card)
-        } else {
-            detenerVinylSpin(card, resetRotation = true)
-            card.radius = 24f * card.resources.displayMetrics.density
+        val card = port.card() ?: return
+        val radius = card.height.toFloat() / 2f
+        if (radius > 0) card.radius = radius
+        if (shouldSpin) startSpin(card) else stopMotion(clearHolds = false)
+    }
+
+    private fun allowsAnimation() = resumed && !destroyed && isHostAvailable() && motionAllowed() &&
+        thermalLevel != ThermalLevel.HOT && vinylEnabled()
+
+    private fun startSpin(card: HomeVinylCard) {
+        if (activeSpinGeneration != null) return
+        val generation = ++spinGeneration
+        activeSpinGeneration = generation
+        activeCard = card
+        card.setHardwareLayer(true)
+        vinylLastFrameMs = nowMs()
+        val work = port.startSpin({ spinFrame(generation, card) }, { finishSpin(generation, card) })
+        // Main.immediate can finish before startSpin returns.
+        if (activeSpinGeneration == generation) spinWork = work else work.cancel()
+    }
+
+    private fun spinFrame(generation: Long, card: HomeVinylCard): Long? {
+        if (destroyed || activeSpinGeneration != generation) return null
+        if (!allowsAnimation()) {
+            clearHolds()
+            cancelHandoff()
+            return null
+        }
+        val state = stateProvider() ?: return null
+        extendHoldAfterPause(state)
+        if (!shouldSpin(state)) return null
+        updateSpeed(state)
+        val now = nowMs()
+        val delta = (now - vinylLastFrameMs).coerceIn(0L, FRAME_DELTA_MAX_MS)
+        vinylLastFrameMs = now
+        val smoothing = 1f - (1f - SMOOTHING_60_FPS).pow(delta / BASE_FRAME_MS)
+        vinylCurrentSpeed += (vinylTargetSpeed - vinylCurrentSpeed) * smoothing
+        card.rotation = (card.rotation + DEGREES_PER_MS * vinylCurrentSpeed * delta) % 360f
+        return ThermalRenderBudget.intervalMs(thermalLevel)
+    }
+
+    private fun finishSpin(generation: Long, card: HomeVinylCard) {
+        if (activeSpinGeneration != generation) return
+        activeSpinGeneration = null
+        spinWork = null
+        card.setHardwareLayer(false)
+        if (activeCard === card) activeCard = null
+    }
+
+    private fun stopMotion(clearHolds: Boolean, resetRotation: Boolean = false) {
+        cancelHandoff()
+        val card = activeCard ?: port.card()
+        activeSpinGeneration = null
+        val work = spinWork
+        spinWork = null
+        work?.cancel()
+        card?.setHardwareLayer(false)
+        activeCard = null
+        if (clearHolds) clearHolds()
+        if (resetRotation) {
+            vinylTargetSpeed = NORMAL_SPEED
+            vinylCurrentSpeed = NORMAL_SPEED
+            card?.rotation = 0f
         }
     }
 
-    private fun iniciarVinylSpin(card: MaterialCardView) {
-        if (vinylSpinJob?.isActive == true) return
-        card.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        vinylLastFrameMs = SystemClock.elapsedRealtime()
-        vinylSpinJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            try {
-                while (isActive) {
-                    val state = stateProvider()
-                    if (state != null) {
-                        extenderHoldViniloTrasPausa(state)
-                        if (!debeGirarVinilo(state)) break
-                    }
-                    actualizarVelocidadViniloDesdeEstadoActual()
-
-                    val now = SystemClock.elapsedRealtime()
-                    val deltaMs = (now - vinylLastFrameMs).coerceIn(0L, VINYL_FRAME_DELTA_MAX_MS)
-                    vinylLastFrameMs = now
-                    val smoothing = 1f - (1f - VINYL_SPEED_SMOOTHING_60_FPS)
-                        .pow(deltaMs / VINYL_BASE_FRAME_MS)
-                    vinylCurrentSpeed += (vinylTargetSpeed - vinylCurrentSpeed) * smoothing
-                    card.rotation = (card.rotation + VINYL_BASE_DEGREES_PER_MS * vinylCurrentSpeed * deltaMs) % 360f
-                    val frameIntervalMs = ThermalRenderBudget.intervalMs(thermalLevel) ?: break
-                    delay(frameIntervalMs)
-                }
-            } finally {
-                if (vinylSpinJob == coroutineContext[Job]) {
-                    card.setLayerType(View.LAYER_TYPE_NONE, null)
-                    vinylSpinJob = null
-                }
-            }
-        }
+    private fun cancelHandoff() {
+        handoffGeneration++
+        handoffWork?.cancel()
+        handoffWork = null
     }
 
-    private fun pausarVinylSpin(card: MaterialCardView?) {
-        vinylSpinJob?.cancel()
-        vinylSpinJob = null
-        card?.setLayerType(View.LAYER_TYPE_NONE, null)
-    }
-
-    private fun detenerVinylSpin(card: MaterialCardView?, resetRotation: Boolean) {
-        pausarVinylSpin(card)
-        vinylTargetSpeed = VINYL_NORMAL_SPEED
-        vinylCurrentSpeed = VINYL_NORMAL_SPEED
+    private fun clearHolds() {
         vinylSpeedHoldUntilMs = 0L
         vinylEndHoldUntilMs = 0L
-        if (resetRotation) card?.rotation = 0f
     }
 
-    private fun debeGirarVinilo(state: MusicManager.MusicState): Boolean {
-        val now = SystemClock.elapsedRealtime()
+    private fun shouldSpin(state: MusicManager.MusicState): Boolean {
+        val now = nowMs()
         return state.reproduciendo || now < vinylEndHoldUntilMs || now < vinylSpeedHoldUntilMs
     }
 
-    private fun extenderHoldViniloTrasPausa(state: MusicManager.MusicState) {
+    private fun extendHoldAfterPause(state: MusicManager.MusicState) {
         if (state.reproduciendo) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastVinylSpinUpMs > VINYL_END_RECENT_SPIN_MS) return
-        val holdUntil = now + VINYL_END_HOLD_MS
-        vinylEndHoldUntilMs = maxOf(vinylEndHoldUntilMs, holdUntil)
-        vinylSpeedHoldUntilMs = maxOf(vinylSpeedHoldUntilMs, holdUntil)
-        ajustarVelocidadObjetivoVinilo(vinylTargetSpeed.coerceAtLeast(VINYL_HANDOFF_SPEED))
+        val now = nowMs()
+        if (now - lastVinylSpinUpMs > END_RECENT_SPIN_MS) return
+        val until = now + END_HOLD_MS
+        vinylEndHoldUntilMs = maxOf(vinylEndHoldUntilMs, until)
+        vinylSpeedHoldUntilMs = maxOf(vinylSpeedHoldUntilMs, until)
+        setTargetSpeed(vinylTargetSpeed.coerceAtLeast(HANDOFF_SPEED))
     }
 
-    private fun actualizarVelocidadViniloDesdeEstadoActual() {
-        val state = stateProvider() ?: return
-        if (state.duracion <= 0L) {
-            actualizarVelocidadVinilo(state, posicionActual = 0L)
+    private fun updateSpeed(state: MusicManager.MusicState) {
+        val now = nowMs()
+        val position = if (state.duracion <= 0L) 0L else
+            (state.posicion + now - timestampProvider()).coerceIn(0L, state.duracion)
+        if (!state.reproduciendo || state.duracion <= 0L) {
+            if (now >= vinylSpeedHoldUntilMs && now >= vinylEndHoldUntilMs) setTargetSpeed(NORMAL_SPEED)
             return
         }
-        actualizarVelocidadVinilo(state, calcularPosicionMusicaActual(state))
-    }
-
-    private fun calcularPosicionMusicaActual(state: MusicManager.MusicState): Long =
-        (state.posicion + (SystemClock.elapsedRealtime() - timestampProvider()))
-            .coerceAtMost(state.duracion)
-            .coerceAtLeast(0L)
-
-    private fun actualizarVelocidadVinilo(state: MusicManager.MusicState, posicionActual: Long) {
-        val now = SystemClock.elapsedRealtime()
-        if (!prefsCache.vinylEffect || !state.reproduciendo || state.duracion <= 0L) {
-            if (now >= vinylSpeedHoldUntilMs && now >= vinylEndHoldUntilMs) {
-                ajustarVelocidadObjetivoVinilo(VINYL_NORMAL_SPEED)
-            }
-            return
-        }
-        val restante = (state.duracion - posicionActual).coerceAtLeast(0L)
-        val velocidadObjetivo = if (restante <= VINYL_SPIN_UP_WINDOW_MS) {
+        val remaining = (state.duracion - position).coerceAtLeast(0L)
+        val target = if (remaining <= SPIN_UP_WINDOW_MS) {
             lastVinylSpinUpMs = now
-            if (restante <= VINYL_END_HOLD_ARM_MS) {
-                val holdUntil = now + VINYL_END_HOLD_MS
-                vinylEndHoldUntilMs = maxOf(vinylEndHoldUntilMs, holdUntil)
-                vinylSpeedHoldUntilMs = maxOf(vinylSpeedHoldUntilMs, holdUntil)
+            if (remaining <= END_HOLD_ARM_MS) {
+                val until = now + END_HOLD_MS
+                vinylEndHoldUntilMs = maxOf(vinylEndHoldUntilMs, until)
+                vinylSpeedHoldUntilMs = maxOf(vinylSpeedHoldUntilMs, until)
             }
-            val avance = 1.0 - (restante.toDouble() / VINYL_SPIN_UP_WINDOW_MS.toDouble())
-            VINYL_NORMAL_SPEED + ((VINYL_MAX_SPEED - VINYL_NORMAL_SPEED) * curvaExponencialVinilo(avance)).toFloat()
-        } else if (now < vinylSpeedHoldUntilMs) {
-            return
-        } else {
-            VINYL_NORMAL_SPEED
+            val progress = 1.0 - remaining.toDouble() / SPIN_UP_WINDOW_MS
+            NORMAL_SPEED + ((MAX_SPEED - NORMAL_SPEED) * exponentialCurve(progress)).toFloat()
+        } else if (now < vinylSpeedHoldUntilMs) return else NORMAL_SPEED
+        setTargetSpeed(target)
+    }
+
+    private fun maintainArtworkMomentum() {
+        val now = nowMs()
+        val active = activeSpinGeneration != null || now < vinylEndHoldUntilMs
+        if (!active || now - lastVinylSpinUpMs > HANDOFF_RECENT_MS) return
+        vinylSpeedHoldUntilMs = now + HANDOFF_HOLD_MS
+        setTargetSpeed(vinylTargetSpeed.coerceAtLeast(HANDOFF_SPEED))
+        cancelHandoff()
+        val generation = ++handoffGeneration
+        val work = port.scheduleHandoff(HANDOFF_HOLD_MS) {
+            if (generation != handoffGeneration) return@scheduleHandoff
+            handoffGeneration++
+            handoffWork = null
+            if (destroyed || !allowsAnimation()) return@scheduleHandoff
+            vinylSpeedHoldUntilMs = 0L
+            setTargetSpeed(NORMAL_SPEED)
         }
-        ajustarVelocidadObjetivoVinilo(velocidadObjetivo)
+        if (!destroyed && generation == handoffGeneration) handoffWork = work else work.cancel()
     }
 
-    private fun curvaExponencialVinilo(avance: Double): Double {
-        val t = avance.coerceIn(0.0, 1.0)
-        return (1.0 - exp(-VINYL_EXPONENTIAL_STRENGTH * t)) / (1.0 - exp(-VINYL_EXPONENTIAL_STRENGTH))
+    private fun exponentialCurve(progress: Double): Double {
+        val t = progress.coerceIn(0.0, 1.0)
+        return (1.0 - exp(-EXPONENTIAL_STRENGTH * t)) / (1.0 - exp(-EXPONENTIAL_STRENGTH))
     }
 
-    private fun ajustarVelocidadObjetivoVinilo(speed: Float) {
-        vinylTargetSpeed = speed.coerceIn(VINYL_NORMAL_SPEED, VINYL_MAX_SPEED)
-    }
+    private fun setTargetSpeed(speed: Float) { vinylTargetSpeed = speed.coerceIn(NORMAL_SPEED, MAX_SPEED) }
 
-    private fun mantenerImpulsoViniloSiHayTransicion() {
-        val now = SystemClock.elapsedRealtime()
-        val viniloActivo = vinylSpinJob?.isActive == true || now < vinylEndHoldUntilMs
-        if (!prefsCache.vinylEffect || !viniloActivo || now - lastVinylSpinUpMs > VINYL_HANDOFF_RECENT_MS) return
-
-        vinylSpeedHoldUntilMs = now + VINYL_HANDOFF_HOLD_MS
-        ajustarVelocidadObjetivoVinilo(vinylTargetSpeed.coerceAtLeast(VINYL_HANDOFF_SPEED))
-        vinylEaseBackJob?.cancel()
-        vinylEaseBackJob = lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            delay(VINYL_HANDOFF_HOLD_MS)
-            if (isActive && !isActivityDestroyed()) {
-                vinylSpeedHoldUntilMs = 0L
-                ajustarVelocidadObjetivoVinilo(VINYL_NORMAL_SPEED)
-            }
-        }
-    }
-
-    companion object {
-        private const val VINYL_BASE_DEGREES_PER_MS = 360f / 18_000f
-        private const val VINYL_NORMAL_SPEED = 1f
-        private const val VINYL_MAX_SPEED = 3.5f
-        private const val VINYL_HANDOFF_SPEED = 2.75f
-        private const val VINYL_SPEED_SMOOTHING_60_FPS = 0.18f
-        private const val VINYL_BASE_FRAME_MS = 16.6667f
-        private const val VINYL_EXPONENTIAL_STRENGTH = 2.4
-        private const val VINYL_SPIN_UP_WINDOW_MS = 10_000L
-        private const val VINYL_HANDOFF_HOLD_MS = 3_000L
-        private const val VINYL_HANDOFF_RECENT_MS = 7_000L
-        private const val VINYL_END_HOLD_ARM_MS = 1_500L
-        private const val VINYL_END_HOLD_MS = 6_000L
-        private const val VINYL_END_RECENT_SPIN_MS = 7_000L
-        private const val VINYL_FRAME_DELTA_MAX_MS = 50L
+    private companion object {
+        const val DEGREES_PER_MS = 360f / 18_000f
+        const val NORMAL_SPEED = 1f
+        const val MAX_SPEED = 3.5f
+        const val HANDOFF_SPEED = 2.75f
+        const val SMOOTHING_60_FPS = 0.18f
+        const val BASE_FRAME_MS = 16.6667f
+        const val EXPONENTIAL_STRENGTH = 2.4
+        const val SPIN_UP_WINDOW_MS = 10_000L
+        const val HANDOFF_HOLD_MS = 3_000L
+        const val HANDOFF_RECENT_MS = 7_000L
+        const val END_HOLD_ARM_MS = 1_500L
+        const val END_HOLD_MS = 6_000L
+        const val END_RECENT_SPIN_MS = 7_000L
+        const val FRAME_DELTA_MAX_MS = 50L
     }
 }
+
+private class AndroidHomeVinylPort(
+    private val scope: LifecycleCoroutineScope,
+    private val cardProvider: () -> MaterialCardView?
+) : HomeVinylPort {
+    override fun card(): HomeVinylCard? = cardProvider()?.let(::AndroidHomeVinylCard)
+    override fun startSpin(onFrame: () -> Long?, onFinished: () -> Unit): HomeVinylWork =
+        JobHomeVinylWork(scope.launch(DispatcherProvider.mainImmediate) {
+            try {
+                while (isActive) delay(onFrame() ?: break)
+            } finally { onFinished() }
+        })
+    override fun scheduleHandoff(delayMs: Long, onExpired: () -> Unit): HomeVinylWork =
+        JobHomeVinylWork(scope.launch(DispatcherProvider.mainImmediate) { delay(delayMs); onExpired() })
+}
+
+private class AndroidHomeVinylCard(private val card: MaterialCardView) : HomeVinylCard {
+    override val height: Int
+        get() = card.height
+    override var radius: Float
+        get() = card.radius
+        set(value) { card.radius = value }
+    override var rotation: Float
+        get() = card.rotation
+        set(value) { card.rotation = value }
+    override fun setHardwareLayer(enabled: Boolean) {
+        card.setLayerType(if (enabled) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE, null)
+    }
+    override fun setRectangularRadius() { card.radius = 24f * card.resources.displayMetrics.density }
+}
+
+private class JobHomeVinylWork(private val job: Job) : HomeVinylWork { override fun cancel() = job.cancel() }

@@ -29,11 +29,11 @@ class HomeLifecycleContractTest {
         JavapBytecode.assertInOrder(
             homeMethod("protected void onPause();"),
             JavapBytecode.invocation("HomeRadioWaveController.detener:"),
+            JavapBytecode.invocation("HomeVinylController.onPause:"),
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
             JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:"),
             JavapBytecode.invocation("HomeAlbumArtController.onPause:"),
             JavapBytecode.invocation("AppCompatActivity.onPause:"),
-            JavapBytecode.invocation("HomeVinylController.onPause:"),
             JavapBytecode.invocation("HomeMapFusionController.stop:"),
             JavapBytecode.invocation("HomePhoneCardController.stop:"),
             JavapBytecode.invocation("MapManager.pausar:")

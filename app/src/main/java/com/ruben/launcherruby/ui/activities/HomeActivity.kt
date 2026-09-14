@@ -423,6 +423,7 @@ class HomeActivity : AppCompatActivity() {
                 phoneCardController.onMotionPolicyChanged()
             },
             calmarDecoraciones = {
+                vinylController.onMotionPolicyChanged()
                 albumArtController.reevaluateBackdropTransition()
                 views.animatedBackground?.pausarAnimador()
                 views.phoneAnimatedBackground?.pausarAnimador()
@@ -653,9 +654,13 @@ class HomeActivity : AppCompatActivity() {
             stateProvider    = { musicStateCoordinator.currentState },
             timestampProvider = { musicStateCoordinator.lastTimestampMs },
             isActivityDestroyed = { isDestroyed || isFinishing },
-            motionAllowed = ::isStartupMotionAllowed
+            motionAllowed = ::vinylMotionAllowed
         )
     }
+    private fun vinylMotionAllowed(): Boolean =
+        isStartupMotionAllowed() &&
+            !thermalBudgetController.motionSuppressedBySpeed &&
+            !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
     private val albumArtController: HomeAlbumArtController by lazy {
         HomeAlbumArtController(
             context          = this,
@@ -699,7 +704,10 @@ class HomeActivity : AppCompatActivity() {
                 reevaluateBackdropAction = {
                     albumArtController.reevaluateBackdropTransition()
                 },
-                phoneMotionAction = { phoneCardController.onMotionPolicyChanged() },
+                phoneMotionAction = {
+                    phoneCardController.onMotionPolicyChanged()
+                    vinylController.onMotionPolicyChanged()
+                },
                 suppressGlowAction = { albumGlowController.suppress() },
                 manageRadioWaveAction = {
                     radioWaveController.gestionar(musicManager.state.value)
@@ -1185,8 +1193,10 @@ class HomeActivity : AppCompatActivity() {
         // not let those stages run when Android subsequently reports RESUMED.
         if (result == HomeResumeResult.RESUMED) {
             radioWaveController.onResume()
+            vinylController.onResume()
         } else {
             radioWaveController.detener()
+            vinylController.onPause()
             stagedStartupController.onPaused()
         }
         if (result == HomeResumeResult.RECREATE) recreate()
@@ -1262,6 +1272,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onPause() {
         radioWaveController.detener()
+        vinylController.onPause()
         stagedStartupController.onPaused()
         musicManager.onHomeForegroundChanged(false)
         classicDashboard?.pause()
@@ -1273,7 +1284,6 @@ class HomeActivity : AppCompatActivity() {
         // referencias fuertes a views de la Activity mientras está en background.
         // Sin esto, el LMK del AC8257 no puede reclamar la Activity.
         albumGlowController.onPause()
-        vinylController.onPause()
         mapFusionController.stop()
         phoneCardController.stop()
         detenerGPS()
@@ -1546,6 +1556,7 @@ class HomeActivity : AppCompatActivity() {
      * animaciones que onResume reanudó quedarían vivos con la marcha atrás puesta.
      */
     private fun aplicarEstadoMarchaAtras(reverseActive: Boolean) {
+        vinylController.onMotionPolicyChanged()
         albumArtController.reevaluateBackdropTransition()
         if (reverseActive) {
             phoneCardController.onMotionPolicyChanged()

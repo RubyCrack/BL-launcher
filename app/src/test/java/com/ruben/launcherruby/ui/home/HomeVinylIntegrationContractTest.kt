@@ -1,0 +1,111 @@
+package com.ruben.launcherruby.ui.home
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Compiled lifecycle and live-motion wiring for the vinyl safety boundary. */
+class HomeVinylIntegrationContractTest {
+    @Test
+    fun successfulResumeActivatesVinylOnlyAfterProfileAndPresentationRestore() {
+        JavapBytecode.assertInOrder(
+            homeMethod("protected void onResume();"),
+            JavapBytecode.invocation("HomeResumeCoordinator.resume:"),
+            JavapBytecode.invocation("HomeVinylController.onResume:")
+        )
+    }
+
+    @Test
+    fun failedResumeClosesVinylBeforeStartupCanPublishState() {
+        JavapBytecode.assertInOrder(
+            homeMethod("protected void onResume();"),
+            JavapBytecode.invocation("HomeResumeCoordinator.resume:"),
+            JavapBytecode.invocation("HomeVinylController.onPause:"),
+            JavapBytecode.invocation("HomeStagedStartupController.onPaused:")
+        )
+    }
+
+    @Test
+    fun pauseClosesVinylBeforeStatePublishingCallbacks() {
+        JavapBytecode.assertInOrder(
+            homeMethod("protected void onPause();"),
+            JavapBytecode.invocation("HomeRadioWaveController.detener:"),
+            JavapBytecode.invocation("HomeVinylController.onPause:"),
+            JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
+            JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:")
+        )
+    }
+
+    @Test
+    fun vinylMotionProviderReadsStartupSpeedAndLiveReverseState() {
+        JavapBytecode.assertInOrder(
+            homeMethod("private final boolean vinylMotionAllowed();"),
+            JavapBytecode.invocation("isStartupMotionAllowed:"),
+            JavapBytecode.invocation("HomeThermalBudgetController.getMotionSuppressedBySpeed:"),
+            JavapBytecode.invocation("JancarMcuEventMonitor.getState:"),
+            JavapBytecode.invocation("StateFlow.getValue:"),
+            JavapBytecode.invocation("McuState.getReverseActive:")
+        )
+    }
+
+    @Test
+    fun reverseChangesNotifyVinylImmediately() {
+        JavapBytecode.assertInOrder(
+            homeMethod("private final void aplicarEstadoMarchaAtras(boolean);"),
+            JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:"),
+            JavapBytecode.invocation("HomeAlbumArtController.reevaluateBackdropTransition:")
+        )
+    }
+
+    @Test
+    fun speedCalmPathNotifiesVinylBeforeOtherDecorations() {
+        val calm = JavapBytecode.methodContainingInvocation(
+            HOME,
+            "thermalBudgetController_delegate\$lambda",
+            JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:")
+        )
+
+        JavapBytecode.assertInOrder(
+            calm,
+            JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:"),
+            JavapBytecode.invocation("HomeAlbumArtController.reevaluateBackdropTransition:")
+        )
+    }
+
+    @Test
+    fun themeMotionPhoneCallbackAlsoReevaluatesVinylForStartupAndSpeedRecovery() {
+        val phoneMotion = JavapBytecode.methodContainingInvocation(
+            HOME,
+            "themeMotionController_delegate\$lambda",
+            JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:")
+        )
+
+        JavapBytecode.assertInOrder(
+            phoneMotion,
+            JavapBytecode.invocation("HomePhoneCardController.onMotionPolicyChanged:"),
+            JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:")
+        )
+    }
+
+    @Test
+    fun resumeSuccessBranchContainsVinylActivationAndFailureBranchClosesIt() {
+        val instructions = JavapBytecode.instructions(homeMethod("protected void onResume();"))
+        val success = instructions.indexOfFirst {
+            it.opcode == "getstatic" && it.operand.contains("HomeResumeResult.RESUMED:")
+        }
+        assertTrue(success >= 0)
+        val branch = instructions[success + 1]
+        assertEquals("if_acmpne", branch.opcode)
+        val activate = instructions.first { it.operand.contains("HomeVinylController.onResume:") }
+        val close = instructions.first { it.operand.contains("HomeVinylController.onPause:") }
+        assertTrue(branch.offset < activate.offset)
+        assertTrue(requireNotNull(branch.branchTarget) > activate.offset)
+        assertTrue(requireNotNull(branch.branchTarget) <= close.offset)
+    }
+
+    private fun homeMethod(signature: String) = JavapBytecode.method(HOME, signature)
+
+    private companion object {
+        const val HOME = "com.ruben.launcherruby.ui.activities.HomeActivity"
+    }
+}
