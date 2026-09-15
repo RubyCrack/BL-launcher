@@ -118,7 +118,7 @@ class MusicBackgroundSettingsContractTest {
         val dismissListener = KotlinSourceContract.lambdaBodyAfter(methodBody("replaceActiveDialog"), "dialog.setOnDismissListener")
         assertContainsOnce(dismissListener, "if (activeDialog === dialog) activeDialog = null")
 
-        val teardown = KotlinSourceContract.directMethodStatements(backgroundController, "dismissDialogs")
+        val teardown = KotlinSourceContract.methodBody(backgroundController, "dismissDialogs")
         assertOrdered(teardown, "activeDialog?.dismiss()", "activeDialog = null")
     }
 

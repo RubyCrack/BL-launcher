@@ -399,6 +399,9 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onPause() {
         enPrimerPlano = false
+        if (settingsGeneralControllerDelegate.isInitialized()) {
+            settingsGeneralControllerDelegate.value.cancelErrorRequests()
+        }
         if (ultimaSeccion == SettingsSection.CONNECTIONS.key &&
             settingsConnectionsSectionControllerDelegate.isInitialized()
         ) {
@@ -408,41 +411,64 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        settingsTeardownCoordinator.run(
-            releaseTransientUi = {
-                dialogoActivo?.dismiss()
-                dialogoActivo = null
-            },
-            releaseControllers = {
-                // FIX-AUDIT-4: cerrar diálogos modales que viven en controllers para no
-                // filtrar ventanas si la Activity se destruye/recrea con uno abierto.
-                if (settingsGeneralControllerDelegate.isInitialized()) {
-                    settingsGeneralControllerDelegate.value.dismissDialogs()
+        try {
+            val failure = settingsTeardownCoordinator.run(
+                releaseTransientUi = {
+                    try {
+                        dialogoActivo?.dismiss()
+                    } finally {
+                        dialogoActivo = null
+                    }
+                },
+                releaseControllers = listOf(
+                    // FIX-AUDIT-4: cerrar diálogos modales que viven en controllers para no
+                    // filtrar ventanas si la Activity se destruye/recrea con uno abierto.
+                    {
+                        if (settingsGeneralControllerDelegate.isInitialized()) {
+                            settingsGeneralControllerDelegate.value.dismissDialogs()
+                        }
+                    },
+                    {
+                        if (settingsMusicControllerDelegate.isInitialized()) {
+                            settingsMusicControllerDelegate.value.dismissDialogs()
+                        }
+                    },
+                    {
+                        if (settingsAppSelectorControllerDelegate.isInitialized()) {
+                            settingsAppSelectorControllerDelegate.value.dismissDialogs()
+                        }
+                    },
+                    {
+                        if (settingsHealthActionsControllerDelegate.isInitialized()) {
+                            settingsHealthActionsControllerDelegate.value.dismissDialogs()
+                        }
+                    },
+                    {
+                        if (settingsConnectionsSectionControllerDelegate.isInitialized()) {
+                            settingsConnectionsSectionController.clear()
+                        }
+                    },
+                    {
+                        if (settingsWifiControllerDelegate.isInitialized()) {
+                            settingsWifiControllerDelegate.value.destroy()
+                        }
+                    },
+                    {
+                        if (sidebarControllerDelegate.isInitialized()) {
+                            sidebarController.clear()
+                        }
+                    }
+                ),
+                clearTabs = {
+                    tabHostController.clear()
                 }
-                if (settingsMusicControllerDelegate.isInitialized()) {
-                    settingsMusicControllerDelegate.value.dismissDialogs()
-                }
-                if (settingsAppSelectorControllerDelegate.isInitialized()) {
-                    settingsAppSelectorControllerDelegate.value.dismissDialogs()
-                }
-                if (settingsHealthActionsControllerDelegate.isInitialized()) {
-                    settingsHealthActionsControllerDelegate.value.dismissDialogs()
-                }
-                if (settingsConnectionsSectionControllerDelegate.isInitialized()) {
-                    settingsConnectionsSectionController.clear()
-                }
-                if (settingsWifiControllerDelegate.isInitialized()) {
-                    settingsWifiControllerDelegate.value.destroy()
-                }
-                if (sidebarControllerDelegate.isInitialized()) {
-                    sidebarController.clear()
-                }
-            },
-            clearTabs = {
-                tabHostController.clear()
+            )
+            if (failure != null) {
+                android.util.Log.e("Settings", "Settings teardown failed", failure)
             }
-        )
-        super.onDestroy()
+        } finally {
+            super.onDestroy()
+        }
     }
 
     private fun applySettingsVisualTheme() {
@@ -457,6 +483,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun limpiarRecursosSeccionActual() {
+        if (settingsGeneralControllerDelegate.isInitialized()) {
+            settingsGeneralControllerDelegate.value.onErrorViewerHidden()
+        }
         tabHostController.cancelActiveJob()
         if (ultimaSeccion != "connections") return
         if (settingsConnectionsSectionControllerDelegate.isInitialized()) {

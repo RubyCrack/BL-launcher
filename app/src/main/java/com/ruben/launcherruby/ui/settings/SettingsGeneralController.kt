@@ -11,6 +11,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.common.AlertUtils
@@ -25,6 +26,7 @@ import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProcess
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 class SettingsGeneralController(
@@ -35,6 +37,9 @@ class SettingsGeneralController(
     private val versionName: String
 ) {
     private var activeDialog: AlertDialog? = null
+    private var errorReadJob: Job? = null
+    private var requestGeneration = 0L
+    private var errorViewerActive = false
     private val preferences = activity.getSharedPreferences(
         Prefs.FILE,
         android.content.Context.MODE_PRIVATE
@@ -119,6 +124,24 @@ class SettingsGeneralController(
         binding.rowAppErrors.setOnClickListener { mostrarDialogoErrores(binding) }
     }
 
+    fun onErrorViewerShown() {
+        errorViewerActive = true
+    }
+
+    fun onErrorViewerHidden() {
+        errorViewerActive = false
+        cancelErrorRequests()
+    }
+
+    fun cancelErrorRequests() {
+        requestGeneration += 1
+        try {
+            errorReadJob?.cancel()
+        } finally {
+            errorReadJob = null
+        }
+    }
+
     private fun refrescarContadorErrores(binding: TabGeneralAboutBinding) {
         activity.lifecycleScope.launch {
             val total = withContext(DispatcherProvider.io) { AppErrorLog.count(activity) }
@@ -127,8 +150,11 @@ class SettingsGeneralController(
     }
 
     private fun mostrarDialogoErrores(binding: TabGeneralAboutBinding) {
-        activity.lifecycleScope.launch {
+        cancelErrorRequests()
+        val generation = requestGeneration
+        errorReadJob = activity.lifecycleScope.launch {
             val entradas = withContext(DispatcherProvider.io) { AppErrorLog.list(activity) }
+            if (!isCurrentErrorRequest(generation)) return@launch
             if (entradas.isEmpty()) {
                 AlertUtils.show(activity, "No hay registros de error")
                 return@launch
@@ -146,8 +172,11 @@ class SettingsGeneralController(
     }
 
     private fun mostrarContenidoError(entry: AppErrorLog.Entry) {
-        activity.lifecycleScope.launch {
+        cancelErrorRequests()
+        val generation = requestGeneration
+        errorReadJob = activity.lifecycleScope.launch {
             val contenido = withContext(DispatcherProvider.io) { AppErrorLog.read(entry) }
+            if (!isCurrentErrorRequest(generation)) return@launch
             showTrackedDialog(
                 AlertDialog.Builder(activity)
                 .setTitle(entry.title)
@@ -156,6 +185,13 @@ class SettingsGeneralController(
             )
         }
     }
+
+    private fun isCurrentErrorRequest(generation: Long): Boolean =
+        generation == requestGeneration &&
+            errorViewerActive &&
+            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            !activity.isFinishing &&
+            !activity.isDestroyed
 
     private fun showTrackedDialog(builder: AlertDialog.Builder) {
         activeDialog?.dismiss()
@@ -206,8 +242,26 @@ class SettingsGeneralController(
     }
 
     fun dismissDialogs() {
-        activeDialog?.dismiss()
-        activeDialog = null
-        memoryOptimizerController.dismissDialogs()
+        var firstFailure: RuntimeException? = null
+        try {
+            cancelErrorRequests()
+        } catch (failure: RuntimeException) {
+            firstFailure = failure
+        }
+        try {
+            try {
+                activeDialog?.dismiss()
+            } finally {
+                activeDialog = null
+            }
+        } catch (failure: RuntimeException) {
+            if (firstFailure == null) firstFailure = failure
+        }
+        try {
+            memoryOptimizerController.dismissDialogs()
+        } catch (failure: RuntimeException) {
+            if (firstFailure == null) firstFailure = failure
+        }
+        firstFailure?.let { throw it }
     }
 }

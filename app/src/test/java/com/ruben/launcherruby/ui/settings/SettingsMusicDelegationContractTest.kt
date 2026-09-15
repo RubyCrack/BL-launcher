@@ -40,7 +40,7 @@ class SettingsMusicDelegationContractTest {
 
     @Test
     fun dismissDialogsDelegatesBackgroundThenWaveExactlyOnce() {
-        val dismissDialogs = KotlinSourceContract.directMethodStatements(controller, "dismissDialogs")
+        val dismissDialogs = KotlinSourceContract.methodBody(controller, "dismissDialogs")
 
         assertEquals(1, KotlinSourceContract.occurrences(dismissDialogs, "backgroundController.dismissDialogs()"))
         assertEquals(1, KotlinSourceContract.occurrences(controller, "backgroundController.dismissDialogs()"))

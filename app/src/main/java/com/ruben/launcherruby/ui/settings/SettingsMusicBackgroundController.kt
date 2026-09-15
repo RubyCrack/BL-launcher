@@ -27,8 +27,11 @@ internal class SettingsMusicBackgroundController(
     }
 
     fun dismissDialogs() {
-        activeDialog?.dismiss()
-        activeDialog = null
+        try {
+            activeDialog?.dismiss()
+        } finally {
+            activeDialog = null
+        }
     }
 
     private fun configureDynamicAlbumBackground(binding: TabFeaturesMusicBinding) {

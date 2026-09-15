@@ -5,13 +5,30 @@ internal class SettingsTeardownCoordinator {
 
     fun run(
         releaseTransientUi: () -> Unit,
-        releaseControllers: () -> Unit,
+        releaseControllers: List<() -> Unit>,
         clearTabs: () -> Unit
-    ) {
-        if (hasRun) return
+    ): RuntimeException? {
+        if (hasRun) return null
         hasRun = true
-        releaseTransientUi()
-        releaseControllers()
-        clearTabs()
+
+        var firstFailure: RuntimeException? = null
+        try {
+            releaseTransientUi()
+        } catch (failure: RuntimeException) {
+            firstFailure = failure
+        }
+        releaseControllers.forEach { releaseController ->
+            try {
+                releaseController()
+            } catch (failure: RuntimeException) {
+                if (firstFailure == null) firstFailure = failure
+            }
+        }
+        try {
+            clearTabs()
+        } catch (failure: RuntimeException) {
+            if (firstFailure == null) firstFailure = failure
+        }
+        return firstFailure
     }
 }

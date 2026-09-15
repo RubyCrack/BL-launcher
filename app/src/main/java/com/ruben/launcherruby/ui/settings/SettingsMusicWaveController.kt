@@ -34,10 +34,13 @@ internal class SettingsMusicWaveController(
     }
 
     fun dismissDialogs() {
-        activeDialog?.dismiss()
-        activeDialog = null
-        waveBinding?.clear()
-        waveBinding = null
+        try {
+            activeDialog?.dismiss()
+        } finally {
+            activeDialog = null
+            waveBinding?.clear()
+            waveBinding = null
+        }
     }
 
     private fun configureWave(binding: TabFeaturesMusicBinding) {

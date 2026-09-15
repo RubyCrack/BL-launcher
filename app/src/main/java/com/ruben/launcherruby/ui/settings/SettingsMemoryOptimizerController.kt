@@ -56,7 +56,10 @@ internal class SettingsMemoryOptimizerController(
     }
 
     fun dismissDialogs() {
-        dialog?.dismiss()
-        dialog = null
+        try {
+            dialog?.dismiss()
+        } finally {
+            dialog = null
+        }
     }
 }

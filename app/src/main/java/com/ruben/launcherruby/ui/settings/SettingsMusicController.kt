@@ -35,8 +35,18 @@ class SettingsMusicController(
     }
 
     fun dismissDialogs() {
-        backgroundController.dismissDialogs()
-        waveController.dismissDialogs()
+        var firstFailure: RuntimeException? = null
+        try {
+            backgroundController.dismissDialogs()
+        } catch (failure: RuntimeException) {
+            firstFailure = failure
+        }
+        try {
+            waveController.dismissDialogs()
+        } catch (failure: RuntimeException) {
+            if (firstFailure == null) firstFailure = failure
+        }
+        firstFailure?.let { throw it }
     }
 
     fun onRecordAudioPermissionGranted() {

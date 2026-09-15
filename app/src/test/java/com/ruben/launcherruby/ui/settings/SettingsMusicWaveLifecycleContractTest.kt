@@ -90,7 +90,7 @@ class SettingsMusicWaveLifecycleContractTest {
 
     @Test
     fun dismissDialogsDismissesDialogThenClearsWeakBinding() {
-        val dismissDialogs = KotlinSourceContract.directMethodStatements(waveController, "dismissDialogs")
+        val dismissDialogs = KotlinSourceContract.methodBody(waveController, "dismissDialogs")
 
         assertOrdered(
             dismissDialogs,

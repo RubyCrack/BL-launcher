@@ -40,6 +40,7 @@ internal class SettingsSystemSectionController(
         )
 
         fun select(key: String) {
+            generalController.onErrorViewerHidden()
             val resolved = key.takeIf { it in tabs } ?: "about"
             onTabChanged(resolved)
             tabs.forEach { (tabKey, view) -> updateTab(view, tabKey == resolved) }
@@ -92,9 +93,18 @@ internal class SettingsSystemSectionController(
     }
 
     private fun showAbout(container: FrameLayout) {
-        tabHost.show(container, "gen_about", R.layout.tab_general_about) { view ->
-            generalController.bindAbout(TabGeneralAboutBinding.bind(view))
-        }
+        tabHost.show(
+            container,
+            "gen_about",
+            R.layout.tab_general_about,
+            onShow = {
+                generalController.onErrorViewerShown()
+                null
+            },
+            init = { view ->
+                generalController.bindAbout(TabGeneralAboutBinding.bind(view))
+            }
+        )
     }
 
     private fun showUpdate(container: FrameLayout) {

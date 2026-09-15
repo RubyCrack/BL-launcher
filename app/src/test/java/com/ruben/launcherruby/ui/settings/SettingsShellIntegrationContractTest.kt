@@ -10,6 +10,9 @@ class SettingsShellIntegrationContractTest {
     private val activity = File(
         "src/main/java/com/ruben/launcherruby/ui/activities/SettingsActivity.kt"
     ).readText()
+    private val systemController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsSystemSectionController.kt"
+    ).readText()
     private val connectionsController = File(
         "src/main/java/com/ruben/launcherruby/ui/settings/SettingsConnectionsSectionController.kt"
     ).readText()
@@ -78,6 +81,7 @@ class SettingsShellIntegrationContractTest {
             "settingsGeneralControllerDelegate.isInitialized()",
             "settingsMusicControllerDelegate.isInitialized()",
             "settingsAppSelectorControllerDelegate.isInitialized()",
+            "settingsHealthActionsControllerDelegate.isInitialized()",
             "settingsConnectionsSectionControllerDelegate.isInitialized()",
             "settingsWifiControllerDelegate.isInitialized()",
             "sidebarControllerDelegate.isInitialized()",
@@ -85,8 +89,8 @@ class SettingsShellIntegrationContractTest {
             "super.onDestroy()"
         )
         assertTrue(
-            "super.onDestroy() must remain the final Activity statement",
-            onDestroy.endsWith("super.onDestroy()")
+            "super.onDestroy() must remain the final statement inside finally",
+            onDestroy.endsWith("finally { super.onDestroy() }")
         )
     }
 
@@ -183,6 +187,54 @@ class SettingsShellIntegrationContractTest {
         )
         assertFalse(onResume.contains("Prefs.Key.BRILLO_MODO"))
         assertFalse(onResume.contains("Prefs.Key.BRILLO_VALOR"))
+    }
+
+    @Test
+    fun activityInvalidatesGeneralErrorRequestsBeforePauseAndSectionJobs() {
+        val onPause = normalizeWhitespace(kotlinBlock(activity, "override fun onPause()"))
+        assertOrdered(
+            onPause,
+            "enPrimerPlano = false",
+            "settingsGeneralControllerDelegate.isInitialized()",
+            "settingsGeneralControllerDelegate.value.cancelErrorRequests()",
+            "settingsConnectionsSectionControllerDelegate.isInitialized()",
+            "settingsConnectionsSectionController.onPause()",
+            "super.onPause()"
+        )
+
+        val sectionCleanup = KotlinSourceContract.methodBody(
+            activity,
+            "limpiarRecursosSeccionActual"
+        )
+        assertOrdered(
+            sectionCleanup,
+            "settingsGeneralControllerDelegate.isInitialized()",
+            "settingsGeneralControllerDelegate.value.onErrorViewerHidden()",
+            "tabHostController.cancelActiveJob()"
+        )
+    }
+
+    @Test
+    fun cachedAboutActivatesViewerOnShowAndBindsOnlyDuringInit() {
+        val showSystem = KotlinSourceContract.methodBody(systemController, "showSystem")
+        val select = KotlinSourceContract.lambdaBodyAfter(showSystem, "fun select(key: String)")
+        assertOrdered(
+            select,
+            "generalController.onErrorViewerHidden()",
+            "val resolved",
+            "showAbout(section.systemContent)"
+        )
+
+        val showAbout = KotlinSourceContract.methodBody(systemController, "showAbout")
+        assertOrdered(
+            showAbout,
+            "onShow = {",
+            "generalController.onErrorViewerShown()",
+            "null",
+            "init = { view ->",
+            "generalController.bindAbout(TabGeneralAboutBinding.bind(view))"
+        )
+        assertEquals(1, KotlinSourceContract.occurrences(showAbout, "generalController.bindAbout("))
     }
 
     @Test
