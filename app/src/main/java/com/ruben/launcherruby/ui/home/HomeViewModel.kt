@@ -233,7 +233,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Reconcile the retained managers with profile changes made by another Activity instance. */
-    fun synchronizeActiveProfile(): String = profilePrefs.activeProfile
+    fun synchronizeActiveProfile(): String {
+        val profile = profilePrefs.activeProfile
+        musicManager.synchronizeActiveProfile()
+        return profile
+    }
 
     fun registrarTelemetria() {
         synchronizeActiveProfile()

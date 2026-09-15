@@ -365,7 +365,14 @@ class MusicManager(
             mainHandler = mainHandler,
             activeController = { controladorActivo },
             compatController = { compatController },
-            onRefreshRequested = ::requestUpdate
+            onRefreshRequested = ::requestUpdate,
+            currentLifecycleGeneration = { lifecycleGeneration.get() },
+            currentMediaSource = { JancarMediaSourceClient.source.value },
+            currentSessionToken = { controladorActivo?.sessionToken },
+            // ProfilePrefsManager is already synchronized by the profile switch flow; this
+            // getter is intentionally sampled only when a native-radio seek is dispatched or
+            // its Main fallback is executed.
+            currentProfileId = { profilePrefs.activeProfile }
         ),
         actionMinIntervalMs = MEDIA_ACTION_MIN_INTERVAL_MS,
         nowMs = SystemClock::elapsedRealtime
@@ -374,8 +381,16 @@ class MusicManager(
     // FIX-BITMAP: escalado/caché de carátula extraído de este God-manager.
     private val albumArt = AlbumArtProcessor()
 
-    private var paquetePreferidoCached: String? =
-        profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF)
+    private val paquetePreferidoCache = MusicPreferredPackageCache(
+        readStored = { profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF) },
+        writeStored = { packageName ->
+            if (packageName == null) {
+                profilePrefs.remove(Prefs.Key.MUSICA_PKG_PREF)
+            } else {
+                profilePrefs.putString(Prefs.Key.MUSICA_PKG_PREF, packageName)
+            }
+        }
+    )
     var onAutoResumeReady: ((String) -> Unit)? = null
     private val autoResumeController = MusicAutoResumeController(
         coordinator = MusicAutoResumeCoordinator(
@@ -428,16 +443,16 @@ class MusicManager(
     )
 
     var paquetePreferido: String?
-        get() = paquetePreferidoCached
-        set(value) {
-            val normalized = value?.takeIf { it.isNotBlank() }
-            paquetePreferidoCached = normalized
-            if (normalized == null) {
-                profilePrefs.remove(Prefs.Key.MUSICA_PKG_PREF)
-            } else {
-                profilePrefs.putString(Prefs.Key.MUSICA_PKG_PREF, normalized)
-            }
-        }
+        get() = paquetePreferidoCache.value
+        set(value) { paquetePreferidoCache.value = value }
+
+    /** Reloads profile-backed music state after another Activity changes the active profile. */
+    fun synchronizeActiveProfile() {
+        if (!paquetePreferidoCache.reload()) return
+        packageMetadataResolver.clear()
+        invalidatePerfilCache()
+        requestUpdate()
+    }
 
     /**
      * FIX-SCOPE v4.1: Antes creaba un CoroutineScope nuevo en cada llamada

@@ -14,7 +14,11 @@ internal class AndroidMusicTransportBackend(
     private val mainHandler: Handler,
     private val activeController: () -> MediaController?,
     private val compatController: () -> MediaControllerCompat?,
-    private val onRefreshRequested: () -> Unit
+    private val onRefreshRequested: () -> Unit,
+    private val currentLifecycleGeneration: () -> Long,
+    private val currentMediaSource: () -> Int,
+    private val currentSessionToken: () -> Any?,
+    private val currentProfileId: () -> String?
 ) : MusicTransportController.Backend {
     private val appContext = context.applicationContext
 
@@ -58,25 +62,40 @@ internal class AndroidMusicTransportBackend(
     }
 
     override fun seekNativeRadio(forward: Boolean) {
-        JancarRadioClient.beginSeekFeedback()
-        if (JancarRadioClient.requestSeek(forward) {
-                mainHandler.post { seekNativeRadioFallback(forward) }
-            }
-        ) return
-        seekNativeRadioFallback(forward)
+        // MusicTransportController only calls this route after establishing native-radio
+        // validity. Capture the controller here so a later session replacement cannot receive
+        // an obsolete fallback.
+        nativeRadioSeekCoordinator.seek(forward, activeController())
     }
 
     override fun requestRefresh() = onRefreshRequested()
 
-    private fun seekNativeRadioFallback(forward: Boolean) {
-        val action = if (forward) ACTION_FM_SEEK_NEXT else ACTION_FM_SEEK_PREVIOUS
-        val intent = Intent(action).setClassName(PKG_RADIO_JANCAR, FQN_FM_SERVICE_JANCAR)
-        val launched = runCatching { appContext.startService(intent) != null }.getOrDefault(false)
-        if (!launched) {
-            activeController()?.transportControls?.apply {
-                if (forward) skipToNext() else skipToPrevious()
+    private val currentRadioSeekSnapshot: () -> MusicNativeRadioSeekSnapshot = {
+        MusicNativeRadioSeekSnapshot(
+            lifecycleGeneration = currentLifecycleGeneration(),
+            mediaSource = currentMediaSource(),
+            sessionToken = currentSessionToken(),
+            profileId = currentProfileId()
+        )
+    }
+
+    private val nativeRadioSeekCoordinator = MusicNativeRadioSeekCoordinator<MediaController>(
+        currentSnapshot = currentRadioSeekSnapshot,
+        postToMain = { callback -> mainHandler.post { callback() } },
+        beginSeekFeedback = JancarRadioClient::beginSeekFeedback,
+        requestSeek = JancarRadioClient::requestSeek,
+        startFmService = ::startFmService,
+        fallbackToController = { forward, controller ->
+            controller?.transportControls?.let { controls ->
+                if (forward) controls.skipToNext() else controls.skipToPrevious()
             }
         }
+    )
+
+    private fun startFmService(forward: Boolean): Boolean {
+        val action = if (forward) ACTION_FM_SEEK_NEXT else ACTION_FM_SEEK_PREVIOUS
+        val intent = Intent(action).setClassName(PKG_RADIO_JANCAR, FQN_FM_SERVICE_JANCAR)
+        return runCatching { appContext.startService(intent) != null }.getOrDefault(false)
     }
 
     private companion object {

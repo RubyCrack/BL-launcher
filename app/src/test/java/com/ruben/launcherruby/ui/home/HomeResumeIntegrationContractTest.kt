@@ -35,6 +35,15 @@ class HomeResumeIntegrationContractTest {
     }
 
     @Test
+    fun retainedManagerSynchronizationRefreshesMusicPreferredPackageCache() {
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method("com.ruben.launcherruby.ui.home.HomeViewModel", "public final java.lang.String synchronizeActiveProfile();"),
+            JavapBytecode.invocation("ProfilePrefsManager.getActiveProfile:"),
+            JavapBytecode.invocation("MusicManager.synchronizeActiveProfile:")
+        )
+    }
+
+    @Test
     fun unsuccessfulResumeDeactivatesScheduledColdWork() {
         JavapBytecode.assertInOrder(
             JavapBytecode.method(HOME, "protected void onResume();"),

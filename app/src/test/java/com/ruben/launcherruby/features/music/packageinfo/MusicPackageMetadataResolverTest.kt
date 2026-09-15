@@ -72,6 +72,24 @@ class MusicPackageMetadataResolverTest {
     }
 
     @Test
+    fun `clear prevents old fallback from publishing after a new package is requested`() {
+        backend.labels["player.a"] = "Player A"
+        backend.labels["player.b"] = "Player B"
+        val delivered = mutableListOf<MusicPackagePresentation>()
+
+        resolver.resolveFallback("player.a", generation, delivered::add)
+        runner.runBackground(0)
+        resolver.clear()
+        resolver.resolveFallback("player.b", generation, delivered::add)
+        runner.runBackground(0)
+
+        runner.runForeground(0)
+        runner.runForeground(0)
+
+        assertEquals(listOf(MusicPackagePresentation("player.b", "Player B")), delivered)
+    }
+
+    @Test
     fun `missing package resolves to empty presentation`() {
         val delivered = mutableListOf<MusicPackagePresentation>()
 

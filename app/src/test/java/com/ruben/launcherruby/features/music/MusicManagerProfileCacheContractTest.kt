@@ -25,4 +25,18 @@ class MusicManagerProfileCacheContractTest {
             .substringBefore("private fun publishNextTrack")
         assertFalse(sessionCallback.contains("perfilCache = null"))
     }
+
+    @Test
+    fun `profile reconciliation reloads preferred package without persisting`() {
+        val reconciliation = source.substringAfter("fun synchronizeActiveProfile()")
+            .substringBefore("private fun debounceRequestUpdate()")
+
+        assertTrue(source.contains("private val paquetePreferidoCache = MusicPreferredPackageCache("))
+        assertTrue(reconciliation.contains("paquetePreferidoCache.reload()"))
+        assertTrue(reconciliation.contains("packageMetadataResolver.clear()"))
+        assertTrue(reconciliation.contains("invalidatePerfilCache()"))
+        assertTrue(reconciliation.contains("requestUpdate()"))
+        assertFalse(reconciliation.contains("profilePrefs.putString"))
+        assertFalse(reconciliation.contains("profilePrefs.remove"))
+    }
 }
