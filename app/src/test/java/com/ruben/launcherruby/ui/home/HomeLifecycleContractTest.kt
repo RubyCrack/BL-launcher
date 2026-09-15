@@ -31,12 +31,12 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomeRadioWaveController.detener:"),
             JavapBytecode.invocation("HomeVinylController.onPause:"),
             JavapBytecode.invocation("HomeThemeMotionController.onPause:"),
+            JavapBytecode.invocation("HomePhoneCardController.stop:"),
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
             JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:"),
             JavapBytecode.invocation("HomeAlbumArtController.onPause:"),
             JavapBytecode.invocation("AppCompatActivity.onPause:"),
             JavapBytecode.invocation("HomeMapFusionController.stop:"),
-            JavapBytecode.invocation("HomePhoneCardController.stop:"),
             JavapBytecode.invocation("MapManager.pausar:")
         )
     }
@@ -60,6 +60,7 @@ class HomeLifecycleContractTest {
     fun onDestroy_releasesOwnersAroundSuper() {
         JavapBytecode.assertInOrder(
             homeMethod("protected void onDestroy();"),
+            JavapBytecode.invocation("HomePhoneCardController.onDestroy:"),
             JavapBytecode.invocation("HomeThemeMotionController.onDestroy:"),
             JavapBytecode.invocation("HomeStagedStartupController.onDestroyed:"),
             JavapBytecode.invocation("View.removeCallbacks:"),
