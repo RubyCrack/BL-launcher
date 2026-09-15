@@ -1,0 +1,267 @@
+package com.ruben.launcherruby.ui.home
+
+import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.features.phone.CallCardMode
+import com.ruben.launcherruby.features.phone.CallCardState
+import com.ruben.launcherruby.ui.views.AnimatedGradientAnimationPolicy
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.coroutines.CoroutineContext
+
+class HomePhoneCardControllerTest {
+    @Test fun startBeforeResumeDoesNotAuthorizeMotion() = withFixture { f ->
+        f.controller.start(f.scope)
+        f.controller.onMotionPolicyChanged()
+        assertFalse(f.animating)
+        f.controller.onResume()
+        assertTrue(f.animating)
+    }
+
+    @Test fun resumeBeforeColdSubscriptionAllowsItsCurrentCall() = withFixture { f ->
+        f.controller.onResume()
+        assertFalse(f.animating)
+        f.controller.start(f.scope)
+        // Null Android views in this fixture: exercise the same decision called by render.
+        f.controller.onMotionPolicyChanged()
+        assertTrue(f.animating)
+    }
+
+    @Test fun stopRejectsLatePolicyAndFlowEventsOnVisibleAttachedWindow() = withFixture { f ->
+        f.showCall()
+        assertTrue(f.animating)
+        f.controller.stop()
+        f.states.value = hidden()
+        f.states.value = active()
+        f.controller.onMotionPolicyChanged()
+        assertFalse(f.animating)
+        assertEquals(0, f.states.subscriptionCount.value)
+    }
+
+    @Test fun reverseExitWhileStoppedWaitsForNextResume() {
+        var reverse = false
+        withFixture(Fixture(ambient = { !reverse })) { f ->
+            f.showCall()
+            reverse = true
+            f.controller.onMotionPolicyChanged()
+            assertFalse(f.animating)
+            f.controller.stop()
+            reverse = false
+            f.controller.onMotionPolicyChanged()
+            assertFalse(f.animating)
+            f.controller.start(f.scope)
+            f.controller.onResume()
+            assertTrue(f.animating)
+        }
+    }
+
+    @Test fun restartReplaysCurrentHiddenThenActiveStateWithoutNewEmission() = withFixture { f ->
+        f.showCall()
+        f.controller.stop()
+        f.states.value = hidden()
+        f.controller.start(f.scope)
+        f.controller.onResume()
+        f.controller.onMotionPolicyChanged()
+        assertFalse(f.animating)
+        f.controller.stop()
+        f.states.value = active()
+        f.controller.start(f.scope)
+        f.controller.onResume()
+        assertTrue(f.animating)
+    }
+
+    @Test fun queuedRestartCannotUsePreviousSessionsVisibleCall() = withFixture { f ->
+        f.showCall()
+        f.controller.stop()
+        f.states.value = hidden()
+        val dispatcher = QueuedDispatcher()
+        val queuedScope = CoroutineScope(SupervisorJob() + dispatcher)
+        try {
+            f.controller.start(queuedScope)
+            f.controller.onResume()
+            f.controller.onMotionPolicyChanged()
+            assertFalse(f.animating)
+            dispatcher.drain()
+            f.controller.onMotionPolicyChanged()
+            assertFalse(f.animating)
+        } finally {
+            queuedScope.cancel()
+            dispatcher.drain()
+        }
+    }
+
+    @Test fun duplicateStartKeepsOneSubscriberAndStopReleasesIt() = withFixture { f ->
+        f.controller.start(f.scope)
+        f.controller.start(f.scope)
+        assertEquals(1, f.states.subscriptionCount.value)
+        f.controller.stop()
+        assertEquals(0, f.states.subscriptionCount.value)
+        f.controller.start(f.scope)
+        assertEquals(1, f.states.subscriptionCount.value)
+    }
+
+    @Test fun destroyIsTerminalForSubscriptionProvidersAndOutput() = withFixture { f ->
+        f.showCall()
+        f.controller.onDestroy()
+        assertEquals(0, f.states.subscriptionCount.value)
+        assertFalse(f.animating)
+        val calls = f.requests.size
+        val reads = f.providerReads
+        f.controller.start(f.scope)
+        f.controller.onResume()
+        f.controller.onMotionPolicyChanged()
+        f.controller.stop()
+        f.controller.onDestroy()
+        assertEquals(calls, f.requests.size)
+        assertEquals(reads, f.providerReads)
+        assertEquals(0, f.states.subscriptionCount.value)
+    }
+
+    @Test fun hostLossStopsMotionAndUnavailableHostCannotSubscribe() {
+        var alive = true
+        withFixture(Fixture(host = { alive })) { f ->
+            f.showCall()
+            alive = false
+            f.controller.onMotionPolicyChanged()
+            assertFalse(f.animating)
+            f.controller.stop()
+            f.controller.start(f.scope)
+            f.controller.onResume()
+            assertEquals(0, f.states.subscriptionCount.value)
+            assertFalse(f.animating)
+        }
+    }
+
+    @Test fun scopeCancellationPausesTheBackground() = withFixture { f ->
+        f.showCall()
+        f.scope.cancel()
+        assertEquals(0, f.states.subscriptionCount.value)
+        assertFalse(f.animating)
+    }
+
+    @Test fun synchronousCompletionDoesNotBlockNextSubscription() {
+        var collections = 0
+        withFixture(Fixture(source = { flow { collections++ } })) { f ->
+            f.controller.start(f.scope)
+            f.controller.start(f.scope)
+            assertEquals(2, collections)
+            f.controller.onResume()
+            f.controller.onMotionPolicyChanged()
+            assertFalse(f.animating)
+        }
+    }
+
+    @Test fun stopInsideImmediateLaunchCancelsJobReturnedAfterStop() {
+        var subscriptions = 0
+        lateinit var controller: HomePhoneCardController
+        withFixture(Fixture(source = {
+            flow {
+                subscriptions++
+                try {
+                    controller.stop()
+                    emit(active())
+                    awaitCancellation()
+                } finally { subscriptions-- }
+            }
+        })) { f ->
+            controller = f.controller
+            f.controller.start(f.scope)
+            assertEquals(0, subscriptions)
+            assertFalse(f.animating)
+        }
+    }
+
+    @Test fun canceledScopeDoesNotBlockLaterLiveStart() = withFixture { f ->
+        val canceledScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        canceledScope.cancel()
+        f.controller.start(canceledScope)
+        assertEquals(0, f.states.subscriptionCount.value)
+        f.showCall()
+        assertEquals(1, f.states.subscriptionCount.value)
+        assertTrue(f.animating)
+    }
+
+    @Test fun oldFinallyCannotPauseOrClearNewSession() {
+        val release = CompletableDeferred<Unit>()
+        var factories = 0
+        var finished = false
+        val states = MutableStateFlow(active())
+        withFixture(Fixture(source = {
+            if (++factories == 1) flow {
+                try { withContext(NonCancellable) { release.await() } }
+                finally { finished = true }
+            } else states
+        })) { f ->
+            try {
+                f.controller.start(f.scope)
+                f.controller.stop()
+                f.controller.start(f.scope)
+                f.controller.onResume()
+                assertTrue(f.animating)
+                release.complete(Unit)
+                assertTrue(finished)
+                assertTrue(f.animating)
+                f.controller.onMotionPolicyChanged()
+                assertTrue(f.animating)
+                assertEquals(1, states.subscriptionCount.value)
+            } finally { release.complete(Unit) }
+        }
+    }
+
+    private class Fixture(
+        source: (() -> Flow<CallCardState>)? = null,
+        host: () -> Boolean = { true },
+        ambient: () -> Boolean = { true }
+    ) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val states = MutableStateFlow(active())
+        val requests = mutableListOf<Boolean>()
+        var providerReads = 0
+        val animating: Boolean get() = AnimatedGradientAnimationPolicy.shouldAnimate(
+            requests.lastOrNull() == true, true, true, true
+        )
+        val controller = HomePhoneCardController(
+            phoneWidgetProvider = { providerReads++; null }, musicWidgetProvider = { null },
+            animatedBgProvider = { null }, statusProvider = { null },
+            primaryProvider = { null }, secondaryProvider = { null }, themeNameProvider = { null },
+            motionAmbientProvider = { providerReads++; ambient() },
+            thermalLevelProvider = { ThermalLevel.NORMAL },
+            motionSuppressedBySpeedProvider = { false },
+            callStates = { providerReads++; source?.invoke() ?: states },
+            setBackgroundAnimation = { requests += it },
+            isHostAlive = { providerReads++; host() }
+        )
+        fun showCall() {
+            controller.start(scope)
+            controller.onResume()
+        }
+    }
+
+    private class QueuedDispatcher : CoroutineDispatcher() {
+        private val queue = ArrayDeque<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) { queue.addLast(block) }
+        fun drain() { while (queue.isNotEmpty()) queue.removeFirst().run() }
+    }
+
+    private fun withFixture(fixture: Fixture = Fixture(), block: (Fixture) -> Unit) {
+        try { block(fixture) } finally { fixture.scope.cancel() }
+    }
+
+    private companion object {
+        fun active() = CallCardState(CallCardMode.ACTIVE, "Caller", "")
+        fun hidden() = CallCardState(CallCardMode.HIDDEN, "", "")
+    }
+}

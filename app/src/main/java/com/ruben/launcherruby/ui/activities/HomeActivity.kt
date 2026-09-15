@@ -591,13 +591,14 @@ class HomeActivity : AppCompatActivity() {
             motionAmbientProvider = {
                 isStartupMotionAllowed() &&
                     prefsCache.motion.ambient &&
-                    ultimoReverseActive != true
+                    !JancarMcuEventMonitor.state.value.reverseActive
             },
             thermalLevelProvider = { LauncherEventBus.health.value.thermalLevel },
             motionSuppressedBySpeedProvider = {
                 thermalBudgetController.motionSuppressedBySpeed
             },
-            onVisibilityChanged = { publishFrameMetricsSection() }
+            onVisibilityChanged = { publishFrameMetricsSection() },
+            isHostAlive = { !isFinishing && !isDestroyed }
         )
     }
     private val startupPermissionsController by lazy {
@@ -1196,10 +1197,12 @@ class HomeActivity : AppCompatActivity() {
             radioWaveController.onResume()
             vinylController.onResume()
             themeMotionController.onResume()
+            phoneCardController.onResume()
         } else {
             radioWaveController.detener()
             vinylController.onPause()
             themeMotionController.onPause()
+            phoneCardController.stop()
             stagedStartupController.onPaused()
         }
         if (result == HomeResumeResult.RECREATE) recreate()
@@ -1277,6 +1280,7 @@ class HomeActivity : AppCompatActivity() {
         radioWaveController.detener()
         vinylController.onPause()
         themeMotionController.onPause()
+        phoneCardController.stop()
         stagedStartupController.onPaused()
         musicManager.onHomeForegroundChanged(false)
         classicDashboard?.pause()
@@ -1288,7 +1292,6 @@ class HomeActivity : AppCompatActivity() {
         // Sin esto, el LMK del AC8257 no puede reclamar la Activity.
         albumGlowController.onPause()
         mapFusionController.stop()
-        phoneCardController.stop()
         detenerGPS()
         mapManager?.pausar()
     }
@@ -1306,6 +1309,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        phoneCardController.onDestroy()
         themeMotionController.onDestroy()
         stagedStartupController.onDestroyed()
         window.decorView.removeCallbacks(mapInitializationRunnable)
@@ -1327,7 +1331,6 @@ class HomeActivity : AppCompatActivity() {
         albumArtController.onDestroy()
         musicProgressController.detener()
         radioWaveController.detener()
-        phoneCardController.stop() // Limpieza defensiva explícita (también está en onPause)
         musicAppIconController.onDestroy()
         mapFusionController.stop()
         detenerGPS()

@@ -10,6 +10,9 @@ import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -36,30 +39,102 @@ class HomePhoneCardController(
     private val motionAmbientProvider: () -> Boolean,
     private val thermalLevelProvider: () -> ThermalLevel,
     private val motionSuppressedBySpeedProvider: () -> Boolean,
-    private val onVisibilityChanged: () -> Unit = {}
+    private val onVisibilityChanged: () -> Unit = {},
+    private val callStates: () -> Flow<CallCardState> = {
+        JancarBluetoothClient.snapshot.map {
+            CallCardState.from(it.callStatus, it.callNumber, it.callName)
+        }
+    },
+    private val setBackgroundAnimation: (Boolean) -> Unit = { shouldAnimate ->
+        animatedBgProvider()?.let { background ->
+            if (shouldAnimate) background.reanudarAnimador() else background.pausarAnimador()
+        }
+    },
+    private val isHostAlive: () -> Boolean = { true }
 ) {
     private var job: Job? = null
+    private var generation = 0L
+    private var activeGeneration: Long? = null
+    private var collectionActive = false
+    private var resumed = false
+    private var destroyed = false
     private var lastState = CallCardState(CallCardMode.HIDDEN, "", "")
 
     /** Empieza a observar el estado de llamada. Llamar con un scope de Main (lifecycleScope). */
     fun start(scope: CoroutineScope) {
-        job?.cancel()
-        job = scope.launch {
-            JancarBluetoothClient.snapshot.collect { snap ->
-                render(CallCardState.from(snap.callStatus, snap.callNumber, snap.callName))
+        if (destroyed || !isHostAlive() || activeGeneration != null) return
+
+        val session = ++generation
+        activeGeneration = session
+        collectionActive = false
+        // Do not let a previous call card authorize motion before this session's replay.
+        lastState = CallCardState(CallCardMode.HIDDEN, "", "")
+
+        val startedJob = scope.launch {
+            if (!isCurrentSession(session)) return@launch
+            collectionActive = true
+            try {
+                callStates().collect { state ->
+                    if (isCurrentSession(session)) render(state)
+                }
+            } finally {
+                finishCollection(session)
             }
+        }
+
+        // Unconfined/Main.immediate can finish or cancel the launch before it returns. Never
+        // retain that completed Job as the owner of a future session.
+        if (isCurrentSession(session) && startedJob.isActive) {
+            job = startedJob
+        } else {
+            startedJob.cancel()
+            finishCollection(session)
         }
     }
 
+    fun onResume() {
+        if (destroyed) return
+        resumed = true
+        onMotionPolicyChanged()
+    }
+
     fun stop() {
-        job?.cancel()
+        if (destroyed) return
+        resumed = false
+        generation++
+        activeGeneration = null
+        collectionActive = false
+        val currentJob = job
         job = null
+        currentJob?.cancel()
         // Al pausar, deja de animar el fondo de la card (ahorro CPU en idle).
-        animatedBgProvider()?.pausarAnimador()
+        setBackgroundAnimation(false)
+    }
+
+    fun onDestroy() {
+        if (destroyed) return
+        destroyed = true
+        resumed = false
+        generation++
+        activeGeneration = null
+        collectionActive = false
+        val currentJob = job
+        job = null
+        currentJob?.cancel()
+        setBackgroundAnimation(false)
     }
 
     fun onMotionPolicyChanged() {
-        if (lastState.visible) applyBackgroundMotion()
+        if (destroyed) return
+        applyBackgroundMotion()
+    }
+
+    private fun finishCollection(session: Long) {
+        if (!isCurrentSession(session)) return
+        collectionActive = false
+        activeGeneration = null
+        job = null
+        setBackgroundAnimation(false)
     }
 
     private fun render(state: CallCardState) {
@@ -68,7 +143,7 @@ class HomePhoneCardController(
 
         if (!state.visible) {
             phone.visibility = View.GONE
-            animatedBgProvider()?.pausarAnimador()
+            setBackgroundAnimation(false)
             musicWidgetProvider()?.visibility = View.VISIBLE
             onVisibilityChanged()
             return
@@ -100,19 +175,21 @@ class HomePhoneCardController(
         onVisibilityChanged()
     }
 
+    private fun isCurrentSession(session: Long): Boolean =
+        !destroyed && activeGeneration == session
+
     private fun applyBackgroundMotion() {
-        animatedBgProvider()?.let { background ->
-            if (
+        val shouldAnimate =
+            !destroyed &&
+                resumed &&
+                collectionActive &&
+                isHostAlive() &&
+                lastState.visible &&
                 HomePhoneBackgroundMotionPolicy.shouldAnimate(
                     ambientMotionEnabled = motionAmbientProvider(),
                     thermalLevel = thermalLevelProvider(),
                     motionSuppressedBySpeed = motionSuppressedBySpeedProvider()
                 )
-            ) {
-                background.reanudarAnimador()
-            } else {
-                background.pausarAnimador()
-            }
-        }
+        setBackgroundAnimation(shouldAnimate)
     }
 }
