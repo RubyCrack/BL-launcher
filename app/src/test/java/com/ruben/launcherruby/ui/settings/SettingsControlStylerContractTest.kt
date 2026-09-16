@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
 import java.io.File
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertExactDirectStatements
 import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertOnlyMutations
@@ -264,6 +265,84 @@ class SettingsControlStylerContractTest {
             "if (view is MaterialButton) styleMaterialButton(view)",
             "if (view is TextView) styleInlineTextControl(view)"
         )
+    }
+
+    @Test
+    fun contrastStylesApplyPressedFeedbackAfterExistingStyles() {
+        val contrast = method("applyContrastControlStyles")
+
+        assertOrdered(
+            contrast,
+            "styleSettingsSurface(view)",
+            "if (view is MaterialButton) styleMaterialButton(view)",
+            "if (view is TextView) styleInlineTextControl(view)",
+            "applyPressedFeedback(view)"
+        )
+        assertTokensOnce(contrast, "applyPressedFeedback(view)")
+    }
+
+    @Test
+    fun pressedFeedbackFiltersControlsAndResolvesPolicyColor() {
+        val pressed = method("applyPressedFeedback")
+
+        assertOrdered(
+            pressed,
+            "if (!view.isClickable) return",
+            "if (view !is ViewGroup) return",
+            "val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)",
+            "val color = ColorStateList.valueOf(SettingsPalettePolicy.pressedFeedbackColor(themeName))"
+        )
+        listOf(
+            "if (!view.isClickable) return",
+            "if (view !is ViewGroup) return",
+            "ColorStateList.valueOf(SettingsPalettePolicy.pressedFeedbackColor(themeName))"
+        ).forEach { assertTokensOnce(pressed, it) }
+    }
+
+    @Test
+    fun pressedFeedbackReusesOwnedRippleAndRespectsForeignForeground() {
+        val pressed = method("applyPressedFeedback")
+
+        assertOrdered(
+            pressed,
+            "val existing = view.getTag(R.id.tag_settings_press_feedback) as? RippleDrawable",
+            "if (existing != null)",
+            "existing.setColor(color)",
+            "return",
+            "if (view.foreground != null) return",
+            "val mask = GradientDrawable().apply",
+            "setColor(Color.WHITE)",
+            "cornerRadius = if (view is CardView) view.radius else dp(14).toFloat()",
+            "val ripple = RippleDrawable(color, null, mask)",
+            "view.foreground = ripple",
+            "view.setTag(R.id.tag_settings_press_feedback, ripple)"
+        )
+        assertTokensOnce(pressed, "view is CardView")
+        assertTokensOnce(pressed, "view.radius")
+        assertTokensOnce(pressed, "else dp(14).toFloat()")
+        assertTokensOnce(pressed, "existing.setColor(color)")
+        assertTokensOnce(pressed, "if (view.foreground != null) return")
+        assertTokensOnce(pressed, "val ripple = RippleDrawable(color, null, mask)")
+        assertOnlyMutations(pressed, "view.foreground =", "view.foreground = ripple")
+        assertOnlyMutations(
+            pressed,
+            "view.setTag(",
+            "view.setTag(R.id.tag_settings_press_feedback, ripple)"
+        )
+        assertTrue(
+            "the same ripple instance must be assigned and tagged",
+            KotlinSourceContract.normalize(pressed).indexOf(
+                KotlinSourceContract.normalize("view.foreground = ripple")
+            ) < KotlinSourceContract.normalize(pressed).indexOf(
+                KotlinSourceContract.normalize("view.setTag(R.id.tag_settings_press_feedback, ripple)")
+            )
+        )
+    }
+
+    @Test
+    fun pressedFeedbackDeclaresStableTagId() {
+        val ids = File("src/main/res/values/ids.xml").readText()
+        assertTrue(ids.contains("<item name=\"tag_settings_press_feedback\" type=\"id\" />"))
     }
 
     @Test

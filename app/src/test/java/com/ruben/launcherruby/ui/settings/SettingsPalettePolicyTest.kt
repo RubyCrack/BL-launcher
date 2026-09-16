@@ -100,6 +100,20 @@ class SettingsPalettePolicyTest {
     }
 
     @Test
+    fun `pressed feedback color uses light and dark fallbacks`() {
+        assertEquals(
+            0x1A252936,
+            SettingsPalettePolicy.pressedFeedbackColor("Light")
+        )
+        listOf("Dark", "Sky Glass", null).forEach { theme ->
+            assertEquals(
+                0x1FFFFFFF,
+                SettingsPalettePolicy.pressedFeedbackColor(theme)
+            )
+        }
+    }
+
+    @Test
     fun `dark and colored themes retain their existing palette`() {
         assertNull(SettingsPalettePolicy.forTheme("Dark"))
         assertNull(SettingsPalettePolicy.forTheme("Sky Glass"))

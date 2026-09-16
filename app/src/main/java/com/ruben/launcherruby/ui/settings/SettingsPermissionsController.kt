@@ -136,6 +136,7 @@ class SettingsPermissionsController(
     private fun applyPermissionStatus(status: TextView, granted: Boolean) {
         val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         status.tag = if (granted) SETTINGS_PERMISSION_GRANTED_TAG else SETTINGS_PERMISSION_PENDING_TAG
+        status.text = if (granted) "✓" else "!"
         status.setTextColor(SettingsPalettePolicy.permissionStatusColor(themeName, granted))
         status.contentDescription = if (granted) "Concedido" else "Pendiente"
     }

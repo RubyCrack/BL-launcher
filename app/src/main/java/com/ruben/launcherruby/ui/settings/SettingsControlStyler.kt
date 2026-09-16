@@ -6,9 +6,11 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.cardview.widget.CardView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
 import com.google.android.material.button.MaterialButton
@@ -162,6 +164,29 @@ internal class SettingsControlStyler(
         styleSettingsSurface(view)
         if (view is MaterialButton) styleMaterialButton(view)
         if (view is TextView) styleInlineTextControl(view)
+        applyPressedFeedback(view)
+    }
+
+    private fun applyPressedFeedback(view: View) {
+        if (!view.isClickable) return
+        if (view !is ViewGroup) return
+
+        val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val color = ColorStateList.valueOf(SettingsPalettePolicy.pressedFeedbackColor(themeName))
+        val existing = view.getTag(R.id.tag_settings_press_feedback) as? RippleDrawable
+        if (existing != null) {
+            existing.setColor(color)
+            return
+        }
+        if (view.foreground != null) return
+
+        val mask = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = if (view is CardView) view.radius else dp(14).toFloat()
+        }
+        val ripple = RippleDrawable(color, null, mask)
+        view.foreground = ripple
+        view.setTag(R.id.tag_settings_press_feedback, ripple)
     }
 
     internal fun styleMaterialButton(button: MaterialButton) {

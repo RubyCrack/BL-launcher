@@ -274,7 +274,7 @@ class SettingsXmlHierarchyContractTest {
             "tab_display_unit.xml" to "Formato de Hora",
             "tab_display_unit.xml" to "Distancia",
             "tab_display_unit.xml" to "Temperatura"
-        ).forEach { (layout, title) -> assertTextAttribute(layout, title, "includeFontPadding", "true") }
+        ).forEach { (layout, title) -> assertTextAttribute(layout, title, "includeFontPadding", "false") }
 
         val segmentOptions = mapOf(
             "tab_display_brightness.xml" to listOf("btnBrilloManual", "btnBrilloAuto"),
@@ -287,7 +287,7 @@ class SettingsXmlHierarchyContractTest {
             "tab_display_unit.xml" to listOf("btn12h", "btn24h", "btnKm", "btnMile", "btnCelsius", "btnFahrenheit")
         )
         segmentOptions.forEach { (layout, ids) ->
-            ids.forEach { assertAttribute(layout, it, "includeFontPadding", "true") }
+            ids.forEach { assertAttribute(layout, it, "includeFontPadding", "false") }
         }
         listOf("btnMotionOff", "btnMotionLow", "btnMotionMedium", "btnMotionHigh", "btnMotionCustom")
             .forEach { assertAttribute("tab_display_darkmode.xml", it, "textSize", "14sp") }
@@ -298,6 +298,50 @@ class SettingsXmlHierarchyContractTest {
             "tab_display_noche.xml",
             "tab_display_unit.xml"
         ).forEach { assertSegmentedControlHeights(it, "50dp") }
+    }
+
+    @Test
+    fun displayPagesSharePageTitleStyleAndScreenPaddingWithoutDirectFontPaddingOverride() {
+        assertEquals("wrap_content", styleItem("Text.BL.Settings.PageTitle", "android:layout_width"))
+        assertEquals("wrap_content", styleItem("Text.BL.Settings.PageTitle", "android:layout_height"))
+        assertEquals("@font/montserrat", styleItem("Text.BL.Settings.PageTitle", "android:fontFamily"))
+        assertEquals("#FFFFFF", styleItem("Text.BL.Settings.PageTitle", "android:textColor"))
+        assertEquals("22sp", styleItem("Text.BL.Settings.PageTitle", "android:textSize"))
+        assertEquals("bold", styleItem("Text.BL.Settings.PageTitle", "android:textStyle"))
+        assertEquals("false", styleItem("Text.BL.Settings.PageTitle", "android:includeFontPadding"))
+        assertEquals("24dp", styleItem("Text.BL.Settings.PageTitle", "android:layout_marginBottom"))
+
+        listOf(
+            "tab_display_brightness.xml",
+            "tab_display_darkmode.xml",
+            "tab_display_led.xml",
+            "tab_display_noche.xml",
+            "tab_display_unit.xml"
+        ).forEach { layoutName ->
+            val layoutFile = File(resDirectory, "layout/$layoutName")
+            val source = layoutFile.readText()
+            val content = elements(parseXml(layoutFile).documentElement.getElementsByTagName("LinearLayout")).first()
+            val pageTitle = elements(content.getElementsByTagName("TextView")).first()
+
+            assertEquals("20dp", attribute(content, "paddingStart"))
+            assertEquals("20dp", attribute(content, "paddingEnd"))
+            assertEquals("16dp", attribute(content, "paddingTop"))
+            assertEquals("28dp", attribute(content, "paddingBottom"))
+            assertEquals("@style/Text.BL.Settings.PageTitle", pageTitle.getAttribute("style"))
+            assertFalse(source.contains("android:padding=\"16dp\""))
+            assertFalse(source.contains("android:includeFontPadding=\"true\""))
+        }
+    }
+
+    @Test
+    fun permissionBulkButtonsLeaveBackgroundTintToTheStyler() {
+        listOf("btnGrantAllPermissions", "btnOpenNativeSettings").forEach { id ->
+            val button = findElement(File(resDirectory, "layout/tab_general_permisos.xml"), id)
+            assertFalse(
+                "tab_general_permisos.xml $id must not hardcode backgroundTint",
+                button.hasAttributeNS(ANDROID_NAMESPACE, "backgroundTint")
+            )
+        }
     }
 
     @Test

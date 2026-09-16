@@ -50,6 +50,9 @@ object SettingsPalettePolicy {
     fun dangerColor(themeName: String?): Int =
         if (themeName == "Light") 0xFFB3261E.toInt() else 0xFFE35A5A.toInt()
 
+    fun pressedFeedbackColor(themeName: String?): Int =
+        if (themeName == "Light") 0x1A252936 else 0x1FFFFFFF
+
     fun segmentOptionStyle(themeName: String?, selected: Boolean): SettingsOptionStyle {
         val palette = forTheme(themeName)
         val textColor = when {

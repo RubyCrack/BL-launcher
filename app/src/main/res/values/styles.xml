@@ -25,6 +25,17 @@
         <item name="android:includeFontPadding">false</item>
     </style>
 
+    <style name="Text.BL.Settings.PageTitle" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">@font/montserrat</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">22sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:layout_marginBottom">24dp</item>
+    </style>
+
     <style name="Widget.BL.Settings.InfoButton" parent="">
         <item name="android:layout_width">@dimen/settings_info_touch_size</item>
         <item name="android:layout_height">@dimen/settings_info_touch_size</item>

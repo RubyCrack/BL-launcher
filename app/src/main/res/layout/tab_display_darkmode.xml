@@ -9,18 +9,15 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="28dp">
 
         <TextView
+            style="@style/Text.BL.Settings.PageTitle"
             android:id="@+id/txtAppearanceSectionTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Apariencia"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:fontFamily="@font/montserrat"
-            android:textStyle="bold"
-            android:layout_marginBottom="24dp" />
+            android:text="Apariencia" />
 
         <LinearLayout
             android:id="@+id/rowAppearanceMode"
@@ -29,7 +26,6 @@
             
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
-                android:includeFontPadding="true"
                 android:text="Modo Oscuro" />
 
             <LinearLayout
@@ -40,7 +36,6 @@
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
                     android:background="@drawable/bg_segment_item_left"
-                    android:includeFontPadding="true"
                     android:text="Claro"
                     android:alpha="0.5" />
 
@@ -48,7 +43,6 @@
                     android:id="@+id/btnDark"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
-                    android:includeFontPadding="true"
                     android:text="Oscuro" />
 
                 <TextView
@@ -56,7 +50,6 @@
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
                     android:background="@drawable/bg_segment_item_right"
-                    android:includeFontPadding="true"
                     android:text="Auto"
                     android:alpha="0.5" />
             </LinearLayout>
@@ -69,7 +62,6 @@
             
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
-                android:includeFontPadding="true"
                 android:text="Mantener Pantalla Encendida" />
 
             <LinearLayout
@@ -79,7 +71,6 @@
                     android:id="@+id/btnScreenOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
-                    android:includeFontPadding="true"
                     android:text="OFF"
                     android:alpha="0.5" />
 
@@ -87,7 +78,6 @@
                     android:id="@+id/btnScreenOn"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="100dp"
-                    android:includeFontPadding="true"
                     android:text="ON" />
             </LinearLayout>
         </LinearLayout>
@@ -99,7 +89,6 @@
             
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
-                android:includeFontPadding="true"
                 android:text="Movimiento y Animaciones" />
 
             <ImageView
@@ -116,7 +105,6 @@
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="62dp"
                     android:background="@drawable/bg_segment_item_left"
-                    android:includeFontPadding="true"
                     android:text="OFF"
                     android:textSize="14sp"
                     android:alpha="0.5" />
@@ -125,7 +113,6 @@
                     android:id="@+id/btnMotionLow"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="62dp"
-                    android:includeFontPadding="true"
                     android:text="BAJO"
                     android:textSize="14sp"
                     android:alpha="0.5" />
@@ -134,7 +121,6 @@
                     android:id="@+id/btnMotionMedium"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="62dp"
-                    android:includeFontPadding="true"
                     android:text="MEDIO"
                     android:textSize="14sp" />
 
@@ -142,7 +128,6 @@
                     android:id="@+id/btnMotionHigh"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="62dp"
-                    android:includeFontPadding="true"
                     android:text="ALTO"
                     android:textSize="14sp"
                     android:alpha="0.5" />
@@ -152,7 +137,6 @@
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="62dp"
                     android:background="@drawable/bg_segment_item_right"
-                    android:includeFontPadding="true"
                     android:text="PERS."
                     android:textSize="14sp"
                     android:alpha="0.5" />
@@ -445,7 +429,6 @@
             
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
-                android:includeFontPadding="true"
                 android:text="Reducir al conducir" />
 
             <androidx.appcompat.widget.SwitchCompat
