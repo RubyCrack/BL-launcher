@@ -9,16 +9,20 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="28dp">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Información del Sistema"
             android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:textSize="22sp"
             android:fontFamily="@font/montserrat"
             android:textStyle="bold"
+            android:includeFontPadding="false"
             android:layout_marginBottom="24dp" />
 
         <LinearLayout
@@ -31,17 +35,22 @@
                 android:text="Dispositivo"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat" />
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false" />
 
             <TextView
                 android:id="@+id/rowDeviceNameValue"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1.4"
+                android:layout_marginStart="@dimen/settings_space_md"
+                android:gravity="end"
                 android:text="—"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/montserrat"
-                android:textStyle="bold" />
+                android:textStyle="normal"
+                android:includeFontPadding="false" />
         </LinearLayout>
 
         <LinearLayout
@@ -54,17 +63,22 @@
                 android:text="Modelo"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat" />
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false" />
 
             <TextView
                 android:id="@+id/rowModelValue"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1.4"
+                android:layout_marginStart="@dimen/settings_space_md"
+                android:gravity="end"
                 android:text="—"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/montserrat"
-                android:textStyle="bold" />
+                android:textStyle="normal"
+                android:includeFontPadding="false" />
         </LinearLayout>
 
         <LinearLayout
@@ -77,17 +91,22 @@
                 android:text="Firmware"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat" />
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false" />
 
             <TextView
                 android:id="@+id/rowFirmwareValue"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1.4"
+                android:layout_marginStart="@dimen/settings_space_md"
+                android:gravity="end"
                 android:text="—"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/montserrat"
-                android:textStyle="bold" />
+                android:textStyle="normal"
+                android:includeFontPadding="false" />
         </LinearLayout>
 
         <LinearLayout
@@ -100,17 +119,22 @@
                 android:text="Android"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat" />
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false" />
 
             <TextView
                 android:id="@+id/rowAndroidValue"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1.4"
+                android:layout_marginStart="@dimen/settings_space_md"
+                android:gravity="end"
                 android:text="—"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/montserrat"
-                android:textStyle="bold" />
+                android:textStyle="normal"
+                android:includeFontPadding="false" />
         </LinearLayout>
 
         <LinearLayout
@@ -123,17 +147,22 @@
                 android:text="Versión de la app"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat" />
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false" />
 
             <TextView
                 android:id="@+id/rowSoftwareValue"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1.4"
+                android:layout_marginStart="@dimen/settings_space_md"
+                android:gravity="end"
                 android:text="—"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/montserrat"
-                android:textStyle="bold" />
+                android:textStyle="normal"
+                android:includeFontPadding="false" />
         </LinearLayout>
 
         <LinearLayout
@@ -151,17 +180,22 @@
                 android:text="Errores de la app"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat" />
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false" />
 
             <TextView
                 android:id="@+id/rowAppErrorsValue"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1.4"
+                android:layout_marginStart="@dimen/settings_space_md"
+                android:gravity="end"
                 android:text="—"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/montserrat"
-                android:textStyle="bold" />
+                android:textStyle="normal"
+                android:includeFontPadding="false" />
         </LinearLayout>
 
     </LinearLayout>
