@@ -58,55 +58,6 @@
 
     </LinearLayout>
 
-    <!-- Pastilla info: clima + velocidad -->
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="48dp"
-        android:layout_marginEnd="24dp"
-        android:layout_marginTop="24dp"
-        android:background="@drawable/bg_controles_musica"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
-
-        <TextView
-            android:id="@+id/txtTiempo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="@font/montserrat"
-            android:text="☁️ --°C"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:textStyle="bold" />
-
-        <View
-            android:layout_width="1dp"
-            android:layout_height="22dp"
-            android:layout_marginHorizontal="12dp"
-            android:background="#44FFFFFF" />
-
-        <TextView
-            android:id="@+id/txtVelocidad"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="@font/montserrat"
-            android:text="0"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="@font/montserrat"
-            android:text=" km/h"
-            android:textColor="#99FFFFFF"
-            android:textSize="13sp" />
-
-    </LinearLayout>
-
     <!-- Perfiles -->
     <LinearLayout
         android:id="@+id/contenedorPerfiles"
@@ -265,21 +216,21 @@
         android:textSize="16sp"
         android:textStyle="bold"
         android:visibility="gone"
-        app:layout_constraintBottom_toTopOf="@id/widgetMusica"
+        app:layout_constraintBottom_toTopOf="@id/contenedorAcciones"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/contenedorPerfiles"
         app:layout_constraintVertical_bias="0" />
 
-    <!-- Barra inferior: música, administración de perfiles y controles -->
+    <!-- Barra inferior: acciones de administración y configuración -->
     <LinearLayout
-        android:id="@+id/widgetMusica"
+        android:id="@+id/contenedorAcciones"
         android:layout_width="0dp"
-        android:layout_height="88dp"
+        android:layout_height="72dp"
         android:layout_marginHorizontal="48dp"
         android:layout_marginBottom="28dp"
         android:background="@drawable/bg_controles_musica"
-        android:gravity="center_vertical"
+        android:gravity="center"
         android:orientation="horizontal"
         android:paddingHorizontal="22dp"
         android:alpha="0"
@@ -287,66 +238,11 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
 
-        <ImageView
-            android:id="@+id/iconoMusica"
-            android:layout_width="54dp"
-            android:layout_height="54dp"
-            android:src="@drawable/ic_music_note"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:clickable="true"
-            android:focusable="true"
-            android:padding="6dp"
-            android:scaleType="fitCenter" />
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="54dp"
-            android:layout_weight="1"
-            android:layout_marginStart="16dp"
-            android:layout_marginEnd="18dp"
-            android:gravity="center_vertical"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/txtCancion"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="26dp"
-                android:ellipsize="marquee"
-                android:focusable="true"
-                android:focusableInTouchMode="true"
-                android:fontFamily="@font/montserrat"
-                android:gravity="center_vertical"
-                android:includeFontPadding="false"
-                android:marqueeRepeatLimit="marquee_forever"
-                android:maxLines="1"
-                android:text="Esperando música..."
-                android:textColor="#FFFFFF"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/txtArtista"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="20dp"
-                android:layout_marginTop="2dp"
-                android:visibility="gone"
-                android:fontFamily="@font/montserrat"
-                android:gravity="center_vertical"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textColor="#99FFFFFF"
-                android:textSize="12sp" />
-
-        </LinearLayout>
-
         <TextView
             android:id="@+id/adminPerfiles"
             android:layout_width="190dp"
             android:layout_height="54dp"
-            android:layout_marginHorizontal="12dp"
+            android:layout_marginEnd="12dp"
             android:alpha="1"
             android:background="@drawable/bg_action_btn"
             android:clickable="true"
@@ -360,29 +256,10 @@
             android:textStyle="bold" />
 
         <ImageButton
-            android:id="@+id/btnMusicaAnterior"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:padding="10dp"
-            android:src="@android:drawable/ic_media_previous"
-            app:tint="#FFFFFF" />
-
-        <ImageButton
-            android:id="@+id/btnMusicaSiguiente"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:padding="10dp"
-            android:src="@android:drawable/ic_media_next"
-            app:tint="#FFFFFF" />
-
-        <ImageButton
             android:id="@+id/btnConfiguracion"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:layout_marginStart="12dp"
             android:padding="12dp"
             android:src="@drawable/ic_gear"
             app:tint="#FFFFFF" />

@@ -1,9 +1,7 @@
 package com.ruben.launcherruby.ui.activities
 
-import android.Manifest
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
 import android.graphics.Outline
 import android.os.Bundle
 import android.view.View
@@ -12,38 +10,28 @@ import android.view.WindowManager
 import android.widget.ImageView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityMainBinding
 import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
 import com.ruben.launcherruby.core.startup.SharedPreferencesProfileSessionStore
 import com.ruben.launcherruby.ui.common.image.ImageDecode
-import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
-import com.ruben.launcherruby.core.prefs.getSafeFloat
 import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
-import com.ruben.launcherruby.features.weather.WeatherManager
-import com.ruben.launcherruby.ui.main.location.AndroidSpeedLocationSource
-import com.ruben.launcherruby.ui.main.location.MainSpeedController
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchController
 import com.ruben.launcherruby.ui.main.profile.MainProfilePhotoController
 import com.ruben.launcherruby.ui.main.profile.ProfileLaunchGate
 import com.ruben.launcherruby.ui.main.profile.ProfilePhotoSlot
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.ceil
@@ -66,14 +54,8 @@ class MainActivity : AppCompatActivity() {
     private val fmtDiaSemana by lazy { SimpleDateFormat("EEEE", Locale.getDefault()) }
     private val fmtMes       by lazy { SimpleDateFormat("MMMM",    Locale.getDefault()) }
 
-    private var speedController: MainSpeedController? = null
-    private lateinit var musicManager: MusicManager
-    private lateinit var weatherManager: WeatherManager
     private lateinit var profilePhotoController: MainProfilePhotoController
-    private var velocimetroVisible = true
     private var autoLaunchJob: Job? = null
-    private var ultimoPaqueteIconoMusica: String? = null
-    private var iconJob: Job? = null
     private lateinit var profileLaunchController: MainProfileLaunchController
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,7 +113,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun cerrarSesionDesdeLauncher(showToast: Boolean) {
         cancelarNavegacionPendiente()
-        detenerGPS()
         profileSessionCoordinator.clear()
         if (showToast) {
             AlertUtils.show(this, "Sesión cerrada")
@@ -144,9 +125,6 @@ class MainActivity : AppCompatActivity() {
         if (!::binding.isInitialized) return
         window.ocultarBarrasSistema()
         animando = false
-        velocimetroVisible = prefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)
-        binding.txtVelocidad.visibility = if (velocimetroVisible) View.VISIBLE else View.GONE
-        iniciarGPSSiTienePermiso()
 
         if (esPrimerInicio) {
             esPrimerInicio = false
@@ -158,33 +136,13 @@ class MainActivity : AppCompatActivity() {
         cargarDatos()
         actualizarFecha()
         aplicarTemaGlobal()
-        if (::musicManager.isInitialized) musicManager.iniciar()
-        if (::weatherManager.isInitialized) {
-            weatherManager.refrescarPreferencias()
-            weatherManager.pedirConPrefs()
-        }
     }
 
-    override fun onPause() { super.onPause(); cancelarNavegacionPendiente(); detenerGPS() }
+    override fun onPause() { super.onPause(); cancelarNavegacionPendiente() }
     override fun onStop()  { super.onStop(); cancelarNavegacionPendiente() }
-
-    private fun detenerGPS() {
-        speedController?.stop()
-    }
-
-    private fun observarFlujosDeDatos() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { musicManager.state.collectLatest { onMusicStateChanged(it) } }
-                launch { weatherManager.state.collectLatest { onWeatherChanged(it) } }
-            }
-        }
-    }
 
     override fun onDestroy() {
         cancelarNavegacionPendiente()
-        iconJob?.cancel()
-        iconJob = null
         if (::binding.isInitialized) {
             pararRespiracion()
         } else {
@@ -192,72 +150,10 @@ class MainActivity : AppCompatActivity() {
             animadorRespiracion = null
             respirandoActivo = false
         }
-        if (::musicManager.isInitialized)   musicManager.liberar()
-        if (::weatherManager.isInitialized) weatherManager.liberar()
-        detenerGPS()
-        speedController = null
 
         if (::profilePhotoController.isInitialized) profilePhotoController.release()
 
         super.onDestroy()
-    }
-
-    private fun onWeatherChanged(state: WeatherManager.WeatherState) {
-        if (::binding.isInitialized) {
-            val climaStr = "🌍 ${state.textoCorto}"
-            binding.txtTiempo.text = climaStr
-        }
-    }
-
-    private fun onMusicStateChanged(state: MusicManager.MusicState) {
-        if (!::binding.isInitialized) return
-        actualizarTextoMusica(state)
-        actualizarIconoMusica(state.paqueteApp)
-    }
-
-    private fun actualizarIconoMusica(paqueteApp: String) {
-        if (paqueteApp == ultimoPaqueteIconoMusica) return
-        ultimoPaqueteIconoMusica = paqueteApp
-        iconJob?.cancel()
-        when {
-            paqueteApp.contains("deezer") -> {
-                binding.iconoMusica.setImageResource(R.drawable.ic_deezer)
-                binding.iconoMusica.imageTintList = null
-            }
-            paqueteApp.contains("spotify") -> {
-                binding.iconoMusica.setImageResource(R.drawable.ic_spotify)
-                binding.iconoMusica.imageTintList = null
-            }
-            paqueteApp.isNotEmpty() -> {
-                iconJob = lifecycleScope.launch {
-                    val paquete = paqueteApp
-                    val icono = withContext(DispatcherProvider.io) {
-                        runCatching { packageManager.getApplicationIcon(paquete) }.getOrNull()
-                    }
-                    if (!isDestroyed && paquete == musicManager.state.value.paqueteApp) {
-                        if (icono != null) {
-                            binding.iconoMusica.setImageDrawable(icono)
-                            binding.iconoMusica.imageTintList = null
-                        } else {
-                            binding.iconoMusica.setImageResource(android.R.drawable.ic_media_play)
-                        }
-                    }
-                }
-            }
-            else -> {
-                binding.iconoMusica.setImageResource(R.drawable.ic_music_note)
-                binding.iconoMusica.imageTintList = null
-            }
-        }
-    }
-
-    private fun actualizarTextoMusica(state: MusicManager.MusicState) {
-        val titulo = state.titulo.trim()
-        val artista = state.artista.trim()
-
-        binding.txtCancion.text = titulo.ifEmpty { getString(R.string.esperando_musica) }
-        binding.txtArtista.text = artista
-        binding.txtArtista.visibility = if (artista.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun inflarUI() {
@@ -267,18 +163,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
         window.setBackgroundDrawable(null)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Main.contentView.ready")
-        if (!::musicManager.isInitialized) {
-            // FIX-CTX-LEAK: applicationContext, no `this`. MusicManager registra un listener
-            // en el MediaSessionManager de proceso; pasar la Activity la pinnearía.
-            musicManager   = MusicManager(applicationContext, profilePrefs)
-            weatherManager = WeatherManager(applicationContext, profilePrefs)
-            observarFlujosDeDatos()
-        }
-        iniciarGPSSiTienePermiso()
-        weatherManager.pedirConPrefs()
         configurarUI()
-        binding.txtCancion.isSelected = true
-        binding.txtArtista.isSelected = true
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Main.ui.ready")
     }
 
@@ -301,7 +186,7 @@ class MainActivity : AppCompatActivity() {
             tema,
             binding.animatedBgMain,
             if (wallpaperActivo) null else binding.backgroundGradient,
-            listOf(binding.txtVelocidad, binding.txtTiempo)
+            emptyList()
         )
         if (motionConfig().ambient) {
             binding.animatedBgMain.reanudarAnimador()
@@ -325,9 +210,6 @@ class MainActivity : AppCompatActivity() {
         binding.btnRuben.setOnClickListener {
             beginProfileSelection(it, binding.btnPapa, binding.glowRuben, "RUBEN")
         }
-        binding.iconoMusica.setOnClickListener { musicManager.togglePlayPause() }
-        binding.btnMusicaAnterior.setOnClickListener { musicManager.anterior() }
-        binding.btnMusicaSiguiente.setOnClickListener { musicManager.siguiente() }
         binding.adminPerfiles.setOnClickListener {
             cancelarNavegacionPendiente()
             startActivity(Intent(this, AdminActivity::class.java))
@@ -354,7 +236,7 @@ class MainActivity : AppCompatActivity() {
         binding.bloqueInfo.alpha = 1f; binding.bloqueInfo.translationY = 0f
         binding.reloj.alpha = 1f
         binding.fecha.alpha = 1f
-        binding.widgetMusica.alpha = 1f; binding.widgetMusica.translationY = 0f
+        binding.contenedorAcciones.alpha = 1f; binding.contenedorAcciones.translationY = 0f
         binding.txtAutoLaunchCountdown.visibility = View.GONE
         pararRespiracion()
     }
@@ -364,7 +246,7 @@ class MainActivity : AppCompatActivity() {
             binding.btnPapa.translationX = 0f; binding.btnPapa.alpha = 1f
             binding.btnRuben.translationX = 0f; binding.btnRuben.alpha = 1f
             binding.bloqueInfo.translationY = 0f; binding.bloqueInfo.alpha = 1f
-            binding.widgetMusica.translationY = 0f; binding.widgetMusica.alpha = 1f
+            binding.contenedorAcciones.translationY = 0f; binding.contenedorAcciones.alpha = 1f
             iniciarCuentaAtrasAutoLaunch()
             return
         }
@@ -372,13 +254,13 @@ class MainActivity : AppCompatActivity() {
         binding.btnRuben.translationX =  300f; binding.btnRuben.alpha = 0f
 
         binding.bloqueInfo.translationY = -50f; binding.bloqueInfo.alpha = 0f
-        binding.widgetMusica.translationY = 50f; binding.widgetMusica.alpha = 0f
+        binding.contenedorAcciones.translationY = 50f; binding.contenedorAcciones.alpha = 0f
 
         binding.btnPapa.animate().translationX(0f).alpha(1f).setDuration(500).start()
         binding.btnRuben.animate().translationX(0f).alpha(1f).setDuration(500).setStartDelay(80).start()
 
         binding.bloqueInfo.animate().translationY(0f).alpha(1f).setDuration(600).setStartDelay(200).start()
-        binding.widgetMusica.animate().translationY(0f).alpha(1f).setDuration(600).setStartDelay(300).start()
+        binding.contenedorAcciones.animate().translationY(0f).alpha(1f).setDuration(600).setStartDelay(300).start()
 
         iniciarRespiracion()
         iniciarCuentaAtrasAutoLaunch()
@@ -549,37 +431,6 @@ class MainActivity : AppCompatActivity() {
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Main.profileLaunch:$perfil")
         cancelarAutoLaunchCountdown()
         profileLaunchController.launchProfile(perfil, activateSession = true)
-    }
-
-    private fun iniciarGPSSiTienePermiso() {
-        if (
-            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            detenerGPS()
-            return
-        }
-
-        val controller = speedController ?: MainSpeedController(
-            AndroidSpeedLocationSource(applicationContext)
-        ).also { speedController = it }
-        controller.start(
-            enabled = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true),
-            visible = velocimetroVisible,
-            onSpeedText = { speedText ->
-                if (::binding.isInitialized && !isFinishing && !isDestroyed) {
-                    binding.txtVelocidad.text = speedText
-                }
-            },
-            intervalMs = prefs.getLong(
-                Prefs.Key.GPS_INTERVALO_MS,
-                Prefs.Default.GPS_INTERVALO
-            ).coerceIn(1_000L, 10_000L),
-            minDistanceMeters = prefs.getSafeFloat(
-                Prefs.Key.GPS_DISTANCIA_M,
-                Prefs.Default.GPS_DISTANCIA
-            ).coerceIn(0f, 50f)
-        )
     }
 
     private fun cargarDatos() {
