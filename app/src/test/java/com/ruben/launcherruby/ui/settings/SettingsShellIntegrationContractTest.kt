@@ -25,6 +25,9 @@ class SettingsShellIntegrationContractTest {
     private val imageController = File(
         "src/main/java/com/ruben/launcherruby/ui/settings/SettingsImageController.kt"
     ).readText()
+    private val userController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsUserController.kt"
+    ).readText()
 
     @Test
     fun activityDelegatesSidebarAndConnectionsLifecycle() {
@@ -171,6 +174,52 @@ class SettingsShellIntegrationContractTest {
             "SettingsNavigationPolicy.restore(",
             "SettingsNestedNavigationPolicy.restore(",
             "mostrarRuta(route, nestedTab)"
+        )
+    }
+
+    @Test
+    fun profileAdminResultRefreshesActiveUserTabAndUsesControllerCallback() {
+        val profileAdminLauncher =
+            "registerForActivityResult(ActivityResultContracts.StartActivityForResult())"
+        assertEquals(
+            "SettingsActivity must register a profile-admin result launcher",
+            1,
+            KotlinSourceContract.occurrences(activity, profileAdminLauncher)
+        )
+
+        val resultCallback = KotlinSourceContract.rawLambdaBodyAfter(
+            activity,
+            profileAdminLauncher
+        )
+        assertOrdered(
+            normalizeWhitespace(resultCallback),
+            "tabHostController.invalidate(\"user_profile\")",
+            "ultimaSeccion == SettingsSection.USER.key",
+            "mostrarSeccionUser()"
+        )
+
+        assertFalse(
+            "SettingsUserController must not construct or import AdminActivity",
+            userController.contains("AdminActivity")
+        )
+        val callbackNames = Regex(
+            "private val (\\w+):\\s*\\(\\)\\s*->\\s*Unit"
+        ).findAll(userController).map { it.groupValues[1] }.toList()
+        assertTrue(
+            "SettingsUserController must accept a zero-argument admin callback",
+            callbackNames.isNotEmpty()
+        )
+        val openProfileAdmin = KotlinSourceContract.rawMethodBody(
+            userController,
+            "openProfileAdmin"
+        )
+        assertFalse(
+            "openProfileAdmin must delegate instead of starting an Activity",
+            openProfileAdmin.contains("context.startActivity")
+        )
+        assertTrue(
+            "openProfileAdmin must invoke its admin callback",
+            callbackNames.any { openProfileAdmin.contains("$it()") }
         )
     }
 

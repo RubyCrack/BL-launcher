@@ -8,7 +8,6 @@ import android.graphics.Color
 import android.widget.ImageView
 import androidx.core.content.edit
 import com.ruben.launcherruby.R
-import com.ruben.launcherruby.ui.activities.AdminActivity
 import com.ruben.launcherruby.ui.activities.MainActivity
 import com.ruben.launcherruby.databinding.TabUserProfileBinding
 import com.ruben.launcherruby.core.startup.BootSessionPolicy
@@ -21,7 +20,8 @@ class SettingsUserController(
     private val prefs: SharedPreferences,
     private val profilePrefs: ProfilePrefsManager,
     private val loadImage: (String, ImageView) -> Unit,
-    private val dp: (Int) -> Int
+    private val dp: (Int) -> Int,
+    private val onOpenProfileAdmin: () -> Unit
 ) {
 
     fun bind(tabBinding: TabUserProfileBinding) {
@@ -107,6 +107,6 @@ class SettingsUserController(
     }
 
     private fun openProfileAdmin() {
-        context.startActivity(Intent(context, AdminActivity::class.java))
+        onOpenProfileAdmin()
     }
 }

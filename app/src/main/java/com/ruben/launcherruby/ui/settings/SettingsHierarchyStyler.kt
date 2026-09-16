@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
@@ -97,7 +96,7 @@ internal class SettingsHierarchyStyler(
             return
         }
         if (textView.tag == SETTINGS_PERMISSION_GRANTED_TAG || textView.tag == SETTINGS_PERMISSION_PENDING_TAG) {
-            applyManagedTextColor(
+            controls.applyManagedTextColor(
                 textView,
                 SettingsPalettePolicy.permissionStatusColor(
                     profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME),
@@ -107,7 +106,7 @@ internal class SettingsHierarchyStyler(
             return
         }
         if (textView.tag == TAG_DANGER_TEXT) {
-            applyManagedTextColor(
+            controls.applyManagedTextColor(
                 textView,
                 SettingsPalettePolicy.dangerColor(
                     profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
@@ -128,7 +127,7 @@ internal class SettingsHierarchyStyler(
             } else {
                 palette.textPrimary
             }
-            applyManagedTextColor(
+            controls.applyManagedTextColor(
                 textView,
                 Color.argb(
                     alpha.coerceAtLeast(LIGHT_ALPHA_MIN),
@@ -138,14 +137,7 @@ internal class SettingsHierarchyStyler(
                 )
             )
         } else if (isManagedLightTextColor(actual)) {
-            applyManagedTextColor(textView, Color.argb(alpha, 255, 255, 255))
-        }
-    }
-
-    private fun applyManagedTextColor(textView: TextView, color: Int) {
-        textView.setTextColor(color)
-        if (textView.compoundDrawablesRelative.any { it != null }) {
-            textView.compoundDrawableTintList = ColorStateList.valueOf(color)
+            controls.applyManagedTextColor(textView, Color.argb(alpha, 255, 255, 255))
         }
     }
 

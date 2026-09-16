@@ -3,7 +3,6 @@ package com.ruben.launcherruby.ui.settings
 import java.io.File
 import org.junit.Test
 import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertExactDirectStatements
-import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertExactSignature
 import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertNoTokens
 import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertOnlyMutations
 import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertOrdered
@@ -132,10 +131,10 @@ class SettingsHierarchyStylerContractTest {
             "textView.setTextColor(controls.sectionTabTextColor(textView.isSelected))",
             "return",
             "if (textView.tag == SETTINGS_PERMISSION_GRANTED_TAG || textView.tag == SETTINGS_PERMISSION_PENDING_TAG)",
-            "applyManagedTextColor(textView, SettingsPalettePolicy.permissionStatusColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), textView.tag == SETTINGS_PERMISSION_GRANTED_TAG))",
+            "controls.applyManagedTextColor(textView, SettingsPalettePolicy.permissionStatusColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), textView.tag == SETTINGS_PERMISSION_GRANTED_TAG))",
             "return",
             "if (textView.tag == TAG_DANGER_TEXT)",
-            "applyManagedTextColor(textView, SettingsPalettePolicy.dangerColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)))",
+            "controls.applyManagedTextColor(textView, SettingsPalettePolicy.dangerColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)))",
             "return",
             "if (preserveSurfaceText) return",
             "if (textView.background != null) return",
@@ -152,33 +151,9 @@ class SettingsHierarchyStylerContractTest {
     }
 
     @Test
-    fun managedTextColorSetsTextAndCompoundDrawableTintOnlyWhenDrawableExists() {
-        assertTokensOnce(source, "import android.content.res.ColorStateList")
-        assertTokensOnce(source, "private fun applyManagedTextColor")
-        assertExactSignature(
-            source,
-            "applyManagedTextColor",
-            "fun applyManagedTextColor(textView: TextView, color: Int)"
-        )
-
-        val body = method("applyManagedTextColor")
-
-        assertOrdered(
-            body,
-            "textView.setTextColor(color)",
-            "if (textView.compoundDrawablesRelative.any { it != null })",
-            "textView.compoundDrawableTintList = ColorStateList.valueOf(color)"
-        )
-        assertOnlyMutations(
-            body,
-            "textView.setTextColor(",
-            "textView.setTextColor(color)"
-        )
-        assertOnlyMutations(
-            body,
-            "textView.compoundDrawableTintList =",
-            "textView.compoundDrawableTintList = ColorStateList.valueOf(color)"
-        )
+    fun hierarchyDelegatesManagedTextColorMutationToControlStyler() {
+        assertNoTokens(source, "import android.content.res.ColorStateList")
+        assertNoTokens(source, "private fun applyManagedTextColor")
     }
 
     @Test
@@ -194,17 +169,17 @@ class SettingsHierarchyStylerContractTest {
             "palette.textSecondary",
             "else",
             "palette.textPrimary",
-            "applyManagedTextColor(textView, Color.argb(alpha.coerceAtLeast(LIGHT_ALPHA_MIN), Color.red(base), Color.green(base), Color.blue(base)))",
+            "controls.applyManagedTextColor(textView, Color.argb(alpha.coerceAtLeast(LIGHT_ALPHA_MIN), Color.red(base), Color.green(base), Color.blue(base)))",
             "else if (isManagedLightTextColor(actual))",
-            "applyManagedTextColor(textView, Color.argb(alpha, 255, 255, 255))"
+            "controls.applyManagedTextColor(textView, Color.argb(alpha, 255, 255, 255))"
         )
         assertOnlyMutations(
             body,
-            "applyManagedTextColor(",
-            "applyManagedTextColor(textView, SettingsPalettePolicy.permissionStatusColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), textView.tag == SETTINGS_PERMISSION_GRANTED_TAG))",
-            "applyManagedTextColor(textView, SettingsPalettePolicy.dangerColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)))",
-            "applyManagedTextColor(textView, Color.argb(alpha.coerceAtLeast(LIGHT_ALPHA_MIN), Color.red(base), Color.green(base), Color.blue(base)))",
-            "applyManagedTextColor(textView, Color.argb(alpha, 255, 255, 255))"
+            "controls.applyManagedTextColor(",
+            "controls.applyManagedTextColor(textView, SettingsPalettePolicy.permissionStatusColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), textView.tag == SETTINGS_PERMISSION_GRANTED_TAG))",
+            "controls.applyManagedTextColor(textView, SettingsPalettePolicy.dangerColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)))",
+            "controls.applyManagedTextColor(textView, Color.argb(alpha.coerceAtLeast(LIGHT_ALPHA_MIN), Color.red(base), Color.green(base), Color.blue(base)))",
+            "controls.applyManagedTextColor(textView, Color.argb(alpha, 255, 255, 255))"
         )
     }
 

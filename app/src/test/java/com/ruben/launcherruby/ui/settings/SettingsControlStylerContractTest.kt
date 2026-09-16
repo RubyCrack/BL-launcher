@@ -4,6 +4,7 @@ import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertExactDirectStatements
+import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertExactSignature
 import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertOnlyMutations
 import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertOrdered
 import com.ruben.launcherruby.ui.settings.StylingSourceContractAssertions.assertTokensOnce
@@ -279,6 +280,35 @@ class SettingsControlStylerContractTest {
             "applyPressedFeedback(view)"
         )
         assertTokensOnce(contrast, "applyPressedFeedback(view)")
+    }
+
+    @Test
+    fun managedTextColorSetsTextAndCompoundDrawableTintOnlyWhenDrawableExists() {
+        assertTokensOnce(source, "internal fun applyManagedTextColor")
+        assertExactSignature(
+            source,
+            "applyManagedTextColor",
+            "fun applyManagedTextColor(textView: TextView, color: Int)"
+        )
+
+        val body = method("applyManagedTextColor")
+
+        assertOrdered(
+            body,
+            "textView.setTextColor(color)",
+            "if (textView.compoundDrawablesRelative.any { it != null })",
+            "textView.compoundDrawableTintList = ColorStateList.valueOf(color)"
+        )
+        assertOnlyMutations(
+            body,
+            "textView.setTextColor(",
+            "textView.setTextColor(color)"
+        )
+        assertOnlyMutations(
+            body,
+            "textView.compoundDrawableTintList =",
+            "textView.compoundDrawableTintList = ColorStateList.valueOf(color)"
+        )
     }
 
     @Test

@@ -140,7 +140,10 @@ class SettingsActivity : AppCompatActivity() {
             prefs,
             profilePrefs,
             settingsImageController::loadImageAsync,
-            settingsUiStyler::dp
+            settingsUiStyler::dp,
+            onOpenProfileAdmin = {
+                profileAdminLauncher.launch(Intent(this, AdminActivity::class.java))
+            }
         )
     }
     private val settingsDisplayController by lazy {
@@ -306,6 +309,14 @@ class SettingsActivity : AppCompatActivity() {
             AlertUtils.show(this, "No se pudo guardar el acceso a la carpeta")
         }
     }
+
+    private val profileAdminLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            tabHostController.invalidate("user_profile")
+            if (ultimaSeccion == SettingsSection.USER.key) {
+                mostrarSeccionUser()
+            }
+        }
 
     private fun elegirCarpetaCanLog() {
         pickCanLogFolder.launch(null)

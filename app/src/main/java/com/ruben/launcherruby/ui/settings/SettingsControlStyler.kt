@@ -167,6 +167,13 @@ internal class SettingsControlStyler(
         applyPressedFeedback(view)
     }
 
+    internal fun applyManagedTextColor(textView: TextView, color: Int) {
+        textView.setTextColor(color)
+        if (textView.compoundDrawablesRelative.any { it != null }) {
+            textView.compoundDrawableTintList = ColorStateList.valueOf(color)
+        }
+    }
+
     private fun applyPressedFeedback(view: View) {
         if (!view.isClickable) return
         if (view !is ViewGroup) return
