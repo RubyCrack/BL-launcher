@@ -51,14 +51,30 @@ class HomeThermalBudgetControllerTest {
     }
 
     @Test
-    fun freshGpsSpeedIsUsedButStaleGpsSpeedIsIgnored() {
+    fun validTelemetryZeroRepresentsStoppedEvenWhenGpsIsMoving() {
+        val recorder = Recorder(
+            reduceMotion = true,
+            nowMs = 10_000L,
+            gps = GpsSpeedSnapshot(lastFixAtMs = 8_000L, speedKmh = 50)
+        )
+        val controller = recorder.controller()
+
+        controller.onSpeedChanged(0)
+
+        assertFalse(controller.motionSuppressedBySpeed)
+        assertEquals(1, recorder.restoreCount)
+        assertEquals(0, recorder.calmCount)
+    }
+
+    @Test
+    fun unknownTelemetryUsesFreshGpsButStaleGpsDoesNotChangeDecision() {
         val fresh = Recorder(
             reduceMotion = true,
             nowMs = 10_000L,
             gps = GpsSpeedSnapshot(lastFixAtMs = 8_000L, speedKmh = 50)
         )
         val freshController = fresh.controller()
-        freshController.onSpeedChanged(0)
+        freshController.onSpeedChanged(null)
         assertTrue(freshController.motionSuppressedBySpeed)
 
         val stale = Recorder(
@@ -67,8 +83,23 @@ class HomeThermalBudgetControllerTest {
             gps = GpsSpeedSnapshot(lastFixAtMs = 8_000L, speedKmh = 50)
         )
         val staleController = stale.controller()
-        staleController.onSpeedChanged(0)
+        staleController.onSpeedChanged(null)
         assertFalse(staleController.motionSuppressedBySpeed)
+        assertEquals(0, stale.restoreCount)
+        assertEquals(0, stale.calmCount)
+    }
+
+    @Test
+    fun unknownTelemetryWithoutGpsPreservesPreviousSuppression() {
+        val recorder = Recorder(reduceMotion = true, nowMs = 10_000L)
+        val controller = recorder.controller()
+
+        controller.onSpeedChanged(50)
+        controller.onSpeedChanged(null)
+
+        assertTrue(controller.motionSuppressedBySpeed)
+        assertEquals(1, recorder.calmCount)
+        assertEquals(0, recorder.restoreCount)
     }
 
     @Test

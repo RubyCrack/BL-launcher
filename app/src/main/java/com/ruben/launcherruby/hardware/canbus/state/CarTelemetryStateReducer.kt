@@ -77,6 +77,8 @@ internal object CarTelemetryStateReducer {
                 frenoActivo = CarTelemetryManager.UNKNOWN_INT,
                 temperaturaExterior = CarTelemetryManager.UNKNOWN_INT,
                 puertaAbierta = CarTelemetryManager.UNKNOWN_INT,
+                doorMask = CarTelemetryManager.UNKNOWN_INT,
+                lightMask = CarTelemetryManager.UNKNOWN_INT,
                 rangeKm = CarTelemetryManager.UNKNOWN_INT,
                 tempHvacConductor = CarTelemetryManager.UNKNOWN_FLOAT,
                 canRpm = CarTelemetryManager.UNKNOWN_INT,

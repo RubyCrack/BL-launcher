@@ -16,6 +16,10 @@ object HomeTelemetryFormatter {
     fun formatRange(rangeKm: Int): String =
         if (isKnownTelemetry(rangeKm) && rangeKm >= 0) "$rangeKm km" else "--"
 
+    /** Velocidad CAN/OBD. Cero es detenido; null o negativo significa sin muestra válida. */
+    fun formatSpeed(speedKmh: Int?): String =
+        if (speedKmh != null && speedKmh >= 0) speedKmh.toString() else "--"
+
     /** Distancia del ordenador de viaje (TripComputer), en km con 1 decimal. */
     fun formatTripDistance(km: Double): String =
         String.format(Locale.US, "%.1f", km)

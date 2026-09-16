@@ -79,6 +79,18 @@ class CarTelemetryStateReducerTest {
     }
 
     @Test
+    fun missingVehicleSpeedHasNoSnapshot() {
+        val snapshot = CarTelemetryStateReducer.resolveSpeedSnapshot(
+            state = CarTelemetryManager.CarState(),
+            source = CarTelemetryManager.SOURCE_AUTO,
+            lastCanDriveEventMs = 1_000L,
+            lastObdSpeedEventMs = 1_000L
+        )
+
+        assertEquals(null, snapshot)
+    }
+
+    @Test
     fun obdSpeedExpiresWhileOtherObdPidsRemainLive() {
         val expired = CarTelemetryStateReducer.applyTimeouts(
             state = populatedState(),
@@ -112,6 +124,8 @@ class CarTelemetryStateReducerTest {
         assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.canRpm)
         assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.canSpeed)
         assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.lucesEncendidas)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.doorMask)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.lightMask)
         assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.temperaturaExterior)
         assertTrue(expired.tempHvacConductor.isNaN())
     }
@@ -146,6 +160,53 @@ class CarTelemetryStateReducerTest {
         assertEquals(50, expired.velocidad)
     }
 
+    @Test
+    fun resumeFreshnessKeepsRetainedSourcesAliveUntilTheTimeoutBoundary() {
+        val state = populatedState()
+
+        val retained = CarTelemetryStateReducer.applyTimeouts(
+            state = state,
+            source = CarTelemetryManager.SOURCE_AUTO,
+            nowMs = 19_999L,
+            lastCanEventMs = 10_000L,
+            lastCanDriveEventMs = 10_000L,
+            lastObdEventMs = 10_000L,
+            timeoutMs = 10_000L,
+            lastObdSpeedEventMs = 10_000L
+        )
+
+        assertFalse(retained.canTimedOut)
+        assertFalse(retained.obdTimedOut)
+        assertEquals(2_000, retained.rpm)
+        assertEquals(60, retained.velocidad)
+        assertEquals(22, retained.temperaturaExterior)
+        assertEquals(700, retained.rangeKm)
+    }
+
+    @Test
+    fun resumeFreshnessExpiresStaleDriveDataBeforeTheWatchdogInterval() {
+        val state = populatedState()
+
+        val expired = CarTelemetryStateReducer.applyTimeouts(
+            state = state,
+            source = CarTelemetryManager.SOURCE_AUTO,
+            nowMs = 20_000L,
+            lastCanEventMs = 10_000L,
+            lastCanDriveEventMs = 10_000L,
+            lastObdEventMs = 10_000L,
+            timeoutMs = 10_000L,
+            lastObdSpeedEventMs = 10_000L
+        )
+
+        assertTrue(expired.canTimedOut)
+        assertTrue(expired.obdTimedOut)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.canSpeed)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.obdSpeed)
+        assertEquals(0, expired.velocidad)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.temperaturaExterior)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.rangeKm)
+    }
+
     private fun stateWithDriveData() = CarTelemetryManager.CarState(
         canRpm = 1_500,
         canSpeed = 50,
@@ -161,6 +222,8 @@ class CarTelemetryStateReducerTest {
         frenoActivo = 1,
         temperaturaExterior = 22,
         puertaAbierta = 1,
+        doorMask = 1,
+        lightMask = 1,
         rangeKm = 700,
         tempHvacConductor = 21.5f,
         turboBoost = 1.2f,

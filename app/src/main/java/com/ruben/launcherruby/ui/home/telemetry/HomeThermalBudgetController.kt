@@ -75,15 +75,18 @@ class HomeThermalBudgetController(
         aplicarPresupuesto(level, restoreMotion = false)
     }
 
-    fun onSpeedChanged(velocidadCanObd: Int) {
-        // Sin telemetría CAN/OBD, usar GPS solo para la preferencia que reduce
-        // animaciones decorativas durante la conducción.
-        val speedForHmi = if (velocidadCanObd > 0) velocidadCanObd else {
+    fun onSpeedChanged(telemetrySpeedKmh: Int?) {
+        // Cero telemétrico es una muestra válida de vehículo detenido. Solo se consulta GPS
+        // cuando la fuente CAN/OBD está ausente; si tampoco hay fix reciente, se conserva la
+        // decisión anterior para no reactivar decoraciones tras una pérdida de señal.
+        val speedForHmi = telemetrySpeedKmh?.takeIf { it >= 0 } ?: run {
             val gps = currentGpsSpeed()
             val gpsFresca = gps.lastFixAtMs > 0L &&
                 elapsedRealtimeMs() - gps.lastFixAtMs < GPS_SPEED_TTL_MS
-            if (gpsFresca) gps.speedKmh else 0
+            gps.speedKmh.takeIf { gpsFresca && it >= 0 }
         }
+        if (speedForHmi == null) return
+
         motionSuppressedBySpeed =
             reduceMotionWhileDriving() && speedForHmi > REDUCE_MOTION_SPEED_THRESHOLD_KMH
         if (motionSuppressedBySpeed) {

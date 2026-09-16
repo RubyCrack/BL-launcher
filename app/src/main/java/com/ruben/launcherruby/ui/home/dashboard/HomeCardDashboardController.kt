@@ -119,10 +119,10 @@ class HomeCardDashboardController(
         }
     }
 
-    fun renderSweep(rpm: Int, speed: Int) {
+    fun renderSweep(rpm: Int, speed: Int?) {
         binding.txtRpmCard.text = rpm.toString()
         binding.tachoViewCard.setRpm(rpm)
-        views.txtVelocidad?.text = speed.toString()
+        views.txtVelocidad?.text = speed?.toString() ?: "--"
     }
 
     fun setSafetyMode(active: Boolean) {

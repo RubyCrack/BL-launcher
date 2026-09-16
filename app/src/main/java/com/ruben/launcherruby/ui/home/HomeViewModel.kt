@@ -74,6 +74,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         telemetryStatus: LauncherEventBus.TelemetryStatus,
         statusDetail: String
     ): TelemetryUiState {
+        // velocidad resuelta mantiene 0 como valor real de vehículo detenido y null como
+        // ausencia de una muestra CAN/OBD válida. No usar state.velocidad directamente:
+        // resolvePriorities usa 0 como valor de compatibilidad cuando ambas fuentes faltan.
+        val speedKmh = carManager.resolvedSpeedSnapshot(state)?.speedKmh
         val rpmText = if (state.rpm > 0) state.rpm.toString() else "--"
         val coolantText = if (HomeTelemetryFormatter.isKnownTelemetry(state.coolantTemp)) "${state.coolantTemp}°C" else "--"
         val loadText = if (!HomeTelemetryFormatter.isUnknownTelemetry(state.engineLoad)) "${state.engineLoad.toInt()}%" else "--"
@@ -93,14 +97,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             rpm = state.rpm,
             rpmText = rpmText,
             rpmBorderColor = resolveRpmBorderColor(state.rpm),
-            speedText = state.velocidad.toString(),
+            speedText = HomeTelemetryFormatter.formatSpeed(speedKmh),
             boostText = lastBoostText,
             coolantText = coolantText,
             loadText = loadText,
             voltageText = lastVoltageText,
             isTimeout = state.timeout,
             requiresWeatherFallback = state.timeout,
-            speed = state.velocidad,
+            speed = speedKmh,
             ambientTemp = state.temperaturaExterior,
             lightsMask = state.lucesEncendidas,
             doorsMask = state.puertaAbierta,

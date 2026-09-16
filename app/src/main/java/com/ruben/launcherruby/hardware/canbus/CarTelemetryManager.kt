@@ -158,8 +158,12 @@ class CarTelemetryManager(
     @Volatile private var lastObdSpeedEventMs: Long = 0L
 
     fun resolvedSpeedSnapshot(): VehicleSpeedSnapshot? =
+        resolvedSpeedSnapshot(currentState())
+
+    /** Resolves the supplied emission without observing a newer pending manager state. */
+    fun resolvedSpeedSnapshot(state: CarState): VehicleSpeedSnapshot? =
         CarTelemetryStateReducer.resolveSpeedSnapshot(
-            state = currentState(),
+            state = state,
             source = telemetrySource,
             lastCanDriveEventMs = lastCanDriveEventMs,
             lastObdSpeedEventMs = lastObdSpeedEventMs
@@ -216,10 +220,12 @@ class CarTelemetryManager(
             if (emitJob?.isActive == true) return
             emitJob = scope.launch {
                 delay(EMIT_FRAME_MS)
-                val next = synchronized(stateLock) {
-                    pendingState.also { pendingState = null }
-                } ?: return@launch
-                if (_state.value != next) _state.value = next
+                synchronized(stateLock) {
+                    pendingState?.let { next ->
+                        pendingState = null
+                        if (_state.value != next) _state.value = next
+                    }
+                }
             }
         }
     }
@@ -356,6 +362,7 @@ class CarTelemetryManager(
             if (receptorRegistrado) return
             if (!scope.isActive) scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
             refreshTelemetrySource()
+            reconcileTelemetryFreshness(android.os.SystemClock.elapsedRealtime())
             try {
                 connectionController.start()
             } catch (e: Exception) {
@@ -368,6 +375,38 @@ class CarTelemetryManager(
             if (initial != old) emitCoalesced(initial)
         }
     }
+
+    /**
+     * Reconciles the retained snapshot before reconnecting its sources.
+     *
+     * Home's ViewModel survives while the Activity is stopped, so the StateFlow can still
+     * contain the last sample when registration resumes. Use the same watchdog policy here,
+     * synchronously, and consume any coalesced source-refresh state before publishing. The
+     * state lock also prevents a refresh job that was already waiting to publish from writing
+     * its older snapshot after this boundary.
+     */
+    private fun reconcileTelemetryFreshness(nowMs: Long) {
+        synchronized(stateLock) {
+            val old = pendingState ?: _state.value
+            val reconciled = applyTelemetryTimeouts(old, nowMs)
+            pendingState = null
+            emitJob?.cancel()
+            emitJob = null
+            if (_state.value != reconciled) _state.value = reconciled
+        }
+    }
+
+    private fun applyTelemetryTimeouts(state: CarState, nowMs: Long): CarState =
+        CarTelemetryStateReducer.applyTimeouts(
+            state = state,
+            source = telemetrySource,
+            nowMs = nowMs,
+            lastCanEventMs = lastCanEventMs,
+            lastCanDriveEventMs = lastCanDriveEventMs,
+            lastObdEventMs = lastObdEventMs,
+            timeoutMs = SOURCE_TIMEOUT_MS,
+            lastObdSpeedEventMs = lastObdSpeedEventMs
+        )
 
     private fun isTorqueInstalled(): Boolean =
         appContext.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE) != null
@@ -443,16 +482,7 @@ class CarTelemetryManager(
     override fun onWatchdogTick(nowMs: Long) {
         val old = currentState()
         checkNativeCanHealth(nowMs)
-        val new = CarTelemetryStateReducer.applyTimeouts(
-            state = old,
-            source = telemetrySource,
-            nowMs = nowMs,
-            lastCanEventMs = lastCanEventMs,
-            lastCanDriveEventMs = lastCanDriveEventMs,
-            lastObdEventMs = lastObdEventMs,
-            timeoutMs = SOURCE_TIMEOUT_MS,
-            lastObdSpeedEventMs = lastObdSpeedEventMs
-        )
+        val new = applyTelemetryTimeouts(old, nowMs)
         if (new != old) emitCoalesced(new)
     }
 

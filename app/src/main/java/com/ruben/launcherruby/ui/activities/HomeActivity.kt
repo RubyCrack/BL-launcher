@@ -629,7 +629,7 @@ class HomeActivity : AppCompatActivity() {
     private val needleSweepController by lazy {
         HomeNeedleSweepController(
             applyValues = ::aplicarValoresSweep,
-            currentReading = { cacheRealTelemetryState?.let { NeedleSweepReading(it.rpm, it.speed) } },
+            currentReading = { cacheRealTelemetryState?.let { NeedleSweepReading(it.rpm, it.speed ?: 0) } },
             isHostDestroyed = { isDestroyed || isFinishing },
             onCompleted = {
                 perfDashboard?.invalidateSpeedCache()
@@ -638,7 +638,7 @@ class HomeActivity : AppCompatActivity() {
                 cacheRealTelemetryState?.let {
                     actualizarRpmVisual(it)
                     perfDashboard?.onTelemetry(it)
-                } ?: aplicarValoresSweep(0, 0)
+                } ?: aplicarValoresSweep(0, null)
             }
         )
     }
@@ -1614,7 +1614,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun actualizarRpmVisual(state: TelemetryUiState) {
         val ahora = android.os.SystemClock.uptimeMillis()
-        val telemetrySpeed = viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh
+        val telemetrySpeed = state.speed
         classicSpeedSource.onTelemetry(telemetrySpeed).let { update ->
             if (update.shouldRender) {
                 classicDashboard?.renderSpeed(update.speedKmh)
@@ -1637,9 +1637,9 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun aplicarValoresSweep(rpm: Int, speed: Int) {
+    private fun aplicarValoresSweep(rpm: Int, speed: Int?) {
         val rpmText = rpm.toString()
-        val speedText = speed.toString()
+        val speedText = speed?.toString() ?: "--"
 
         classicDashboard?.renderSpeed(speed)
         if (cardDashboard != null) cardDashboard?.renderSweep(rpm, speed)

@@ -134,8 +134,9 @@ class HomePerformanceDashboardController(
         }
 
         // Ordenador de viaje: integrado localmente desde la velocidad efectiva
-        // (CAN/OBD, ya resuelta en state.speed), sin PID nuevo. Tap en la tarjeta reinicia.
-        tripComputer.update(state.speed, android.os.SystemClock.elapsedRealtime())
+        // (CAN/OBD, ya resuelta en state.speed), sin PID nuevo. Una velocidad desconocida
+        // pausa la integración; cero sigue representando vehículo detenido.
+        tripComputer.update(state.speed ?: -1, android.os.SystemClock.elapsedRealtime())
         val tripDistText = HomeTelemetryFormatter.formatTripDistance(tripComputer.distanceKm)
         if (tripDistText != cacheTripDist) {
             binding.txtTripDistPerf.text = tripDistText

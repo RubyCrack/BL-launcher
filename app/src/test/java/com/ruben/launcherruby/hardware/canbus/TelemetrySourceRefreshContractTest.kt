@@ -17,6 +17,34 @@ class TelemetrySourceRefreshContractTest {
     }
 
     @Test
+    fun `registration reconciles retained freshness after source refresh and before connecting`() {
+        val source = source("hardware/canbus/CarTelemetryManager.kt")
+        val registrar = source.substringAfter("fun registrar()")
+            .substringBefore("private fun isTorqueInstalled")
+
+        assertTrue(
+            registrar.indexOf("refreshTelemetrySource()") <
+                registrar.indexOf("reconcileTelemetryFreshness(android.os.SystemClock.elapsedRealtime())")
+        )
+        assertTrue(
+            registrar.indexOf("reconcileTelemetryFreshness(android.os.SystemClock.elapsedRealtime())") <
+                registrar.indexOf("connectionController.start()")
+        )
+    }
+
+    @Test
+    fun `freshness boundary consumes pending state and cancels delayed publication`() {
+        val source = source("hardware/canbus/CarTelemetryManager.kt")
+        val helper = source.substringAfter("private fun reconcileTelemetryFreshness(nowMs: Long)")
+            .substringBefore("private fun applyTelemetryTimeouts")
+
+        assertTrue(helper.contains("pendingState = null"))
+        assertTrue(helper.contains("emitJob?.cancel()"))
+        assertTrue(helper.indexOf("pendingState = null") < helper.indexOf("emitJob?.cancel()"))
+        assertTrue(helper.indexOf("emitJob = null") < helper.indexOf("_state.value = reconciled"))
+    }
+
+    @Test
     fun `home refreshes telemetry source whenever it resumes`() {
         JavapBytecode.assertInOrder(
             JavapBytecode.method(

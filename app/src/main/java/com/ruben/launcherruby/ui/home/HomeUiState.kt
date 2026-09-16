@@ -17,7 +17,8 @@ data class TelemetryUiState(
     val isTimeout: Boolean = false,
     val requiresWeatherFallback: Boolean = false,
     // Raw values for side-effects (incremental migration)
-    val speed: Int = 0,
+    /** Velocidad CAN/OBD resuelta; null significa que no existe una muestra válida. */
+    val speed: Int? = null,
     val ambientTemp: Int = -1,
     val lightsMask: Int = -1,
     val doorsMask: Int = -1,
