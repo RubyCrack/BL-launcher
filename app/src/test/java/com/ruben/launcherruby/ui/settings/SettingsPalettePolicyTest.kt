@@ -47,7 +47,56 @@ class SettingsPalettePolicyTest {
         assertEquals(0xFF565963.toInt(), palette.sidebarSelection)
         assertEquals(0xFF454852.toInt(), palette.backSurface)
         assertEquals(0xFF252936.toInt(), palette.textPrimary)
-        assertEquals(0xFF626978.toInt(), palette.textSecondary)
+        assertEquals(0xFF4F5664.toInt(), palette.textSecondary)
+    }
+
+    @Test
+    fun `permission status colors cover light and dark states`() {
+        assertEquals(
+            0xFF176B35.toInt(),
+            SettingsPalettePolicy.permissionStatusColor("Light", granted = true)
+        )
+        assertEquals(
+            0xFFB3261E.toInt(),
+            SettingsPalettePolicy.permissionStatusColor("Light", granted = false)
+        )
+        assertEquals(
+            0xFF2DAE5A.toInt(),
+            SettingsPalettePolicy.permissionStatusColor("Dark", granted = true)
+        )
+        assertEquals(
+            0xFFE35A5A.toInt(),
+            SettingsPalettePolicy.permissionStatusColor("Dark", granted = false)
+        )
+    }
+
+    @Test
+    fun `permission status colors preserve the dark fallback`() {
+        listOf("Sky Glass", "Rose Dusk", "Arctic Drive", "Emerald Night", "Midnight Drive", null)
+            .forEach { theme ->
+                assertEquals(
+                    0xFF2DAE5A.toInt(),
+                    SettingsPalettePolicy.permissionStatusColor(theme, granted = true)
+                )
+                assertEquals(
+                    0xFFE35A5A.toInt(),
+                    SettingsPalettePolicy.permissionStatusColor(theme, granted = false)
+                )
+            }
+    }
+
+    @Test
+    fun `danger color uses light danger only for light theme`() {
+        assertEquals(0xFFB3261E.toInt(), SettingsPalettePolicy.dangerColor("Light"))
+        assertEquals(0xFFE35A5A.toInt(), SettingsPalettePolicy.dangerColor("Dark"))
+        assertEquals(0xFFE35A5A.toInt(), SettingsPalettePolicy.dangerColor("Sky Glass"))
+        assertEquals(0xFFE35A5A.toInt(), SettingsPalettePolicy.dangerColor(null))
+    }
+
+    @Test
+    fun `permission status tags stay stable for live theme recoloring`() {
+        assertEquals("settings_permission_granted", SETTINGS_PERMISSION_GRANTED_TAG)
+        assertEquals("settings_permission_pending", SETTINGS_PERMISSION_PENDING_TAG)
     }
 
     @Test

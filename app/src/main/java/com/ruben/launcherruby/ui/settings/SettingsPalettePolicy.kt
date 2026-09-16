@@ -1,5 +1,8 @@
 package com.ruben.launcherruby.ui.settings
 
+internal const val SETTINGS_PERMISSION_GRANTED_TAG = "settings_permission_granted"
+internal const val SETTINGS_PERMISSION_PENDING_TAG = "settings_permission_pending"
+
 data class SettingsPalette(
     val backgroundPrimary: Int,
     val backgroundSecondary: Int,
@@ -31,11 +34,21 @@ object SettingsPalettePolicy {
         sidebarSelection = 0xFF565963.toInt(),
         backSurface = 0xFF454852.toInt(),
         textPrimary = 0xFF252936.toInt(),
-        textSecondary = 0xFF626978.toInt()
+        textSecondary = 0xFF4F5664.toInt()
     )
 
     fun forTheme(themeName: String?): SettingsPalette? =
         LIGHT.takeIf { themeName == "Light" }
+
+    fun permissionStatusColor(themeName: String?, granted: Boolean): Int = when {
+        themeName == "Light" && granted -> 0xFF176B35.toInt()
+        themeName == "Light" -> 0xFFB3261E.toInt()
+        granted -> 0xFF2DAE5A.toInt()
+        else -> 0xFFE35A5A.toInt()
+    }
+
+    fun dangerColor(themeName: String?): Int =
+        if (themeName == "Light") 0xFFB3261E.toInt() else 0xFFE35A5A.toInt()
 
     fun segmentOptionStyle(themeName: String?, selected: Boolean): SettingsOptionStyle {
         val palette = forTheme(themeName)

@@ -9,16 +9,20 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="28dp">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Comandos del Sistema"
             android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:textSize="22sp"
             android:fontFamily="@font/montserrat"
             android:textStyle="bold"
+            android:includeFontPadding="false"
             android:layout_marginBottom="24dp" />
 
         <LinearLayout
@@ -33,14 +37,18 @@
                 android:text="Aplicaciones sin usar"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat" />
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false" />
             <TextView
                 android:id="@+id/memoryInactivityValue"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textColor="#AAFFFFFF"
                 android:textSize="15sp"
-                android:fontFamily="@font/montserrat" />
+                android:fontFamily="@font/montserrat"
+                android:layout_marginStart="@dimen/settings_space_md"
+                android:gravity="end"
+                android:includeFontPadding="false" />
         </LinearLayout>
 
         <LinearLayout
@@ -56,6 +64,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
                 android:drawableStart="@android:drawable/ic_menu_preferences"
                 android:drawableTint="#FFFFFF"
                 android:drawablePadding="16dp"
@@ -76,6 +85,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
                 android:drawableStart="@android:drawable/ic_menu_close_clear_cancel"
                 android:drawableTint="#FFFFFF"
                 android:drawablePadding="16dp"
@@ -96,6 +106,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
                 android:drawableStart="@android:drawable/ic_menu_rotate"
                 android:drawableTint="#FFFFFF"
                 android:drawablePadding="16dp"
@@ -108,6 +119,7 @@
             android:layout_marginBottom="12dp">
             <TextView
                 android:id="@+id/btnReset"
+                android:tag="settings_danger_text"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
@@ -116,6 +128,8 @@
                 android:textColor="#FF5252"
                 android:textSize="16sp"
                 android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
+                android:textStyle="bold"
                 android:drawableStart="@android:drawable/ic_menu_revert"
                 android:drawableTint="#FF5252"
                 android:drawablePadding="16dp"

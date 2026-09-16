@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -9,15 +8,20 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="28dp">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Permisos necesarios para el correcto funcionamiento de BlackBird."
-            android:textColor="#AAFFFFFF"
-            android:textSize="16sp"
+            android:text="Permisos del sistema"
+            android:textColor="#FFFFFF"
+            android:textSize="22sp"
             android:fontFamily="@font/montserrat"
+            android:textStyle="bold"
+            android:includeFontPadding="false"
             android:layout_marginBottom="24dp"/>
 
         <LinearLayout
@@ -27,13 +31,15 @@
             android:minWidth="48dp">
             <TextView android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:text="Acceso de uso" android:textColor="#FFFFFF"
-                android:textSize="18sp" android:textStyle="bold" android:fontFamily="@font/montserrat" />
-            <TextView android:id="@+id/estadoUsageAccess" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:text="●" android:textSize="22sp" />
+                android:textSize="18sp" android:textStyle="bold" android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false" />
+            <TextView android:id="@+id/estadoUsageAccess" android:layout_width="24dp"
+                android:layout_height="wrap_content" android:text="●" android:textSize="22sp"
+                android:gravity="center" android:includeFontPadding="false" />
             <TextView android:id="@+id/btnUsageAccess" android:layout_width="wrap_content"
-                android:layout_height="48dp" android:minWidth="48dp" android:layout_marginStart="16dp" android:text="Abrir"
+                android:layout_height="48dp" android:minWidth="48dp" android:layout_marginStart="@dimen/settings_space_md" android:text="Abrir"
                 android:gravity="center" android:paddingHorizontal="20dp" android:textColor="#AAFFFFFF"
-                android:background="@drawable/bg_toggle_container" />
+                android:background="@drawable/bg_toggle_container" android:includeFontPadding="false" />
         </LinearLayout>
 
         <LinearLayout
@@ -56,8 +62,7 @@
                     android:textSize="18sp"
                     android:fontFamily="@font/montserrat"
                     android:textStyle="bold"
-                    android:drawablePadding="8dp"
-                    app:drawableStartCompat="@drawable/ic_location" />
+                    android:includeFontPadding="false" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -66,27 +71,31 @@
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
-                    android:layout_marginTop="4dp"/>
+                    android:layout_marginTop="4dp"
+                    android:includeFontPadding="false"/>
             </LinearLayout>
 
             <TextView
                 android:id="@+id/estadoUbicacion"
-                android:layout_width="wrap_content"
+                android:layout_width="24dp"
                 android:layout_height="wrap_content"
                 android:text="●"
-                android:textSize="22sp"/>
+                android:textSize="22sp"
+                android:gravity="center"
+                android:includeFontPadding="false"/>
             <TextView
                 android:id="@+id/btnUbicacion"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
-                android:layout_marginStart="16dp"
+                android:layout_marginStart="@dimen/settings_space_md"
                 android:text="Activar"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
                 android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
@@ -105,11 +114,12 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="🎙️ Micrófono"
+                    android:text="Micrófono"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/montserrat"
-                    android:textStyle="bold"/>
+                    android:textStyle="bold"
+                    android:includeFontPadding="false"/>
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -117,26 +127,30 @@
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
-                    android:layout_marginTop="4dp"/>
+                    android:layout_marginTop="4dp"
+                    android:includeFontPadding="false"/>
             </LinearLayout>
             <TextView
                 android:id="@+id/estadoAudio"
-                android:layout_width="wrap_content"
+                android:layout_width="24dp"
                 android:layout_height="wrap_content"
                 android:text="●"
-                android:textSize="22sp"/>
+                android:textSize="22sp"
+                android:gravity="center"
+                android:includeFontPadding="false"/>
             <TextView
                 android:id="@+id/btnAudio"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
-                android:layout_marginStart="16dp"
+                android:layout_marginStart="@dimen/settings_space_md"
                 android:text="Activar"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
                 android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
@@ -155,11 +169,12 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="🔔 Notificaciones"
+                    android:text="Notificaciones"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/montserrat"
-                    android:textStyle="bold"/>
+                    android:textStyle="bold"
+                    android:includeFontPadding="false"/>
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -167,26 +182,30 @@
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
-                    android:layout_marginTop="4dp"/>
+                    android:layout_marginTop="4dp"
+                    android:includeFontPadding="false"/>
             </LinearLayout>
             <TextView
                 android:id="@+id/estadoNotificaciones"
-                android:layout_width="wrap_content"
+                android:layout_width="24dp"
                 android:layout_height="wrap_content"
                 android:text="●"
-                android:textSize="22sp"/>
+                android:textSize="22sp"
+                android:gravity="center"
+                android:includeFontPadding="false"/>
             <TextView
                 android:id="@+id/btnNotificaciones"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
-                android:layout_marginStart="16dp"
+                android:layout_marginStart="@dimen/settings_space_md"
                 android:text="Activar"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
                 android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
@@ -205,11 +224,12 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="🖼️ Imágenes"
+                    android:text="Imágenes"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/montserrat"
-                    android:textStyle="bold"/>
+                    android:textStyle="bold"
+                    android:includeFontPadding="false"/>
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -217,26 +237,30 @@
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
-                    android:layout_marginTop="4dp"/>
+                    android:layout_marginTop="4dp"
+                    android:includeFontPadding="false"/>
             </LinearLayout>
             <TextView
                 android:id="@+id/estadoImagenes"
-                android:layout_width="wrap_content"
+                android:layout_width="24dp"
                 android:layout_height="wrap_content"
                 android:text="●"
-                android:textSize="22sp"/>
+                android:textSize="22sp"
+                android:gravity="center"
+                android:includeFontPadding="false"/>
             <TextView
                 android:id="@+id/btnImagenes"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
-                android:layout_marginStart="16dp"
+                android:layout_marginStart="@dimen/settings_space_md"
                 android:text="Activar"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
                 android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
@@ -244,7 +268,7 @@
         <LinearLayout
             android:id="@+id/rowBluetooth"
             style="@style/Widget.BL.Settings.Row"
-            android:layout_marginBottom="16dp"
+            android:layout_marginBottom="12dp"
             android:minWidth="48dp">
 
             <LinearLayout
@@ -261,8 +285,7 @@
                     android:textSize="18sp"
                     android:fontFamily="@font/montserrat"
                     android:textStyle="bold"
-                    android:drawablePadding="8dp"
-                    app:drawableStartCompat="@drawable/ic_bluetooth" />
+                    android:includeFontPadding="false" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -271,27 +294,31 @@
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
-                    android:layout_marginTop="4dp"/>
+                    android:layout_marginTop="4dp"
+                    android:includeFontPadding="false"/>
             </LinearLayout>
 
             <TextView
                 android:id="@+id/estadoBluetooth"
-                android:layout_width="wrap_content"
+                android:layout_width="24dp"
                 android:layout_height="wrap_content"
                 android:text="●"
-                android:textSize="22sp"/>
+                android:textSize="22sp"
+                android:gravity="center"
+                android:includeFontPadding="false"/>
             <TextView
                 android:id="@+id/btnBluetooth"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
-                android:layout_marginStart="16dp"
+                android:layout_marginStart="@dimen/settings_space_md"
                 android:text="Activar"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
                 android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
@@ -299,7 +326,7 @@
         <LinearLayout
             android:id="@+id/rowBattery"
             style="@style/Widget.BL.Settings.Row"
-            android:layout_marginBottom="16dp"
+            android:layout_marginBottom="12dp"
             android:minWidth="48dp">
 
             <LinearLayout
@@ -315,7 +342,8 @@
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/montserrat"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -324,28 +352,32 @@
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
-                    android:layout_marginTop="4dp"/>
+                    android:layout_marginTop="4dp"
+                    android:includeFontPadding="false"/>
             </LinearLayout>
 
             <TextView
                 android:id="@+id/estadoBattery"
-                android:layout_width="wrap_content"
+                android:layout_width="24dp"
                 android:layout_height="wrap_content"
                 android:text="●"
-                android:textSize="22sp"/>
+                android:textSize="22sp"
+                android:gravity="center"
+                android:includeFontPadding="false"/>
 
             <TextView
                 android:id="@+id/btnBattery"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
-                android:layout_marginStart="16dp"
+                android:layout_marginStart="@dimen/settings_space_md"
                 android:text="Abrir"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
                 android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
@@ -353,7 +385,7 @@
         <LinearLayout
             android:id="@+id/rowOverlay"
             style="@style/Widget.BL.Settings.Row"
-            android:layout_marginBottom="16dp"
+            android:layout_marginBottom="12dp"
             android:minWidth="48dp">
 
             <LinearLayout
@@ -370,7 +402,7 @@
                     android:textSize="18sp"
                     android:fontFamily="@font/montserrat"
                     android:textStyle="bold"
-                    android:drawablePadding="8dp" />
+                    android:includeFontPadding="false" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -379,28 +411,32 @@
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
-                    android:layout_marginTop="4dp"/>
+                    android:layout_marginTop="4dp"
+                    android:includeFontPadding="false"/>
             </LinearLayout>
 
             <TextView
                 android:id="@+id/estadoOverlay"
-                android:layout_width="wrap_content"
+                android:layout_width="24dp"
                 android:layout_height="wrap_content"
                 android:text="●"
-                android:textSize="22sp"/>
+                android:textSize="22sp"
+                android:gravity="center"
+                android:includeFontPadding="false"/>
 
             <TextView
                 android:id="@+id/btnOverlay"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
-                android:layout_marginStart="16dp"
+                android:layout_marginStart="@dimen/settings_space_md"
                 android:text="Abrir"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
                 android:background="@drawable/bg_toggle_container"
                 android:visibility="gone"/>
         </LinearLayout>
@@ -408,11 +444,12 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="⚙️ INTERNET, WIFI, WALLPAPER y REBOOT son permisos de sistema que se conceden automáticamente al instalar la app."
+            android:text="Necesarios para el funcionamiento completo de BlackBird. Internet, Wi‑Fi, fondos y reinicio se autorizan automáticamente al instalar la app."
             android:textColor="#88FFFFFF"
             android:textSize="14sp"
             android:fontFamily="@font/montserrat"
-            android:layout_marginTop="12dp"/>
+            android:layout_marginTop="12dp"
+            android:includeFontPadding="false"/>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -430,7 +467,8 @@
                 android:backgroundTint="#43A047"
                 android:text="Solicitar básicos"
                 android:textAllCaps="false"
-                android:textColor="#FFFFFF"/>
+                android:textColor="#FFFFFF"
+                android:includeFontPadding="false"/>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnOpenNativeSettings"
@@ -441,7 +479,8 @@
                 android:backgroundTint="#C62828"
                 android:text="Ajustes Android"
                 android:textAllCaps="false"
-                android:textColor="#FFFFFF"/>
+                android:textColor="#FFFFFF"
+                android:includeFontPadding="false"/>
         </LinearLayout>
 
     </LinearLayout>

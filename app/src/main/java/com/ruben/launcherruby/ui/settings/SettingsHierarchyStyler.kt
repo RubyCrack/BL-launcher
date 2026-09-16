@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
@@ -95,6 +96,25 @@ internal class SettingsHierarchyStyler(
             textView.setTextColor(controls.sectionTabTextColor(textView.isSelected))
             return
         }
+        if (textView.tag == SETTINGS_PERMISSION_GRANTED_TAG || textView.tag == SETTINGS_PERMISSION_PENDING_TAG) {
+            applyManagedTextColor(
+                textView,
+                SettingsPalettePolicy.permissionStatusColor(
+                    profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME),
+                    textView.tag == SETTINGS_PERMISSION_GRANTED_TAG
+                )
+            )
+            return
+        }
+        if (textView.tag == TAG_DANGER_TEXT) {
+            applyManagedTextColor(
+                textView,
+                SettingsPalettePolicy.dangerColor(
+                    profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+                )
+            )
+            return
+        }
         if (preserveSurfaceText) return
         if (textView.background != null) return
 
@@ -108,7 +128,8 @@ internal class SettingsHierarchyStyler(
             } else {
                 palette.textPrimary
             }
-            textView.setTextColor(
+            applyManagedTextColor(
+                textView,
                 Color.argb(
                     alpha.coerceAtLeast(LIGHT_ALPHA_MIN),
                     Color.red(base),
@@ -117,7 +138,14 @@ internal class SettingsHierarchyStyler(
                 )
             )
         } else if (isManagedLightTextColor(actual)) {
-            textView.setTextColor(Color.argb(alpha, 255, 255, 255))
+            applyManagedTextColor(textView, Color.argb(alpha, 255, 255, 255))
+        }
+    }
+
+    private fun applyManagedTextColor(textView: TextView, color: Int) {
+        textView.setTextColor(color)
+        if (textView.compoundDrawablesRelative.any { it != null }) {
+            textView.compoundDrawableTintList = ColorStateList.valueOf(color)
         }
     }
 
@@ -152,6 +180,7 @@ internal class SettingsHierarchyStyler(
         private const val TAG_SECTION_TAB = "settings_section_tab"
         private const val TAG_SUBTAB_BAR = "settings_subtab_bar"
         private const val TAG_KEEP_LIGHT_TEXT = "settings_keep_light_text"
+        private const val TAG_DANGER_TEXT = "settings_danger_text"
         private const val LIGHT_ALPHA_SEMITRANSPARENT = 210
         private const val LIGHT_ALPHA_MIN = 180
         private const val LIGHT_LUMINANCE_THRESHOLD = 0.7

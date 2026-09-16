@@ -98,7 +98,7 @@ class SettingsActivity : AppCompatActivity() {
         SettingsAndroidTweaksController(this, prefs, ::mostrarPopupInfo)
     }
     private val settingsPermissionsController by lazy {
-        SettingsPermissionsController(this)
+        SettingsPermissionsController(this, profilePrefs)
     }
     private val settingsAppSelectorControllerDelegate = lazy {
         SettingsAppSelectorController(this, profilePrefs, lifecycleScope, ioDispatcher)

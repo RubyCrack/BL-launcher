@@ -178,10 +178,9 @@ class SettingsXmlHierarchyContractTest {
             .forEach { assertRowMargin("tab_general_about.xml", it, "12dp") }
         listOf("Aplicaciones sin usar", "Ajustes de Android", "Salir del launcher", "Reiniciar dispositivo", "Restablecer ajustes")
             .forEach { assertRowMargin("tab_general_exit.xml", it, "12dp") }
-        listOf("Acceso de uso", "Ubicación", "🎙️ Micrófono", "🔔 Notificaciones", "🖼️ Imágenes")
+        assertAttribute("tab_general_exit.xml", "btnReset", "tag", "settings_danger_text")
+        listOf("Acceso de uso", "Ubicación", "Micrófono", "Notificaciones", "Imágenes", "Bluetooth", "Batería", "Superposición")
             .forEach { assertRowMargin("tab_general_permisos.xml", it, "12dp") }
-        listOf("Bluetooth", "Batería", "Superposición")
-            .forEach { assertRowMargin("tab_general_permisos.xml", it, "16dp") }
         assertRowMargin("tab_general_update.xml", "Versión instalada: —", "12dp")
 
         listOf(

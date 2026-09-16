@@ -5,7 +5,6 @@ import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -15,12 +14,15 @@ import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabGeneralPermisosBinding
 import com.ruben.launcherruby.core.notifications.NotificationReceiver
 import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 
 class SettingsPermissionsController(
-    private val activity: AppCompatActivity
+    private val activity: AppCompatActivity,
+    private val profilePrefs: ProfilePrefsManager
 ) {
 
     fun bind(binding: TabGeneralPermisosBinding) {
@@ -97,7 +99,7 @@ class SettingsPermissionsController(
         requestCode: Int
     ) {
         val granted = permissions.isEmpty() || permissions.all { isGranted(it) }
-        status.setTextColor(if (granted) Color.GREEN else Color.RED)
+        applyPermissionStatus(status, granted)
         button.visibility = if (granted) View.GONE else View.VISIBLE
         button.text = "Activar"
 
@@ -122,13 +124,20 @@ class SettingsPermissionsController(
         openSettings: () -> Unit
     ) {
         val granted = isGranted()
-        status.setTextColor(if (granted) Color.GREEN else Color.RED)
+        applyPermissionStatus(status, granted)
         button.visibility = if (granted) View.GONE else View.VISIBLE
         button.text = "Abrir"
 
         val action = View.OnClickListener { openSettings() }
         row.setOnClickListener(action)
         button.setOnClickListener(action)
+    }
+
+    private fun applyPermissionStatus(status: TextView, granted: Boolean) {
+        val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        status.tag = if (granted) SETTINGS_PERMISSION_GRANTED_TAG else SETTINGS_PERMISSION_PENDING_TAG
+        status.setTextColor(SettingsPalettePolicy.permissionStatusColor(themeName, granted))
+        status.contentDescription = if (granted) "Concedido" else "Pendiente"
     }
 
     private fun requestMissingPermissions() {
