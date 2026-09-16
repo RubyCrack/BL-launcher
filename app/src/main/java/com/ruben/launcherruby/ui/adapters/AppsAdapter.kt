@@ -122,7 +122,7 @@ class AppsAdapter(
                 @Suppress("DEPRECATION")
                 val currentPos = holder.adapterPosition
                 if (currentPos == RecyclerView.NO_POSITION ||
-                    apps.getOrNull(currentPos)?.packageName != app.packageName
+                    apps.getOrNull(currentPos)?.isSameComponent(app) != true
                 ) return@withContext
 
                 if (drawable != null) holder.icon.setImageDrawable(drawable)
@@ -144,10 +144,9 @@ class AppsAdapter(
 
     override fun getItemCount(): Int = apps.size
 
-    // FIX-ITEM-ID-OVERFLOW: and 0xFFFFFFFFL evita sign-extension del Int hash
-    // y elimina colisiones artificiales entre hashes negativos al convertir a Long.
+    // Stable ID combines the package and activity 32-bit hashes into one Long.
     override fun getItemId(position: Int): Long =
-        apps[position].packageName.hashCode().toLong() and 0xFFFFFFFFL
+        apps[position].componentStableId()
 
     private companion object {
         private const val APP_PRESS_SCALE   = 0.95f

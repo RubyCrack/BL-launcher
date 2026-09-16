@@ -13,8 +13,8 @@ import androidx.annotation.Keep
 // es mínimo: tres strings por objeto.
 //
 // FIX-C: DiffUtil.ItemCallback incluido como companion para que el
-// adapter no lo cree en cada bind. Compara por packageName (estable)
-// y solo actualiza la celda cuando label cambia — evita rebind completo.
+// adapter no lo cree en cada bind. La identidad de componente combina
+// packageName y activityName; solo actualiza la celda cuando cambia el contenido.
 @Keep
 data class AppInfo(
     val label: String,
@@ -36,6 +36,15 @@ data class AppInfo(
 
     override fun describeContents(): Int = 0
 
+    /** Returns whether both entries refer to the same launchable component. */
+    fun isSameComponent(other: AppInfo): Boolean =
+        packageName == other.packageName && activityName == other.activityName
+
+    /** Stable RecyclerView ID formed from the two component hash codes. */
+    fun componentStableId(): Long =
+        (packageName.hashCode().toLong() shl 32) or
+            (activityName.hashCode().toLong() and 0xFFFFFFFFL)
+
     companion object CREATOR : Parcelable.Creator<AppInfo> {
 
         override fun createFromParcel(parcel: Parcel): AppInfo = AppInfo(parcel)
@@ -44,11 +53,11 @@ data class AppInfo(
         // Usar en RecyclerView.Adapter:
         //   val differ = AsyncListDiffer(this, AppInfo.DIFF_CALLBACK)
         val DIFF_CALLBACK = object : androidx.recyclerview.widget.DiffUtil.ItemCallback<AppInfo>() {
-            // packageName es el identificador estable — nunca cambia para la misma app
+            // A package may expose several launchable activities.
             override fun areItemsTheSame(old: AppInfo, new: AppInfo): Boolean =
-                old.packageName == new.packageName
+                old.isSameComponent(new)
 
-            // La actividad puede cambiar si el firmware modifica qué entrada es lanzable.
+            // Component identity is handled above; this compares display content.
             override fun areContentsTheSame(old: AppInfo, new: AppInfo): Boolean =
                 old.label == new.label && old.activityName == new.activityName
         }

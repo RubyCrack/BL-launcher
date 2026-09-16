@@ -96,6 +96,7 @@ class AppsActivity : AppCompatActivity() {
         } else {
             binding.progressBarApps.visibility = View.VISIBLE
             binding.rvApps.visibility = View.GONE
+            binding.txtAppsEmpty.visibility = View.GONE
         }
 
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {
@@ -118,7 +119,8 @@ class AppsActivity : AppCompatActivity() {
 
     private fun mostrarApps(apps: List<AppInfo>) {
         binding.progressBarApps.visibility = View.GONE
-        binding.rvApps.visibility = View.VISIBLE
+        binding.rvApps.visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
+        binding.txtAppsEmpty.visibility = if (apps.isEmpty()) View.VISIBLE else View.GONE
 
         val existingAdapter = appsAdapter
         if (existingAdapter != null && binding.rvApps.adapter === existingAdapter) {
@@ -187,7 +189,7 @@ class AppsActivity : AppCompatActivity() {
             override fun getOldListSize() = old.size
             override fun getNewListSize() = new.size
             override fun areItemsTheSame(oldPos: Int, newPos: Int) =
-                old[oldPos].packageName == new[newPos].packageName
+                old[oldPos].isSameComponent(new[newPos])
             override fun areContentsTheSame(oldPos: Int, newPos: Int) =
                 old[oldPos] == new[newPos]
         })
