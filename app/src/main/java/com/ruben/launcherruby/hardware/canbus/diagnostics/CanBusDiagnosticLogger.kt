@@ -52,6 +52,7 @@ object CanBusDiagnosticLogger {
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "CanBusDiagnosticLogger").apply { isDaemon = true }
     }
+    private val sessionAdmission = DiagnosticSessionAdmission { command -> executor.execute(command) }
     private val backupScheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "CanBusDiagnosticAutoBackup").apply { isDaemon = true }
     }
@@ -60,24 +61,29 @@ object CanBusDiagnosticLogger {
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     @Volatile
-    private var acceptingEvents = false
-    @Volatile
-    private var sessionSerial = 0L
-
-    @Volatile
     private var backupFuture: ScheduledFuture<*>? = null
     @Volatile
+    private var backupFutureToken: Long? = null
+    @Volatile
     private var healthFuture: ScheduledFuture<*>? = null
+    @Volatile
+    private var healthFutureToken: Long? = null
     private val initializationLock = Any()
     @Volatile
     private var initializationScheduled = false
-    
-    val isAcceptingEvents: Boolean get() = acceptingEvents
-    val activeSessionToken: Long get() = sessionSerial
+
+    val isAcceptingEvents: Boolean get() = sessionAdmission.isAccepting
+    val activeSessionToken: Long get() = sessionAdmission.activeToken
 
     private var appContext: Context? = null
+    private var sessionContext: Context? = null
     private var currentFile: File? = null
+    private var currentFileOwnerToken: Long? = null
     private var writer: BufferedWriter? = null
+    private var writerOwnerToken: Long? = null
+    private var writerFailureReportedToken: Long? = null
+    private var stateOwnerToken: Long? = null
+    private val scheduleLock = Any()
 
     // Flush por lotes (líneas o intervalo) en vez de flush por cada línea. El flush por línea
     // generaba I/O continuo en la eMMC lenta de la radio (justo el jank que PerfProbe quiere medir).
@@ -104,85 +110,115 @@ object CanBusDiagnosticLogger {
 
     fun startSession(context: Context, silent: Boolean = false) {
         initialize(context)
-        if (acceptingEvents) return
-        sessionSerial++
-        acceptingEvents = true
-        appContext = context.applicationContext
-        executor.execute {
-            closeWriter()
-            val contextApp = appContext ?: return@execute
-            runCatching { openSession(contextApp, silent) }
-                .onFailure { error -> handleWriterFailure(error) }
+        val contextApp = context.applicationContext
+        sessionAdmission.start { token ->
+            runCatching { openSession(token, contextApp, silent) }
+                .onFailure { error -> handleWriterFailure(token, error) }
         }
     }
 
-    private fun openSession(context: Context, silent: Boolean) {
+    private fun openSession(token: Long, context: Context, silent: Boolean) {
+        // A new generation owns a fresh writer. Detach every previous reference before any
+        // allocation so an open failure cannot leave the old file available for export.
+        closeWriter()
+        currentFile = null
+        currentFileOwnerToken = null
+        writerOwnerToken = null
+        writerFailureReportedToken = null
+        sessionContext = context
+        _state.value = SessionState()
         val logDir = File(context.filesDir, LOG_DIR)
         check((logDir.isDirectory || logDir.mkdirs()) && logDir.isDirectory) {
             "No se pudo crear el directorio interno de registros CAN"
         }
         pruneOldLogs(logDir, protectInterrupted = true)
-        val file = File(logDir, "canbus_${LocalDateTime.now().format(FILE_DATE_FORMAT)}.txt")
+        val file = DiagnosticFileAllocator.createNewFile(
+            directory = logDir,
+            prefix = "canbus_${LocalDateTime.now().format(FILE_DATE_FORMAT)}"
+        )
         val newWriter = file.bufferedWriter()
         currentFile = file
+        currentFileOwnerToken = token
         writer = newWriter
+        writerOwnerToken = token
         linesSinceFlush = 0
         lastFlushAtMs = SystemClock.elapsedRealtime()
         sessionStartElapsedMs = lastFlushAtMs
         eventCounter.reset()
         JancarCanBusClient.resetDiagnosticLogGates()
         JancarCarServiceClient.resetDiagnosticLogGate()
+        stateOwnerToken = token
         _state.value = SessionState(active = true, fileName = file.name)
-        check(writeLine("SESSION_START")) { "No se pudo escribir el inicio de la sesión" }
-        check(writeLine("SESSION_MODE passive_read_only=true rawCanWrite=false rawUartAccess=false")) {
+        check(writeLine(token, "SESSION_START")) { "No se pudo escribir el inicio de la sesión" }
+        check(writeLine(token, "SESSION_MODE passive_read_only=true rawCanWrite=false rawUartAccess=false")) {
             "No se pudo escribir el modo de la sesión"
         }
-        writeSessionContext(context)
+        writeSessionContext(token, context)
         JancarCanBusClient.captureSnapshot()
         JancarCarServiceClient.captureSnapshot()
         JancarMediaSourceClient.captureSnapshot()
         JancarRadioClient.logSnapshotToCan()
         JancarRadioClient.captureSnapshot()
-        if (acceptingEvents) {
-            schedulePeriodicBackups()
+        if (sessionAdmission.isCurrent(token) && sessionAdmission.isAccepting) {
+            schedulePeriodicBackups(token)
             if (!silent) mainHandler.post { AlertUtils.show(context, "Registro CAN Activado") }
         }
     }
 
     fun stopSession(silent: Boolean = false, onExport: ((Boolean) -> Unit)? = null) {
-        if (!beginSessionStop(onExport)) return
-        acceptingEvents = false
-        cancelPeriodicBackups()
-        cancelHealthSummaries()
+        val token = sessionAdmission.stop { sessionToken, droppedEvents ->
+            finishSessionStop(sessionToken, onExport, droppedEvents)
+        }
+        if (token == null) {
+            onExport?.let { callback -> mainHandler.post { callback(false) } }
+            return
+        }
+        cancelPeriodicBackups(token)
+        cancelHealthSummaries(token)
         if (!silent) AlertUtils.show(appContext, "Registro CAN Detenido")
-        executor.execute { finishSessionStop(onExport) }
     }
 
-    private fun beginSessionStop(onExport: ((Boolean) -> Unit)?): Boolean {
-        if (acceptingEvents) return true
-        onExport?.let { callback -> mainHandler.post { callback(false) } }
-        return false
-    }
-
-    private fun finishSessionStop(onExport: ((Boolean) -> Unit)?) {
-        val locallyFinalized = writeLine("SESSION_STOP_MANUAL") &&
-            writeLine(buildSessionSummary()) && closeWriter()
-        val source = currentFile
-        val context = appContext
-        val exportResult = exportStoppedSession(context, source)
+    private fun finishSessionStop(
+        token: Long,
+        onExport: ((Boolean) -> Unit)?,
+        droppedEvents: Long
+    ) {
+        // Commands admitted before stop retain their generation and drain in FIFO order. A stale
+        // stop must never close or export a writer opened for a later generation.
+        val ownsFile = currentFileOwnerToken == token
+        val source = resourceForSession(currentFile, currentFileOwnerToken, token)
+        val ownsWriter = writerOwnerToken == token
+        val context = sessionContext
+        val locallyFinalized = if (ownsWriter) {
+            val backpressureWritten = droppedEvents == 0L ||
+                writeLine(token, "LOGGER_BACKPRESSURE dropped=$droppedEvents")
+            val stopWritten = writeLine(token, "SESSION_STOP_MANUAL")
+            val summaryWritten = writeLine(token, buildSessionSummary(token))
+            val closed = closeWriter(token)
+            backpressureWritten && stopWritten && summaryWritten && closed
+        } else {
+            false
+        }
+        val exportResult = exportStoppedSession(context, source, token)
         recordStoppedSessionExport(context, source, exportResult)
         val completed = isCompleteSessionExport(locallyFinalized, exportResult)
-        _state.value = SessionState(
-            active = false,
-            fileName = source?.name,
-            exportStatus = sessionStopStatus(locallyFinalized, exportResult)
-        )
+        if (ownsFile || sessionAdmission.activeToken == token) {
+            _state.value = SessionState(
+                active = false,
+                fileName = source?.name,
+                exportStatus = sessionStopStatus(locallyFinalized, exportResult)
+            )
+        }
         onExport?.let { callback -> mainHandler.post { callback(completed) } }
     }
 
-    private fun exportStoppedSession(context: Context?, source: File?): DiagnosticExportResult =
+    private fun exportStoppedSession(
+        context: Context?,
+        source: File?,
+        token: Long
+    ): DiagnosticExportResult =
         if (source != null && context != null) {
-            exportToDestination(context, source)
+            exportToDestination(context, source, token)
         } else {
             DiagnosticExportResult(
                 success = false,
@@ -199,7 +235,13 @@ object CanBusDiagnosticLogger {
         source: File?,
         result: DiagnosticExportResult
     ) {
-        source?.let { appendExportRoutingMarker(it, result) }
+        source?.let {
+            if (result.success && result.verified) {
+                appendExportRoutingMarker(it, result)
+            } else {
+                appendRecoveryEvent(it, "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0")
+            }
+        }
         if (source != null && context != null && result.success && result.verified) {
             deleteCheckpointCopies(context, autosaveNameFor(source.name), result)
         }
@@ -245,8 +287,12 @@ object CanBusDiagnosticLogger {
             ) != PackageManager.PERMISSION_GRANTED
 
     fun log(event: String) {
-        if (!acceptingEvents) return
-        executor.execute { writeLine(event) }
+        sessionAdmission.log(event) { token, admittedEvent, droppedEvents ->
+            if (droppedEvents > 0L) {
+                writeLine(token, "LOGGER_BACKPRESSURE dropped=$droppedEvents")
+            }
+            writeLine(token, admittedEvent)
+        }
     }
 
     /**
@@ -255,8 +301,7 @@ object CanBusDiagnosticLogger {
      * podrían quedarse en memoria y perderse en un corte. No-op si no hay sesión activa.
      */
     fun flushNow() {
-        if (!acceptingEvents) return
-        executor.execute { flushWriter() }
+        sessionAdmission.flush { token -> flushWriter(token) }
     }
 
     fun exportDiagnosticSnapshot(context: Context, content: String): String =
@@ -264,7 +309,10 @@ object CanBusDiagnosticLogger {
             val contextApp = context.applicationContext
             val logDir = File(contextApp.filesDir, LOG_DIR).apply { mkdirs() }
             pruneOldLogs(logDir, protectInterrupted = true)
-            val file = File(logDir, "diagnostic_${LocalDateTime.now().format(FILE_DATE_FORMAT)}.txt")
+            val file = DiagnosticFileAllocator.createNewFile(
+                directory = logDir,
+                prefix = "diagnostic_${LocalDateTime.now().format(FILE_DATE_FORMAT)}"
+            )
             file.writeText(content)
             exportToDestination(contextApp, file).message
         }.getOrElse { error ->
@@ -285,7 +333,8 @@ object CanBusDiagnosticLogger {
         file: File
     ): DiagnosticExportResult = exportToDestination(context.applicationContext, file)
 
-    private fun writeLine(event: String): Boolean {
+    private fun writeLine(token: Long, event: String): Boolean {
+        if (writerOwnerToken != token) return false
         val currentWriter = writer ?: return false
         return runCatching {
             eventCounter.record(event)
@@ -306,7 +355,7 @@ object CanBusDiagnosticLogger {
             maybeFlush(currentWriter)
             true
         }.getOrElse { error ->
-            handleWriterFailure(error)
+            handleWriterFailure(token, error)
             false
         }
     }
@@ -323,19 +372,20 @@ object CanBusDiagnosticLogger {
         }
     }
 
-    private fun flushWriter(): Boolean {
+    private fun flushWriter(token: Long): Boolean {
+        if (writerOwnerToken != token) return false
         return runCatching {
             writer?.flush()
             linesSinceFlush = 0
             lastFlushAtMs = SystemClock.elapsedRealtime()
             true
         }.getOrElse { error ->
-            handleWriterFailure(error)
+            handleWriterFailure(token, error)
             false
         }
     }
 
-    private fun writeSessionContext(context: Context) {
+    private fun writeSessionContext(token: Long, context: Context) {
         val packageInfo = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0)
         }.getOrNull()
@@ -348,132 +398,192 @@ object CanBusDiagnosticLogger {
         } ?: "--"
 
         writeLine(
+            token,
             "SESSION_CONTEXT package=${context.packageName} versionName=$versionName " +
                 "versionCode=$versionCode sdk=${Build.VERSION.SDK_INT} " +
                 "manufacturer=${Build.MANUFACTURER} model=${Build.MODEL} device=${Build.DEVICE}"
         )
         writeLine(
+            token,
             "SESSION_JANCAR canConnected=${JancarCanBusClient.state.value.connected} " +
                 "icarConnected=${JancarCarServiceClient.state.value.connected} " +
                 "mediaSource=${JancarMediaSourceClient.source.value} " +
                 "mediaSourceName=${JancarMediaSourceClient.sourceName(JancarMediaSourceClient.source.value)}"
         )
         writeLine(
+            token,
             "SESSION_DESTINATION value=${exportDestinationLabel(context).replace(' ', '_')}"
         )
     }
 
-    private fun closeWriter(): Boolean {
+    private fun closeWriter(expectedToken: Long? = null): Boolean {
+        val ownerToken = writerOwnerToken
+        if (expectedToken != null && ownerToken != expectedToken) return false
+
         val currentWriter = writer
+        // Detach before touching the stream. Any command that follows this one cannot accidentally
+        // write through a writer whose close is still in progress.
         writer = null
-        val result = runCatching {
-            currentWriter?.flush()
-            currentWriter?.close()
-        }.onFailure { error ->
-            if (currentWriter != null) handleWriterFailure(error)
-        }
+        writerOwnerToken = null
+        var reportedFailure: Throwable? = null
+        val closed = DiagnosticWriterCloser.close(
+            writer = currentWriter,
+            flush = { it.flush() },
+            close = { it.close() },
+            reportFailure = { error -> reportedFailure = error }
+        )
         linesSinceFlush = 0
         lastFlushAtMs = SystemClock.elapsedRealtime()
-        return result.isSuccess
+        reportedFailure?.let { error ->
+            ownerToken?.let { token -> handleWriterFailure(token, error) }
+        }
+        return closed
     }
 
-    private fun handleWriterFailure(error: Throwable) {
-        val shouldNotify = acceptingEvents || _state.value.active
-        acceptingEvents = false
-        cancelPeriodicBackups()
-        cancelHealthSummaries()
-        val failedWriter = writer
-        writer = null
-        runCatching { failedWriter?.close() }
+    private fun handleWriterFailure(token: Long, error: Throwable) {
+        if (writerFailureReportedToken == token) return
+        writerFailureReportedToken = token
+
+        val isCurrentGeneration = sessionAdmission.isCurrent(token)
+        val acceptedFailure = sessionAdmission.fail(token)
+        if (writerOwnerToken == token) {
+            val failedWriter = writer
+            writer = null
+            writerOwnerToken = null
+            runCatching { failedWriter?.close() }
+        }
+        if (acceptedFailure) {
+            cancelPeriodicBackups(token)
+            cancelHealthSummaries(token)
+        }
+        if (!isCurrentGeneration) return
+
         val message = "Error de escritura CAN: ${errorMessage(error)}"
-        _state.value = SessionState(
-            active = false,
-            fileName = currentFile?.name,
-            exportStatus = message
-        )
+        val shouldNotify = acceptedFailure || stateOwnerToken == token
+        if (acceptedFailure || stateOwnerToken == token) {
+            stateOwnerToken = null
+            _state.value = SessionState(
+                active = false,
+                fileName = resourceForSession(currentFile, currentFileOwnerToken, token)?.name,
+                exportStatus = message
+            )
+        }
         if (shouldNotify) {
             mainHandler.post { appContext?.let { AlertUtils.show(it, message) } }
         }
     }
 
-    private fun schedulePeriodicBackups() {
-        cancelPeriodicBackups()
-        scheduleHealthSummaries()
-        // scheduleWithFixedDelay: el siguiente backup empieza DESPUÉS de que el anterior
-        // termine, no a intervalos fijos desde el inicio. Así Android no ejecuta varias
-        // copias acumuladas al salir del estado cached (scheduleAtFixedRate acumula debt).
-        backupFuture = backupScheduler.scheduleWithFixedDelay(
-            {
-                if (!acceptingEvents) return@scheduleWithFixedDelay
-                executor.execute { exportActiveSnapshot("AUTO_BACKUP") }
-            },
-            AUTO_BACKUP_INTERVAL_MINUTES,
-            AUTO_BACKUP_INTERVAL_MINUTES,
-            TimeUnit.MINUTES
-        )
+    private fun schedulePeriodicBackups(token: Long) {
+        synchronized(scheduleLock) {
+            if (!sessionAdmission.isAccepting || !sessionAdmission.isCurrent(token) ||
+                writerOwnerToken != token
+            ) {
+                return
+            }
+            cancelPeriodicBackupsLocked()
+            scheduleHealthSummariesLocked(token)
+            // scheduleWithFixedDelay keeps scheduler callbacks from piling up; the actual export
+            // remains serialized by the logger executor.
+            backupFuture = backupScheduler.scheduleWithFixedDelay(
+                {
+                    sessionAdmission.enqueueIfAccepting(token) { sessionToken ->
+                        exportActiveSnapshot(sessionToken, "AUTO_BACKUP")
+                    }
+                },
+                AUTO_BACKUP_INTERVAL_MINUTES,
+                AUTO_BACKUP_INTERVAL_MINUTES,
+                TimeUnit.MINUTES
+            )
+            backupFutureToken = token
+        }
     }
 
-    private fun cancelPeriodicBackups() {
+    private fun cancelPeriodicBackups(token: Long? = null) {
+        synchronized(scheduleLock) {
+            if (token == null || backupFutureToken == token) {
+                cancelPeriodicBackupsLocked()
+            }
+        }
+    }
+
+    private fun cancelPeriodicBackupsLocked() {
         backupFuture?.cancel(false)
         backupFuture = null
+        backupFutureToken = null
     }
 
-    private fun scheduleHealthSummaries() {
-        cancelHealthSummaries()
+    private fun scheduleHealthSummariesLocked(token: Long) {
+        cancelHealthSummariesLocked()
         healthFuture = backupScheduler.scheduleWithFixedDelay(
             {
-                if (!acceptingEvents) return@scheduleWithFixedDelay
-                executor.execute { writeHealthSummary() }
+                sessionAdmission.enqueueIfAccepting(token) { sessionToken ->
+                    writeHealthSummary(sessionToken)
+                }
             },
             HEALTH_SUMMARY_INTERVAL_SECONDS,
             HEALTH_SUMMARY_INTERVAL_SECONDS,
             TimeUnit.SECONDS
         )
+        healthFutureToken = token
     }
 
-    private fun cancelHealthSummaries() {
+    private fun cancelHealthSummaries(token: Long? = null) {
+        synchronized(scheduleLock) {
+            if (token == null || healthFutureToken == token) {
+                cancelHealthSummariesLocked()
+            }
+        }
+    }
+
+    private fun cancelHealthSummariesLocked() {
         healthFuture?.cancel(false)
         healthFuture = null
+        healthFutureToken = null
     }
 
-    private fun writeHealthSummary() {
+    private fun writeHealthSummary(token: Long) {
+        if (writerOwnerToken != token) return
         val now = SystemClock.elapsedRealtime()
         val can = JancarCanBusClient.state.value
         val icar = JancarCarServiceClient.state.value
         val radio = JancarRadioClient.snapshot.value
         val callbacks = JancarCanBusClient.callbackDiagnostics().toDiagnosticLines().joinToString(",")
         writeLine(
+            token,
             "HEALTH_SUMMARY canConnected=${can.connected} dashboardAgeMs=${age(now, can.lastDashboardAtMs)} " +
                 "icarConnected=${icar.connected} icarAgeMs=${age(now, icar.lastSampleAtMs)} " +
                 "mediaSource=${JancarMediaSourceClient.source.value} " +
-                "radioFreq=${radio.freqRaw} fileBytes=${currentFile?.length() ?: 0L} callbacks=$callbacks"
+                "radioFreq=${radio.freqRaw} fileBytes=" +
+                "${resourceForSession(currentFile, currentFileOwnerToken, token)?.length() ?: 0L} " +
+                "callbacks=$callbacks"
         )
         // PERF_CPU: atribución térmica sin adb — temp del SoC + top de hilos del proceso
         // (androidmapsapi-* = mapa, RenderThread = Canvas/GPU, main). Ya estamos en el
         // executor del logger, fuera del Main. Ver CpuThreadSampler.
-        writeLine(com.ruben.launcherruby.core.diagnostics.performance.CpuThreadSampler.sampleLine())
+        writeLine(token, com.ruben.launcherruby.core.diagnostics.performance.CpuThreadSampler.sampleLine())
     }
 
-    private fun buildSessionSummary(): String {
+    private fun buildSessionSummary(token: Long): String {
         val durationMs = (SystemClock.elapsedRealtime() - sessionStartElapsedMs).coerceAtLeast(0L)
-        return "SESSION_SUMMARY durationMs=$durationMs fileBytes=${currentFile?.length() ?: 0L} " +
+        return "SESSION_SUMMARY durationMs=" +
+            "$durationMs fileBytes=${resourceForSession(currentFile, currentFileOwnerToken, token)?.length() ?: 0L} " +
             "events=${eventCounter.summary()}"
     }
 
     private fun age(nowMs: Long, eventMs: Long): String =
         if (eventMs <= 0L) "--" else (nowMs - eventMs).coerceAtLeast(0L).toString()
 
-    private fun exportActiveSnapshot(reason: String) {
-        if (!acceptingEvents) return
-        val context = appContext ?: return
-        val source = currentFile ?: return
+    private fun exportActiveSnapshot(token: Long, reason: String) {
+        if (writerOwnerToken != token) return
+        val context = sessionContext ?: return
+        val source = resourceForSession(currentFile, currentFileOwnerToken, token) ?: return
         val snapshot = createBackupSnapshotFile(context, source)
         val exportResult = runCatching {
-            check(writeLine(reason) && flushWriter()) {
+            check(writeLine(token, reason) && flushWriter(token)) {
                 "No se pudo vaciar el registro activo antes del autoguardado"
             }
             source.copyTo(snapshot, overwrite = true)
-            exportToDestination(context, snapshot)
+            exportToDestination(context, snapshot, token)
         }.getOrElse { error ->
             DiagnosticExportResult(
                 success = false,
@@ -484,15 +594,18 @@ object CanBusDiagnosticLogger {
                 message = "Error en copia automática: ${error.message ?: error.javaClass.simpleName}"
             )
         }
-        writeExportRoutingMarker(exportResult)
+        writeExportRoutingMarker(token, exportResult)
         writeLine(
+            token,
             "AUTO_BACKUP_RESULT success=${exportResult.success} verified=${exportResult.verified} " +
                 "bytes=${source.length()} destination=${exportResult.destination} " +
                 "fallback=${exportResult.usedFallback} status=${exportResult.message.replace(' ', '_')}"
         )
-        flushWriter()
+        flushWriter(token)
         runCatching { snapshot.delete() }
-        _state.update { it.copy(exportStatus = "Copia automática: ${exportResult.message}") }
+        if (stateOwnerToken == token) {
+            _state.update { it.copy(exportStatus = "Copia automática: ${exportResult.message}") }
+        }
     }
 
     private fun createBackupSnapshotFile(context: Context, source: File): File {
@@ -514,12 +627,17 @@ object CanBusDiagnosticLogger {
                 file.name.endsWith(".txt") && !file.name.endsWith("_autosave.txt")
         }?.sortedBy { it.lastModified() }.orEmpty()
 
+        var generalRetryAvailable = true
         files.forEach { file ->
             val disposition = runCatching {
                 file.useLines { lines -> classifyDiagnosticSession(lines) }
             }.getOrNull() ?: return@forEach
             when {
                 disposition.needsInterruptionRecovery -> recoverInterruptedFile(context, file)
+                disposition.needsExportRetry && generalRetryAvailable -> {
+                    generalRetryAvailable = false
+                    retryFinalExport(context, file, disposition.pendingExportAttempt ?: 0)
+                }
                 disposition.needsPreferredRetry && preferredTreeStatus(context)?.available == true ->
                     retryPreferredExport(context, file)
             }
@@ -548,6 +666,20 @@ object CanBusDiagnosticLogger {
         }
     }
 
+    private fun retryFinalExport(context: Context, file: File, previousAttempt: Int) {
+        val result = exportToDestination(context, file)
+        if (result.success && result.verified) {
+            appendRecoveryEvent(file, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)
+            appendExportRoutingMarker(file, result)
+            deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
+        } else {
+            appendRecoveryEvent(
+                file,
+                "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=${(previousAttempt + 1).coerceAtMost(MAX_EXPORT_RETRIES)}"
+            )
+        }
+    }
+
     private fun appendRecoveryEvent(file: File, event: String): Boolean = runCatching {
         file.appendText("${LocalDateTime.now().format(LINE_DATE_FORMAT)} +recovery $event\n")
         true
@@ -565,7 +697,7 @@ object CanBusDiagnosticLogger {
                 } else {
                     runCatching {
                         file.useLines { lines ->
-                            classifyDiagnosticSession(lines).needsInterruptionRecovery
+                            classifyDiagnosticSession(lines).protectsLocalCopy
                         }
                     }.getOrDefault(false)
                 }
@@ -576,10 +708,10 @@ object CanBusDiagnosticLogger {
         ).forEach { candidate -> runCatching { byName[candidate.name]?.delete() } }
     }
 
-    private fun writeExportRoutingMarker(result: DiagnosticExportResult) {
+    private fun writeExportRoutingMarker(token: Long, result: DiagnosticExportResult) {
         when {
-            result.needsPreferredRetry -> writeLine(DiagnosticSessionMarkers.PREFERRED_PENDING)
-            result.syncedToPreferred -> writeLine(DiagnosticSessionMarkers.PREFERRED_SYNCED)
+            result.needsPreferredRetry -> writeLine(token, DiagnosticSessionMarkers.PREFERRED_PENDING)
+            result.syncedToPreferred -> writeLine(token, DiagnosticSessionMarkers.PREFERRED_SYNCED)
         }
     }
 
@@ -626,7 +758,11 @@ object CanBusDiagnosticLogger {
         }
     }
 
-    private fun exportToDestination(context: Context, source: File): DiagnosticExportResult {
+    private fun exportToDestination(
+        context: Context,
+        source: File,
+        sessionToken: Long? = null
+    ): DiagnosticExportResult {
         val preferredTree = preferredTreeStatus(context)
         val preferredConfigured = preferredTree != null
         var preferredFailure: String? = null
@@ -647,10 +783,13 @@ object CanBusDiagnosticLogger {
             preferredFailure = preferredResult.exceptionOrNull()?.let(::errorMessage)
         } else if (preferredTree != null) {
             preferredFailure = preferredTree.reason ?: "destino no accesible"
-            writeLine(
-                "EXPORT_DESTINATION_INVALID label=${preferredTree.label} " +
-                    "reason=${preferredFailure.replace(' ', '_')} fallback=downloads"
-            )
+            val diagnostic = "EXPORT_DESTINATION_INVALID label=${preferredTree.label} " +
+                "reason=${preferredFailure.replace(' ', '_')} fallback=downloads"
+            if (sessionToken != null) {
+                writeLine(sessionToken, diagnostic)
+            } else {
+                sessionAdmission.log(diagnostic) { token, event -> writeLine(token, event) }
+            }
         }
 
         return runCatching {

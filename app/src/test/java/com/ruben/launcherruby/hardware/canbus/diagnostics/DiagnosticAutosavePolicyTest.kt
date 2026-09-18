@@ -58,6 +58,50 @@ class DiagnosticAutosavePolicyTest {
     }
 
     @Test
+    fun `failed clean export creates a retry pending checkpoint`() {
+        val disposition = classifyDiagnosticSession(sequenceOf(
+            "SESSION_START", "SESSION_STOP_MANUAL", "EXPORT_RETRY_PENDING attempt=0"
+        ))
+        assertEquals(0, disposition.pendingExportAttempt)
+        assertTrue(disposition.needsExportRetry)
+    }
+
+    @Test
+    fun `retry attempt parser normalizes malformed and negative values`() {
+        assertEquals(0, classifyDiagnosticSession(sequenceOf("SESSION_START", "EXPORT_RETRY_PENDING")).pendingExportAttempt)
+        assertEquals(0, classifyDiagnosticSession(sequenceOf("SESSION_START", "EXPORT_RETRY_PENDING attempt=nope")).pendingExportAttempt)
+        assertEquals(0, classifyDiagnosticSession(sequenceOf("SESSION_START", "EXPORT_RETRY_PENDING attempt=-2")).pendingExportAttempt)
+        assertEquals(3, classifyDiagnosticSession(sequenceOf("SESSION_START", "EXPORT_RETRY_PENDING attempt=3")).pendingExportAttempt)
+    }
+
+    @Test
+    fun `successful retry clears pending and exhausted retry remains protected`() {
+        val cleared = classifyDiagnosticSession(sequenceOf(
+            "SESSION_START", "EXPORT_RETRY_PENDING attempt=2", "EXPORT_RETRY_SUCCEEDED"
+        ))
+        val exhausted = classifyDiagnosticSession(sequenceOf(
+            "SESSION_START", "SESSION_STOP_MANUAL", "EXPORT_RETRY_PENDING attempt=3"
+        ))
+        assertEquals(null, cleared.pendingExportAttempt)
+        assertFalse(exhausted.needsExportRetry)
+        assertTrue(exhausted.protectsLocalCopy)
+    }
+
+    @Test
+    fun `general success clears only general retry while preferred remains pending`() {
+        val disposition = classifyDiagnosticSession(sequenceOf(
+            "SESSION_START",
+            "EXPORT_RETRY_PENDING attempt=2",
+            "EXPORT_PENDING_PREFERRED",
+            "EXPORT_RETRY_SUCCEEDED"
+        ))
+
+        assertEquals(null, disposition.pendingExportAttempt)
+        assertTrue(disposition.needsPreferredRetry)
+        assertTrue(disposition.protectsLocalCopy)
+    }
+
+    @Test
     fun `checkpoint name is stable for the whole session`() {
         assertEquals(
             "canbus_2026-07-04_10-20-30_autosave.txt",
