@@ -23,40 +23,63 @@ class NotificationListenerSnapshot(
         "NotificationListenerSnapshot(connected=$connected, activePackages=$activePackages)"
 }
 
+internal class NotificationListenerLease
+
 /** Single-writer notification inventory published to readers as one atomic snapshot. */
-class NotificationListenerState {
+internal class NotificationListenerState {
     private val lock = Any()
     private val packagesByNotificationKey = LinkedHashMap<String, String>()
     private val snapshotReference = AtomicReference(NotificationListenerSnapshot(false, emptySet()))
+    private var currentLease: NotificationListenerLease? = null
 
     fun snapshot(): NotificationListenerSnapshot = snapshotReference.get()
 
-    fun connect(activeNotifications: Map<String, String>) = synchronized(lock) {
+    fun connect(activeNotifications: Map<String, String>): NotificationListenerLease = synchronized(lock) {
+        val lease = NotificationListenerLease()
+        currentLease = lease
         packagesByNotificationKey.clear()
         activeNotifications.forEach { (key, packageName) ->
             putNotification(key, packageName)
         }
         publish(connected = true)
+        lease
     }
 
-    fun onNotificationPosted(notificationKey: String, packageName: String): Boolean = synchronized(lock) {
-        if (!snapshotReference.get().connected) return@synchronized false
+    fun isCurrent(lease: NotificationListenerLease): Boolean = synchronized(lock) {
+        ownsLease(lease)
+    }
+
+    fun onNotificationPosted(
+        lease: NotificationListenerLease,
+        notificationKey: String,
+        packageName: String
+    ): Boolean = synchronized(lock) {
+        if (!ownsLease(lease)) return@synchronized false
         putNotification(notificationKey, packageName)
         publish(connected = true)
         true
     }
 
-    fun onNotificationRemoved(notificationKey: String): Boolean = synchronized(lock) {
-        if (!snapshotReference.get().connected) return@synchronized false
+    fun onNotificationRemoved(
+        lease: NotificationListenerLease,
+        notificationKey: String
+    ): Boolean = synchronized(lock) {
+        if (!ownsLease(lease)) return@synchronized false
         packagesByNotificationKey.remove(notificationKey)
         publish(connected = true)
         true
     }
 
-    fun disconnect() = synchronized(lock) {
+    fun disconnect(lease: NotificationListenerLease): Boolean = synchronized(lock) {
+        if (!ownsLease(lease)) return@synchronized false
+        currentLease = null
         packagesByNotificationKey.clear()
         publish(connected = false)
+        true
     }
+
+    private fun ownsLease(lease: NotificationListenerLease): Boolean =
+        currentLease === lease && snapshotReference.get().connected
 
     private fun putNotification(notificationKey: String, packageName: String) {
         val normalizedKey = notificationKey.trim()

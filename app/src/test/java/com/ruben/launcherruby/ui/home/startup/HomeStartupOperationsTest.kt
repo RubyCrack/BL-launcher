@@ -96,13 +96,14 @@ class HomeStartupOperationsTest {
             )
         )
         operations.runRestoreSecondary(
-            refreshWeatherPreferences = action(calls, "weather"),
+            refreshWeatherPreferences = action(calls, "weather_prefs"),
+            requestWeather = action(calls, "weather"),
             startMapFusion = action(calls, "fusion"),
             startPhoneCard = action(calls, "phone")
         )
 
         assertEquals(
-            listOf("auto_launch", "runtime", "weather", "fusion", "phone"),
+            listOf("auto_launch", "runtime", "weather_prefs", "weather", "fusion", "phone"),
             calls
         )
     }

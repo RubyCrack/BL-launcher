@@ -19,13 +19,14 @@ class WeatherCityResolverTest {
     }
 
     @Test
-    fun geocoderFailureKeepsLastKnownCity() = runBlocking {
+    fun geocoderFailureOnDifferentCellReturnsUnknownAndKeepsCacheForReturn() = runBlocking {
         var answer: String? = "Madrid"
         val resolver = WeatherCityResolver { _, _ -> answer }
         assertEquals("Madrid", resolver.resolve(40.4168, -3.7038))
 
         answer = null
-        assertEquals("Madrid", resolver.resolve(41.3874, 2.1686))
+        assertEquals("--", resolver.resolve(41.3874, 2.1686))
+        assertEquals("Madrid", resolver.resolve(40.4168, -3.7038))
     }
 
     @Test

@@ -16,8 +16,10 @@ class NotificationReceiverLifecycleContractTest {
         val destroy = source.substringAfter("override fun onDestroy()")
             .substringBefore("private fun limpiarEstadoServicio")
 
+        assertTrue(destroy.contains("destroying = true"))
         assertTrue(destroy.contains("limpiarEstadoServicio()"))
         assertTrue(destroy.contains("super.onDestroy()"))
+        assertTrue(destroy.indexOf("destroying = true") < destroy.indexOf("limpiarEstadoServicio()"))
         assertTrue(
             destroy.indexOf("limpiarEstadoServicio()") < destroy.indexOf("super.onDestroy()")
         )
@@ -44,6 +46,7 @@ class NotificationReceiverLifecycleContractTest {
 
         assertTrue(connected.contains("activeNotifications.orEmpty()"))
         assertTrue(connected.contains("listenerState.connect"))
+        assertTrue(connected.contains("listenerLease = lease"))
         assertTrue(
             connected.contains(
                 "navigationCoordinator.onNotificationsInitialized("
@@ -53,6 +56,7 @@ class NotificationReceiverLifecycleContractTest {
             connected.indexOf("listenerState.connect") <
                 connected.indexOf("navigationCoordinator.onNotificationsInitialized")
         )
+        assertTrue(connected.contains("NavigationNotificationRouter.isSupportedPackage"))
     }
 
     @Test
@@ -66,10 +70,19 @@ class NotificationReceiverLifecycleContractTest {
             disconnected.indexOf("limpiarEstadoServicio()") <
                 disconnected.indexOf("requestRebindIfSupported()")
         )
+        assertTrue(disconnected.contains("!destroying"))
         assertTrue(source.contains("Build.VERSION.SDK_INT >= Build.VERSION_CODES.N"))
         assertTrue(source.contains("NotificationListenerService.requestRebind("))
         assertTrue(source.contains("ComponentName(this, NotificationReceiver::class.java)"))
         assertTrue(source.contains("runCatching"))
+    }
+
+    @Test
+    fun listenerDisconnectionSkipsRebindWhenAnotherOwnerRemainsConnected() {
+        val disconnected = source.substringAfter("override fun onListenerDisconnected()")
+            .substringBefore("override fun onNotificationPosted")
+
+        assertTrue(disconnected.contains("!listenerState.snapshot().connected"))
     }
 
     @Test
@@ -94,6 +107,10 @@ class NotificationReceiverLifecycleContractTest {
 
         assertTrue(posted.contains("if (!listenerState.onNotificationPosted"))
         assertTrue(removed.contains("if (!listenerState.onNotificationRemoved"))
+        assertTrue(posted.contains("val lease = listenerLease ?: return"))
+        assertTrue(removed.contains("val lease = listenerLease ?: return"))
+        assertTrue(posted.contains("listenerState.onNotificationPosted(lease"))
+        assertTrue(removed.contains("listenerState.onNotificationRemoved(lease"))
     }
 
     @Test
@@ -172,6 +189,7 @@ class NotificationReceiverLifecycleContractTest {
         val callback = source.substringAfter("private val navigationExpiryCallback = Runnable")
             .substringBefore("companion object")
 
+        assertTrue(callback.contains("listenerState.isCurrent(lease)"))
         assertTrue(callback.contains("navigationCoordinator.onGraceExpired("))
         assertTrue(callback.contains("SystemClock.elapsedRealtime()"))
         assertTrue(callback.contains("applyNavigationDecision"))
@@ -211,6 +229,7 @@ class NotificationReceiverLifecycleContractTest {
                 reconcile.indexOf("post(navigationExpiryCallback)")
         )
         assertEquals(1, Regex("navigationExpiryCallback = Runnable").findAll(source).count())
+        assertTrue(reconcile.contains("listenerState.isCurrent(lease)"))
     }
 
     @Test
@@ -223,15 +242,16 @@ class NotificationReceiverLifecycleContractTest {
         val diagnosticGateIndex = cleanup.indexOf("navigationParseDiagnosticGate.reset()")
         val coordinatorIndex = cleanup.indexOf("navigationCoordinator.clear()")
         val navigationStateIndex = cleanup.indexOf("NavigationState.clear()")
-        val disconnectIndex = cleanup.indexOf("listenerState.disconnect()")
+        val disconnectIndex = cleanup.indexOf("listenerState.disconnect(lease)")
 
         assertTrue(cancelIndex >= 0)
         assertTrue(cancelIndex < unregisterIndex)
         assertTrue(unregisterIndex < diagnosticGateIndex)
         assertTrue(diagnosticGateIndex < coordinatorIndex)
         assertTrue(unregisterIndex < coordinatorIndex)
-        assertTrue(coordinatorIndex < navigationStateIndex)
-        assertTrue(navigationStateIndex < disconnectIndex)
+        assertTrue(coordinatorIndex < disconnectIndex)
+        assertTrue(disconnectIndex < navigationStateIndex)
+        assertTrue(cleanup.contains("if (listenerState.disconnect(lease))"))
     }
 
     @Test

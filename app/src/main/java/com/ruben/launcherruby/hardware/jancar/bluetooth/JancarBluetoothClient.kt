@@ -51,20 +51,23 @@ object JancarBluetoothClient {
     ) {
         fun toDiagnosticLines(nowMs: Long = android.os.SystemClock.elapsedRealtime()): List<String> = listOf(
             "callStatus=${callStatus.orDash()}",
-            "callNumber=${callNumber.ifBlank { "--" }}",
-            "callName=${callName.ifBlank { "--" }}",
+            "callNumberPresent=${callNumber.isNotBlank()}",
+            "callNamePresent=${callName.isNotBlank()}",
             "connStatus=${connStatus.orDash()}",
-            "connDeviceName=${connDeviceName.ifBlank { "--" }}",
+            "connDeviceNamePresent=${connDeviceName.isNotBlank()}",
             "a2dpConnected=${a2dpConnected?.toString() ?: "--"}",
-            "musicTitle=${musicTitle.ifBlank { "--" }}",
-            "musicArtist=${musicArtist.ifBlank { "--" }}",
-            "musicAlbum=${musicAlbum.ifBlank { "--" }}",
+            "musicTitlePresent=${musicTitle.isNotBlank()}",
+            "musicArtistPresent=${musicArtist.isNotBlank()}",
+            "musicAlbumPresent=${musicAlbum.isNotBlank()}",
             "musicDurationMs=${musicDurationMs.takeIf { it >= 0L }?.toString() ?: "--"}",
             "battery=${battery.orDash()}",
             "signal=${signal.orDash()}",
             "lastEventAgeMs=${if (lastSampleAtMs > 0L) (nowMs - lastSampleAtMs).toString() else "--"}",
             "lastEvent=$lastEvent"
         )
+
+        /** Returns a snapshot with all service-owned state restored to its defaults. */
+        internal fun clearedForServiceLoss(): BtSnapshot = BtSnapshot()
 
         private fun Int.orDash(): String = if (this == UNKNOWN_INT) "--" else toString()
     }
@@ -89,7 +92,7 @@ object JancarBluetoothClient {
                     val status = data.readInt(); val addr = data.readString().orEmpty()
                     val name = data.readString().orEmpty()
                     update("onConnectStatus") { it.copy(connStatus = status, connDeviceName = name) }
-                    log("BT_CONNECT_STATUS status=$status name=${name.ifBlank { "--" }} addr=${addr.ifBlank { "--" }}")
+                    log("BT_CONNECT_STATUS status=$status namePresent=${name.isNotBlank()} addrPresent=${addr.isNotBlank()}")
                     reply?.writeNoException(); true
                 }
                 CB_ON_CALL_STATUS -> {
@@ -97,7 +100,7 @@ object JancarBluetoothClient {
                     val status = data.readInt(); val number = data.readString().orEmpty()
                     val contact = data.readString().orEmpty()
                     update("onCallStatus") { it.copy(callStatus = status, callNumber = number, callName = contact) }
-                    log("BT_CALL_STATUS status=$status number=${number.ifBlank { "--" }} name=${contact.ifBlank { "--" }}")
+                    log("BT_CALL_STATUS status=$status numberPresent=${number.isNotBlank()} namePresent=${contact.isNotBlank()}")
                     reply?.writeNoException(); true
                 }
                 CB_ON_VOICE_CHANGE -> {
@@ -128,8 +131,8 @@ object JancarBluetoothClient {
                             musicDurationMs = duration
                         )
                     }
-                    log("BT_MUSIC_ID3 title=${title.ifBlank { "--" }} artist=${artist.ifBlank { "--" }} " +
-                        "album=${album.ifBlank { "--" }} durationMs=$duration")
+                    log("BT_MUSIC_ID3 titlePresent=${title.isNotBlank()} artistPresent=${artist.isNotBlank()} " +
+                        "albumPresent=${album.isNotBlank()} durationMs=$duration")
                     reply?.writeNoException(); true
                 }
                 CB_ON_BATTERY -> {
@@ -168,13 +171,24 @@ object JancarBluetoothClient {
         override fun onServiceDisconnected(name: ComponentName) {
             log("IBLUETOOTH_SERVICE_DISCONNECTED component=$name")
             serviceBinder = null
-            update("serviceDisconnected") { it.withClearedMusic(false) }
+            update("serviceDisconnected") { it.clearedForServiceLoss() }
+        }
+
+        override fun onBindingDied(name: ComponentName) {
+            log("IBLUETOOTH_BINDING_DIED component=$name")
+            serviceBinder = null
+            update("bindingDied") { it.clearedForServiceLoss() }
+            val context = appContext
+            bound = false
+            context?.let { runCatching { it.unbindService(this) } }
+            context?.let { start(it) }
         }
 
         override fun onNullBinding(name: ComponentName) {
             log("IBLUETOOTH_NULL_BINDING component=$name")
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
+            update("nullBinding") { it.clearedForServiceLoss() }
         }
     }
 
@@ -241,7 +255,7 @@ object JancarBluetoothClient {
         update("preview") {
             it.copy(callStatus = next.first, callNumber = next.second, callName = next.third)
         }
-        log("BT_CALL_PREVIEW status=${next.first} name=${next.third.ifBlank { "--" }}")
+        log("BT_CALL_PREVIEW status=${next.first} namePresent=${next.third.isNotBlank()}")
     }
 
     private const val SERVICE_PACKAGE = "com.jancar.btservice"

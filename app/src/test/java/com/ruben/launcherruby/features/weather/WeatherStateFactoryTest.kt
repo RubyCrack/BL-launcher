@@ -72,4 +72,22 @@ class WeatherStateFactoryTest {
         assertFalse(state.fromCache)
         assertFalse(state.fuenteCanbus)
     }
+
+    @Test fun mergeApiIntoCanbusKeepsCanbusTemperatureAndCopiesFreshApiMetadata() {
+        val cached = WeatherManager.WeatherState(emoji = "sun", weathercode = 2, updatedAtMs = 50L, stale = true, fromCache = true, cityName = "Madrid")
+        val canbus = WeatherStateFactory.fromCanbus(25, cached, fahrenheit = true)
+        val api = WeatherManager.WeatherState(emoji = "rain", weathercode = 63, cityName = "Leon", updatedAtMs = 99L, stale = false, fromCache = false)
+        val merged = WeatherStateFactory.mergeApiIntoCanbus(canbus, api)
+        assertEquals(77, merged.temperatura)
+        assertEquals("77°F", merged.textoCorto)
+        assertEquals(25, merged.tempCelsius)
+        assertEquals("°F", merged.unidad)
+        assertTrue(merged.fuenteCanbus)
+        assertEquals("rain", merged.emoji)
+        assertEquals(63, merged.weathercode)
+        assertEquals("Leon", merged.cityName)
+        assertEquals(99L, merged.updatedAtMs)
+        assertFalse(merged.stale)
+        assertFalse(merged.fromCache)
+    }
 }

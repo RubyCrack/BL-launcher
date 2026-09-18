@@ -113,12 +113,14 @@ internal class HomeStartupOperations(
 
     fun runRestoreSecondary(
         refreshWeatherPreferences: () -> Unit,
+        requestWeather: () -> Unit,
         startMapFusion: () -> Unit,
         startPhoneCard: () -> Unit
     ) {
         runner.run(
             listOf(
                 operation("resume.secondary.weather_preferences", refreshWeatherPreferences),
+                operation("resume.secondary.weather_request", requestWeather),
                 operation("resume.secondary.map_fusion", startMapFusion),
                 operation("resume.secondary.phone_card", startPhoneCard)
             )

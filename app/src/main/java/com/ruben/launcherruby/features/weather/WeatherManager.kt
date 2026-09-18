@@ -215,9 +215,8 @@ class WeatherManager(
         // Si nos hemos movido > 10km
         if (WeatherLocationPolicy.hasMovedBeyond(coordinates, prevFetch, 10_000f)) {
             val ahora = System.currentTimeMillis()
-            val ultimaActividad = maxOf(ultimaConsultaOkMs, ultimoIntentoMs)
-            // Throttle de 5 minutos (300,000 ms) para GPS
-            if (ahora - ultimaActividad > 300_000L) {
+            // Throttle de 5 minutos (300,000 ms) para GPS, con protección ante rollback.
+            if (WeatherPolicy.puedePedir(ahora, ultimaConsultaOkMs, ultimoIntentoMs, 300_000L, ignorarThrottle = false)) {
                 pedir(coordinates.latitude, coordinates.longitude, ignorarThrottle = true)
             }
         }
@@ -444,7 +443,7 @@ class WeatherManager(
             _state.value = newState
         } else {
             val actual     = _state.value
-            val actualizado = actual.copy(emoji = newState.emoji, weathercode = newState.weathercode, cityName = newState.cityName)
+            val actualizado = WeatherStateFactory.mergeApiIntoCanbus(actual, newState)
             if (actualizado != actual) {
                 _state.value = actualizado
             }

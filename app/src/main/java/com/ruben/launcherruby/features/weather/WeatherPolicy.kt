@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.features.weather
 
+import com.ruben.launcherruby.core.time.ClockSanity
+
 /**
  * Decisiones PURAS basadas en tiempo del clima (sin estado, sin IO): caducidad y throttle.
  *
@@ -11,8 +13,8 @@ package com.ruben.launcherruby.features.weather
 object WeatherPolicy {
 
     /** Un timestamp está caduco si no existe (<=0) o si supera [staleAfterMs] respecto a [now]. */
-    fun isStale(now: Long, timestampMs: Long, staleAfterMs: Long): Boolean =
-        timestampMs <= 0L || now - timestampMs > staleAfterMs
+    fun isStale(now: Long, timestampMs: Long, staleAfterMs: Long, toleranceMs: Long = ClockSanity.DEFAULT_TOLERANCE_MS): Boolean =
+        timestampMs <= 0L || isSignificantlyFuture(now, timestampMs, toleranceMs) || now - timestampMs > staleAfterMs
 
     /**
      * Decisión TEMPORAL de si se permite lanzar la petición (el CAS de "consulta en curso" queda
@@ -25,10 +27,17 @@ object WeatherPolicy {
         lastOkMs: Long,
         lastAttemptMs: Long,
         throttleMs: Long,
-        ignorarThrottle: Boolean
+        ignorarThrottle: Boolean,
+        toleranceMs: Long = ClockSanity.DEFAULT_TOLERANCE_MS
     ): Boolean {
         if (ignorarThrottle) return true
-        val ultimaActividad = maxOf(lastOkMs, lastAttemptMs)
-        return now - ultimaActividad >= throttleMs
+        val valid = listOf(lastOkMs, lastAttemptMs).filter {
+            it > 0L && !isSignificantlyFuture(now, it, toleranceMs)
+        }
+        if (valid.isEmpty()) return true
+        return now - valid.max() >= throttleMs
     }
+
+    private fun isSignificantlyFuture(now: Long, timestampMs: Long, toleranceMs: Long): Boolean =
+        timestampMs > now && timestampMs - now > toleranceMs
 }

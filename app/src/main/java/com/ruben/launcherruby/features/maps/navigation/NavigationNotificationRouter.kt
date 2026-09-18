@@ -16,6 +16,9 @@ object NavigationNotificationRouter {
     const val MAPS_PACKAGE = "com.google.android.apps.maps"
     const val WAZE_PACKAGE = "com.waze"
 
+    internal fun isSupportedPackage(packageName: String): Boolean =
+        packageName == MAPS_PACKAGE || packageName == WAZE_PACKAGE
+
     fun parseResult(payload: NavigationNotificationPayload): NavigationParseResult {
         if (!payload.isOngoing) return NavigationParseResult.NotNavigation
         return when (payload.packageName) {

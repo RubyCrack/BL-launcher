@@ -30,6 +30,12 @@ class WeatherPolicyTest {
         assertTrue(WeatherPolicy.isStale(now, timestampMs = now - staleAfter - 1, staleAfterMs = staleAfter))
     }
 
+    @Test fun isStale_timestampFuturo_esStale() {
+        val now = 10_000_000L
+        assertTrue(WeatherPolicy.isStale(now, now + 60_001L, staleAfter))
+        assertFalse(WeatherPolicy.isStale(now, now + 60_000L, staleAfter))
+    }
+
     // ── puedePedir ────────────────────────────────────────────────────────
 
     @Test fun puedePedir_ignorarThrottle_siemprePermite() {
@@ -61,5 +67,15 @@ class WeatherPolicyTest {
                 ignorarThrottle = false
             )
         )
+    }
+
+    @Test fun puedePedir_ignoraOkFuturoPeroUsaIntentoActual() {
+        val now = 10_000_000L
+        assertFalse(WeatherPolicy.puedePedir(now, now + 3_600_000L, now - 1L, throttle, false))
+    }
+
+    @Test fun puedePedir_siOkEIntentoEstanMuyEnElFuturo_permite() {
+        val now = 10_000_000L
+        assertTrue(WeatherPolicy.puedePedir(now, now + 3_600_000L, now + 7_200_000L, throttle, false))
     }
 }

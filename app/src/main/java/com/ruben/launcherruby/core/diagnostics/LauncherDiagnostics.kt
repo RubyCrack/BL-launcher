@@ -11,12 +11,14 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.notifications.NotificationReceiver
 import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.maps.MapDiagnostics
+import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
@@ -532,7 +534,11 @@ object LauncherDiagnostics {
                 context.contentResolver,
                 "enabled_notification_listeners"
             ).orEmpty()
-            enabled.contains(context.packageName, ignoreCase = true)
+            NotificationAccessPolicy.isComponentEnabled(
+                enabledListeners = enabled,
+                packageName = context.packageName,
+                listenerClass = NotificationReceiver::class.java.name
+            )
         }.getOrDefault(false)
 
     private fun ageMs(timestampMs: Long): String =

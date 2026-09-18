@@ -1,11 +1,18 @@
 package com.ruben.launcherruby.hardware.jancar.bluetooth
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class JancarBluetoothClientTest {
 
-    @Test fun snapshotDiagnosticLines_conLlamadaEntrante_exponeNombreYNumero() {
+    private val source = File(
+        "src/main/java/com/ruben/launcherruby/hardware/jancar/bluetooth/JancarBluetoothClient.kt"
+    ).readText()
+
+    @Test fun snapshotDiagnosticLines_conDatos_soloExponePresencia() {
         val snapshot = JancarBluetoothClient.BtSnapshot(
             callStatus = 1,
             callNumber = "+34600111222",
@@ -26,14 +33,14 @@ class JancarBluetoothClientTest {
         assertEquals(
             listOf(
                 "callStatus=1",
-                "callNumber=+34600111222",
-                "callName=Mamá",
+                "callNumberPresent=true",
+                "callNamePresent=true",
                 "connStatus=2",
-                "connDeviceName=iPhone de Ruben",
+                "connDeviceNamePresent=true",
                 "a2dpConnected=true",
-                "musicTitle=The Pretender",
-                "musicArtist=Foo Fighters",
-                "musicAlbum=Echoes",
+                "musicTitlePresent=true",
+                "musicArtistPresent=true",
+                "musicAlbumPresent=true",
                 "musicDurationMs=269000",
                 "battery=80",
                 "signal=4",
@@ -44,20 +51,47 @@ class JancarBluetoothClientTest {
         )
     }
 
+    @Test fun diagnosticBluetoothLogs_usePresenceStateAndDurationOnly() {
+        val logs = source.substringAfter("private val callback")
+            .substringBefore("private val connection")
+        assertTrue(logs.contains("BT_CONNECT_STATUS status=${'$'}status namePresent=") && logs.contains("addrPresent="))
+        assertTrue(logs.contains("BT_CALL_STATUS status=${'$'}status numberPresent=") && logs.contains("namePresent="))
+        assertTrue(logs.contains("BT_MUSIC_ID3 titlePresent=") && logs.contains("durationMs="))
+        assertTrue(source.contains("BT_CALL_PREVIEW status=${'$'}{next.first} namePresent="))
+        assertFalse(logs.contains(" addr=${'$'}{"))
+        assertFalse(logs.contains(" number=${'$'}{"))
+        assertFalse(logs.contains(" title=${'$'}{"))
+        assertFalse(source.contains("BT_CALL_PREVIEW status=${'$'}{next.first} name="))
+    }
+
+    @Test fun serviceLifecycle_clearsAndRebindsOnlyWhenBindingDies() {
+        val connection = source.substringAfter("private val connection")
+        val disconnected = connection.substringAfter("override fun onServiceDisconnected")
+            .substringBefore("override fun onBindingDied")
+        val bindingDied = connection.substringAfter("override fun onBindingDied")
+            .substringBefore("override fun onNullBinding")
+        assertTrue(disconnected.contains("clearedForServiceLoss()"))
+        assertFalse(disconnected.contains("bound = false"))
+        assertTrue(bindingDied.contains("clearedForServiceLoss()"))
+        assertTrue(bindingDied.contains("bound = false"))
+        assertTrue(bindingDied.contains("unbindService(this)"))
+        assertTrue(bindingDied.contains("start(it)"))
+    }
+
     @Test fun snapshotDiagnosticLines_sinDatos_todoMarcadoNoDisponible() {
         val snapshot = JancarBluetoothClient.BtSnapshot()
 
         assertEquals(
             listOf(
                 "callStatus=--",
-                "callNumber=--",
-                "callName=--",
+                "callNumberPresent=false",
+                "callNamePresent=false",
                 "connStatus=--",
-                "connDeviceName=--",
+                "connDeviceNamePresent=false",
                 "a2dpConnected=--",
-                "musicTitle=--",
-                "musicArtist=--",
-                "musicAlbum=--",
+                "musicTitlePresent=false",
+                "musicArtistPresent=false",
+                "musicAlbumPresent=false",
                 "musicDurationMs=--",
                 "battery=--",
                 "signal=--",
@@ -66,5 +100,29 @@ class JancarBluetoothClientTest {
             ),
             snapshot.toDiagnosticLines(nowMs = 1_500L)
         )
+    }
+
+    @Test fun clearedForServiceLoss_restoresDefaultsAndHidesCall() {
+        val snapshot = JancarBluetoothClient.BtSnapshot(
+            callStatus = 4,
+            callNumber = "+34600111222",
+            callName = "Mamá",
+            connStatus = 2,
+            connDeviceName = "iPhone de Ruben",
+            a2dpConnected = true,
+            musicTitle = "The Pretender",
+            musicArtist = "Foo Fighters",
+            musicAlbum = "Echoes",
+            musicDurationMs = 269_000L,
+            battery = 80,
+            signal = 4
+        )
+
+        val cleared = snapshot.clearedForServiceLoss()
+
+        assertEquals(JancarBluetoothClient.BtSnapshot(), cleared)
+        assertFalse(cleared.callNumber.isNotBlank())
+        assertFalse(cleared.callName.isNotBlank())
+        assertTrue(cleared.toDiagnosticLines(nowMs = 1_500L).contains("callNumberPresent=false"))
     }
 }

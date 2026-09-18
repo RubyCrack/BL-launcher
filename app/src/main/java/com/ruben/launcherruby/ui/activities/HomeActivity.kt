@@ -1251,6 +1251,7 @@ class HomeActivity : AppCompatActivity() {
         startupOperations.runRestoreSecondary(
             refreshWeatherPreferences =
                 viewModel.weatherManager::refrescarPreferencias,
+            requestWeather = viewModel.weatherManager::pedirConPrefs,
             startMapFusion = mapFusionController::start,
             startPhoneCard = { phoneCardController.start(lifecycleScope) }
         )

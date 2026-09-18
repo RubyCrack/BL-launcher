@@ -31,4 +31,15 @@ class NotificationAccessGrantContractTest {
         assertTrue(proguard.contains("com.ruben.launcherruby.core.notifications.NotificationReceiver"))
         assertFalse(proguard.contains("com.ruben.launcherruby.core.common.NotificationReceiver"))
     }
+
+    @Test
+    fun launcherDiagnosticsChecksTheExactCurrentListenerComponent() {
+        val diagnostics = File(
+            "src/main/java/com/ruben/launcherruby/core/diagnostics/LauncherDiagnostics.kt"
+        ).readText()
+
+        assertTrue(diagnostics.contains("NotificationAccessPolicy.isComponentEnabled("))
+        assertTrue(diagnostics.contains("NotificationReceiver::class.java.name"))
+        assertFalse(diagnostics.contains("enabled.contains(context.packageName"))
+    }
 }

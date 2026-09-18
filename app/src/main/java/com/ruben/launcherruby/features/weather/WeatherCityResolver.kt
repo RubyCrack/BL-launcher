@@ -28,7 +28,7 @@ internal class WeatherCityResolver(
             return resolved
         }
 
-        return cached ?: "--"
+        return "--"
     }
 
     private fun roundToCell(value: Double): Double = Math.round(value * 100.0) / 100.0

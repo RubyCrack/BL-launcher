@@ -6,6 +6,13 @@ import org.junit.Test
 class NavigationNotificationRouterTest {
 
     @Test
+    fun recognizesOnlyProvidersWithDedicatedParsers() {
+        assertEquals(true, NavigationNotificationRouter.isSupportedPackage("com.google.android.apps.maps"))
+        assertEquals(true, NavigationNotificationRouter.isSupportedPackage("com.waze"))
+        assertEquals(false, NavigationNotificationRouter.isSupportedPackage("com.example.navigation"))
+    }
+
+    @Test
     fun routesGoogleMapsToTheTypedParser() {
         val result = NavigationNotificationRouter.parseResult(
             NavigationNotificationPayload(
