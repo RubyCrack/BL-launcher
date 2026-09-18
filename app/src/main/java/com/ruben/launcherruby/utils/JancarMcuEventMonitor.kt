@@ -59,7 +59,6 @@ object JancarMcuEventMonitor {
 
             val logLine = "[${System.currentTimeMillis()}] $action | extras: $extrasDump"
             Log.d(TAG, logLine)
-            com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger.log(logLine)
             logStructuredMcuEvent(action, intent)
             logAutochipsCanIfPresent(action, intent)
 

@@ -387,7 +387,7 @@ object LauncherDiagnostics {
         appendLine("protocolCanVersion=${snapshot.jancarCar.protocolCanVersion.ifBlank { "--" }}")
         appendLine("hardwareVersion=${snapshot.jancarCar.hardwareVersion.ifBlank { "--" }}")
         appendLine("clusterVersion=${snapshot.jancarCar.clusterVersion.ifBlank { "--" }}")
-        appendLine("vin=${snapshot.jancarCar.vin.ifBlank { "--" }}")
+        appendLine("vinPresent=${snapshot.jancarCar.vin.isNotBlank()}")
     }
 
     private fun appSummary(context: Context): String =

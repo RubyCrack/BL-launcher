@@ -381,7 +381,7 @@ object JancarCarServiceClient {
             "protocolCan=${state.protocolCanVersion.ifBlank { "--" }} " +
             "hardware=${state.hardwareVersion.ifBlank { "--" }} " +
             "cluster=${state.clusterVersion.ifBlank { "--" }} " +
-            "vin=${state.vin.ifBlank { "--" }}"
+            "vinPresent=${state.vin.isNotBlank()}"
         if (info == lastLoggedCanBoxInfo) return
         lastLoggedCanBoxInfo = info
         CanBusDiagnosticLogger.log("ICAR_CANBOX_INFO $info")
@@ -453,7 +453,6 @@ object JancarCarServiceClient {
     private fun pushLight(changeMask: Int, statusMask: Int) {
         val now = SystemClock.elapsedRealtime()
         _state.update { it.copy(connected = true, lightMask = statusMask, lastSampleAtMs = now, lastEvent = "push_light") }
-        CanBusDiagnosticLogger.log("ICAR_PUSH_LIGHT change=$changeMask status=$statusMask")
     }
 
     private fun pushHeadLight(on: Boolean) {

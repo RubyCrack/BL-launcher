@@ -2068,7 +2068,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun stopCanThenStartPerformance() {
         val appCtx = applicationContext
-        CanBusDiagnosticLogger.stopSession(silent = true) { canSaved ->
+        CanBusDiagnosticLogger.stopSession(silent = true, reason = "performance_handoff", onExport = { canSaved ->
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.start(appCtx)
             logHandoffInProgress = false
             if (!isDestroyed) performanceSafetyController.refresh()
@@ -2077,7 +2077,7 @@ class HomeActivity : AppCompatActivity() {
                 if (canSaved) "CAN guardado — registro Performance iniciado"
                 else "CAN con error al guardar — registro Performance iniciado"
             )
-        }
+        })
     }
 
     private fun stopPerformanceFromHome() {

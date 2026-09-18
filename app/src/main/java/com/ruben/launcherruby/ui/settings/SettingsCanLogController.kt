@@ -110,14 +110,14 @@ class SettingsCanLogController(
             requestStopWithPermission()
             return
         }
-        CanBusDiagnosticLogger.stopSession(silent = true) { ok ->
+        CanBusDiagnosticLogger.stopSession(silent = true, reason = "fps_handoff", onExport = { ok ->
             FrameMetricsLogger.start(context)
             updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
             AlertUtils.show(
                 context,
                 if (ok) "CAN guardado — midiendo FPS por apartado" else "CAN con error al guardar — midiendo FPS"
             )
-        }
+        })
     }
 
     fun updateCanLogState(

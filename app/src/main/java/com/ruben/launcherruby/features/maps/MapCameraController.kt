@@ -224,7 +224,7 @@ internal class MapCameraController(
         val distanciaInferida = calcularDistanciaDesdeUltimaPosicion(nuevoLat, nuevoLng)
         positionController.resolveTick(ahoraMs, velocidadGps, distanciaInferida)
         ultimaVelocidadMps = positionController.effectiveSpeedMps
-        registrarMuestraGpsDiagnostic(location, nuevoLat, nuevoLng, tieneBearing, bearingGps, ahoraMs)
+        registrarMuestraGpsDiagnostic(location, tieneBearing, bearingGps, ahoraMs)
 
         val heading = headingReliabilityLatch.update(
             speedMps = ultimaVelocidadMps,
@@ -357,8 +357,6 @@ internal class MapCameraController(
 
     private fun registrarMuestraGpsDiagnostic(
         location: Location,
-        lat: Double,
-        lng: Double,
         tieneBearing: Boolean,
         bearingGps: Float,
         ahoraMs: Long
@@ -371,8 +369,7 @@ internal class MapCameraController(
         val accuracy = if (location.hasAccuracy()) formatFloat(location.accuracy) else "--"
         val bearing = if (tieneBearing) formatFloat(bearingGps) else "--"
         CanBusDiagnosticLogger.log(
-            "GPS_SAMPLE lat=${formatDouble(lat)} lng=${formatDouble(lng)} " +
-                "speedKmh=${speedKmh?.let(::formatFloat) ?: "--"} " +
+            "GPS_SAMPLE speedKmh=${speedKmh?.let(::formatFloat) ?: "--"} " +
                 "bearing=$bearing accuracyM=$accuracy provider=${location.provider ?: "--"}"
         )
     }
@@ -431,5 +428,4 @@ internal class MapCameraController(
 
     private fun formatFloat(value: Float): String = String.format(Locale.US, "%.1f", value)
 
-    private fun formatDouble(value: Double): String = String.format(Locale.US, "%.6f", value)
 }

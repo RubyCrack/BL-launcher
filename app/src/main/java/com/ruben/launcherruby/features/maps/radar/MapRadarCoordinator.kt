@@ -271,7 +271,7 @@ internal class MapRadarCoordinator(
             "RADAR_CACHE result=hit distanceM=${formatDouble(hit.distanceMeters)} " +
                 "ageMs=$age stale=${hit.age.status == RadarCacheAgeStatus.STALE} " +
                 "count=${hit.zone.records.size} " +
-                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+                "lat=${formatCoordinate(location.latitude)} lng=${formatCoordinate(location.longitude)}"
         )
     }
 
@@ -279,7 +279,7 @@ internal class MapRadarCoordinator(
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         CanBusDiagnosticLogger.log(
             "RADAR_CACHE result=miss " +
-                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+                "lat=${formatCoordinate(location.latitude)} lng=${formatCoordinate(location.longitude)}"
         )
     }
 
@@ -289,7 +289,7 @@ internal class MapRadarCoordinator(
         CanBusDiagnosticLogger.log(
             networkRadarDiagnostic(
                 "RADAR_QUERY_RESULT detected=${radars.isNotEmpty()} count=${radars.size} " +
-                    "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)} " +
+                    "lat=${formatCoordinate(location.latitude)} lng=${formatCoordinate(location.longitude)} " +
                     "firstTitle=$firstTitle"
             )
         )
@@ -307,7 +307,7 @@ internal class MapRadarCoordinator(
         CanBusDiagnosticLogger.log(
             networkRadarDiagnostic(
                 "RADAR_QUERY_START zoom=${formatFloat(zoom)} activeMarkers=${activeRadarCount()} " +
-                    "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+                    "lat=${formatCoordinate(location.latitude)} lng=${formatCoordinate(location.longitude)}"
             )
         )
     }
@@ -323,7 +323,7 @@ internal class MapRadarCoordinator(
             networkRadarDiagnostic(
                 "RADAR_QUERY_SKIPPED reason=$reason zoom=${formatFloat(zoom)} " +
                     "activeMarkers=${activeRadarCount()} " +
-                    "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+                    "lat=${formatCoordinate(location.latitude)} lng=${formatCoordinate(location.longitude)}"
             )
         )
     }
@@ -333,13 +333,14 @@ internal class MapRadarCoordinator(
         CanBusDiagnosticLogger.log(
             networkRadarDiagnostic(
                 "RADAR_QUERY_ERROR reason=${sanitize(reason)} " +
-                    "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+                    "lat=${formatCoordinate(location.latitude)} lng=${formatCoordinate(location.longitude)}"
             )
         )
     }
 
     private fun formatFloat(value: Float): String = String.format(Locale.US, "%.1f", value)
     private fun formatDouble(value: Double): String = String.format(Locale.US, "%.6f", value)
+    private fun formatCoordinate(value: Double): String = String.format(Locale.US, "%.3f", value)
     private fun sanitize(value: String): String =
         value.replace('\n', ' ').replace('\r', ' ').replace(' ', '_').take(80)
 }

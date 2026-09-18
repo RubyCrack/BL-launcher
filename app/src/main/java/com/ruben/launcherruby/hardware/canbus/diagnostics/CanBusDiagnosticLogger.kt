@@ -17,6 +17,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.SystemClock
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.time.ClockSanity
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
@@ -165,9 +168,9 @@ object CanBusDiagnosticLogger {
         }
     }
 
-    fun stopSession(silent: Boolean = false, onExport: ((Boolean) -> Unit)? = null) {
+    fun stopSession(silent: Boolean = false, onExport: ((Boolean) -> Unit)? = null, reason: String? = null) {
         val token = sessionAdmission.stop { sessionToken, droppedEvents ->
-            finishSessionStop(sessionToken, onExport, droppedEvents)
+            finishSessionStop(sessionToken, onExport, droppedEvents, reason)
         }
         if (token == null) {
             onExport?.let { callback -> mainHandler.post { callback(false) } }
@@ -181,7 +184,8 @@ object CanBusDiagnosticLogger {
     private fun finishSessionStop(
         token: Long,
         onExport: ((Boolean) -> Unit)?,
-        droppedEvents: Long
+        droppedEvents: Long,
+        reason: String?
     ) {
         // Commands admitted before stop retain their generation and drain in FIFO order. A stale
         // stop must never close or export a writer opened for a later generation.
@@ -192,10 +196,11 @@ object CanBusDiagnosticLogger {
         val locallyFinalized = if (ownsWriter) {
             val backpressureWritten = droppedEvents == 0L ||
                 writeLine(token, "LOGGER_BACKPRESSURE dropped=$droppedEvents")
+            val reasonWritten = writeLine(token, "SESSION_STOP_REASON value=${sanitizeReason(reason)}")
             val stopWritten = writeLine(token, "SESSION_STOP_MANUAL")
             val summaryWritten = writeLine(token, buildSessionSummary(token))
             val closed = closeWriter(token)
-            backpressureWritten && stopWritten && summaryWritten && closed
+            backpressureWritten && reasonWritten && stopWritten && summaryWritten && closed
         } else {
             false
         }
@@ -403,6 +408,14 @@ object CanBusDiagnosticLogger {
                 "versionCode=$versionCode sdk=${Build.VERSION.SDK_INT} " +
                 "manufacturer=${Build.MANUFACTURER} model=${Build.MODEL} device=${Build.DEVICE}"
         )
+        val profilePrefs = ProfilePrefsManager(context)
+        writeLine(
+            token,
+            "SESSION_CONFIG schema=2 profile=${sanitizeReason(profilePrefs.activeProfile)} " +
+                "telemetrySource=${sanitizeReason(profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE))} " +
+                "clockSane=${!ClockSanity.isImplausible(System.currentTimeMillis())} " +
+                "uptimeMs=${SystemClock.elapsedRealtime()}"
+        )
         writeLine(
             token,
             "SESSION_JANCAR canConnected=${JancarCanBusClient.state.value.connected} " +
@@ -565,10 +578,17 @@ object CanBusDiagnosticLogger {
 
     private fun buildSessionSummary(token: Long): String {
         val durationMs = (SystemClock.elapsedRealtime() - sessionStartElapsedMs).coerceAtLeast(0L)
-        return "SESSION_SUMMARY durationMs=" +
+        val now = SystemClock.elapsedRealtime()
+        val can = JancarCanBusClient.state.value
+        val icar = JancarCarServiceClient.state.value
+        return "SESSION_SUMMARY canConnected=${can.connected} canAgeMs=${age(now, can.lastDashboardAtMs)} " +
+            "icarConnected=${icar.connected} icarAgeMs=${age(now, icar.lastSampleAtMs)} durationMs=" +
             "$durationMs fileBytes=${resourceForSession(currentFile, currentFileOwnerToken, token)?.length() ?: 0L} " +
             "events=${eventCounter.summary()}"
     }
+
+    private fun sanitizeReason(value: String?): String =
+        value?.replace(Regex("[^A-Za-z0-9_.:-]"), "_")?.take(80)?.ifBlank { "unspecified" } ?: "unspecified"
 
     private fun age(nowMs: Long, eventMs: Long): String =
         if (eventMs <= 0L) "--" else (nowMs - eventMs).coerceAtLeast(0L).toString()

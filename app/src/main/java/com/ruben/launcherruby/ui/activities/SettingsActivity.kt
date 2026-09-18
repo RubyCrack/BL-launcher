@@ -612,7 +612,7 @@ class SettingsActivity : AppCompatActivity() {
         // FrameMetricsLogger (claude_proposal 2026-06-26): el registro FPS comparte destino y permiso
         // legacy con el CAN, así que se detiene/exporta en el mismo punto. No-op si no estaba activo.
         com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger.stop(this)
-        CanBusDiagnosticLogger.stopSession()
+        CanBusDiagnosticLogger.stopSession(reason = "user_stop")
     }
 
     // ── SECCIÓN: CONNECTIONS ──────────────────────────────────────────────

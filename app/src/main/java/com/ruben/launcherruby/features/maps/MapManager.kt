@@ -284,15 +284,15 @@ class MapManager(
                 "title=${radar?.title?.let(::sanitizeLogValue) ?: "--"} " +
                 "distance=${radar?.distanceText?.let(::sanitizeLogValue) ?: "--"} " +
                 "ahead=${radar?.ahead ?: false} bearing=${bearing?.let(::formatFloat) ?: "--"} " +
-                "lat=${formatDouble(location.latitude)} lng=${formatDouble(location.longitude)}"
+                "lat=${formatCoordinate(location.latitude)} lng=${formatCoordinate(location.longitude)}"
         )
     }
 
     private fun formatFloat(value: Float): String =
         String.format(Locale.US, "%.1f", value)
 
-    private fun formatDouble(value: Double): String =
-        String.format(Locale.US, "%.6f", value)
+    private fun formatCoordinate(value: Double): String =
+        String.format(Locale.US, "%.3f", value)
 
     private fun sanitizeLogValue(value: String): String =
         value.replace(' ', '_').replace('\n', '_').replace('\r', '_')
