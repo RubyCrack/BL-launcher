@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/logo.png" alt="BlackBird Launcher Logo" width="240" />
+  <img src="docs/images/blackbird_design.png" alt="BlackBird Design" width="100%" />
 </p>
 
 # 🦅 BlackBird Launcher
