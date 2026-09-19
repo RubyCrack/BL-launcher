@@ -115,10 +115,14 @@ class WeatherManager(
     private val _state = MutableStateFlow(WeatherState())
     val state: StateFlow<WeatherState> = _state.asStateFlow()
 
-    private var ultimoEstadoApi: WeatherState? = null
-    @Volatile private var ultimaTempApiCelsius: Int? = null
-    @Volatile private var ultimaTempCanbusVista: Int? = null
-    @Volatile private var usarFahrenheit = false
+    /**
+     * Reducer state is immutable and replaced atomically. Transition methods are serialized so
+     * CAN samples cannot race an API/profile transition while the StateFlow remains main-owned.
+     */
+    @Volatile private var weatherReducerState = WeatherStateReducer.State()
+    private val weatherReducerLock = Any()
+    private val usarFahrenheit: Boolean
+        get() = weatherReducerState.fahrenheit
     @Volatile private var ultimaConsultaOkMs = 0L
     @Volatile private var ultimoIntentoMs = 0L
 
@@ -183,27 +187,21 @@ class WeatherManager(
 
     fun actualizarTemperaturaCanbus(tempCanbus: Int?) {
         if (liberado.get()) return
-        if (tempCanbus == null) {
-            ultimaTempCanbusVista = null
-            val fallback = ultimoEstadoApi ?: return
-            if (_state.value != fallback) {
-                scope.launch(mainDispatcher) {
-                    _state.value = fallback
-                }
-            }
-            return
+        val (previous, next) = synchronized(weatherReducerLock) {
+            val previous = weatherReducerState
+            val next = WeatherStateReducer.reduce(
+                previous,
+                WeatherStateReducer.Event.CanbusUpdate(tempCanbus)
+            )
+            weatherReducerState = next
+            previous to next
         }
 
-        // FIX-CANBUS-SPAM: Prevenir encolar decenas de Runnables por segundo en el Main Thread.
-        if (ultimaTempCanbusVista == tempCanbus) return
-        ultimaTempCanbusVista = tempCanbus
-
-        val nuevo = crearEstadoCanbus(tempCanbus)
-
-        if (_state.value == nuevo) return
+        // FIX-CANBUS-SPAM: un sample duplicado no publica ni encola trabajo en Main.
+        if (next == previous || _state.value == next.visibleState) return
 
         scope.launch(mainDispatcher) {
-            _state.value = nuevo
+            _state.value = next.visibleState
         }
     }
 
@@ -237,9 +235,9 @@ class WeatherManager(
         if (current == WeatherState()) {
             cacheStore.load()?.let { record ->
                 val rescued = WeatherStateFactory.fromCache(record, usarFahrenheit, stale = true)
-                    .copy(textoCorto = "Offline")
+                val next = reducirEstado(WeatherStateReducer.Event.OfflineCacheRestored(rescued))
                 scope.launch(mainDispatcher) {
-                    publicarEstadoSiCambia(rescued)
+                    publicarEstadoSiCambia(next.visibleState)
                 }
             }
             // Con o sin caché en disco, no hay nada más que marcar como stale.
@@ -330,9 +328,9 @@ class WeatherManager(
             profilePrefs.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
         if (nuevaUnidadFahrenheit == usarFahrenheit) return
 
-        usarFahrenheit = nuevaUnidadFahrenheit
         withContext(mainDispatcher) {
-            reaplicarUnidadActual()
+            val next = reducirEstado(WeatherStateReducer.Event.UnitChanged(nuevaUnidadFahrenheit))
+            publicarEstadoSiCambia(next.visibleState)
         }
     }
 
@@ -436,18 +434,8 @@ class WeatherManager(
     }
 
     private fun aplicarNuevoEstadoApi(tempCelsius: Int, newState: WeatherState) {
-        ultimaTempApiCelsius = tempCelsius
-        ultimoEstadoApi = newState
-
-        if (!_state.value.fuenteCanbus) {
-            _state.value = newState
-        } else {
-            val actual     = _state.value
-            val actualizado = WeatherStateFactory.mergeApiIntoCanbus(actual, newState)
-            if (actualizado != actual) {
-                _state.value = actualizado
-            }
-        }
+        val next = reducirEstado(WeatherStateReducer.Event.ApiUpdate(tempCelsius, newState))
+        publicarEstadoSiCambia(next.visibleState)
     }
 
     private fun registrarIntento() {
@@ -475,53 +463,42 @@ class WeatherManager(
     }
 
     private suspend fun cargarPreferenciasIniciales() {
-        usarFahrenheit =
+        val fahrenheit =
             profilePrefs.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
         ultimaConsultaOkMs = cacheStore.lastFetchMs()
         ultimoIntentoMs = cacheStore.lastAttemptMs()
-        val cached = cargarUltimoEstado()
+        val cached = cargarUltimoEstado(fahrenheit)
 
         withContext(mainDispatcher) {
+            reducirEstado(WeatherStateReducer.Event.UnitChanged(fahrenheit))
             cached?.let {
-                ultimaTempApiCelsius = it.tempCelsius
-                ultimoEstadoApi = it.state
+                reducirEstado(
+                    WeatherStateReducer.Event.InitialCacheRestored(
+                        temperatureCelsius = it.tempCelsius,
+                        state = it.state
+                    )
+                )
             }
-
-            val current = _state.value
-            val next = when {
-                current.fuenteCanbus -> crearEstadoCanbus(ultimaTempCanbusVista ?: return@withContext)
-                cached != null && current == WeatherState() -> cached.state
-                else -> null
-            }
-            publicarEstadoSiCambia(next)
+            publicarEstadoSiCambia(weatherReducerState.visibleState)
         }
     }
 
-    private fun cargarUltimoEstado(): CachedWeather? {
+    private fun cargarUltimoEstado(fahrenheit: Boolean): CachedWeather? {
         val record = cacheStore.load() ?: return null
         val state = WeatherStateFactory.fromCache(
             record = record,
-            fahrenheit = usarFahrenheit,
+            fahrenheit = fahrenheit,
             stale = isTimestampStale(record.lastFetchMs)
         )
         return CachedWeather(record.tempCelsius, state)
     }
 
-    private fun reaplicarUnidadActual() {
-        val apiTemp = ultimaTempApiCelsius
-        if (apiTemp != null) {
-            val base = ultimoEstadoApi ?: WeatherState()
-            ultimoEstadoApi = WeatherStateFactory.redisplay(base, apiTemp, usarFahrenheit)
+    private fun reducirEstado(event: WeatherStateReducer.Event): WeatherStateReducer.State =
+        synchronized(weatherReducerLock) {
+            val next = WeatherStateReducer.reduce(weatherReducerState, event)
+            weatherReducerState = next
+            next
         }
-
-        val next = ultimaTempCanbusVista?.let(::crearEstadoCanbus) ?: ultimoEstadoApi
-        publicarEstadoSiCambia(next)
-    }
-
-    private fun crearEstadoCanbus(tempCelsius: Int): WeatherState {
-        val base = ultimoEstadoApi ?: _state.value
-        return WeatherStateFactory.fromCanbus(tempCelsius, base, usarFahrenheit)
-    }
 
     private fun isTimestampStale(timestampMs: Long): Boolean =
         isWeatherTimestampStale(timestampMs)
