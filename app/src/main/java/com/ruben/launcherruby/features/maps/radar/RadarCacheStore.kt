@@ -41,7 +41,7 @@ internal data class RadarCacheHit(
  */
 internal class RadarCacheStore(
     private val directory: File
-) {
+) : RadarZoneStore {
     private val primaryFile = File(directory, CACHE_FILE_NAME)
     private val temporaryFile = File(directory, TEMPORARY_FILE_NAME)
     private val recoveryFile = File(directory, RECOVERY_FILE_NAME)
@@ -51,7 +51,7 @@ internal class RadarCacheStore(
     private var zones: List<RadarCacheZone> = emptyList()
 
     @Synchronized
-    fun findNearest(
+    override fun findNearest(
         latitude: Double,
         longitude: Double,
         nowWallMs: Long
@@ -94,7 +94,7 @@ internal class RadarCacheStore(
     }
 
     @Synchronized
-    fun put(zone: RadarCacheZone): Boolean {
+    override fun put(zone: RadarCacheZone): Boolean {
         if (!isValidCoordinate(zone.anchorLatitude, zone.anchorLongitude)) return false
         val boundedZone = zone.copy(records = zone.records.take(MAX_RECORDS_PER_ZONE))
         if (boundedZone.records.any { !isValidRecord(it) }) return false

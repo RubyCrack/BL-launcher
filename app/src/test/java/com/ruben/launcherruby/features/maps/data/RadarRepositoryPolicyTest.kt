@@ -8,13 +8,15 @@ import org.junit.Test
 class RadarRepositoryPolicyTest {
 
     @Test
-    fun `Overpass query includes speed enforcement but excludes generic CCTV`() {
+    fun `Overpass query requests only physical speed camera nodes`() {
         val query = buildRadarOverpassQuery(40.4168, -3.7038)
 
-        assertTrue(query.contains("highway\"=\"speed_camera"))
-        assertTrue(query.contains("enforcement\"=\"maxspeed"))
-        assertFalse(query.contains("man_made\"=\"surveillance"))
-        assertFalse(query.contains("surveillance:type"))
+        assertTrue(query.contains("node[\"highway\"=\"speed_camera\"]"))
+        assertTrue(query.contains("around:10000,40.4168,-3.7038"))
+        assertTrue(query.contains("out tags"))
+        assertFalse(query.contains("nwr"))
+        assertFalse(query.contains("enforcement\"=\"maxspeed"))
+        assertFalse(query.contains("out center"))
     }
 
     @Test

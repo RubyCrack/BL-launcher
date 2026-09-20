@@ -8,6 +8,8 @@ import com.google.android.gms.maps.model.LatLng
 import com.ruben.launcherruby.core.net.AndroidCertificateChainValidator
 import com.ruben.launcherruby.core.net.ClockTolerantTrustManager
 import com.ruben.launcherruby.core.time.ClockSanity
+import com.ruben.launcherruby.features.maps.radar.RadarQuerySource
+import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -27,11 +29,8 @@ import javax.net.ssl.X509TrustManager
 private const val RADAR_QUERY_RADIUS_METERS = 10_000
 private val RADAR_QUERY_TEMPLATE = """
     [out:json][timeout:10];
-    (
-      nwr["highway"="speed_camera"](around:$RADAR_QUERY_RADIUS_METERS,%s,%s);
-      nwr["enforcement"="maxspeed"](around:$RADAR_QUERY_RADIUS_METERS,%s,%s);
-    );
-    out center tags;
+    node["highway"="speed_camera"](around:$RADAR_QUERY_RADIUS_METERS,%s,%s);
+    out tags;
 """.trimIndent()
 
 internal fun buildRadarOverpassQuery(latitude: Double, longitude: Double): String {
@@ -106,7 +105,7 @@ internal fun radarCoordinatesOrNull(
  *  FIX-E  OkHttpClient singleton de proceso en companion object.
  *  FIX-F  Petición activa registrada mediante CAS ANTES de enqueue.
  */
-class RadarRepository {
+class RadarRepository : RadarQuerySource {
 
     data class RadarInfo(
         val id: Long,
@@ -198,7 +197,7 @@ class RadarRepository {
      *
      * @return true si se detectó y liberó una consulta colgada.
      */
-    fun liberarSiColgado(): Boolean {
+    override fun liberarSiColgado(): Boolean {
         val request = solicitudActiva.get() ?: return false
         val elapsed = SystemClock.elapsedRealtime() - request.startedAtMs
         if (elapsed <= TIMEOUT_CONSULTA_MS) return false
@@ -216,7 +215,7 @@ class RadarRepository {
      * FIX-SIDEEFFECT-VISIBLE: no tiene side-effects. Llama a liberarSiColgado()
      * antes si quieres el comportamiento de watchdog combinado.
      */
-    fun puedeConsultar(): Boolean =
+    override fun puedeConsultar(): Boolean =
         solicitudActiva.get() == null &&
                 SystemClock.elapsedRealtime() >= siguienteIntentoPermitidoMs.get()
 
@@ -226,11 +225,12 @@ class RadarRepository {
      * FIX-A: onResultado se invoca en el hilo IO de OkHttp, nunca en Main.
      * El caller debe hacer withContext(Dispatchers.Main) antes de tocar vistas.
      */
-    fun consultar(
+    @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
+    override fun consultar(
         lat: Double,
         lng: Double,
-        onResultado: (List<RadarInfo>) -> Unit,
-        onError: (String) -> Unit = {}
+        onResultado: (List<RadarRecord>) -> Unit,
+        onError: (String) -> Unit
     ) {
         if (!puedeConsultar()) {
             Log.d(TAG, "consultar() ignorada: consulta activa o backoff")
@@ -286,7 +286,16 @@ class RadarRepository {
                             siguienteIntentoPermitidoMs.set(0L)
                             fallosConsecutivos.set(0) // éxito → reinicia el backoff
                             // En hilo OkHttp IO: el caller cambia a Main antes de tocar vistas.
-                            onResultado(radares)
+                            onResultado(
+                                radares.map { radar ->
+                                    RadarRecord(
+                                        id = radar.id,
+                                        latitude = radar.posicion.latitude,
+                                        longitude = radar.posicion.longitude,
+                                        title = radar.titulo
+                                    )
+                                }
+                            )
                         }
                     }
                 } catch (e: Exception) {
@@ -380,6 +389,14 @@ class RadarRepository {
         )
     }
 
+    fun consultar(
+        lat: Double,
+        lng: Double,
+        onResultado: (List<RadarRecord>) -> Unit
+    ) {
+        consultar(lat, lng, onResultado, onError = {})
+    }
+
     private fun parsearCenter(reader: JsonReader): Pair<Double, Double>? {
         var lat = 0.0
         var lon = 0.0
@@ -434,7 +451,7 @@ class RadarRepository {
         else -> id
     }
 
-    fun cancelar() {
+    override fun cancelar() {
         siguienteIntentoPermitidoMs.set(0L)
         solicitudActiva.getAndSet(null)?.call?.cancel()
     }
