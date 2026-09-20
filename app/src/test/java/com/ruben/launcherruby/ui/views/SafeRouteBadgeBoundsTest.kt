@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.views
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * Geometría pura del hit-test del badge LOG del SafeRouteView. Extraída para poder
@@ -10,6 +11,10 @@ import org.junit.Test
  * registro) y cuáles deben pasar al resto del panel (play/pause de música).
  */
 class SafeRouteBadgeBoundsTest {
+
+    private val safeRouteSource = File(
+        "src/main/java/com/ruben/launcherruby/ui/views/SafeRouteView.kt"
+    ).readText()
 
     // Panel compacto típico del cruise panel: 300x150 px lógicos, densidad 1.0.
     private val width = 300f
@@ -51,5 +56,15 @@ class SafeRouteBadgeBoundsTest {
         val boundsCard = SafeRouteBadgeBounds.resolve(380f, 220f, density, compact = false)
         assertTrue(boundsCard.contains(380f * 0.5f, boundsCard.centerY))
         assertFalse(boundsCard.contains(380f * 0.5f, 20f))
+    }
+
+    @Test
+    fun radarAvailabilityIsResolvedBeforeDrawing() {
+        assertTrue(safeRouteSource.contains("SafeRouteRadarPresentation.resolve"))
+        assertTrue(
+            safeRouteSource.indexOf("SafeRouteRadarPresentation.resolve") <
+                safeRouteSource.indexOf("override fun onDraw")
+        )
+        assertFalse(safeRouteSource.contains("canvas.drawText(\"VÍA LIBRE\""))
     }
 }

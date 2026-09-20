@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.dashboard
 import android.view.View
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.features.maps.MapSafetyState
+import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.ui.home.HomeViews
 
@@ -16,10 +17,12 @@ class HomePerformanceSafetyController(
         fun render(snapshot: Snapshot)
     }
 
-    data class Snapshot(
+    @ConsistentCopyVisibility
+    data class Snapshot internal constructor(
         val radarTitle: String? = null,
         val radarDistance: String? = null,
         val radarAhead: Boolean = false,
+        internal val radarStatus: RadarRuntimeStatus = RadarRuntimeStatus.DISABLED,
         val canLogActive: Boolean = false,
         val perfLogActive: Boolean = false,
         val rangeKm: Int = CarTelemetryManager.UNKNOWN_INT,
@@ -82,6 +85,7 @@ class HomePerformanceSafetyController(
             radarTitle = radar?.title,
             radarDistance = radar?.distanceText,
             radarAhead = radar?.ahead == true,
+            radarStatus = mapSafetyState.radarStatus,
             canLogActive = canLogActive,
             perfLogActive = perfLogActive,
             rangeKm = rangeKm,
@@ -200,6 +204,7 @@ private class BindingHomePerformanceSafetyViewPort(
             radarTitle = snapshot.radarTitle,
             radarDistance = snapshot.radarDistance,
             radarAhead = snapshot.radarAhead,
+            radarStatus = snapshot.radarStatus,
             canLogActive = snapshot.canLogActive,
             perfLogActive = snapshot.perfLogActive,
             rangeKm = snapshot.rangeKm,

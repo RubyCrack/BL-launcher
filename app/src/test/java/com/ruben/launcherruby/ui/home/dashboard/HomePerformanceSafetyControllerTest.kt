@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import com.ruben.launcherruby.features.maps.MapSafetyState
+import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -72,6 +73,17 @@ class HomePerformanceSafetyControllerTest {
     }
 
     @Test
+    fun radarStatusIsForwardedToTheSafetySnapshot() {
+        controller.applyMode(safety = true, showSpeed = false)
+
+        controller.onMapSafetyState(
+            MapSafetyState.State(radarStatus = RadarRuntimeStatus.SEARCHING)
+        )
+
+        assertEquals(RadarRuntimeStatus.SEARCHING, renderer.snapshots.last().radarStatus)
+    }
+
+    @Test
     fun reactivatingSafetyRendersTheSameLatestSnapshotAgain() {
         controller.onRange(420)
         controller.onMapSafetyState(STATE_WITH_RADAR)
@@ -121,7 +133,8 @@ class HomePerformanceSafetyControllerTest {
                 title = "RADAR",
                 distanceText = "300 m",
                 ahead = true
-            )
+            ),
+            radarStatus = RadarRuntimeStatus.READY
         )
     }
 }

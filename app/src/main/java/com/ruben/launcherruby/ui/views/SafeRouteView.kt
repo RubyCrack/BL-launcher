@@ -11,6 +11,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
+import com.ruben.launcherruby.ui.home.dashboard.SafeRouteRadarPresentation
 
 class SafeRouteView @JvmOverloads constructor(
     context: Context,
@@ -18,10 +20,14 @@ class SafeRouteView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    private var radarTitle = "Sin radares"
-    private var radarDistance = "--"
     private var radarAhead = false
-    private var hasRadar = false
+    private var radarPresentation = SafeRouteRadarPresentation.resolve(
+        status = RadarRuntimeStatus.DISABLED,
+        radarTitle = null,
+        radarDistance = null
+    )
+    private var radarPrimaryText = radarPresentation.primaryText
+    private var radarSecondaryText = ""
     private var canLogActive = false
     private var perfLogActive = false
     private var fpsLogActive = false
@@ -153,9 +159,33 @@ class SafeRouteView @JvmOverloads constructor(
         rangeKm: Int = UNKNOWN_RANGE_KM,
         fpsLogActive: Boolean = false
     ) {
-        this.hasRadar = radarDistance != null
-        this.radarTitle = radarTitle ?: "Sin radares"
-        this.radarDistance = radarDistance ?: "--"
+        setData(
+            radarTitle = radarTitle,
+            radarDistance = radarDistance,
+            radarAhead = radarAhead,
+            radarStatus = RadarRuntimeStatus.DISABLED,
+            canLogActive = canLogActive,
+            perfLogActive = perfLogActive,
+            rangeKm = rangeKm,
+            fpsLogActive = fpsLogActive
+        )
+    }
+
+    internal fun setData(
+        radarTitle: String?,
+        radarDistance: String?,
+        radarAhead: Boolean,
+        radarStatus: RadarRuntimeStatus,
+        canLogActive: Boolean,
+        perfLogActive: Boolean = false,
+        rangeKm: Int = UNKNOWN_RANGE_KM,
+        fpsLogActive: Boolean = false
+    ) {
+        radarPresentation = SafeRouteRadarPresentation.resolve(
+            status = radarStatus,
+            radarTitle = radarTitle,
+            radarDistance = radarDistance
+        )
         this.radarAhead = radarAhead
         this.canLogActive = canLogActive
         this.perfLogActive = perfLogActive
@@ -169,6 +199,7 @@ class SafeRouteView @JvmOverloads constructor(
         }
 
         this.rangeKm = rangeKm
+        updateRadarText()
         updateRangeText()
         updateContentDescription()
         invalidate()
@@ -226,6 +257,7 @@ class SafeRouteView @JvmOverloads constructor(
         paintRangeText.textSize = if (compact) 11f * density else 15f * density
         paintBadgeText.textSize = if (compact) 10f * density else 13.5f * density
         paintRangeStroke.strokeWidth = if (compact) 1.2f * density else 1.5f * density
+        updateRadarText()
         updateRangeText()
         badgeHalfWidth = if (compact) 44f * density else 66f * density
         badgeHalfHeight = if (compact) 10f * density else 14f * density
@@ -245,19 +277,19 @@ class SafeRouteView @JvmOverloads constructor(
 
         canvas.drawText("RUTA SEGURA", cx, 22f * d, paintTitle)
 
-        if (hasRadar) {
+        if (radarPresentation.hasRadar) {
             paintValue.color = if (radarAhead) COLOR_AHEAD else Color.WHITE
-            canvas.drawText(radarDistance, cx, centerY, paintValue)
+            canvas.drawText(radarPrimaryText, cx, centerY, paintValue)
             paintValue.color = Color.WHITE
 
             paintSub.color = if (radarAhead) COLOR_AHEAD else COLOR_SUB
             canvas.drawText(if (radarAhead) "▲ DELANTE" else "CERCANO", cx, centerY + 15f * d, paintSub)
 
             paintSub.color = COLOR_SUB_DIM
-            canvas.drawText(ellipsize(radarTitle, paintSub, w * 0.62f), cx, centerY + 29f * d, paintSub)
+            canvas.drawText(radarSecondaryText, cx, centerY + 29f * d, paintSub)
         } else {
-            paintValue.color = COLOR_ACTIVE
-            canvas.drawText("VÍA LIBRE", cx, centerY, paintValue)
+            paintValue.color = COLOR_SUB
+            canvas.drawText(radarPrimaryText, cx, centerY, paintValue)
             paintValue.color = Color.WHITE
         }
 
@@ -274,27 +306,23 @@ class SafeRouteView @JvmOverloads constructor(
         val titleY = (h * 0.11f).coerceIn(18f * d, 24f * d)
         canvas.drawText("RUTA SEGURA", cx, titleY, paintTitle)
 
-        if (hasRadar) {
+        if (radarPresentation.hasRadar) {
             val subY = (h * 0.28f).coerceIn(44f * d, 58f * d)
             paintSub.color = if (radarAhead) COLOR_AHEAD else COLOR_SUB
             canvas.drawText(if (radarAhead) "▲ RADAR DELANTE" else "RADAR CERCANO", cx, subY, paintSub)
 
             val valY = (h * 0.45f).coerceIn(72f * d, 96f * d)
             paintValue.color = if (radarAhead) COLOR_AHEAD else Color.WHITE
-            canvas.drawText(radarDistance, cx, valY, paintValue)
+            canvas.drawText(radarPrimaryText, cx, valY, paintValue)
 
             val titleDescY = (h * 0.57f).coerceIn(92f * d, 122f * d)
             paintSub.color = COLOR_SUB_DIM
-            canvas.drawText(ellipsize(radarTitle, paintSub, w * 0.84f), cx, titleDescY, paintSub)
+            canvas.drawText(radarSecondaryText, cx, titleDescY, paintSub)
         } else {
             val valY = (h * 0.42f).coerceIn(68f * d, 92f * d)
-            paintValue.color = COLOR_ACTIVE
-            canvas.drawText("VÍA LIBRE", cx, valY, paintValue)
+            paintValue.color = COLOR_SUB
+            canvas.drawText(radarPrimaryText, cx, valY, paintValue)
             paintValue.color = Color.WHITE
-
-            val subY = (h * 0.54f).coerceIn(88f * d, 116f * d)
-            paintSub.color = COLOR_SUB
-            canvas.drawText("Sin alertas en ruta", cx, subY, paintSub)
         }
 
         val rangeY = (h * 0.67f).coerceIn(108f * d, 146f * d)
@@ -311,8 +339,12 @@ class SafeRouteView @JvmOverloads constructor(
         val batteryHeight = if (compact) 12f * d else 16f * d
         val capWidth = if (compact) 2.5f * d else 3.5f * d
         val gap = if (compact) 6f * d else 8f * d
-        val displayText = if (valid) "$rangeKm km" else "-- km"
-        val textWidth = paintRangeText.measureText(displayText)
+        val displayText = if (rangeText.isEmpty()) "-- km" else rangeText
+        val textWidth = if (rangeText.isEmpty()) {
+            paintRangeText.measureText(displayText)
+        } else {
+            rangeTextWidth
+        }
         val totalWidth = batteryWidth + capWidth + gap + textWidth
         val left = centerX - totalWidth / 2f
         val top = centerY - batteryHeight / 2f
@@ -351,6 +383,23 @@ class SafeRouteView @JvmOverloads constructor(
 
         paintRangeText.color = if (valid) Color.WHITE else COLOR_SUB_DIM
         canvas.drawText(displayText, right + capWidth + gap + textWidth / 2f, centerY + 5.5f * d, paintRangeText)
+    }
+
+    private fun updateRadarText() {
+        val viewWidth = width.toFloat()
+        val maxWidth = if (viewWidth > 0f) {
+            viewWidth * if (compact) 0.62f else 0.84f
+        } else {
+            Float.MAX_VALUE
+        }
+        radarPrimaryText = if (radarPresentation.hasRadar) {
+            radarPresentation.primaryText
+        } else {
+            ellipsize(radarPresentation.primaryText, paintValue, maxWidth)
+        }
+        radarSecondaryText = radarPresentation.secondaryText?.let { title ->
+            ellipsize(title, paintSub, maxWidth)
+        } ?: ""
     }
 
     private fun drawBadge(canvas: Canvas, centerX: Float, centerY: Float) {
