@@ -45,6 +45,7 @@ import com.ruben.launcherruby.ui.home.map.HomeLocationStatusController
 import com.ruben.launcherruby.ui.home.map.HomeMapStartupGate
 import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.map.HomeMapFusionController
+import com.ruben.launcherruby.ui.home.map.RadarMotionSampleResolver
 import com.ruben.launcherruby.ui.home.memory.AndroidHomeMemoryOptimizationBackend
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizer
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizerController
@@ -123,11 +124,17 @@ import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
 import com.ruben.launcherruby.core.startup.SharedPreferencesProfileSessionStore
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapManager
+import com.ruben.launcherruby.features.maps.data.RadarRepository
 import com.ruben.launcherruby.features.maps.location.SpeedSample
 import com.ruben.launcherruby.features.maps.location.SpeedSource
 import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.MapStartupUiPolicy
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
+import com.ruben.launcherruby.features.maps.radar.RadarCacheStore
+import com.ruben.launcherruby.features.maps.radar.RadarCanonicalizer
+import com.ruben.launcherruby.features.maps.radar.RadarRelevancePolicy
+import com.ruben.launcherruby.features.maps.radar.RadarRuntimeController
+import com.ruben.launcherruby.features.maps.radar.RadarRuntimeSnapshot
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.policy.MusicAccessPolicy
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
@@ -266,6 +273,7 @@ class HomeActivity : AppCompatActivity() {
         ViewModelProvider(this)[HomeViewModel::class.java]
     }
     private var mapManager: MapManager? = null
+    private var radarRuntimeController: RadarRuntimeController? = null
     private val mapPresentationController = HomeMapPresentationController()
     private val navigationController = HomeNavigationController()
     private var mapFirstFrameReached = false
@@ -461,10 +469,14 @@ class HomeActivity : AppCompatActivity() {
             },
             isReverse = { ultimoReverseActive == true },
             applyRealLocation = { loc ->
+                forwardRadarLocation(loc)
                 nightModeController.onLocation(loc)
                 mapManager?.actualizarPosicion(loc)
             },
-            applyPredictedLocation = { loc -> mapManager?.actualizarPosicion(loc) }
+            applyPredictedLocation = { loc ->
+                forwardRadarLocation(loc)
+                mapManager?.actualizarPosicion(loc)
+            }
         )
     }
     private val locationStatusController by lazy {
@@ -987,9 +999,51 @@ class HomeActivity : AppCompatActivity() {
         startupOperation("$prefix.music_foreground") {
             musicManager.onHomeForegroundChanged(true)
         },
+        startupOperation("$prefix.radar_runtime") { ensureRadarRuntime() },
         startupOperation("$prefix.gps") { iniciarGPS() },
         startupOperation("$prefix.status_icons") { actualizarIconosEstado() }
     )
+
+    private fun ensureRadarRuntime() {
+        if (radarRuntimeController == null) {
+            val runtime = RadarRuntimeController(
+                cacheStore = RadarCacheStore(filesDir),
+                repository = RadarRepository(),
+                canonicalizer = RadarCanonicalizer(),
+                relevancePolicy = RadarRelevancePolicy(),
+                postToMain = { action -> runOnUiThread { action() } },
+                wallClockMs = System::currentTimeMillis,
+                elapsedClockMs = SystemClock::elapsedRealtime,
+            )
+            radarRuntimeController = runtime
+            lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+                runtime.state.collectLatest(::onRadarRuntimeStateChanged)
+            }
+        }
+        applyRadarPreference()
+    }
+
+    private fun applyRadarPreference() {
+        radarRuntimeController?.setEnabled(
+            profilePrefs.getBoolean(Prefs.Key.RADAR_ON, Prefs.Default.RADAR_ON)
+        )
+    }
+
+    private fun forwardRadarLocation(location: android.location.Location) {
+        val vehicleSpeedKmh = viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh?.toFloat()
+        val sample = RadarMotionSampleResolver.resolve(location, vehicleSpeedKmh)
+        radarRuntimeController?.onLocation(
+            location,
+            sample.bearingDegrees,
+            sample.speedKmh,
+        )
+        mapManager?.animateNearbyRadar(location)
+    }
+
+    private fun onRadarRuntimeStateChanged(snapshot: RadarRuntimeSnapshot) {
+        MapSafetyState.updateRadar(snapshot.records, snapshot.selection, snapshot.status)
+        mapManager?.updateRadarRecords(snapshot.records)
+    }
 
     private fun initializePendingMapIfSafe(): Boolean {
         val canInitialize = HomeMapStartupGate.canInitialize(
@@ -1143,6 +1197,7 @@ class HomeActivity : AppCompatActivity() {
             }
         ).also {
             it.inicializar(savedInstanceState)
+            it.updateRadarRecords(radarRuntimeController?.state?.value?.records.orEmpty())
             it.setPreferenciaEstilo(
                 profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
             )
@@ -1216,6 +1271,7 @@ class HomeActivity : AppCompatActivity() {
         // Cachear preferencias para evitar lectura en Main Thread en paths calientes
         // FIX-PREFSCACHE: snapshot único de las prefs de hot-path (antes ~11 asignaciones cached*).
         prefsCache.refresh()
+        applyRadarPreference()
         applyStaticProfileState()
     }
 
@@ -1313,6 +1369,11 @@ class HomeActivity : AppCompatActivity() {
         phoneCardController.onDestroy()
         themeMotionController.onDestroy()
         stagedStartupController.onDestroyed()
+        radarRuntimeController?.let { runtime ->
+            runtime.release()
+            onRadarRuntimeStateChanged(runtime.state.value)
+        }
+        radarRuntimeController = null
         window.decorView.removeCallbacks(mapInitializationRunnable)
         window.decorView.removeCallbacks(postMapStartupRunnable)
         mapInitializationPending = false
