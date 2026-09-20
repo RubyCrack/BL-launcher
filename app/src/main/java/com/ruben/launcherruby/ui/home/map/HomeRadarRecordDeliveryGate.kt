@@ -22,8 +22,12 @@ internal class HomeRadarRecordDeliveryGate {
     }
 
     fun onMapAttached(snapshot: RadarRuntimeSnapshot): List<RadarRecord> {
-        updateCurrent(snapshot.records)
         mapAttached = true
+        return replayCurrent(snapshot)
+    }
+
+    fun replayCurrent(snapshot: RadarRuntimeSnapshot): List<RadarRecord> {
+        updateCurrent(snapshot.records)
         deliveredRevision = currentRevision
         return requireNotNull(currentRecords)
     }

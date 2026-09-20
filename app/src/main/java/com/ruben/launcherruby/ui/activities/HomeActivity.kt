@@ -1026,8 +1026,12 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun applyRadarPreference() {
-        radarRuntimeController?.setEnabled(
-            profilePrefs.getBoolean(Prefs.Key.RADAR_ON, Prefs.Default.RADAR_ON)
+        val runtime = radarRuntimeController ?: return
+        val enabled = profilePrefs.getBoolean(Prefs.Key.RADAR_ON, Prefs.Default.RADAR_ON)
+        runtime.setEnabled(enabled)
+        if (!enabled) return
+        mapManager?.updateRadarRecords(
+            radarRecordDeliveryGate.replayCurrent(runtime.state.value)
         )
     }
 

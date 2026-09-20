@@ -90,6 +90,31 @@ class HomeRadarRuntimeIntegrationContractTest {
     }
 
     @Test
+    fun settingsOffOnReplaysLoadedDatasetWithoutAQueryOrRuntimeRecreation() {
+        val gate = HomeRadarRecordDeliveryGate()
+        val loadedRecords = listOf(
+            RadarRecord(7L, 40.4168, -3.7038, "Radar cargado")
+        )
+        val loadedSnapshot = RadarRuntimeSnapshot(records = loadedRecords)
+
+        assertSame(loadedRecords, gate.onMapAttached(loadedSnapshot))
+
+        // Settings RADAR_OFF clears MapManager directly; RADAR_ON does not publish a
+        // new runtime snapshot. Home must replay this exact retained publication.
+        val sameRuntimeAfterSettings = loadedSnapshot.copy(updatedAtElapsedMs = 10L)
+        assertNull(gate.onSnapshot(sameRuntimeAfterSettings))
+        assertSame(loadedRecords, gate.replayCurrent(sameRuntimeAfterSettings))
+        assertNull(gate.onSnapshot(sameRuntimeAfterSettings.copy(updatedAtElapsedMs = 11L)))
+
+        val preferenceRefresh = sourceMethod("private fun applyRadarPreference")
+        assertTrue(preferenceRefresh.contains("runtime.state.value"))
+        assertTrue(preferenceRefresh.contains("radarRecordDeliveryGate.replayCurrent("))
+        assertFalse(preferenceRefresh.contains("ensureRadarRuntime("))
+        assertFalse(preferenceRefresh.contains("onLocation("))
+        assertFalse(preferenceRefresh.contains("RadarRepository("))
+    }
+
+    @Test
     fun profileRefreshReappliesRadarPreferenceToTheExistingRuntime() {
         JavapBytecode.assertInOrder(
             JavapBytecode.method(HOME, "private final void refreshFunctionalHomeState();"),
