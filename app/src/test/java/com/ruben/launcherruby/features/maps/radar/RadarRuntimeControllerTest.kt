@@ -145,6 +145,53 @@ class RadarRuntimeControllerTest {
         assertEquals(1, harness.repository.queries.size)
     }
 
+    @Test
+    fun watchdogReleaseInvalidatesAnchorAndStartsFreshRequestInsideIt() {
+        val harness = Harness()
+        harness.controller.setEnabled(true)
+        harness.controller.onLocation(location(40.0, -3.0), null, 0f)
+        harness.drainMain()
+
+        harness.repository.releaseNextRequest = true
+        harness.controller.onLocation(location(40.01, -3.0), null, 0f)
+        harness.drainMain()
+
+        assertEquals(2, harness.repository.queries.size)
+        assertEquals(2, harness.repository.releaseCalls)
+
+        harness.repository.deliverResult(listOf(record.copy(id = 2L)), queryIndex = 1)
+        harness.drainMain()
+        harness.repository.deliverResult(listOf(record.copy(id = 1L)), queryIndex = 0)
+        harness.drainMain()
+
+        assertEquals(listOf(record.copy(id = 2L)), harness.controller.state.value.records)
+    }
+
+    @Test
+    fun validCacheIsPublishedWhileNetworkBackoffBlocksQuery() {
+        val harness = Harness()
+        harness.cache.nextHit = RadarCacheHit(
+            zone = RadarCacheZone(
+                anchorLatitude = record.latitude,
+                anchorLongitude = record.longitude,
+                fetchedAtWallMs = 1_000L,
+                records = listOf(record)
+            ),
+            distanceMeters = 0.0,
+            age = RadarCacheAge(RadarCacheAgeStatus.FRESH, ageMs = 1_000L)
+        )
+        harness.repository.canQuery = false
+
+        harness.controller.setEnabled(true)
+        harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+        harness.drainMain()
+
+        assertEquals(1, harness.cache.lookups.size)
+        assertTrue(harness.repository.queries.isEmpty())
+        assertEquals(RadarRuntimeSource.CACHE, harness.controller.state.value.source)
+        assertEquals(listOf(record), harness.controller.state.value.records)
+    }
+
     private fun location(latitude: Double, longitude: Double): Location =
         TestLocation(latitude, longitude)
 
@@ -202,10 +249,18 @@ class RadarRuntimeControllerTest {
 
         val queries = mutableListOf<Query>()
         var cancelCount = 0
+        var releaseCalls = 0
+        var releaseNextRequest = false
+        var canQuery = true
 
-        override fun liberarSiColgado(): Boolean = false
+        override fun liberarSiColgado(): Boolean {
+            releaseCalls++
+            val released = releaseNextRequest
+            releaseNextRequest = false
+            return released
+        }
 
-        override fun puedeConsultar(): Boolean = true
+        override fun puedeConsultar(): Boolean = canQuery
 
         override fun consultar(
             latitude: Double,

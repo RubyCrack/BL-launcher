@@ -30,7 +30,7 @@ private const val RADAR_QUERY_RADIUS_METERS = 10_000
 private val RADAR_QUERY_TEMPLATE = """
     [out:json][timeout:10];
     node["highway"="speed_camera"](around:$RADAR_QUERY_RADIUS_METERS,%s,%s);
-    out tags;
+    out body;
 """.trimIndent()
 
 internal fun buildRadarOverpassQuery(latitude: Double, longitude: Double): String {
@@ -60,6 +60,10 @@ internal fun radarCoordinatesOrNull(
     } else {
         null
     }
+
+/** JVM-testable parser seam for Overpass fixtures; live responses stay streaming below. */
+internal fun parseRadarResponse(json: String): List<RadarRecord> =
+    RadarResponseTextParser(json).parse()
 
 /**
  * RadarRepository v6.3 — AC8257 Hardened Edition
@@ -479,5 +483,151 @@ class RadarRepository : RadarQuerySource {
 
         // FIX-C: concatenación directa — el compilador lo optimiza a un StringBuilder.
         return "Radar · " + kmh + " km/h"
+    }
+}
+
+/**
+ * Small platform-neutral parser used by JVM tests for captured Overpass
+ * responses. The live HTTP path above intentionally keeps Android's streaming
+ * JsonReader so large responses are never materialized in memory.
+ */
+private class RadarResponseTextParser(
+    private val input: String
+) {
+    private var index = 0
+
+    fun parse(): List<RadarRecord> {
+        val root = readObject()
+        skipWhitespace()
+        check(index == input.length)
+        val elements = root["elements"] as? List<*> ?: return emptyList()
+        return elements.mapNotNull { parseRecord(it as? Map<*, *>) }
+    }
+
+    private fun parseRecord(fields: Map<*, *>?): RadarRecord? {
+        val id = (fields?.get("id") as? Number)?.toLong() ?: return null
+        val latitude = (fields?.get("lat") as? Number)?.toDouble()
+        val longitude = (fields?.get("lon") as? Number)?.toDouble()
+        val center = fields?.get("center") as? Map<*, *>
+        val resolvedLatitude = latitude ?: (center?.get("lat") as? Number)?.toDouble()
+        val resolvedLongitude = longitude ?: (center?.get("lon") as? Number)?.toDouble()
+        if (resolvedLatitude == null || resolvedLongitude == null) return null
+        val coordinates = radarCoordinatesOrNull(
+            resolvedLatitude,
+            resolvedLongitude,
+            hasLatitude = true,
+            hasLongitude = true
+        ) ?: return null
+        return RadarRecord(
+            id = id,
+            latitude = coordinates.first,
+            longitude = coordinates.second,
+            title = "Radar"
+        )
+    }
+
+    private fun readValue(): Any? {
+        skipWhitespace()
+        check(index < input.length)
+        return when (input[index]) {
+            '{' -> readObject()
+            '[' -> readArray()
+            '"' -> readString()
+            't' -> readLiteral("true", true)
+            'f' -> readLiteral("false", false)
+            'n' -> readLiteral("null", null)
+            else -> readNumber()
+        }
+    }
+
+    private fun readObject(): Map<String, Any?> {
+        expect('{')
+        val result = linkedMapOf<String, Any?>()
+        skipWhitespace()
+        if (consume('}')) return result
+        while (true) {
+            val name = readString()
+            expect(':')
+            result[name] = readValue()
+            skipWhitespace()
+            if (consume('}')) return result
+            expect(',')
+        }
+    }
+
+    private fun readArray(): List<Any?> {
+        expect('[')
+        val result = mutableListOf<Any?>()
+        skipWhitespace()
+        if (consume(']')) return result
+        while (true) {
+            result += readValue()
+            skipWhitespace()
+            if (consume(']')) return result
+            expect(',')
+        }
+    }
+
+    private fun readString(): String {
+        expect('"')
+        val result = StringBuilder()
+        while (index < input.length) {
+            when (val character = input[index++]) {
+                '"' -> return result.toString()
+                '\\' -> {
+                    check(index < input.length)
+                    when (val escaped = input[index++]) {
+                        '"', '\\', '/' -> result.append(escaped)
+                        'b' -> result.append('\b')
+                        'f' -> result.append('\u000C')
+                        'n' -> result.append('\n')
+                        'r' -> result.append('\r')
+                        't' -> result.append('\t')
+                        'u' -> {
+                            check(index + 4 <= input.length)
+                            result.append(input.substring(index, index + 4).toInt(16).toChar())
+                            index += 4
+                        }
+                        else -> error("Unsupported JSON escape: $escaped")
+                    }
+                }
+                else -> result.append(character)
+            }
+        }
+        error("Unterminated JSON string")
+    }
+
+    private fun readNumber(): Number {
+        val start = index
+        while (index < input.length && input[index] in "-+0123456789.eE") index++
+        val literal = input.substring(start, index)
+        return if (literal.any { it == '.' || it == 'e' || it == 'E' }) {
+            literal.toDouble()
+        } else {
+            literal.toLong()
+        }
+    }
+
+    private fun <T> readLiteral(literal: String, value: T): T {
+        check(input.regionMatches(index, literal, 0, literal.length))
+        index += literal.length
+        return value
+    }
+
+    private fun expect(character: Char) {
+        skipWhitespace()
+        check(index < input.length && input[index] == character)
+        index++
+    }
+
+    private fun consume(character: Char): Boolean {
+        skipWhitespace()
+        if (index >= input.length || input[index] != character) return false
+        index++
+        return true
+    }
+
+    private fun skipWhitespace() {
+        while (index < input.length && input[index].isWhitespace()) index++
     }
 }

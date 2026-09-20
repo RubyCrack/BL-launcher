@@ -1,0 +1,25 @@
+{
+  "version": 0.6,
+  "elements": [
+    {
+      "type": "node",
+      "id": 23335001,
+      "lat": 41.123456,
+      "lon": -5.123456,
+      "tags": {
+        "highway": "speed_camera",
+        "maxspeed": "120"
+      }
+    },
+    {
+      "type": "node",
+      "id": 23360001,
+      "lat": 41.123789,
+      "lon": -5.124321,
+      "tags": {
+        "highway": "speed_camera",
+        "maxspeed": "100"
+      }
+    }
+  ]
+}

@@ -119,8 +119,12 @@ La consulta Overpass utilizará un radio de 10 km y solicitará nodos físicos:
 
 ```text
 node["highway"="speed_camera"](around:10000,lat,lon);
-out tags;
+out body;
 ```
+
+Se usa `out body` porque el parser necesita las coordenadas `lat` y `lon` del
+nodo además de sus tags; `out tags` omitiría la posición y dejaría la respuesta
+sin cámaras utilizables.
 
 OpenStreetMap define `highway=speed_camera` sobre un nodo situado en la cámara fija. Las relaciones `enforcement=maxspeed` describen el tramo, la dirección y los miembros asociados; consultar sus centros como cámaras independientes produce duplicados y posiciones sintéticas.
 

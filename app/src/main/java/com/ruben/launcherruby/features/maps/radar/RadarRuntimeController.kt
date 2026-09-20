@@ -80,6 +80,14 @@ internal class RadarRuntimeController(
         latestLocation = sample
         publishSelectionIfData(sample)
 
+        if (repository.liberarSiColgado()) {
+            requestGeneration++
+            latestRequestGeneration = requestGeneration
+            queryAnchor = null
+            cacheLookupJob?.cancel()
+            cacheLookupJob = null
+        }
+
         val anchor = queryAnchor
         if (
             anchor != null &&
@@ -93,9 +101,6 @@ internal class RadarRuntimeController(
             return
         }
         if (cacheLookupJob?.isActive == true) return
-
-        repository.liberarSiColgado()
-        if (!repository.puedeConsultar()) return
 
         val generation = ++requestGeneration
         latestRequestGeneration = generation
@@ -142,7 +147,6 @@ internal class RadarRuntimeController(
 
     private fun startNetwork(sample: LocationSample, generation: Long) {
         if (!accepts(generation)) return
-        repository.liberarSiColgado()
         if (!repository.puedeConsultar()) {
             queryAnchor = null
             return

@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.features.maps.data
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,10 +14,25 @@ class RadarRepositoryPolicyTest {
 
         assertTrue(query.contains("node[\"highway\"=\"speed_camera\"]"))
         assertTrue(query.contains("around:10000,40.4168,-3.7038"))
-        assertTrue(query.contains("out tags"))
+        assertTrue(query.contains("out body"))
         assertFalse(query.contains("nwr"))
         assertFalse(query.contains("enforcement\"=\"maxspeed"))
         assertFalse(query.contains("out center"))
+        assertFalse(query.contains("out tags"))
+    }
+
+    @Test
+    fun `A62 node fixture preserves coordinates while parsing`() {
+        val fixture = requireNotNull(javaClass.getResource("/radar/a62_speed_cameras.json"))
+            .readText()
+
+        val records = parseRadarResponse(fixture)
+
+        assertEquals(2, records.size)
+        assertEquals(41.123456, records[0].latitude, 0.0)
+        assertEquals(-5.123456, records[0].longitude, 0.0)
+        assertEquals(41.123789, records[1].latitude, 0.0)
+        assertEquals(-5.124321, records[1].longitude, 0.0)
     }
 
     @Test

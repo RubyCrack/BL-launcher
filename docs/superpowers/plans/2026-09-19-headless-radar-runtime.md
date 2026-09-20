@@ -139,8 +139,11 @@ internal class RadarRuntimeController(
 ```text
 [out:json][timeout:10];
 node["highway"="speed_camera"](around:10000,%s,%s);
-out tags;
+out body;
 ```
+
+`out body` conserva las coordenadas del nodo que exige el parser; `out tags`
+solo devolvería metadatos y produciría respuestas sin posiciones utilizables.
 
 - [ ] Add a source-level policy test that requires `node["highway"="speed_camera"]` and rejects `nwr`, `enforcement=maxspeed` and `out center`.
 - [ ] Run controller/repository/query policy tests and commit `refactor: extract headless radar runtime`.
