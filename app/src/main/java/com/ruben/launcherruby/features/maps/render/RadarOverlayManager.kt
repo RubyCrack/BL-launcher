@@ -23,6 +23,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal fun isCloserRadar(distance: Double, currentMinimum: Double, threshold: Double): Boolean =
     distance < threshold && distance < currentMinimum
 
+internal fun clearRadarRippleIfRemoved(
+    currentRippleRadarId: Long,
+    removedRadarIds: Collection<Long>,
+    clearRipple: () -> Unit
+) {
+    if (currentRippleRadarId >= 0L && currentRippleRadarId in removedRadarIds) {
+        clearRipple()
+    }
+}
+
 /**
  * RadarOverlayManager v6.4 — Liberar-Finally Edition
  *
@@ -206,6 +216,7 @@ class RadarOverlayManager {
     }
 
     private fun eliminarObsoletos(idsToRemove: List<Long>) {
+        clearRadarRippleIfRemoved(currentRippleRadarId, idsToRemove, ::clearRadarRipple)
         for (id in idsToRemove) {
             marcadores.remove(id)?.marker?.remove()
             activeRadarRecords.remove(id)

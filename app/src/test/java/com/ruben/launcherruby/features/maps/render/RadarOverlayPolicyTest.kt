@@ -42,6 +42,22 @@ class RadarOverlayPolicyTest {
     }
 
     @Test
+    fun `empty replacement clears ripple owned by removed radar`() {
+        val current = radar(10, 40.0, -3.0, "Radar")
+
+        val diff = RadarOverlayDiffPolicy.resolve(
+            current = listOf(current),
+            incoming = emptyList()
+        )
+
+        assertEquals(listOf(10L), diff.idsToRemove)
+        val cleared = mutableListOf<Long>()
+        clearRadarRippleIfRemoved(10L, diff.idsToRemove) { cleared += 10L }
+        clearRadarRippleIfRemoved(11L, diff.idsToRemove) { cleared += 11L }
+        assertEquals(listOf(10L), cleared)
+    }
+
+    @Test
     fun `unchanged delivery cancels pending batches before resolving diff`() {
         val record = radar(10, 40.0, -3.0, "Radar")
         val events = mutableListOf<String>()

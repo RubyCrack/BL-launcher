@@ -36,11 +36,19 @@ class CanLogPrivacyContractTest {
     }
 
     @Test
-    fun radarCoordinatesAndStopReasonsUseTheNarrowContracts() {
-        val manager = source("features/maps/MapManager.kt")
-        val radar = source("features/maps/radar/MapRadarCoordinator.kt")
-        assertTrue(manager.contains("String.format(Locale.US, \"%.3f\", value)"))
-        assertTrue(radar.contains("String.format(Locale.US, \"%.3f\", value)"))
+    fun radarDiagnosticsAndStopReasonsUseTheNarrowContracts() {
+        val runtime = source("features/maps/radar/RadarRuntimeController.kt")
+        val state = source("features/maps/radar/RadarRuntimeState.kt")
+        val repository = source("features/maps/data/RadarRepository.kt")
+        assertTrue(state.contains("val lastErrorCode: String? = null"))
+        assertTrue(runtime.contains("RadarRuntimeEvent.NetworkFailed("))
+        assertFalse(runtime.contains("CanBusDiagnosticLogger"))
+        assertFalse(runtime.contains("RADAR_QUERY_"))
+        assertTrue(repository.contains("onError(\"network_${'$'}{e.javaClass.simpleName}\")"))
+        assertTrue(repository.contains("onError(\"http_${'$'}{resp.code}\")"))
+        assertFalse(repository.contains("RADAR_QUERY_START"))
+        assertFalse(repository.contains("RADAR_QUERY_RESULT"))
+        assertFalse(repository.contains("RADAR_QUERY_ERROR"))
         assertTrue(source("ui/activities/SettingsActivity.kt").contains("reason = \"user_stop\""))
         assertTrue(source("ui/activities/HomeActivity.kt").contains("reason = \"performance_handoff\""))
         assertTrue(source("ui/settings/SettingsCanLogController.kt").contains("reason = \"fps_handoff\""))
