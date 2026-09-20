@@ -22,12 +22,12 @@ internal object MapReleaseCleanup {
     fun run(
         detachSurface: () -> Unit,
         releaseCamera: () -> Unit,
-        releaseRadar: () -> Unit,
+        releaseOverlay: () -> Unit,
         releaseSurface: () -> Unit
     ): Throwable? = BestEffortCleanupRunner.run(
         detachSurface,
         releaseCamera,
-        releaseRadar,
+        releaseOverlay,
         releaseSurface
     )
 }
@@ -35,10 +35,10 @@ internal object MapReleaseCleanup {
 internal object MapConsumerDetachCleanup {
     fun run(
         detachCamera: () -> Unit,
-        detachRadar: () -> Unit
+        detachOverlay: () -> Unit
     ): Throwable? = BestEffortCleanupRunner.run(
         detachCamera,
-        detachRadar
+        detachOverlay
     )
 }
 

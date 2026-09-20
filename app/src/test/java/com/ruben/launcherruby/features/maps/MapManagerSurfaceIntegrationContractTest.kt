@@ -34,10 +34,8 @@ class MapManagerSurfaceIntegrationContractTest {
         val cameraAttach = attachBody.indexOf("cameraController.attachMap(map")
         val tryBlock = attachBody.indexOf("try {")
         val radarAttach = attachBody.indexOf("radarCoordinator.attachMap(map)")
-        val radarEnabled = attachBody.indexOf("radarCoordinator.setEnabled(")
-        val radarInitialize = attachBody.indexOf("radarCoordinator.initialize()")
         val catchBlock = attachBody.indexOf("catch (error: Exception)")
-        val radarDetach = attachBody.indexOf("radarCoordinator.detachMap(map)")
+        val radarDetach = attachBody.indexOf("radarCoordinator.detachMap()")
         val cameraDetach = attachBody.indexOf("cameraController.detachMap(map)")
         val rethrow = attachBody.indexOf("throw error")
         val functionEnd = attachBody.lastIndexOf("}")
@@ -46,9 +44,7 @@ class MapManagerSurfaceIntegrationContractTest {
         assertTrue(cameraAttach >= 0)
         assertTrue(cameraAttach < tryBlock)
         assertTrue(tryBlock < radarAttach)
-        assertTrue(radarAttach < radarEnabled)
-        assertTrue(radarEnabled < radarInitialize)
-        assertTrue(radarInitialize < catchBlock)
+        assertTrue(radarAttach < catchBlock)
         assertTrue(catchBlock < radarDetach)
         assertTrue(radarDetach < cameraDetach)
         assertTrue(cameraDetach < rethrow)
@@ -58,6 +54,18 @@ class MapManagerSurfaceIntegrationContractTest {
     @Test
     fun detachDisconnectsBothAttachedMapConsumers() {
         assertTrue(detachBody.contains("cameraController.detachMap(map)"))
-        assertTrue(detachBody.contains("radarCoordinator.detachMap(map)"))
+        assertTrue(detachBody.contains("radarCoordinator.detachMap()"))
+    }
+
+    @Test
+    fun facadeForwardsImmutableRadarRecordsAndAnimationOnly() {
+        assertTrue(source.contains("fun updateRadarRecords(records: List<RadarRecord>)"))
+        assertTrue(source.contains("radarCoordinator.updateRecords(records)"))
+        assertTrue(source.contains("fun animateNearbyRadar(location: Location)"))
+        assertTrue(source.contains("radarCoordinator.animateNearby(location)"))
+        assertFalse(source.contains("RadarRepository"))
+        assertFalse(source.contains("RadarCacheStore"))
+        assertFalse(source.contains("queryIfNeeded"))
+        assertFalse(source.contains("relevantRadar"))
     }
 }

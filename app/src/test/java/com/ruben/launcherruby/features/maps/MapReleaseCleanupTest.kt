@@ -6,16 +6,16 @@ import org.junit.Test
 
 class MapReleaseCleanupTest {
     @Test
-    fun `map consumer detachment reaches radar after camera failure`() {
+    fun `map consumer detachment reaches overlay after camera failure`() {
         val attempted = mutableListOf<String>()
         val first = IllegalStateException("camera")
 
         val failure = MapConsumerDetachCleanup.run(
             detachCamera = { attempted += "camera"; throw first },
-            detachRadar = { attempted += "radar" }
+            detachOverlay = { attempted += "overlay" }
         )
 
-        assertEquals(listOf("camera", "radar"), attempted)
+        assertEquals(listOf("camera", "overlay"), attempted)
         assertSame(first, failure)
     }
 
@@ -27,11 +27,11 @@ class MapReleaseCleanupTest {
         val failure = MapReleaseCleanup.run(
             detachSurface = { attempted += "detach"; throw first },
             releaseCamera = { attempted += "camera" },
-            releaseRadar = { attempted += "radar" },
+            releaseOverlay = { attempted += "overlay" },
             releaseSurface = { attempted += "surface" }
         )
 
-        assertEquals(listOf("detach", "camera", "radar", "surface"), attempted)
+        assertEquals(listOf("detach", "camera", "overlay", "surface"), attempted)
         assertSame(first, failure)
     }
 

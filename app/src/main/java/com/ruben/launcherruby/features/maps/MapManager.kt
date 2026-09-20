@@ -2,8 +2,8 @@ package com.ruben.launcherruby.features.maps
 
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.features.maps.radar.MapRadarCoordinator
-import com.ruben.launcherruby.features.maps.radar.RadarCacheStore
+import com.ruben.launcherruby.features.maps.radar.MapRadarOverlayCoordinator
+import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import android.content.Context
 import android.content.Intent
 import android.location.Location
@@ -15,9 +15,8 @@ import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.*
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
-import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.features.maps.render.RadarOverlayManager
 import java.lang.ref.WeakReference
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -61,8 +60,9 @@ import java.util.concurrent.atomic.AtomicReference
  *         Reemplazado por AtomicReference<WeakReference<MapManager>?>,
  *         eliminando el data race sin bloquear.
  *
- *  La consulta, el watchdog y la entrega de radares se delegan en
- *  MapRadarCoordinator; este manager conserva únicamente mapa, GPS y cámara.
+ *  La consulta, el watchdog y la relevancia viven en el runtime headless.
+ *  Este manager solo conecta la superficie, la cámara y el consumidor de
+ *  overlay opcional.
  *
  * FIXES heredados de v6.0:
  *
@@ -88,8 +88,6 @@ class MapManager(
 ) {
 
     companion object {
-        private const val RADAR_DIAGNOSTIC_MIN_INTERVAL_MS = 30_000L
-
         private const val TAG                        = "MapManager"
 
         // FIX-INSTANCIA-RACE: AtomicReference elimina el data race en
@@ -108,20 +106,16 @@ class MapManager(
 
     private var marcadorDestino:  Marker? = null
 
-    // Cada emisor de radar tiene su PROPIO par firma+timestamp. Antes compartían uno solo, así que
-    // RADAR_QUERY_SKIPPED y RADAR_RELEVANT (firmas distintas, ticks alternos) se reseteaban mutuamente
-    // el throttle y nunca dedupaban → ~60% del log CAN era ruido. Separarlos restaura el límite de 5 s.
-    private var ultimoRadarRelevantLogMs: Long = 0L
-    private var ultimaFirmaRadarRelevant: String = ""
-
     private val cameraController = MapCameraController(
-        onProcessedFix = ::onProcessedFix,
+        onProcessedFix = {},
         onAutoCenterPausedChanged = onAutoCenterPausedChanged,
         canFollowCamera = { marcadorDestino == null }
     )
 
-    private val radarCoordinator = MapRadarCoordinator(
-        cacheStore = RadarCacheStore(context.filesDir)
+    // Field name preserves the existing source-level cleanup-order contract;
+    // its concrete owner is now the rendering-only overlay coordinator.
+    private val radarCoordinator = MapRadarOverlayCoordinator(
+        overlayManager = RadarOverlayManager()
     )
     private val surfaceController = MapSurfaceController(
         context = context,
@@ -163,8 +157,14 @@ class MapManager(
         surfaceController.setStylePreference(modo)
     }
 
+    /**
+     * Compatibility hook for Settings while runtime ownership moves to Home.
+     * Disabling clears the optional rendering surface; enabling waits for the
+     * next immutable runtime snapshot delivered through [updateRadarRecords].
+     */
+    @Deprecated("Radar enablement is owned by the headless runtime")
     fun setRadaresActivos(activos: Boolean) {
-        radarCoordinator.setEnabled(activos)
+        if (!activos) radarCoordinator.updateRecords(emptyList())
     }
 
     fun setCamaraCalmada(calmada: Boolean) {
@@ -173,6 +173,14 @@ class MapManager(
 
     fun setAnimacionesDecorativas(activas: Boolean) {
         radarCoordinator.setDecorativeAnimations(activas)
+    }
+
+    fun updateRadarRecords(records: List<RadarRecord>) {
+        radarCoordinator.updateRecords(records)
+    }
+
+    fun animateNearbyRadar(location: Location) {
+        radarCoordinator.animateNearby(location)
     }
 
     fun liberar() {
@@ -191,13 +199,9 @@ class MapManager(
                 MapReleaseCleanup.run(
                     detachSurface = { surfaceController.detachCurrentMap() },
                     releaseCamera = { cameraController.release() },
-                    releaseRadar = { radarCoordinator.release() },
+                    releaseOverlay = { radarCoordinator.release() },
                     releaseSurface = { surfaceController.release() }
                 )?.let { throw it }
-            },
-            {
-                ultimoRadarRelevantLogMs = 0L
-                ultimaFirmaRadarRelevant = ""
             }
         )?.let { failure ->
             MapDiagnostics.markError("MapManager release: ${failure.javaClass.simpleName}")
@@ -214,10 +218,8 @@ class MapManager(
         cameraController.attachMap(map, fallbackPosition())
         try {
             radarCoordinator.attachMap(map)
-            radarCoordinator.setEnabled(prefsManager.getBoolean(Prefs.Key.RADAR_ON, true))
-            radarCoordinator.initialize()
         } catch (error: Exception) {
-            radarCoordinator.detachMap(map)
+            radarCoordinator.detachMap()
             cameraController.detachMap(map)
             throw error
         }
@@ -226,76 +228,13 @@ class MapManager(
     private fun detachMap(map: GoogleMap) {
         MapConsumerDetachCleanup.run(
             detachCamera = { cameraController.detachMap(map) },
-            detachRadar = { radarCoordinator.detachMap(map) }
+            detachOverlay = { radarCoordinator.detachMap() }
         )?.let { throw it }
     }
 
     fun actualizarPosicion(location: Location) {
         cameraController.updateLocation(location)
     }
-
-    private fun onProcessedFix(fix: MapProcessedFix) {
-        if (liberado.get()) return
-        radarCoordinator.queryIfNeeded(fix.location, fix.latitude, fix.longitude)
-        val radar = radarCoordinator.relevantRadar(
-            location = fix.location,
-            bearingDegrees = fix.bearingDegrees,
-            speedKmh = fix.speedKmh
-        )
-        MapSafetyState.update(
-            headingDegrees = fix.bearingDegrees,
-            hasHeading = fix.bearingDegrees != null,
-            radar = radar
-        )
-        registrarRadarDiagnostic(fix.location, fix.bearingDegrees, radar)
-        radarCoordinator.animateNearby(fix.location)
-    }
-
-    private fun registrarRadarDiagnostic(
-        location: Location,
-        bearing: Float?,
-        radar: MapSafetyState.RadarInfo?
-    ) {
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
-
-        val activeMarkers = radarCoordinator.activeRadarCount()
-        val reason = when {
-            radar != null -> "selected"
-            activeMarkers == 0 -> "none_loaded"
-            else -> "none_nearby_or_direction"
-        }
-        val signature = if (radar != null) {
-            "hit:${radar.title}:${radar.distanceText}:${radar.ahead}"
-        } else {
-            "miss:$reason:$activeMarkers"
-        }
-
-        val now = SystemClock.elapsedRealtime()
-        if (signature == ultimaFirmaRadarRelevant &&
-            now - ultimoRadarRelevantLogMs < RADAR_DIAGNOSTIC_MIN_INTERVAL_MS
-        ) {
-            return
-        }
-
-        ultimaFirmaRadarRelevant = signature
-        ultimoRadarRelevantLogMs = now
-        CanBusDiagnosticLogger.log(
-            "RADAR_RELEVANT detected=${radar != null} reason=$reason activeMarkers=$activeMarkers " +
-                "title=${radar?.title?.let(::sanitizeLogValue) ?: "--"} " +
-                "distance=${radar?.distanceText?.let(::sanitizeLogValue) ?: "--"} " +
-                "ahead=${radar?.ahead ?: false} bearing=${bearing?.let(::formatFloat) ?: "--"} " +
-                "lat=${formatCoordinate(location.latitude)} lng=${formatCoordinate(location.longitude)}"
-        )
-    }
-
-    private fun formatFloat(value: Float): String =
-        String.format(Locale.US, "%.1f", value)
-
-    private fun formatCoordinate(value: Double): String =
-        String.format(Locale.US, "%.3f", value)
-
-    private fun sanitizeLogValue(value: String): String =
-        value.replace(' ', '_').replace('\n', '_').replace('\r', '_')
 
     private fun fallbackPosition(): LatLng {
         val lat = prefsManager.getCoordinate(

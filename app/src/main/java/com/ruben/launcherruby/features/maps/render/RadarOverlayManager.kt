@@ -15,10 +15,7 @@ import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.model.*
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
-import com.ruben.launcherruby.features.maps.GeoCoordinate
-import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
-import com.ruben.launcherruby.features.maps.radar.RadarRelevancePolicy
 import com.ruben.launcherruby.ui.common.FrameIntervalGate
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
@@ -72,9 +69,7 @@ internal fun isCloserRadar(distance: Double, currentMinimum: Double, threshold: 
  *  FIX-LIBERADO-FLAG  AtomicBoolean chequeado en withContext(Main) y
  *         en cada Runnable retrasado.
  *  FIX-SYNC-FALSO  synchronized(marcadores) eliminado; accesos @MainThread.
- *  FIX-DIST-ALLOC  distBuffer pre-allocado en shouldRefresh.
  *  FIX-MARKER-DUPE  Guard id-in-marcadores en encolarMarcadores.
- *  FIX-ANCHOR-THREAD  lastAnchorLocation escrito y leído solo en Main.
  *  FIX-A  ARGB_8888 para icono del radar.
  *  FIX-B  Literales Int directos en lugar de Color.parseColor.
  *  FIX-D  Cada Runnable se elimina de pendientes al ejecutarse.
@@ -101,9 +96,6 @@ class RadarOverlayManager {
     private var icono:       BitmapDescriptor? = null
     private var bitmapIcono: Bitmap?           = null
 
-    // @MainThread: leído en shouldRefresh() y escrito en aplicarDiffEnMain().
-    private var lastAnchorLocation: Location? = null
-
     // Wow Factor: Radar Ripple
     private var rippleCircle: Circle? = null
     private var rippleAnimator: android.animation.ValueAnimator? = null
@@ -116,10 +108,6 @@ class RadarOverlayManager {
     // ventana previa a esa aplicación (§6.3 conducción).
     private var animacionesDecorativas: Boolean = false
 
-    // FIX-DIST-ALLOC: pre-allocado para Location.distanceBetween en shouldRefresh.
-    private val distBuffer = FloatArray(1)
-    private val relevancePolicy = RadarRelevancePolicy()
-
     // FIX-G: Typeface lazy — I/O diferido, ejecutado una sola vez.
     private val typefaceBold: Typeface by lazy {
         Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -128,8 +116,6 @@ class RadarOverlayManager {
     companion object {
         private const val MS_ENTRE_MARCADORES  = 16L
         private const val MARCADORES_POR_TICK  = 5
-        private const val MIN_DISTANCE_QUERY_M = 8_000f
-        private const val MIN_ZOOM_LEVEL       = 10.5f
         private const val RADAR_RIPPLE_MAX_DISTANCE_DEG = 0.009
         private const val TAG                  = "RadarOverlayManager"
     }
@@ -146,31 +132,17 @@ class RadarOverlayManager {
     }
 
     /**
-     * FIX-DIST-ALLOC: Location.distanceBetween con distBuffer pre-allocado.
-     */
-    fun shouldRefresh(currentLocation: Location, zoomLevel: Float): Boolean {
-        if (zoomLevel < MIN_ZOOM_LEVEL) return false
-        val last = lastAnchorLocation ?: return true
-        Location.distanceBetween(
-            currentLocation.latitude, currentLocation.longitude,
-            last.latitude, last.longitude,
-            distBuffer
-        )
-        return distBuffer[0] > MIN_DISTANCE_QUERY_M
-    }
-
-    /**
      * FIX-COMPLEXITY: coordinador lineal. Toda la lógica de diff está en
      * aplicarDiffEnMain(), eliminarObsoletos() y encolarMarcadores().
      */
-    fun actualizar(map: GoogleMap, nuevos: List<RadarRecord>, anchorLocation: Location?) {
+    fun actualizar(map: GoogleMap, nuevos: List<RadarRecord>) {
         if (liberado.get()) return
 
         updateJob?.cancel()
         updateJob = scope.launch {
             withContext(DispatcherProvider.mainImmediate) {
                 if (liberado.get()) return@withContext
-                aplicarDiffEnMain(map, nuevos, anchorLocation)
+                aplicarDiffEnMain(map, nuevos)
             }
         }
     }
@@ -180,16 +152,13 @@ class RadarOverlayManager {
      */
     private fun aplicarDiffEnMain(
         map: GoogleMap,
-        nuevos: List<RadarRecord>,
-        anchorLocation: Location?
+        nuevos: List<RadarRecord>
     ) {
         val diff = RadarOverlayDeliveryPolicy.resolve(
             cancelPending = ::cancelarPendientes,
             currentRecords = { activeRadarRecords.values },
             incoming = nuevos
         )
-        if (anchorLocation != null) lastAnchorLocation = anchorLocation
-
         if (diff.isEmpty) return
 
         eliminarObsoletos(diff.idsToRemove)
@@ -248,11 +217,8 @@ class RadarOverlayManager {
         pendientes.clear()
     }
 
-    /**
-     * Elimina los marcadores sin destruir el manager.
-     * resetAnchor fuerza una consulta nueva en la siguiente ubicación válida.
-     */
-    fun limpiar(resetAnchor: Boolean) {
+    /** Elimina marcadores, callbacks y animaciones sin destruir el manager. */
+    fun limpiar() {
         check(Looper.myLooper() == Looper.getMainLooper()) {
             "limpiar() debe llamarse desde Main thread"
         }
@@ -265,9 +231,7 @@ class RadarOverlayManager {
 
         clearRadarRipple()
 
-        if (resetAnchor) lastAnchorLocation = null
     }
-
     /**
      * FIX-D: el Runnable se elimina de pendientes al ejecutarse.
      * FIX-MARKER-DUPE: guard de id antes de addMarker.
@@ -326,7 +290,7 @@ class RadarOverlayManager {
         // limpiar() ya cancela y nulifica ripple internamente — los bloques ripple
         // inline que había aquí eran redundantes y se han eliminado.
         try {
-            limpiar(resetAnchor = true)
+            limpiar()
         } finally {
             icono = null
             bitmapIcono?.recycle()
@@ -413,28 +377,6 @@ class RadarOverlayManager {
             start()
         }
     }
-
-    fun radarRelevante(
-        location: Location,
-        bearingDegrees: Float?,
-        speedKmh: Float
-    ): MapSafetyState.RadarInfo? {
-        if (liberado.get() || activeRadarRecords.isEmpty()) return null
-
-        val seleccionado = relevancePolicy.select(
-            origin = GeoCoordinate(location.latitude, location.longitude),
-            bearingDegrees = bearingDegrees,
-            speedKmh = speedKmh,
-            records = activeRadarRecords.values
-        ) ?: return null
-        return MapSafetyState.RadarInfo(
-            title = seleccionado.record.title,
-            distanceText = MapSafetyState.distanceText(seleccionado.distanceMeters),
-            ahead = seleccionado.ahead
-        )
-    }
-
-    fun activeRadarCount(): Int = marcadores.size
 
     private fun crearIcono(): BitmapDescriptor {
         val size = 36
