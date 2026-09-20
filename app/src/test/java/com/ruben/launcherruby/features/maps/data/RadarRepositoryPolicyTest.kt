@@ -26,7 +26,7 @@ class RadarRepositoryPolicyTest {
         val fixture = requireNotNull(javaClass.getResource("/radar/a62_speed_cameras.json"))
             .readText()
 
-        val records = parseRadarResponse(fixture)
+        val records = RadarRepository().parseRadarResponse(fixture)
 
         assertEquals(2, records.size)
         assertEquals(41.123456, records[0].latitude, 0.0)
