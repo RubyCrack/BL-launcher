@@ -59,12 +59,47 @@ class SafeRouteBadgeBoundsTest {
     }
 
     @Test
-    fun radarAvailabilityIsResolvedBeforeDrawing() {
-        assertTrue(safeRouteSource.contains("SafeRouteRadarPresentation.resolve"))
-        assertTrue(
-            safeRouteSource.indexOf("SafeRouteRadarPresentation.resolve") <
-                safeRouteSource.indexOf("override fun onDraw")
-        )
+    fun `compact radar text avoids the drawn badge at 300 by 110 dp`() {
+        val text = SafeRouteCompactTextLayout.resolve(300f, 110f, density)
+        val badge = SafeRouteBadgeBounds.resolve(300f, 110f, density, compact = true)
+
+        assertTrue(text.right < badge.centerX - badge.halfWidth)
+        assertFalse(text.intersects(badge))
+    }
+
+    @Test
+    fun radarAvailabilityIsResolvedBeforeDrawingAndTruncatedBeforeTheFrame() {
+        val drawSource = sourceBlock("override fun onDraw") +
+            sourceBlock("private fun drawCompact") +
+            sourceBlock("private fun drawLarge")
+        val updateTextSource = sourceBlock("private fun updateRadarText")
+        val setDataSource = sourceBlock("internal fun setData")
+        val accessibilitySource = sourceBlock("private fun updateContentDescription")
+
+        assertFalse(drawSource.contains("SafeRouteRadarPresentation.resolve"))
+        assertFalse(drawSource.contains("ellipsize("))
+        assertTrue(updateTextSource.contains("ellipsize("))
+        assertTrue(setDataSource.contains("SafeRouteRadarPresentation.resolve"))
+        assertTrue(accessibilitySource.contains("radarPresentation.contentDescription"))
         assertFalse(safeRouteSource.contains("canvas.drawText(\"VÍA LIBRE\""))
+    }
+
+    private fun sourceBlock(signature: String): String {
+        val signatureStart = safeRouteSource.indexOf(signature)
+        assertTrue("Missing source signature: $signature", signatureStart >= 0)
+        val bodyStart = safeRouteSource.indexOf('{', signatureStart)
+        assertTrue("Missing source body: $signature", bodyStart >= 0)
+
+        var depth = 0
+        for (index in bodyStart until safeRouteSource.length) {
+            when (safeRouteSource[index]) {
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) return safeRouteSource.substring(signatureStart, index + 1)
+                }
+            }
+        }
+        throw AssertionError("Unclosed source body: $signature")
     }
 }

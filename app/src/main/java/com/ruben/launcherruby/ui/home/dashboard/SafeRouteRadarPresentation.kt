@@ -9,31 +9,47 @@ import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
 internal data class SafeRouteRadarPresentation(
     val hasRadar: Boolean,
     val primaryText: String,
-    val secondaryText: String? = null
+    val secondaryText: String? = null,
+    val accessibilityText: String
 ) {
+    fun contentDescription(
+        rangeDescription: String,
+        logDescription: String,
+        actionDescription: String
+    ): String {
+        val range = if (rangeDescription.isBlank()) "" else " $rangeDescription."
+        return "Ruta segura. $accessibilityText.$range " +
+            "$logDescription. Toca para $actionDescription."
+    }
+
     companion object {
         fun resolve(
             status: RadarRuntimeStatus,
             radarTitle: String?,
-            radarDistance: String?
+            radarDistance: String?,
+            radarAhead: Boolean = false
         ): SafeRouteRadarPresentation {
             if (radarTitle != null && radarDistance != null) {
+                val direction = if (radarAhead) "RADAR DELANTE" else "RADAR CERCANO"
                 return SafeRouteRadarPresentation(
                     hasRadar = true,
                     primaryText = radarDistance,
-                    secondaryText = radarTitle
+                    secondaryText = radarTitle,
+                    accessibilityText = "$direction: $radarTitle. DISTANCIA: $radarDistance"
                 )
             }
 
+            val statusText = when (status) {
+                RadarRuntimeStatus.DISABLED -> "RADARES DESACTIVADOS"
+                RadarRuntimeStatus.SEARCHING -> "BUSCANDO RADARES"
+                RadarRuntimeStatus.UNAVAILABLE -> "SIN DATOS DE RADAR"
+                RadarRuntimeStatus.STALE_CACHE -> "DATOS DE RADAR EN CACHÉ"
+                RadarRuntimeStatus.READY -> "SIN RADAR CERCANO"
+            }
             return SafeRouteRadarPresentation(
                 hasRadar = false,
-                primaryText = when (status) {
-                    RadarRuntimeStatus.DISABLED -> "RADARES DESACTIVADOS"
-                    RadarRuntimeStatus.SEARCHING -> "BUSCANDO RADARES"
-                    RadarRuntimeStatus.UNAVAILABLE -> "SIN DATOS DE RADAR"
-                    RadarRuntimeStatus.STALE_CACHE -> "DATOS DE RADAR EN CACHÉ"
-                    RadarRuntimeStatus.READY -> "SIN RADAR CERCANO"
-                }
+                primaryText = statusText,
+                accessibilityText = statusText
             )
         }
     }

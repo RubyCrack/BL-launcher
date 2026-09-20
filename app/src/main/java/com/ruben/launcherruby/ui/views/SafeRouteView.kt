@@ -24,7 +24,8 @@ class SafeRouteView @JvmOverloads constructor(
     private var radarPresentation = SafeRouteRadarPresentation.resolve(
         status = RadarRuntimeStatus.DISABLED,
         radarTitle = null,
-        radarDistance = null
+        radarDistance = null,
+        radarAhead = false
     )
     private var radarPrimaryText = radarPresentation.primaryText
     private var radarSecondaryText = ""
@@ -184,7 +185,8 @@ class SafeRouteView @JvmOverloads constructor(
         radarPresentation = SafeRouteRadarPresentation.resolve(
             status = radarStatus,
             radarTitle = radarTitle,
-            radarDistance = radarDistance
+            radarDistance = radarDistance,
+            radarAhead = radarAhead
         )
         this.radarAhead = radarAhead
         this.canLogActive = canLogActive
@@ -242,9 +244,16 @@ class SafeRouteView @JvmOverloads constructor(
     }
 
     private fun updateContentDescription() {
-        val rangeText = if (hasValidRange()) " Autonomía $rangeKm kilómetros." else ""
-        contentDescription =
-            "Ruta segura.$rangeText ${logBadgeState.description}. Toca para ${logBadgeState.actionDescription}."
+        val rangeDescription = if (hasValidRange()) {
+            "Autonomía $rangeKm kilómetros"
+        } else {
+            ""
+        }
+        contentDescription = radarPresentation.contentDescription(
+            rangeDescription = rangeDescription,
+            logDescription = logBadgeState.description,
+            actionDescription = logBadgeState.actionDescription
+        )
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -388,7 +397,11 @@ class SafeRouteView @JvmOverloads constructor(
     private fun updateRadarText() {
         val viewWidth = width.toFloat()
         val maxWidth = if (viewWidth > 0f) {
-            viewWidth * if (compact) 0.62f else 0.84f
+            if (compact) {
+                SafeRouteCompactTextLayout.resolve(viewWidth, height.toFloat(), density).maxWidth
+            } else {
+                viewWidth * 0.84f
+            }
         } else {
             Float.MAX_VALUE
         }
@@ -455,5 +468,34 @@ class SafeRouteView @JvmOverloads constructor(
         private const val RANGE_WARNING_KM = 80
         private const val RANGE_VISUAL_FULL_KM = 1_000f
         private const val RANGE_VISUAL_MIN_FILL = 0.08f
+    }
+}
+
+/** Compact radar text envelope kept clear of the drawn LOG badge. */
+internal data class SafeRouteCompactTextLayout(
+    val centerX: Float,
+    val left: Float,
+    val right: Float,
+    val maxWidth: Float
+) {
+    fun intersects(badge: SafeRouteBadgeBounds): Boolean =
+        left < badge.centerX + badge.halfWidth &&
+            right > badge.centerX - badge.halfWidth
+
+    companion object {
+        private const val BADGE_GAP_DP = 8f
+
+        fun resolve(width: Float, height: Float, density: Float): SafeRouteCompactTextLayout {
+            val centerX = width * 0.42f
+            val badge = SafeRouteBadgeBounds.resolve(width, height, density, compact = true)
+            val rightLimit = badge.centerX - badge.halfWidth - BADGE_GAP_DP * density
+            val maxWidth = ((rightLimit - centerX) * 2f).coerceAtLeast(0f)
+            return SafeRouteCompactTextLayout(
+                centerX = centerX,
+                left = centerX - maxWidth / 2f,
+                right = centerX + maxWidth / 2f,
+                maxWidth = maxWidth
+            )
+        }
     }
 }
