@@ -1,8 +1,14 @@
 package com.ruben.launcherruby.ui.home
 
+import com.ruben.launcherruby.features.maps.radar.RadarRecord
+import com.ruben.launcherruby.features.maps.radar.RadarRuntimeSnapshot
+import com.ruben.launcherruby.features.maps.radar.RadarSelection
+import com.ruben.launcherruby.ui.home.map.HomeRadarRecordDeliveryGate
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,6 +59,34 @@ class HomeRadarRuntimeIntegrationContractTest {
             JavapBytecode.invocation("MapSafetyState.updateRadar"),
             JavapBytecode.invocation("MapManager.updateRadarRecords:")
         )
+    }
+
+    @Test
+    fun selectionSnapshotsDoNotRedeliverRecordsButNewDatasetsAndLateMapsDo() {
+        val gate = HomeRadarRecordDeliveryGate()
+        val initialRecords = listOf(
+            RadarRecord(1L, 40.4168, -3.7038, "Radar 50")
+        )
+        val initial = RadarRuntimeSnapshot(records = initialRecords)
+
+        assertNull(gate.onSnapshot(initial))
+        assertSame(initialRecords, gate.onMapAttached(initial))
+
+        val selected = initial.copy(
+            selection = RadarSelection(initialRecords.single(), 250f, ahead = true),
+            updatedAtElapsedMs = 1L,
+        )
+        assertNull(gate.onSnapshot(selected))
+        assertNull(gate.onSnapshot(selected.copy(updatedAtElapsedMs = 2L)))
+
+        val replacementRecords = listOf(
+            RadarRecord(2L, 40.4178, -3.7048, "Radar 80")
+        )
+        val replacement = selected.copy(records = replacementRecords)
+        assertSame(replacementRecords, gate.onSnapshot(replacement))
+        assertNull(gate.onSnapshot(replacement.copy(updatedAtElapsedMs = 3L)))
+
+        assertSame(replacementRecords, gate.onMapAttached(replacement))
     }
 
     @Test

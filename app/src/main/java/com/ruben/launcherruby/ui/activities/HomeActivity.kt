@@ -45,6 +45,7 @@ import com.ruben.launcherruby.ui.home.map.HomeLocationStatusController
 import com.ruben.launcherruby.ui.home.map.HomeMapStartupGate
 import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.map.HomeMapFusionController
+import com.ruben.launcherruby.ui.home.map.HomeRadarRecordDeliveryGate
 import com.ruben.launcherruby.ui.home.map.RadarMotionSampleResolver
 import com.ruben.launcherruby.ui.home.memory.AndroidHomeMemoryOptimizationBackend
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizer
@@ -274,6 +275,7 @@ class HomeActivity : AppCompatActivity() {
     }
     private var mapManager: MapManager? = null
     private var radarRuntimeController: RadarRuntimeController? = null
+    private val radarRecordDeliveryGate = HomeRadarRecordDeliveryGate()
     private val mapPresentationController = HomeMapPresentationController()
     private val navigationController = HomeNavigationController()
     private var mapFirstFrameReached = false
@@ -1042,7 +1044,9 @@ class HomeActivity : AppCompatActivity() {
 
     private fun onRadarRuntimeStateChanged(snapshot: RadarRuntimeSnapshot) {
         MapSafetyState.updateRadar(snapshot.records, snapshot.selection, snapshot.status)
-        mapManager?.updateRadarRecords(snapshot.records)
+        radarRecordDeliveryGate.onSnapshot(snapshot)?.let { records ->
+            mapManager?.updateRadarRecords(records)
+        }
     }
 
     private fun initializePendingMapIfSafe(): Boolean {
@@ -1197,7 +1201,8 @@ class HomeActivity : AppCompatActivity() {
             }
         ).also {
             it.inicializar(savedInstanceState)
-            it.updateRadarRecords(radarRuntimeController?.state?.value?.records.orEmpty())
+            val radarSnapshot = radarRuntimeController?.state?.value ?: RadarRuntimeSnapshot()
+            it.updateRadarRecords(radarRecordDeliveryGate.onMapAttached(radarSnapshot))
             it.setPreferenciaEstilo(
                 profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
             )
