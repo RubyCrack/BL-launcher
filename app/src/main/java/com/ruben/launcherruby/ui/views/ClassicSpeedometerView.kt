@@ -14,6 +14,7 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.home.dashboard.ClassicCompassTapeResolver
+import com.ruben.launcherruby.ui.home.dashboard.ClassicNeedleMotionPolicy
 import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedometerState
 import kotlin.math.abs
 import kotlin.math.cos
@@ -95,6 +96,8 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private val scaleLabels = arrayOf("0", "90", "180")
 
     private var state = ClassicSpeedometerState.from(null)
+    private var renderedNeedleFraction = state.needleFraction
+    private var speedAnimator: ValueAnimator? = null
     private var displayText = state.displayText
     private var centerX = 0f
     private var centerY = 0f
@@ -111,6 +114,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     init {
         if (isInEditMode) {
             state = ClassicSpeedometerState.from(PREVIEW_SPEED_KMH)
+            renderedNeedleFraction = state.needleFraction
             displayText = state.displayText
             renderedBearing = 0f
         }
@@ -125,7 +129,45 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         state = next
         displayText = next.displayText
         updateAccessibilityDescription(next)
+        animateNeedleTo(
+            targetFraction = next.needleFraction,
+            hasData = next.displayText != "--",
+        )
         invalidate()
+    }
+
+    private fun animateNeedleTo(targetFraction: Float, hasData: Boolean) {
+        speedAnimator?.cancel()
+        speedAnimator = null
+
+        if (!hasData) {
+            renderedNeedleFraction = 0f
+            invalidate()
+            return
+        }
+
+        val decision = ClassicNeedleMotionPolicy.resolve(
+            currentFraction = renderedNeedleFraction,
+            targetFraction = targetFraction,
+        )
+        if (!decision.animate) {
+            renderedNeedleFraction = decision.toFraction
+            invalidate()
+            return
+        }
+
+        speedAnimator = ValueAnimator.ofFloat(
+            decision.fromFraction,
+            decision.toFraction,
+        ).apply {
+            duration = decision.durationMs
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                renderedNeedleFraction = animator.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
     }
 
     fun setBearing(bearingDeg: Float?) {
@@ -216,7 +258,11 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
         // 5. Speed Needle
         canvas.save()
-        canvas.rotate(ARC_START_DEGREES + ARC_SWEEP_DEGREES * state.needleFraction, centerX, centerY)
+        canvas.rotate(
+            ARC_START_DEGREES + ARC_SWEEP_DEGREES * renderedNeedleFraction,
+            centerX,
+            centerY,
+        )
         drawNeedle(canvas)
         canvas.restore()
 
@@ -388,6 +434,8 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        speedAnimator?.cancel()
+        speedAnimator = null
         bearingAnimator?.cancel()
         bearingAnimator = null
     }
