@@ -1,9 +1,12 @@
 package com.ruben.launcherruby.features.maps.radar
 
 import android.location.Location
+import com.ruben.launcherruby.ui.home.map.HomeRadarRecordDeliveryGate
 import java.util.ArrayDeque
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -146,6 +149,30 @@ class RadarRuntimeControllerTest {
     }
 
     @Test
+    fun networkRefreshUsesEightKilometresWhileCacheEligibilityRemainsTwelve() {
+        assertEquals(RefreshCounts(queries = 1, cacheReads = 1), refreshCountsAfterMoving(7_900.0))
+        assertEquals(RefreshCounts(queries = 2, cacheReads = 1), refreshCountsAfterMoving(8_000.0))
+        assertEquals(RefreshCounts(queries = 2, cacheReads = 1), refreshCountsAfterMoving(11_000.0))
+    }
+
+    @Test
+    fun cacheMissRetryDoesNotDiscardAnInflightNetworkResponse() {
+        val harness = Harness()
+        harness.controller.setEnabled(true)
+        harness.controller.onLocation(location(40.0, -3.0), null, 0f)
+        harness.drainMain()
+
+        harness.controller.onLocation(location(40.012, -3.0), null, 0f)
+        harness.drainMain()
+        harness.repository.deliverResult(listOf(record))
+        harness.drainMain()
+
+        assertEquals(1, harness.repository.queries.size)
+        assertEquals(RadarRuntimeStatus.READY, harness.controller.state.value.status)
+        assertEquals(listOf(record), harness.controller.state.value.records)
+    }
+
+    @Test
     fun watchdogReleaseInvalidatesAnchorAndStartsFreshRequestInsideIt() {
         val harness = Harness()
         harness.controller.setEnabled(true)
@@ -191,6 +218,102 @@ class RadarRuntimeControllerTest {
         assertEquals(RadarRuntimeSource.CACHE, harness.controller.state.value.source)
         assertEquals(listOf(record), harness.controller.state.value.records)
     }
+
+    @Test
+    fun repeatedTicksDuringBackoffDoNotReprobeOrRepublishCacheAndStayDegraded() {
+        val harness = Harness()
+        harness.cache.nextHit = cacheHit(
+            records = listOf(record),
+            ageStatus = RadarCacheAgeStatus.STALE,
+        )
+        harness.controller.setEnabled(true)
+        harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+        harness.drainMain()
+        harness.repository.deliverError("offline")
+        harness.drainMain()
+        harness.repository.canQuery = false
+
+        val degraded = harness.controller.state.value
+        val publishedRecords = degraded.records
+        val deliveryGate = HomeRadarRecordDeliveryGate()
+        assertSame(publishedRecords, deliveryGate.onMapAttached(degraded))
+        repeat(20) {
+            harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+            harness.drainMain()
+            assertNull(deliveryGate.onSnapshot(harness.controller.state.value))
+        }
+
+        assertEquals(1, harness.cache.lookups.size)
+        assertTrue(harness.repository.queries.size == 1)
+        assertSame(publishedRecords, harness.controller.state.value.records)
+        assertEquals(RadarRuntimeStatus.STALE_CACHE, harness.controller.state.value.status)
+        assertEquals("offline", harness.controller.state.value.lastErrorCode)
+
+        harness.repository.canQuery = true
+        harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+        harness.drainMain()
+        assertEquals(2, harness.repository.queries.size)
+        harness.repository.deliverResult(listOf(record.copy(id = 8L)))
+        harness.drainMain()
+
+        assertEquals(RadarRuntimeStatus.READY, harness.controller.state.value.status)
+        assertEquals(RadarRuntimeSource.NETWORK, harness.controller.state.value.source)
+        assertNull(harness.controller.state.value.lastErrorCode)
+    }
+
+    @Test
+    fun disableResetsCacheProbeSoReenableCanReloadTheSameZone() {
+        val harness = Harness()
+        harness.cache.nextHit = cacheHit(records = listOf(record))
+        harness.controller.setEnabled(true)
+        harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+        harness.drainMain()
+
+        harness.controller.setEnabled(false)
+        harness.controller.setEnabled(true)
+        harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+        harness.drainMain()
+
+        assertEquals(2, harness.cache.lookups.size)
+    }
+
+    private fun cacheHit(
+        records: List<RadarRecord>,
+        ageStatus: RadarCacheAgeStatus = RadarCacheAgeStatus.FRESH,
+    ) = RadarCacheHit(
+        zone = RadarCacheZone(
+            anchorLatitude = record.latitude,
+            anchorLongitude = record.longitude,
+            fetchedAtWallMs = 1_000L,
+            records = records,
+        ),
+        distanceMeters = 0.0,
+        age = RadarCacheAge(ageStatus, ageMs = 1_000L),
+    )
+
+    private fun latitudeForDistance(distanceMeters: Double): Double =
+        Math.toDegrees(distanceMeters / 6_371_000.0)
+
+    private fun refreshCountsAfterMoving(distanceMeters: Double): RefreshCounts {
+        val harness = Harness()
+        harness.cache.nextHit = cacheHit(records = listOf(record))
+        harness.controller.setEnabled(true)
+        harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+        harness.drainMain()
+        harness.repository.deliverResult(listOf(record))
+        harness.drainMain()
+
+        harness.controller.onLocation(
+            location(record.latitude + latitudeForDistance(distanceMeters), record.longitude),
+            null,
+            0f,
+        )
+        harness.drainMain()
+
+        return RefreshCounts(harness.repository.queries.size, harness.cache.lookups.size)
+    }
+
+    private data class RefreshCounts(val queries: Int, val cacheReads: Int)
 
     private fun location(latitude: Double, longitude: Double): Location =
         TestLocation(latitude, longitude)

@@ -53,7 +53,7 @@ object MapSafetyState {
                     ahead = it.ahead,
                 )
             },
-            radarRecords = records.toList(),
+            radarRecords = records,
             radarSelection = selection,
             radarStatus = status,
         )

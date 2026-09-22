@@ -1,5 +1,8 @@
 package com.ruben.launcherruby.features.maps.data
 
+import com.ruben.launcherruby.features.maps.GeoCoordinate
+import com.ruben.launcherruby.features.maps.radar.RadarCanonicalizer
+import com.ruben.launcherruby.features.maps.radar.RadarRelevancePolicy
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -22,17 +25,44 @@ class RadarRepositoryPolicyTest {
     }
 
     @Test
-    fun `A62 node fixture preserves coordinates while parsing`() {
+    fun `A62 fixture survives parser canonicalization and selects both observed nodes`() {
+        // Reduced Overpass-shaped fixture for the DGT A-62 km 233.35/233.6 pair.
+        // Provenance and the synthetic-coordinate boundary are recorded in the JSON itself.
         val fixture = requireNotNull(javaClass.getResource("/radar/a62_speed_cameras.json"))
             .readText()
 
-        val records = RadarRepository().parseRadarResponse(fixture)
+        val parsed = RadarRepository().parseRadarResponse(fixture)
+        val records = RadarCanonicalizer().canonicalize(parsed)
+        val policy = RadarRelevancePolicy()
 
         assertEquals(2, records.size)
         assertEquals(41.123456, records[0].latitude, 0.0)
         assertEquals(-5.123456, records[0].longitude, 0.0)
         assertEquals(41.123789, records[1].latitude, 0.0)
         assertEquals(-5.124321, records[1].longitude, 0.0)
+        records.forEach { expected ->
+            val selected = policy.select(
+                origin = GeoCoordinate(expected.latitude, expected.longitude),
+                bearingDegrees = null,
+                speedKmh = 0f,
+                records = records,
+            )
+            assertEquals(expected.id, selected?.record?.id)
+        }
+    }
+
+    @Test
+    fun `truncated response after a valid node returns no partial list`() {
+        val truncated = """
+            {"elements":[
+              {"type":"node","id":1,"lat":40.0,"lon":-3.0,"tags":{}},
+              {"type":"node","id":2,"lat":40.1
+        """.trimIndent()
+
+        val result = runCatching { RadarRepository().parseRadarResponse(truncated) }
+
+        assertTrue(result.isFailure)
+        assertNull(result.getOrNull())
     }
 
     @Test

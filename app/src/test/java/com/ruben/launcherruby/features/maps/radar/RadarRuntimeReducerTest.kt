@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.maps.radar
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -123,6 +124,27 @@ class RadarRuntimeReducerTest {
     }
 
     @Test
+    fun freshCacheCannotClearDegradedStateBeforeNetworkRecovery() {
+        val cachedRecords = listOf(record)
+        val failed = reduce(
+            reduce(
+                enabledState(),
+                RadarRuntimeEvent.CacheDelivered(cachedRecords, stale = true, nowElapsedMs = 10L)
+            ),
+            RadarRuntimeEvent.NetworkFailed(reason = "offline", nowElapsedMs = 20L)
+        )
+
+        val reprobed = reduce(
+            failed,
+            RadarRuntimeEvent.CacheDelivered(cachedRecords, stale = false, nowElapsedMs = 30L)
+        )
+
+        assertEquals(RadarRuntimeStatus.STALE_CACHE, reprobed.status)
+        assertEquals(RadarRuntimeSource.CACHE, reprobed.source)
+        assertEquals("offline", reprobed.lastErrorCode)
+    }
+
+    @Test
     fun selectionChangePublishesSelectionAndTimestamp() {
         val ready = reduce(
             enabledState(),
@@ -146,11 +168,12 @@ class RadarRuntimeReducerTest {
 
     @Test
     fun disablingClearsDataSelectionAndError() {
+        val cachedRecords = listOf(record)
         val state = reduce(
             reduce(
                 reduce(
                     enabledState(),
-                    RadarRuntimeEvent.NetworkDelivered(listOf(record), nowElapsedMs = 900L)
+                    RadarRuntimeEvent.CacheDelivered(cachedRecords, stale = true, nowElapsedMs = 900L)
                 ),
                 RadarRuntimeEvent.SelectionChanged(selection, nowElapsedMs = 901L)
             ),
@@ -165,6 +188,7 @@ class RadarRuntimeReducerTest {
         assertNull(disabled.selection)
         assertNull(disabled.lastErrorCode)
         assertEquals(0L, disabled.updatedAtElapsedMs)
+        assertSame(emptyList<RadarRecord>(), disabled.records)
     }
 
     @Test

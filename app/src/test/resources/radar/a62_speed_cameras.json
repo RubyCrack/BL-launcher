@@ -1,5 +1,10 @@
 {
   "version": 0.6,
+  "fixtureProvenance": {
+    "source": "DGT fixed-speed-camera list dated 2025-03-21, A-62 km 233.35 increasing and km 233.6 decreasing",
+    "sourceUrl": "https://www.dgt.es/export/sites/web-DGT/.galleries/downloads/conoce-el-estado-del-trafico/informacion-e-incidencias-de-trafico/INFORME_CINEMOMETROS_WEB_OK_20250321_extra.pdf",
+    "shape": "Reduced Overpass node response; ids, coordinates and maxspeed values are deterministic synthetic test data, not a verbatim OSM export"
+  },
   "elements": [
     {
       "type": "node",

@@ -86,4 +86,15 @@ class MapRadarDeliveryGateTest {
         assertFalse(policy.shouldProbe(latitude = 40.005, longitude = -3.0))
         assertTrue(policy.shouldProbe(latitude = 40.01, longitude = -3.0))
     }
+
+    @Test
+    fun resetAllowsTheSameCacheZoneToBeProbedAgain() {
+        val policy = RadarCacheProbePolicy()
+        policy.recordHit(anchorLatitude = 40.0, anchorLongitude = -3.0)
+        assertFalse(policy.shouldProbe(latitude = 40.0, longitude = -3.0))
+
+        policy.reset()
+
+        assertTrue(policy.shouldProbe(latitude = 40.0, longitude = -3.0))
+    }
 }

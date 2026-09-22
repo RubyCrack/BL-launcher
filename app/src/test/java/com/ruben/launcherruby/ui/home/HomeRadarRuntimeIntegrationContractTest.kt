@@ -146,9 +146,18 @@ class HomeRadarRuntimeIntegrationContractTest {
         assertTrue(safety.contains("val radarRecords: List<RadarRecord>"))
         assertTrue(safety.contains("val radarSelection: RadarSelection?"))
         assertTrue(safety.contains("val radarStatus: RadarRuntimeStatus"))
-        assertTrue(safety.contains("radarRecords = records.toList()"))
+        assertTrue(safety.contains("radarRecords = records"))
         assertTrue(safety.contains("radarSelection = selection"))
         assertTrue(safety.contains("radarStatus = status"))
+    }
+
+    @Test
+    fun existingRuntimeDoesNotReplayRadarTwiceDuringResumeEssentials() {
+        val runtimeFactory = sourceMethod("private fun ensureRadarRuntime")
+
+        assertTrue(runtimeFactory.contains("if (radarRuntimeController != null) return"))
+        assertEquals(1, Regex("applyRadarPreference\\(\\)").findAll(runtimeFactory).count())
+        assertTrue(runtimeFactory.indexOf("RadarRuntimeController(") < runtimeFactory.indexOf("applyRadarPreference()"))
     }
 
     private fun sourceMethod(signature: String): String = balancedBlock(signature)

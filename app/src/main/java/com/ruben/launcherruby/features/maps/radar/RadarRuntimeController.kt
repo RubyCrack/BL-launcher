@@ -22,6 +22,7 @@ internal class RadarRuntimeController(
     private val postToMain: ((() -> Unit) -> Unit),
     private val wallClockMs: () -> Long,
     private val elapsedClockMs: () -> Long,
+    private val diagnosticGate: RadarRuntimeDiagnosticGate = RadarRuntimeDiagnosticGate.disabled(),
 ) {
 
     private data class Anchor(val latitude: Double, val longitude: Double)
@@ -40,12 +41,15 @@ internal class RadarRuntimeController(
 
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val _state = MutableStateFlow(RadarRuntimeSnapshot())
+    private val cacheProbePolicy = RadarCacheProbePolicy()
     private var cacheLookupJob: Job? = null
     private var enabled = false
     private var released = false
     private var requestGeneration = 0L
     private var latestRequestGeneration = 0L
     private var queryAnchor: Anchor? = null
+    private var networkRetryPending = false
+    private var networkRequestInFlight = false
     private var latestLocation: LocationSample? = null
 
     val state: StateFlow<RadarRuntimeSnapshot> = _state.asStateFlow()
@@ -57,14 +61,14 @@ internal class RadarRuntimeController(
             requestGeneration++
             latestRequestGeneration = requestGeneration
             queryAnchor = null
+            networkRetryPending = false
+            networkRequestInFlight = false
             cacheLookupJob?.cancel()
             cacheLookupJob = null
+            cacheProbePolicy.reset()
             repository.cancelar()
         }
-        _state.value = RadarRuntimeReducer.reduce(
-            _state.value,
-            RadarRuntimeEvent.SetEnabled(enabled)
-        )
+        publish(RadarRuntimeEvent.SetEnabled(enabled))
     }
 
     fun onLocation(location: Location, bearingDegrees: Float?, speedKmh: Float) {
@@ -84,27 +88,27 @@ internal class RadarRuntimeController(
             requestGeneration++
             latestRequestGeneration = requestGeneration
             queryAnchor = null
+            networkRetryPending = true
+            networkRequestInFlight = false
             cacheLookupJob?.cancel()
             cacheLookupJob = null
         }
 
-        val anchor = queryAnchor
-        if (
-            anchor != null &&
-            radarDistanceMeters(
-                sample.latitude,
-                sample.longitude,
-                anchor.latitude,
-                anchor.longitude
-            ) <= RadarCacheStore.ELIGIBILITY_DISTANCE_M
-        ) {
-            return
-        }
+        val shouldProbeCache = !networkRequestInFlight &&
+            cacheProbePolicy.shouldProbe(sample.latitude, sample.longitude)
+        val shouldRefreshNetwork = shouldRefreshNetwork(sample)
+        if (!shouldProbeCache && !shouldRefreshNetwork) return
         if (cacheLookupJob?.isActive == true) return
 
         val generation = ++requestGeneration
         latestRequestGeneration = generation
-        queryAnchor = Anchor(sample.latitude, sample.longitude)
+        if (shouldRefreshNetwork) {
+            queryAnchor = Anchor(sample.latitude, sample.longitude)
+        }
+        if (!shouldProbeCache) {
+            startNetwork(sample, generation)
+            return
+        }
         cacheLookupJob = scope.launch {
             val preparedHit = runCatching {
                 cacheStore.findNearest(
@@ -122,8 +126,16 @@ internal class RadarRuntimeController(
             postToMain {
                 if (!accepts(generation)) return@postToMain
                 cacheLookupJob = null
+                if (preparedHit == null) {
+                    cacheProbePolicy.recordMiss(sample.latitude, sample.longitude)
+                } else {
+                    cacheProbePolicy.recordHit(
+                        preparedHit.hit.zone.anchorLatitude,
+                        preparedHit.hit.zone.anchorLongitude,
+                    )
+                }
                 deliverCacheIfPresent(preparedHit, sample)
-                startNetwork(sample, generation)
+                if (shouldRefreshNetwork) startNetwork(sample, generation)
             }
         }
     }
@@ -135,22 +147,25 @@ internal class RadarRuntimeController(
         requestGeneration++
         latestRequestGeneration = requestGeneration
         queryAnchor = null
+        networkRetryPending = false
+        networkRequestInFlight = false
         cacheLookupJob?.cancel()
         cacheLookupJob = null
+        cacheProbePolicy.reset()
         repository.cancelar()
         scope.cancel()
-        _state.value = RadarRuntimeReducer.reduce(
-            _state.value,
-            RadarRuntimeEvent.SetEnabled(false)
-        )
+        publish(RadarRuntimeEvent.SetEnabled(false))
+        diagnosticGate.reset()
     }
 
     private fun startNetwork(sample: LocationSample, generation: Long) {
         if (!accepts(generation)) return
         if (!repository.puedeConsultar()) {
-            queryAnchor = null
+            networkRetryPending = true
             return
         }
+        networkRetryPending = false
+        networkRequestInFlight = true
 
         repository.consultar(
             latitude = sample.latitude,
@@ -160,6 +175,7 @@ internal class RadarRuntimeController(
                     val canonical = canonicalizer.canonicalize(records)
                     postToMain {
                         if (!accepts(generation)) return@postToMain
+                        networkRequestInFlight = false
                         val effectiveLocation = latestLocation ?: sample
                         publish(
                             RadarRuntimeEvent.NetworkDelivered(
@@ -167,6 +183,8 @@ internal class RadarRuntimeController(
                                 nowElapsedMs = elapsedClockMs()
                             )
                         )
+                        networkRetryPending = false
+                        cacheProbePolicy.recordHit(sample.latitude, sample.longitude)
                         publishSelection(effectiveLocation, canonical)
                         scope.launch {
                             cacheStore.put(
@@ -184,9 +202,11 @@ internal class RadarRuntimeController(
             onError = { reason ->
                 postToMain {
                     if (!accepts(generation)) return@postToMain
+                    networkRequestInFlight = false
                     // A failed request must not become a permanent distance
                     // anchor; the repository backoff controls the next retry.
                     queryAnchor = null
+                    networkRetryPending = true
                     publish(
                         RadarRuntimeEvent.NetworkFailed(
                             reason = reason,
@@ -233,7 +253,21 @@ internal class RadarRuntimeController(
     }
 
     private fun publish(event: RadarRuntimeEvent) {
-        _state.value = RadarRuntimeReducer.reduce(_state.value, event)
+        val next = RadarRuntimeReducer.reduce(_state.value, event)
+        _state.value = next
+        diagnosticGate.onSnapshot(next)
+    }
+
+    private fun shouldRefreshNetwork(sample: LocationSample): Boolean {
+        if (networkRetryPending) return repository.puedeConsultar()
+        val anchor = queryAnchor ?: return true
+        val outsideCoverage = radarDistanceMeters(
+            sample.latitude,
+            sample.longitude,
+            anchor.latitude,
+            anchor.longitude,
+        ) >= NETWORK_REFRESH_DISTANCE_M
+        return outsideCoverage && (!networkRequestInFlight || repository.puedeConsultar())
     }
 
     private fun accepts(generation: Long): Boolean =
@@ -244,4 +278,8 @@ internal class RadarRuntimeController(
             longitude.isFinite() &&
             latitude in -90.0..90.0 &&
             longitude in -180.0..180.0
+
+    private companion object {
+        const val NETWORK_REFRESH_DISTANCE_M = 8_000.0
+    }
 }

@@ -27,8 +27,11 @@ internal object RadarRuntimeReducer {
         event: RadarRuntimeEvent.CacheDelivered
     ): RadarRuntimeSnapshot {
         if (previous.status == RadarRuntimeStatus.DISABLED) return previous
+        val keepDegraded = previous.lastErrorCode != null &&
+            (previous.status == RadarRuntimeStatus.STALE_CACHE ||
+                previous.status == RadarRuntimeStatus.UNAVAILABLE)
         return previous.copy(
-            status = if (event.stale) {
+            status = if (event.stale || keepDegraded) {
                 RadarRuntimeStatus.STALE_CACHE
             } else {
                 RadarRuntimeStatus.READY
@@ -36,7 +39,7 @@ internal object RadarRuntimeReducer {
             source = RadarRuntimeSource.CACHE,
             records = event.records.toList(),
             selection = null,
-            lastErrorCode = null,
+            lastErrorCode = previous.lastErrorCode.takeIf { keepDegraded },
             updatedAtElapsedMs = event.nowElapsedMs
         )
     }

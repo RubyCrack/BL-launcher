@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.views
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -65,6 +66,7 @@ class SafeRouteBadgeBoundsTest {
 
         assertTrue(text.right < badge.centerX - badge.halfWidth)
         assertFalse(text.intersects(badge))
+        assertEquals(8f, badge.centerX - badge.halfWidth - text.right, 0.001f)
     }
 
     @Test

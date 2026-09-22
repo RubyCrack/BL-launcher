@@ -135,6 +135,7 @@ import com.ruben.launcherruby.features.maps.radar.RadarCacheStore
 import com.ruben.launcherruby.features.maps.radar.RadarCanonicalizer
 import com.ruben.launcherruby.features.maps.radar.RadarRelevancePolicy
 import com.ruben.launcherruby.features.maps.radar.RadarRuntimeController
+import com.ruben.launcherruby.features.maps.radar.RadarRuntimeDiagnosticGate
 import com.ruben.launcherruby.features.maps.radar.RadarRuntimeSnapshot
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.policy.MusicAccessPolicy
@@ -1007,20 +1008,24 @@ class HomeActivity : AppCompatActivity() {
     )
 
     private fun ensureRadarRuntime() {
-        if (radarRuntimeController == null) {
-            val runtime = RadarRuntimeController(
-                cacheStore = RadarCacheStore(filesDir),
-                repository = RadarRepository(),
-                canonicalizer = RadarCanonicalizer(),
-                relevancePolicy = RadarRelevancePolicy(),
-                postToMain = { action -> runOnUiThread { action() } },
-                wallClockMs = System::currentTimeMillis,
-                elapsedClockMs = SystemClock::elapsedRealtime,
-            )
-            radarRuntimeController = runtime
-            lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-                runtime.state.collectLatest(::onRadarRuntimeStateChanged)
-            }
+        if (radarRuntimeController != null) return
+        val runtime = RadarRuntimeController(
+            cacheStore = RadarCacheStore(filesDir),
+            repository = RadarRepository(),
+            canonicalizer = RadarCanonicalizer(),
+            relevancePolicy = RadarRelevancePolicy(),
+            postToMain = { action -> runOnUiThread { action() } },
+            wallClockMs = System::currentTimeMillis,
+            elapsedClockMs = SystemClock::elapsedRealtime,
+            diagnosticGate = RadarRuntimeDiagnosticGate(
+                isActive = { CanBusDiagnosticLogger.isAcceptingEvents },
+                sessionToken = { CanBusDiagnosticLogger.activeSessionToken },
+                emit = CanBusDiagnosticLogger::log,
+            ),
+        )
+        radarRuntimeController = runtime
+        lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+            runtime.state.collectLatest(::onRadarRuntimeStateChanged)
         }
         applyRadarPreference()
     }
