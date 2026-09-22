@@ -129,10 +129,16 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         state = next
         displayText = next.displayText
         updateAccessibilityDescription(next)
-        animateNeedleTo(
-            targetFraction = next.needleFraction,
-            hasData = next.displayText != "--",
-        )
+        if (!isAttachedToWindow) {
+            speedAnimator?.cancel()
+            speedAnimator = null
+            renderedNeedleFraction = next.needleFraction
+        } else {
+            animateNeedleTo(
+                targetFraction = next.needleFraction,
+                hasData = next.displayText != "--",
+            )
+        }
         invalidate()
     }
 
@@ -436,6 +442,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         super.onDetachedFromWindow()
         speedAnimator?.cancel()
         speedAnimator = null
+        renderedNeedleFraction = state.needleFraction
         bearingAnimator?.cancel()
         bearingAnimator = null
     }

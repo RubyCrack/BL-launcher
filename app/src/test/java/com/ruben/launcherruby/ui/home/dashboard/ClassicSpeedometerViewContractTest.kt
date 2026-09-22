@@ -90,6 +90,31 @@ class ClassicSpeedometerViewContractTest {
     }
 
     @Test
+    fun detachingMidAnimationKeepsStableSpeedAlignedAfterReattach() {
+        val setter = source.substringAfter("fun setSpeed(speedKmh: Int?)")
+            .substringBefore("fun setAccentColor")
+        val detach = source.substringAfter("override fun onDetachedFromWindow()")
+            .substringBefore("private companion object")
+
+        val sameStateGuard = setter.indexOf("if (next == state) return")
+        val detachCancel = detach.indexOf("speedAnimator?.cancel()")
+        val detachSnap = detach.indexOf("renderedNeedleFraction = state.needleFraction")
+        assertTrue(sameStateGuard >= 0)
+        assertTrue(detachCancel >= 0)
+        assertTrue("detach must snap the partial needle to authoritative speed", detachSnap > detachCancel)
+
+        val detachedSpeedPath = setter.indexOf("if (!isAttachedToWindow)")
+        assertTrue(sameStateGuard < detachedSpeedPath)
+        assertTrue("speed updates while detached must not start an animator", detachedSpeedPath >= 0)
+        val detachedBranch = setter.substringAfter("if (!isAttachedToWindow)")
+            .substringBefore("} else {")
+        assertTrue(detachedBranch.contains("renderedNeedleFraction = next.needleFraction"))
+        assertTrue(detachedBranch.contains("speedAnimator?.cancel()"))
+        assertTrue(detachedBranch.contains("speedAnimator = null"))
+        assertFalse(detachedBranch.contains("animateNeedleTo("))
+    }
+
+    @Test
     fun dialUsesLowerCenterForAVisibleUpperSemicircle() {
         val sizeChanged = source.substringAfter("override fun onSizeChanged")
             .substringBefore("private fun drawNeedle")
