@@ -109,6 +109,30 @@ class RadarRuntimeReducerTest {
     }
 
     @Test
+    fun networkFailureAfterNetworkSuccessKeepsRecordsSelectionAndTheirSource() {
+        val ready = reduce(
+            enabledState(),
+            RadarRuntimeEvent.NetworkDelivered(listOf(record), nowElapsedMs = 400L)
+        )
+        val selected = reduce(
+            ready,
+            RadarRuntimeEvent.SelectionChanged(selection, nowElapsedMs = 450L)
+        )
+
+        val failed = reduce(
+            selected,
+            RadarRuntimeEvent.NetworkFailed(reason = "offline", nowElapsedMs = 500L)
+        )
+
+        assertEquals(RadarRuntimeStatus.STALE_CACHE, failed.status)
+        assertEquals(RadarRuntimeSource.NETWORK, failed.source)
+        assertSame(selected.records, failed.records)
+        assertEquals(selection, failed.selection)
+        assertEquals("offline", failed.lastErrorCode)
+        assertEquals(500L, failed.updatedAtElapsedMs)
+    }
+
+    @Test
     fun networkFailureWithoutUsableRecordsBecomesUnavailable() {
         val failed = reduce(
             enabledState(),

@@ -134,6 +134,48 @@ class RadarRuntimeControllerTest {
     }
 
     @Test
+    fun failedRefreshEightKilometresAfterNetworkSuccessKeepsUsableDataDuringBackoff() {
+        val harness = Harness()
+        val areaA = record.latitude
+        val areaB = areaA + latitudeForDistance(8_000.0)
+        val sharedRadar = record.copy(latitude = areaA + latitudeForDistance(4_000.0))
+
+        harness.controller.setEnabled(true)
+        harness.controller.onLocation(location(areaA, record.longitude), null, 0f)
+        harness.drainMain()
+        harness.repository.deliverResult(listOf(sharedRadar))
+        harness.drainMain()
+        assertEquals(RadarRuntimeStatus.READY, harness.controller.state.value.status)
+        assertEquals(sharedRadar, harness.controller.state.value.selection?.record)
+
+        harness.controller.onLocation(location(areaB, record.longitude), null, 0f)
+        harness.drainMain()
+        assertEquals(2, harness.repository.queries.size)
+        assertEquals(1, harness.cache.lookups.size)
+        assertEquals(sharedRadar, harness.controller.state.value.selection?.record)
+
+        harness.repository.deliverError("offline")
+        harness.drainMain()
+        harness.repository.canQuery = false
+
+        val failed = harness.controller.state.value
+        assertEquals(RadarRuntimeStatus.STALE_CACHE, failed.status)
+        assertEquals(RadarRuntimeSource.NETWORK, failed.source)
+        assertEquals(listOf(sharedRadar), failed.records)
+        assertEquals(sharedRadar, failed.selection?.record)
+        assertEquals("offline", failed.lastErrorCode)
+
+        repeat(20) {
+            harness.controller.onLocation(location(areaB, record.longitude), null, 0f)
+            harness.drainMain()
+        }
+        assertEquals(2, harness.repository.queries.size)
+        assertEquals(1, harness.cache.lookups.size)
+        assertEquals(RadarRuntimeStatus.STALE_CACHE, harness.controller.state.value.status)
+        assertEquals(sharedRadar, harness.controller.state.value.selection?.record)
+    }
+
+    @Test
     fun movingInsideQueryAnchorDoesNotRepeatRequest() {
         val harness = Harness()
         harness.controller.setEnabled(true)

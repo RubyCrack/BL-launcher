@@ -65,10 +65,7 @@ internal object RadarRuntimeReducer {
     ): RadarRuntimeSnapshot {
         if (previous.status == RadarRuntimeStatus.DISABLED) return previous
 
-        if (
-            previous.source == RadarRuntimeSource.CACHE &&
-            previous.records.isNotEmpty()
-        ) {
+        if (previous.records.isNotEmpty()) {
             return previous.copy(
                 status = RadarRuntimeStatus.STALE_CACHE,
                 lastErrorCode = event.reason,
