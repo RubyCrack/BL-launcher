@@ -50,4 +50,6 @@ local.properties
 /informe_codex_canbus.md
 /extraccion_de_apks.md
 /graphify-out/
+# graphify query cache for the versioned OEM atlas graph
+/docs/reverse_engineering/cache/
 /.kotlin/
