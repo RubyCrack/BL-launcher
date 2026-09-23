@@ -65,3 +65,20 @@ limitations under the License.
 
 * **JUnit 4** — Licenciado bajo la *Eclipse Public License 1.0 (EPL-1.0)*.
 * **AndroidX Test / Espresso** — Licenciado bajo la *Apache License 2.0*.
+
+---
+
+## 5. Marcas Registradas y Propiedad Industrial
+
+Todas las marcas comerciales, logotipos, nombres de productos y marcas de servicio mencionadas en este repositorio o en la aplicación pertenecen a sus respectivos titulares:
+
+* **Android, Google, Google Maps y Google Play** son marcas comerciales registradas de Google LLC.
+* **Bluetooth®** es una marca comercial registrada de Bluetooth SIG, Inc.
+* **Spotify** es una marca comercial registrada de Spotify AB.
+* **Waze** es una marca comercial registrada de Waze Mobile Ltd. / Google LLC.
+* **MediaTek** es una marca comercial de MediaTek Inc.
+* Los nombres, modelos y logotipos de fabricantes de vehículos (como Seat, Volkswagen, Audi, BMW, Ford, Toyota u otros) son propiedad exclusiva de sus respectivos fabricantes.
+
+**Aviso de uso referencial legítimo (Uso Nominativo):**  
+La mención a dichas marcas comerciales, plataformas y fabricantes en este software y su documentación se realiza con fines estrictamente descriptivos, técnicos y de compatibilidad e interoperabilidad (*al amparo del Artículo 14 de la Directiva (UE) 2015/2436 sobre aproximación de las legislaciones de los Estados miembros en materia de marcas*). El uso de dichas denominaciones no implica en ningún caso patrocinio, afiliación, certificación ni respaldo por parte de sus respectivos titulares hacia BlackBird Launcher.
+
