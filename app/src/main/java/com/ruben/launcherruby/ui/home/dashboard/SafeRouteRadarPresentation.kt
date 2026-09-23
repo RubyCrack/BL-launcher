@@ -10,7 +10,8 @@ internal data class SafeRouteRadarPresentation(
     val hasRadar: Boolean,
     val primaryText: String,
     val secondaryText: String? = null,
-    val accessibilityText: String
+    val accessibilityText: String,
+    val headerText: String = "RUTA SEGURA"
 ) {
     fun contentDescription(
         rangeDescription: String,
@@ -27,15 +28,27 @@ internal data class SafeRouteRadarPresentation(
             status: RadarRuntimeStatus,
             radarTitle: String?,
             radarDistance: String?,
-            radarAhead: Boolean = false
+            radarAhead: Boolean = false,
+            positionFresh: Boolean = true
         ): SafeRouteRadarPresentation {
+            if (status != RadarRuntimeStatus.DISABLED && !positionFresh) {
+                return SafeRouteRadarPresentation(
+                    hasRadar = false,
+                    primaryText = "SIN POSICIÓN GPS",
+                    accessibilityText = "SIN POSICIÓN GPS"
+                )
+            }
             if (radarTitle != null && radarDistance != null) {
                 val direction = if (radarAhead) "RADAR DELANTE" else "RADAR CERCANO"
+                val stale = status == RadarRuntimeStatus.STALE_CACHE
                 return SafeRouteRadarPresentation(
                     hasRadar = true,
                     primaryText = radarDistance,
                     secondaryText = radarTitle,
-                    accessibilityText = "$direction: $radarTitle. DISTANCIA: $radarDistance"
+                    accessibilityText = "$direction: $radarTitle. " +
+                        (if (stale) "DATOS EN CACHÉ. " else "") +
+                        "DISTANCIA: $radarDistance",
+                    headerText = if (stale) "RADAR EN CACHÉ" else "RUTA SEGURA"
                 )
             }
 

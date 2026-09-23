@@ -165,6 +165,7 @@ class SafeRouteView @JvmOverloads constructor(
             radarDistance = radarDistance,
             radarAhead = radarAhead,
             radarStatus = RadarRuntimeStatus.DISABLED,
+            positionFresh = true,
             canLogActive = canLogActive,
             perfLogActive = perfLogActive,
             rangeKm = rangeKm,
@@ -177,6 +178,7 @@ class SafeRouteView @JvmOverloads constructor(
         radarDistance: String?,
         radarAhead: Boolean,
         radarStatus: RadarRuntimeStatus,
+        positionFresh: Boolean,
         canLogActive: Boolean,
         perfLogActive: Boolean = false,
         rangeKm: Int = UNKNOWN_RANGE_KM,
@@ -186,7 +188,8 @@ class SafeRouteView @JvmOverloads constructor(
             status = radarStatus,
             radarTitle = radarTitle,
             radarDistance = radarDistance,
-            radarAhead = radarAhead
+            radarAhead = radarAhead,
+            positionFresh = positionFresh
         )
         this.radarAhead = radarAhead
         this.canLogActive = canLogActive
@@ -284,7 +287,7 @@ class SafeRouteView @JvmOverloads constructor(
         val cx = w * 0.42f          // bloque de radar centrado en el espacio que dejó la brújula
         val centerY = h * 0.56f
 
-        canvas.drawText("RUTA SEGURA", cx, 22f * d, paintTitle)
+        canvas.drawText(radarPresentation.headerText, cx, 22f * d, paintTitle)
 
         if (radarPresentation.hasRadar) {
             paintValue.color = if (radarAhead) COLOR_AHEAD else Color.WHITE
@@ -313,7 +316,7 @@ class SafeRouteView @JvmOverloads constructor(
         val cx = w * 0.5f
 
         val titleY = (h * 0.11f).coerceIn(18f * d, 24f * d)
-        canvas.drawText("RUTA SEGURA", cx, titleY, paintTitle)
+        canvas.drawText(radarPresentation.headerText, cx, titleY, paintTitle)
 
         if (radarPresentation.hasRadar) {
             val subY = (h * 0.28f).coerceIn(44f * d, 58f * d)

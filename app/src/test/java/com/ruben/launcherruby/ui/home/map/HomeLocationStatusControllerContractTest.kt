@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.map
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,5 +18,30 @@ class HomeLocationStatusControllerContractTest {
         assertTrue(source.contains("updateGnssQuality(nuevaCalidad)"))
         assertTrue(source.contains("if (snapshot != controller.lastGnssSignal)"))
         assertTrue(source.contains("updateGnssSignal(GnssSignalSnapshot())"))
+    }
+
+    @Test
+    fun fixExpiryAndGpsStopInvalidateRadarPosition() {
+        val source = File(
+            "src/main/java/com/ruben/launcherruby/ui/home/map/HomeLocationStatusController.kt"
+        ).readText()
+        val expiry = source.substringAfter("private fun onFreshLocationFix()")
+            .substringBefore("private fun cancelGpsFixExpiry()")
+        val stop = source.substringAfter("fun stopGps()")
+            .substringBefore("fun updateStatusIcons()")
+
+        assertTrue(expiry.contains("onFixExpired()"))
+        assertTrue(stop.contains("onFixExpired()"))
+    }
+
+    @Test
+    fun cachedLocationCannotMasqueradeAsALiveFix() {
+        val source = File(
+            "src/main/java/com/ruben/launcherruby/ui/home/map/HomeLocationStatusController.kt"
+        ).readText()
+        val startup = source.substringAfter("fun startGps(")
+            .substringBefore("private fun inyectarAyudaAGpsSiArranqueFrio")
+
+        assertFalse(startup.contains("getLastKnownLocation("))
     }
 }

@@ -25,6 +25,7 @@ object MapSafetyState {
         internal val radarRecords: List<RadarRecord> = emptyList(),
         internal val radarSelection: RadarSelection? = null,
         internal val radarStatus: RadarRuntimeStatus = RadarRuntimeStatus.DISABLED,
+        internal val radarPositionFresh: Boolean = false,
     )
 
     private val _state = MutableStateFlow(State())
@@ -45,8 +46,9 @@ object MapSafetyState {
         selection: RadarSelection?,
         status: RadarRuntimeStatus,
     ) {
+        val visibleSelection = selection.takeIf { _state.value.radarPositionFresh }
         _state.value = _state.value.copy(
-            radar = selection?.let {
+            radar = visibleSelection?.let {
                 RadarInfo(
                     title = it.record.title,
                     distanceText = distanceText(it.distanceMeters),
@@ -54,8 +56,18 @@ object MapSafetyState {
                 )
             },
             radarRecords = records,
-            radarSelection = selection,
+            radarSelection = visibleSelection,
             radarStatus = status,
+        )
+    }
+
+    internal fun setRadarPositionFresh(fresh: Boolean) {
+        val previous = _state.value
+        if (previous.radarPositionFresh == fresh) return
+        _state.value = previous.copy(
+            radarPositionFresh = fresh,
+            radar = if (fresh) previous.radar else null,
+            radarSelection = if (fresh) previous.radarSelection else null,
         )
     }
 

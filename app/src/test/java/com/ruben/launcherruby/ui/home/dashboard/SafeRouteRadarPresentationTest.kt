@@ -98,6 +98,35 @@ class SafeRouteRadarPresentationTest {
         assertTrueContentDescriptionContains(presentation, "300 m")
     }
 
+    @Test
+    fun missingPositionTakesPrecedenceOverAnOldRadarSelection() {
+        val presentation = SafeRouteRadarPresentation.resolve(
+            status = RadarRuntimeStatus.READY,
+            radarTitle = "Radar 50",
+            radarDistance = "300 m",
+            positionFresh = false
+        )
+
+        assertFalse(presentation.hasRadar)
+        assertEquals("SIN POSICIÓN GPS", presentation.primaryText)
+        assertTrue(presentation.accessibilityText.contains("SIN POSICIÓN GPS"))
+    }
+
+    @Test
+    fun selectedRadarFromStaleCacheKeepsDistanceAndShowsSource() {
+        val presentation = SafeRouteRadarPresentation.resolve(
+            status = RadarRuntimeStatus.STALE_CACHE,
+            radarTitle = "Radar 50",
+            radarDistance = "300 m",
+            positionFresh = true
+        )
+
+        assertTrue(presentation.hasRadar)
+        assertEquals("300 m", presentation.primaryText)
+        assertEquals("RADAR EN CACHÉ", presentation.headerText)
+        assertTrue(presentation.accessibilityText.contains("DATOS EN CACHÉ"))
+    }
+
     private fun assertTrueContentDescriptionContains(
         presentation: SafeRouteRadarPresentation,
         expected: String

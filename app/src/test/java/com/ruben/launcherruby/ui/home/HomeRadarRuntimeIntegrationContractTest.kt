@@ -129,6 +129,16 @@ class HomeRadarRuntimeIntegrationContractTest {
     }
 
     @Test
+    fun gpsExpiryHidesRadarUntilTheNextForwardedPosition() {
+        assertTrue(source.contains("onFixExpired = { MapSafetyState.setRadarPositionFresh(false) }"))
+        val forwarding = sourceMethod("private fun forwardRadarLocation")
+        val freshness = forwarding.indexOf("MapSafetyState.setRadarPositionFresh(true)")
+        val selection = forwarding.indexOf("radarRuntimeController?.onLocation(")
+        assertTrue(freshness >= 0)
+        assertTrue("The next position must be marked fresh before radar selection", freshness < selection)
+    }
+
+    @Test
     fun destroyReleasesRuntimeBeforeActivityLifecycleEnds() {
         JavapBytecode.assertInOrder(
             JavapBytecode.method(HOME, "protected void onDestroy();"),
@@ -146,8 +156,10 @@ class HomeRadarRuntimeIntegrationContractTest {
         assertTrue(safety.contains("val radarRecords: List<RadarRecord>"))
         assertTrue(safety.contains("val radarSelection: RadarSelection?"))
         assertTrue(safety.contains("val radarStatus: RadarRuntimeStatus"))
+        assertTrue(safety.contains("val radarPositionFresh: Boolean"))
         assertTrue(safety.contains("radarRecords = records"))
-        assertTrue(safety.contains("radarSelection = selection"))
+        assertTrue(safety.contains("selection.takeIf { _state.value.radarPositionFresh }"))
+        assertTrue(safety.contains("radarSelection = visibleSelection"))
         assertTrue(safety.contains("radarStatus = status"))
     }
 

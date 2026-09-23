@@ -45,6 +45,7 @@ class HomeLocationStatusController(
     private val updateMapPosition: (Location) -> Unit,
     private val updateWeatherPosition: (Location) -> Unit,
     private val updateGnssQuality: (GnssFixQuality?) -> Unit,
+    private val onFixExpired: () -> Unit,
     private val updateGnssSignal: (GnssSignalSnapshot) -> Unit = {}
 ) {
     private var locationManager: LocationManager? = null
@@ -93,9 +94,6 @@ class HomeLocationStatusController(
             manager.requestLocationUpdates(provider, interval, distance, listener)
             inyectarAyudaAGpsSiArranqueFrio(manager, provider)
             registrarEstadoGnss(manager)
-            manager.getLastKnownLocation(provider)?.takeIf { isLastKnownLocationValid(it) }?.let { location ->
-                listener.onLocationChanged(location)
-            }
         } catch (_: Exception) {
             // Ignorado.
         }
@@ -165,6 +163,7 @@ class HomeLocationStatusController(
         updateGnssQuality(null)
         lastGnssSignal = GnssSignalSnapshot()
         updateGnssSignal(GnssSignalSnapshot())
+        onFixExpired()
     }
 
     @SuppressLint("MissingPermission")
@@ -187,12 +186,6 @@ class HomeLocationStatusController(
         if (now - lastStatusIconUpdate < STATUS_ICONS_REFRESH_MS) return
         lastStatusIconUpdate = now
         updateStatusIcons()
-    }
-
-    private fun isLastKnownLocationValid(location: Location): Boolean {
-        val ageMs = System.currentTimeMillis() - location.time
-        val accuracyOk = !location.hasAccuracy() || location.accuracy <= LAST_KNOWN_LOCATION_ACCURACY_MAX_M
-        return ageMs in 0..LAST_KNOWN_LOCATION_MAX_AGE_MS && accuracyOk
     }
 
     private fun resolveGpsColor(): Int {
@@ -224,6 +217,7 @@ class HomeLocationStatusController(
 
         val runnable = Runnable {
             gpsFixExpiryRunnable = null
+            onFixExpired()
             updateStatusIcons()
         }
         gpsFixExpiryRunnable = runnable
@@ -401,8 +395,6 @@ class HomeLocationStatusController(
         private const val GPS_DISTANCE_MAX_M = 50f
         private const val GPS_FIX_RECENT_MS = 15_000L
         private const val STATUS_ICONS_REFRESH_MS = 3_000L
-        private const val LAST_KNOWN_LOCATION_MAX_AGE_MS = 15 * 60 * 1000L
-        private const val LAST_KNOWN_LOCATION_ACCURACY_MAX_M = 80f
         private val STATUS_DISABLED_COLOR = "#555555".toColorInt()
         private val BLUETOOTH_CONNECTED_COLOR = "#2196F3".toColorInt()
         private val GPS_RECENT_FIX_COLOR = "#4CAF50".toColorInt()

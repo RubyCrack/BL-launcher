@@ -503,6 +503,7 @@ class HomeActivity : AppCompatActivity() {
             },
             updateWeatherPosition = { viewModel.weatherManager.actualizarPosicionGps(it) },
             updateGnssQuality = mapFusionController::onGnssQualityChanged,
+            onFixExpired = { MapSafetyState.setRadarPositionFresh(false) },
             updateGnssSignal = { classicDashboard?.onGnssSignal(it) }
         )
     }
@@ -1044,6 +1045,7 @@ class HomeActivity : AppCompatActivity() {
     private fun forwardRadarLocation(location: android.location.Location) {
         val vehicleSpeedKmh = viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh?.toFloat()
         val sample = RadarMotionSampleResolver.resolve(location, vehicleSpeedKmh)
+        MapSafetyState.setRadarPositionFresh(true)
         radarRuntimeController?.onLocation(
             location,
             sample.bearingDegrees,
