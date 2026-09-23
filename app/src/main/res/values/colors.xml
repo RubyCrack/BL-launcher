@@ -21,6 +21,7 @@
     <color name="classic_card_alt">#252529</color>
     <color name="classic_text_primary">#F6F6F7</color>
     <color name="classic_text_secondary">#9C9CA3</color>
+    <color name="classic_music_text_secondary">#D8D8DC</color>
     <color name="classic_track_inactive">#45434E</color>
     <color name="classic_accent">#36D36A</color>
     <color name="classic_dock">#151516</color>

@@ -217,9 +217,9 @@ class SettingsXmlHierarchyContractTest {
             "btnLight", "btnDark", "btnAuto", "btnScreenOff", "btnScreenOn",
             "btnMotionOff", "btnMotionLow", "btnMotionMedium", "btnMotionHigh", "btnMotionCustom",
             "infoMotionPresets", "infoMotionTouch", "infoMotionTransitions", "infoMotionAmbient",
-            "infoMotionGlow", "infoMotionFft", "infoMotionCanvas", "infoMotionMap",
-            "switchMotionTouch", "switchMotionTransitions", "switchMotionAmbient", "switchMotionGlow",
-            "switchMotionFft", "switchMotionCanvas", "switchMotionMap", "switchReduceMotionDriving"
+            "infoMotionCanvas", "infoMotionMap",
+            "switchMotionTouch", "switchMotionTransitions", "switchMotionAmbient",
+            "switchMotionCanvas", "switchMotionMap", "switchReduceMotionDriving"
         )
         assertDisplayControls(
             "tab_display_led.xml",
@@ -246,8 +246,8 @@ class SettingsXmlHierarchyContractTest {
         assertAttribute("tab_display_darkmode.xml", "infoMotionPresets", "alpha", "0.55")
         assertAttribute("tab_display_darkmode.xml", "infoMotionPresets", "layout_marginEnd", "6dp")
         listOf(
-            "infoMotionTouch", "infoMotionTransitions", "infoMotionAmbient", "infoMotionGlow",
-            "infoMotionFft", "infoMotionCanvas", "infoMotionMap"
+            "infoMotionTouch", "infoMotionTransitions", "infoMotionAmbient",
+            "infoMotionCanvas", "infoMotionMap"
         ).forEach { id ->
             assertAttribute("tab_display_darkmode.xml", id, "layout_width", "@dimen/settings_info_touch_size")
             assertAttribute("tab_display_darkmode.xml", id, "layout_height", "@dimen/settings_info_touch_size")

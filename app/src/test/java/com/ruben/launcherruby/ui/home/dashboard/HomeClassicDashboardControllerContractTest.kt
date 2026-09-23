@@ -15,6 +15,7 @@ class HomeClassicDashboardControllerContractTest {
     private val cardController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeCardDashboardController.kt"
     ).readText()
+    private val cardLayout = File("src/main/res/layout/activity_home_card.xml").readText()
     private val musicModeController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/music/HomeMusicModeControlsController.kt"
     ).readText()
@@ -76,12 +77,16 @@ class HomeClassicDashboardControllerContractTest {
     }
 
     @Test
-    fun nextTrackAndGlowRemainExclusiveToClassic() {
+    fun nextTrackIsAvailableInClassicAndCard() {
         assertTrue(controller.contains("views.txtNextTrack = binding.txtNextTrack"))
-        assertTrue(controller.contains("views.albumGlowView = null"))
-        assertTrue(cardController.contains("views.txtNextTrack = null"))
-        assertTrue(activity.contains("if (ui is Binding.Classic)"))
+        assertTrue(cardController.contains("views.txtNextTrack = binding.txtNextTrack"))
+        assertTrue(activity.contains("if (views.txtNextTrack != null)"))
         assertTrue(activity.contains("musicManager.nextTrack.collectLatest"))
+        assertTrue(activity.contains("ui is Binding.Card -> View.INVISIBLE"))
+        assertTrue(cardLayout.contains("android:id=\"@+id/txtNextTrack\""))
+        assertTrue(cardLayout.contains("app:layout_constraintTop_toBottomOf=\"@id/txtNextTrack\""))
+        assertFalse(cardLayout.contains("PLAYING FROM PLAYLIST"))
+        assertFalse(cardLayout.contains("Car Music"))
     }
 
     @Test

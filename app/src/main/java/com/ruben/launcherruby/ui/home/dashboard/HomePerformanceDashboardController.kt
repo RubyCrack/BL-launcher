@@ -39,7 +39,20 @@ class HomePerformanceDashboardController(
 
     /** Cablea el tap para reiniciar el ordenador de viaje (misma tarjeta que combustible). */
     fun bindTripReset() {
-        binding.cruiseTripStripPerf.setOnClickListener { tripComputer.reset() }
+        binding.cruiseTripStripPerf.setOnClickListener {
+            tripComputer.reset()
+            renderTrip()
+        }
+    }
+
+    /** Integra la última muestra mientras Performance está visible. */
+    fun onTripTick(speedKmh: Int?, sampledAtMs: Long?, nowMillis: Long) {
+        tripComputer.tick(speedKmh, sampledAtMs, nowMillis)
+        renderTrip()
+    }
+
+    fun pauseTrip() {
+        tripComputer.pause()
     }
 
     /** Publica los 8 gauges de este binding en el holder compartido HomeViews. */
@@ -133,25 +146,9 @@ class HomePerformanceDashboardController(
             cacheAvgCons = avgText
         }
 
-        // Ordenador de viaje: integrado localmente desde la velocidad efectiva
-        // (CAN/OBD, ya resuelta en state.speed), sin PID nuevo. Una velocidad desconocida
-        // pausa la integración; cero sigue representando vehículo detenido.
-        tripComputer.update(state.speed ?: -1, android.os.SystemClock.elapsedRealtime())
-        val tripDistText = HomeTelemetryFormatter.formatTripDistance(tripComputer.distanceKm)
-        if (tripDistText != cacheTripDist) {
-            binding.txtTripDistPerf.text = tripDistText
-            cacheTripDist = tripDistText
-        }
-        val tripAvgText = HomeTelemetryFormatter.formatTripAvgSpeed(tripComputer.avgSpeedKmh)
-        if (tripAvgText != cacheTripAvg) {
-            binding.txtTripAvgSpeedPerf.text = tripAvgText
-            cacheTripAvg = tripAvgText
-        }
-        val tripTimeText = HomeTelemetryFormatter.formatTripTime(tripComputer.elapsedMillis)
-        if (tripTimeText != cacheTripTime) {
-            binding.txtTripTimePerf.text = tripTimeText
-            cacheTripTime = tripTimeText
-        }
+        // El viaje avanza en un pulso independiente de los cambios del estado CAN/OBD.
+        // Renderizar aquí mantiene los valores al día al reconstruir la pantalla.
+        renderTrip()
 
         // Puertas/luces: ya parseados de CAN, sin mostrar en ningún dashboard hasta ahora.
         val doorText = HomeTelemetryFormatter.formatDoorStatus(state.doorsMask)
@@ -169,6 +166,24 @@ class HomePerformanceDashboardController(
                 if (HomeTelemetryFormatter.telemetryBooleanOrNull(state.lightsMask) == true) COLOR_TEXT_NORMAL else COLOR_TEXT_DIM
             )
             cacheLightsStatus = lightsText
+        }
+    }
+
+    private fun renderTrip() {
+        val tripDistText = HomeTelemetryFormatter.formatTripDistance(tripComputer.distanceKm)
+        if (tripDistText != cacheTripDist) {
+            binding.txtTripDistPerf.text = tripDistText
+            cacheTripDist = tripDistText
+        }
+        val tripAvgText = HomeTelemetryFormatter.formatTripAvgSpeed(tripComputer.avgSpeedKmh)
+        if (tripAvgText != cacheTripAvg) {
+            binding.txtTripAvgSpeedPerf.text = tripAvgText
+            cacheTripAvg = tripAvgText
+        }
+        val tripTimeText = HomeTelemetryFormatter.formatTripTime(tripComputer.elapsedMillis)
+        if (tripTimeText != cacheTripTime) {
+            binding.txtTripTimePerf.text = tripTimeText
+            cacheTripTime = tripTimeText
         }
     }
 

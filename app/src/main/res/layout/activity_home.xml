@@ -113,18 +113,6 @@
                 android:clipChildren="true"
                 android:padding="14dp">
 
-                <ImageView
-                    android:id="@+id/albumGlowView"
-                    android:layout_width="100dp"
-                    android:layout_height="100dp"
-                    android:alpha="0.35"
-                    android:importantForAccessibility="no"
-                    android:scaleType="centerCrop"
-                    android:visibility="gone"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent"
-                    tools:src="@drawable/ic_music_note" />
-
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardAlbum"
                     android:layout_width="92dp"
@@ -187,7 +175,7 @@
                     android:ellipsize="end"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:textColor="@color/classic_text_secondary"
+                    android:textColor="@color/classic_music_text_secondary"
                     android:textSize="19sp"
                     app:layout_constraintEnd_toEndOf="@id/txtSongName"
                     app:layout_constraintStart_toStartOf="@id/txtSongName"
@@ -202,7 +190,7 @@
                     android:ellipsize="end"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:textColor="@color/classic_text_secondary"
+                    android:textColor="@color/classic_music_text_secondary"
                     android:textSize="16sp"
                     android:visibility="gone"
                     app:layout_constraintEnd_toEndOf="@id/txtSongName"
@@ -251,7 +239,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="0:00"
-                    android:textColor="@color/classic_text_secondary"
+                    android:textColor="@color/classic_music_text_secondary"
                     android:textSize="13.5sp"
                     android:layout_marginBottom="4dp"
                     app:layout_constraintBottom_toTopOf="@id/controlsLayout"
@@ -262,7 +250,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="0:00"
-                    android:textColor="@color/classic_text_secondary"
+                    android:textColor="@color/classic_music_text_secondary"
                     android:textSize="13.5sp"
                     android:layout_marginBottom="4dp"
                     app:layout_constraintBottom_toTopOf="@id/controlsLayout"

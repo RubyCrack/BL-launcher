@@ -8,6 +8,8 @@
     <string name="music_next">Siguiente</string>
     <string name="music_shuffle">Reproducción aleatoria</string>
     <string name="music_repeat">Modo de repetición</string>
+    <string name="music_canvas_waiting_background">Canvas en espera: selecciona Música y Gradiente.</string>
+    <string name="music_canvas_paused_motion">Canvas pausado por Movimiento. Activa Canvas en Apariencia &gt; Efectos.</string>
 
     <string name="titulo_quien_conduce">¿Quién está conduciendo?</string>
     <string name="admin_perfiles_btn">ADMIN. PERFILES</string>

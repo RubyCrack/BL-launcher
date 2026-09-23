@@ -52,7 +52,6 @@ import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizer
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizerController
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryProtectedPackages
 import com.ruben.launcherruby.ui.home.music.HomeMusicAppSelectorController
-import com.ruben.launcherruby.ui.home.music.HomeAlbumGlowController
 import com.ruben.launcherruby.ui.home.music.HomeMusicModeControlsController
 import com.ruben.launcherruby.ui.home.music.HomeMusicAppIconController
 import com.ruben.launcherruby.ui.home.music.HomeNativeRadioPresentationController
@@ -424,7 +423,6 @@ class HomeActivity : AppCompatActivity() {
                     if (hot) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
             },
             aplicarNivelesTermicos = { level ->
-                ThermalRenderBudget.intervalMs(level)?.let(albumGlowController::updateFrameInterval)
                 vinylController.setThermalLevel(level)
                 radioWaveController.setThermalLevel(level)
                 // THERMAL-CAM: cámara del mapa calmada (~5 Hz, umbral mayor) desde WARM.
@@ -440,15 +438,11 @@ class HomeActivity : AppCompatActivity() {
                 views.animatedBackground?.pausarAnimador()
                 views.phoneAnimatedBackground?.pausarAnimador()
                 radioWaveController.ocultar()
-                albumGlowController.suppress()
                 // FIX-RIPPLE-HMI: el ripple INFINITE de radares también es motion decorativo.
                 mapManager?.setAnimacionesDecorativas(false)
             },
             restaurarPreferenciaMovimiento = themeMotionController::applyMotionPreference,
             refrescarDecoracionesMusica = {
-                actualizarGlowAnimador(
-                    musicStateCoordinator.currentState ?: musicManager.state.value
-                )
                 vinylController.onPreferenceChanged()
             },
             isReverseActive = { ultimoReverseActive == true },
@@ -562,9 +556,6 @@ class HomeActivity : AppCompatActivity() {
             density = resources.displayMetrics.density,
             isCard = { ui is Binding.Card }
         )
-    }
-    private val albumGlowController by lazy {
-        HomeAlbumGlowController(views)
     }
     private val radioWaveController by lazy {
         HomeRadioWaveController(
@@ -726,7 +717,6 @@ class HomeActivity : AppCompatActivity() {
                     phoneCardController.onMotionPolicyChanged()
                     vinylController.onMotionPolicyChanged()
                 },
-                suppressGlowAction = { albumGlowController.suppress() },
                 manageRadioWaveAction = {
                     radioWaveController.gestionar(musicManager.state.value)
                 },
@@ -751,7 +741,6 @@ class HomeActivity : AppCompatActivity() {
                 updateProgress = { musicProgressController.actualizarProgreso(it) },
                 updateAnimatedBackground = themeMotionController::updateAnimatedBackground,
                 updateModes = ::actualizarShuffleRepeat,
-                updateGlow = ::actualizarGlowAnimador,
                 updateVinyl = { vinylController.onMusicStateChanged(it) },
                 updateCruisePanel = { cruisePanel?.onMusicState(it) },
                 recordControlsLayout = ::registrarPosicionControles
@@ -1370,7 +1359,6 @@ class HomeActivity : AppCompatActivity() {
         // FIX-A4: Pausar/cancelar animators INFINITE para que no mantengan
         // referencias fuertes a views de la Activity mientras está en background.
         // Sin esto, el LMK del AC8257 no puede reclamar la Activity.
-        albumGlowController.onPause()
         mapFusionController.stop()
         detenerGPS()
         mapManager?.pausar()
@@ -1418,7 +1406,6 @@ class HomeActivity : AppCompatActivity() {
         classicDashboard = null
         super.onDestroy()
         // FIX-A4+M1: Cancelar animators INFINITE para liberar referencias a views.
-        albumGlowController.onDestroy()
         vinylController.onDestroy()
         albumArtController.onDestroy()
         musicProgressController.detener()
@@ -1496,7 +1483,6 @@ class HomeActivity : AppCompatActivity() {
                 views.txtNextTrack = null
                 views.btnPlayPause = null; views.imgAlbum = b.albumArtCruise; views.albumCard = b.cardAlbumCruise; views.musicWidget = null
                 views.musicAlbumBackdrop = null
-                views.albumGlowView = null
                 views.musicProgress = null; views.musicProgressBlock = null; views.musicProgressRing = null; views.btnSelectorMusica = null
                 views.musicProgressTouch = null
 
@@ -1544,7 +1530,6 @@ class HomeActivity : AppCompatActivity() {
             ui is Binding.Card
         )
         musicTextController.bindViews(views.txtSongName, views.txtArtistAndAlbum)
-        if (ui is Binding.Card) inflarSlots()
         accentViews = buildAccentViews()
     }
 
@@ -1597,16 +1582,12 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun inflarSlots() {
-        // En v4.0 los slots se manejan via layout resources existentes.
-    }
-
     private fun observarFlujosDeDatos() {
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { viewModel.musicUiState.collectLatest { onMusicUiStateChanged(it) } }
                 launch { musicManager.state.collectLatest { onMusicStateChanged(it) } }
-                if (ui is Binding.Classic) {
+                if (views.txtNextTrack != null) {
                     launch { musicManager.nextTrack.collectLatest { onNextTrackChanged(it) } }
                 }
                 launch { viewModel.weatherUiState.collectLatest { onWeatherUiStateChanged(it) } }
@@ -1619,6 +1600,22 @@ class HomeActivity : AppCompatActivity() {
                 launch { MapSafetyState.state.collectLatest { onMapSafetyStateChanged(it) } }
                 launch { NavigationState.state.collectLatest { s -> navigationController.render(s) } }
                 launch { CanBusDiagnosticLogger.state.collectLatest { onCanBusLoggerStateChanged(it) } }
+            }
+        }
+        if (ui is Binding.Performance) {
+            lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+                repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    try {
+                        while (isActive) {
+                            val nowMs = SystemClock.elapsedRealtime()
+                            val speed = viewModel.carManager.resolvedTripSpeedSnapshot(nowMs)
+                            perfDashboard?.onTripTick(speed?.speedKmh, speed?.sampledAtMs, nowMs)
+                            delay(1_000L)
+                        }
+                    } finally {
+                        perfDashboard?.pauseTrip()
+                    }
+                }
             }
         }
     }
@@ -1656,7 +1653,6 @@ class HomeActivity : AppCompatActivity() {
         if (reverseActive) {
             phoneCardController.onMotionPolicyChanged()
             views.animatedBackground?.pausarAnimador()
-            albumGlowController.suppress()
             radioWaveController.ocultar()
             mapManager?.pausar()
         } else {
@@ -1825,7 +1821,11 @@ class HomeActivity : AppCompatActivity() {
         val view = views.txtNextTrack ?: return
         val text = NextTrackTextFormatter.format(nextTrack)
         view.text = text.orEmpty()
-        view.visibility = if (text == null) View.GONE else View.VISIBLE
+        view.visibility = when {
+            text != null -> View.VISIBLE
+            ui is Binding.Card -> View.INVISIBLE
+            else -> View.GONE
+        }
     }
 
     /**
@@ -1879,23 +1879,6 @@ class HomeActivity : AppCompatActivity() {
         )
     }
 
-    // WOW Factor: Animaciones Reactivas (Glow)
-    // Canvas controla el fondo animado especial; el aura de carátula conserva
-    // el comportamiento previo para no apagar efectos en perfiles existentes.
-    private fun actualizarGlowAnimador(state: MusicManager.MusicState) {
-        albumGlowController.update(
-            state = state,
-            environment = HomeAlbumGlowController.Environment(
-                startupMotionAllowed = isStartupMotionAllowed(),
-                glowEnabled = prefsCache.motion.glow,
-                thermalHot = thermalBudgetController.level == ThermalLevel.HOT,
-                suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
-                nativeRadioActive = nativeRadioPresentationController.isActive,
-                reverseActive = ultimoReverseActive == true
-            )
-        )
-    }
-
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -1942,7 +1925,6 @@ class HomeActivity : AppCompatActivity() {
         startupMotionAllowed = isStartupMotionAllowed(),
         ambientMotionEnabled = prefsCache.motion.ambient,
         musicPlaying = musicManager.estaReproduciendo(),
-        glowEnabled = prefsCache.motion.glow,
         mapMotionEnabled = prefsCache.motion.map,
         thermalHot = thermalBudgetController.level == ThermalLevel.HOT,
         suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
@@ -1994,11 +1976,6 @@ class HomeActivity : AppCompatActivity() {
         if (clock.time != cacheUltimoReloj) {
             views.txtClock?.text = clock.time
             cacheUltimoReloj = clock.time
-            cardUi?.let {
-                it.txtCalMonth.text = clock.month
-                it.txtCalDayName.text = clock.dayName
-                it.txtCalDayNum.text = clock.dayNumber
-            }
             // Cruise panel (Performance): fecha bajo la hora del strip de tiempo.
             performanceUi?.txtWeatherDateCruise?.text =
                 "${clock.dayName}, ${clock.dayNumber} ${clock.month}"

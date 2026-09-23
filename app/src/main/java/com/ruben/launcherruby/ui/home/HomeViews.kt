@@ -2,7 +2,6 @@ package com.ruben.launcherruby.ui.home
 
 import android.view.View
 import android.view.ViewStub
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -29,7 +28,7 @@ import com.ruben.launcherruby.ui.views.SafeRouteView
  *
  * Grupos migrados hasta ahora:
  *  - Performance gauges (dashboard "performance").
- *  - Cards (RPM / weather / music) y slots modulares (dashboard "card").
+ *  - Cards (RPM / weather / music) (dashboard "card").
  */
 class HomeViews {
     // ── Performance Dashboard Gauges ──────────────────────────────────────
@@ -46,10 +45,6 @@ class HomeViews {
     var cardRpm:     MaterialCardView? = null
     var cardWeather: MaterialCardView? = null
     var cardMusic:   MaterialCardView? = null
-
-    // ── Slots modulares (dashboard "card") ────────────────────────────────
-    var slotCardA: FrameLayout? = null
-    var slotCardB: FrameLayout? = null
 
     // ── Mapa / navegación / iconos de estado ──────────────────────────────
     var stubMapView:    ViewStub? = null
@@ -74,7 +69,6 @@ class HomeViews {
     var btnPlayPause:       View? = null
     var imgAlbum:           ImageView? = null
     var albumCard:          View? = null
-    var albumGlowView:      ImageView? = null
     var musicWidget:        View? = null
     var btnSelectorMusica:  View? = null
     var musicProgress:      ProgressBar? = null

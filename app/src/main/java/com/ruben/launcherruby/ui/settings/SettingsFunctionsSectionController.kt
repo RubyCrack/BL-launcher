@@ -76,9 +76,16 @@ internal class SettingsFunctionsSectionController(
     }
 
     private fun showMusic(container: FrameLayout) {
-        tabHost.show(container, "feat_mus", R.layout.tab_features_music) { view ->
-            musicController.bind(TabFeaturesMusicBinding.bind(view))
-        }
+        tabHost.show(
+            container,
+            "feat_mus",
+            R.layout.tab_features_music,
+            onShow = { view ->
+                musicController.onShow(TabFeaturesMusicBinding.bind(view))
+                null
+            },
+            init = { view -> musicController.bind(TabFeaturesMusicBinding.bind(view)) }
+        )
     }
 
     private fun showAutomation(container: FrameLayout) {

@@ -54,7 +54,6 @@ class HomeClassicDashboardController(
         views.btnPlayPause = binding.btnPlayPause
         views.imgAlbum = binding.imgAlbum
         views.albumCard = binding.cardAlbum
-        views.albumGlowView = null
         views.musicWidget = binding.musicWidget
         views.btnSelectorMusica = binding.btnSelectorMusica
         views.musicProgress = binding.musicProgress

@@ -29,12 +29,11 @@ class HomeCardDashboardController(
         views.txtTiempoDock = binding.txtTiempoDock
         views.txtSongName = binding.txtSongName
         views.txtArtistAndAlbum = binding.txtArtistAndAlbum
-        views.txtNextTrack = null
+        views.txtNextTrack = binding.txtNextTrack
         views.imgAppActual = binding.imgAppActual
         views.btnPlayPause = binding.btnPlayPause
         views.imgAlbum = binding.imgAlbum
         views.albumCard = binding.cardAlbum
-        views.albumGlowView = null
         views.musicWidget = binding.musicWidget
         views.musicProgress = binding.musicProgress
         views.btnSelectorMusica = binding.btnSelectorMusica
@@ -69,8 +68,6 @@ class HomeCardDashboardController(
         views.btnPrev = binding.btnPrev
         views.btnShuffle = binding.btnShuffle
         views.btnRepeat = binding.btnRepeat
-        views.slotCardA = binding.slotCardA
-        views.slotCardB = binding.slotCardB
         views.txtThermalWarningGlobal = binding.root.findViewById(R.id.txtThermalWarningGlobal)
         views.stubMapView = binding.stubMapView
         binding.weatherWidget.setOnClickListener { onWeatherRefresh() }

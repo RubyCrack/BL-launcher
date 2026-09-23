@@ -104,11 +104,9 @@ class HomeClassicLayoutContractTest {
     }
 
     @Test
-    fun classicMusicMetadataIsReadableAndAlbumGlowDoesNotLookSelected() {
+    fun classicMusicMetadataIsReadable() {
         assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_width=\"92dp\""))
         assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_height=\"92dp\""))
-        assertTrue(openingTag(layout, "albumGlowView").contains("android:layout_width=\"100dp\""))
-        assertTrue(openingTag(layout, "albumGlowView").contains("android:layout_height=\"100dp\""))
         assertTrue(openingTag(layout, "txtSongName").contains("android:textSize=\"26sp\""))
         assertTrue(openingTag(layout, "txtArtistAndAlbum").contains("android:textSize=\"19sp\""))
         assertTrue(openingTag(layout, "txtNextTrack").contains("android:textSize=\"16sp\""))
@@ -118,7 +116,6 @@ class HomeClassicLayoutContractTest {
             assertTrue("$id must ellipsize", tag.contains("android:ellipsize=\"end\""))
         }
         assertTrue(openingTag(layout, "txtNextTrack").contains("android:visibility=\"gone\""))
-        assertTrue(openingTag(layout, "albumGlowView").contains("android:visibility=\"gone\""))
     }
 
     @Test
