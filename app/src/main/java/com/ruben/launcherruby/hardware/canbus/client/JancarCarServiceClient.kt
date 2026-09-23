@@ -59,6 +59,7 @@ object JancarCarServiceClient {
         val clusterVersion: String = "",
         val vin: String = "",
         val lastSampleAtMs: Long = 0L,
+        val lastSpeedAtMs: Long = 0L,
         val lastEvent: String = "idle"
     )
 
@@ -330,6 +331,7 @@ object JancarCarServiceClient {
             vin.isNotBlank()
         if (!hasData) return
 
+        val sampledAtMs = SystemClock.elapsedRealtime()
         val next = CarServiceState(
             connected = true,
             rpm = rpm,
@@ -354,7 +356,8 @@ object JancarCarServiceClient {
             hardwareVersion = hardwareVersion,
             clusterVersion = clusterVersion,
             vin = vin,
-            lastSampleAtMs = SystemClock.elapsedRealtime(),
+            lastSampleAtMs = sampledAtMs,
+            lastSpeedAtMs = if (speed >= 0) sampledAtMs else previous.lastSpeedAtMs,
             lastEvent = "sample"
         )
         if (_state.value != next) _state.value = next
@@ -433,7 +436,10 @@ object JancarCarServiceClient {
         val now = SystemClock.elapsedRealtime()
         _state.update {
             when (id) {
-                REALTIME_SPEED -> it.copy(connected = true, speed = v, lastSampleAtMs = now, lastEvent = "push_speed")
+                REALTIME_SPEED -> it.copy(
+                    connected = true, speed = v, lastSampleAtMs = now,
+                    lastSpeedAtMs = now, lastEvent = "push_speed"
+                )
                 REALTIME_RPM -> it.copy(connected = true, rpm = v, lastSampleAtMs = now, lastEvent = "push_rpm")
                 REALTIME_STEERING -> it.copy(connected = true, steeringAngle = v, lastSampleAtMs = now, lastEvent = "push_steer")
                 else -> it

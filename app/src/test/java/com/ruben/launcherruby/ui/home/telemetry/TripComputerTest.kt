@@ -61,4 +61,43 @@ class TripComputerTest {
         assertEquals(0L, trip.elapsedMillis)
         assertEquals(0.0, trip.avgSpeedKmh, 0.001)
     }
+
+    @Test
+    fun `ticks de una velocidad constante suman todo el trayecto`() {
+        val trip = TripComputer()
+        trip.tick(90, 1_000L, 1_000L)
+        repeat(20) { second ->
+            val now = 2_000L + second * 1_000L
+            trip.tick(90, now, now)
+        }
+
+        assertEquals(20_000L, trip.elapsedMillis)
+        assertEquals(0.5, trip.distanceKm, 0.001)
+    }
+
+    @Test
+    fun `muestra obsoleta pausa el viaje hasta una muestra nueva`() {
+        val trip = TripComputer()
+        trip.tick(72, 1_000L, 1_000L)
+        trip.tick(72, 2_000L, 2_000L)
+        trip.tick(72, 2_000L, 8_000L)
+        trip.tick(72, 9_000L, 9_000L)
+        trip.tick(72, 10_000L, 10_000L)
+
+        assertEquals(2_000L, trip.elapsedMillis)
+        assertEquals(0.04, trip.distanceKm, 0.001)
+    }
+
+    @Test
+    fun `pausa de Home no integra el tiempo fuera de pantalla`() {
+        val trip = TripComputer()
+        trip.tick(60, 1_000L, 1_000L)
+        trip.tick(60, 2_000L, 2_000L)
+        trip.pause()
+        trip.tick(60, 3_000L, 3_000L)
+        trip.tick(60, 4_000L, 4_000L)
+
+        assertEquals(2_000L, trip.elapsedMillis)
+        assertEquals(2.0 / 60.0, trip.distanceKm, 0.001)
+    }
 }

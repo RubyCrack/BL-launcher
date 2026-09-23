@@ -67,6 +67,47 @@ class CarTelemetryStateReducerTest {
     }
 
     @Test
+    fun tripUsesFreshCanSpeedWhenObdSpeedHasStoppedArriving() {
+        val snapshot = CarTelemetryStateReducer.resolveTripSpeedSnapshot(
+            state = stateWithDriveData(),
+            source = CarTelemetryManager.SOURCE_AUTO,
+            lastCanSpeedEventMs = 9_000L,
+            lastObdSpeedEventMs = 1_000L,
+            nowMs = 10_000L
+        )!!
+
+        assertEquals(50, snapshot.speedKmh)
+        assertEquals(9_000L, snapshot.sampledAtMs)
+    }
+
+    @Test
+    fun tripKeepsObdPriorityWhileBothSpeedSourcesAreFresh() {
+        val snapshot = CarTelemetryStateReducer.resolveTripSpeedSnapshot(
+            state = stateWithDriveData(),
+            source = CarTelemetryManager.SOURCE_AUTO,
+            lastCanSpeedEventMs = 9_000L,
+            lastObdSpeedEventMs = 9_500L,
+            nowMs = 10_000L
+        )!!
+
+        assertEquals(60, snapshot.speedKmh)
+        assertEquals(9_500L, snapshot.sampledAtMs)
+    }
+
+    @Test
+    fun tripRejectsBothSpeedSourcesWhenNeitherHasARecentSample() {
+        val snapshot = CarTelemetryStateReducer.resolveTripSpeedSnapshot(
+            state = stateWithDriveData(),
+            source = CarTelemetryManager.SOURCE_AUTO,
+            lastCanSpeedEventMs = 1_000L,
+            lastObdSpeedEventMs = 2_000L,
+            nowMs = 10_000L
+        )
+
+        assertEquals(null, snapshot)
+    }
+
+    @Test
     fun stoppedVehicleSpeedIsAValidSnapshot() {
         val snapshot = CarTelemetryStateReducer.resolveSpeedSnapshot(
             state = stateWithDriveData().copy(obdSpeed = 0),

@@ -54,6 +54,7 @@ object JancarCanBusClient {
         val hazard: Int = UNKNOWN_INT,
         val cabin: CabinSnapshot = CabinSnapshot(),
         val lastDashboardAtMs: Long = 0L,
+        val lastSpeedAtMs: Long = 0L,
         val lastLightAtMs: Long = 0L,
         val lastCabinAtMs: Long = 0L,
         val lastEvent: String = "idle"
@@ -426,6 +427,7 @@ object JancarCanBusClient {
             rangeKm = range.validNonNegativeOr(it.rangeKm),
             rpm = rpm.validNonNegativeOr(it.rpm),
             speed = speed.validNonNegativeOr(it.speed),
+            lastSpeedAtMs = if (speed >= 0) now else it.lastSpeedAtMs,
             coolantTemp = coolant.toTelemetryInt().knownOr(it.coolantTemp),
             ambientTemp = ambient.toExteriorTemperatureInt().knownOr(it.ambientTemp),
             lastDashboardAtMs = now,

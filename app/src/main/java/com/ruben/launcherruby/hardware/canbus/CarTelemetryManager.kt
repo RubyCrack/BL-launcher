@@ -152,6 +152,8 @@ class CarTelemetryManager(
     // cruzada de hilos sin sincronización.
     @Volatile private var lastCanEventMs: Long = 0L
     @Volatile private var lastCanDriveEventMs: Long = 0L
+    // Solo velocidad real: un frame con RPM no debe alargar un viaje con velocidad antigua.
+    @Volatile private var lastCanSpeedEventMs: Long = 0L
     // Público para que HomeTelemetryFormatter pueda mostrar "hace Xs"
     // sin inyectar timestamps en CarState (que romperían la igualdad).
     @Volatile var lastObdEventMs: Long = 0L
@@ -168,6 +170,16 @@ class CarTelemetryManager(
             source = telemetrySource,
             lastCanDriveEventMs = lastCanDriveEventMs,
             lastObdSpeedEventMs = lastObdSpeedEventMs
+        )
+
+    /** Muestra para integración de viaje, fechada por un dato de velocidad efectivo. */
+    fun resolvedTripSpeedSnapshot(nowMs: Long): VehicleSpeedSnapshot? =
+        CarTelemetryStateReducer.resolveTripSpeedSnapshot(
+            state = currentState(),
+            source = telemetrySource,
+            lastCanSpeedEventMs = lastCanSpeedEventMs,
+            lastObdSpeedEventMs = lastObdSpeedEventMs,
+            nowMs = nowMs
         )
 
     // Throttle del volcado de PIDs al registro CAN. Solo lo toca receiverThread.
@@ -309,9 +321,11 @@ class CarTelemetryManager(
         // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile (fuente del watchdog).
         lastCanEventMs = now
         lastCanDriveEventMs = now
+        val extras = IntentCanTelemetryExtras(intent)
+        if (CanBroadcastTelemetryReducer.hasSpeedSample(extras)) lastCanSpeedEventMs = now
         val parsed = CanBroadcastTelemetryReducer.reduceCarInfo(
             old,
-            IntentCanTelemetryExtras(intent)
+            extras
         )
         val new = CarTelemetryStateReducer.resolvePriorities(parsed, telemetrySource)
         if (new != old) emitCoalesced(new)
@@ -454,6 +468,9 @@ class CarTelemetryManager(
 
         lastCanEventMs = now
         if (reduction.hasDriveData) lastCanDriveEventMs = now
+        if (nativeState.lastSpeedAtMs > lastCanSpeedEventMs) {
+            lastCanSpeedEventMs = nativeState.lastSpeedAtMs
+        }
 
         val new = CarTelemetryStateReducer.resolvePriorities(reduction.state, telemetrySource)
 
@@ -474,6 +491,9 @@ class CarTelemetryManager(
 
         if (reduction.refreshesCanHealth) lastCanEventMs = now
         if (reduction.hasDriveData) lastCanDriveEventMs = now
+        if (carServiceState.lastSpeedAtMs > lastCanSpeedEventMs) {
+            lastCanSpeedEventMs = carServiceState.lastSpeedAtMs
+        }
 
         val new = CarTelemetryStateReducer.resolvePriorities(reduction.state, telemetrySource)
 

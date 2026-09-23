@@ -21,13 +21,27 @@ class TripComputer {
         }
 
     fun reset() {
-        lastTickMillis = -1L
-        lastSpeedKmh = -1
+        pause()
         distanceKm = 0.0
         elapsedMillis = 0L
     }
 
-    /** Llamar en cada tick de telemetría con la velocidad efectiva (km/h, -1/negativa = desconocida). */
+    /** Corta el intervalo actual al salir de Home o perder la fuente de velocidad. */
+    fun pause() {
+        lastTickMillis = -1L
+        lastSpeedKmh = -1
+    }
+
+    /** Pulso de 1 Hz independiente de los cambios de valor publicados por la telemetría. */
+    fun tick(speedKmh: Int?, sampledAtMs: Long?, nowMillis: Long) {
+        val freshSpeed = if (
+            sampledAtMs != null && sampledAtMs in 1..nowMillis &&
+            nowMillis - sampledAtMs <= MAX_SAMPLE_AGE_MS
+        ) speedKmh else null
+        update(freshSpeed ?: -1, nowMillis)
+    }
+
+    /** Integra un intervalo corto; velocidad negativa o desconocida corta el intervalo. */
     fun update(speedKmh: Int, nowMillis: Long) {
         if (speedKmh >= 0) {
             if (lastTickMillis >= 0 && lastSpeedKmh >= 0) {
@@ -46,7 +60,11 @@ class TripComputer {
             lastTickMillis = nowMillis
             lastSpeedKmh = speedKmh
         } else {
-            lastTickMillis = -1L
+            pause()
         }
+    }
+
+    private companion object {
+        const val MAX_SAMPLE_AGE_MS = 5_000L
     }
 }

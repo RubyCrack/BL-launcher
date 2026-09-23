@@ -45,6 +45,15 @@ class CanBroadcastTelemetryReducerTest {
     }
 
     @Test
+    fun onlyAValidSpeedFieldRefreshesTheSpeedSampleClock() {
+        assertFalse(CanBroadcastTelemetryReducer.hasSpeedSample(FakeExtras("rpm" to 2_100)))
+        assertFalse(CanBroadcastTelemetryReducer.hasSpeedSample(FakeExtras("speed" to "invalid")))
+        assertFalse(CanBroadcastTelemetryReducer.hasSpeedSample(FakeExtras("speed" to -1)))
+        assertTrue(CanBroadcastTelemetryReducer.hasSpeedSample(FakeExtras("vehicle_speed" to 0)))
+        assertTrue(CanBroadcastTelemetryReducer.hasSpeedSample(FakeExtras("speed" to 82)))
+    }
+
+    @Test
     fun invalidValuesPreservePreviousTelemetry() {
         val old = CarState(
             canRpm = 1_500,

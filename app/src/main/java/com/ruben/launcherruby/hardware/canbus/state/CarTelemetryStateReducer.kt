@@ -27,6 +27,30 @@ internal object CarTelemetryStateReducer {
         return snapshot?.takeIf { it.speedKmh >= 0 && it.sampledAtMs > 0L }
     }
 
+    /** Para el viaje: OBD tiene prioridad solo mientras su muestra de velocidad sea reciente. */
+    fun resolveTripSpeedSnapshot(
+        state: CarState,
+        source: String,
+        lastCanSpeedEventMs: Long,
+        lastObdSpeedEventMs: Long,
+        nowMs: Long
+    ): CarTelemetryManager.VehicleSpeedSnapshot? {
+        fun isFresh(sampledAtMs: Long): Boolean =
+            sampledAtMs in 1..nowMs && nowMs - sampledAtMs <= TRIP_SPEED_MAX_AGE_MS
+
+        if (
+            (source == CarTelemetryManager.SOURCE_AUTO || source == CarTelemetryManager.SOURCE_TORQUE) &&
+            !state.obdTimedOut && state.obdSpeed >= 0 && isFresh(lastObdSpeedEventMs)
+        ) return CarTelemetryManager.VehicleSpeedSnapshot(state.obdSpeed, lastObdSpeedEventMs)
+
+        if (
+            source != CarTelemetryManager.SOURCE_TORQUE &&
+            !state.canTimedOut && state.canSpeed >= 0 && isFresh(lastCanSpeedEventMs)
+        ) return CarTelemetryManager.VehicleSpeedSnapshot(state.canSpeed, lastCanSpeedEventMs)
+
+        return null
+    }
+
     fun resolvePriorities(state: CarState, source: String): CarState {
         val canEnabled = source != CarTelemetryManager.SOURCE_TORQUE
         val torqueEnabled = source == CarTelemetryManager.SOURCE_AUTO ||
@@ -121,4 +145,6 @@ internal object CarTelemetryStateReducer {
         }
         return resolvePriorities(current, source)
     }
+
+    private const val TRIP_SPEED_MAX_AGE_MS = 5_000L
 }

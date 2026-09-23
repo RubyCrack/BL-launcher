@@ -23,15 +23,6 @@ class HomeTelemetrySpeedContractTest {
     }
 
     @Test
-    fun performanceDashboardPausesTripComputerWhenSpeedIsUnknown() {
-        val source = File(
-            "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomePerformanceDashboardController.kt"
-        ).readText()
-
-        assertTrue(source.contains("tripComputer.update(state.speed ?: -1"))
-    }
-
-    @Test
     fun gpsKeepsUpdatingTheExistingSpeedReadout() {
         val source = File(
             "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
