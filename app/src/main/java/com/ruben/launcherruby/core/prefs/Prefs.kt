@@ -16,6 +16,8 @@ object Prefs {
         const val SESION_BOOT_ID     = "sesion_boot_id"
         const val PERFIL_ACTIVO      = "perfil_activo"
         const val PERFIL_POR_DEFECTO = "perfil_por_defecto"
+        const val LEGAL_NOTICE_ACKNOWLEDGED_V1 = "legal_notice_acknowledged_v1"
+        const val LEGAL_NOTICE_UPGRADE_SKIPPED_V1 = "legal_notice_upgrade_skipped_v1"
         const val NOMBRE_PAPA        = "nombre_papa"
         const val NOMBRE_RUBEN       = "nombre_ruben"
         const val FOTO_PAPA          = "foto_papa_path"

@@ -26,6 +26,7 @@ import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchController
 import com.ruben.launcherruby.ui.main.profile.MainProfilePhotoController
 import com.ruben.launcherruby.ui.main.profile.ProfileLaunchGate
 import com.ruben.launcherruby.ui.main.profile.ProfilePhotoSlot
+import com.ruben.launcherruby.ui.legal.LegalNoticeController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
@@ -40,6 +41,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: SharedPreferences
+    private val legalNoticeController by lazy { LegalNoticeController(this) }
+    private var initialLegalNoticePending = false
     private val profilePrefs by lazy { ProfilePrefsManager(this) }
     private val profileSessionCoordinator by lazy {
         ProfileSessionCoordinator(SharedPreferencesProfileSessionStore(prefs))
@@ -65,6 +68,7 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         prefs = getSharedPreferences(Prefs.FILE, MODE_PRIVATE)
+        initialLegalNoticePending = legalNoticeController.shouldShowOnFirstInstall(prefs)
         profileLaunchController = MainProfileLaunchController(
             activity = this,
             prefs = prefs,
@@ -72,6 +76,12 @@ class MainActivity : AppCompatActivity() {
             sessionCoordinator = profileSessionCoordinator
         )
         configurarBackBloqueado()
+
+        if (initialLegalNoticePending) {
+            // A clean installation enters the profile selector before the dashboard.
+            inflarUI()
+            return
+        }
 
         val requestedProfile = intent.getStringExtra(EXTRA_LAUNCH_PROFILE)
         when {
@@ -136,12 +146,17 @@ class MainActivity : AppCompatActivity() {
         cargarDatos()
         actualizarFecha()
         aplicarTemaGlobal()
+        if (initialLegalNoticePending) {
+            initialLegalNoticePending = false
+            legalNoticeController.show(prefs)
+        }
     }
 
     override fun onPause() { super.onPause(); cancelarNavegacionPendiente() }
     override fun onStop()  { super.onStop(); cancelarNavegacionPendiente() }
 
     override fun onDestroy() {
+        legalNoticeController.dismiss()
         cancelarNavegacionPendiente()
         if (::binding.isInitialized) {
             pararRespiracion()
@@ -267,7 +282,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun iniciarCuentaAtrasAutoLaunch() {
-        if (intent.getBooleanExtra(EXTRA_FORCE_PROFILE_SELECTOR, false)) {
+        if (initialLegalNoticePending || intent.getBooleanExtra(EXTRA_FORCE_PROFILE_SELECTOR, false)) {
             cancelarAutoLaunchCountdown()
             return
         }

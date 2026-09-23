@@ -27,6 +27,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.ViewModelProvider
 import com.ruben.launcherruby.ui.home.HomeViewModel
+import com.ruben.launcherruby.ui.legal.LegalNoticeController
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.MusicUiState
@@ -768,6 +769,11 @@ class HomeActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PerfProbe.startupMilestone(StartupMilestone.HOME_STARTED)
+        if (LegalNoticeController(this).shouldShowOnFirstInstall(prefs)) {
+            startActivity(MainActivity.profileSelectorIntent(this))
+            finish()
+            return
+        }
         if (routeSystemEntry(initialCreate = true)) return
         PerfProbe.attachFrames(this, "Home") // PerfProbe (temporary diagnostic)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.binding.start")

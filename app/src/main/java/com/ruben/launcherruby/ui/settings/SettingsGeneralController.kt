@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.settings
 
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
@@ -28,6 +29,7 @@ import com.ruben.launcherruby.databinding.TabGeneralUpdateBinding
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProcess
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.ui.legal.LegalNoticeController
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
@@ -41,6 +43,7 @@ class SettingsGeneralController(
     private val versionName: String
 ) {
     private var activeDialog: AlertDialog? = null
+    private val legalNoticeController = LegalNoticeController(activity)
     private var errorReadJob: Job? = null
     private var requestGeneration = 0L
     private var errorViewerActive = false
@@ -120,6 +123,36 @@ class SettingsGeneralController(
         binding.rowAndroidValue.text    = "Android ${Build.VERSION.RELEASE}"
         binding.rowSoftwareValue.text   = versionName
         bindAppErrors(binding)
+        binding.rowLegalNotice.setOnClickListener { legalNoticeController.show() }
+        binding.rowLegalDocuments.setOnClickListener { showLegalDocuments() }
+    }
+
+    private fun showLegalDocuments() {
+        val urls = arrayOf(
+            "https://github.com/RubyCrack/BL-launcher-releases/blob/HEAD/PRIVACY.md",
+            "https://github.com/RubyCrack/BL-launcher-releases/blob/HEAD/TERMS.md",
+            "https://open-meteo.com/en/licence",
+            "https://www.openstreetmap.org/copyright"
+        )
+        showTrackedDialog(
+            AlertDialog.Builder(activity)
+                .setTitle("Privacidad, términos y fuentes")
+                .setItems(
+                    arrayOf(
+                        "Información de privacidad",
+                        "Aviso de uso y seguridad vial",
+                        "Tiempo: Open-Meteo.com (CC BY 4.0)",
+                        "Radares: © OpenStreetMap (ODbL)"
+                    )
+                ) { _, selected ->
+                    runCatching {
+                        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(urls[selected])))
+                    }.onFailure {
+                        AlertUtils.show(activity, "No se pudo abrir el navegador")
+                    }
+                }
+                .setPositiveButton("CERRAR", null)
+        )
     }
 
     /** Cuenta los registros de error (crash_/anr_) fuera del Main Thread y abre el visor al tocar. */
@@ -328,6 +361,11 @@ class SettingsGeneralController(
             } finally {
                 activeDialog = null
             }
+        } catch (failure: RuntimeException) {
+            if (firstFailure == null) firstFailure = failure
+        }
+        try {
+            legalNoticeController.dismiss()
         } catch (failure: RuntimeException) {
             if (firstFailure == null) firstFailure = failure
         }
