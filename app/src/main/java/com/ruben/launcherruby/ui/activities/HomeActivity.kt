@@ -452,8 +452,7 @@ class HomeActivity : AppCompatActivity() {
     }
     // Fusión GPS+velocidad del mapa (P1 fix-time + P2 ticker de dead-reckoning).
     // El flag se relee en caliente vía prefsCache (refresh en onResume) → el toggle de
-    // Settings aplica sin reiniciar. OFF (default) ⇒ passthrough exacto. Ver
-    // HomeMapFusionController y docs/reverse_engineering/gps_findings.md.
+    // Settings aplica sin reiniciar. OFF (default) ⇒ passthrough exacto.
     private val mapFusionController by lazy {
         HomeMapFusionController(
             isFusionEnabled = { prefsCache.mapFusionOn },

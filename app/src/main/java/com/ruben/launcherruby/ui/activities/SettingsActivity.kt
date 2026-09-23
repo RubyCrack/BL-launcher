@@ -268,7 +268,7 @@ class SettingsActivity : AppCompatActivity() {
         private const val TIME_FORMAT    = "%02d:00"
         // 1s mínimo: coherente con Prefs.Default.GPS_INTERVALO=1000ms. Antes era 2, lo que hacía
         // que abrir el ajuste y tocar el seekbar reescribiera un mínimo de 2s y deshiciera la mejora
-        // a 1 Hz. Ver docs/reverse_engineering/gps_findings.md (WIN 1).
+        // a 1 Hz.
 
         private const val REQ_CAN_LOG_WRITE_STORAGE   = 2010
         // Tope de re-bind del tab Health: el bind hace ~25 setText + resolve* en Main y health

@@ -15,7 +15,7 @@ import android.os.SystemClock
  * P1: corrige posición en el callback GPS (veto + filtro complementario).
  * P2: `predict()` extrapola entre fixes (dead-reckoning) para alimentar el ticker.
  *
- * FUENTE DE VELOCIDAD (ver docs/reverse_engineering/gps_findings.md, Fase 0):
+ * FUENTE DE VELOCIDAD:
  * en esta head unit el CAN NO expone speed/steering ni con el coche en marcha
  * (rpm/speed/steer = centinela a 123 km/h en los logs de ruta). Por eso, cuando
  * la muestra CAN/OBD es null o caduca, caemos a la velocidad del propio fix GPS — que sí

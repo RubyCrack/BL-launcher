@@ -3,8 +3,7 @@ package com.ruben.launcherruby.core.theme
 import kotlin.math.roundToInt
 
 /**
- * Geometría pura para preparar un wallpaper/splash al framebuffer (Fase 1.2,
- * docs/superpowers/specs/2026-06-21-visual-quality-1280x720-design.md).
+ * Geometría pura para preparar un wallpaper/splash al framebuffer.
  *
  * Sin tipos Android → se prueba en JVM plano (igual que LocationFusionEngine). Calcula el recorte
  * center-crop de la fuente al aspect del objetivo y el tamaño de salida, con dos reglas:

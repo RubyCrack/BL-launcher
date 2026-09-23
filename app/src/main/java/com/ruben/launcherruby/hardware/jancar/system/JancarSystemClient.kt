@@ -19,8 +19,7 @@ import kotlinx.coroutines.withContext
 /**
  * Cliente para com.jancar.services.system.ISystem.
  *
- * Dos capacidades, verificadas en los stubs decompilados del OEM (MUSICA export,
- * ver docs/reverse_engineering/jancar_media_sdk_findings.md §4):
+ * Dos capacidades, verificadas en los stubs decompilados del OEM:
  *
  *  - startPrintLogcat(path) (txn 7) / stopPrintLogcat (txn 8): vuelca el logcat del sistema
  *    a un fichero. Es el ÚNICO camino de logging en campo en una unidad SIN adb: capturar a

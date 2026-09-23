@@ -104,7 +104,7 @@ class HomeLocationStatusController(
      * igual que el servicio de fábrica del OEM (com.jan.autotest GpsOperation). Solo en arranque
      * frío (sin fix aún esta sesión) para no repetir la inyección en cada onResume. Si el HAL no
      * soporta una clave, sendExtraCommand devuelve false sin efecto. Estas claves las usa el propio
-     * OEM en este mismo GNSS HAL. Ver docs/reverse_engineering/gps_findings.md (WIN 2).
+     * OEM en este mismo GNSS HAL.
      */
     @SuppressLint("MissingPermission")
     private fun inyectarAyudaAGpsSiArranqueFrio(manager: LocationManager, provider: String) {
@@ -118,7 +118,7 @@ class HomeLocationStatusController(
 
     /**
      * WIN3: registra el callback de estado GNSS para obtener satélites usados-en-fix + Cn0
-     * y derivar una calidad de fix honesta (ver docs/reverse_engineering/gps_findings.md).
+     * y derivar una calidad de fix honesta.
      * API 24+ (target 28). Entrega en el looper principal. Se desregistra en stopGps() dentro
      * del MISMO teardown que removeUpdates → sin fugas.
      */
@@ -388,7 +388,7 @@ class HomeLocationStatusController(
         private const val KMH_MULTIPLIER = 3.6f
         private const val MPH_MULTIPLIER = 2.237f
         // Suelo bajado de 2000→1000 ms (1 Hz). Si se mantuviera en 2000, coerceIn volvería a
-        // clampar el nuevo default de 1000 ms a 2000. Ver docs/reverse_engineering/gps_findings.md.
+        // clampar el nuevo default de 1000 ms a 2000.
         private const val GPS_INTERVAL_MIN_MS = 1_000L
         private const val GPS_INTERVAL_MAX_MS = 10_000L
         private const val GPS_DISTANCE_MIN_M = 0f

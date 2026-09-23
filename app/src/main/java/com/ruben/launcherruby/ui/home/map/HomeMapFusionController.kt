@@ -34,7 +34,7 @@ private class MainLooperFusionTickerScheduler : FusionTickerScheduler {
  *    complementario. Con la fusión OFF es passthrough exacto (resetea estado para que
  *    un re-ON arranque limpio, sin vetar el primer fix contra una posición vieja).
  *  - ticker P2 ([start]/[stop]): entre los fixes (≈1 Hz limpio en el chip AC8257, sin
- *    batching; ver docs/reverse_engineering/gps_findings.md) extrapola por dead-reckoning
+ *    batching) extrapola por dead-reckoning
  *    a ~10 Hz para rellenar el hueco de ~1 s. El ValueAnimator del marcador suaviza por
  *    debajo a tasa de pantalla, así que 10 Hz basta y deja CPU al render del mapa.
  *

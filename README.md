@@ -152,7 +152,6 @@ El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contra
 Para información detallada sobre la arquitectura interna, modelos de memoria, protocolos de bus CAN y directrices de ingeniería:
 * [Arquitectura y Guías Técnicas](docs/README.md)
 * [Notas Técnicas de la Versión v3.7.4](docs/release_notes_v3_7_4.md)
-* [Especificación del Runtime de Radares Headless](docs/superpowers/specs/2026-09-19-headless-radar-runtime-and-speedometer-design.md)
 
 ---
 

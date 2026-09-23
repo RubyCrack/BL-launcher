@@ -53,3 +53,8 @@ local.properties
 # graphify query cache for the versioned OEM atlas graph
 /docs/reverse_engineering/cache/
 /.kotlin/
+
+# Internal research and review material stays local.
+/docs/reverse_engineering/
+/PAQUETE_PLAN_OTA_CLAUDE.md
+/docs/GUIA_SOLUCION_CANBUS_Y_MODO_SLEEP.docx

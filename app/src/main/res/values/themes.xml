@@ -25,8 +25,7 @@
         ventana SIN pintar durante la transición MainActivity→HomeActivity mientras onCreate infla
         el mapa GMS → "no aparece nada y de repente salta". Este tema pinta un fondo oscuro opaco
         durante el arranque; HomeActivity.onCreate lo limpia (setBackgroundDrawable(null)) tras el
-        primer frame para no pagar fill-rate en estado estable. Ver
-        docs/reverse_engineering/home_startup_findings.md.
+        primer frame para no pagar fill-rate en estado estable.
     -->
     <style name="Theme.LauncherRuby.Home" parent="Theme.LauncherRuby">
         <item name="android:windowBackground">@color/home_launch_bg</item>
