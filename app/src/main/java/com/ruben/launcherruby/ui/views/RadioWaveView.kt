@@ -14,6 +14,8 @@ import android.util.Log
 import android.view.View
 import androidx.core.view.isVisible
 import com.ruben.launcherruby.features.music.AudioEnergyFilter
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -63,6 +65,7 @@ class RadioWaveView @JvmOverloads constructor(
         private const val GAP_RATIO    = 0.30f
         private const val PHASE_STEP   = 0.06f
         private const val DEFAULT_FRAME_INTERVAL_MS = 33L
+        private const val CAPTURE_PROBE_MS = 5_000L
         private const val BASE_FRAME_MS = 16.6667f
 
         // FIX-SMOOTH-DT (v5.2): suavizado frame-rate independent.
@@ -159,6 +162,17 @@ class RadioWaveView @JvmOverloads constructor(
 
     private var cachedHalfSize = 0
     private var visualizer: Visualizer? = null
+    private var visualizerFailedUntilStop = false
+    private val fftFrameCount = AtomicInteger()
+    private val energyFrameCount = AtomicInteger()
+    private val captureSummaryRunnable = Runnable {
+        if (mode == Mode.VISUALIZER && isRenderingVisible()) {
+            CanBusDiagnosticLogger.log(
+                "RADIO_WAVE_FFT frames=" + fftFrameCount.get() +
+                    " energyFrames=" + energyFrameCount.get()
+            )
+        }
+    }
 
     private val energyFilter = AudioEnergyFilter()
 
@@ -249,6 +263,7 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     fun iniciarConVisualizer(audioSessionId: Int) {
+        if (visualizerFailedUntilStop) return
         if (mode == Mode.VISUALIZER && visualizer != null) {
             visibility = VISIBLE
             return
@@ -274,8 +289,10 @@ class RadioWaveView @JvmOverloads constructor(
             fftData = bufferA
             cachedHalfSize = bufSize / 2
 
-            v.captureSize = bufSize
-            v.setDataCaptureListener(
+            check(v.setCaptureSize(bufSize) == Visualizer.SUCCESS) {
+                "Visualizer capture size rejected"
+            }
+            val listenerStatus = v.setDataCaptureListener(
                 object : Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(vis: Visualizer, w: ByteArray, s: Int) = Unit
                     override fun onFftDataCapture(vis: Visualizer, fft: ByteArray, s: Int) {
@@ -289,30 +306,40 @@ class RadioWaveView @JvmOverloads constructor(
                         fft.copyInto(dest)
                         fftData = dest
                         // FIX-SR-PASS (v5.4): pasar el SR real en Hz al filtro.
-                        if (energyFilter.analyze(dest, s / 1000)) safePostInvalidate()
+                        fftFrameCount.incrementAndGet()
+                        if (energyFilter.analyze(dest, s / 1000)) {
+                            energyFrameCount.incrementAndGet()
+                            safePostInvalidate()
+                        }
                     }
                 },
                 Visualizer.getMaxCaptureRate() / 2,
                 false,
                 true
             )
+            check(listenerStatus == Visualizer.SUCCESS) {
+                "Visualizer FFT listener rejected: $listenerStatus"
+            }
             visualizer = v
             localVisualizer = null
             mode       = Mode.VISUALIZER
         } catch (e: RuntimeException) {
             Log.w(TAG, "Visualizer init failed, using simulated mode", e)
+            CanBusDiagnosticLogger.log("RADIO_WAVE_CAPTURE fallback=init error=" + e.javaClass.simpleName)
             localVisualizer?.let { v ->
                 runCatching { v.setDataCaptureListener(null, 0, false, false) }
                 runCatching { v.enabled = false }
                 runCatching { v.release() }
             }
             iniciar()
+            visualizerFailedUntilStop = true
         }
         visibility = VISIBLE
         syncRenderingVisibility()
     }
 
     fun iniciar() {
+        visualizerFailedUntilStop = false
         if (mode == Mode.SIMULATED) {
             visibility = VISIBLE
             return
@@ -329,6 +356,8 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     fun detener() {
+        visualizerFailedUntilStop = false
+        removeCallbacks(captureSummaryRunnable)
         mode             = Mode.STOPPED
         lastSmoothTimeMs = 0L
         lastSimFrameTime = 0L
@@ -369,14 +398,34 @@ class RadioWaveView @JvmOverloads constructor(
             }
             Mode.VISUALIZER -> {
                 val captureError = runCatching {
-                    visualizer?.let { if (it.enabled != visible) it.enabled = visible }
+                    visualizer?.let {
+                        if (it.enabled != visible) {
+                            if (visible) {
+                                fftFrameCount.set(0)
+                                energyFrameCount.set(0)
+                            }
+                            check(it.setEnabled(visible) == Visualizer.SUCCESS) {
+                                "Visualizer enable rejected"
+                            }
+                            if (visible) {
+                                CanBusDiagnosticLogger.log("RADIO_WAVE_CAPTURE enabled session=output_mix")
+                                removeCallbacks(captureSummaryRunnable)
+                                postDelayed(captureSummaryRunnable, CAPTURE_PROBE_MS)
+                            }
+                        }
+                    }
                 }.exceptionOrNull()
                 if (captureError != null) {
                     Log.w(TAG, "Visualizer visibility update failed, using simulated mode", captureError)
+                    CanBusDiagnosticLogger.log("RADIO_WAVE_CAPTURE fallback=enable error=" + captureError.javaClass.simpleName)
                     iniciar()
+                    visualizerFailedUntilStop = true
                     return
                 }
-                if (!visible) cancelPendingVisualizerFrame()
+                if (!visible) {
+                    removeCallbacks(captureSummaryRunnable)
+                    cancelPendingVisualizerFrame()
+                }
             }
             Mode.STOPPED    -> Unit
         }

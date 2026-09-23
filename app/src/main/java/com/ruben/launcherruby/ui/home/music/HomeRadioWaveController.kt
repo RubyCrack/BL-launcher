@@ -5,6 +5,7 @@ import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.ui.home.HomeViews
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -15,6 +16,7 @@ interface HomeRadioWavePort {
     fun currentMusicState(): MusicManager.MusicState
     fun isWaveAvailable(): Boolean
     fun isRadioActive(): Boolean
+    fun isNativeRadioSourceActive(): Boolean
     fun waveMode(): String
     fun hasAudioPermission(): Boolean
     fun audioSessionId(): Int
@@ -93,7 +95,8 @@ class HomeRadioWaveController(
             ocultar()
             return
         }
-        if (!state.reproduciendo) {
+        // Native FM may have no Android MediaSession. The OEM source is authoritative.
+        if (!state.reproduciendo && !port.isNativeRadioSourceActive()) {
             scheduleStop()
             return
         }
@@ -152,7 +155,7 @@ class HomeRadioWaveController(
             if (!stopPending || generation != stopGeneration) return@scheduleDelayedStop
             stopPending = false
             if (!allowsWave() || !port.isRadioActive() ||
-                !port.currentMusicState().reproduciendo) {
+                (!port.currentMusicState().reproduciendo && !port.isNativeRadioSourceActive())) {
                 ocultar()
             }
         }
@@ -176,7 +179,8 @@ private class AndroidHomeRadioWavePort(
 
     override fun currentMusicState() = musicManager.state.value
     override fun isWaveAvailable() = views.radioWaveView != null
-    override fun isRadioActive() = musicManager.esRadioActiva()
+    override fun isRadioActive() = musicManager.esRadioActiva() || JancarMediaSourceClient.isRadioActive
+    override fun isNativeRadioSourceActive() = JancarMediaSourceClient.isRadioActive
     override fun waveMode() = mode()
     override fun hasAudioPermission() = permission()
     override fun audioSessionId() = sessionId()

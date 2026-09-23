@@ -31,11 +31,8 @@ class SettingsMusicWaveLifecycleContractTest {
         assertTrue(waveCode.contains("activity.requestPermissions"))
         assertTrue(waveCode.contains("showReactivePopup"))
         assertTrue(waveController.contains("\"Modo Reactivo\""))
-        assertTrue(
-            waveController.contains(
-                "\"Se requiere acceso al micrófono para visualizar el audio en tiempo real.\""
-            )
-        )
+        assertTrue(waveController.contains("Android exige permiso de audio"))
+        assertTrue(waveController.contains("No se graba sonido"))
         assertEquals(
             setOf("Prefs.Key.WAVE_MODE"),
             Regex("Prefs\\.Key\\.[A-Z_]+")

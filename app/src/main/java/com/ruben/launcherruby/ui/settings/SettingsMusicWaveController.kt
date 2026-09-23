@@ -95,7 +95,9 @@ internal class SettingsMusicWaveController(
             .create()
 
         view.findViewById<TextView>(R.id.txtTitle).text = "Modo Reactivo"
-        view.findViewById<TextView>(R.id.txtMessage).text = "Se requiere acceso al micrófono para visualizar el audio en tiempo real."
+        view.findViewById<TextView>(R.id.txtMessage).text =
+            "Android exige permiso de audio para analizar la salida de la radio. No se graba sonido. " +
+                "Algunas radios FM pueden no exponer su audio."
         view.findViewById<android.widget.Button>(R.id.btnCancel).visibility = View.GONE
         view.findViewById<android.widget.Button>(R.id.btnAccept).text = "ENTENDIDO"
         view.findViewById<android.widget.Button>(R.id.btnAccept).setOnClickListener {

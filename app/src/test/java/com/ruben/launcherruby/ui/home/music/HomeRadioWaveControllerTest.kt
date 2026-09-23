@@ -231,6 +231,26 @@ class HomeRadioWaveControllerTest {
     }
 
     @Test
+    fun nativeFmWithoutMediaSessionStartsVisualizerWhileInternetRadioPauseDoesNot() {
+        val native = FakePort().apply {
+            currentState = MusicManager.MusicState(esRadio = true, reproduciendo = false)
+            nativeRadioSourceActive = true
+            waveMode = "reactive"
+            permissionGranted = true
+        }
+        HomeRadioWaveController(native) { native.environment }.onResume()
+        assertEquals(listOf("show", "start:visualizer:7"), native.events)
+
+        val internet = FakePort().apply {
+            currentState = MusicManager.MusicState(esRadio = true, reproduciendo = false)
+            waveMode = "reactive"
+            permissionGranted = true
+        }
+        HomeRadioWaveController(internet) { internet.environment }.onResume()
+        assertEquals(listOf("schedule:1200"), internet.events)
+    }
+
+    @Test
     fun graceExpiryConsultsLatestRadioAndPlayingState() {
         val port = FakePort().apply { currentState = playingState() }
         val controller = HomeRadioWaveController(port) { port.environment }
@@ -313,6 +333,7 @@ class HomeRadioWaveControllerTest {
         var currentState = MusicManager.MusicState()
         var waveAvailable = true
         var radioActive = true
+        var nativeRadioSourceActive = false
         var waveMode = "simulated"
         var permissionGranted = false
         var sessionId = 7
@@ -327,6 +348,7 @@ class HomeRadioWaveControllerTest {
         override fun currentMusicState(): MusicManager.MusicState = currentState
         override fun isWaveAvailable(): Boolean = waveAvailable
         override fun isRadioActive(): Boolean = radioActive
+        override fun isNativeRadioSourceActive(): Boolean = nativeRadioSourceActive
         override fun waveMode(): String = waveMode
         override fun hasAudioPermission(): Boolean {
             permissionChecks++
