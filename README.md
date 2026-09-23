@@ -12,8 +12,12 @@
   <img src="https://img.shields.io/badge/Platform-Android%209.0%2B%20(API%2028)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 9.0+" />
   <img src="https://img.shields.io/badge/Target_Hardware-AC8257%20%2F%20Jancar-C23B22?style=flat-square" alt="Hardware Objetivo" />
   <img src="https://img.shields.io/badge/Language-Kotlin%201.9-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
-  <img src="https://img.shields.io/badge/Architecture-Reactive_Ports%20%26%20Adapters-orange?style=flat-square" alt="Arquitectura" />
-  <img src="https://img.shields.io/badge/Tests-1.800%2B%20Passing-brightgreen?style=flat-square" alt="Tests" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-GPLv3-blue.svg?style=flat-square" alt="Licencia GPLv3" />
+  </a>
+  <a href="docs/PRIVACY.md">
+    <img src="https://img.shields.io/badge/Privacy-GDPR_Compliant-green.svg?style=flat-square" alt="Privacidad RGPD" />
+  </a>
 </p>
 
 ---
@@ -149,3 +153,15 @@ Para información detallada sobre la arquitectura interna, modelos de memoria, p
 * [Arquitectura y Guías Técnicas](docs/README.md)
 * [Notas Técnicas de la Versión v3.7.4](docs/release_notes_v3_7_4.md)
 * [Especificación del Runtime de Radares Headless](docs/superpowers/specs/2026-09-19-headless-radar-runtime-and-speedometer-design.md)
+
+---
+
+## Licencia y Términos Legales
+
+El uso, distribución y desarrollo de BlackBird Launcher se rigen por los siguientes acuerdos y normativas:
+
+* **Licencia de Código Abierto:** Distribuido bajo los términos de la [GNU General Public License v3.0 (GPLv3)](LICENSE).
+* **Política de Privacidad (RGPD / GDPR):** Detalle exhaustivo del tratamiento local de datos y ausencia de telemetría en [docs/PRIVACY.md](docs/PRIVACY.md).
+* **Términos de Uso y Seguridad Vial:** Advertencias críticas de conducción, descargo de velocímetro GPS y avisador de radares en [docs/TERMS.md](docs/TERMS.md).
+* **Atribuciones y Licencias de Terceros:** Reconocimiento de datos comunitarios © OpenStreetMap (ODbL), Open-Meteo, tipografía Montserrat (SIL OFL) y librerías en [docs/ATTRIBUTIONS.md](docs/ATTRIBUTIONS.md).
+* **Política de Seguridad:** Directrices para el reporte responsable de vulnerabilidades en [SECURITY.md](SECURITY.md).
