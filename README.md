@@ -16,7 +16,7 @@
     <img src="https://img.shields.io/badge/License-GPLv3-blue.svg?style=flat-square" alt="Licencia GPLv3" />
   </a>
   <a href="docs/PRIVACY.md">
-    <img src="https://img.shields.io/badge/Privacy-GDPR_Compliant-green.svg?style=flat-square" alt="Privacidad RGPD" />
+    <img src="https://img.shields.io/badge/Privacy-Documentada-green.svg?style=flat-square" alt="Información de privacidad" />
   </a>
 </p>
 
@@ -26,7 +26,7 @@
 
 **BlackBird Launcher** es un entorno de inicio de alto rendimiento y bajo consumo diseñado específicamente para sistemas de infoentretenimiento (*Head Units*) basados en Android 9+. Construido bajo los principios de diseño de interfaces persona-máquina (**HMI automotriz**), prioriza la mínima distracción al volante, tiempos de respuesta instantáneos y un control directo de la capa de hardware del vehículo: **decodificación pasiva de bus CAN, control de sintonizador físico FM/AM y enlace Bluetooth nativo**.
 
-El sistema sustituye las interfaces genéricas de fábrica por un entorno unificado con gestión multiusuario, instrumentación analógica continua a 60 FPS, cartografía en tiempo real, detección autónoma de cinemómetros y telemetría de motor avanzada.
+El sistema sustituye las interfaces genéricas de fábrica por un entorno unificado con gestión multiusuario, instrumentación animada, cartografía, avisos de cinemómetros y telemetría del vehículo.
 
 ---
 
@@ -77,7 +77,7 @@ BlackBird incorpora tres interfaces de instrumentos alternables en caliente seg�
 ---
 
 ### 5. Eficiencia Térmica y Ciclo de Vida en Segundo Plano
-* **Consumo Cero en Pausa (0.0% CPU / GPU):** Suspensión síncrona de animadores continuos, ondas de radio, rotación de vinilo y fondos dinámicos (`AnimatedBackgroundView`) al minimizar la aplicación.
+* **Menos trabajo gráfico en pausa:** Suspensión de animadores continuos, ondas de radio, rotación de vinilo y fondos dinámicos (`AnimatedBackgroundView`) al minimizar la aplicación.
 * **Filtrado Rápido de Notificaciones (<1 µs):** Descarte temprano de eventos del sistema ajenos a aplicaciones de navegación (Google Maps y Waze) para eliminar pausas de Garbage Collector.
 * **Protección ante Desajustes Horarios (`ClockSanity`):** Detección y omisión de marcas temporales futuras tras arranques en frío o desconexiones de batería antes de sincronizar satélites GPS.
 
@@ -124,7 +124,7 @@ El panel de configuración está estructurado con tipografía normalizada de alt
 ## Privacidad y Seguridad de Datos
 
 BlackBird Launcher aplica políticas estrictas de privacidad por diseño en entornos automotrices:
-* **Exclusión de Coordenadas GPS Privadas:** Los registros de telemetría y diagnósticos omiten sistemáticamente latitud y longitud absolutas para impedir el rastreo de trayectos personales.
+* **Minimización de ubicación en diagnósticos:** El registro CAN omite coordenadas GPS absolutas. La caché local de radares conserva hasta cuatro centros de consulta; consulta la [información de privacidad](docs/PRIVACY.md).
 * **Ofuscación de Identificadores:** El número de bastidor (VIN) se procesa exclusivamente como indicador booleano de presencia. Los nombres de agenda, números de teléfono y direcciones MAC de Bluetooth se anonimizan en trazas del sistema.
 * **Operación 100% Desconectada:** El velocímetro por satélite, la radio analógica, la reproducción local y la telemetría operan de forma autónoma sin requerir conectividad de datos activa.
 
@@ -161,7 +161,7 @@ Para información detallada sobre la arquitectura interna, modelos de memoria, p
 El uso, distribución y desarrollo de BlackBird Launcher se rigen por los siguientes acuerdos y normativas:
 
 * **Licencia de Código Abierto:** Distribuido bajo los términos de la [GNU General Public License v3.0 (GPLv3)](LICENSE).
-* **Política de Privacidad (RGPD / GDPR):** Detalle exhaustivo del tratamiento local de datos y ausencia de telemetría en [docs/PRIVACY.md](docs/PRIVACY.md).
-* **Términos de Uso y Seguridad Vial:** Advertencias críticas de conducción, descargo de velocímetro GPS y avisador de radares en [docs/TERMS.md](docs/TERMS.md).
+* **Información de privacidad:** Datos locales, diagnósticos y servicios externos descritos en [docs/PRIVACY.md](docs/PRIVACY.md). La app no incluye analítica ni publicidad propia; los SDK y servicios externos tienen sus propias prácticas.
+* **Aviso de Uso y Seguridad Vial:** Advertencias de conducción, límites de la velocidad mostrada y avisos de radares en [docs/TERMS.md](docs/TERMS.md).
 * **Atribuciones y Licencias de Terceros:** Reconocimiento de datos comunitarios © OpenStreetMap (ODbL), Open-Meteo, tipografía Montserrat (SIL OFL) y librerías en [docs/ATTRIBUTIONS.md](docs/ATTRIBUTIONS.md).
 * **Política de Seguridad:** Directrices para el reporte responsable de vulnerabilidades en [SECURITY.md](SECURITY.md).
