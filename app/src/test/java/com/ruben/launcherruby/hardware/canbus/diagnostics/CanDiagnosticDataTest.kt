@@ -47,22 +47,37 @@ class CanDiagnosticDataTest {
 
     @Test
     fun `trip log contains only supported PSA fields`() {
-        val log = DashboardDiagnosticData(
+        val dashboard = DashboardDiagnosticData(
             gear = 1,
             tripOneKm = 9999,
             rangeKm = 740,
             averageFuel = 5.4f,
             instantaneousFuel = 4.8f,
             ambientStored = 73f
-        ).toTripLog()
+        )
+        val log = dashboard.toTripLogWithSample(
+            speedKmh = 72,
+            averageFuelSample = 5.4f,
+            instantaneousFuelSample = 4.8f
+        )
 
         assertEquals(
-            "gear=R trip1Km=9999 rangeKm=740 avgFuel=5.4 instFuel=4.8 ambientC=33.0",
+            "gear=R trip1Km=9999 rangeKm=740 avgFuel=5.4 instFuel=4.8 ambientC=33.0 " +
+                "speedKmh=72 avgFuelSample=5.4 instFuelSample=4.8",
             log
         )
         assertFalse(log.contains("rpm="))
-        assertFalse(log.contains("speed="))
         assertFalse(log.contains(Int.MIN_VALUE.toString()))
+        assertFalse(dashboard.toTripLog().contains("speedKmh="))
+    }
+
+    @Test
+    fun `trip log distinguishes unavailable current sample from retained values`() {
+        val log = DashboardDiagnosticData(instantaneousFuel = 4.8f)
+            .toTripLogWithSample(Int.MIN_VALUE, Float.NaN, Float.NaN)
+        assertTrue(log.contains("speedKmh=--"))
+        assertTrue(log.contains("instFuel=4.8"))
+        assertTrue(log.contains("instFuelSample=NaN"))
     }
 
     @Test

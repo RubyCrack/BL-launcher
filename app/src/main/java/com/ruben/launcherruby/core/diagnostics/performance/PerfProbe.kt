@@ -68,7 +68,7 @@ object PerfProbe {
 
     private const val SAMPLE_PERIOD_MS = 5_000L
     private const val MAX_MARKS = 256
-    private const val MAX_SAMPLES = 120          // ~10 min at 5 s
+    private const val MAX_SAMPLES = 120          // primera muestra + ~10 min recientes a 5 s
     private const val MAX_FILES = 10
     private const val PERF_DIR = "perf_logs"
     private const val PERFORMANCE_SECTION = "measurement"
@@ -690,7 +690,9 @@ object PerfProbe {
             health.thermalLevel.name,
             ThermalRenderBudget.intervalMs(health.thermalLevel)?.toString() ?: "off"
         )
-        synchronized(samples) { if (samples.size < MAX_SAMPLES) samples.add(s) else droppedSamples++ }
+        synchronized(samples) {
+            if (addRetainingFirstAndLatest(samples, s, MAX_SAMPLES)) droppedSamples++
+        }
     }
 
     /** API 29 thermal status if present, plus a best-effort sysfs zone temp (works on API 28). */
@@ -902,10 +904,10 @@ object PerfProbe {
 
     private fun StringBuilder.appendSamples(s: Snapshot) {
         appendLine(); appendLine("=== RUNTIME SAMPLES (${SAMPLE_PERIOD_MS / 1000}s; heap KB) ===")
-        if (s.dropped > 0) appendLine("(+${s.dropped} more samples dropped after reaching MAX_SAMPLES=$MAX_SAMPLES)")
+        if (s.dropped > 0) appendLine("(${s.dropped} intermediate samples omitted; first and latest retained)")
         if (s.samples.isEmpty()) { appendLine("(none)"); return }
         appendRuntimeSummary(s)
-        appendLine("cpuJ = process CPU jiffies used in the interval (no system total on API 28, so not a %; n/a = unreadable).")
+        appendLine("cpuJ = process CPU jiffies since previous retained sample (no system total on API 28, so not a %; n/a = unreadable).")
         appendLine("%-8s %-8s %-8s %-8s %-8s %-4s %-6s %-12s %-7s %-6s %s".format(
             "t(ms)", "javaU", "javaMax", "native", "pss", "gc", "cpuJ", "thermal", "level", "fxMs", "activity"))
         var prevCpu = s.cpuBase
@@ -953,4 +955,16 @@ object PerfProbe {
     }
 
     private const val HOME_ACTIVITY_LABEL = "Home"
+}
+
+/** Conserva punto inicial y tramo final sin hacer crecer memoria en sesiones largas. */
+internal fun <T> addRetainingFirstAndLatest(samples: MutableList<T>, sample: T, limit: Int): Boolean {
+    require(limit >= 2)
+    if (samples.size < limit) {
+        samples.add(sample)
+        return false
+    }
+    samples.removeAt(1)
+    samples.add(sample)
+    return true
 }

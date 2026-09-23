@@ -109,11 +109,12 @@ class CarTelemetryManager(
         // (0x5C) puede no estar soportado por la EDC17 — quedará en UNKNOWN.
         val intakeTemp:          Int     = UNKNOWN_INT,
         val oilTemp:             Int     = UNKNOWN_INT,
-        // Consumo (L/100km). ÚNICA fuente: Torque OBD. La caja G-RZ-PSA65 va por
-        // CAN-B (confort) y es sorda a la telemetría de motor de CAN-C (RPM 0x0B6,
-        // consumo 0x0F7), así que el ordenador de viaje PSA reporta 0/sentinel. Los
-        // PIDs de consumo de Torque son calculados (ff12xx); hash por confirmar con
-        // la captura TORQUE_PIDS. NaN = sin dato.
+        // Consumo (L/100km). Fuente integrada aquí: Torque OBD. RePsaProtocol
+        // también publica instFuelCont en DashBoardInfo, pero la única captura
+        // conservada fue con el coche parado e indicó -0.1 (sentinel); falta
+        // comprobarlo en marcha antes de usarlo como fuente. Los PIDs de consumo
+        // de Torque son calculados (ff12xx); hash por confirmar con la captura
+        // TORQUE_PIDS. NaN = sin dato.
         val instantConsumption:  Float   = UNKNOWN_FLOAT,
         val avgConsumption:      Float   = UNKNOWN_FLOAT,
         // Posición de acelerador (%, PID 0x11) y presión de admisión/MAP (kPa, PID 0x0B).

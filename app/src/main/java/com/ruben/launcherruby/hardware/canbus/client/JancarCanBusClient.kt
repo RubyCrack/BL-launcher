@@ -442,11 +442,13 @@ object JancarCanBusClient {
         )
         val merged = dashboardDiagnostics.updateAndGet { current -> current.merge(update) }
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
-            val diagnostic = merged.toTripLog()
-            val decision = dashboardLogGate.evaluate(diagnostic, now, rawCanLoggingEnabled())
+            // La velocidad procede del mismo DashboardInfo. No usar el valor fusionado:
+            // podría conservar una muestra anterior y falsear la validación de consumo.
+            val decision = dashboardLogGate.evaluate(merged.toTripLog(), now, rawCanLoggingEnabled())
             if (decision.shouldLog) {
                 CanBusDiagnosticLogger.log(
-                    "PSA_TRIP $diagnostic suppressed=${decision.suppressed}"
+                    "PSA_TRIP ${merged.toTripLogWithSample(speed, avgFuel, instFuel)} " +
+                        "suppressed=${decision.suppressed}"
                 )
             }
         }

@@ -28,6 +28,10 @@ internal data class DashboardDiagnosticData(
             "avgFuel=${averageFuel.asDiagnosticLogValue()} " +
             "instFuel=${instantaneousFuel.asDiagnosticLogValue()} " +
             "ambientC=${ambientStored.toAmbientCelsius().asDiagnosticLogValue()}"
+
+    fun toTripLogWithSample(speedKmh: Int, averageFuelSample: Float, instantaneousFuelSample: Float): String =
+        "${toTripLog()} speedKmh=${speedKmh.asDiagnosticLogValue()} " +
+            "avgFuelSample=$averageFuelSample instFuelSample=$instantaneousFuelSample"
 }
 
 internal data class JancarStatusDiagnosticData(

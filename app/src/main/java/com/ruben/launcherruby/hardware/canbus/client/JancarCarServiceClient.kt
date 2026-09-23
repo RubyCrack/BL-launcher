@@ -78,6 +78,7 @@ object JancarCarServiceClient {
     private val reconnectGate = BinderReconnectGate()
     @Volatile private var lastLoggedCanBoxInfo: String = ""
     private val sampleLogGate = ChangedOrHeartbeatGate(ICAR_LOG_HEARTBEAT_MS)
+    private val gearCandidateLogGate = ChangedOrHeartbeatGate(ICAR_LOG_HEARTBEAT_MS)
 
     // ICarCallback.Stub que implementamos nosotros: el CarService transacta contra
     // este Binder para empujar cambios (event-driven) en vez de que sondeemos. Códigos
@@ -237,6 +238,7 @@ object JancarCarServiceClient {
     internal fun resetDiagnosticLogGate() {
         lastLoggedCanBoxInfo = ""
         sampleLogGate.reset()
+        gearCandidateLogGate.reset()
     }
 
     private fun startPolling() {
@@ -281,6 +283,13 @@ object JancarCarServiceClient {
         // independiente del decode PSA sellado, así que puede venir poblada en el C4.
         val batteryVoltage = readExtraState(currentBinder, EXTRA_STATE_BATTERY_VOLTAGE)
             .toBatteryVoltage()
+        // Solo durante captura: comprobar si el extra OEM 3 varía con la marcha.
+        // No se interpreta ni alimenta la telemetría hasta validarlo en el C4.
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            runCatching { readExtraState(currentBinder, EXTRA_STATE_GEAR_CANDIDATE) }
+                .onSuccess { logGearCandidate("getter", it, speed) }
+                .onFailure { logGearCandidate("getter_error:${it.javaClass.simpleName}", null, speed) }
+        }
         val maintenanceDays = previous.maintenanceDays.takeIfKnown()
             ?: readInt(currentBinder, TRANSACTION_GET_MAINTENANCE_DAYS)
         val maintenanceMileage = previous.maintenanceMileage.takeIfKnown()
@@ -433,11 +442,28 @@ object JancarCarServiceClient {
     }
 
     private fun pushExtraState(id: Int, value: Float) {
+        if (id == EXTRA_STATE_GEAR_CANDIDATE) {
+            logGearCandidate("callback", value)
+            return
+        }
         if (id != EXTRA_STATE_BATTERY_VOLTAGE) return
         val volts = value.toBatteryVoltage()
         if (!volts.isFinite()) return
         val now = SystemClock.elapsedRealtime()
         _state.update { it.copy(connected = true, batteryVoltage = volts, lastSampleAtMs = now, lastEvent = "push_battery") }
+    }
+
+    private fun logGearCandidate(source: String, raw: Float?, speedKmh: Int = UNKNOWN_INT) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        val value = raw?.toString() ?: "--"
+        val signature = if (source.startsWith("getter_error:")) "$source:$value" else value
+        val decision = gearCandidateLogGate.evaluate(signature, SystemClock.elapsedRealtime())
+        if (decision.shouldLog) {
+            CanBusDiagnosticLogger.log(
+                "ICAR_GEAR_CANDIDATE source=$source raw=$value " +
+                    "speedKmh=${speedKmh.asLogValue()} suppressed=${decision.suppressed}"
+            )
+        }
     }
 
     // El mapa de puertas está completamente verificado (los 5 bits físicos, ver
@@ -605,6 +631,7 @@ object JancarCarServiceClient {
     private const val REALTIME_RPM = 3
     private const val REALTIME_STEERING = 4
     private const val EXTRA_STATE_BATTERY_VOLTAGE = 0
+    private const val EXTRA_STATE_GEAR_CANDIDATE = 3
     private const val BATTERY_MIN_V = 6f
     private const val BATTERY_MAX_V = 32f
     private const val POLL_INTERVAL_MS = 1_000L
