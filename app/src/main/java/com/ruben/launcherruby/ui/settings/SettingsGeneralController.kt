@@ -2,8 +2,8 @@ package com.ruben.launcherruby.ui.settings
 
 import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -17,7 +17,10 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.crash.AppErrorLog
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.updater.OtaState
+import com.ruben.launcherruby.core.updater.OtaUpdater
 import com.ruben.launcherruby.databinding.TabGeneralAboutBinding
 import com.ruben.launcherruby.databinding.TabGeneralExitBinding
 import com.ruben.launcherruby.databinding.TabGeneralRadioBinding
@@ -27,6 +30,7 @@ import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProces
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 
 class SettingsGeneralController(
@@ -223,12 +227,82 @@ class SettingsGeneralController(
     fun bindUpdate(binding: TabGeneralUpdateBinding) {
         binding.txtVersionInstalada.text = "V: $versionName"
         binding.btnCheckUpdate.setOnClickListener {
-            try {
-                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RubyCrack/BL-launcher/releases")))
-            } catch (e: Exception) {
-                android.util.Log.e("Settings", "Update fail: ${e.message}")
+            activity.lifecycleScope.launch { OtaUpdater.check(activity.applicationContext) }
+        }
+        binding.btnUpdateAction.setOnClickListener {
+            when (OtaUpdater.state.value.phase) {
+                OtaState.Phase.AVAILABLE, OtaState.Phase.PAUSED, OtaState.Phase.ERROR -> {
+                    try {
+                        OtaUpdater.startDownload(activity.applicationContext)
+                    } catch (failure: Exception) {
+                        AlertUtils.show(activity, failure.message ?: "No se pudo iniciar la descarga")
+                    }
+                }
+                OtaState.Phase.DOWNLOADING -> OtaUpdater.pauseDownload(activity.applicationContext)
+                OtaState.Phase.READY -> confirmInstall()
+                else -> Unit
             }
         }
+    }
+
+    fun observeUpdate(binding: TabGeneralUpdateBinding): Job = activity.lifecycleScope.launch {
+        OtaUpdater.restoreVerifiedApk(activity.applicationContext)
+        OtaUpdater.state.collect { state ->
+            binding.txtUpdateStatus.text = state.message
+            binding.btnCheckUpdate.isEnabled = state.phase != OtaState.Phase.CHECKING &&
+                state.phase != OtaState.Phase.DOWNLOADING
+            binding.btnCheckUpdate.alpha = if (binding.btnCheckUpdate.isEnabled) 1f else 0.5f
+            binding.updateProgress.visibility =
+                if (state.phase == OtaState.Phase.DOWNLOADING || state.phase == OtaState.Phase.PAUSED)
+                    View.VISIBLE else View.GONE
+            binding.updateProgress.progress = state.progress
+            binding.txtUpdateNotes.visibility =
+                if (state.release != null) View.VISIBLE else View.GONE
+            binding.txtUpdateNotes.text = state.release?.notes
+                ?.lineSequence()?.filterNot { it.trim().startsWith("versionCode:", ignoreCase = true) }
+                ?.joinToString("\n")?.trim()?.take(1200).orEmpty()
+            val action = when (state.phase) {
+                OtaState.Phase.AVAILABLE -> "DESCARGAR"
+                OtaState.Phase.DOWNLOADING -> "PAUSAR"
+                OtaState.Phase.PAUSED -> "REANUDAR"
+                OtaState.Phase.READY -> "INSTALAR"
+                OtaState.Phase.ERROR -> if (state.release != null) "REINTENTAR" else null
+                else -> null
+            }
+            binding.btnUpdateAction.visibility = if (action == null) View.GONE else View.VISIBLE
+            binding.btnUpdateAction.text = action
+        }
+    }
+
+    private fun confirmInstall() {
+        val health = LauncherEventBus.health.value
+        val gpsFresh = SystemClock.elapsedRealtime() - health.lastGpsFixAtMs < 5_000L
+        if (gpsFresh && health.lastGpsSpeedKmh > 2) {
+            AlertUtils.show(activity, "Detén el vehículo antes de instalar")
+            return
+        }
+        showTrackedDialog(
+            AlertDialog.Builder(activity)
+                .setTitle("Instalar actualización")
+                .setMessage("Instala solo con el vehículo estacionado. Android pedirá confirmar la instalación.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Continuar") { _, _ ->
+                    activity.lifecycleScope.launch {
+                        try {
+                            val apk = OtaUpdater.verifiedApk(activity.applicationContext)
+                            if (apk == null) {
+                                AlertUtils.show(activity, "APK no válido. Vuelve a comprobar la actualización")
+                            } else if (!OtaUpdater.canInstall(activity)) {
+                                activity.startActivity(OtaUpdater.unknownSourcesIntent(activity))
+                            } else {
+                                activity.startActivity(OtaUpdater.installIntent(activity, apk))
+                            }
+                        } catch (failure: Exception) {
+                            AlertUtils.show(activity, failure.message ?: "No se pudo abrir el instalador")
+                        }
+                    }
+                }
+        )
     }
 
     fun bindExit(binding: TabGeneralExitBinding) {

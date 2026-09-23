@@ -48,7 +48,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Abre las releases de GitHub en el navegador"
+                    android:text="Canal estable · GitHub Releases"
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/montserrat"
@@ -74,6 +74,55 @@
                 android:clickable="true"
                 android:focusable="true"/>
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/txtUpdateStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Pulsa COMPROBAR para buscar una versión estable."
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:fontFamily="@font/montserrat"
+            android:includeFontPadding="false"
+            android:layout_marginTop="12dp" />
+
+        <ProgressBar
+            android:id="@+id/updateProgress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="6dp"
+            android:max="100"
+            android:layout_marginTop="12dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/txtUpdateNotes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#AAFFFFFF"
+            android:textSize="14sp"
+            android:fontFamily="@font/montserrat"
+            android:includeFontPadding="false"
+            android:layout_marginTop="12dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btnUpdateAction"
+            android:layout_width="wrap_content"
+            android:layout_height="56dp"
+            android:minWidth="128dp"
+            android:layout_marginTop="20dp"
+            android:gravity="center"
+            android:paddingHorizontal="20dp"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:fontFamily="@font/montserrat"
+            android:textStyle="bold"
+            android:includeFontPadding="false"
+            android:background="@drawable/bg_action_btn"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone" />
 
     </LinearLayout>
 </ScrollView>

@@ -108,9 +108,13 @@ internal class SettingsSystemSectionController(
     }
 
     private fun showUpdate(container: FrameLayout) {
-        tabHost.show(container, "gen_update", R.layout.tab_general_update) { view ->
-            generalController.bindUpdate(TabGeneralUpdateBinding.bind(view))
-        }
+        tabHost.show(
+            container,
+            "gen_update",
+            R.layout.tab_general_update,
+            onShow = { view -> generalController.observeUpdate(TabGeneralUpdateBinding.bind(view)) },
+            init = { view -> generalController.bindUpdate(TabGeneralUpdateBinding.bind(view)) }
+        )
     }
 
     private fun showActions(container: FrameLayout) {
