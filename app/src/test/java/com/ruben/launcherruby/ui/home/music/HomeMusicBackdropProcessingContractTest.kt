@@ -42,12 +42,12 @@ class HomeMusicBackdropProcessingContractTest {
         assertTrue(musicBackdrop.contains("Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)"))
         assertTrue(musicBackdrop.contains("ColorMatrixColorFilter"))
         assertTrue(musicBackdrop.contains("setSaturation(0.85f)"))
-        assertTrue(musicBackdrop.contains("canvas.drawColor(0x66000000)"))
+        assertTrue(musicBackdrop.contains("canvas.drawColor(0xB3000000.toInt())"))
         assertTrue(musicBackdrop.contains("copy(Bitmap.Config.ARGB_8888, false)"))
     }
 
     @Test
-    fun musicBackdropDoesNotRotateOrExposeAuraOutputBuffers() {
+    fun musicBackdropDoesNotRotateOrExposeSharedOutputBuffers() {
         val musicBackdrop = extractKotlinBlock(blurUtils, "fun createMusicBackdrop(")
 
         assertFalse(musicBackdrop.contains("outputBitmaps"))
@@ -111,18 +111,12 @@ class HomeMusicBackdropProcessingContractTest {
 
     @Test
     fun blurReleaseUsesProcessLifetimeDefaultDispatcherAndExistingLock() {
-        val visualEffects = File(
-            "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtVisualEffectsController.kt"
-        ).readText()
-
         assertTrue(blurUtils.contains("BlurOperationDispatcher("))
         assertTrue(blurUtils.contains("dispatcher = DispatcherProvider.default"))
         assertTrue(blurUtils.contains("fun releaseAsync()"))
         assertTrue(blurUtils.contains("operationDispatcher.requestRelease()"))
         assertTrue(blurUtils.contains("synchronized(lock)"))
         assertTrue(controller.contains("BlurUtils.operationDispatcher.submit("))
-        assertTrue(visualEffects.contains("blurOperations.submit("))
-        assertTrue(visualEffects.contains("BlurUtils.operationDispatcher"))
     }
 
     private fun File.readTextOrEmpty(): String = if (exists()) readText() else ""

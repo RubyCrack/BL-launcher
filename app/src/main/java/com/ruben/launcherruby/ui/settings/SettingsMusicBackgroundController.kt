@@ -8,6 +8,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.home.music.MusicBackgroundStylePolicy
@@ -178,7 +179,7 @@ internal class SettingsMusicBackgroundController(
         updateCanvasAvailability(binding)
     }
 
-    private fun refreshCanvasPresentation(binding: TabFeaturesMusicBinding) {
+    fun refreshCanvasPresentation(binding: TabFeaturesMusicBinding) {
         updateCanvasBackgroundSelection(
             binding,
             profilePrefs.getBoolean(
@@ -206,11 +207,23 @@ internal class SettingsMusicBackgroundController(
             Prefs.Key.MUSIC_CANVAS_BACKGROUND,
             Prefs.Default.MUSIC_CANVAS_BACKGROUND
         )
+        val motionEnabled = MotionSettingsManager.config(profilePrefs).canvas
+        val pausedReason = MusicCanvasStatusPolicy.pausedReason(
+            storedOn = canvasEnabled,
+            backgroundAvailable = canvasAvailable,
+            motionEnabled = motionEnabled
+        )
+        binding.txtMusicCanvasStatus.visibility = if (pausedReason == null) View.GONE else View.VISIBLE
+        when (pausedReason) {
+            MusicCanvasPausedReason.BACKGROUND -> binding.txtMusicCanvasStatus.setText(R.string.music_canvas_waiting_background)
+            MusicCanvasPausedReason.MOTION -> binding.txtMusicCanvasStatus.setText(R.string.music_canvas_paused_motion)
+            null -> binding.txtMusicCanvasStatus.text = null
+        }
         val intensityAvailable = MusicBackgroundStylePolicy.areCanvasControlsEnabled(
             profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE),
             musicBackgroundStyle(),
             canvasEnabled
-        )
+        ) && motionEnabled
         setEnabledRecursive(binding.rowMusicCanvasBackground, canvasAvailable)
         binding.rowMusicCanvasBackground.alpha = if (canvasAvailable) 1f else 0.42f
         setEnabledRecursive(binding.rowMusicCanvasIntensity, intensityAvailable)

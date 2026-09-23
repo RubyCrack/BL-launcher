@@ -132,13 +132,13 @@ class RadioWaveView @JvmOverloads constructor(
     private var pendingVisualizerFrame = false
     private val visualizerFrameRunnable = Runnable {
         pendingVisualizerFrame = false
-        if (mode == Mode.VISUALIZER && isShown) invalidate()
+        if (mode == Mode.VISUALIZER && isRenderingVisible()) invalidate()
     }
 
     private var isThermalGlowEnabled = true
 
     private val simRunnable: Runnable = Runnable {
-        if (mode != Mode.SIMULATED || !isShown) return@Runnable
+        if (mode != Mode.SIMULATED || !isRenderingVisible()) return@Runnable
         val now = SystemClock.uptimeMillis()
         val elapsed = if (lastSimFrameTime == 0L) frameIntervalMs else now - lastSimFrameTime
         if (elapsed >= frameIntervalMs) {
@@ -183,10 +183,10 @@ class RadioWaveView @JvmOverloads constructor(
         lastDrawTime = 0L
         lastSimFrameTime = 0L
         cancelPendingVisualizerFrame()
-        if (mode == Mode.SIMULATED && isShown) {
+        if (mode == Mode.SIMULATED && isRenderingVisible()) {
             removeCallbacks(simRunnable)
             post(simRunnable)
-        } else if (mode == Mode.VISUALIZER && isShown) {
+        } else if (mode == Mode.VISUALIZER && isRenderingVisible()) {
             invalidate()
         }
     }
@@ -296,7 +296,6 @@ class RadioWaveView @JvmOverloads constructor(
                 false,
                 true
             )
-            v.enabled  = true
             visualizer = v
             localVisualizer = null
             mode       = Mode.VISUALIZER
@@ -310,15 +309,12 @@ class RadioWaveView @JvmOverloads constructor(
             iniciar()
         }
         visibility = VISIBLE
+        syncRenderingVisibility()
     }
 
     fun iniciar() {
         if (mode == Mode.SIMULATED) {
             visibility = VISIBLE
-            if (isShown) {
-                removeCallbacks(simRunnable)
-                post(simRunnable)
-            }
             return
         }
 
@@ -329,7 +325,7 @@ class RadioWaveView @JvmOverloads constructor(
         lastSimFrameTime = 0L
         visibility       = VISIBLE
 
-        post(simRunnable)
+        syncRenderingVisibility()
     }
 
     fun detener() {
@@ -346,9 +342,23 @@ class RadioWaveView @JvmOverloads constructor(
 
     // ── Ciclo de vida ─────────────────────────────────────────────────────
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        syncRenderingVisibility()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        syncRenderingVisibility()
+    }
+
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        val visible = visibility == VISIBLE
+        syncRenderingVisibility()
+    }
+
+    private fun syncRenderingVisibility() {
+        val visible = isRenderingVisible()
         when (mode) {
             Mode.SIMULATED  -> {
                 removeCallbacks(simRunnable)
@@ -358,7 +368,14 @@ class RadioWaveView @JvmOverloads constructor(
                 }
             }
             Mode.VISUALIZER -> {
-                runCatching { visualizer?.enabled = visible }
+                val captureError = runCatching {
+                    visualizer?.let { if (it.enabled != visible) it.enabled = visible }
+                }.exceptionOrNull()
+                if (captureError != null) {
+                    Log.w(TAG, "Visualizer visibility update failed, using simulated mode", captureError)
+                    iniciar()
+                    return
+                }
                 if (!visible) cancelPendingVisualizerFrame()
             }
             Mode.STOPPED    -> Unit
@@ -475,9 +492,12 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     private fun safePostInvalidate() {
-        if (!isShown) return
+        if (!isRenderingVisible()) return
         postInvalidate()
     }
+
+    private fun isRenderingVisible(): Boolean =
+        isAttachedToWindow && windowVisibility == VISIBLE && isShown
 
     private fun scheduleNextVisualizerFrame(now: Long) {
         if (pendingVisualizerFrame) return

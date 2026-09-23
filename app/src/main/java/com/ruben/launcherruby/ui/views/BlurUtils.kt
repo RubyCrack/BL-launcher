@@ -16,8 +16,7 @@ import android.util.Log
 import com.ruben.launcherruby.core.events.DispatcherProvider
 
 /**
- * BlurUtils — Creador de auras de alto rendimiento (Glassmorphism)
- * Usa RenderScript para Android 9.
+ * BlurUtils — desenfoque del fondo musical con RenderScript en Android 9.
  */
 object BlurUtils {
     private val lock = Any()
@@ -32,19 +31,11 @@ object BlurUtils {
     private var allocIn: Allocation? = null
     private var allocOut: Allocation? = null
     private var cachedDownscaled: Bitmap? = null
-    
-    // Double-buffering para los bitmaps de salida y engañar a setImageBitmap
-    private val auraBufferState = BlurAuraBufferState()
-    private var outputBitmaps: Array<Bitmap>? = null
 
     /**
-     * Solicita fuera de Main la liberacion del contexto RenderScript y de los bitmaps cacheados.
+     * Solicita fuera de Main la liberacion del contexto RenderScript y del bitmap cacheado.
      * El dispatcher vive con el proceso y comparte una cola FIFO con todos los productores. La
      * liberacion queda detras del trabajo ya iniciado y delante de cualquier solicitud posterior.
-     *
-     * NO recicla los outputBitmaps: uno puede estar mostrándose en un ImageView (reciclarlo
-     * provocaría "trying to use a recycled bitmap"). Soltamos la referencia y deja que el GC
-     * lo libere cuando el view deje de usarlo.
      */
     fun releaseAsync() {
         operationDispatcher.requestRelease()
@@ -54,30 +45,6 @@ object BlurUtils {
         synchronized(lock) {
             releaseRenderScriptResources()
             cachedDownscaled = null
-            outputBitmaps = null
-            auraBufferState.reset()
-        }
-    }
-
-    internal fun createGlassmorphismAura(context: Context, original: Bitmap): Bitmap? {
-        if (original.width == 0 || original.height == 0) return null
-
-        synchronized(lock) {
-            val downscaled = prepareDownscaled(original)
-            val outputs = auraOutputBuffers()
-            try {
-                return createGlassmorphismAuraOutput(context, downscaled, outputs)
-            } catch (e: Exception) {
-                Log.w(TAG, "RenderScript blur failed; using unblurred fallback", e)
-                return downscaled.copy(Bitmap.Config.ARGB_8888, false)
-            }
-        }
-    }
-
-    internal fun markGlassmorphismAuraPresented(aura: Bitmap) {
-        synchronized(lock) {
-            val index = outputBitmaps?.indexOfFirst { it === aura } ?: -1
-            if (index >= 0) auraBufferState.markPresented(index)
         }
     }
 
@@ -97,7 +64,7 @@ object BlurUtils {
                     colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.85f) })
                 }
                 canvas.drawBitmap(blurredPrivate, 0f, 0f, paint)
-                canvas.drawColor(0x66000000)
+                canvas.drawColor(0xB3000000.toInt())
                 privateBackdrop.copy(Bitmap.Config.ARGB_8888, false)
             } catch (e: Exception) {
                 Log.w(TAG, "RenderScript blur failed; music backdrop unavailable", e)
@@ -113,24 +80,6 @@ object BlurUtils {
             }
         Canvas(downscaled).drawBitmap(original, null, RectF(0f, 0f, 64f, 64f), SCALE_PAINT)
         return downscaled
-    }
-
-    private fun auraOutputBuffers(): Array<Bitmap> = outputBitmaps
-            ?: Array(2) { Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888) }.also {
-                outputBitmaps = it
-            }
-
-    private fun createGlassmorphismAuraOutput(
-        context: Context,
-        downscaled: Bitmap,
-        outputs: Array<Bitmap>
-    ): Bitmap {
-        ensureRenderScript(context, downscaled)
-
-        val currentOutput = outputs[auraBufferState.nextCandidateIndex()]
-        renderBlur(downscaled)
-        checkNotNull(allocOut).copyTo(currentOutput)
-        return currentOutput
     }
 
     private fun ensureRenderScript(context: Context, downscaled: Bitmap) {

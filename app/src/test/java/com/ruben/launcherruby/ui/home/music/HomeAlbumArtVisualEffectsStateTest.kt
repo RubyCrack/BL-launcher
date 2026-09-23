@@ -9,33 +9,6 @@ import org.junit.Test
 class HomeAlbumArtVisualEffectsStateTest {
 
     @Test
-    fun newerAuraInvalidatesPreviousTicket() {
-        val state = HomeAlbumArtVisualEffectsState()
-        val stale = requireNotNull(state.beginAura(ArtworkIdentity(1, 1)))
-        val current = requireNotNull(state.beginAura(ArtworkIdentity(2, 1)))
-
-        assertFalse(state.isCurrent(stale))
-        assertTrue(state.isCurrent(current))
-    }
-
-    @Test
-    fun cancellingSlotInvalidatesOnlyThatSlot() {
-        val state = HomeAlbumArtVisualEffectsState()
-        val aura = requireNotNull(state.beginAura(ArtworkIdentity(1, 1)))
-        val palette = state.beginPalette(ArtworkIdentity(1, 1)) as HomeAlbumArtPaletteRequest.Start
-
-        state.cancel(HomeAlbumArtVisualEffectSlot.AURA)
-
-        assertFalse(state.isCurrent(aura))
-        assertTrue(state.isCurrent(palette.ticket))
-
-        state.cancel(HomeAlbumArtVisualEffectSlot.PALETTE)
-
-        assertFalse(state.isCurrent(palette.ticket))
-        assertFalse(state.completePalette(palette.ticket, HomePaletteExtractor.Result(1, 2, null)))
-    }
-
-    @Test
     fun completedPaletteIsReturnedFromSingleEntryCache() {
         val state = HomeAlbumArtVisualEffectsState()
         val identity = ArtworkIdentity(1, 1)
@@ -57,12 +30,12 @@ class HomeAlbumArtVisualEffectsStateTest {
         val result = HomePaletteExtractor.Result(1, 2, null)
         val palette = state.beginPalette(identity) as HomeAlbumArtPaletteRequest.Start
         state.completePalette(palette.ticket, result)
-        val aura = requireNotNull(state.beginAura(identity))
+        val pending = state.beginPalette(ArtworkIdentity(2, 1)) as HomeAlbumArtPaletteRequest.Start
 
         state.onPause()
         state.onResume()
 
-        assertFalse(state.isCurrent(aura))
+        assertFalse(state.isCurrent(pending.ticket))
         assertEquals(HomeAlbumArtPaletteRequest.Cached(result), state.beginPalette(identity))
     }
 
@@ -77,7 +50,6 @@ class HomeAlbumArtVisualEffectsStateTest {
         assertTrue(state.beginPalette(identity) is HomeAlbumArtPaletteRequest.Start)
 
         state.onDestroy()
-        assertNull(state.beginAura(identity))
         assertEquals(HomeAlbumArtPaletteRequest.Rejected, state.beginPalette(identity))
     }
 
@@ -87,13 +59,12 @@ class HomeAlbumArtVisualEffectsStateTest {
         val identity = ArtworkIdentity(1, 1)
         val palette = state.beginPalette(identity) as HomeAlbumArtPaletteRequest.Start
         state.completePalette(palette.ticket, HomePaletteExtractor.Result(1, 2, null))
-        val aura = requireNotNull(state.beginAura(identity))
+        val pending = state.beginPalette(ArtworkIdentity(2, 1)) as HomeAlbumArtPaletteRequest.Start
 
         state.onDestroy()
         state.onResume()
 
-        assertFalse(state.isCurrent(aura))
-        assertNull(state.beginAura(identity))
+        assertFalse(state.isCurrent(pending.ticket))
         assertEquals(HomeAlbumArtPaletteRequest.Rejected, state.beginPalette(identity))
         assertNull(state.privateField("cachedIdentity"))
         assertNull(state.privateField("cachedPalette"))

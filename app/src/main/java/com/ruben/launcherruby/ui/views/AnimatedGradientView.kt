@@ -256,7 +256,7 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (changedView === this) recomputarAnimador()
+        recomputarAnimador()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -306,7 +306,7 @@ class AnimatedGradientView @JvmOverloads constructor(
                 animationDesired = animadorDeseado,
                 attachedToWindow = isAttachedToWindow,
                 windowVisible = windowVisibility == VISIBLE,
-                viewVisible = visibility == VISIBLE
+                viewVisible = isShown
             )
         )
     }

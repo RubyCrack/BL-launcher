@@ -15,7 +15,6 @@ internal class HomeMusicStateCoordinator(
         val updateProgress: (MusicState) -> Unit,
         val updateAnimatedBackground: () -> Unit,
         val updateModes: (MusicState) -> Unit,
-        val updateGlow: (MusicState) -> Unit,
         val updateVinyl: (MusicState) -> Unit,
         val updateCruisePanel: (MusicState) -> Unit,
         val recordControlsLayout: (MusicState) -> Unit
@@ -46,7 +45,6 @@ internal class HomeMusicStateCoordinator(
         output.updateProgress(state)
         output.updateAnimatedBackground()
         output.updateModes(state)
-        output.updateGlow(state)
         output.updateVinyl(state)
         output.updateCruisePanel(state)
         output.recordControlsLayout(state)

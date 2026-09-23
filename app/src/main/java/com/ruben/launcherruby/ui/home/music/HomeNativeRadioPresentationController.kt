@@ -72,12 +72,6 @@ private class AndroidHomeNativeRadioPresentationViewPort(
             visibility = if (active && text.isNullOrBlank()) View.GONE else View.VISIBLE
             alpha = 1f
         }
-        views.albumGlowView?.apply {
-            animate().cancel()
-            visibility = if (active) View.GONE else View.VISIBLE
-            alpha = 0f
-        }
-
         restoreTextDefaults()
         resizeRadioWave(active, isCard)
     }

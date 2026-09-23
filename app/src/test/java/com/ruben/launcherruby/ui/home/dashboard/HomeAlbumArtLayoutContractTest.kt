@@ -82,39 +82,8 @@ class HomeAlbumArtLayoutContractTest {
             "cachePaletteResult",
             "paletteSolicitadaKey"
         ).forEach { removed -> assertFalse(controller.contains(removed)) }
-        assertTrue(controller.contains("visualEffectsController.requestAura("))
         assertTrue(controller.contains("visualEffectsController.requestPalette("))
         assertTrue(controller.contains("private fun aplicarPaletteResult("))
-    }
-
-    @Test
-    fun albumArtControllerPreservesAuraDelegationGatesAndCallbacks() {
-        val aura = kotlinBlock(controllerSource(), "private fun aplicarEfectoAura(")
-
-        assertKotlinContains(
-            aura,
-            """
-                if (
-                    presentationLifecycle.allowsDecorativeWork &&
-                    decorativeEffectsAllowed() &&
-                    prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC &&
-                    prefsCache.motion.glow
-                ) {
-                    visualEffectsController.requestAura(
-                        identity = artworkIdentity(bitmap),
-                        produce = { BlurUtils.createGlassmorphismAura(appContext, bitmap) },
-                        canDeliver = { presentationLifecycle.allowsDecorativeWork },
-                        onReady = { blurred ->
-                            views.albumGlowView?.setImageBitmap(blurred)
-                            BlurUtils.markGlassmorphismAuraPresented(blurred)
-                        }
-                    )
-                } else {
-                    visualEffectsController.cancelAura()
-                    views.albumGlowView?.setImageDrawable(null)
-                }
-            """.trimIndent()
-        )
     }
 
     @Test

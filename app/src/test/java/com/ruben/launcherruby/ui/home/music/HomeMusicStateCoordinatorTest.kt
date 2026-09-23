@@ -21,7 +21,7 @@ class HomeMusicStateCoordinatorTest {
         assertEquals(
             listOf(
                 "controls", "nativeRadio", "wave", "icon", "progress", "background",
-                "modes", "glow", "vinyl", "cruise", "diagnostic"
+                "modes", "vinyl", "cruise", "diagnostic"
             ),
             events
         )
@@ -42,7 +42,7 @@ class HomeMusicStateCoordinatorTest {
         val paused = state.copy(reproduciendo = false)
         coordinator.onMusicStateChanged(paused, 10L, allowRadioWave = true)
         coordinator.onMusicStateChanged(paused, 11L, allowRadioWave = true)
-        assertEquals(22, events.size)
+        assertEquals(20, events.size)
         assertSame(paused, coordinator.currentState)
         assertEquals(11L, coordinator.lastTimestampMs)
     }
@@ -59,7 +59,6 @@ class HomeMusicStateCoordinatorTest {
         updateProgress = { events += "progress" },
         updateAnimatedBackground = { events += "background" },
         updateModes = { events += "modes" },
-        updateGlow = { events += "glow" },
         updateVinyl = { events += "vinyl" },
         updateCruisePanel = { events += "cruise" },
         recordControlsLayout = { events += "diagnostic" }

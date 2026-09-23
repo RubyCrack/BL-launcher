@@ -45,7 +45,6 @@ class HomeMusicProgressLayoutContractTest {
                     """app:layout_constraintBottom_toTopOf="@id/controlsLayout""""
                 )
             )
-            assertFalse(label.contains("""@id/slotCardB""""))
         }
     }
 

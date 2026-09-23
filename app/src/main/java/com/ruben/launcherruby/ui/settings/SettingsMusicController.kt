@@ -34,6 +34,10 @@ class SettingsMusicController(
         waveController.bind(binding)
     }
 
+    fun onShow(binding: TabFeaturesMusicBinding) {
+        backgroundController.refreshCanvasPresentation(binding)
+    }
+
     fun dismissDialogs() {
         var firstFailure: RuntimeException? = null
         try {

@@ -1,8 +1,5 @@
 package com.ruben.launcherruby.ui.home.music
 
-import android.graphics.Bitmap
-import com.ruben.launcherruby.ui.views.BlurOperationDispatcher
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,52 +19,6 @@ import java.util.concurrent.Executors
 import kotlin.coroutines.CoroutineContext
 
 class HomeAlbumArtVisualEffectsControllerTest {
-
-    @Test fun queuedObsoleteAuraProducerCannotEnterBlurWork() = runBlocking {
-        val blurDispatcher = QueuedDispatcher()
-        val blurOperations = BlurOperationDispatcher(blurDispatcher) {}
-        val mutations = mutableListOf<String>()
-        val controller = controller(blurOperations = blurOperations)
-
-        controller.requestAura(
-            identity = ArtworkIdentity(1, 1),
-            produce = { mutations += "obsolete"; null },
-            canDeliver = { true },
-            onReady = {}
-        )
-        controller.requestAura(
-            identity = ArtworkIdentity(2, 1),
-            produce = { mutations += "current"; null },
-            canDeliver = { true },
-            onReady = {}
-        )
-
-        blurDispatcher.runAll()
-
-        assertEquals(listOf("current"), mutations)
-    }
-
-    @Test fun replacingAuraCancelsPreviousProducer() = runBlocking {
-        val suspended = CompletableDeferred<Bitmap?>()
-        var cancelled = false
-        val controller = controller()
-
-        controller.requestAura(
-            identity = ArtworkIdentity(1, 1),
-            produce = { try { suspended.await() } finally { cancelled = true } },
-            canDeliver = { true },
-            onReady = {}
-        )
-        controller.requestAura(
-            identity = ArtworkIdentity(2, 1),
-            produce = { null },
-            canDeliver = { true },
-            onReady = {}
-        )
-        yield()
-
-        assertTrue(cancelled)
-    }
 
     @Test fun paletteCacheAvoidsSecondExtraction() = runBlocking {
         var extractions = 0
@@ -278,73 +229,6 @@ class HomeAlbumArtVisualEffectsControllerTest {
         assertEquals(expected.message, actual.message)
     }
 
-    @Test fun fatalAuraFailureIsReportedWithoutStoppingSerializedBlurWork() = runBlocking {
-        val blurDispatcher = QueuedDispatcher()
-        val events = mutableListOf<String>()
-        val reported = CompletableDeferred<Throwable>()
-        val blurOperations = BlurOperationDispatcher(blurDispatcher) {}
-        val expected = AssertionError("aura-fatal")
-        val controller = controller(
-            blurOperations = blurOperations,
-            operationFailureReporter = { reported.complete(it) }
-        )
-
-        controller.requestAura(
-            identity = ArtworkIdentity(1, 1),
-            produce = { throw expected },
-            canDeliver = { true },
-            onReady = {}
-        )
-        blurOperations.submit(onFailure = { throw it }) { events += "next" }
-
-        blurDispatcher.runAll()
-
-        val actual = reported.await()
-        assertTrue(actual is AssertionError)
-        assertEquals(expected.message, actual.message)
-        assertEquals(listOf("next"), events)
-    }
-
-    @Test fun fatalAuraFailureIsReportedWhenLifecycleScopeIsAlreadyCancelled() = runBlocking {
-        val blurDispatcher = QueuedDispatcher()
-        val reported = CompletableDeferred<Throwable>()
-        val lifecycleJob = SupervisorJob().apply { cancel() }
-        val expected = AssertionError("post-destroy-fatal")
-        val controller = controller(
-            scope = CoroutineScope(lifecycleJob + Dispatchers.Unconfined),
-            blurOperations = BlurOperationDispatcher(blurDispatcher) {},
-            operationFailureReporter = { reported.complete(it) }
-        )
-
-        controller.requestAura(
-            identity = ArtworkIdentity(1, 1),
-            produce = { throw expected },
-            canDeliver = { true },
-            onReady = {}
-        )
-        blurDispatcher.runAll()
-
-        assertTrue(reported.isCompleted)
-        val actual = reported.await()
-        assertTrue(actual is AssertionError)
-        assertEquals(expected.message, actual.message)
-    }
-
-    @Test fun cancellationExceptionDoesNotDeliverAura() = runBlocking {
-        val delivered = mutableListOf<Bitmap>()
-        val controller = controller()
-
-        controller.requestAura(
-            identity = ArtworkIdentity(1, 1),
-            produce = { throw CancellationException("cancelled") },
-            canDeliver = { true },
-            onReady = delivered::add
-        )
-        yield()
-
-        assertTrue(delivered.isEmpty())
-    }
-
     @Test fun destroyRejectsLaterPaletteRequests() = runBlocking {
         var extractions = 0
         val controller = controller()
@@ -363,15 +247,11 @@ class HomeAlbumArtVisualEffectsControllerTest {
     private fun controller(
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         workerDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
-        deliveryDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
-        blurOperations: BlurOperationDispatcher = BlurOperationDispatcher(Dispatchers.Unconfined) {},
-        operationFailureReporter: (Throwable) -> Unit = { throw it }
+        deliveryDispatcher: CoroutineDispatcher = Dispatchers.Unconfined
     ) = HomeAlbumArtVisualEffectsController(
         scope = scope,
         workerDispatcher = workerDispatcher,
-        deliveryDispatcher = deliveryDispatcher,
-        blurOperations = blurOperations,
-        operationFailureReporter = operationFailureReporter
+        deliveryDispatcher = deliveryDispatcher
     )
 
     private class QueuedDispatcher : CoroutineDispatcher() {

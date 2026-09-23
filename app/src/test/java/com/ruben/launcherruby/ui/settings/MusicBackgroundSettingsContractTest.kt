@@ -11,6 +11,12 @@ class MusicBackgroundSettingsContractTest {
     private val backgroundController = File(
         "src/main/java/com/ruben/launcherruby/ui/settings/SettingsMusicBackgroundController.kt"
     ).readText()
+    private val musicController = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsMusicController.kt"
+    ).readText()
+    private val functionsSection = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsFunctionsSectionController.kt"
+    ).readText()
 
     @Test
     fun widgetBackgroundSelectorUsesTheSharedSegmentStyle() {
@@ -96,6 +102,16 @@ class MusicBackgroundSettingsContractTest {
         assertContainsOnce(availability, "val intensityAvailable = MusicBackgroundStylePolicy.areCanvasControlsEnabled(profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE), musicBackgroundStyle(), canvasEnabled)")
         assertContainsOnce(availability, "setEnabledRecursive(binding.rowMusicCanvasBackground, canvasAvailable)")
         assertContainsOnce(availability, "setEnabledRecursive(binding.rowMusicCanvasIntensity, intensityAvailable)")
+    }
+
+    @Test
+    fun cachedMusicTabExplainsWhenStoredCanvasCannotAnimate() {
+        assertTrue(layout.contains("android:id=\"@+id/txtMusicCanvasStatus\""))
+        assertTrue(backgroundController.contains("MotionSettingsManager.config(profilePrefs).canvas"))
+        assertTrue(backgroundController.contains("MusicCanvasStatusPolicy.pausedReason("))
+        assertTrue(backgroundController.contains(") && motionEnabled"))
+        assertTrue(musicController.contains("backgroundController.refreshCanvasPresentation(binding)"))
+        assertTrue(functionsSection.contains("musicController.onShow(TabFeaturesMusicBinding.bind(view))"))
     }
 
     @Test

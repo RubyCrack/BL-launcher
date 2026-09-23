@@ -29,65 +29,35 @@ class BlurOperationDispatcherTest {
     }
 
     @Test
-    fun cancelledQueuedAuraCannotMutateAndReleaseWaitsForRunningNonCooperativeWork() =
-        runBlocking {
-            val dispatcher = QueuedDispatcher()
-            val events = mutableListOf<String>()
-            val started = CompletableDeferred<Unit>()
-            val finish = CompletableDeferred<Unit>()
-            val buffers = arrayOf("free", "visible")
-            val auraBuffers = BlurAuraBufferState().apply { markPresented(1) }
-            val operations = BlurOperationDispatcher(dispatcher) { events += "release" }
+    fun cancelledQueuedWorkDoesNotMutateAndReleaseWaitsForRunningWork() = runBlocking {
+        val dispatcher = QueuedDispatcher()
+        val events = mutableListOf<String>()
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val operations = BlurOperationDispatcher(dispatcher) { events += "release" }
 
-            val stale = operations.submit(onFailure = { throw it }) {
-                val candidate = auraBuffers.nextCandidateIndex()
-                events += "stale-start"
-                withContext(NonCancellable) {
-                    started.complete(Unit)
-                    finish.await()
-                    buffers[candidate] = "stale"
-                    events += "stale-finish"
-                }
-                ensureActive()
-                auraBuffers.markPresented(candidate)
+        val stale = operations.submit(onFailure = { throw it }) {
+            events += "stale-start"
+            withContext(NonCancellable) {
+                started.complete(Unit)
+                finish.await()
+                events += "stale-finish"
             }
-            dispatcher.runNext()
-            started.await()
-
-            stale.cancel()
-            operations.submit(onFailure = { throw it }) {
-                events += "obsolete-mutation"
-            }.cancel()
-            operations.requestRelease()
-            operations.submit(onFailure = { throw it }) {
-                val candidate = auraBuffers.nextCandidateIndex()
-                events += "fresh-start"
-                assertEquals(0, candidate)
-                assertEquals("visible", buffers[1])
-                buffers[candidate] = "fresh"
-                auraBuffers.markPresented(candidate)
-                events += "fresh-presented"
-            }
-
-            assertEquals(listOf("stale-start"), events)
-
-            finish.complete(Unit)
-            dispatcher.runAll()
-
-            assertEquals(
-                listOf(
-                    "stale-start",
-                    "stale-finish",
-                    "release",
-                    "fresh-start",
-                    "fresh-presented"
-                ),
-                events
-            )
-            assertEquals("fresh", buffers[0])
-            assertEquals("visible", buffers[1])
-            assertEquals(1, auraBuffers.nextCandidateIndex())
+            ensureActive()
+            events += "stale-presented"
         }
+        dispatcher.runNext()
+        started.await()
+
+        stale.cancel()
+        operations.submit(onFailure = { throw it }) { events += "obsolete-mutation" }.cancel()
+        operations.requestRelease()
+        operations.submit(onFailure = { throw it }) { events += "fresh" }
+
+        finish.complete(Unit)
+        dispatcher.runAll()
+        assertEquals(listOf("stale-start", "stale-finish", "release", "fresh"), events)
+    }
 
     @Test
     fun adjacentReleaseRequestsCoalesceButWorkPreservesRequestOrder() {

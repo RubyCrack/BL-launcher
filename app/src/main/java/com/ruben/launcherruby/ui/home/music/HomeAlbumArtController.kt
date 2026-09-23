@@ -26,7 +26,7 @@ import com.ruben.launcherruby.ui.home.HomeViews
  * HomeAlbumArtController — gestiona el ciclo de vida de la carátula musical.
  *
  * Extraído de HomeActivity (paso 3 del troceado) para aislar la publicación y presentación de
- * carátula. El trabajo/cache de aura y Palette pertenece a [HomeAlbumArtVisualEffectsController],
+ * carátula. El trabajo/cache de Palette pertenece a [HomeAlbumArtVisualEffectsController],
  * el backdrop a [HomeMusicBackdropController] y la liberación global a
  * [HomeMusicBlurResourceOwner].
  *
@@ -277,7 +277,6 @@ class HomeAlbumArtController(
                 if (latestPublication.state.esCaratulaParaPalette) {
                     aplicarFondoDinamico(bitmap)
                 }
-                aplicarEfectoAura(bitmap)
             }
         }
         backdropController.reapplyPresentation()
@@ -368,31 +367,8 @@ class HomeAlbumArtController(
                 onApplyTheme()
                 backdropController.reapplyPresentation()
             }
-            aplicarEfectoAura(bitmap)
         }
         vinylController.onNewAlbumArt(hasBitmap = true)
-    }
-
-    private fun aplicarEfectoAura(bitmap: Bitmap) {
-        if (
-            presentationLifecycle.allowsDecorativeWork &&
-            decorativeEffectsAllowed() &&
-            prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC &&
-            prefsCache.motion.glow
-        ) {
-            visualEffectsController.requestAura(
-                identity = artworkIdentity(bitmap),
-                produce = { BlurUtils.createGlassmorphismAura(appContext, bitmap) },
-                canDeliver = { presentationLifecycle.allowsDecorativeWork },
-                onReady = { blurred ->
-                    views.albumGlowView?.setImageBitmap(blurred)
-                    BlurUtils.markGlassmorphismAuraPresented(blurred)
-                }
-            )
-        } else {
-            visualEffectsController.cancelAura()
-            views.albumGlowView?.setImageDrawable(null)
-        }
     }
 
     private fun loadSnapshot(key: AlbumArtSnapshotKey) {
@@ -467,14 +443,12 @@ class HomeAlbumArtController(
         visibleArtworkOwnership = HomeAlbumArtOwnership.RADIO
         lastRenderedArtwork = null
         visualEffectsController.cancelPalette()
-        visualEffectsController.cancelAura()
         dynamicMusicPaletteApplied = false
         if (icon != null) {
             views.imgAlbum?.setImageDrawable(icon)
         } else {
             views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
         }
-        views.albumGlowView?.setImageDrawable(null)
         views.animatedBackground?.visibility =
             if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         onApplyTheme()
@@ -518,13 +492,11 @@ class HomeAlbumArtController(
         lastRenderedArtwork = null
         fallbackLifecycle.clear()
         visualEffectsController.cancelPalette()
-        visualEffectsController.cancelAura()
         dynamicMusicPaletteApplied = false
         views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
         views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         onApplyTheme()
         backdropController.onFallback()
-        views.albumGlowView?.setImageDrawable(null)
     }
 
     private fun clearVisibleArtwork(clearBackdrop: Boolean) {
@@ -534,10 +506,8 @@ class HomeAlbumArtController(
         lastRenderedArtwork = null
         fallbackLifecycle.clear()
         visualEffectsController.cancelPalette()
-        visualEffectsController.cancelAura()
         dynamicMusicPaletteApplied = false
         views.imgAlbum?.setImageDrawable(null)
-        views.albumGlowView?.setImageDrawable(null)
         views.animatedBackground?.visibility =
             if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         onApplyTheme()

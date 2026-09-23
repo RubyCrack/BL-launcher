@@ -35,7 +35,6 @@ class HomeNativeRadioPresentationContractTest {
             "views.albumCard?.apply { animate().cancel(); visibility = View.VISIBLE; alpha = 1f }",
             "views.imgAlbum?.apply { animate().cancel(); visibility = View.VISIBLE; alpha = 1f }",
             "visibility = if (active && text.isNullOrBlank()) View.GONE else View.VISIBLE",
-            "visibility = if (active) View.GONE else View.VISIBLE",
             "(song as? AutoResizeTextView)?.autoResizeEnabled = true",
             "song.setTypeface(songTextNormalTypeface, Typeface.BOLD)",
             "FM_WAVE_CARD_HEIGHT_DP = 52f",
@@ -55,8 +54,7 @@ class HomeNativeRadioPresentationContractTest {
             "isCard = { ui is Binding.Card }",
             "nativeRadioPresentationController.cacheDefaults()",
             "updateNativeRadio = nativeRadioPresentationController::render",
-            "fmTunerActive    = { nativeRadioPresentationController.isActive }",
-            "nativeRadioActive = nativeRadioPresentationController.isActive"
+            "fmTunerActive    = { nativeRadioPresentationController.isActive }"
         ).forEach { expected ->
             assertTrue("Missing Home delegation: $expected", activity.contains(expected))
         }
