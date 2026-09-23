@@ -18,25 +18,32 @@ import kotlinx.coroutines.launch
 
 internal class OtaDownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val restartGate = OtaDownloadRestartGate()
     private var downloadJob: Job? = null
+    private var latestStartId = 0
     private var lastNotified = -1
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_PAUSE) {
-            OtaUpdater.pauseActiveDownload()
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        latestStartId = startId
         val digest = intent?.getStringExtra(EXTRA_SHA256)
-        if (downloadJob?.isActive == true) return START_NOT_STICKY
         if (intent?.action != ACTION_START || digest == null ||
             OtaUpdater.state.value.release?.sha256 != digest) {
-            stopSelf(startId)
+            if (downloadJob?.isActive != true) stopSelf(startId)
             return START_NOT_STICKY
         }
+        if (downloadJob?.isActive == true) {
+            restartGate.onStartWhileActive(digest, OtaUpdater.state.value.phase)
+            return START_NOT_STICKY
+        }
+        launchDownload(digest)
+        return START_NOT_STICKY
+    }
+
+    private fun launchDownload(digest: String) {
         createChannel()
+        lastNotified = -1
         startForeground(NOTIFICATION_ID, notification(0))
         downloadJob = scope.launch {
             try {
@@ -50,10 +57,15 @@ internal class OtaDownloadService : Service() {
             } catch (failure: Exception) {
                 OtaUpdater.reportDownloadFailure(failure.message ?: "No se pudo descargar el APK")
             } finally {
-                stopSelf(startId)
+                val pending = restartGate.takeAfterCompletion(OtaUpdater.state.value.phase)
+                if (pending != null) {
+                    launchDownload(pending)
+                } else {
+                    downloadJob = null
+                    stopSelf(latestStartId)
+                }
             }
         }
-        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
@@ -90,7 +102,6 @@ internal class OtaDownloadService : Service() {
 
     companion object {
         const val ACTION_START = "com.ruben.launcherruby.updater.START"
-        const val ACTION_PAUSE = "com.ruben.launcherruby.updater.PAUSE"
         const val EXTRA_SHA256 = "sha256"
         private const val CHANNEL_ID = "ota_download"
         private const val NOTIFICATION_ID = 3207

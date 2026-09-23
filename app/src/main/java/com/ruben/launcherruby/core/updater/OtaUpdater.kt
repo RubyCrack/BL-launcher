@@ -146,17 +146,14 @@ internal object OtaUpdater {
             current.phase != OtaState.Phase.PAUSED && current.phase != OtaState.Phase.ERROR
         ) return
         val release = current.release ?: return
-        paused = false
         val intent = Intent(context, OtaDownloadService::class.java)
             .setAction(OtaDownloadService.ACTION_START)
             .putExtra(OtaDownloadService.EXTRA_SHA256, release.sha256)
         ContextCompat.startForegroundService(context, intent)
     }
 
-    fun pauseDownload(context: Context) {
+    fun pauseDownload() {
         pauseActiveDownload()
-        context.startService(Intent(context, OtaDownloadService::class.java)
-            .setAction(OtaDownloadService.ACTION_PAUSE))
     }
 
     fun pauseActiveDownload() {
@@ -182,6 +179,7 @@ internal object OtaUpdater {
         withContext(Dispatchers.IO) {
             val release = state.value.release ?: error("Release no disponible")
             require(release.sha256 == sha256) { "Release desactualizada" }
+            paused = false
             mutableState.value = OtaState(OtaState.Phase.DOWNLOADING, "Descargando APK…", 0, release)
             val partial = partialFile(context, release)
             val ready = readyFile(context, release)

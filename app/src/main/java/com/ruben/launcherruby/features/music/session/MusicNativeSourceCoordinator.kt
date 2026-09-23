@@ -155,7 +155,9 @@ internal class MusicNativeSourceCoordinator(
             "IRADIO_CONTINUITY_TRIGGER package=${recovery.packageName} freq=$frequency " +
                 "ageMs=${recovery.ageMs} elapsedMs=$nowMs"
         )
-        scopeProvider().launch {
+        // El backend OEM cambia a IO internamente; volver a Main antes de refrescar
+        // la caché de perfil mantiene el mismo hilo que las callbacks MediaSession.
+        scopeProvider().launch(DispatcherProvider.main) {
             val reopened = onNativeRadioContinuityRequired(recovery.packageName, frequency)
             onDiagnostic("IRADIO_CONTINUITY_RESULT package=${recovery.packageName} reopened=$reopened")
             if (reopened) onStateRefreshRequested()

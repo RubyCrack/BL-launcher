@@ -1259,6 +1259,9 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Si el usuario volvió a Home tras la primera app, el segundo auto-launch
+        // pendiente ya no debe quitarle el foco al vencer su temporizador.
+        if (::ui.isInitialized && !isFinishing) autoLaunchController.cancelPendingSecondLaunch()
         val result = resumeCoordinator.resume()
         // onStart may already have scheduled cold stages; a failed profile preflight must
         // not let those stages run when Android subsequently reports RESUMED.
@@ -1380,6 +1383,13 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (!::ui.isInitialized) {
+            // La redirección al selector ocurre antes de inflar Home. No crear
+            // controladores ni ViewModel solo para destruirlos.
+            PerfProbe.cancelStartupMapTrace()
+            super.onDestroy()
+            return
+        }
         phoneCardController.onDestroy()
         themeMotionController.onDestroy()
         stagedStartupController.onDestroyed()
@@ -1420,12 +1430,8 @@ class HomeActivity : AppCompatActivity() {
         appFallbackController.dismissDialogs()
         startupPermissionsController.dismissDialogs()
         musicManager.onAutoResumeReady = null
-        // Solo limpiar el guard de auto-launch en un cierre REAL (isFinishing). En un recreate
-        // (p.ej. cambio de dashboard) isFinishing es false: mantener el guard evita re-lanzar
-        // Spotify/Deezer y re-armar el auto-resume de una música que el usuario pudo pausar.
-        // autoLaunchExecutedProfiles vive en companion (ámbito de proceso), así que un arranque
-        // nuevo del proceso ya empieza vacío y vuelve a lanzar cuando corresponde.
-        if (isFinishing) autoLaunchController.clearProfile(profilePrefs.activeProfile)
+        // La marca de auto-launch pertenece al arranque de la radio, no a esta Activity.
+        // También se llega aquí al abrir el selector de perfiles con finish().
         autoLaunchController.destroy()
     }
 

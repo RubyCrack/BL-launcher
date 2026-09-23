@@ -42,6 +42,7 @@ class HomeAutoLaunchController(
     }
     private val autoReturnHandler = Handler(Looper.getMainLooper())
     private var launchJob: kotlinx.coroutines.Job? = null
+    private var pendingSecondLaunchRunnable: Runnable? = null
     private var autoReturnRunnable: Runnable? = null
     private var autoReturnPriority: AutoResumeReturnPolicy.Priority? = null
     private var autoReturnReason: String? = null
@@ -97,13 +98,9 @@ class HomeAutoLaunchController(
         autoReturnReason = null
     }
 
-    fun clearProfile(profile: String) {
-        autoLaunchExecutedProfiles.remove(profile)
-        // profilePrefs siempre escribe en el perfil activo, así que solo borramos
-        // la marca persistida si es de ese perfil; la de otro perfil no es nuestra.
-        if (profile == profilePrefs.activeProfile) {
-            profilePrefs.remove(Prefs.Key.AUTO_LAUNCH_BOOT_ID)
-        }
+    fun cancelPendingSecondLaunch() {
+        pendingSecondLaunchRunnable?.let(autoReturnHandler::removeCallbacks)
+        pendingSecondLaunchRunnable = null
     }
 
     private fun yaLanzadoEnEsteArranque(): Boolean = AutoLaunchBootGuard.yaEjecutadoEnEsteArranque(
@@ -119,6 +116,7 @@ class HomeAutoLaunchController(
     }
 
     fun destroy() {
+        cancelPendingSecondLaunch()
         cancelPendingReturn()
         autoReturnHandler.removeCallbacksAndMessages(null)
     }
@@ -151,8 +149,14 @@ class HomeAutoLaunchController(
             onAnyPackageLaunched()
         }
 
-        autoReturnHandler.postDelayed({
-            if (isActivityUnavailable()) return@postDelayed
+        cancelPendingSecondLaunch()
+        val secondLaunchRunnable = Runnable {
+            pendingSecondLaunchRunnable = null
+            if (isActivityUnavailable()) return@Runnable
+            if (isUserBusyInSettings()) {
+                CanBusDiagnosticLogger.log("AUTO_LAUNCH_DEFERRED reason=user_in_settings app=second")
+                return@Runnable
+            }
             val secondLaunched = launchPackage(secondPackage)
             if (AutoLaunchBootGuard.debeMarcarComoEjecutado(false, secondLaunched)) {
                 onAnyPackageLaunched()
@@ -160,7 +164,9 @@ class HomeAutoLaunchController(
             if (firstLaunched || secondLaunched) {
                 scheduleAutoReturn(returnMode)
             }
-        }, AutoLaunchTimingPolicy.BETWEEN_APPS_DELAY_MS)
+        }
+        pendingSecondLaunchRunnable = secondLaunchRunnable
+        autoReturnHandler.postDelayed(secondLaunchRunnable, AutoLaunchTimingPolicy.BETWEEN_APPS_DELAY_MS)
     }
 
     private fun launchPackage(packageName: String?): Boolean {
@@ -244,8 +250,8 @@ class HomeAutoLaunchController(
         private const val AUTO_RETURN_30S_MS = 30_000L
         private const val AUTO_RETURN_1M_MS  = 60_000L
         // FIX-A3: mutableSetOf no es thread-safe. schedulePostStartup().add()
-        // se ejecuta desde lifecycleScope.launch y clearProfile().remove()
-        // desde onDestroy() en Main Thread — race condition potencial.
+        // se ejecuta desde lifecycleScope.launch; conservar colección concurrente
+        // para que las lecturas y escrituras sigan siendo seguras entre hilos.
         // ConcurrentHashMap.newKeySet() es lock-free para reads y thread-safe para writes.
         private val autoLaunchExecutedProfiles: MutableSet<String> =
             java.util.concurrent.ConcurrentHashMap.newKeySet()

@@ -61,6 +61,7 @@ internal class MusicStatePublicationController(
         synchronized(publicationLock) {
             if (generation != currentGeneration()) return
             stateSink.value = state
+            artworkSink.value = null
             publishArtwork(state.paqueteApp, state, null)
         }
     }

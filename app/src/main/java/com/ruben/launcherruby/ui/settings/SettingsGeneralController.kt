@@ -238,7 +238,7 @@ class SettingsGeneralController(
                         AlertUtils.show(activity, failure.message ?: "No se pudo iniciar la descarga")
                     }
                 }
-                OtaState.Phase.DOWNLOADING -> OtaUpdater.pauseDownload(activity.applicationContext)
+                OtaState.Phase.DOWNLOADING -> OtaUpdater.pauseDownload()
                 OtaState.Phase.READY -> confirmInstall()
                 else -> Unit
             }
