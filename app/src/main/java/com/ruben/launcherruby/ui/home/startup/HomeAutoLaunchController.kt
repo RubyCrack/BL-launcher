@@ -12,6 +12,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.startup.AutoLaunchBootGuard
 import com.ruben.launcherruby.core.startup.BootSessionPolicy
 import com.ruben.launcherruby.features.music.policy.AutoResumeReturnPolicy
+import com.ruben.launcherruby.features.music.policy.BackgroundMusicResumePolicy
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -21,11 +22,12 @@ class HomeAutoLaunchController(
     private val profilePrefs: ProfilePrefsManager,
     private val lifecycleScope: LifecycleCoroutineScope,
     private val isActivityUnavailable: () -> Boolean,
+    private val isPackagePlaybackActive: (String) -> Boolean,
     // True si ese paquete YA está reproduciendo música. Si lo está, el auto-launch
     // no lo abre: traerlo al frente interrumpe algo que el usuario ya escucha.
     private val isAlreadyPlaying: (String) -> Boolean = { false },
-    // Intenta reanudar la reproducción en segundo plano sin abrir la ventana visual.
-    // Si devuelve true, se evita el lanzamiento visual.
+    // Intenta reanudar en segundo plano. Si acepta play(), se confirma el estado
+    // antes de decidir si hace falta abrir la app visualmente.
     private val tryResumeInBackground: (String) -> Boolean = { false },
     private val onPackageLaunched: (String) -> Unit = {},
     // True si el launcher (Home) está en primer plano. El auto-launch solo dispara desde
@@ -43,6 +45,7 @@ class HomeAutoLaunchController(
     private val autoReturnHandler = Handler(Looper.getMainLooper())
     private var launchJob: kotlinx.coroutines.Job? = null
     private var pendingSecondLaunchRunnable: Runnable? = null
+    private val pendingBackgroundResumeChecks = mutableSetOf<Runnable>()
     private var autoReturnRunnable: Runnable? = null
     private var autoReturnPriority: AutoResumeReturnPolicy.Priority? = null
     private var autoReturnReason: String? = null
@@ -103,6 +106,11 @@ class HomeAutoLaunchController(
         pendingSecondLaunchRunnable = null
     }
 
+    fun cancelPendingBackgroundResumeChecks() {
+        pendingBackgroundResumeChecks.forEach(autoReturnHandler::removeCallbacks)
+        pendingBackgroundResumeChecks.clear()
+    }
+
     private fun yaLanzadoEnEsteArranque(): Boolean = AutoLaunchBootGuard.yaEjecutadoEnEsteArranque(
         storedBootId = profilePrefs.getNullableString(Prefs.Key.AUTO_LAUNCH_BOOT_ID),
         currentBootId = bootIdActual
@@ -116,6 +124,7 @@ class HomeAutoLaunchController(
     }
 
     fun destroy() {
+        cancelPendingBackgroundResumeChecks()
         cancelPendingSecondLaunch()
         cancelPendingReturn()
         autoReturnHandler.removeCallbacksAndMessages(null)
@@ -144,7 +153,7 @@ class HomeAutoLaunchController(
         returnMode: String,
         onAnyPackageLaunched: () -> Unit
     ) {
-        val firstLaunched = launchPackage(firstPackage)
+        val firstLaunched = launchPackage(firstPackage, returnMode, onAnyPackageLaunched)
         if (AutoLaunchBootGuard.debeMarcarComoEjecutado(firstLaunched, false)) {
             onAnyPackageLaunched()
         }
@@ -157,7 +166,7 @@ class HomeAutoLaunchController(
                 CanBusDiagnosticLogger.log("AUTO_LAUNCH_DEFERRED reason=user_in_settings app=second")
                 return@Runnable
             }
-            val secondLaunched = launchPackage(secondPackage)
+            val secondLaunched = launchPackage(secondPackage, returnMode, onAnyPackageLaunched)
             if (AutoLaunchBootGuard.debeMarcarComoEjecutado(false, secondLaunched)) {
                 onAnyPackageLaunched()
             }
@@ -169,18 +178,63 @@ class HomeAutoLaunchController(
         autoReturnHandler.postDelayed(secondLaunchRunnable, AutoLaunchTimingPolicy.BETWEEN_APPS_DELAY_MS)
     }
 
-    private fun launchPackage(packageName: String?): Boolean {
+    private fun launchPackage(
+        packageName: String?,
+        returnMode: String,
+        onAnyPackageLaunched: () -> Unit
+    ): Boolean {
         val clean = packageName?.takeIf { it.isNotBlank() } ?: return false
         // Capa 1: Ya suena esa app → no la relances (devolver false = "no lanzada", así no se
         // programa auto-retorno por ella). Evita que abrir Spotify al arrancar corte/
         // robe el foco de una canción que ya está reproduciéndose.
         if (isAlreadyPlaying(clean)) return false
-        // Capa 2: Está viva en segundo plano → reanudar en background sin abrir la ventana visual
-        if (tryResumeInBackground(clean)) return false
+        // Capa 2: play() es asíncrono. Confirmar reproducción antes de darlo por resuelto.
+        if (tryResumeInBackground(clean)) {
+            verifyBackgroundResume(clean, returnMode, onAnyPackageLaunched)
+            return false
+        }
         // Capa 3: Proceso cerrado / frío → levantar app visualmente
-        val launched = JancarAppCatalog.launch(appContext, clean, Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (launched) onPackageLaunched(clean)
+        return launchVisualPackage(clean)
+    }
+
+    private fun launchVisualPackage(packageName: String): Boolean {
+        val launched = JancarAppCatalog.launch(appContext, packageName, Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (launched) onPackageLaunched(packageName)
         return launched
+    }
+
+    private fun verifyBackgroundResume(
+        packageName: String,
+        returnMode: String,
+        onAnyPackageLaunched: () -> Unit
+    ) {
+        val check = object : Runnable {
+            override fun run() {
+                pendingBackgroundResumeChecks.remove(this)
+                val hostAvailable = !isActivityUnavailable()
+                val homeForeground = hostAvailable && isLauncherForeground()
+                val settingsForeground = homeForeground && isUserBusyInSettings()
+                if (!homeForeground || settingsForeground) return
+                val playbackActive = runCatching { isPackagePlaybackActive(packageName) }.getOrDefault(false)
+                when (BackgroundMusicResumePolicy.decideAfterDelay(
+                    hostAvailable = hostAvailable,
+                    homeForeground = homeForeground,
+                    settingsForeground = settingsForeground,
+                    playbackActive = playbackActive
+                )) {
+                    BackgroundMusicResumePolicy.Decision.SKIP -> Unit
+                    BackgroundMusicResumePolicy.Decision.CONFIRMED -> onAnyPackageLaunched()
+                    BackgroundMusicResumePolicy.Decision.OPEN_APP -> {
+                        if (launchVisualPackage(packageName)) {
+                            onAnyPackageLaunched()
+                            scheduleAutoReturn(returnMode)
+                        }
+                    }
+                }
+            }
+        }
+        pendingBackgroundResumeChecks.add(check)
+        autoReturnHandler.postDelayed(check, BackgroundMusicResumePolicy.CONFIRM_DELAY_MS)
     }
 
     private fun scheduleAutoReturn(mode: String) {

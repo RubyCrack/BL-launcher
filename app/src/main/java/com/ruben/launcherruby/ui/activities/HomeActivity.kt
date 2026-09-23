@@ -254,6 +254,7 @@ class HomeActivity : AppCompatActivity() {
             profilePrefs,
             lifecycleScope,
             isActivityUnavailable = { isDestroyed || isFinishing },
+            isPackagePlaybackActive = musicManager::isPackagePlaybackActive,
             isAlreadyPlaying = { pkg ->
                 val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 musicManager.isPackagePlayingOrActive(pkg, audioManager?.isMusicActive == true)
@@ -1261,7 +1262,10 @@ class HomeActivity : AppCompatActivity() {
         super.onResume()
         // Si el usuario volvió a Home tras la primera app, el segundo auto-launch
         // pendiente ya no debe quitarle el foco al vencer su temporizador.
-        if (::ui.isInitialized && !isFinishing) autoLaunchController.cancelPendingSecondLaunch()
+        if (::ui.isInitialized && !isFinishing) {
+            autoLaunchController.cancelPendingSecondLaunch()
+            autoLaunchController.cancelPendingBackgroundResumeChecks()
+        }
         val result = resumeCoordinator.resume()
         // onStart may already have scheduled cold stages; a failed profile preflight must
         // not let those stages run when Android subsequently reports RESUMED.

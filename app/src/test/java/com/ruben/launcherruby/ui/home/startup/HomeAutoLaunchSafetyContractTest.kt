@@ -14,7 +14,7 @@ class HomeAutoLaunchSafetyContractTest {
         val execute = autoLaunch.substringAfter("private fun executeAutoLaunch(")
             .substringBefore("private fun launchPackage(")
         val settingsCheck = execute.indexOf("isUserBusyInSettings()")
-        val secondLaunch = execute.indexOf("launchPackage(secondPackage)")
+        val secondLaunch = execute.indexOf("launchPackage(secondPackage, returnMode")
         assertTrue("The delayed launch must check Settings first", settingsCheck >= 0)
         assertTrue(settingsCheck < secondLaunch)
     }
@@ -26,6 +26,9 @@ class HomeAutoLaunchSafetyContractTest {
         val cancel = resume.indexOf("cancelPendingSecondLaunch()")
         assertTrue("A return to Home must cancel the delayed launch", cancel >= 0)
         assertTrue(cancel < resume.indexOf("resumeCoordinator.resume()"))
+        val cancelBackgroundCheck = resume.indexOf("cancelPendingBackgroundResumeChecks()")
+        assertTrue("A return to Home must cancel pending music confirmation", cancelBackgroundCheck >= 0)
+        assertTrue(cancelBackgroundCheck < resume.indexOf("resumeCoordinator.resume()"))
     }
 
     @Test

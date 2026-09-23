@@ -8,6 +8,7 @@ import com.ruben.launcherruby.features.music.packageinfo.AndroidMusicPackageBack
 import com.ruben.launcherruby.features.music.packageinfo.AndroidMusicPackageTaskRunner
 import com.ruben.launcherruby.features.music.packageinfo.MusicPackageMetadataResolver
 import com.ruben.launcherruby.features.music.policy.AutoResumePolicy
+import com.ruben.launcherruby.features.music.policy.BackgroundMusicResumePolicy
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
 import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 import com.ruben.launcherruby.features.music.policy.OptimisticPlayPausePolicy
@@ -476,11 +477,13 @@ class MusicManager(
         if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
         val generation = lifecycleGeneration.incrementAndGet()
 
-        when (val result = MusicSessionStartGuard.run(sessionConnectionController::start)) {
-            MusicSessionStartResult.Started -> {
-                iniciarDebounce(generation)
-                nativeSourceCoordinator.start(generation)
-            }
+        val result = MusicSessionStartGuard.run(sessionConnectionController::start)
+        // Las fuentes OEM son pasivas e independientes del permiso MediaSession.
+        // Mantener sus snapshots y el publicador activos también sin Notification Listener.
+        iniciarDebounce(generation)
+        nativeSourceCoordinator.start(generation)
+        when (result) {
+            MusicSessionStartResult.Started -> Unit
             is MusicSessionStartResult.PermissionDenied -> {
                 // Grant de notification-listener ausente o apuntando a un componente viejo.
                 Log.e("MusicManager", "Sin permiso: ${result.message}")
@@ -682,13 +685,18 @@ class MusicManager(
     fun tryResumePackageInBackground(packageName: String): Boolean {
         val ctrl = controladorActivo ?: return false
         if (ctrl.packageName != packageName) return false
-        val state = ctrl.playbackState?.state
-        if (state == PlaybackState.STATE_PLAYING) return true
+        if (isSesionActiva(ctrl)) return true
+        val actions = ctrl.playbackState?.actions ?: return false
+        if (!BackgroundMusicResumePolicy.allowsPlayAction(actions)) return false
         return runCatching {
             ctrl.transportControls.play()
+            // play() no confirma reproducción; Home comprueba la sesión tras un plazo breve.
             true
         }.getOrDefault(false)
     }
+
+    fun isPackagePlaybackActive(packageName: String): Boolean =
+        controladorActivo?.let { it.packageName == packageName && isSesionActiva(it) } == true
 
     fun isPackagePlayingOrActive(packageName: String, isAudioActive: Boolean): Boolean {
         val s = _state.value
