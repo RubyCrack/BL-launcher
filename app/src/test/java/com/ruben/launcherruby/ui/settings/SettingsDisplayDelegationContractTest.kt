@@ -363,7 +363,7 @@ class SettingsDisplayDelegationContractTest {
     }
 
     @Test
-    fun customMotionSeedsExactlySevenSwitchesAndSuppressesRenderSideEffects() {
+    fun customMotionSeedsExactlyFiveSwitchesAndSuppressesRenderSideEffects() {
         val motionSetup = KotlinSourceContract.methodBody(themeMotionController, "configureMotionButtons")
         val render = KotlinSourceContract.lambdaBodyAfter(motionSetup, "fun renderSwitches")
         val switchToggled = KotlinSourceContract.lambdaBodyAfter(motionSetup, "fun onSwitchToggled")
@@ -376,8 +376,6 @@ class SettingsDisplayDelegationContractTest {
             "binding.switchMotionTouch" to "Prefs.Key.MOTION_CUSTOM_TOUCH",
             "binding.switchMotionTransitions" to "Prefs.Key.MOTION_CUSTOM_TRANSITIONS",
             "binding.switchMotionAmbient" to "Prefs.Key.MOTION_CUSTOM_AMBIENT",
-            "binding.switchMotionGlow" to "Prefs.Key.MOTION_CUSTOM_GLOW",
-            "binding.switchMotionFft" to "Prefs.Key.MOTION_CUSTOM_FFT",
             "binding.switchMotionCanvas" to "Prefs.Key.MOTION_CUSTOM_CANVAS",
             "binding.switchMotionMap" to "Prefs.Key.MOTION_CUSTOM_MAP"
         )
@@ -385,15 +383,13 @@ class SettingsDisplayDelegationContractTest {
             assertContainsOnce(motionSetup, "$view to $key")
             assertContainsOnce(seedBranch, "profilePrefs.putBoolean($key, seed.")
         }
-        assertEquals(7, KotlinSourceContract.occurrences(seedBranch, "profilePrefs.putBoolean("))
+        assertEquals(5, KotlinSourceContract.occurrences(seedBranch, "profilePrefs.putBoolean("))
         assertOrdered(
             render,
             "suppress = true",
             "binding.switchMotionTouch.isChecked = config.touch",
             "binding.switchMotionTransitions.isChecked = config.transitions",
             "binding.switchMotionAmbient.isChecked = config.ambient",
-            "binding.switchMotionGlow.isChecked = config.glow",
-            "binding.switchMotionFft.isChecked = config.fft",
             "binding.switchMotionCanvas.isChecked = config.canvas",
             "binding.switchMotionMap.isChecked = config.map",
             "suppress = false"
@@ -465,20 +461,6 @@ class SettingsDisplayDelegationContractTest {
             "Fondo animado",
             "El degradado del panel principal se mueve suavemente de forma continua, dando " +
                 "sensación de fondo \"vivo\". Coste medio: se dibuja sin parar mientras está visible."
-        )
-        assertInfoListener(
-            info,
-            "binding.infoMotionGlow.setOnClickListener",
-            "Aura de carátula",
-            "Un halo de luz alrededor de la carátula del álbum, con los colores dominantes de " +
-                "la propia portada. Efecto decorativo del reproductor. Coste medio."
-        )
-        assertInfoListener(
-            info,
-            "binding.infoMotionFft.setOnClickListener",
-            "Espectro FFT",
-            "Barras y ondas que reaccionan a la música en tiempo real, analizando el audio que " +
-                "suena. Es el efecto más pesado: úsalo solo si la radio va holgada de recursos."
         )
         assertInfoListener(
             info,
@@ -655,8 +637,6 @@ class SettingsDisplayDelegationContractTest {
             "Prefs.Key.MOTION_CUSTOM_TOUCH",
             "Prefs.Key.MOTION_CUSTOM_TRANSITIONS",
             "Prefs.Key.MOTION_CUSTOM_AMBIENT",
-            "Prefs.Key.MOTION_CUSTOM_GLOW",
-            "Prefs.Key.MOTION_CUSTOM_FFT",
             "Prefs.Key.MOTION_CUSTOM_CANVAS",
             "Prefs.Key.MOTION_CUSTOM_MAP",
             "Prefs.Key.REDUCE_MOTION_WHILE_DRIVING"

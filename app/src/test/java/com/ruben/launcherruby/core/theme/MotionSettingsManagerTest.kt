@@ -18,19 +18,19 @@ class MotionSettingsManagerTest {
     @Test
     fun presetConfigurationsKeepEveryMotionCapabilityAtItsCurrentLevel() {
         assertEquals(
-            MotionSettingsManager.MotionConfig(false, false, false, false, false, false, false),
+            MotionSettingsManager.MotionConfig(false, false, false, false, false),
             MotionSettingsManager.presetConfig(MotionSettingsManager.MODE_OFF)
         )
         assertEquals(
-            MotionSettingsManager.MotionConfig(true, true, false, false, false, false, false),
+            MotionSettingsManager.MotionConfig(true, true, false, false, false),
             MotionSettingsManager.presetConfig(MotionSettingsManager.MODE_LOW)
         )
         assertEquals(
-            MotionSettingsManager.MotionConfig(true, true, true, false, false, false, false),
+            MotionSettingsManager.MotionConfig(true, true, true, false, false),
             MotionSettingsManager.presetConfig(MotionSettingsManager.MODE_MEDIUM)
         )
         assertEquals(
-            MotionSettingsManager.MotionConfig(true, true, true, true, true, true, true),
+            MotionSettingsManager.MotionConfig(true, true, true, true, true),
             MotionSettingsManager.presetConfig(MotionSettingsManager.MODE_HIGH)
         )
     }

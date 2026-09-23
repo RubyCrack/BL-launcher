@@ -64,8 +64,6 @@ internal class SettingsThemeMotionController(
             binding.switchMotionTouch.isChecked = config.touch
             binding.switchMotionTransitions.isChecked = config.transitions
             binding.switchMotionAmbient.isChecked = config.ambient
-            binding.switchMotionGlow.isChecked = config.glow
-            binding.switchMotionFft.isChecked = config.fft
             binding.switchMotionCanvas.isChecked = config.canvas
             binding.switchMotionMap.isChecked = config.map
             suppress = false
@@ -92,8 +90,6 @@ internal class SettingsThemeMotionController(
                 profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_TOUCH, seed.touch)
                 profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_TRANSITIONS, seed.transitions)
                 profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_AMBIENT, seed.ambient)
-                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_GLOW, seed.glow)
-                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_FFT, seed.fft)
                 profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_CANVAS, seed.canvas)
                 profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_MAP, seed.map)
             }
@@ -111,8 +107,6 @@ internal class SettingsThemeMotionController(
             binding.switchMotionTouch to Prefs.Key.MOTION_CUSTOM_TOUCH,
             binding.switchMotionTransitions to Prefs.Key.MOTION_CUSTOM_TRANSITIONS,
             binding.switchMotionAmbient to Prefs.Key.MOTION_CUSTOM_AMBIENT,
-            binding.switchMotionGlow to Prefs.Key.MOTION_CUSTOM_GLOW,
-            binding.switchMotionFft to Prefs.Key.MOTION_CUSTOM_FFT,
             binding.switchMotionCanvas to Prefs.Key.MOTION_CUSTOM_CANVAS,
             binding.switchMotionMap to Prefs.Key.MOTION_CUSTOM_MAP
         ).forEach { (switch, key) ->
@@ -170,20 +164,6 @@ internal class SettingsThemeMotionController(
                 "Fondo animado",
                 "El degradado del panel principal se mueve suavemente de forma continua, dando " +
                     "sensación de fondo \"vivo\". Coste medio: se dibuja sin parar mientras está visible."
-            )
-        }
-        binding.infoMotionGlow.setOnClickListener {
-            showInfo(
-                "Aura de carátula",
-                "Un halo de luz alrededor de la carátula del álbum, con los colores dominantes de " +
-                    "la propia portada. Efecto decorativo del reproductor. Coste medio."
-            )
-        }
-        binding.infoMotionFft.setOnClickListener {
-            showInfo(
-                "Espectro FFT",
-                "Barras y ondas que reaccionan a la música en tiempo real, analizando el audio que " +
-                    "suena. Es el efecto más pesado: úsalo solo si la radio va holgada de recursos."
             )
         }
         binding.infoMotionCanvas.setOnClickListener {

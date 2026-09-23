@@ -24,7 +24,6 @@ internal interface HomeThemeMotionPort {
     fun resumeAnimatedBackground()
     fun pauseAnimatedBackground()
     fun notifyPhoneMotionPolicy()
-    fun suppressAlbumGlow()
     fun manageRadioWave()
     fun hideRadioWave()
     fun setMapDecorativeMotion(enabled: Boolean)
@@ -48,7 +47,6 @@ internal class HomeThemeMotionController(
         val startupMotionAllowed: Boolean,
         val ambientMotionEnabled: Boolean,
         val musicPlaying: Boolean,
-        val glowEnabled: Boolean,
         val mapMotionEnabled: Boolean,
         val thermalHot: Boolean,
         val suppressedBySpeed: Boolean,
@@ -111,7 +109,6 @@ internal class HomeThemeMotionController(
         if (!snapshot.startupMotionAllowed) {
             port.notifyPhoneMotionPolicy()
             port.pauseAnimatedBackground()
-            port.suppressAlbumGlow()
             port.hideRadioWave()
             port.setMapDecorativeMotion(false)
             return
@@ -121,9 +118,6 @@ internal class HomeThemeMotionController(
         applyCanvasMode(snapshot)
         updateAnimatedBackground(snapshot)
         port.notifyPhoneMotionPolicy()
-        if (!snapshot.glowEnabled || !decorativeMotionAllowed) {
-            port.suppressAlbumGlow()
-        }
         if (decorativeMotionAllowed) {
             port.manageRadioWave()
         } else {
@@ -167,7 +161,6 @@ internal class AndroidHomeThemeMotionPort(
     private val clearDynamicPaletteAction: () -> Unit,
     private val reevaluateBackdropAction: () -> Unit,
     private val phoneMotionAction: () -> Unit,
-    private val suppressGlowAction: () -> Unit,
     private val manageRadioWaveAction: () -> Unit,
     private val hideRadioWaveAction: () -> Unit,
     private val mapDecorativeMotionAction: (Boolean) -> Unit
@@ -224,7 +217,6 @@ internal class AndroidHomeThemeMotionPort(
         views.animatedBackground?.pausarAnimador()
     }
     override fun notifyPhoneMotionPolicy() = phoneMotionAction()
-    override fun suppressAlbumGlow() = suppressGlowAction()
     override fun manageRadioWave() = manageRadioWaveAction()
     override fun hideRadioWave() = hideRadioWaveAction()
     override fun setMapDecorativeMotion(enabled: Boolean) = mapDecorativeMotionAction(enabled)

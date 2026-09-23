@@ -32,7 +32,6 @@ class SettingsThemeController(
         configurarThemesList(binding.themeContainer)
         configurarDashboardCards(binding)
         configurarPerformanceTachoMode(binding)
-        configurarModularSlots(binding)
 
         binding.switchNeonGlow.isChecked = profilePrefs.getBoolean(Prefs.Key.NEON_GLOW_ON, Prefs.Default.NEON_GLOW_ON)
         binding.switchNeonGlow.setOnCheckedChangeListener { _, isChecked ->
@@ -171,36 +170,6 @@ class SettingsThemeController(
                 AlertUtils.show(activity, if (valor == "safety") "Ruta segura activada" else "Tacómetro activado")
             }
         }
-    }
-
-    private fun configurarModularSlots(binding: TabFeaturesDashboardBinding) {
-        val mapA = mapOf(
-            binding.optSlotASiguiente to "shuffle_repeat",
-            binding.optSlotAClima to "clima",
-            binding.optSlotAVacio to "vacio"
-        )
-        val mapB = mapOf(
-            binding.optSlotBSiguiente to "shuffle_repeat",
-            binding.optSlotBClima to "clima",
-            binding.optSlotBVacio to "vacio"
-        )
-
-        actualizarVisualSlot(Prefs.Key.SLOT_CARD_A, mapA)
-        actualizarVisualSlot(Prefs.Key.SLOT_CARD_B, mapB)
-
-        mapA.forEach { (view, valor) -> view.setOnClickListener { guardarSlot(Prefs.Key.SLOT_CARD_A, valor, mapA) } }
-        mapB.forEach { (view, valor) -> view.setOnClickListener { guardarSlot(Prefs.Key.SLOT_CARD_B, valor, mapB) } }
-    }
-
-    private fun guardarSlot(key: String, valor: String, map: Map<TextView, String>) {
-        profilePrefs.putString(key, valor)
-        actualizarVisualSlot(key, map)
-        AlertUtils.show(activity, "Slot: $valor")
-    }
-
-    private fun actualizarVisualSlot(prefKey: String, opcIdMap: Map<TextView, String>) {
-        val actual = profilePrefs.getString(prefKey, "")
-        actualizarVisualOpcion(actual, opcIdMap)
     }
 
     private fun actualizarVisualOpcion(actual: String, opcIdMap: Map<TextView, String>) {

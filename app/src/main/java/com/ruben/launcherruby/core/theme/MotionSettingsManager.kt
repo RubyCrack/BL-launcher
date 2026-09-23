@@ -12,7 +12,7 @@ object MotionSettingsManager {
     const val MODE_CUSTOM = "custom"
 
     /**
-     * Estado resuelto de las 7 capacidades de movimiento. Es la única fuente de
+     * Estado resuelto de las 5 capacidades de movimiento. Es la única fuente de
      * verdad que consumen Home/Main: para los presets se deriva del tier, para
      * MODE_CUSTOM se lee de las preferencias por-efecto del perfil.
      */
@@ -20,8 +20,6 @@ object MotionSettingsManager {
         val touch: Boolean,
         val transitions: Boolean,
         val ambient: Boolean,
-        val glow: Boolean,
-        val fft: Boolean,
         val canvas: Boolean,
         val map: Boolean
     )
@@ -39,15 +37,15 @@ object MotionSettingsManager {
     /** Capacidades de cada preset. CUSTOM no es un preset: se resuelve con [config]. */
     fun presetConfig(mode: String?): MotionConfig =
         when (normalize(mode)) {
-            MODE_OFF -> MotionConfig(false, false, false, false, false, false, false)
-            MODE_LOW -> MotionConfig(touch = true, transitions = true, ambient = false, glow = false, fft = false, canvas = false, map = false)
-            MODE_HIGH -> MotionConfig(true, true, true, true, true, true, true)
+            MODE_OFF -> MotionConfig(false, false, false, false, false)
+            MODE_LOW -> MotionConfig(touch = true, transitions = true, ambient = false, canvas = false, map = false)
+            MODE_HIGH -> MotionConfig(true, true, true, true, true)
             // MEDIUM (y CUSTOM como fallback sin prefs): ambient sí, decorativos no.
-            else -> MotionConfig(touch = true, transitions = true, ambient = true, glow = false, fft = false, canvas = false, map = false)
+            else -> MotionConfig(touch = true, transitions = true, ambient = true, canvas = false, map = false)
         }
 
     /**
-     * Config resuelta para el perfil activo. Si el modo es CUSTOM lee los 7
+     * Config resuelta para el perfil activo. Si el modo es CUSTOM lee los 5
      * interruptores por-efecto; si es un preset, deriva del tier.
      */
     fun config(profilePrefs: ProfilePrefsManager): MotionConfig {
@@ -59,8 +57,6 @@ object MotionSettingsManager {
             touch = profilePrefs.getBoolean(Prefs.Key.MOTION_CUSTOM_TOUCH, seed.touch),
             transitions = profilePrefs.getBoolean(Prefs.Key.MOTION_CUSTOM_TRANSITIONS, seed.transitions),
             ambient = profilePrefs.getBoolean(Prefs.Key.MOTION_CUSTOM_AMBIENT, seed.ambient),
-            glow = profilePrefs.getBoolean(Prefs.Key.MOTION_CUSTOM_GLOW, seed.glow),
-            fft = profilePrefs.getBoolean(Prefs.Key.MOTION_CUSTOM_FFT, seed.fft),
             canvas = profilePrefs.getBoolean(Prefs.Key.MOTION_CUSTOM_CANVAS, seed.canvas),
             map = profilePrefs.getBoolean(Prefs.Key.MOTION_CUSTOM_MAP, seed.map)
         )

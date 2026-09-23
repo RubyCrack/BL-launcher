@@ -53,8 +53,6 @@ object Prefs {
         const val MOTION_CUSTOM_TOUCH       = "motion_custom_touch"
         const val MOTION_CUSTOM_TRANSITIONS = "motion_custom_transitions"
         const val MOTION_CUSTOM_AMBIENT     = "motion_custom_ambient"
-        const val MOTION_CUSTOM_GLOW        = "motion_custom_glow"
-        const val MOTION_CUSTOM_FFT         = "motion_custom_fft"
         const val MOTION_CUSTOM_CANVAS      = "motion_custom_canvas"
         const val MOTION_CUSTOM_MAP         = "motion_custom_map"
         const val REDUCE_MOTION_WHILE_DRIVING = "reduce_motion_while_driving"
@@ -122,10 +120,6 @@ object Prefs {
         const val THERMAL_GLOW_ON       = "thermal_glow_enabled"
         const val METAL_GLOW_ON         = "metal_glow_enabled"
 
-        // ── Slots modulares ───────────────────────────────────────────────
-        const val SLOT_CARD_A = "slot_card_a"
-        const val SLOT_CARD_B = "slot_card_b"
-
         // ── Optimización (v3.5.0) ─────────────────────────────────────────
         const val RADIO_REAL_MODE    = "radio_real_mode"
         const val THERMAL_WATCHDOG_ON = "thermal_watchdog_enabled"
@@ -156,8 +150,6 @@ object Prefs {
         const val MOTION_CUSTOM_TOUCH       = true
         const val MOTION_CUSTOM_TRANSITIONS = true
         const val MOTION_CUSTOM_AMBIENT     = true
-        const val MOTION_CUSTOM_GLOW        = false
-        const val MOTION_CUSTOM_FFT         = false
         const val MOTION_CUSTOM_CANVAS      = false
         const val MOTION_CUSTOM_MAP         = false
         const val REDUCE_MOTION_WHILE_DRIVING = false
@@ -232,9 +224,6 @@ object Prefs {
 
         const val LED_MODE         = "dynamic"
         const val LED_STATIC_COLOR = 0xFFFF0000.toInt()
-
-        const val SLOT_CARD_A = "siguiente_cancion"
-        const val SLOT_CARD_B = "shuffle_repeat"
 
         const val RADIO_REAL_MODE    = false
         const val THERMAL_WATCHDOG_ON = false

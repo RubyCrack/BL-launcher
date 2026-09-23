@@ -47,7 +47,6 @@ class HomeThemeMotionControllerTest {
                 "reevaluateBackdrop",
                 "phoneMotion",
                 "pauseBackground",
-                "suppressGlow",
                 "hideRadioWave",
                 "mapMotion:false"
             ),
@@ -92,7 +91,6 @@ class HomeThemeMotionControllerTest {
                 "canvas:medium:true",
                 "pauseBackground",
                 "phoneMotion",
-                "suppressGlow",
                 "hideRadioWave",
                 "mapMotion:false"
             ),
@@ -311,7 +309,6 @@ class HomeThemeMotionControllerTest {
         startupMotionAllowed = true,
         ambientMotionEnabled = true,
         musicPlaying = true,
-        glowEnabled = true,
         mapMotionEnabled = true,
         thermalHot = false,
         suppressedBySpeed = false,
@@ -337,7 +334,6 @@ class HomeThemeMotionControllerTest {
         override fun resumeAnimatedBackground() { actions += "resumeBackground" }
         override fun pauseAnimatedBackground() { actions += "pauseBackground" }
         override fun notifyPhoneMotionPolicy() { actions += "phoneMotion" }
-        override fun suppressAlbumGlow() { actions += "suppressGlow" }
         override fun manageRadioWave() { actions += "manageRadioWave" }
         override fun hideRadioWave() { actions += "hideRadioWave" }
         override fun setMapDecorativeMotion(enabled: Boolean) {
@@ -378,7 +374,6 @@ class HomeThemeMotionControllerTest {
             recompute()
         }
         override fun notifyPhoneMotionPolicy() = Unit
-        override fun suppressAlbumGlow() = Unit
         override fun manageRadioWave() = Unit
         override fun hideRadioWave() = Unit
         override fun setMapDecorativeMotion(enabled: Boolean) = Unit
