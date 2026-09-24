@@ -26,6 +26,7 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
 import com.ruben.launcherruby.databinding.TabUserProfileBinding
 import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
@@ -72,6 +73,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private val prefs by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
     private val profilePrefs by lazy { ProfilePrefsManager(this) }
+    private val drivingActionGuard by lazy { DrivingActionGuard(this) }
     private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.io
 
     private val permissionCoordinator = SettingsPermissionCoordinator()
@@ -142,7 +144,9 @@ class SettingsActivity : AppCompatActivity() {
             settingsImageController::loadImageAsync,
             settingsUiStyler::dp,
             onOpenProfileAdmin = {
-                profileAdminLauncher.launch(Intent(this, AdminActivity::class.java))
+                drivingActionGuard.runWhenStationary("cambiar perfiles") {
+                    profileAdminLauncher.launch(Intent(this, AdminActivity::class.java))
+                }
             }
         )
     }
@@ -180,7 +184,8 @@ class SettingsActivity : AppCompatActivity() {
             ::ejecutarReboot,
             ::restablecerConfig,
             ::finishAffinity,
-            obtenerVersion()
+            obtenerVersion(),
+            drivingActionGuard
         )
     }
     private val settingsGeneralController by settingsGeneralControllerDelegate
@@ -366,7 +371,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun mostrarRuta(route: SettingsRoute, nestedTab: String?) {
         when (route.section) {
             SettingsSection.APPEARANCE -> mostrarSeccionAppearance(route.tab, nestedTab)
-            SettingsSection.FUNCTIONS -> mostrarSeccionFunctions(route.tab, nestedTab)
+            SettingsSection.FUNCTIONS -> mostrarSeccionFunctions(route.tab)
             SettingsSection.CONNECTIONS -> mostrarSeccionConnections(route.tab)
             SettingsSection.USER -> mostrarSeccionUser()
             SettingsSection.SYSTEM -> mostrarSeccionSystem(route.tab)
@@ -378,9 +383,6 @@ class SettingsActivity : AppCompatActivity() {
         ultimaSeccion == SettingsSection.APPEARANCE.key &&
             settingsAppearanceSectionControllerDelegate.isInitialized() ->
             settingsAppearanceSectionControllerDelegate.value.currentNestedTab()
-        ultimaSeccion == SettingsSection.FUNCTIONS.key &&
-            settingsFunctionsSectionControllerDelegate.isInitialized() ->
-            settingsFunctionsSectionControllerDelegate.value.currentNestedTab()
         else -> null
     }
 
@@ -432,6 +434,7 @@ class SettingsActivity : AppCompatActivity() {
                     }
                 },
                 releaseControllers = listOf(
+                    { drivingActionGuard.close() },
                     // FIX-AUDIT-4: cerrar diálogos modales que viven en controllers para no
                     // filtrar ventanas si la Activity se destruye/recrea con uno abierto.
                     {
@@ -626,11 +629,11 @@ class SettingsActivity : AppCompatActivity() {
 
     // ── SECCIÓN: FUNCIONES ────────────────────────────────────────────────
 
-    private fun mostrarSeccionFunctions(tabInicial: String, nestedTab: String? = null) {
+    private fun mostrarSeccionFunctions(tabInicial: String) {
         limpiarRecursosSeccionActual()
         ultimaSeccion = SettingsSection.FUNCTIONS.key
         sidebarController.select(SettingsSection.FUNCTIONS)
-        settingsFunctionsSectionController.show(tabInicial, nestedTab)
+        settingsFunctionsSectionController.show(tabInicial)
     }
 
     /**

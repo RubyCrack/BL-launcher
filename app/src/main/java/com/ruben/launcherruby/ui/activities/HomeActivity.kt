@@ -1406,6 +1406,7 @@ class HomeActivity : AppCompatActivity() {
         musicTextController.clear()
         navigationController.clear()
         performanceSafetyController.clear()
+        profileSwitchController.close()
         nightModeController.clear()
         classicDashboard?.destroy()
         classicDashboard = null
@@ -1678,6 +1679,11 @@ class HomeActivity : AppCompatActivity() {
 
     private fun onTelemetryUiStateChanged(state: TelemetryUiState) {
         LauncherEventBus.updateTelemetry(state.status, state.statusDetail)
+        viewModel.carManager.resolvedTripSpeedSnapshot(SystemClock.elapsedRealtime())?.let { speed ->
+            com.ruben.launcherruby.core.safety.DrivingActionSignals.updateVehicle(
+                speed.speedKmh, speed.sampledAtMs
+            )
+        }
         perfDashboard?.onStatus(state.status)
         performanceSafetyController.onRange(state.rangeKm)
 

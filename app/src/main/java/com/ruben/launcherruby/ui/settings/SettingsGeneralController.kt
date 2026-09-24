@@ -4,7 +4,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
-import android.os.SystemClock
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -18,7 +17,9 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.crash.AppErrorLog
 import com.ruben.launcherruby.core.events.DispatcherProvider
-import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.safety.DrivingActionSignals
+import com.ruben.launcherruby.core.safety.DrivingState
+import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.updater.OtaState
 import com.ruben.launcherruby.core.updater.OtaUpdater
@@ -40,7 +41,8 @@ class SettingsGeneralController(
     private val ejecutarReboot: () -> Unit,
     private val restablecerConfig: () -> Unit,
     private val finishAffinity: () -> Unit,
-    private val versionName: String
+    private val versionName: String,
+    private val drivingActionGuard: DrivingActionGuard
 ) {
     private var activeDialog: AlertDialog? = null
     private val legalNoticeController = LegalNoticeController(activity)
@@ -308,34 +310,27 @@ class SettingsGeneralController(
     }
 
     private fun confirmInstall() {
-        val health = LauncherEventBus.health.value
-        val gpsFresh = SystemClock.elapsedRealtime() - health.lastGpsFixAtMs < 5_000L
-        if (gpsFresh && health.lastGpsSpeedKmh > 2) {
-            AlertUtils.show(activity, "Detén el vehículo antes de instalar")
-            return
-        }
-        showTrackedDialog(
-            AlertDialog.Builder(activity)
-                .setTitle("Instalar actualización")
-                .setMessage("Instala solo con el vehículo estacionado. Android pedirá confirmar la instalación.")
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Continuar") { _, _ ->
-                    activity.lifecycleScope.launch {
-                        try {
-                            val apk = OtaUpdater.verifiedApk(activity.applicationContext)
-                            if (apk == null) {
-                                AlertUtils.show(activity, "APK no válido. Vuelve a comprobar la actualización")
-                            } else if (!OtaUpdater.canInstall(activity)) {
-                                activity.startActivity(OtaUpdater.unknownSourcesIntent(activity))
-                            } else {
-                                activity.startActivity(OtaUpdater.installIntent(activity, apk))
-                            }
-                        } catch (failure: Exception) {
-                            AlertUtils.show(activity, failure.message ?: "No se pudo abrir el instalador")
-                        }
+        drivingActionGuard.confirmStationaryAction(
+            "instalar actualización",
+            "Android pedirá confirmar la instalación."
+        ) {
+            activity.lifecycleScope.launch {
+                try {
+                    val apk = OtaUpdater.verifiedApk(activity.applicationContext)
+                    if (DrivingActionSignals.currentState() == DrivingState.MOVING) {
+                        AlertUtils.show(activity, "Detén el vehículo antes de instalar")
+                    } else if (apk == null) {
+                        AlertUtils.show(activity, "APK no válido. Vuelve a comprobar la actualización")
+                    } else if (!OtaUpdater.canInstall(activity)) {
+                        activity.startActivity(OtaUpdater.unknownSourcesIntent(activity))
+                    } else {
+                        activity.startActivity(OtaUpdater.installIntent(activity, apk))
                     }
+                } catch (failure: Exception) {
+                    AlertUtils.show(activity, failure.message ?: "No se pudo abrir el instalador")
                 }
-        )
+            }
+        }
     }
 
     fun bindExit(binding: TabGeneralExitBinding) {
@@ -344,8 +339,16 @@ class SettingsGeneralController(
             activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
         }
         binding.btnExit.setOnClickListener   { finishAffinity() }
-        binding.btnReboot.setOnClickListener { ejecutarReboot() }
-        binding.btnReset.setOnClickListener  { restablecerConfig() }
+        binding.btnReboot.setOnClickListener {
+            drivingActionGuard.confirmStationaryAction(
+                "reiniciar la radio", "La radio se reiniciará ahora."
+            ) { ejecutarReboot() }
+        }
+        binding.btnReset.setOnClickListener {
+            drivingActionGuard.confirmStationaryAction(
+                "restablecer la configuración", "Se borrarán los ajustes de todos los perfiles."
+            ) { restablecerConfig() }
+        }
     }
 
     fun dismissDialogs() {

@@ -3,6 +3,7 @@ package com.ruben.launcherruby.core.events
 import android.location.Location
 import android.os.SystemClock
 import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.core.safety.DrivingActionSignals
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,6 +70,10 @@ object LauncherEventBus {
     }
 
     fun updateGps(location: Location) {
+        if (location.hasSpeed()) {
+            val sampledAtMs = location.elapsedRealtimeNanos / 1_000_000L
+            DrivingActionSignals.updateGps((location.speed * 3.6f).toInt(), sampledAtMs)
+        }
         _health.update { previous ->
             val now = SystemClock.elapsedRealtime()
             // FIX: throttle GPS en el bus. GPS a 1Hz en Dispatchers.IO puede emitir aunque

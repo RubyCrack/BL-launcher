@@ -10,6 +10,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
 import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.ui.common.image.ImageDecode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -25,6 +26,7 @@ internal class HomeProfileSwitchController(
     private val sessionCoordinator: ProfileSessionCoordinator,
     private val scope: CoroutineScope
 ) {
+    private val drivingActionGuard = DrivingActionGuard(activity)
 
     fun bind(button: ImageView, tapTarget: View = button) {
         renderAvatar(button)
@@ -68,6 +70,14 @@ internal class HomeProfileSwitchController(
     }
 
     fun toggleProfile() {
+        drivingActionGuard.runWhenStationary("cambiar de perfil") {
+            switchProfile()
+        }
+    }
+
+    fun close() = drivingActionGuard.close()
+
+    private fun switchProfile() {
         val currentProfile = profilePrefs.activeProfile
         val nextProfile = HomeProfileSwitchPolicy.nextProfile(currentProfile)
 
