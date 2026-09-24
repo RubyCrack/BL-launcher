@@ -23,7 +23,7 @@
             <TextView android:id="@+id/tabFunctionsMusic" style="@style/Text.BL.Settings.SectionTab" android:text="Música" />
             <TextView android:id="@+id/tabFunctionsApps" style="@style/Text.BL.Settings.SectionTab" android:text="Aplicaciones" />
             <TextView android:id="@+id/tabFunctionsAutomation" style="@style/Text.BL.Settings.SectionTab" android:text="Automatización" />
-            <TextView android:id="@+id/tabFunctionsDriving" style="@style/Text.BL.Settings.SectionTab" android:text="Conducción" />
+            <TextView android:id="@+id/tabFunctionsDriving" style="@style/Text.BL.Settings.SectionTab" android:text="Unidades" />
             <TextView android:id="@+id/tabFunctionsLocation" style="@style/Text.BL.Settings.SectionTab" android:text="Ubicación" />
         </LinearLayout>
     </HorizontalScrollView>

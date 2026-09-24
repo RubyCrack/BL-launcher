@@ -61,11 +61,12 @@ class SettingsXmlHierarchyContractTest {
     @Test
     fun functionsUseCanonicalFeatureLayoutNames() {
         assertTrue(File("src/main/res/layout/tab_features_general.xml").isFile)
-        assertTrue(File("src/main/res/layout/tab_features_driver.xml").isFile)
+        assertTrue(File("src/main/res/layout/tab_display_unit.xml").isFile)
         assertFalse(File("src/main/res/layout/tab_feautres_general.xml").exists())
         assertFalse(File("src/main/res/layout/tab_feautres_driver.xml").exists())
         assertTrue(functionsSource.contains("R.layout.tab_features_general"))
-        assertTrue(functionsSource.contains("R.layout.tab_features_driver"))
+        assertTrue(functionsSource.contains("R.layout.tab_display_unit"))
+        assertFalse(File("src/main/res/layout/tab_features_driver.xml").exists())
     }
 
     @Test
@@ -76,11 +77,7 @@ class SettingsXmlHierarchyContractTest {
             "btnWidgetOn",
             "btnSeleccionarNavApp"
         )
-        assertLayoutContains(
-            File("src/main/res/layout/tab_features_driver.xml"),
-            "btnDriverOff",
-            "btnDriverOn"
-        )
+        assertLayoutContains(File("src/main/res/layout/tab_display_unit.xml"), "btnKm", "btnMile")
     }
 
     @Test
@@ -103,10 +100,6 @@ class SettingsXmlHierarchyContractTest {
             "btnWidgetOff", "btnWidgetOn",
             "btnSeleccionarNavApp", "btnSeleccionarPhoneApp", "btnSeleccionarSearchApp"
         )
-
-        assertControls("tab_features_driver.xml", "btnDriverOff", "btnDriverOn")
-        assertIdsAppearInOrder("tab_features_driver.xml", "btnDriverOff", "btnDriverOn")
-        assertTouchTargets("tab_features_driver.xml", "btnDriverOff", "btnDriverOn")
 
         assertControls(
             "tab_general_about.xml",
@@ -159,17 +152,14 @@ class SettingsXmlHierarchyContractTest {
     @Test
     fun functionsAndGeneralTabsPreserveVisualSemantics() {
         assertEffectiveControlHeights("tab_features_general.xml", 50, "btnWidgetOff", "btnWidgetOn")
-        assertEffectiveControlHeights("tab_features_driver.xml", 50, "btnDriverOff", "btnDriverOn")
         listOf(
             "tab_features_general.xml" to "Mostrar Widget de Android",
             "tab_features_general.xml" to "App de Navegación",
             "tab_features_general.xml" to "App de Teléfono",
-            "tab_features_general.xml" to "App de Búsqueda",
-            "tab_features_driver.xml" to "Asistente de Conductor"
+            "tab_features_general.xml" to "App de Búsqueda"
         ).forEach { (layout, title) -> assertTextAttribute(layout, title, "includeFontPadding", "true") }
         mapOf(
-            "tab_features_general.xml" to listOf("btnWidgetOff", "btnWidgetOn"),
-            "tab_features_driver.xml" to listOf("btnDriverOff", "btnDriverOn")
+            "tab_features_general.xml" to listOf("btnWidgetOff", "btnWidgetOn")
         ).forEach { (layout, ids) ->
             ids.forEach { assertAttribute(layout, it, "includeFontPadding", "true") }
         }

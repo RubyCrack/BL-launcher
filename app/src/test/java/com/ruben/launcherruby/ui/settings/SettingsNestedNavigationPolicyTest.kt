@@ -15,18 +15,17 @@ class SettingsNestedNavigationPolicyTest {
                 "splash"
             )
         )
-        assertEquals(
-            "units",
-            SettingsNestedNavigationPolicy.restore(
-                SettingsSection.FUNCTIONS,
-                "driving",
-                "units"
-            )
-        )
     }
 
     @Test
     fun unrelatedOrUnknownNestedTabsAreDiscarded() {
+        assertNull(
+            SettingsNestedNavigationPolicy.restore(
+                SettingsSection.FUNCTIONS,
+                "driving",
+                "assistant"
+            )
+        )
         assertNull(
             SettingsNestedNavigationPolicy.restore(
                 SettingsSection.APPEARANCE,

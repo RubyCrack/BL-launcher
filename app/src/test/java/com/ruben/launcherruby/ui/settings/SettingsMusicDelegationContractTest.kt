@@ -293,9 +293,9 @@ class SettingsMusicDelegationContractTest {
             infoButtons,
             "binding.btnWaveInfo.setOnClickListener",
             "Visualizador de ondas",
-            "Off lo desactiva. Simulado muestra una onda decorativa ligera. Reactivo intenta moverse " +
-                "con el audio real y necesita permiso de micrófono.\n\n" +
-                "Reactivo es el modo más llamativo, pero también el más exigente."
+            "Off lo desactiva. Simulado muestra una onda decorativa ligera. Reactivo analiza " +
+                "el audio de salida de las radios compatibles; Android exige permiso de audio. " +
+                "No graba sonido. Algunas radios FM pueden no exponer su audio al sistema."
         )
         assertInfoListener(
             infoButtons,

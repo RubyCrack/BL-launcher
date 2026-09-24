@@ -5,7 +5,6 @@ import androidx.appcompat.widget.SwitchCompat
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabFeaturesAutomationBinding
-import com.ruben.launcherruby.databinding.TabFeaturesDriverBinding
 import com.ruben.launcherruby.databinding.TabFeaturesGeneralBinding
 
 class SettingsFeaturesController(
@@ -89,7 +88,4 @@ class SettingsFeaturesController(
         switch.setOnCheckedChangeListener { _, activo -> handleThermalWatchdogChange(switch, activo) }
     }
 
-    fun bindDriver(binding: TabFeaturesDriverBinding) {
-        configurarToggle(binding.btnDriverOff, binding.btnDriverOn, Prefs.Key.DRIVER_ASSIST, false)
-    }
 }

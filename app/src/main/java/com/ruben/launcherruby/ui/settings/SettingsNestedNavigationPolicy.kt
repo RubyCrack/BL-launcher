@@ -7,9 +7,6 @@ internal object SettingsNestedNavigationPolicy {
             "display" to setOf("brightness", "night", "screen"),
             "theme" to setOf("visual", "mode"),
             "effects" to setOf("motion", "dashboard")
-        ),
-        SettingsSection.FUNCTIONS to mapOf(
-            "driving" to setOf("assistant", "units")
         )
     )
 

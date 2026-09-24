@@ -63,7 +63,6 @@ object Prefs {
         const val GPS_INTERVALO_MS   = "gps_intervalo_ms"
         const val GPS_DISTANCIA_M    = "gps_distancia_m"
         const val VELOCIMETRO_ON     = "velocimetro_visible"
-        const val DRIVER_ASSIST      = "driver_assist"
         const val LAT_CASA           = "lat_casa"
         const val LON_CASA           = "lon_casa"
         const val LAT_TRABAJO        = "lat_trabajo"
