@@ -115,7 +115,7 @@ class MapManager(
     // Field name preserves the existing source-level cleanup-order contract;
     // its concrete owner is now the rendering-only overlay coordinator.
     private val radarCoordinator = MapRadarOverlayCoordinator(
-        overlayManager = RadarOverlayManager()
+        overlayManager = RadarOverlayManager(this.context)
     )
     private val surfaceController = MapSurfaceController(
         context = context,
@@ -234,6 +234,7 @@ class MapManager(
 
     fun actualizarPosicion(location: Location) {
         cameraController.updateLocation(location)
+        radarCoordinator.updateLocation(location)
     }
 
     private fun fallbackPosition(): LatLng {

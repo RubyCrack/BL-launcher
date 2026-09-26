@@ -1,11 +1,9 @@
 package com.ruben.launcherruby.features.maps.render
 
-import com.ruben.launcherruby.core.events.DispatcherProvider
+import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
 import android.location.Location
 import android.os.Handler
 import android.os.Looper
@@ -13,12 +11,16 @@ import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.model.*
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import com.ruben.launcherruby.ui.common.FrameIntervalGate
 import kotlinx.coroutines.*
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 internal fun isCloserRadar(distance: Double, currentMinimum: Double, threshold: Double): Boolean =
     distance < threshold && distance < currentMinimum
@@ -80,12 +82,10 @@ internal fun clearRadarRippleIfRemoved(
  *         en cada Runnable retrasado.
  *  FIX-SYNC-FALSO  synchronized(marcadores) eliminado; accesos @MainThread.
  *  FIX-MARKER-DUPE  Guard id-in-marcadores en encolarMarcadores.
- *  FIX-A  ARGB_8888 para icono del radar.
- *  FIX-B  Literales Int directos en lugar de Color.parseColor.
+ *  FIX-A  Icono ilustrado transparente reducido fuera del hilo principal.
  *  FIX-D  Cada Runnable se elimina de pendientes al ejecutarse.
- *  FIX-G  Typeface lazy.
  */
-class RadarOverlayManager {
+class RadarOverlayManager(private val context: Context) {
 
     private val handler  = Handler(Looper.getMainLooper())
     private val scope    = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
@@ -102,6 +102,9 @@ class RadarOverlayManager {
     private val marcadores = mutableMapOf<Long, InfoMarcador>()
     private val activeRadarRecords = mutableMapOf<Long, RadarRecord>()
     private var updateJob: Job? = null
+    private var iconLoading = false
+    private var attachedMap: WeakReference<GoogleMap>? = null
+    private var latestRecords: List<RadarRecord> = emptyList()
 
     private var icono:       BitmapDescriptor? = null
     private var bitmapIcono: Bitmap?           = null
@@ -118,11 +121,6 @@ class RadarOverlayManager {
     // ventana previa a esa aplicación (§6.3 conducción).
     private var animacionesDecorativas: Boolean = false
 
-    // FIX-G: Typeface lazy — I/O diferido, ejecutado una sola vez.
-    private val typefaceBold: Typeface by lazy {
-        Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
-
     companion object {
         private const val MS_ENTRE_MARCADORES  = 16L
         private const val MARCADORES_POR_TICK  = 5
@@ -138,7 +136,7 @@ class RadarOverlayManager {
      */
     fun inicializar() {
         if (liberado.get()) return
-        if (icono == null) icono = crearIcono()
+        if (icono == null) loadRadarIcon()
     }
 
     /**
@@ -152,7 +150,13 @@ class RadarOverlayManager {
         updateJob = scope.launch {
             withContext(DispatcherProvider.mainImmediate) {
                 if (liberado.get()) return@withContext
-                aplicarDiffEnMain(map, nuevos)
+                attachedMap = WeakReference(map)
+                latestRecords = nuevos.toList()
+                if (icono == null) {
+                    loadRadarIcon()
+                    return@withContext
+                }
+                aplicarDiffEnMain(map, latestRecords)
             }
         }
     }
@@ -235,6 +239,8 @@ class RadarOverlayManager {
         }
         updateJob?.cancel()
         updateJob = null
+        attachedMap = null
+        latestRecords = emptyList()
         cancelarPendientes()
         for (info in marcadores.values) info.marker.remove()
         marcadores.clear()
@@ -389,34 +395,60 @@ class RadarOverlayManager {
         }
     }
 
-    private fun crearIcono(): BitmapDescriptor {
-        val size = 36
-
-        // FIX-A: ARGB_8888 conserva la transparencia del marcador.
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val cx     = size / 2f
-        val cy     = size / 2f
-
-        // FIX-G: typefaceBold lazy
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = typefaceBold }
-
-        // FIX-B: literales Int directos en lugar de Color.parseColor(String).
-        p.color = 0xFFEE3B30.toInt()
-        p.style = Paint.Style.FILL
-        canvas.drawCircle(cx, cy, cx - 4f, p)
-
-        p.color       = Color.WHITE
-        p.style       = Paint.Style.STROKE
-        p.strokeWidth = 2.5f
-        canvas.drawCircle(cx, cy, cx - 4f, p)
-
-        p.style     = Paint.Style.FILL
-        p.textSize  = 18f
-        p.textAlign = Paint.Align.CENTER
-        canvas.drawText("R", cx, cy + 7f, p)
-
-        bitmapIcono = bitmap
-        return BitmapDescriptorFactory.fromBitmap(bitmap)
+    private fun loadRadarIcon() {
+        if (liberado.get() || icono != null || iconLoading) return
+        iconLoading = true
+        scope.launch {
+            withContext(NonCancellable) {
+                val decoded = withContext(DispatcherProvider.io) { decodeRadarIcon() }
+                withContext(DispatcherProvider.mainImmediate) {
+                    iconLoading = false
+                    if (liberado.get()) {
+                        decoded?.recycle()
+                        return@withContext
+                    }
+                    val descriptor = decoded?.let {
+                        runCatching { BitmapDescriptorFactory.fromBitmap(it) }.getOrNull()
+                    }
+                    if (descriptor != null) {
+                        bitmapIcono = requireNotNull(decoded)
+                        icono = descriptor
+                    } else {
+                        decoded?.recycle()
+                        // Keep radar markers available if the custom resource cannot be decoded.
+                        icono = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED)
+                    }
+                    attachedMap?.get()?.let { map -> aplicarDiffEnMain(map, latestRecords) }
+                }
+            }
+        }
     }
+
+    private fun decodeRadarIcon(): Bitmap? = runCatching {
+        val resources = context.resources
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeResource(resources, R.drawable.radar_marker, bounds)
+        val targetPx = (48f * resources.displayMetrics.density).roundToInt().coerceAtLeast(48)
+        var sampleSize = 1
+        while (bounds.outWidth / (sampleSize * 2) >= targetPx &&
+            bounds.outHeight / (sampleSize * 2) >= targetPx
+        ) {
+            sampleSize *= 2
+        }
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inScaled = false
+        }
+        val sampled = BitmapFactory.decodeResource(resources, R.drawable.radar_marker, options)
+            ?: return@runCatching null
+        val scaled = try {
+            Bitmap.createScaledBitmap(sampled, targetPx, targetPx, true)
+        } catch (error: Throwable) {
+            sampled.recycle()
+            throw error
+        }
+        if (scaled !== sampled) sampled.recycle()
+        scaled
+    }.getOrNull()
+
 }

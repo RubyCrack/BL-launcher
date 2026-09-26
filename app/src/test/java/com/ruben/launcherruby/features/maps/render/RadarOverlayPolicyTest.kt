@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.maps.render
 
+import com.ruben.launcherruby.features.maps.radar.NearbyRadarDisplayPolicy
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -134,6 +135,35 @@ class RadarOverlayPolicyTest {
         assertEquals(listOf(10L), diff.idsToRemove)
         assertEquals(listOf(added), diff.recordsToAdd)
         assertEquals(listOf(updated), diff.recordsToUpdate.map { it.record })
+    }
+
+    @Test
+    fun `nearby map selection returns nearest records within the display cap`() {
+        val nearby = (1L..20L).map { id ->
+            radar(id, 40.0 + id * 0.00001, -3.0, "Radar $id")
+        }
+        val far = radar(100, 40.1, -3.0, "Far radar")
+
+        val visible = NearbyRadarDisplayPolicy.select(nearby + far, 40.0, -3.0)
+
+        assertEquals(18, visible.size)
+        assertEquals((1L..18L).toList(), visible.map(RadarRecord::id))
+        assertFalse(visible.any { it.id == far.id })
+        assertEquals(20, nearby.size)
+    }
+
+    @Test
+    fun `nearby map selection wraps longitude across the date line`() {
+        val acrossDateLine = radar(1, 40.0, -179.99, "Across date line")
+        val sameSideButFarther = radar(2, 40.0, 179.94, "Same side")
+
+        val visible = NearbyRadarDisplayPolicy.select(
+            listOf(sameSideButFarther, acrossDateLine),
+            latitude = 40.0,
+            longitude = 179.99
+        )
+
+        assertEquals(listOf(acrossDateLine, sameSideButFarther), visible)
     }
 
     private fun radar(

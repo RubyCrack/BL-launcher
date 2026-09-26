@@ -40,7 +40,9 @@ class MapRadarAttachedMapContractTest {
         assertFalse(overlaySource.contains("fun radarRelevante("))
         assertFalse(overlaySource.contains("fun activeRadarCount("))
         assertFalse(overlaySource.contains("RadarRelevancePolicy"))
-        assertTrue(source.contains("overlayManager.actualizar(map, latestRecords)"))
+        assertTrue(source.contains("refreshVisibleRecords(latestRecords, force = true)"))
+        assertTrue(source.contains("NearbyRadarDisplayPolicy.select(records, location.latitude, location.longitude)"))
+        assertTrue(source.contains("overlayManager.actualizar(map, selected)"))
         assertTrue(source.contains("overlayManager.limpiar()"))
         assertTrue(source.contains("overlayManager.liberar()"))
     }
@@ -56,6 +58,22 @@ class MapRadarAttachedMapContractTest {
 
         assertEquals(listOf(first), state.attach())
         assertTrue(state.canAnimate)
+    }
+
+    @Test
+    fun lateMapAttachmentSelectsOnlyNearestCappedOverlayRecords() {
+        val records = (1L..24L).map { id ->
+            RadarRecord(id, 40.0 + id * 0.00001, -3.0, "Radar $id")
+        }
+        val state = MapRadarOverlayState()
+        assertNull(state.updateRecords(records))
+
+        val attachedSnapshot = requireNotNull(state.attach())
+        val selected = NearbyRadarDisplayPolicy.select(attachedSnapshot, 40.0, -3.0)
+
+        assertEquals(24, attachedSnapshot.size)
+        assertEquals(NearbyRadarDisplayPolicy.MAX_VISIBLE_RADARS, selected.size)
+        assertEquals((1L..18L).toList(), selected.map(RadarRecord::id))
     }
 
     @Test
