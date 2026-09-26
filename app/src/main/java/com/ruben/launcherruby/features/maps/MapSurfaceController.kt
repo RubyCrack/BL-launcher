@@ -137,13 +137,16 @@ internal class MapSurfaceController(
             mapPublished = true
             onMapAttached(map)
             loadCarIcon(map)
+            // Publish SDK configuration before registering the render callback: some SDK
+            // implementations can deliver the callback as soon as it is registered.
+            MapDiagnostics.markMapReady()
             map.setOnMapLoadedCallback {
                 if (!released && attachedMap === map) {
+                    MapDiagnostics.markMapLoaded()
                     startupPhaseEmitter.emit(StartupMapPhase.MAP_LOADED)
                     onMapLoaded()
                 }
             }
-            MapDiagnostics.markMapReady()
             startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
         } catch (error: Throwable) {
             if (attachedMap === map) {

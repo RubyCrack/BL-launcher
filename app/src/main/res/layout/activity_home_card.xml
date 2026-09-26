@@ -87,6 +87,27 @@
                 android:background="#12121A"
                 android:importantForAccessibility="no" />
 
+            <!-- Calm map startup status remains readable above the flash shield. -->
+            <TextView
+                android:id="@+id/mapStartupStatusBanner"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_gravity="top|center_horizontal"
+                android:layout_marginTop="12dp"
+                android:background="#E61A1A1A"
+                android:clickable="false"
+                android:fontFamily="@font/montserrat"
+                android:gravity="center"
+                android:importantForAccessibility="yes"
+                android:accessibilityLiveRegion="polite"
+                android:minWidth="132dp"
+                android:paddingHorizontal="20dp"
+                android:text="@string/map_status_map_loading"
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/txtThermalWarningGlobal"
                 android:layout_width="wrap_content"

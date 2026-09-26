@@ -498,7 +498,8 @@ class HomeActivity : AppCompatActivity() {
             updateWeatherPosition = { viewModel.weatherManager.actualizarPosicionGps(it) },
             updateGnssQuality = mapFusionController::onGnssQualityChanged,
             onFixExpired = { MapSafetyState.setRadarPositionFresh(false) },
-            updateGnssSignal = { classicDashboard?.onGnssSignal(it) }
+            updateGnssSignal = { classicDashboard?.onGnssSignal(it) },
+            updateHomeGpsStatus = mapPresentationController::updateGpsStatus
         )
     }
     private val musicUiController by lazy { HomeMusicUiController() }
@@ -1067,6 +1068,8 @@ class HomeActivity : AppCompatActivity() {
 
         mapInitializationPending = false
         if (HomeMapSurfacePolicy.requiresMap(dashboardActual)) {
+            MapDiagnostics.beginMapAttempt()
+            mapPresentationController.onMapAttemptStarting()
             publishStartupMapPhase(StartupMapPhase.INFLATE_START)
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.start")
             val inflationSucceeded = try {
@@ -1167,7 +1170,13 @@ class HomeActivity : AppCompatActivity() {
         }
 
         val mv: com.google.android.gms.maps.MapView? = bindingRoot.findViewById(R.id.mapView)
-        mapPresentationController.bind(bindingRoot)
+        mapPresentationController.bind(
+            bindingRoot,
+            cardDashboard = dashboardActual == "card",
+            onMapLoadUnconfirmed = {
+                bindingRoot.findViewById<View>(R.id.mapFlashbangShield)?.visibility = View.GONE
+            }
+        )
         actualizarFallbackMapa()
 
         if (mv == null) {
@@ -1184,6 +1193,8 @@ class HomeActivity : AppCompatActivity() {
             context = this,
             mapView = mv,
             onMapLoaded = {
+                mapPresentationController.onMapLoaded()
+                actualizarFallbackMapa()
                 com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.loaded")
                 val shield = bindingRoot.findViewById<View>(R.id.mapFlashbangShield)
                 val allowsMotion =
@@ -1200,12 +1211,19 @@ class HomeActivity : AppCompatActivity() {
             },
             onStartupPhase = { phase, failureClass ->
                 publishStartupMapPhase(phase, failureClass)
+                when (phase) {
+                    StartupMapPhase.MAP_READY_CONFIGURED -> actualizarFallbackMapa()
+                    StartupMapPhase.FAILED,
+                    StartupMapPhase.UNAVAILABLE -> mapPresentationController.onMapInitializationFailed()
+                    else -> Unit
+                }
                 if (MapStartupUiPolicy.shouldRefreshFallback(phase)) {
                     bindingRoot.findViewById<View>(R.id.mapFlashbangShield)?.visibility = View.GONE
                     actualizarFallbackMapa()
                 }
             }
         ).also {
+            mapPresentationController.startMapInitialization(MapDiagnostics.inspect(this))
             it.inicializar(savedInstanceState)
             val radarSnapshot = radarRuntimeController?.state?.value ?: RadarRuntimeSnapshot()
             it.updateRadarRecords(radarRecordDeliveryGate.onMapAttached(radarSnapshot))
@@ -1967,7 +1985,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun detenerGPS() {
-        locationStatusController.stopGps()
+        locationStatusController.stopGpsForScreenStop()
     }
 
     @SuppressLint("MissingPermission")

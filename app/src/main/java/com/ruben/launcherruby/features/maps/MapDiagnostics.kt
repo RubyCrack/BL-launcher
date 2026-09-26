@@ -14,9 +14,12 @@ object MapDiagnostics {
         val playServicesOk: Boolean,
         val playServicesStatus: String,
         val internetLikelyOk: Boolean,
+        /** Age since the GoogleMap SDK finished configuration, not tile rendering. */
         val lastMapReadyAgeMs: Long?,
         val lastError: String?,
-        val lastErrorFatal: Boolean = false
+        val lastErrorFatal: Boolean = false,
+        /** Age since the SDK's OnMapLoaded callback last confirmed a rendered map. */
+        val lastMapLoadedAgeMs: Long? = null
     ) {
         val usable: Boolean
             get() = apiKeyPresent && playServicesOk && internetLikelyOk
@@ -24,6 +27,7 @@ object MapDiagnostics {
 
     private data class RuntimeEvidence(
         val lastMapReadyAtMs: Long = 0L,
+        val lastMapLoadedAtMs: Long = 0L,
         val lastError: String? = null,
         val lastErrorFatal: Boolean = false
     )
@@ -31,9 +35,26 @@ object MapDiagnostics {
     private val evidenceLock = Any()
     private var runtimeEvidence = RuntimeEvidence()
 
+    /** Clears process-static evidence only when Home starts a fresh MapView attempt. */
+    fun beginMapAttempt() {
+        synchronized(evidenceLock) {
+            runtimeEvidence = RuntimeEvidence()
+        }
+    }
+
     fun markMapReady() {
         synchronized(evidenceLock) {
-            runtimeEvidence = RuntimeEvidence(lastMapReadyAtMs = SystemClock.elapsedRealtime())
+            runtimeEvidence = runtimeEvidence.copy(
+                lastMapReadyAtMs = SystemClock.elapsedRealtime(),
+                lastMapLoadedAtMs = 0L
+            )
+        }
+    }
+
+    fun markMapLoaded() {
+        synchronized(evidenceLock) {
+            if (runtimeEvidence.lastMapReadyAtMs <= 0L) return
+            runtimeEvidence = runtimeEvidence.copy(lastMapLoadedAtMs = SystemClock.elapsedRealtime())
         }
     }
 
@@ -67,6 +88,9 @@ object MapDiagnostics {
             playServicesStatus = playStatusLabel(playStatusCode),
             internetLikelyOk = hasNetwork(appContext),
             lastMapReadyAgeMs = mapReadyAt.takeIf { it > 0L }?.let {
+                (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L)
+            },
+            lastMapLoadedAgeMs = evidence.lastMapLoadedAtMs.takeIf { it > 0L }?.let {
                 (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L)
             },
             lastError = evidence.lastError,

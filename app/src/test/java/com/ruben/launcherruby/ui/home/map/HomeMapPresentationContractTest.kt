@@ -7,6 +7,7 @@ import org.junit.Test
 class HomeMapPresentationContractTest {
 
     private val layout = File("src/main/res/layout/stub_map_content.xml").readText()
+    private val cardLayout = File("src/main/res/layout/activity_home_card.xml").readText()
     private val strings = File("src/main/res/values/strings.xml").readText()
     private val controller = File(
         "src/main/java/com/ruben/launcherruby/ui/home/map/HomeMapPresentationController.kt"
@@ -36,6 +37,18 @@ class HomeMapPresentationContractTest {
         assertTrue(activity.contains("onAutoCenterPausedChanged = { paused ->"))
         assertTrue(activity.contains("mapPresentationController.renderAutoCenterPaused(paused)"))
         assertTrue(!controller.contains("renderAutoCenterPaused(paused: Boolean) {\n        autoCenterPausedBanner?.animate"))
+    }
+
+    @Test
+    fun startupStatusBannerIsDrawnAboveTheFlashShield() {
+        val shieldIndex = cardLayout.indexOf("@+id/mapFlashbangShield")
+        val startupBannerIndex = cardLayout.indexOf("@+id/mapStartupStatusBanner")
+        val startupBanner = openingTag(cardLayout, "mapStartupStatusBanner")
+
+        assertTrue(shieldIndex >= 0)
+        assertTrue(startupBannerIndex > shieldIndex)
+        assertTrue(startupBanner.contains("android:layout_height=\"48dp\""))
+        assertTrue(startupBanner.contains("android:text=\"@string/map_status_map_loading\""))
     }
 
     private fun openingTag(layout: String, id: String): String {
