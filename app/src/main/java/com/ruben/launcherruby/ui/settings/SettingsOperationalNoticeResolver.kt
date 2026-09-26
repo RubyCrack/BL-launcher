@@ -26,11 +26,13 @@ internal class SettingsOperationalNoticeResolver {
     private fun mapNetworkNotice() = SettingsOperationalNotice(
         id = SettingsOperationalNotice.Id.MAP_NET,
         severity = SettingsOperationalNotice.Severity.WARNING,
-        title = "Mapa sin conexión",
-        summary = "MAP_NET: no hay una red activa",
-        help = "Las teselas del mapa y la actualización online de radares pueden fallar sin datos, " +
-            "con cobertura débil, un portal cautivo, DNS/VPN o un servicio temporalmente caído. " +
-            "El GPS, la interfaz local y el contenido en caché pueden seguir funcionando.",
+        title = "Conectividad del mapa sin confirmar",
+        summary = "MAP_NET: Android no reportó una red activa potencialmente apta para Internet",
+        help = "Esta observación puntual de Android no demuestra que Maps SDK haya fallado ni confirma " +
+            "si Internet funciona. Si la radio está realmente sin conexión, activa datos móviles o Wi‑Fi, " +
+            "desactiva el modo avión y comprueba la cobertura. Si Internet funciona en otras apps, revisa " +
+            "restricciones de datos del launcher, VPN o DNS y vuelve a abrir el mapa. Este aviso solo informa " +
+            "del estado de conectividad que Android reportó; el GPS y el contenido en caché pueden seguir funcionando.",
         action = SettingsOperationalNotice.Action.OPEN_CONNECTIVITY_SETTINGS,
         dismissible = true
     )

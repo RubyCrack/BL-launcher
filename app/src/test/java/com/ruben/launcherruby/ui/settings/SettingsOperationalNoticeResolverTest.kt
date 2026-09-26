@@ -18,6 +18,10 @@ class SettingsOperationalNoticeResolverTest {
         assertEquals(listOf(SettingsOperationalNotice.Id.MAP_NET), notices.map { it.id })
         assertEquals(SettingsOperationalNotice.Action.OPEN_CONNECTIVITY_SETTINGS, notices.single().action)
         assertTrue(notices.single().dismissible)
+        assertTrue(notices.single().summary.contains("Android no reportó una red activa"))
+        assertTrue(notices.single().help.contains("no demuestra que Maps SDK haya fallado"))
+        assertTrue(notices.single().help.contains("Si la radio está realmente sin conexión"))
+        assertTrue(notices.single().help.contains("Si Internet funciona en otras apps"))
     }
 
     @Test

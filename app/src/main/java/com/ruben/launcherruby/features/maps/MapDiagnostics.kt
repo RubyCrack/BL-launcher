@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.maps
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.SystemClock
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
@@ -94,12 +95,23 @@ object MapDiagnostics {
             !appInfo.metaData?.getString("com.google.android.geo.API_KEY").isNullOrBlank()
         }.getOrDefault(false)
 
-    @Suppress("DEPRECATION")
     private fun hasNetwork(context: Context): Boolean =
         runCatching {
             val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            connectivity.activeNetworkInfo?.isConnected == true
+            val capabilities = connectivity.activeNetwork?.let(connectivity::getNetworkCapabilities)
+            if (capabilities != null) {
+                // INTERNET describes the network's configured capability, not a successful reachability probe.
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            } else {
+                // Some OEMs can expose the legacy snapshot even when capabilities are unavailable.
+                hasLegacyConnectedNetwork(connectivity)
+            }
         }.getOrDefault(false)
+
+    @Suppress("DEPRECATION")
+    private fun hasLegacyConnectedNetwork(connectivity: ConnectivityManager): Boolean =
+        connectivity.activeNetworkInfo?.isConnected == true
 
     private fun playStatusLabel(status: Int): String =
         when (status) {

@@ -9,6 +9,7 @@ import com.ruben.launcherruby.ui.common.InAppAlertManager
 import com.ruben.launcherruby.ui.common.InAppAlertPriority
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.features.maps.MapDiagnostics
+import com.ruben.launcherruby.features.maps.MapFallbackPolicy
 import com.ruben.launcherruby.features.music.MusicManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -36,7 +37,7 @@ class HomeStartupHealthController(
                 if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                     add("GPS sin permiso")
                 }
-                if (!MapDiagnostics.inspect(activity).usable) add("Maps ${MapDiagnostics.compactStatus(activity)}")
+                HomeStartupMapWarningPolicy.resolve(MapDiagnostics.inspect(activity))?.let(::add)
                 addTelemetryIssue(carManager.state.value)
             }
 
@@ -63,5 +64,21 @@ class HomeStartupHealthController(
     private companion object {
         private const val STARTUP_HEALTH_DELAY_MS = 7_000L
         private const val MAX_VISIBLE_ISSUES = 3
+    }
+}
+
+internal object HomeStartupMapWarningPolicy {
+    fun resolve(state: MapDiagnostics.State): String? {
+        if (MapFallbackPolicy.resolve(state).mode != MapFallbackPolicy.Mode.FATAL) return null
+
+        val fatalIssues = buildList {
+            if (!state.apiKeyPresent) add("KEY")
+            if (!state.playServicesOk) add("PLAY")
+            if (state.lastErrorFatal || (state.lastError != null && state.lastMapReadyAgeMs == null)) {
+                add("ERR")
+            }
+        }
+        return fatalIssues.takeIf { it.isNotEmpty() }
+            ?.joinToString(prefix = "Maps ", separator = ", ")
     }
 }
