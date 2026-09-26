@@ -6,6 +6,7 @@ import com.ruben.launcherruby.features.maps.radar.RadarSelection
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlin.math.roundToInt
 
 object MapSafetyState {
@@ -33,12 +34,14 @@ object MapSafetyState {
 
     fun update(headingDegrees: Float?, hasHeading: Boolean, radar: RadarInfo?) {
         val normalized = headingDegrees?.let { ((it % FULL_CIRCLE) + FULL_CIRCLE) % FULL_CIRCLE }
-        _state.value = _state.value.copy(
-            headingDegrees = normalized,
-            headingLabel = normalized?.let(::headingLabel) ?: "--",
-            hasHeading = hasHeading,
-            radar = radar
-        )
+        _state.update { previous ->
+            previous.copy(
+                headingDegrees = normalized,
+                headingLabel = normalized?.let(::headingLabel) ?: "--",
+                hasHeading = hasHeading,
+                radar = radar
+            )
+        }
     }
 
     internal fun updateRadar(
@@ -46,29 +49,31 @@ object MapSafetyState {
         selection: RadarSelection?,
         status: RadarRuntimeStatus,
     ) {
-        val visibleSelection = selection.takeIf { _state.value.radarPositionFresh }
-        _state.value = _state.value.copy(
-            radar = visibleSelection?.let {
-                RadarInfo(
-                    title = it.record.title,
-                    distanceText = distanceText(it.distanceMeters),
-                    ahead = it.ahead,
-                )
-            },
-            radarRecords = records,
-            radarSelection = visibleSelection,
-            radarStatus = status,
-        )
+        _state.update { previous ->
+            val visibleSelection = selection.takeIf { previous.radarPositionFresh }
+            previous.copy(
+                radar = visibleSelection?.let {
+                    RadarInfo(
+                        title = it.record.title,
+                        distanceText = distanceText(it.distanceMeters),
+                        ahead = it.ahead,
+                    )
+                },
+                radarRecords = records,
+                radarSelection = visibleSelection,
+                radarStatus = status,
+            )
+        }
     }
 
     internal fun setRadarPositionFresh(fresh: Boolean) {
-        val previous = _state.value
-        if (previous.radarPositionFresh == fresh) return
-        _state.value = previous.copy(
-            radarPositionFresh = fresh,
-            radar = if (fresh) previous.radar else null,
-            radarSelection = if (fresh) previous.radarSelection else null,
-        )
+        _state.update { previous ->
+            if (previous.radarPositionFresh == fresh) previous else previous.copy(
+                radarPositionFresh = fresh,
+                radar = if (fresh) previous.radar else null,
+                radarSelection = if (fresh) previous.radarSelection else null,
+            )
+        }
     }
 
     fun distanceText(distanceMeters: Float): String =
