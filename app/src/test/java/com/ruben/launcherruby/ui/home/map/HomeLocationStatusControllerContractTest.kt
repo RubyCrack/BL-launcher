@@ -44,4 +44,33 @@ class HomeLocationStatusControllerContractTest {
 
         assertFalse(startup.contains("getLastKnownLocation("))
     }
+
+    @Test
+    fun providerChangeReceiverReselectsAndIsRemovedWithGpsSession() {
+        val source = File(
+            "src/main/java/com/ruben/launcherruby/ui/home/map/HomeLocationStatusController.kt"
+        ).readText()
+        val receiver = source.substringAfter("private fun registerProviderChangeReceiver()")
+            .substringBefore("private fun unregisterProviderChangeReceiver()")
+        val cleanup = source.substringAfter("private fun cleanupGpsResources()")
+            .substringBefore("private fun publishHomeGpsStatus(")
+
+        assertTrue(receiver.contains("LocationManager.PROVIDERS_CHANGED_ACTION"))
+        assertTrue(receiver.contains("refreshLocationProvider()"))
+        assertTrue(receiver.contains("providersChangedReceiver != null"))
+        assertTrue(cleanup.contains("unregisterProviderChangeReceiver()"))
+    }
+
+    @Test
+    fun exhaustedProviderRegistrationFallbackPublishesDisabled() {
+        val source = File(
+            "src/main/java/com/ruben/launcherruby/ui/home/map/HomeLocationStatusController.kt"
+        ).readText()
+        val registration = source.substringAfter(
+            "val registeredProvider = HomeLocationProviderRegistrationPolicy.firstRegisteredProvider"
+        ).substringBefore("return true")
+
+        assertTrue(registration.contains("if (registeredProvider == null)"))
+        assertTrue(registration.contains("publishHomeGpsStatus(HomeGpsStatus.DISABLED)"))
+    }
 }

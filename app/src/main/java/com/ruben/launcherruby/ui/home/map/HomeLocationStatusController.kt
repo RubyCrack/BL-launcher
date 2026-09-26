@@ -6,7 +6,10 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -36,6 +39,47 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal enum class HomeLocationProvider { GPS, NETWORK }
+
+internal data class HomeLocationProviderTransition(
+    val currentProvider: HomeLocationProvider?,
+    val preferredProvider: HomeLocationProvider?
+) {
+    val shouldReselect: Boolean
+        get() = currentProvider != preferredProvider
+}
+
+internal object HomeLocationProviderPolicy {
+    fun resolve(
+        currentProvider: HomeLocationProvider?,
+        gpsProviderEnabled: Boolean,
+        networkProviderEnabled: Boolean
+    ): HomeLocationProviderTransition {
+        val preferredProvider = when {
+            gpsProviderEnabled -> HomeLocationProvider.GPS
+            networkProviderEnabled -> HomeLocationProvider.NETWORK
+            else -> null
+        }
+        return HomeLocationProviderTransition(currentProvider, preferredProvider)
+    }
+}
+
+internal object HomeLocationProviderRegistrationPolicy {
+    fun firstRegisteredProvider(
+        preferredProvider: HomeLocationProvider?,
+        networkProviderEnabled: Boolean,
+        register: (HomeLocationProvider) -> Boolean
+    ): HomeLocationProvider? {
+        val candidates = when {
+            preferredProvider == HomeLocationProvider.GPS && networkProviderEnabled ->
+                listOf(HomeLocationProvider.GPS, HomeLocationProvider.NETWORK)
+            preferredProvider != null -> listOf(preferredProvider)
+            else -> emptyList()
+        }
+        return candidates.firstOrNull(register)
+    }
+}
+
 class HomeLocationStatusController(
     private val context: Context,
     private val prefs: SharedPreferences,
@@ -46,10 +90,17 @@ class HomeLocationStatusController(
     private val updateWeatherPosition: (Location) -> Unit,
     private val updateGnssQuality: (GnssFixQuality?) -> Unit,
     private val onFixExpired: () -> Unit,
-    private val updateGnssSignal: (GnssSignalSnapshot) -> Unit = {}
+    private val updateGnssSignal: (GnssSignalSnapshot) -> Unit = {},
+    private val updateHomeGpsStatus: (HomeGpsStatus) -> Unit = {}
 ) {
     private var locationManager: LocationManager? = null
     private var locationListener: SafeLocationListener? = null
+    private var selectedProvider: HomeLocationProvider? = null
+    private var providersChangedReceiver: BroadcastReceiver? = null
+    private var providerSessionGeneration = 0L
+    private var gpsSessionActive = false
+    private var sessionSpeedInKm = true
+    private var sessionSpeedVisible = true
     private var iconGps: ImageView? = null
     private var iconBluetooth: ImageView? = null
     private var lastStatusIconUpdate = 0L
@@ -61,6 +112,7 @@ class HomeLocationStatusController(
     // leída en resolveGpsColor() sobre DispatcherProvider.io → @Volatile.
     @Volatile private var lastFixQuality: GnssFixQuality? = null
     private var lastGnssSignal = GnssSignalSnapshot()
+    private var lastHomeGpsStatus = HomeGpsStatus.INACTIVE
 
     fun bindIcons(iconGps: ImageView?, iconBluetooth: ImageView?) {
         this.iconGps = iconGps
@@ -69,34 +121,30 @@ class HomeLocationStatusController(
 
     @SuppressLint("MissingPermission")
     fun startGps(speedInKm: Boolean, speedVisible: Boolean) {
-        stopGps()
+        cleanupGpsResources()
+        sessionSpeedInKm = speedInKm
+        sessionSpeedVisible = speedVisible
         if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)) {
             updateSpeedText("--")
+            lastSpeedText = null
+            publishHomeGpsStatus(HomeGpsStatus.DISABLED)
             return
         }
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
-        val manager = locationManager
-            ?: (context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager).also {
-                locationManager = it
-            }
-        val provider = when {
-            manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            else -> return
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+            return
         }
-        val listener = SafeLocationListener(this, speedInKm, speedVisible)
-        locationListener = listener
-        try {
-            val interval = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, Prefs.Default.GPS_INTERVALO)
-                .coerceIn(GPS_INTERVAL_MIN_MS, GPS_INTERVAL_MAX_MS)
-            val distance = prefs.getSafeFloat(Prefs.Key.GPS_DISTANCIA_M, Prefs.Default.GPS_DISTANCIA)
-                .coerceIn(GPS_DISTANCE_MIN_M, GPS_DISTANCE_MAX_M)
-            manager.requestLocationUpdates(provider, interval, distance, listener)
-            inyectarAyudaAGpsSiArranqueFrio(manager, provider)
-            registrarEstadoGnss(manager)
-        } catch (_: Exception) {
-            // Ignorado.
+        val manager = locationManager ?: runCatching {
+            context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        }.getOrNull()
+        if (manager == null) {
+            publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+            return
         }
+        locationManager = manager
+        gpsSessionActive = true
+        registerProviderChangeReceiver()
+        refreshLocationProvider()
     }
 
     /**
@@ -116,6 +164,146 @@ class HomeLocationStatusController(
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun refreshLocationProvider(): Boolean {
+        if (!gpsSessionActive || isActivityDestroyed()) return false
+        val manager = locationManager ?: return false
+        if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true) ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+        ) {
+            val hadSelectedProvider = selectedProvider != null
+            removeSelectedLocationProvider(manager)
+            updateSpeedText("--")
+            lastSpeedText = null
+            publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+            return hadSelectedProvider
+        }
+
+        val gpsEnabled = runCatching {
+            manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        }.getOrDefault(false)
+        val networkEnabled = runCatching {
+            manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        }.getOrDefault(false)
+        val transition = HomeLocationProviderPolicy.resolve(
+            currentProvider = selectedProvider,
+            gpsProviderEnabled = gpsEnabled,
+            networkProviderEnabled = networkEnabled
+        )
+        if (!transition.shouldReselect) {
+            if (transition.preferredProvider == null) {
+                updateSpeedText("--")
+                lastSpeedText = null
+                publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+            }
+            return false
+        }
+
+        removeSelectedLocationProvider(manager)
+        val nextProvider = transition.preferredProvider
+        if (nextProvider == null) {
+            updateSpeedText("--")
+            lastSpeedText = null
+            publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+            return true
+        }
+
+        publishHomeGpsStatus(HomeGpsStatus.WAITING)
+        val registeredProvider = HomeLocationProviderRegistrationPolicy.firstRegisteredProvider(
+            preferredProvider = nextProvider,
+            networkProviderEnabled = networkEnabled,
+            register = { provider -> registerLocationProvider(manager, provider) }
+        )
+        if (registeredProvider == null) {
+            updateSpeedText("--")
+            lastSpeedText = null
+            publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+        }
+        return true
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun registerLocationProvider(manager: LocationManager, provider: HomeLocationProvider): Boolean {
+        val platformProvider = when (provider) {
+            HomeLocationProvider.GPS -> LocationManager.GPS_PROVIDER
+            HomeLocationProvider.NETWORK -> LocationManager.NETWORK_PROVIDER
+        }
+        val listener = SafeLocationListener(this, sessionSpeedInKm, sessionSpeedVisible)
+        locationListener = listener
+        selectedProvider = provider
+        return try {
+            val interval = prefs.getLong(Prefs.Key.GPS_INTERVALO_MS, Prefs.Default.GPS_INTERVALO)
+                .coerceIn(GPS_INTERVAL_MIN_MS, GPS_INTERVAL_MAX_MS)
+            val distance = prefs.getSafeFloat(Prefs.Key.GPS_DISTANCIA_M, Prefs.Default.GPS_DISTANCIA)
+                .coerceIn(GPS_DISTANCE_MIN_M, GPS_DISTANCE_MAX_M)
+            manager.requestLocationUpdates(platformProvider, interval, distance, listener)
+            inyectarAyudaAGpsSiArranqueFrio(manager, platformProvider)
+            if (gnssCallback == null) registrarEstadoGnss(manager)
+            true
+        } catch (_: Exception) {
+            listener.active = false
+            runCatching { manager.removeUpdates(listener) }
+            if (locationListener === listener) locationListener = null
+            if (selectedProvider == provider) selectedProvider = null
+            false
+        }
+    }
+
+    private fun removeSelectedLocationProvider(manager: LocationManager) {
+        val listener = locationListener
+        listener?.active = false
+        try {
+            listener?.let(manager::removeUpdates)
+        } catch (_: Exception) {
+            // Ignorado — algunas ROM no desregistran el proveedor activo.
+        }
+        locationListener = null
+        selectedProvider = null
+        if (listener != null) {
+            cancelGpsFixExpiry()
+            lastSpeedText = null
+            updateSpeedText("--")
+            onFixExpired()
+        }
+    }
+
+    private fun registerProviderChangeReceiver() {
+        if (!gpsSessionActive || providersChangedReceiver != null) return
+        val generation = providerSessionGeneration
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiveContext: Context?, intent: Intent?) {
+                if (generation != providerSessionGeneration ||
+                    !gpsSessionActive ||
+                    providersChangedReceiver !== this ||
+                    intent?.action != LocationManager.PROVIDERS_CHANGED_ACTION
+                ) return
+                if (refreshLocationProvider()) updateStatusIcons()
+            }
+        }
+        providersChangedReceiver = receiver
+        try {
+            ContextCompat.registerReceiver(
+                context.applicationContext,
+                receiver,
+                IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } catch (_: Exception) {
+            if (providersChangedReceiver === receiver) providersChangedReceiver = null
+        }
+    }
+
+    private fun unregisterProviderChangeReceiver() {
+        val receiver = providersChangedReceiver ?: return
+        providersChangedReceiver = null
+        runCatching { context.applicationContext.unregisterReceiver(receiver) }
+    }
+
+    private fun onLocationProviderAvailabilityChanged(listener: SafeLocationListener) {
+        if (!listener.active || locationListener !== listener || !gpsSessionActive) return
+        if (refreshLocationProvider()) updateStatusIcons()
+    }
+
     /**
      * WIN3: registra el callback de estado GNSS para obtener satélites usados-en-fix + Cn0
      * y derivar una calidad de fix honesta.
@@ -124,6 +312,7 @@ class HomeLocationStatusController(
      */
     @SuppressLint("MissingPermission")
     private fun registrarEstadoGnss(manager: LocationManager) {
+        if (gnssCallback != null) return
         val callback = SafeGnssStatusCallback(this)
         gnssCallback = callback
         runCatching {
@@ -132,6 +321,20 @@ class HomeLocationStatusController(
     }
 
     fun stopGps() {
+        cleanupGpsResources()
+        publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+    }
+
+    /** A paused Home screen is not a GPS failure; resume will publish the live state again. */
+    fun stopGpsForScreenStop() {
+        cleanupGpsResources()
+        publishHomeGpsStatus(HomeGpsStatus.INACTIVE)
+    }
+
+    private fun cleanupGpsResources() {
+        gpsSessionActive = false
+        providerSessionGeneration++
+        unregisterProviderChangeReceiver()
         cancelGpsFixExpiry()
         // AUDIT Codex mapas #4: marcar el listener inerte ANTES de removeUpdates().
         // Si la ROM lanza y no desregistra de verdad, el listener viejo podría seguir
@@ -147,6 +350,8 @@ class HomeLocationStatusController(
         // falla. Sin esto, startGps() → stopGps() → startGps() puede acumular dos
         // listeners activos si removeUpdates lanzó excepción silenciosa.
         locationListener = null
+        selectedProvider = null
+        lastSpeedText = null
 
         // WIN3: desregistrar el callback GNSS en el MISMO teardown que removeUpdates. Se
         // registró sobre el LocationManager del applicationContext (singleton de proceso);
@@ -164,6 +369,12 @@ class HomeLocationStatusController(
         lastGnssSignal = GnssSignalSnapshot()
         updateGnssSignal(GnssSignalSnapshot())
         onFixExpired()
+    }
+
+    private fun publishHomeGpsStatus(status: HomeGpsStatus) {
+        if (lastHomeGpsStatus == status) return
+        lastHomeGpsStatus = status
+        updateHomeGpsStatus(status)
     }
 
     @SuppressLint("MissingPermission")
@@ -212,12 +423,16 @@ class HomeLocationStatusController(
     }
 
     private fun onFreshLocationFix() {
+        publishHomeGpsStatus(HomeGpsStatus.FRESH)
         updateStatusIconsIfNeeded()
         cancelGpsFixExpiry()
 
         val runnable = Runnable {
             gpsFixExpiryRunnable = null
             onFixExpired()
+            if (locationListener?.active == true && lastHomeGpsStatus == HomeGpsStatus.FRESH) {
+                publishHomeGpsStatus(HomeGpsStatus.STALE)
+            }
             updateStatusIcons()
         }
         gpsFixExpiryRunnable = runnable
@@ -330,11 +545,13 @@ class HomeLocationStatusController(
         }
 
         override fun onProviderEnabled(provider: String) {
-            // Sin acción visual.
+            if (!active) return
+            controllerRef.get()?.onLocationProviderAvailabilityChanged(this)
         }
 
         override fun onProviderDisabled(provider: String) {
-            controllerRef.get()?.updateSpeedText("--")
+            if (!active) return
+            controllerRef.get()?.onLocationProviderAvailabilityChanged(this)
         }
     }
 
