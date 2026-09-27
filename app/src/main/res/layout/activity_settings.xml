@@ -71,7 +71,7 @@
             android:fontFamily="@font/montserrat"
             android:gravity="center_vertical"
             android:paddingHorizontal="16dp"
-            android:text="Apariencia"
+            android:text="Gráficos"
             android:textColor="#FFFFFF"
             android:textSize="17sp" />
 

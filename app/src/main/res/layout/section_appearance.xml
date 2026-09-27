@@ -24,6 +24,7 @@
             <TextView android:id="@+id/tabAppearanceTheme" style="@style/Text.BL.Settings.SectionTab" android:text="Tema" />
             <TextView android:id="@+id/tabAppearanceDisplay" style="@style/Text.BL.Settings.SectionTab" android:text="Pantalla" />
             <TextView android:id="@+id/tabAppearanceBackgrounds" style="@style/Text.BL.Settings.SectionTab" android:text="Fondos" />
+            <TextView android:id="@+id/tabAppearanceMusic" style="@style/Text.BL.Settings.SectionTab" android:text="Música visual" />
             <TextView android:id="@+id/tabAppearanceEffects" style="@style/Text.BL.Settings.SectionTab" android:text="Efectos" />
             <TextView android:id="@+id/tabAppearanceLighting" style="@style/Text.BL.Settings.SectionTab" android:text="Iluminación" />
         </LinearLayout>

@@ -23,7 +23,7 @@ object SettingsNavigationPolicy {
     val DEFAULT = SettingsRoute(SettingsSection.APPEARANCE, "home")
 
     private val tabs = mapOf(
-        SettingsSection.APPEARANCE to setOf("home", "theme", "display", "backgrounds", "effects", "lighting"),
+        SettingsSection.APPEARANCE to setOf("home", "theme", "display", "backgrounds", "effects", "lighting", "music"),
         SettingsSection.FUNCTIONS to setOf("music", "apps", "automation", "driving", "location"),
         SettingsSection.CONNECTIONS to setOf("wifi", "radio"),
         SettingsSection.USER to setOf("profile"),

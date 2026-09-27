@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="@dimen/settings_space_md">
+
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
+            <TextView
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="Reanudar automáticamente" />
+
+            <ImageView
+                android:id="@+id/btnResumeInfo"
+                style="@style/Widget.BL.Settings.InfoButton" />
+
+            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+                <TextView
+                    android:id="@+id/btnResumeOff"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:text="OFF" />
+
+                <TextView
+                    android:id="@+id/btnResumeOn"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:text="ON" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout style="@style/Widget.BL.Settings.Row">
+            <TextView
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="Spotify True Shuffle" />
+
+            <ImageView
+                android:id="@+id/btnTrueShuffleInfo"
+                style="@style/Widget.BL.Settings.InfoButton" />
+
+            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+                <TextView
+                    android:id="@+id/btnTrueShuffleWeb"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:layout_width="120dp"
+                    android:textColor="#000000"
+                    android:background="@drawable/bg_toggle_selected"
+                    android:text="Abrir Web" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

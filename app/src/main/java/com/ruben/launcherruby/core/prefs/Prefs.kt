@@ -58,6 +58,7 @@ object Prefs {
         const val MOTION_CUSTOM_CANVAS      = "motion_custom_canvas"
         const val MOTION_CUSTOM_MAP         = "motion_custom_map"
         const val REDUCE_MOTION_WHILE_DRIVING = "reduce_motion_while_driving"
+        const val GRAPHICS_QUALITY = "graphics_quality"
 
         // ── GPS ───────────────────────────────────────────────────────────
         const val GPS_INTERVALO_MS   = "gps_intervalo_ms"
@@ -137,6 +138,7 @@ object Prefs {
         const val PERFIL_POR_DEFECTO = "PAPA"
 
         const val UI_THEME        = "Dark"
+        const val GRAPHICS_QUALITY = "standard"
         const val MODO_OSCURO     = "dark"
         const val BRILLO_MODO     = "manual"
         const val BRILLO_VALOR    = 70

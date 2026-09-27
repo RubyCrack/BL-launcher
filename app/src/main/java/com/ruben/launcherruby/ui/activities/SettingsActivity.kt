@@ -204,6 +204,7 @@ class SettingsActivity : AppCompatActivity() {
             tabHost = tabHostController,
             themeController = settingsThemeController,
             displayController = settingsDisplayController,
+            musicController = settingsMusicController,
             styler = settingsUiStyler,
             updateTab = settingsUiStyler::applySectionTabState,
             onTabChanged = { ultimoTab = it }

@@ -48,7 +48,30 @@ class SettingsThemeController(
             profilePrefs.putBoolean(Prefs.Key.THERMAL_GLOW_ON, isChecked)
         }
 
+        configurarGraphicsQuality(binding)
         configurarGlobalDynamic(binding)
+    }
+
+    private fun configurarGraphicsQuality(binding: TabFeaturesDashboardBinding) {
+        val standard = binding.btnGraphicsQualityStandard
+        val enhanced = binding.btnGraphicsQualityEnhanced
+
+        fun update(value: String) {
+            settingsUiStyler.applySegmentOptionState(standard, value == GRAPHICS_STANDARD)
+            settingsUiStyler.applySegmentOptionState(enhanced, value == GRAPHICS_ENHANCED)
+        }
+
+        val stored = profilePrefs.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY)
+        update(if (stored == GRAPHICS_ENHANCED) GRAPHICS_ENHANCED else GRAPHICS_STANDARD)
+
+        standard.setOnClickListener {
+            profilePrefs.putString(Prefs.Key.GRAPHICS_QUALITY, GRAPHICS_STANDARD)
+            update(GRAPHICS_STANDARD)
+        }
+        enhanced.setOnClickListener {
+            profilePrefs.putString(Prefs.Key.GRAPHICS_QUALITY, GRAPHICS_ENHANCED)
+            update(GRAPHICS_ENHANCED)
+        }
     }
 
     private fun configurarGlobalDynamic(binding: TabFeaturesDashboardBinding) {
@@ -196,5 +219,10 @@ class SettingsThemeController(
         val hasCustom = profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH) != null
         binding.dotWallpaperDefault.visibility = if (hasCustom) View.GONE else View.VISIBLE
         binding.dotWallpaperCustom.visibility  = if (hasCustom) View.VISIBLE else View.GONE
+    }
+
+    private companion object {
+        const val GRAPHICS_STANDARD = "standard"
+        const val GRAPHICS_ENHANCED = "enhanced"
     }
 }

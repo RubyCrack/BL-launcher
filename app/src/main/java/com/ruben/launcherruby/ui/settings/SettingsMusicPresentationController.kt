@@ -6,6 +6,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.databinding.TabFunctionsMusicPlaybackBinding
 import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
 import com.ruben.launcherruby.ui.common.AlertUtils
 
@@ -15,13 +16,15 @@ internal class SettingsMusicPresentationController(
     private val updateButtonState: (TextView?, Boolean) -> Unit,
     private val showInfo: (String, String) -> Unit
 ) {
-    fun bind(binding: TabFeaturesMusicBinding) {
-        configureToggle(binding.btnResumeOff, binding.btnResumeOn, Prefs.Key.AUTO_RESUME, false)
+    fun bindVisual(binding: TabFeaturesMusicBinding) {
         configureToggle(binding.btnMusicWidgetOff, binding.btnMusicWidgetOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)
         configureVinylEffect(binding)
         configureMusicProgressStyle(binding)
-        configureInfoButtons(binding)
+        configureVisualInfoButtons(binding)
+    }
 
+    fun bindPlayback(binding: TabFunctionsMusicPlaybackBinding) {
+        configureToggle(binding.btnResumeOff, binding.btnResumeOn, Prefs.Key.AUTO_RESUME, false)
         binding.btnTrueShuffleWeb.setOnClickListener {
             try {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://spotifyshuffler.com"))
@@ -32,6 +35,14 @@ internal class SettingsMusicPresentationController(
         }
         binding.btnTrueShuffleInfo.setOnClickListener {
             showInfo("True Shuffle", "Abre la web Spotify Shuffler para reordenar tu playlist de forma 100% aleatoria real, evitando el algoritmo predictivo de Spotify.")
+        }
+        binding.btnResumeInfo.setOnClickListener {
+            showInfo(
+                "Auto Resume",
+                "Intenta reanudar la música automáticamente al abrir el launcher o volver al coche.\n\n" +
+                    "Funciona mejor con apps que exponen controles multimedia estándar. Si una app bloquea " +
+                    "la reproducción automática, el launcher no fuerza nada."
+            )
         }
     }
 
@@ -88,15 +99,7 @@ internal class SettingsMusicPresentationController(
         }
     }
 
-    private fun configureInfoButtons(binding: TabFeaturesMusicBinding) {
-        binding.btnResumeInfo.setOnClickListener {
-            showInfo(
-                "Auto Resume",
-                "Intenta reanudar la música automáticamente al abrir el launcher o volver al coche.\n\n" +
-                    "Funciona mejor con apps que exponen controles multimedia estándar. Si una app bloquea " +
-                    "la reproducción automática, el launcher no fuerza nada."
-            )
-        }
+    private fun configureVisualInfoButtons(binding: TabFeaturesMusicBinding) {
         binding.btnAlbumBackgroundInfo.setOnClickListener {
             showInfo(
                 "Fondo dinámico",

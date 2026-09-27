@@ -73,6 +73,11 @@ class PrefsScopeTest {
         assertTrue(Prefs.Key.MEMORY_INACTIVITY in PrefsScope.GLOBAL)
     }
 
+    @Test fun graphicsQuality_isGlobalAndDefaultsToStandard() {
+        assertTrue(Prefs.Key.GRAPHICS_QUALITY in PrefsScope.GLOBAL)
+        assertEquals("standard", Prefs.Default.GRAPHICS_QUALITY)
+    }
+
     @Test fun isProfile_coincideConElConjuntoProfiled() {
         clavesDeclaradas().forEach { key ->
             assertEquals(key in PrefsScope.PROFILED, PrefsScope.isProfile(key))

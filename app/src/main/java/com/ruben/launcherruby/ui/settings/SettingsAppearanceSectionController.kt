@@ -15,6 +15,7 @@ import com.ruben.launcherruby.databinding.TabDisplayDarkmodeBinding
 import com.ruben.launcherruby.databinding.TabDisplayLedBinding
 import com.ruben.launcherruby.databinding.TabDisplayNocheBinding
 import com.ruben.launcherruby.databinding.TabFeaturesDashboardBinding
+import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
 import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
 
 internal class SettingsAppearanceSectionController(
@@ -23,6 +24,7 @@ internal class SettingsAppearanceSectionController(
     private val tabHost: SettingsTabHostController,
     private val themeController: SettingsThemeController,
     private val displayController: SettingsDisplayController,
+    private val musicController: SettingsMusicController,
     private val styler: SettingsUiStyler,
     private val updateTab: (TextView, Boolean) -> Unit,
     private val onTabChanged: (String) -> Unit
@@ -47,6 +49,7 @@ internal class SettingsAppearanceSectionController(
             "theme" to section.tabAppearanceTheme,
             "display" to section.tabAppearanceDisplay,
             "backgrounds" to section.tabAppearanceBackgrounds,
+            "music" to section.tabAppearanceMusic,
             "effects" to section.tabAppearanceEffects,
             "lighting" to section.tabAppearanceLighting
         )
@@ -60,6 +63,7 @@ internal class SettingsAppearanceSectionController(
                 "theme" -> showTheme(section.appearanceContent)
                 "display" -> showDisplay(section.appearanceContent)
                 "backgrounds" -> showBackgrounds(section.appearanceContent)
+                "music" -> showMusic(section.appearanceContent)
                 "effects" -> showEffects(section.appearanceContent)
                 "lighting" -> showLed(section.appearanceContent)
                 else -> showDashboard(section.appearanceContent)
@@ -126,6 +130,19 @@ internal class SettingsAppearanceSectionController(
 
     private fun showBackgrounds(container: FrameLayout) {
         showWallpaper(container)
+    }
+
+    private fun showMusic(container: FrameLayout) {
+        tabHost.show(
+            container,
+            "appearance_music_visual",
+            R.layout.tab_features_music,
+            onShow = { view ->
+                musicController.onShowVisual(TabFeaturesMusicBinding.bind(view))
+                null
+            },
+            init = { view -> musicController.bindVisual(TabFeaturesMusicBinding.bind(view)) }
+        )
     }
 
     private fun showDisplay(container: FrameLayout) {

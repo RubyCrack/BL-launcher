@@ -10,7 +10,7 @@ import com.ruben.launcherruby.databinding.SectionFunctionsBinding
 import com.ruben.launcherruby.databinding.TabDisplayGpsBinding
 import com.ruben.launcherruby.databinding.TabDisplayUnitBinding
 import com.ruben.launcherruby.databinding.TabFeaturesAutomationBinding
-import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
+import com.ruben.launcherruby.databinding.TabFunctionsMusicPlaybackBinding
 import com.ruben.launcherruby.databinding.TabFeaturesGeneralBinding
 
 internal class SettingsFunctionsSectionController(
@@ -69,13 +69,13 @@ internal class SettingsFunctionsSectionController(
     private fun showMusic(container: FrameLayout) {
         tabHost.show(
             container,
-            "feat_mus",
-            R.layout.tab_features_music,
+            "functions_music_playback",
+            R.layout.tab_functions_music_playback,
             onShow = { view ->
-                musicController.onShow(TabFeaturesMusicBinding.bind(view))
+                musicController.onShowPlayback(TabFunctionsMusicPlaybackBinding.bind(view))
                 null
             },
-            init = { view -> musicController.bind(TabFeaturesMusicBinding.bind(view)) }
+            init = { view -> musicController.bindPlayback(TabFunctionsMusicPlaybackBinding.bind(view)) }
         )
     }
 

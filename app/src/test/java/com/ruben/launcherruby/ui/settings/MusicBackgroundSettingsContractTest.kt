@@ -14,6 +14,9 @@ class MusicBackgroundSettingsContractTest {
     private val musicController = File(
         "src/main/java/com/ruben/launcherruby/ui/settings/SettingsMusicController.kt"
     ).readText()
+    private val appearanceSection = File(
+        "src/main/java/com/ruben/launcherruby/ui/settings/SettingsAppearanceSectionController.kt"
+    ).readText()
     private val functionsSection = File(
         "src/main/java/com/ruben/launcherruby/ui/settings/SettingsFunctionsSectionController.kt"
     ).readText()
@@ -105,13 +108,44 @@ class MusicBackgroundSettingsContractTest {
     }
 
     @Test
-    fun cachedMusicTabExplainsWhenStoredCanvasCannotAnimate() {
+    fun cachedVisualMusicTabExplainsWhenStoredCanvasCannotAnimate() {
         assertTrue(layout.contains("android:id=\"@+id/txtMusicCanvasStatus\""))
         assertTrue(backgroundController.contains("MotionSettingsManager.config(profilePrefs).canvas"))
         assertTrue(backgroundController.contains("MusicCanvasStatusPolicy.pausedReason("))
         assertTrue(backgroundController.contains(") && motionEnabled"))
-        assertTrue(musicController.contains("backgroundController.refreshCanvasPresentation(binding)"))
-        assertTrue(functionsSection.contains("musicController.onShow(TabFeaturesMusicBinding.bind(view))"))
+
+        val visualBind = KotlinSourceContract.methodBody(musicController, "bindVisual")
+        assertContainsOnce(visualBind, "backgroundController.bind(binding)")
+        assertContainsOnce(visualBind, "presentationController.bindVisual(binding)")
+        assertContainsOnce(visualBind, "waveController.bind(binding)")
+        assertContainsOnce(
+            KotlinSourceContract.methodBody(musicController, "onShowVisual"),
+            "backgroundController.refreshCanvasPresentation(binding)"
+        )
+
+        val appearanceMusic = KotlinSourceContract.methodBody(appearanceSection, "showMusic")
+        assertContainsOnce(appearanceMusic, "R.layout.tab_features_music")
+        assertContainsOnce(
+            appearanceMusic,
+            "musicController.onShowVisual(TabFeaturesMusicBinding.bind(view))"
+        )
+        assertContainsOnce(
+            appearanceMusic,
+            "musicController.bindVisual(TabFeaturesMusicBinding.bind(view))"
+        )
+
+        val playbackBind = KotlinSourceContract.methodBody(musicController, "bindPlayback")
+        assertContainsOnce(playbackBind, "presentationController.bindPlayback(binding)")
+        val functionsMusic = KotlinSourceContract.methodBody(functionsSection, "showMusic")
+        assertContainsOnce(functionsMusic, "R.layout.tab_functions_music_playback")
+        assertContainsOnce(
+            functionsMusic,
+            "musicController.onShowPlayback(TabFunctionsMusicPlaybackBinding.bind(view))"
+        )
+        assertContainsOnce(
+            functionsMusic,
+            "musicController.bindPlayback(TabFunctionsMusicPlaybackBinding.bind(view))"
+        )
     }
 
     @Test

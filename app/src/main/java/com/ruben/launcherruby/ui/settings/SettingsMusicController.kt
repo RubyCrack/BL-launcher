@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.settings
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.databinding.TabFunctionsMusicPlaybackBinding
 import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
 
 class SettingsMusicController(
@@ -28,15 +29,21 @@ class SettingsMusicController(
         updateButtonState
     )
 
-    fun bind(binding: TabFeaturesMusicBinding) {
+    fun bindVisual(binding: TabFeaturesMusicBinding) {
         backgroundController.bind(binding)
-        presentationController.bind(binding)
+        presentationController.bindVisual(binding)
         waveController.bind(binding)
     }
 
-    fun onShow(binding: TabFeaturesMusicBinding) {
+    fun onShowVisual(binding: TabFeaturesMusicBinding) {
         backgroundController.refreshCanvasPresentation(binding)
     }
+
+    fun bindPlayback(binding: TabFunctionsMusicPlaybackBinding) {
+        presentationController.bindPlayback(binding)
+    }
+
+    fun onShowPlayback(binding: TabFunctionsMusicPlaybackBinding) = Unit
 
     fun dismissDialogs() {
         var firstFailure: RuntimeException? = null

@@ -22,20 +22,23 @@ class SettingsMusicDelegationContractTest {
 
     @Test
     fun bindDelegatesEachMusicDomainExactlyOnceInCoordinatorOrder() {
-        val bind = KotlinSourceContract.directMethodStatements(controller, "bind")
+        val bindVisual = KotlinSourceContract.directMethodStatements(controller, "bindVisual")
+        val bindPlayback = KotlinSourceContract.directMethodStatements(controller, "bindPlayback")
 
-        assertEquals(1, KotlinSourceContract.occurrences(bind, "backgroundController.bind(binding)"))
+        assertEquals(1, KotlinSourceContract.occurrences(bindVisual, "backgroundController.bind(binding)"))
         assertEquals(1, KotlinSourceContract.occurrences(controller, "backgroundController.bind(binding)"))
-        assertEquals(1, KotlinSourceContract.occurrences(bind, "presentationController.bind(binding)"))
-        assertEquals(1, KotlinSourceContract.occurrences(controller, "presentationController.bind(binding)"))
-        assertEquals(1, KotlinSourceContract.occurrences(bind, "waveController.bind(binding)"))
+        assertEquals(1, KotlinSourceContract.occurrences(bindVisual, "presentationController.bindVisual(binding)"))
+        assertEquals(1, KotlinSourceContract.occurrences(controller, "presentationController.bindVisual(binding)"))
+        assertEquals(1, KotlinSourceContract.occurrences(bindVisual, "waveController.bind(binding)"))
         assertEquals(1, KotlinSourceContract.occurrences(controller, "waveController.bind(binding)"))
         assertOrdered(
-            bind,
+            bindVisual,
             "backgroundController.bind(binding)",
-            "presentationController.bind(binding)",
+            "presentationController.bindVisual(binding)",
             "waveController.bind(binding)"
         )
+        assertContainsOnce(bindPlayback, "presentationController.bindPlayback(binding)")
+        assertEquals(1, KotlinSourceContract.occurrences(controller, "presentationController.bindPlayback(binding)"))
     }
 
     @Test
@@ -112,21 +115,22 @@ class SettingsMusicDelegationContractTest {
 
     @Test
     fun presentationBindUsesExactToggleDefaultsAndDomainMethods() {
-        val bind = KotlinSourceContract.directMethodStatements(presentationController, "bind")
+        val bindVisual = KotlinSourceContract.directMethodStatements(presentationController, "bindVisual")
+        val bindPlayback = KotlinSourceContract.directMethodStatements(presentationController, "bindPlayback")
 
         assertContainsOnce(
-            bind,
+            bindPlayback,
             "configureToggle(binding.btnResumeOff, binding.btnResumeOn, Prefs.Key.AUTO_RESUME, false)"
         )
         assertContainsOnce(
-            bind,
+            bindVisual,
             "configureToggle(binding.btnMusicWidgetOff, binding.btnMusicWidgetOn, Prefs.Key.SHOW_MUSIC_WIDGET, true)"
         )
-        assertContainsOnce(bind, "configureVinylEffect(binding)")
-        assertContainsOnce(bind, "configureMusicProgressStyle(binding)")
-        assertContainsOnce(bind, "configureInfoButtons(binding)")
-        assertContainsOnce(bind, "binding.btnTrueShuffleWeb.setOnClickListener")
-        assertContainsOnce(bind, "binding.btnTrueShuffleInfo.setOnClickListener")
+        assertContainsOnce(bindVisual, "configureVinylEffect(binding)")
+        assertContainsOnce(bindVisual, "configureMusicProgressStyle(binding)")
+        assertContainsOnce(bindVisual, "configureVisualInfoButtons(binding)")
+        assertContainsOnce(bindPlayback, "binding.btnTrueShuffleWeb.setOnClickListener")
+        assertContainsOnce(bindPlayback, "binding.btnTrueShuffleInfo.setOnClickListener")
     }
 
     @Test
@@ -201,9 +205,9 @@ class SettingsMusicDelegationContractTest {
 
     @Test
     fun trueShuffleUsesExactViewIntentUrlLaunchAndError() {
-        val bind = KotlinSourceContract.rawMethodBody(presentationController, "bind")
+        val bindPlayback = KotlinSourceContract.rawMethodBody(presentationController, "bindPlayback")
         val listener = KotlinSourceContract.rawLambdaBodyAfter(
-            bind,
+            bindPlayback,
             "binding.btnTrueShuffleWeb.setOnClickListener"
         )
         val listenerCode = KotlinSourceContract.code(listener)
@@ -233,19 +237,19 @@ class SettingsMusicDelegationContractTest {
     fun informationListenersPreserveEveryTitleAndMessageByteForByte() {
         val infoButtons = KotlinSourceContract.rawMethodBody(
             presentationController,
-            "configureInfoButtons"
+            "configureVisualInfoButtons"
         )
-        val bind = KotlinSourceContract.rawMethodBody(presentationController, "bind")
+        val bindPlayback = KotlinSourceContract.rawMethodBody(presentationController, "bindPlayback")
 
         assertEquals(
-            8,
+            7,
             KotlinSourceContract.occurrences(
                 KotlinSourceContract.code(infoButtons),
                 ".setOnClickListener"
             )
         )
         assertInfoListener(
-            infoButtons,
+            bindPlayback,
             "binding.btnResumeInfo.setOnClickListener",
             "Auto Resume",
             "Intenta reanudar la música automáticamente al abrir el launcher o volver al coche.\n\n" +
@@ -307,7 +311,7 @@ class SettingsMusicDelegationContractTest {
                 "se usa para buscar dentro de la canción."
         )
         assertInfoListener(
-            bind,
+            bindPlayback,
             "binding.btnTrueShuffleInfo.setOnClickListener",
             "True Shuffle",
             "Abre la web Spotify Shuffler para reordenar tu playlist de forma 100% aleatoria real, evitando el algoritmo predictivo de Spotify."

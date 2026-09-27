@@ -30,6 +30,14 @@ class SettingsNavigationPolicyTest {
     }
 
     @Test
+    fun graphicsMusicTabIsRestoredUnderAppearance() {
+        assertEquals(
+            SettingsRoute(SettingsSection.APPEARANCE, "music"),
+            SettingsNavigationPolicy.restore("appearance", "music")
+        )
+    }
+
+    @Test
     fun legacyDisplayRoutesMoveToTheirFunctionalOwners() {
         assertEquals(
             SettingsRoute(SettingsSection.FUNCTIONS, "location"),
