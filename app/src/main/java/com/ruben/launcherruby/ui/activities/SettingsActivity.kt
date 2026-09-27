@@ -185,7 +185,8 @@ class SettingsActivity : AppCompatActivity() {
             ::restablecerConfig,
             ::finishAffinity,
             obtenerVersion(),
-            drivingActionGuard
+            drivingActionGuard,
+            settingsUiStyler
         )
     }
     private val settingsGeneralController by settingsGeneralControllerDelegate

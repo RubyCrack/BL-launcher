@@ -23,6 +23,7 @@ import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.updater.OtaState
 import com.ruben.launcherruby.core.updater.OtaUpdater
+import com.ruben.launcherruby.core.updater.OtaChannel
 import com.ruben.launcherruby.databinding.TabGeneralAboutBinding
 import com.ruben.launcherruby.databinding.TabGeneralExitBinding
 import com.ruben.launcherruby.databinding.TabGeneralRadioBinding
@@ -42,7 +43,8 @@ class SettingsGeneralController(
     private val restablecerConfig: () -> Unit,
     private val finishAffinity: () -> Unit,
     private val versionName: String,
-    private val drivingActionGuard: DrivingActionGuard
+    private val drivingActionGuard: DrivingActionGuard,
+    private val settingsUiStyler: SettingsUiStyler
 ) {
     private var activeDialog: AlertDialog? = null
     private val legalNoticeController = LegalNoticeController(activity)
@@ -260,7 +262,17 @@ class SettingsGeneralController(
     }
 
     fun bindUpdate(binding: TabGeneralUpdateBinding) {
-        binding.txtVersionInstalada.text = "V: $versionName"
+        binding.txtVersionInstalada.text = "Versión instalada · $versionName"
+        OtaUpdater.selectChannel(
+            OtaChannel.fromStored(preferences.getString(Prefs.Key.OTA_CHANNEL, Prefs.Default.OTA_CHANNEL))
+        )
+        binding.btnUpdateStableChannel.setOnClickListener {
+            selectUpdateChannel(binding, OtaChannel.STABLE)
+        }
+        binding.btnUpdateBetaChannel.setOnClickListener {
+            selectUpdateChannel(binding, OtaChannel.BETA)
+        }
+        renderUpdateChannel(binding, OtaUpdater.state.value)
         binding.btnCheckUpdate.setOnClickListener {
             activity.lifecycleScope.launch { OtaUpdater.check(activity.applicationContext) }
         }
@@ -283,6 +295,7 @@ class SettingsGeneralController(
     fun observeUpdate(binding: TabGeneralUpdateBinding): Job = activity.lifecycleScope.launch {
         OtaUpdater.restoreVerifiedApk(activity.applicationContext)
         OtaUpdater.state.collect { state ->
+            renderUpdateChannel(binding, state)
             binding.txtUpdateStatus.text = state.message
             binding.btnCheckUpdate.isEnabled = state.phase != OtaState.Phase.CHECKING &&
                 state.phase != OtaState.Phase.DOWNLOADING
@@ -291,11 +304,16 @@ class SettingsGeneralController(
                 if (state.phase == OtaState.Phase.DOWNLOADING || state.phase == OtaState.Phase.PAUSED)
                     View.VISIBLE else View.GONE
             binding.updateProgress.progress = state.progress
-            binding.txtUpdateNotes.visibility =
-                if (state.release != null) View.VISIBLE else View.GONE
-            binding.txtUpdateNotes.text = state.release?.notes
+            val displayNotes = state.release?.notes
                 ?.lineSequence()?.filterNot { it.trim().startsWith("versionCode:", ignoreCase = true) }
                 ?.joinToString("\n")?.trim()?.take(1200).orEmpty()
+            binding.txtUpdateNotes.text = displayNotes
+            binding.txtUpdateNotes.visibility = if (displayNotes.isBlank()) View.GONE else View.VISIBLE
+            binding.txtUpdateReleaseHeader.visibility =
+                if (state.release == null) View.GONE else View.VISIBLE
+            binding.txtUpdateReleaseHeader.text = state.release?.let { release ->
+                "${release.versionName}  ·  ${if (release.prerelease) "BETA" else "ESTABLE"}"
+            }.orEmpty()
             val action = when (state.phase) {
                 OtaState.Phase.AVAILABLE -> "DESCARGAR"
                 OtaState.Phase.DOWNLOADING -> "PAUSAR"
@@ -309,6 +327,31 @@ class SettingsGeneralController(
         }
     }
 
+    private fun selectUpdateChannel(binding: TabGeneralUpdateBinding, channel: OtaChannel) {
+        if (!OtaUpdater.selectChannel(channel)) return
+        preferences.edit().putString(Prefs.Key.OTA_CHANNEL, channel.storedValue).apply()
+        renderUpdateChannel(binding, OtaUpdater.state.value)
+        activity.lifecycleScope.launch { OtaUpdater.restoreVerifiedApk(activity.applicationContext) }
+    }
+
+    private fun renderUpdateChannel(binding: TabGeneralUpdateBinding, state: OtaState) {
+        val beta = OtaUpdater.channel == OtaChannel.BETA
+        val busy = state.phase == OtaState.Phase.CHECKING || state.phase == OtaState.Phase.DOWNLOADING
+        settingsUiStyler.applySegmentOptionState(binding.btnUpdateStableChannel, !beta, styleBackground = true)
+        settingsUiStyler.applySegmentOptionState(binding.btnUpdateBetaChannel, beta, styleBackground = true)
+        binding.btnUpdateStableChannel.isEnabled = !busy
+        binding.btnUpdateBetaChannel.isEnabled = !busy
+        if (busy) {
+            binding.btnUpdateStableChannel.alpha *= 0.5f
+            binding.btnUpdateBetaChannel.alpha *= 0.5f
+        }
+        binding.txtUpdateChannelHint.text = if (beta) {
+            "Beta incluye versiones en prueba y las estables. Puedes volver al canal estable cuando quieras."
+        } else {
+            "Estable ofrece versiones publicadas para uso general."
+        }
+    }
+
     private fun confirmInstall() {
         drivingActionGuard.confirmStationaryAction(
             "instalar actualización",
@@ -319,7 +362,7 @@ class SettingsGeneralController(
                     val apk = OtaUpdater.verifiedApk(activity.applicationContext)
                     if (DrivingActionSignals.currentState() == DrivingState.MOVING) {
                         AlertUtils.show(activity, "Detén el vehículo antes de instalar")
-                    } else if (apk == null) {
+                    } else if (apk == null || !OtaUpdater.isCurrentVerifiedApk(apk)) {
                         AlertUtils.show(activity, "APK no válido. Vuelve a comprobar la actualización")
                     } else if (!OtaUpdater.canInstall(activity)) {
                         activity.startActivity(OtaUpdater.unknownSourcesIntent(activity))

@@ -108,8 +108,15 @@ class SettingsXmlHierarchyContractTest {
         )
         assertTouchTargets("tab_general_about.xml", "rowAppErrors")
 
-        assertControls("tab_general_update.xml", "txtVersionInstalada", "btnCheckUpdate")
-        assertTouchTargets("tab_general_update.xml", "btnCheckUpdate")
+        assertControls(
+            "tab_general_update.xml", "txtVersionInstalada", "btnCheckUpdate",
+            "btnUpdateStableChannel", "btnUpdateBetaChannel", "txtUpdateChannelHint",
+            "txtUpdateStatus", "txtUpdateReleaseHeader", "txtUpdateNotes", "btnUpdateAction"
+        )
+        assertTouchTargets("tab_general_update.xml", "btnCheckUpdate", "btnUpdateAction")
+        assertTouchTargetHeights("tab_general_update.xml", "btnUpdateStableChannel", "btnUpdateBetaChannel")
+        assertAttribute("tab_general_update.xml", "btnUpdateStableChannel", "minWidth", "48dp")
+        assertAttribute("tab_general_update.xml", "btnUpdateBetaChannel", "minWidth", "48dp")
 
         assertControls(
             "tab_general_exit.xml",
@@ -171,13 +178,13 @@ class SettingsXmlHierarchyContractTest {
         assertAttribute("tab_general_exit.xml", "btnReset", "tag", "settings_danger_text")
         listOf("Acceso de uso", "Ubicación", "Micrófono", "Notificaciones", "Imágenes", "Bluetooth", "Batería", "Superposición")
             .forEach { assertRowMargin("tab_general_permisos.xml", it, "12dp") }
-        assertRowMargin("tab_general_update.xml", "Versión instalada: —", "12dp")
+        assertRowMargin("tab_general_update.xml", "Versión instalada: —", "16dp")
 
         listOf(
             "btnUsageAccess", "btnUbicacion", "btnAudio", "btnNotificaciones",
             "btnImagenes", "btnBluetooth", "btnBattery", "btnOverlay"
         ).forEach { assertAttribute("tab_general_permisos.xml", it, "background", "@drawable/bg_toggle_container") }
-        assertAttribute("tab_general_update.xml", "btnCheckUpdate", "background", "@drawable/bg_toggle_container")
+        assertAttribute("tab_general_update.xml", "btnCheckUpdate", "background", "@drawable/bg_action_btn")
         listOf("btnGrantAllPermissions", "btnOpenNativeSettings").forEach {
             assertAttribute("tab_general_permisos.xml", it, "layout_width", "0dp")
             assertAttribute("tab_general_permisos.xml", it, "layout_weight", "1")
