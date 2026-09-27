@@ -102,6 +102,40 @@ class HomeMusicModeControlsControllerTest {
     }
 
     @Test
+    fun activeModesUseSuppliedArtworkAccentWhileInactiveModesStayDim() {
+        val artworkAccent = 0xFF00C853.toInt()
+        controller.render(
+            state = state(
+                packageName = "org.example.player",
+                supportsShuffle = true,
+                supportsRepeat = true,
+                shuffleOn = true,
+                repeatMode = PlaybackStateCompat.REPEAT_MODE_ALL
+            ),
+            isRadio = false,
+            useClassicPresentation = false,
+            accent = artworkAccent
+        )
+
+        assertEquals(artworkAccent, views.shuffle?.tintColor)
+        assertEquals(artworkAccent, views.repeat?.tintColor)
+
+        controller.render(
+            state = state(
+                packageName = "org.example.player",
+                supportsShuffle = true,
+                supportsRepeat = true
+            ),
+            isRadio = false,
+            useClassicPresentation = false,
+            accent = artworkAccent
+        )
+
+        assertEquals(DIM, views.shuffle?.tintColor)
+        assertEquals(DIM, views.repeat?.tintColor)
+    }
+
+    @Test
     fun progressTrackUsesTwentyPercentAccentAlpha() {
         controller.applyProgressColor(0xFF336699.toInt())
 

@@ -75,6 +75,8 @@ import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedSourceCoordinator
 import com.ruben.launcherruby.ui.home.theme.HomeNightModeController
+import com.ruben.launcherruby.ui.home.theme.HomeGraphicsQualityStyler
+import com.ruben.launcherruby.ui.home.theme.HomeArtworkAccentPolicy
 import com.ruben.launcherruby.ui.home.theme.AndroidHomeThemeMotionPort
 import com.ruben.launcherruby.ui.home.theme.HomeThemeMotionController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
@@ -198,6 +200,18 @@ class HomeActivity : AppCompatActivity() {
     // ── Vistas resueltas (paso 1 del troceado: migrándose a HomeViews por grupos) ──
     // Grupos ya migrados: Performance gauges.
     private val views = HomeViews()
+    private var graphicsQualityAtLastResume: String? = null
+    private var hasResumedGraphicsPresentation = false
+    private var artworkDominantColor: Int? = null
+    private var artworkVibrantColor: Int? = null
+    private var artworkMusicModeAccentColor: Int? = null
+    private var activeArtworkSurfaceAccentColor: Int? = null
+    private var currentWeatherUiState: WeatherUiState? = null
+    private var lastArtworkAccentTheme: String? = null
+    private var lastArtworkAccentProfile: String? = null
+    private var resumeCoordinatorInProgress = false
+    private var prefsRefreshedDuringResume = false
+    private var graphicsPresentationInProgress = false
     private var classicDashboard: HomeClassicDashboardController? = null
     private val classicSpeedSource = ClassicSpeedSourceCoordinator()
 
@@ -548,6 +562,7 @@ class HomeActivity : AppCompatActivity() {
             views = views,
             onDefaultIconRendered = {
                 themeMotionController.applyTheme(prefsCache.uiTheme)
+                albumArtController.reaplicarFondoMusicalActual()
             }
         )
     }
@@ -687,6 +702,7 @@ class HomeActivity : AppCompatActivity() {
             onApplyProgressColor = ::aplicarColorProgreso,
             onSyncLeds          = ::sincronizarLedsFisicos,
             accentColor         = ::colorAcentoActual,
+            onArtworkThemeColorsChanged = ::onArtworkThemeColorsChanged,
             decorativeEffectsAllowed = ::isStartupMotionAllowed,
             backdropTransitionAllowed = {
                 HomeMusicBackdropTransitionPolicy.allowsCrossfade(
@@ -800,6 +816,7 @@ class HomeActivity : AppCompatActivity() {
         initViews()
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.views.ready")
         applyShellPresentation()
+        applyGraphicsQualityPresentation(allowEntryFeedback = false)
 
         scheduleMapInitializationAfterFirstFrame(savedInstanceState)
 
@@ -1280,14 +1297,22 @@ class HomeActivity : AppCompatActivity() {
             autoLaunchController.cancelPendingSecondLaunch()
             autoLaunchController.cancelPendingBackgroundResumeChecks()
         }
-        val result = resumeCoordinator.resume()
+        prefsRefreshedDuringResume = false
+        resumeCoordinatorInProgress = true
+        val result = try {
+            resumeCoordinator.resume()
+        } finally {
+            resumeCoordinatorInProgress = false
+        }
         // onStart may already have scheduled cold stages; a failed profile preflight must
         // not let those stages run when Android subsequently reports RESUMED.
         if (result == HomeResumeResult.RESUMED) {
+            if (!prefsRefreshedDuringResume) prefsCache.refresh()
             radioWaveController.onResume()
             vinylController.onResume()
             themeMotionController.onResume()
             phoneCardController.onResume()
+            applyGraphicsQualityPresentation(allowEntryFeedback = true)
         } else {
             radioWaveController.detener()
             vinylController.onPause()
@@ -1302,10 +1327,127 @@ class HomeActivity : AppCompatActivity() {
         shellPresentationController.apply()
     }
 
+    private fun applyGraphicsQualityPresentation(allowEntryFeedback: Boolean) {
+        if (!::ui.isInitialized || graphicsPresentationInProgress) return
+        graphicsPresentationInProgress = true
+        try {
+            applyGraphicsQualityPresentationNow(allowEntryFeedback)
+        } finally {
+            graphicsPresentationInProgress = false
+        }
+    }
+
+    private fun applyGraphicsQualityPresentationNow(allowEntryFeedback: Boolean) {
+        if (!::ui.isInitialized) return
+        val root = when (val current = ui) {
+            is Binding.Classic -> current.b.root
+            is Binding.Card -> current.b.root
+            is Binding.Performance -> current.b.root
+        }
+        val quality = profilePrefs.getString(
+            Prefs.Key.GRAPHICS_QUALITY,
+            Prefs.Default.GRAPHICS_QUALITY
+        )
+        val normalizedQuality = if (quality == "enhanced") "enhanced" else "standard"
+        val artworkAccentAllowed = normalizedQuality == "enhanced" &&
+            prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC
+        if (!artworkAccentAllowed &&
+            (artworkDominantColor != null || artworkVibrantColor != null)
+        ) {
+            artworkDominantColor = null
+            artworkVibrantColor = null
+            albumArtController.clearArtworkThemeColor()
+        }
+        val theme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        synchronizeArtworkAccentSelection(theme)
+        val themeColors = ThemeManager.getThemeColors(theme)
+        val artworkColor = artworkDominantColor.takeIf { artworkAccentAllowed }
+        val artworkVibrant = artworkVibrantColor.takeIf { artworkAccentAllowed }
+        val surfaceAccent = artworkColor?.let {
+            HomeArtworkAccentPolicy.resolve(it, themeColors.accent, artworkVibrant)
+        } ?: themeColors.accent
+        activeArtworkSurfaceAccentColor = surfaceAccent.takeIf { artworkColor != null }
+        artworkMusicModeAccentColor = if (artworkColor != null) {
+            HomeArtworkAccentPolicy.decorativeTextColor(surfaceAccent)
+        } else {
+            null
+        }
+        val transitionsAllowed = MotionSettingsManager.config(profilePrefs).transitions
+        val reduceMotionWhileDriving = profilePrefs.getBoolean(
+            Prefs.Key.REDUCE_MOTION_WHILE_DRIVING,
+            Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
+        )
+        HomeGraphicsQualityStyler.apply(
+            root = root,
+            dashboardType = dashboardActual ?: Prefs.Default.DASHBOARD_TIPO,
+            quality = normalizedQuality,
+            accentColor = themeColors.accent,
+            artworkAccentColor = artworkColor,
+            artworkVibrantColor = artworkVibrant,
+            artworkAccentViews = artworkAccentViews(),
+            allowEntryFeedback = allowEntryFeedback &&
+                normalizedQuality == "enhanced" &&
+                (!hasResumedGraphicsPresentation || graphicsQualityAtLastResume != normalizedQuality) &&
+                transitionsAllowed &&
+                !reduceMotionWhileDriving
+        )
+        currentWeatherUiState?.let(::applyCardWeatherSurface)
+        val isDynamicArtworkAccent = artworkColor != null
+        classicDashboard?.applyThemeColors(
+            primary = if (isDynamicArtworkAccent) {
+                androidx.core.graphics.ColorUtils.blendARGB(android.graphics.Color.BLACK, surfaceAccent, 0.24f)
+            } else {
+                themeColors.primary
+            },
+            secondary = if (isDynamicArtworkAccent) {
+                androidx.core.graphics.ColorUtils.blendARGB(android.graphics.Color.BLACK, surfaceAccent, 0.12f)
+            } else {
+                themeColors.secondary
+            },
+            accent = surfaceAccent
+        )
+        actualizarShuffleRepeat(musicManager.state.value)
+        if (allowEntryFeedback) {
+            graphicsQualityAtLastResume = normalizedQuality
+            hasResumedGraphicsPresentation = true
+        }
+    }
+
+    private fun onArtworkThemeColorsChanged(dominantColor: Int?, vibrantColor: Int?) {
+        if (artworkDominantColor == dominantColor && artworkVibrantColor == vibrantColor) return
+        artworkDominantColor = dominantColor
+        artworkVibrantColor = vibrantColor
+        if (::ui.isInitialized) applyGraphicsQualityPresentation(allowEntryFeedback = false)
+    }
+
+    private fun artworkAccentViews(): List<View> = accentViews.filter { view ->
+        view !== views.btnHome &&
+            view !== views.navProgressBar &&
+            view !== views.musicProgress &&
+            view !== views.musicProgressBlock &&
+            view !== views.musicProgressRing &&
+            (ui !is Binding.Performance ||
+                (view !== views.txtVelocidad && view !== views.txtKmh))
+    }
+
+    private fun synchronizeArtworkAccentSelection(
+        theme: String = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+    ) {
+        val profile = profilePrefs.activeProfile
+        val selectionChanged = (lastArtworkAccentTheme != null && lastArtworkAccentTheme != theme) ||
+            (lastArtworkAccentProfile != null && lastArtworkAccentProfile != profile)
+        lastArtworkAccentTheme = theme
+        lastArtworkAccentProfile = profile
+        if (selectionChanged) albumArtController.suppressArtworkThemeColorForCurrentArtwork()
+    }
+
     private fun refreshFunctionalHomeState() {
         // Cachear preferencias para evitar lectura en Main Thread en paths calientes
         // FIX-PREFSCACHE: snapshot único de las prefs de hot-path (antes ~11 asignaciones cached*).
-        prefsCache.refresh()
+        if (!resumeCoordinatorInProgress || !prefsRefreshedDuringResume) {
+            prefsCache.refresh()
+            if (resumeCoordinatorInProgress) prefsRefreshedDuringResume = true
+        }
         applyRadarPreference()
         applyStaticProfileState()
     }
@@ -1349,6 +1491,11 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun applyWarmResumeState() {
+        if (!prefsRefreshedDuringResume) {
+            prefsCache.refresh()
+            prefsRefreshedDuringResume = resumeCoordinatorInProgress
+        }
+        synchronizeArtworkAccentSelection()
         publishFrameMetricsSection()
         actualizarFallbackMapa()
         thermalBudgetController.reaplicar()
@@ -1818,6 +1965,7 @@ class HomeActivity : AppCompatActivity() {
         )
     }
     private fun onWeatherUiStateChanged(state: WeatherUiState) {
+        currentWeatherUiState = state
         cruisePanel?.onWeatherUi(state)   // strip de tiempo del cruise panel (Performance)
         classicDashboard?.renderWeather(state)
         cardUi?.let {
@@ -1833,7 +1981,16 @@ class HomeActivity : AppCompatActivity() {
             it.txtWeatherCity.text = state.cityName
         }
 
-        views.cardWeather?.setCardBackgroundColor(state.backgroundColor)
+        applyCardWeatherSurface(state)
+    }
+
+    private fun applyCardWeatherSurface(state: WeatherUiState) {
+        views.cardWeather?.setCardBackgroundColor(
+            HomeArtworkAccentPolicy.weatherBackgroundColor(
+                weatherColor = state.backgroundColor,
+                artworkAccentColor = activeArtworkSurfaceAccentColor
+            )
+        )
     }
 
     private fun onMusicStateChanged(state: MusicManager.MusicState) {
@@ -1966,7 +2123,7 @@ class HomeActivity : AppCompatActivity() {
             state = state,
             isRadio = musicManager.esRadioActiva(),
             useClassicPresentation = useClassicPresentation,
-            accent = colorAcentoActual()
+            accent = artworkMusicModeAccentColor ?: colorAcentoActual()
         )
     }
 

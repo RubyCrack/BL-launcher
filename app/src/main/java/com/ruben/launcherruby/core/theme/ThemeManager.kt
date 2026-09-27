@@ -103,28 +103,62 @@ object ThemeManager {
             alpha = 1f
         }
 
-        // El cast check inline es la solución correcta para una lista pequeña
-        // de vistas (2-5 elementos típicos). filterIsInstance crearía una lista
-        // temporal en el heap — más coste, no menos.
-        val accentTint = colors.accentStateList
         val accentTextColor = if (themeName == "Light" && luminance(colors.accent) > LUMINANCE_THRESHOLD_LIGHT) {
             Color.BLACK
         } else {
             colors.accent
         }
-        accentViews?.forEach { view ->
-            when (view) {
-                is com.google.android.material.progressindicator.BaseProgressIndicator<*> -> view.setIndicatorColor(colors.accent)
-                is com.ruben.launcherruby.ui.views.HorizontalFillProgressView -> view.setProgressColor(colors.accent)
-                is com.ruben.launcherruby.ui.views.PillProgressView -> view.setProgressColor(colors.accent)
-                is ProgressBar -> view.progressTintList = accentTint
-                else           -> view.backgroundTintList = accentTint
-            }
+        applyAccentColor(accentViews, colors.accent, accentTextColor, colors.accentStateList)
+    }
 
-            if (view is android.widget.TextView) {
-                view.setTextColor(accentTextColor)
+    /** Applies the same accent treatment used by [applyTheme] to one safe view. */
+    @MainThread
+    fun applyAccentToView(view: View?, accentColor: Int) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            if (Log.isLoggable(TAG, Log.DEBUG)) {
+                error("applyAccentToView() debe llamarse desde el Main thread")
             }
+            Log.w(TAG, "applyAccentToView() llamado fuera de Main thread — ignorado")
+            return
         }
+        val accentTint = ColorStateList.valueOf(accentColor)
+        applyAccentToView(view, accentColor, accentTint, accentColor)
+    }
+
+    @MainThread
+    fun applyAccentColor(
+        accentViews: List<View>?,
+        accentColor: Int,
+        accentTextColor: Int = accentColor,
+        accentTint: ColorStateList = ColorStateList.valueOf(accentColor)
+    ) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            if (Log.isLoggable(TAG, Log.DEBUG)) {
+                error("applyAccentColor() debe llamarse desde el Main thread")
+            }
+            Log.w(TAG, "applyAccentColor() llamado fuera de Main thread — ignorado")
+            return
+        }
+        accentViews?.forEach { view ->
+            applyAccentToView(view, accentColor, accentTint, accentTextColor)
+        }
+    }
+
+    private fun applyAccentToView(
+        view: View?,
+        accentColor: Int,
+        accentTint: ColorStateList,
+        accentTextColor: Int
+    ) {
+        view ?: return
+        when (view) {
+            is com.google.android.material.progressindicator.BaseProgressIndicator<*> -> view.setIndicatorColor(accentColor)
+            is com.ruben.launcherruby.ui.views.HorizontalFillProgressView -> view.setProgressColor(accentColor)
+            is com.ruben.launcherruby.ui.views.PillProgressView -> view.setProgressColor(accentColor)
+            is ProgressBar -> view.progressTintList = accentTint
+            else -> view.backgroundTintList = accentTint
+        }
+        if (view is android.widget.TextView) view.setTextColor(accentTextColor)
     }
 
     /**

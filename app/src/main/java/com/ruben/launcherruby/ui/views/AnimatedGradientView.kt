@@ -49,8 +49,11 @@ class AnimatedGradientView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    private var colorPrincipal = Color.parseColor("#1A1A2E")
-    private var colorFondo     = Color.parseColor("#0A0A0A")
+    private var sourcePrincipal = Color.parseColor("#1A1A2E")
+    private var sourceFondo = Color.parseColor("#0A0A0A")
+    private var colorIntensity = 1f
+    private var colorPrincipal = sourcePrincipal
+    private var colorFondo = sourceFondo
 
     // Geometría precalculada en onSizeChanged
     private var anchura = 0f
@@ -149,16 +152,30 @@ class AnimatedGradientView @JvmOverloads constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     fun setColores(colorVibrante: Int, colorOscuro: Int) {
-        if (colorVibrante == colorPrincipal && colorOscuro == colorFondo) return
+        if (colorVibrante == sourcePrincipal && colorOscuro == sourceFondo) return
 
         // FIX-L (v5.2): sin transición animada de shader.
         // La versión anterior reconstruía un RadialGradient durante 600ms de transición.
         // En una GE8300 es mejor aplicar el tema de golpe: cero churn de shaders.
-        colorPrincipal = colorVibrante
-        colorFondo     = colorOscuro
+        sourcePrincipal = colorVibrante
+        sourceFondo = colorOscuro
+        updateEffectiveColors()
+    }
+
+    /** Changes palette brightness without an extra translucent full-screen draw pass. */
+    fun setColorIntensity(intensity: Float) {
+        val normalized = intensity.coerceIn(0f, 1f)
+        if (normalized == colorIntensity) return
+        colorIntensity = normalized
+        updateEffectiveColors()
+    }
+
+    private fun updateEffectiveColors() {
+        colorPrincipal = ThemeManager.dimColor(sourcePrincipal, colorIntensity)
+        colorFondo = ThemeManager.dimColor(sourceFondo, colorIntensity)
         gradientColors[0] = colorPrincipal
         gradientColors[1] = colorFondo
-        gradientColors[2] = ThemeManager.dimColor(colorOscuro, if (canvasMode) canvasDimFactor else 0.2f)
+        gradientColors[2] = ThemeManager.dimColor(colorFondo, if (canvasMode) canvasDimFactor else 0.2f)
         buildShader()
         postInvalidateOnAnimation()
     }

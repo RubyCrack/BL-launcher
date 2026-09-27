@@ -394,6 +394,18 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent">
 
+                <View
+                    android:id="@+id/cardRpmGlassOverlay"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:background="@drawable/bg_dashboard_glass_overlay"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
+
                 <com.ruben.launcherruby.ui.views.AngularTachoView
                     android:id="@+id/tachoViewCard"
                     android:layout_width="match_parent"
@@ -437,6 +449,14 @@
             app:layout_constraintBottom_toTopOf="@id/guidelineV_Right"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent">
+
+            <View
+                android:id="@+id/cardWeatherGlassOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_dashboard_glass_overlay"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
 
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:layout_width="match_parent"
@@ -659,6 +679,14 @@
                     android:id="@+id/musicAnimatedBackground"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"/>
+
+                <View
+                    android:id="@+id/cardMusicGlassOverlay"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_dashboard_glass_overlay"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
 
                 <androidx.constraintlayout.widget.ConstraintLayout
                     android:layout_width="match_parent"
@@ -976,6 +1004,14 @@
                     android:id="@+id/phoneAnimatedBackground"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"/>
+
+                <View
+                    android:id="@+id/cardPhoneGlassOverlay"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_dashboard_glass_overlay"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
 
                 <androidx.constraintlayout.widget.ConstraintLayout
                     android:layout_width="match_parent"

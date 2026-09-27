@@ -52,6 +52,7 @@ class HomeAlbumArtController(
     private val onApplyProgressColor: (Int) -> Unit,
     private val onSyncLeds: (Int?) -> Unit,
     private val accentColor: () -> Int,
+    private val onArtworkThemeColorsChanged: (dominantColor: Int?, vibrantColor: Int?) -> Unit = { _, _ -> },
     private val decorativeEffectsAllowed: () -> Boolean = { true },
     private val backdropTransitionAllowed: () -> Boolean = { true }
 ) {
@@ -62,6 +63,10 @@ class HomeAlbumArtController(
     )
 
     private var dynamicMusicPaletteApplied = false
+    private var hasReportedArtworkDominantColor = false
+    private var reportedArtworkDominantColor: Int? = null
+    private var reportedArtworkVibrantColor: Int? = null
+    private var suppressedArtworkAccentIdentity: ArtworkIdentity? = null
     private var hasVisibleAlbumArt = false
     private val handoffState = HomeAlbumArtHandoffState()
     private val acceptedArtworkTracks = HomeAcceptedArtworkTrackState()
@@ -107,7 +112,19 @@ class HomeAlbumArtController(
 
     fun clearDynamicPalette() {
         dynamicMusicPaletteApplied = false
+        clearArtworkDominantColor()
         backdropController.reapplyPresentation()
+    }
+
+    /** Clears the dashboard accent when its graphics or animated-background mode changes. */
+    fun clearArtworkThemeColor() {
+        clearArtworkDominantColor()
+    }
+
+    /** Keeps the selected theme visible until the current track supplies different artwork. */
+    fun suppressArtworkThemeColorForCurrentArtwork() {
+        suppressedArtworkAccentIdentity = currentRealArtwork()?.let(::artworkIdentity)
+        clearArtworkDominantColor()
     }
 
     fun onMusicPublication(publication: MusicArtworkPublication) {
@@ -123,6 +140,9 @@ class HomeAlbumArtController(
             hasRealArtwork = publication.artwork != null,
             renderSignature = renderSignature
         ) ?: return
+        if (!publication.state.esCaratulaParaPalette || publication.artwork == null) {
+            clearArtworkDominantColor()
+        }
         if (transition.isReplay) {
             latestPublication = publication
             publication.artwork?.let { bitmap ->
@@ -131,6 +151,13 @@ class HomeAlbumArtController(
             return
         }
 
+        if (transition.trackChanged) {
+            suppressedArtworkAccentIdentity = null
+        }
+        if (transition.keyChanged || transition.trackChanged) {
+            // Avoid carrying the previous song's accent while a new cover is loading.
+            clearArtworkDominantColor()
+        }
         latestPublication = publication
         currentPublicationToken = transition.token
         val usesRadioIcon = renderSignature.usesRadioIcon
@@ -183,6 +210,7 @@ class HomeAlbumArtController(
     }
 
     fun onActiveProfileChanged() {
+        suppressArtworkThemeColorForCurrentArtwork()
         onMusicPublication(musicManager.artworkPublicationFlow.value)
         refreshBackdropPresentation()
     }
@@ -319,10 +347,14 @@ class HomeAlbumArtController(
         asyncCoordinator.onTrimMemory()
         blurResourceOwner.onUiHidden()
         dynamicMusicPaletteApplied = false
+        suppressedArtworkAccentIdentity = null
+        clearArtworkDominantColor()
     }
 
     fun onLowMemory() {
         blurResourceOwner.onLowMemory()
+        suppressedArtworkAccentIdentity = null
+        clearArtworkDominantColor()
     }
 
     fun reevaluateBackdropTransition() {
@@ -340,6 +372,15 @@ class HomeAlbumArtController(
         isRealArtwork: Boolean = true
     ) {
         if (!handoffState.isCurrent(token)) return
+        if (!isRealArtwork || !state.esCaratulaParaPalette) {
+            clearArtworkDominantColor()
+        }
+        val incomingArtworkIdentity = artworkIdentity(bitmap)
+        if (suppressedArtworkAccentIdentity != null &&
+            suppressedArtworkAccentIdentity != incomingArtworkIdentity
+        ) {
+            suppressedArtworkAccentIdentity = null
+        }
         asyncCoordinator.cancelFallback()
         hasVisibleAlbumArt = true
         visibleArtworkKey = key.takeIf { it.isValid }
@@ -597,6 +638,11 @@ class HomeAlbumArtController(
         
         if (mode == Prefs.BG_MODE_MUSIC) {
             dynamicMusicPaletteApplied = true
+            val acceptedRealArtwork = hasAcceptedRealArtworkForPalette()
+            reportArtworkThemeColors(
+                dominantColor = result.dominantColor.takeIf { acceptedRealArtwork },
+                vibrantColor = result.vibrantSwatchColor.takeIf { acceptedRealArtwork }
+            )
             onApplyCanvasMode()
             views.animatedBackground?.setColores(result.vibrant, result.dimmed)
             // Con wallpaper activo, no tintamos backgroundGradient con el color del álbum: mantenemos
@@ -611,6 +657,7 @@ class HomeAlbumArtController(
             if (decorativeEffectsAllowed()) onSyncLeds(result.led)
         } else {
             dynamicMusicPaletteApplied = false
+            clearArtworkDominantColor()
             onApplyTheme()
             val themeColor = accentColor()
             onApplyProgressColor(themeColor)
@@ -618,6 +665,36 @@ class HomeAlbumArtController(
             if (decorativeEffectsAllowed()) onSyncLeds(themeColor)
         }
         backdropController.reapplyPresentation()
+    }
+
+    private fun hasAcceptedRealArtworkForPalette(): Boolean {
+        if (!latestPublication.state.esCaratulaParaPalette) return false
+        val rendered = lastRenderedArtwork ?: return false
+        val currentArtwork = currentRealArtwork() ?: return false
+        return rendered.esCaratulaParaPalette &&
+            rendered.key == snapshotKeyFor(latestPublication) &&
+            visibleArtworkOwnership == HomeAlbumArtOwnership.MUSIC &&
+            artworkIdentity(currentArtwork) != suppressedArtworkAccentIdentity
+    }
+
+    private fun reportArtworkThemeColors(dominantColor: Int?, vibrantColor: Int?) {
+        if (hasReportedArtworkDominantColor &&
+            reportedArtworkDominantColor == dominantColor &&
+            reportedArtworkVibrantColor == vibrantColor
+        ) return
+        hasReportedArtworkDominantColor = true
+        reportedArtworkDominantColor = dominantColor
+        reportedArtworkVibrantColor = vibrantColor
+        onArtworkThemeColorsChanged(dominantColor, vibrantColor)
+    }
+
+    private fun clearArtworkDominantColor() {
+        val shouldNotify = hasReportedArtworkDominantColor &&
+            (reportedArtworkDominantColor != null || reportedArtworkVibrantColor != null)
+        hasReportedArtworkDominantColor = false
+        reportedArtworkDominantColor = null
+        reportedArtworkVibrantColor = null
+        if (shouldNotify) onArtworkThemeColorsChanged(null, null)
     }
 
     private data class RenderedArtwork(

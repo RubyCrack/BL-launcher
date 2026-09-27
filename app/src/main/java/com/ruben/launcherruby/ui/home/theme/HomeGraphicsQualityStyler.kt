@@ -1,0 +1,579 @@
+package com.ruben.launcherruby.ui.home.theme
+
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.Typeface
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.content.res.ResourcesCompat
+import androidx.constraintlayout.widget.ConstraintLayout
+import com.google.android.material.card.MaterialCardView
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.ui.views.AnimatedGradientView
+
+/** Applies the optional static glass finish to dashboard surfaces outside render/update loops. */
+internal object HomeGraphicsQualityStyler {
+    private const val QUALITY_ENHANCED = "enhanced"
+    private const val CARD_RIM_ALPHA = 0xB3
+    private const val CLASSIC_RIM_ALPHA = 0x90
+    private const val PERFORMANCE_RIM_ALPHA = 0x99
+    private const val ENTRY_FEEDBACK_DURATION_MS = 160L
+
+    fun apply(
+        root: View,
+        dashboardType: String,
+        quality: String?,
+        accentColor: Int,
+        artworkAccentColor: Int? = null,
+        artworkVibrantColor: Int? = null,
+        artworkAccentViews: List<View> = emptyList(),
+        allowEntryFeedback: Boolean
+    ) {
+        val enhanced = quality == QUALITY_ENHANCED
+        val surfaceAccent = if (enhanced) {
+            HomeArtworkAccentPolicy.resolve(artworkAccentColor, accentColor, artworkVibrantColor)
+        } else {
+            accentColor
+        }
+        val artworkAccentApplied = enhanced && artworkAccentColor != null
+        val homeButtonAccent = HomeArtworkAccentPolicy.buttonAccent(
+            dominantColor = artworkAccentColor.takeIf { artworkAccentApplied },
+            vibrantColor = artworkVibrantColor.takeIf { artworkAccentApplied },
+            themeAccent = accentColor
+        )
+        val safeAccentColor = if (artworkAccentApplied) {
+            HomeArtworkAccentPolicy.decorativeTextColor(surfaceAccent)
+        } else {
+            accentColor
+        }
+        ThemeManager.applyAccentColor(artworkAccentViews, safeAccentColor)
+        ThemeManager.applyAccentToView(root.findViewById(R.id.btnHome), homeButtonAccent)
+        when (dashboardType) {
+            "classic" -> styleClassic(root, enhanced, surfaceAccent, artworkAccentApplied)
+            "card" -> styleCard(root, enhanced, surfaceAccent, artworkAccentApplied)
+            "performance" -> stylePerformance(root, enhanced, surfaceAccent, artworkAccentApplied)
+        }
+        applyEntryFeedback(root, dashboardType, enhanced && allowEntryFeedback)
+    }
+
+    private fun styleClassic(
+        root: View,
+        enhanced: Boolean,
+        accentColor: Int,
+        artworkAccentApplied: Boolean
+    ) {
+        val mainSurface = root.findViewById<View>(R.id.classicMainSurface)
+        if (enhanced) {
+            val darkAccent = ColorUtils.blendARGB(Color.BLACK, accentColor, 0.20f)
+            val darkerAccent = ColorUtils.blendARGB(Color.BLACK, accentColor, 0.10f)
+            mainSurface?.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(darkAccent, darkerAccent)
+            ).apply { cornerRadius = dp(root, 20f).toFloat() }
+        } else {
+            mainSurface?.setBackgroundResource(R.drawable.bg_classic_main_surface)
+        }
+        ThemeManager.applyAccentToView(
+            root.findViewById(R.id.imgWeatherIcon),
+            if (artworkAccentApplied) {
+                HomeArtworkAccentPolicy.decorativeTextColor(accentColor)
+            } else {
+                accentColor
+            }
+        )
+        val clock = root.findViewById<TextView>(R.id.txtClockMap)
+        styleClock(clock, enhanced)
+        clock?.setTextColor(
+            if (enhanced && artworkAccentApplied) {
+                HomeArtworkAccentPolicy.decorativeTextColor(accentColor)
+            } else {
+                accentColor
+            }
+        )
+        clock?.let {
+            val params = it.layoutParams as? ConstraintLayout.LayoutParams
+            if (params != null) {
+                params.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                if (enhanced) {
+                    params.startToStart = R.id.classicVerticalSplit
+                    params.endToEnd = R.id.classicVerticalSplit
+                } else {
+                    params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                    params.endToStart = ConstraintLayout.LayoutParams.UNSET
+                    params.endToEnd = ConstraintLayout.LayoutParams.UNSET
+                }
+                it.layoutParams = params
+            }
+            it.gravity = if (enhanced) Gravity.CENTER else Gravity.CENTER_VERTICAL
+        }
+        root.findViewById<View>(R.id.txtThermalWarningGlobal)?.let { warning ->
+            val params = warning.layoutParams as? ConstraintLayout.LayoutParams
+            if (params != null) {
+                params.startToStart = if (enhanced) ConstraintLayout.LayoutParams.PARENT_ID
+                    else ConstraintLayout.LayoutParams.UNSET
+                params.endToEnd = if (enhanced) ConstraintLayout.LayoutParams.UNSET
+                    else ConstraintLayout.LayoutParams.PARENT_ID
+                warning.layoutParams = params
+            }
+        }
+        styleClassicDock(root, enhanced, accentColor)
+        styleBottomDock(root, enhanced, accentColor)
+        setOverlayAppearance(root, CLASSIC_GLASS_OVERLAYS, enhanced, accentColor)
+        for (id in CLASSIC_CARDS) {
+            val card = root.findViewById<MaterialCardView>(id) ?: continue
+            card.strokeWidth = if (enhanced) dp(root, 2f) else 0
+            card.setStrokeColor(
+                ColorStateList.valueOf(
+                    if (enhanced) withAlpha(accentColor, CLASSIC_RIM_ALPHA) else Color.TRANSPARENT
+                )
+            )
+        }
+    }
+
+    private fun styleCard(
+        root: View,
+        enhanced: Boolean,
+        accentColor: Int,
+        artworkAccentApplied: Boolean
+    ) {
+        // The RPM card fill follows album art; its telemetry stroke remains state-owned.
+        root.findViewById<MaterialCardView>(R.id.rpmWidget)?.setCardBackgroundColor(
+            HomeArtworkAccentPolicy.rpmSurfaceColor(
+                accentColor.takeIf { enhanced && artworkAccentApplied }
+            )
+        )
+        // Weather fill belongs to HomeActivity's weather-state renderer.
+        setOverlayAppearance(root, CARD_GLASS_OVERLAYS, enhanced, accentColor)
+        val clock = root.findViewById<TextView>(R.id.txtClockStrip)
+        styleClock(clock, enhanced)
+        clock?.setTextColor(
+            if (artworkAccentApplied) {
+                HomeArtworkAccentPolicy.decorativeTextColor(accentColor)
+            } else {
+                Color.WHITE
+            }
+        )
+        root.findViewById<View>(R.id.musicAnimatedBackground)?.alpha =
+            if (enhanced) MEDIA_BACKGROUND_ALPHA else 1f
+        root.findViewById<View>(R.id.phoneAnimatedBackground)?.alpha =
+            if (enhanced) MEDIA_BACKGROUND_ALPHA else 1f
+        styleCardRim(
+            root.findViewById(R.id.weatherWidget),
+            enhanced,
+            accentColor
+        )
+        styleCardSurface(root.findViewById(R.id.musicWidget), enhanced, accentColor)
+        styleCardSurface(root.findViewById(R.id.phoneWidget), enhanced, accentColor)
+        styleBottomDock(root, enhanced, accentColor)
+    }
+
+    private fun styleCardRim(card: MaterialCardView?, enhanced: Boolean, accentColor: Int) {
+        card?.strokeWidth = if (enhanced) dp(card, 2f) else dp(card, 1.5f)
+        card?.setStrokeColor(
+            ColorStateList.valueOf(
+                if (enhanced) withAlpha(accentColor, CARD_RIM_ALPHA) else CARD_STANDARD_STROKE_COLOR
+            )
+        )
+    }
+
+    private fun styleCardSurface(card: MaterialCardView?, enhanced: Boolean, accentColor: Int) {
+        card ?: return
+        styleCardRim(card, enhanced, accentColor)
+        card.setCardBackgroundColor(
+            ColorStateList.valueOf(
+                if (enhanced) withAlpha(accentColor, CARD_TINT_ALPHA) else Color.TRANSPARENT
+            )
+        )
+    }
+
+    private fun stylePerformance(
+        root: View,
+        enhanced: Boolean,
+        accentColor: Int,
+        artworkAccentApplied: Boolean
+    ) {
+        val clock = root.findViewById<TextView>(R.id.txtWeatherTimeCruise)
+        styleClock(clock, enhanced)
+        clock?.setTextColor(
+            if (artworkAccentApplied) {
+                HomeArtworkAccentPolicy.decorativeTextColor(accentColor)
+            } else {
+                Color.WHITE
+            }
+        )
+        root.findViewById<AnimatedGradientView>(R.id.animatedBackground)
+            ?.setColorIntensity(if (enhanced) PERFORMANCE_BACKGROUND_INTENSITY else 1f)
+        for (id in PERFORMANCE_PANEL_BACKGROUNDS) {
+            val panel = root.findViewById<View>(id) ?: continue
+            if (enhanced) {
+                val background = ContextCompat.getDrawable(
+                    root.context,
+                    R.drawable.bg_card_tacho_realzado
+                )?.mutate()
+                if (background is GradientDrawable) {
+                    background.colors = intArrayOf(
+                        withAlpha(ColorUtils.blendARGB(PANEL_TOP_BASE, accentColor, 0.22f), 0xE8),
+                        withAlpha(ColorUtils.blendARGB(PANEL_BOTTOM_BASE, accentColor, 0.08f), 0xEE)
+                    )
+                    background.setStroke(
+                        dp(root, PERFORMANCE_STROKE_WIDTH_DP),
+                        withAlpha(accentColor, PERFORMANCE_RIM_ALPHA)
+                    )
+                }
+                panel.background = background
+            } else {
+                panel.setBackgroundResource(R.drawable.bg_card_tacho)
+            }
+        }
+        styleBottomDock(root, enhanced, accentColor)
+    }
+
+    private fun styleClassicDock(root: View, enhanced: Boolean, accentColor: Int) {
+        val dock = root.findViewById<View>(R.id.classicVerticalDock) ?: return
+        if (!enhanced) {
+            dock.setBackgroundResource(R.drawable.bg_classic_dock_rail)
+            return
+        }
+        val top = ColorUtils.blendARGB(Color.BLACK, accentColor, 0.24f)
+        val bottom = ColorUtils.blendARGB(Color.BLACK, accentColor, 0.12f)
+        dock.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(top, bottom)
+        ).apply {
+            cornerRadii = floatArrayOf(0f, 0f, dp(root, 24f).toFloat(), dp(root, 24f).toFloat(),
+                dp(root, 24f).toFloat(), dp(root, 24f).toFloat(), 0f, 0f)
+            setStroke(dp(root, 1f), withAlpha(accentColor, CLASSIC_RIM_ALPHA))
+        }
+    }
+
+    private fun styleBottomDock(root: View, enhanced: Boolean, accentColor: Int) {
+        val dock = root.findViewById<MaterialCardView>(R.id.bottomDockSurface) ?: return
+        if (enhanced) {
+            val darkAccent = ColorUtils.blendARGB(Color.BLACK, accentColor, 0.22f)
+            dock.setCardBackgroundColor(
+                ColorStateList.valueOf(withAlpha(darkAccent, 0xE8))
+            )
+            dock.strokeWidth = dp(root, 1.5f)
+            dock.setStrokeColor(ColorStateList.valueOf(withAlpha(accentColor, 0x99)))
+        } else {
+            dock.setCardBackgroundColor(ColorStateList.valueOf(BOTTOM_DOCK_STANDARD_BACKGROUND))
+            dock.strokeWidth = dp(root, 1f)
+            dock.setStrokeColor(ColorStateList.valueOf(BOTTOM_DOCK_STANDARD_STROKE))
+        }
+    }
+
+    private fun styleClock(clock: TextView?, enhanced: Boolean) {
+        clock ?: return
+        clock.typeface = if (enhanced) {
+            ResourcesCompat.getFont(clock.context, R.font.montserrat_bold)
+                ?: Typeface.create("sans-serif", Typeface.BOLD)
+        } else {
+            Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        }
+        clock.letterSpacing = if (enhanced) CLOCK_LETTER_SPACING else 0f
+        clock.gravity = Gravity.CENTER
+    }
+
+    private fun applyEntryFeedback(root: View, dashboardType: String, enabled: Boolean) {
+        if (!enabled) return
+        val ids = when (dashboardType) {
+            "classic" -> CLASSIC_SECONDARY_CARDS
+            "card" -> CARD_SECONDARY_CARDS
+            "performance" -> PERFORMANCE_SECONDARY_CARDS
+            else -> return
+        }
+        for (id in ids) {
+            val view = root.findViewById<View>(id) ?: continue
+            if (view.visibility == View.VISIBLE) {
+                view.alpha = ENTRY_START_ALPHA
+                view.animate()
+                    .alpha(1f)
+                    .setDuration(ENTRY_FEEDBACK_DURATION_MS)
+                    .start()
+            }
+        }
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        (color and 0x00FFFFFF) or ((alpha and 0xFF) shl 24)
+
+    private fun setOverlayAppearance(root: View, ids: IntArray, visible: Boolean, accentColor: Int) {
+        for (id in ids) {
+            val overlay = root.findViewById<View>(id) ?: continue
+            if (visible) {
+                overlay.background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        withAlpha(ColorUtils.blendARGB(accentColor, Color.WHITE, 0.24f), 0x48),
+                        withAlpha(accentColor, 0x0C)
+                    )
+                ).apply { cornerRadius = dp(root, 22f).toFloat() }
+            }
+            overlay.visibility = if (visible) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun dp(root: View, value: Float): Int =
+        (value * root.resources.displayMetrics.density + 0.5f).toInt()
+
+    private const val PERFORMANCE_STROKE_WIDTH_DP = 2f
+    private const val PERFORMANCE_BACKGROUND_INTENSITY = 0.46f
+    private const val MEDIA_BACKGROUND_ALPHA = 0.52f
+    private const val CLOCK_LETTER_SPACING = 0.025f
+    private const val CARD_TINT_ALPHA = 0x30
+    private const val ENTRY_START_ALPHA = 0.94f
+    private const val CARD_STANDARD_STROKE_COLOR = 0x4DFFFFFF
+    private const val PANEL_TOP_BASE = 0xFF24313B.toInt()
+    private const val PANEL_BOTTOM_BASE = 0xFF10151D.toInt()
+    private const val BOTTOM_DOCK_STANDARD_BACKGROUND = 0xCC111111.toInt()
+    private const val BOTTOM_DOCK_STANDARD_STROKE = 0x33FFFFFF
+
+    private val CLASSIC_CARDS = intArrayOf(
+        R.id.classicMusicCard,
+        R.id.classicSpeedCard,
+        R.id.classicVolumeCard,
+        R.id.classicWeatherCard,
+        R.id.classicSafeRouteCard
+    )
+
+    private val CLASSIC_GLASS_OVERLAYS = intArrayOf(
+        R.id.classicMusicGlassOverlay,
+        R.id.classicSpeedGlassOverlay,
+        R.id.classicVolumeGlassOverlay,
+        R.id.classicWeatherGlassOverlay,
+        R.id.classicSafeRouteGlassOverlay
+    )
+
+    private val CARD_GLASS_OVERLAYS = intArrayOf(
+        R.id.cardRpmGlassOverlay,
+        R.id.cardWeatherGlassOverlay,
+        R.id.cardMusicGlassOverlay,
+        R.id.cardPhoneGlassOverlay
+    )
+
+    private val PERFORMANCE_PANEL_BACKGROUNDS = intArrayOf(
+        R.id.tachoViewPerformance,
+        R.id.safeRouteViewPerformance,
+        R.id.cruiseMusicStripPerf,
+        R.id.cruiseWeatherStripPerf,
+        R.id.cruiseFuelStripPerf,
+        R.id.cruiseTripStripPerf,
+        R.id.cruiseStatusStripPerf
+    )
+
+    private val CLASSIC_SECONDARY_CARDS = intArrayOf(
+        R.id.classicMusicCard,
+        R.id.classicVolumeCard,
+        R.id.classicWeatherCard
+    )
+
+    private val CARD_SECONDARY_CARDS = intArrayOf(
+        R.id.weatherWidget,
+        R.id.musicWidget,
+        R.id.phoneWidget
+    )
+
+    private val PERFORMANCE_SECONDARY_CARDS = intArrayOf(
+        R.id.cruiseMusicStripPerf
+    )
+}
+
+/** Keeps bright neutral cover art visible as a silver accent on dark dashboard surfaces. */
+internal object HomeArtworkAccentPolicy {
+    private const val WEATHER_ARTWORK_BLEND = 0.18
+    private const val RPM_SURFACE_ARTWORK_BLEND = 0.28
+    private const val RPM_SURFACE_BASE = 0xFF10151D.toInt()
+    private const val TRANSPARENT = 0x00000000
+    private const val NEAR_WHITE_MIN_CHANNEL = 224
+    private const val NEAR_WHITE_MAX_CHANNEL_SPREAD = 24
+    private const val DARK_ACCENT_LUMINANCE = 96.0
+    private const val DARK_DOMINANT_MAX_LUMINANCE = 148.0
+    private const val LOW_SATURATION_CHANNEL_SPREAD = 28
+    private const val CHROMATIC_SWATCH_MIN_SPREAD = 32
+    private const val MAX_LIFTED_ARTWORK_LUMINANCE = 160.0
+    private const val DARK_CHROMATIC_TARGET_CHANNEL = 220
+    private const val NEAR_BLACK_MAX_CHANNEL = 18
+    private const val DARK_NEUTRAL_MAX_CHANNEL_SPREAD = 28
+    private const val WHITE_ICON_MIN_CONTRAST_RATIO = 4.5
+    private const val MAX_WHITE_ICON_BACKGROUND_LUMINANCE =
+        (1.05 / WHITE_ICON_MIN_CONTRAST_RATIO) - 0.05
+    private const val RGB_SCALE_SEARCH_ITERATIONS = 24
+    private const val DARK_WIDGET_REFERENCE = 0xFF454545.toInt()
+    private const val SILVER_ACCENT = 0xFFB8C1CA.toInt()
+    private const val DARK_ARTWORK_NEUTRAL = 0xFF77838F.toInt()
+
+    fun buttonAccent(dominantColor: Int?, vibrantColor: Int?, themeAccent: Int): Int {
+        if (dominantColor == null) return themeAccent
+        return darkenForWhiteForeground(resolve(dominantColor, themeAccent, vibrantColor))
+    }
+
+    fun rpmSurfaceColor(artworkAccentColor: Int?): Int =
+        artworkAccentColor?.let { blendColor(RPM_SURFACE_BASE, it, RPM_SURFACE_ARTWORK_BLEND) }
+            ?: TRANSPARENT
+
+    /** Tints weather only slightly and keeps its original warm/cold color cue and alpha. */
+    fun weatherBackgroundColor(weatherColor: Int, artworkAccentColor: Int?): Int {
+        if (artworkAccentColor == null) return weatherColor
+        val opaqueWeather = (weatherColor and 0x00FFFFFF) or 0xFF000000.toInt()
+        val blended = blendColor(opaqueWeather, artworkAccentColor, WEATHER_ARTWORK_BLEND)
+        return (weatherColor and 0xFF000000.toInt()) or (blended and 0x00FFFFFF)
+    }
+
+    private fun blendColor(first: Int, second: Int, fraction: Double): Int {
+        fun blendChannel(shift: Int): Int {
+            val from = first ushr shift and 0xFF
+            val to = second ushr shift and 0xFF
+            return (from * (1.0 - fraction) + to * fraction + 0.5).toInt()
+        }
+        return (first and 0xFF000000.toInt()) or
+            (blendChannel(16) shl 16) or
+            (blendChannel(8) shl 8) or
+            blendChannel(0)
+    }
+
+    fun resolve(dominantColor: Int?, themeAccent: Int, vibrantColor: Int? = null): Int {
+        val dominant = dominantColor ?: return themeAccent
+        val dominantRed = dominant ushr 16 and 0xFF
+        val dominantGreen = dominant ushr 8 and 0xFF
+        val dominantBlue = dominant and 0xFF
+        val dominantLuminance = weightedLuminance(dominantRed, dominantGreen, dominantBlue)
+        val dominantSpread = maxOf(dominantRed, dominantGreen, dominantBlue) -
+            minOf(dominantRed, dominantGreen, dominantBlue)
+        val minDominantChannel = minOf(dominantRed, dominantGreen, dominantBlue)
+        if (minDominantChannel >= NEAR_WHITE_MIN_CHANNEL &&
+            dominantSpread <= NEAR_WHITE_MAX_CHANNEL_SPREAD
+        ) {
+            return SILVER_ACCENT
+        }
+
+        val vibrantSpread = vibrantColor?.let(::channelSpread) ?: 0
+        val shouldUseVibrant =
+            (dominantLuminance < DARK_DOMINANT_MAX_LUMINANCE ||
+                dominantSpread <= LOW_SATURATION_CHANNEL_SPREAD) &&
+                vibrantColor != null && vibrantSpread >= CHROMATIC_SWATCH_MIN_SPREAD
+        if (shouldUseVibrant) {
+            return resolveDominantColor(checkNotNull(vibrantColor), themeAccent)
+        }
+
+        if (dominantLuminance < DARK_ACCENT_LUMINANCE &&
+            (maxOf(dominantRed, dominantGreen, dominantBlue) <= NEAR_BLACK_MAX_CHANNEL ||
+                dominantSpread <= LOW_SATURATION_CHANNEL_SPREAD)
+        ) {
+            return DARK_ARTWORK_NEUTRAL
+        }
+        return resolveDominantColor(dominant, themeAccent)
+    }
+
+    fun decorativeTextColor(accentColor: Int): Int {
+        val contrast = contrastRatio(accentColor, DARK_WIDGET_REFERENCE)
+        return if (contrast >= WHITE_ICON_MIN_CONTRAST_RATIO) accentColor else Color.WHITE
+    }
+
+    private fun resolveDominantColor(color: Int, themeAccent: Int): Int {
+        val red = color ushr 16 and 0xFF
+        val green = color ushr 8 and 0xFF
+        val blue = color and 0xFF
+        val minChannel = minOf(red, green, blue)
+        val maxChannel = maxOf(red, green, blue)
+        if (
+            minChannel >= NEAR_WHITE_MIN_CHANNEL &&
+            maxChannel - minChannel <= NEAR_WHITE_MAX_CHANNEL_SPREAD
+        ) {
+            return SILVER_ACCENT
+        }
+        val luminance = (0.299 * red + 0.587 * green + 0.114 * blue)
+        if (luminance >= DARK_ACCENT_LUMINANCE) return color or 0xFF000000.toInt()
+
+        if (maxChannel <= NEAR_BLACK_MAX_CHANNEL ||
+            maxChannel - minChannel <= DARK_NEUTRAL_MAX_CHANNEL_SPREAD
+        ) {
+            return DARK_ARTWORK_NEUTRAL
+        }
+
+        // Scale each channel equally so dark chromatic art keeps its hue and saturation.
+        val lift = DARK_CHROMATIC_TARGET_CHANNEL.toFloat() / maxChannel
+        var liftedRed = (red * lift + 0.5f).toInt().coerceIn(0, 255)
+        var liftedGreen = (green * lift + 0.5f).toInt().coerceIn(0, 255)
+        var liftedBlue = (blue * lift + 0.5f).toInt().coerceIn(0, 255)
+        val liftedLuminance =
+            0.299 * liftedRed + 0.587 * liftedGreen + 0.114 * liftedBlue
+        if (liftedLuminance > MAX_LIFTED_ARTWORK_LUMINANCE) {
+            val contrastScale = (MAX_LIFTED_ARTWORK_LUMINANCE / liftedLuminance).toFloat()
+            liftedRed = (liftedRed * contrastScale + 0.5f).toInt().coerceIn(0, 255)
+            liftedGreen = (liftedGreen * contrastScale + 0.5f).toInt().coerceIn(0, 255)
+            liftedBlue = (liftedBlue * contrastScale + 0.5f).toInt().coerceIn(0, 255)
+        }
+        return 0xFF000000.toInt() or
+            (liftedRed shl 16) or
+            (liftedGreen shl 8) or
+            liftedBlue
+    }
+
+    private fun channelSpread(color: Int): Int {
+        val red = color ushr 16 and 0xFF
+        val green = color ushr 8 and 0xFF
+        val blue = color and 0xFF
+        return maxOf(red, green, blue) - minOf(red, green, blue)
+    }
+
+    private fun weightedLuminance(red: Int, green: Int, blue: Int): Double =
+        0.299 * red + 0.587 * green + 0.114 * blue
+
+    private fun darkenForWhiteForeground(color: Int): Int {
+        val opaqueColor = color or 0xFF000000.toInt()
+        if (relativeLuminance(opaqueColor) <= MAX_WHITE_ICON_BACKGROUND_LUMINANCE) {
+            return opaqueColor
+        }
+
+        // Scale RGB channels together to preserve the accent's hue while meeting 4.5:1.
+        var darkestSafeScale = 0.0
+        var brightestSafeScale = 1.0
+        repeat(RGB_SCALE_SEARCH_ITERATIONS) {
+            val scale = (darkestSafeScale + brightestSafeScale) / 2.0
+            if (relativeLuminance(scaleRgb(opaqueColor, scale)) <=
+                MAX_WHITE_ICON_BACKGROUND_LUMINANCE
+            ) {
+                darkestSafeScale = scale
+            } else {
+                brightestSafeScale = scale
+            }
+        }
+        return scaleRgb(opaqueColor, darkestSafeScale)
+    }
+
+    private fun relativeLuminance(color: Int): Double =
+        0.2126 * linearize(color ushr 16 and 0xFF) +
+            0.7152 * linearize(color ushr 8 and 0xFF) +
+            0.0722 * linearize(color and 0xFF)
+
+    private fun contrastRatio(firstColor: Int, secondColor: Int): Double {
+        val first = relativeLuminance(firstColor)
+        val second = relativeLuminance(secondColor)
+        return (maxOf(first, second) + 0.05) / (minOf(first, second) + 0.05)
+    }
+
+    private fun linearize(channel: Int): Double {
+        val encoded = channel / 255.0
+        return if (encoded <= 0.04045) {
+            encoded / 12.92
+        } else {
+            Math.pow((encoded + 0.055) / 1.055, 2.4)
+        }
+    }
+
+    private fun scaleRgb(color: Int, scale: Double): Int {
+        fun channel(shift: Int): Int =
+            (((color ushr shift) and 0xFF) * scale + 0.5).toInt().coerceIn(0, 255)
+
+        return 0xFF000000.toInt() or
+            (channel(16) shl 16) or
+            (channel(8) shl 8) or
+            channel(0)
+    }
+}

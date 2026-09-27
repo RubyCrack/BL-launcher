@@ -106,6 +106,14 @@
                 android:layout_height="match_parent"
                 android:alpha="0.72" />
 
+            <View
+                android:id="@+id/classicMusicGlassOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_dashboard_glass_overlay"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/musicWidget"
                 android:layout_width="match_parent"
@@ -450,6 +458,14 @@
                 android:layout_height="match_parent"
                 android:importantForAccessibility="no" />
 
+            <View
+                android:id="@+id/classicSpeedGlassOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_dashboard_glass_overlay"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -496,6 +512,14 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="@id/classicTopBottom">
+
+            <View
+                android:id="@+id/classicVolumeGlassOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_dashboard_glass_overlay"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
 
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:layout_width="match_parent"
@@ -576,6 +600,14 @@
             app:layout_constraintEnd_toStartOf="@id/classicVerticalSplit"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="@id/classicVolumeBottom">
+
+            <View
+                android:id="@+id/classicWeatherGlassOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_dashboard_glass_overlay"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
 
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:layout_width="match_parent"
@@ -856,6 +888,14 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="@id/classicVerticalSplit"
             app:layout_constraintTop_toTopOf="@id/classicVolumeBottom">
+
+            <View
+                android:id="@+id/classicSafeRouteGlassOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_dashboard_glass_overlay"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
 
             <com.ruben.launcherruby.ui.views.SafeRouteView
                 android:id="@+id/safeRouteViewClassic"

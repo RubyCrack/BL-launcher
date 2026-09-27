@@ -59,6 +59,7 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
 
         removeBannerImmediately()
         val view = LayoutInflater.from(activity).inflate(R.layout.layout_in_app_banner, content, false)
+        val classicHome = activity.findViewById<View>(R.id.classicMainSurface) != null
         view.findViewById<TextView>(R.id.txtInAppAlertMessage).text = message
 
         val iconStyle = InAppAlertIconStyleResolver.resolve(iconRes, priority)
@@ -76,7 +77,7 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                gravity = Gravity.TOP or (if (classicHome) Gravity.END else Gravity.CENTER_HORIZONTAL)
                 topMargin = activity.dp(24)
                 marginStart = activity.dp(20)
                 marginEnd = activity.dp(20)

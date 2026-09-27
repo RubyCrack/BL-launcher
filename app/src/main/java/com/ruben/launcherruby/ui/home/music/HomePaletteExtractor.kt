@@ -7,7 +7,13 @@ import androidx.palette.graphics.Palette
 import com.ruben.launcherruby.core.theme.ThemeManager
 
 object HomePaletteExtractor {
-    data class Result(val vibrant: Int, val dimmed: Int, val led: Int?)
+    data class Result(
+        val vibrant: Int,
+        val dimmed: Int,
+        val led: Int?,
+        val dominantColor: Int? = null,
+        val vibrantSwatchColor: Int? = null
+    )
 
     fun extract(bitmap: Bitmap): Result? =
         runCatching {
@@ -20,7 +26,9 @@ object HomePaletteExtractor {
                 Result(
                     vibrant = vibrant,
                     dimmed = ThemeManager.dimColor(vibrant, PALETTE_DIM_FACTOR),
-                    led = palette.vibrantSwatch?.rgb ?: palette.dominantSwatch?.rgb
+                    led = palette.vibrantSwatch?.rgb ?: palette.dominantSwatch?.rgb,
+                    dominantColor = palette.dominantSwatch?.rgb,
+                    vibrantSwatchColor = palette.vibrantSwatch?.rgb
                 )
             } finally {
                 if (sample !== bitmap) {
