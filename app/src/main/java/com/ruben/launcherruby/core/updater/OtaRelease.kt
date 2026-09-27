@@ -1,7 +1,17 @@
 package com.ruben.launcherruby.core.updater
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
+
+internal enum class OtaChannel(val storedValue: String) {
+    STABLE("stable"),
+    BETA("beta");
+
+    companion object {
+        fun fromStored(value: String?): OtaChannel = entries.firstOrNull { it.storedValue == value } ?: STABLE
+    }
+}
 
 internal data class OtaRelease(
     val versionCode: Long,
@@ -9,7 +19,8 @@ internal data class OtaRelease(
     val notes: String,
     val apkUrl: String,
     val size: Long,
-    val sha256: String
+    val sha256: String,
+    val prerelease: Boolean
 )
 
 internal object OtaReleaseParser {
@@ -20,8 +31,28 @@ internal object OtaReleaseParser {
 
     data class Asset(val name: String, val url: String, val size: Long, val digest: String)
 
-    fun parse(json: String): OtaRelease {
-        val release = JSONObject(json)
+    fun parse(json: String, channel: OtaChannel = OtaChannel.STABLE): OtaRelease =
+        parse(JSONObject(json), channel)
+
+    fun selectFromCatalog(json: String, channel: OtaChannel): OtaRelease? {
+        val releases = JSONArray(json)
+        val valid = ArrayList<OtaRelease>(releases.length())
+        for (index in 0 until releases.length()) {
+            val candidate = try {
+                parse(releases.getJSONObject(index), channel)
+            } catch (_: Exception) {
+                continue
+            }
+            valid.add(candidate)
+        }
+        return selectBest(valid)
+    }
+
+    fun selectBest(releases: List<OtaRelease>): OtaRelease? = releases.maxWithOrNull(
+        compareBy<OtaRelease> { it.versionCode }.thenBy { !it.prerelease }
+    )
+
+    private fun parse(release: JSONObject, channel: OtaChannel): OtaRelease {
         val assets = release.getJSONArray("assets")
         return validate(
             draft = release.optBoolean("draft"),
@@ -34,7 +65,8 @@ internal object OtaReleaseParser {
                     asset.optString("name"), asset.optString("browser_download_url"),
                     asset.optLong("size"), asset.optString("digest")
                 )
-            }
+            },
+            channel = channel
         )
     }
 
@@ -43,9 +75,12 @@ internal object OtaReleaseParser {
         prerelease: Boolean,
         tag: String,
         notes: String,
-        assets: List<Asset>
+        assets: List<Asset>,
+        channel: OtaChannel = OtaChannel.STABLE
     ): OtaRelease {
-        require(!draft && !prerelease) { "La release no es estable" }
+        require(!draft && (!prerelease || channel == OtaChannel.BETA)) {
+            "La release no pertenece al canal seleccionado"
+        }
         val code = versionCodeLine.find(notes)?.groupValues?.get(1)?.toLongOrNull()
             ?: error("Falta versionCode en la descripción de la release")
         val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
@@ -65,7 +100,7 @@ internal object OtaReleaseParser {
         ) { "URL de APK no válida" }
         val name = tag.take(80)
         require(name.isNotBlank()) { "Release sin versión" }
-        return OtaRelease(code, name, notes, url, size, digest.removePrefix("sha256:").lowercase())
+        return OtaRelease(code, name, notes, url, size, digest.removePrefix("sha256:").lowercase(), prerelease)
     }
 
     fun isOlderStableTag(remoteTag: String, installedVersionName: String): Boolean {

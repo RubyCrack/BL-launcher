@@ -15,6 +15,33 @@ class OtaReleaseParserTest {
         val release = OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56\nCambios", listOf(asset))
         assertEquals(56L, release.versionCode)
         assertEquals(digest, release.sha256)
+        assertFalse(release.prerelease)
+    }
+
+    @Test fun betaChannelAcceptsVerifiedPrereleasesButNeverDrafts() {
+        val beta = OtaReleaseParser.validate(
+            false, true, "v3.7.6-beta.1", "versionCode: 56", listOf(asset), OtaChannel.BETA
+        )
+        assertTrue(beta.prerelease)
+        rejects {
+            OtaReleaseParser.validate(
+                true, true, "v3.7.6-beta.2", "versionCode: 57", listOf(asset), OtaChannel.BETA
+            )
+        }
+    }
+
+    @Test fun betaCatalogSelectsHighestVersionCodeAndPrefersStableOnTie() {
+        val olderBeta = OtaReleaseParser.validate(
+            false, true, "v3.7.6-beta.1", "versionCode: 56", listOf(asset), OtaChannel.BETA
+        )
+        val newerBeta = OtaReleaseParser.validate(
+            false, true, "v3.7.7-beta.1", "versionCode: 57", listOf(asset), OtaChannel.BETA
+        )
+        val stable = OtaReleaseParser.validate(
+            false, false, "v3.7.7", "versionCode: 57", listOf(asset), OtaChannel.BETA
+        )
+        assertEquals(newerBeta, OtaReleaseParser.selectBest(listOf(olderBeta, newerBeta)))
+        assertEquals(stable, OtaReleaseParser.selectBest(listOf(newerBeta, stable)))
     }
 
     @Test fun rejectsPrereleaseAndMissingMetadata() {

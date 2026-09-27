@@ -129,6 +129,7 @@ object PrefsScope {
         Prefs.Key.THERMAL_WATCHDOG_ON,
         Prefs.Key.AUTO_START_CAN_LOG,
         Prefs.Key.MEMORY_INACTIVITY,
+        Prefs.Key.OTA_CHANNEL,
         Prefs.Key.ANDROID_TWEAKS_STEP,
         Prefs.Key.ANDROID_TWEAKS_REVIEWED
     )

@@ -55,7 +55,7 @@ internal class OtaDownloadService : Service() {
                     }
                 }
             } catch (failure: Exception) {
-                OtaUpdater.reportDownloadFailure(failure.message ?: "No se pudo descargar el APK")
+                OtaUpdater.reportDownloadFailure(digest, failure.message ?: "No se pudo descargar el APK")
             } finally {
                 val pending = restartGate.takeAfterCompletion(OtaUpdater.state.value.phase)
                 if (pending != null) {

@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -33,8 +34,12 @@ internal data class OtaState(
 }
 
 internal object OtaUpdater {
-    private const val RELEASE_URL =
+    private const val STABLE_RELEASE_URL =
         "https://api.github.com/repos/RubyCrack/BL-launcher-releases/releases/latest"
+    private const val BETA_RELEASES_URL =
+        "https://api.github.com/repos/RubyCrack/BL-launcher-releases/releases?per_page=30&page="
+    private const val CATALOG_PAGE_SIZE = 30
+    private const val MAX_CATALOG_PAGES = 10
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -42,34 +47,58 @@ internal object OtaUpdater {
         .build()
     private val mutableState = MutableStateFlow(OtaState())
     val state: StateFlow<OtaState> = mutableState
+    private val channelLock = Any()
+    private var checkInFlight = false
+    @Volatile private var selectedChannel = OtaChannel.STABLE
     @Volatile private var activeCall: Call? = null
     @Volatile private var paused = false
 
+    val channel: OtaChannel get() = selectedChannel
+
+    fun selectChannel(channel: OtaChannel): Boolean = synchronized(channelLock) {
+        if (checkInFlight ||
+            state.value.phase == OtaState.Phase.DOWNLOADING) return false
+        if (selectedChannel == channel) return true
+        selectedChannel = channel
+        mutableState.value = OtaState(message = checkPrompt(channel))
+        return true
+    }
+
     suspend fun restoreVerifiedApk(context: Context) = withContext(Dispatchers.IO) {
         if (state.value.phase != OtaState.Phase.IDLE) return@withContext
+        val channel = selectedChannel
         val metadata = updateDirectory(context).listFiles()
             ?.firstOrNull { it.name.endsWith(".json") } ?: return@withContext
         try {
             val saved = JSONObject(metadata.readText())
+            val prerelease = saved.optBoolean("prerelease", false)
+            if (prerelease && channel == OtaChannel.STABLE) return@withContext
             val release = OtaReleaseParser.validate(
                 draft = false,
-                prerelease = false,
+                prerelease = prerelease,
                 tag = saved.getString("tag"),
                 notes = saved.getString("notes"),
                 assets = listOf(OtaReleaseParser.Asset(
                     "update.apk", saved.getString("url"), saved.getLong("size"),
-                    "sha256:${saved.getString("sha256")}"))
+                    "sha256:${saved.getString("sha256")}")),
+                channel = channel
             )
             @Suppress("DEPRECATION")
             val installedCode = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
             val apk = readyFile(context, release)
-            if (release.versionCode > installedCode && verifyFile(apk, release) &&
-                verifyPackage(context, apk, release) && state.value.phase == OtaState.Phase.IDLE) {
-                mutableState.value = OtaState(
-                    OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release
-                )
-            } else {
+            val verified = release.versionCode > installedCode && verifyFile(apk, release) &&
+                verifyPackage(context, apk, release)
+            if (!verified) {
                 metadata.delete()
+            } else {
+                synchronized(channelLock) {
+                    if (!checkInFlight && state.value.phase == OtaState.Phase.IDLE &&
+                        selectedChannel == channel) {
+                        mutableState.value = OtaState(
+                            OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release
+                        )
+                    }
+                }
             }
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
@@ -78,39 +107,37 @@ internal object OtaUpdater {
     }
 
     suspend fun check(context: Context) = withContext(Dispatchers.IO) {
-        if (state.value.phase == OtaState.Phase.DOWNLOADING) return@withContext
-        val previous = state.value
-        mutableState.value = OtaState(OtaState.Phase.CHECKING, "Buscando versión estable…")
-        try {
-            val request = Request.Builder().url(RELEASE_URL)
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "BL-LAUNCHER-Updater")
-                .build()
-            val body = client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) error("GitHub respondió ${response.code}")
-                response.body?.byteStream()?.use { input ->
-                    val output = ByteArrayOutputStream()
-                    val buffer = ByteArray(4096)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        require(output.size() + count <= 128 * 1024) { "Respuesta de GitHub demasiado grande" }
-                        output.write(buffer, 0, count)
-                    }
-                    output.toString(Charsets.UTF_8.name())
-                }
+        val start = synchronized(channelLock) {
+            if (checkInFlight || state.value.phase == OtaState.Phase.DOWNLOADING) null
+            else {
+                checkInFlight = true
+                val channel = selectedChannel
+                val previous = state.value
+                mutableState.value = OtaState(
+                    OtaState.Phase.CHECKING,
+                    if (channel == OtaChannel.BETA) "Buscando versiones beta y estables…"
+                    else "Buscando versión estable…"
+                )
+                channel to previous
             }
-            val json = body ?: error("Respuesta vacía")
+        } ?: return@withContext
+        val (channel, previous) = start
+        try {
             @Suppress("DEPRECATION")
             val installed = context.packageManager.getPackageInfo(context.packageName, 0)
-            // Older public releases predate the OTA metadata. A strict three-part tag can
-            // establish that they are already behind this installation without trusting an APK.
-            val remoteTag = JSONObject(json).optString("tag_name")
-            if (OtaReleaseParser.isOlderStableTag(remoteTag, installed.versionName.orEmpty())) {
-                mutableState.value = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
-                return@withContext
+            val release = if (channel == OtaChannel.BETA) {
+                selectBetaRelease()
+            } else {
+                val json = fetchReleaseJson(STABLE_RELEASE_URL, 128 * 1024)
+                // Older public releases predate the OTA metadata. A strict three-part tag can
+                // establish that they are already behind this installation without trusting an APK.
+                val remoteTag = JSONObject(json).optString("tag_name")
+                if (OtaReleaseParser.isOlderStableTag(remoteTag, installed.versionName.orEmpty())) {
+                    mutableState.value = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
+                    return@withContext
+                }
+                OtaReleaseParser.parse(json)
             }
-            val release = OtaReleaseParser.parse(json)
             val installedVersion = installed.longVersionCode
             if (release.versionCode <= installedVersion) {
                 mutableState.value = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
@@ -123,7 +150,7 @@ internal object OtaUpdater {
             mutableState.value = OtaState(
                 phase,
                 if (phase == OtaState.Phase.READY) "APK verificado. Listo para instalar."
-                else "Nueva versión ${release.versionName} disponible.",
+                else "Nueva versión ${release.versionName}${if (release.prerelease) " · Beta" else " · Estable"} disponible.",
                 if (phase == OtaState.Phase.READY) 100 else 0,
                 release
             )
@@ -137,6 +164,8 @@ internal object OtaUpdater {
             } else {
                 OtaState(OtaState.Phase.ERROR, failure.message ?: "No se pudo consultar GitHub")
             }
+        } finally {
+            synchronized(channelLock) { checkInFlight = false }
         }
     }
 
@@ -159,18 +188,11 @@ internal object OtaUpdater {
     fun pauseActiveDownload() {
         paused = true
         activeCall?.cancel()
-        val current = state.value
-        if (current.phase == OtaState.Phase.DOWNLOADING) {
-            mutableState.value = current.copy(
-                phase = OtaState.Phase.PAUSED,
-                message = "Descarga pausada. Puedes reanudarla."
-            )
-        }
     }
 
-    fun reportDownloadFailure(message: String) {
+    fun reportDownloadFailure(sha256: String, message: String) {
         val current = state.value
-        if (current.phase != OtaState.Phase.PAUSED) {
+        if (current.phase == OtaState.Phase.DOWNLOADING && current.release?.sha256 == sha256) {
             mutableState.value = current.copy(phase = OtaState.Phase.ERROR, message = message)
         }
     }
@@ -266,9 +288,19 @@ internal object OtaUpdater {
         }
 
     suspend fun verifiedApk(context: Context): File? = withContext(Dispatchers.IO) {
-        val release = state.value.release ?: return@withContext null
+        val current = state.value
+        if (current.phase != OtaState.Phase.READY) return@withContext null
+        val release = current.release ?: return@withContext null
         val file = readyFile(context, release)
-        if (verifyFile(file, release) && verifyPackage(context, file, release)) file else null
+        if (verifyFile(file, release) && verifyPackage(context, file, release) &&
+            isCurrentVerifiedApk(file)) file else null
+    }
+
+    fun isCurrentVerifiedApk(file: File): Boolean = synchronized(channelLock) {
+        val current = state.value
+        val release = current.release ?: return false
+        current.phase == OtaState.Phase.READY && file.name == "${release.sha256}.apk" &&
+            (selectedChannel == OtaChannel.BETA || !release.prerelease)
     }
 
     fun installIntent(context: Context, file: File): Intent {
@@ -305,6 +337,7 @@ internal object OtaUpdater {
             .put("url", release.apkUrl)
             .put("size", release.size)
             .put("sha256", release.sha256)
+            .put("prerelease", release.prerelease)
             .toString()
         FileOutputStream(temp).use { output ->
             output.write(payload.toByteArray(Charsets.UTF_8))
@@ -316,6 +349,52 @@ internal object OtaUpdater {
         File(updateDirectory(context), "${release.sha256}.part")
     private fun readyFile(context: Context, release: OtaRelease) =
         File(updateDirectory(context), "${release.sha256}.apk")
+
+    private fun selectBetaRelease(): OtaRelease {
+        var best: OtaRelease? = null
+        for (page in 1..MAX_CATALOG_PAGES + 1) {
+            val json = fetchReleaseJson("$BETA_RELEASES_URL$page", 512 * 1024)
+            val count = JSONArray(json).length()
+            if (page > MAX_CATALOG_PAGES) {
+                if (count == 0) return best ?: error("No hay versiones verificables en el canal beta")
+                error("El catálogo beta supera el límite de consulta; no se puede elegir una versión con seguridad")
+            }
+            val candidate = OtaReleaseParser.selectFromCatalog(json, OtaChannel.BETA)
+            if (candidate != null) {
+                best = OtaReleaseParser.selectBest(listOfNotNull(best, candidate))
+            }
+            if (count < CATALOG_PAGE_SIZE) {
+                return best ?: error("No hay versiones verificables en el canal beta")
+            }
+        }
+        error("No se pudo consultar el catálogo beta")
+    }
+
+    private fun fetchReleaseJson(url: String, maxResponseBytes: Int): String {
+        val request = Request.Builder().url(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "BL-LAUNCHER-Updater")
+            .build()
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("GitHub respondió ${response.code}")
+            val input = response.body?.byteStream() ?: error("Respuesta vacía")
+            input.use {
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(4096)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    require(output.size() + count <= maxResponseBytes) { "Respuesta de GitHub demasiado grande" }
+                    output.write(buffer, 0, count)
+                }
+                output.toString(Charsets.UTF_8.name())
+            }
+        }
+    }
+
+    private fun checkPrompt(channel: OtaChannel): String =
+        if (channel == OtaChannel.BETA) "Pulsa COMPROBAR para buscar betas y versiones estables."
+        else "Pulsa COMPROBAR para buscar una versión estable."
 
     private fun verifyFile(file: File, release: OtaRelease): Boolean {
         if (!file.isFile || file.length() != release.size) return false
