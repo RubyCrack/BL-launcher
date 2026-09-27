@@ -1584,7 +1584,13 @@ class HomeActivity : AppCompatActivity() {
         musicAppIconController.onDestroy()
         mapFusionController.stop()
         detenerGPS()
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            CanBusDiagnosticLogger.log("MAP_RELEASE home_start managerPresent=${mapManager != null}")
+        }
         mapManager?.liberar()
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            CanBusDiagnosticLogger.log("MAP_RELEASE home_done")
+        }
         mapPresentationController.clear()
         // FIX: cerrar selector de música para que coroutines pendientes no
         // accedan a un PopupWindow ya dismissed.

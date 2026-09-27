@@ -12,6 +12,7 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 
 internal class MapSurfaceController(
     context: Context,
@@ -178,7 +179,15 @@ internal class MapSurfaceController(
             detachMap = { detachCurrentMap() },
             releaseStartup = { startupPhaseEmitter.release() },
             releaseAssets = { assetLoader.release() },
-            destroyMapView = { mapView?.onDestroy() },
+            destroyMapView = {
+                if (CanBusDiagnosticLogger.isAcceptingEvents) {
+                    CanBusDiagnosticLogger.log("MAP_RELEASE mapview_destroy_start")
+                }
+                mapView?.onDestroy()
+                if (CanBusDiagnosticLogger.isAcceptingEvents) {
+                    CanBusDiagnosticLogger.log("MAP_RELEASE mapview_destroy_done")
+                }
+            },
             clearMapView = { mapView = null }
         )?.let { failure ->
             MapDiagnostics.markError("Map surface release: ${failure.javaClass.simpleName}")
