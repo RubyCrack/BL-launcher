@@ -158,7 +158,7 @@ class HomeRadarRuntimeIntegrationContractTest {
         assertTrue(safety.contains("val radarStatus: RadarRuntimeStatus"))
         assertTrue(safety.contains("val radarPositionFresh: Boolean"))
         assertTrue(safety.contains("radarRecords = records"))
-        assertTrue(safety.contains("selection.takeIf { _state.value.radarPositionFresh }"))
+        assertTrue(safety.contains("selection.takeIf { previous.radarPositionFresh }"))
         assertTrue(safety.contains("radarSelection = visibleSelection"))
         assertTrue(safety.contains("radarStatus = status"))
     }
