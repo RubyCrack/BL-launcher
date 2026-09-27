@@ -101,6 +101,8 @@ internal class MapCameraController(
         defaultAnimationDurationMs = DURACION_INTERP_MS
     )
     private val cameraPolicy = MapCameraPolicy()
+    private val autoZoomStabilizer = MapAutoZoomStabilizer(cameraPolicy)
+    private var currentCameraProfile = cameraPolicy.resolve(0f)
     private val cameraProfileUpdateGate = MapCameraProfileUpdateGate()
     private val cameraDiagnostics = MapCameraDiagnostics(
         isAcceptingEvents = { CanBusDiagnosticLogger.isAcceptingEvents },
@@ -235,7 +237,8 @@ internal class MapCameraController(
 
         val nuevaPosicion = LatLng(nuevoLat, nuevoLng)
         miUbicacion = nuevaPosicion
-        val profile = cameraPolicy.resolve(ultimaVelocidadMps * MPS_TO_KMH)
+        val profile = autoZoomStabilizer.resolve(ultimaVelocidadMps * MPS_TO_KMH, ahoraMs)
+        currentCameraProfile = profile
         val markerUpdate = markerMotionController.update(
             destination = nuevaPosicion,
             bearing = ultimoBearing,
@@ -322,7 +325,7 @@ internal class MapCameraController(
         actualizarCamaraEnVivo(
             posicion = posicion,
             bearing = bearing,
-            profile = cameraPolicy.resolve(ultimaVelocidadMps * MPS_TO_KMH)
+            profile = currentCameraProfile
         )
 
     private fun actualizarCamaraEnVivo(

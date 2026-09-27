@@ -50,11 +50,9 @@ internal object HomeMapStatusPolicy {
         if (mapInitializationActive ||
             (mapState.lastMapReadyAgeMs != null && mapState.lastMapLoadedAgeMs == null)
         ) {
-            return if (mapLoadTimedOut) {
-                HomeMapStatusMessage.MAP_UNCONFIRMED
-            } else {
-                HomeMapStatusMessage.MAP_LOADING
-            }
+            if (!mapLoadTimedOut) return HomeMapStatusMessage.MAP_LOADING
+            // OnMapLoaded can remain pending while an otherwise usable map keeps moving.
+            if (mapState.lastMapReadyAgeMs == null) return HomeMapStatusMessage.MAP_UNCONFIRMED
         }
 
         return when (gpsStatus) {

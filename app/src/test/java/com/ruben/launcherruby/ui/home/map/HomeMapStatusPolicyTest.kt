@@ -27,7 +27,7 @@ class HomeMapStatusPolicyTest {
     }
 
     @Test
-    fun missingLoadedCallbackStaysInformationalAndNeverBecomesFatal() {
+    fun configuredMapWithoutLoadedCallbackStopsShowingLoadingAfterWatchdog() {
         val mapState = state(lastMapLoadedAgeMs = null)
 
         assertEquals(
@@ -35,8 +35,12 @@ class HomeMapStatusPolicyTest {
             HomeMapStatusPolicy.resolve(mapState, HomeGpsStatus.WAITING, mapLoadTimedOut = false)
         )
         assertEquals(
-            HomeMapStatusMessage.MAP_UNCONFIRMED,
+            HomeMapStatusMessage.GPS_WAITING,
             HomeMapStatusPolicy.resolve(mapState, HomeGpsStatus.WAITING, mapLoadTimedOut = true)
+        )
+        assertEquals(
+            HomeMapStatusMessage.NONE,
+            HomeMapStatusPolicy.resolve(mapState, HomeGpsStatus.FRESH, mapLoadTimedOut = true)
         )
     }
 
