@@ -2,7 +2,10 @@ package com.ruben.launcherruby.ui.legal
 
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.view.LayoutInflater
+import android.widget.Button
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.R
@@ -36,19 +39,26 @@ class LegalNoticeController(private val activity: AppCompatActivity) {
         val content = LayoutInflater.from(activity).inflate(R.layout.dialog_legal_notice, null)
         val current = AlertDialog.Builder(activity)
             .setView(content)
-            .setPositiveButton(if (prefs == null) "CERRAR" else "ENTENDIDO") { _, _ ->
-                prefs?.edit()?.putBoolean(Prefs.Key.LEGAL_NOTICE_ACKNOWLEDGED_V1, true)?.commit()
-            }
             .create()
         current.setCancelable(prefs == null)
         dialog = current
         current.setOnDismissListener { if (dialog === current) dialog = null }
+        content.findViewById<Button>(R.id.legalNoticeAction).apply {
+            text = if (prefs == null) "Cerrar" else "Entendido"
+            setOnClickListener {
+                prefs?.edit()?.putBoolean(Prefs.Key.LEGAL_NOTICE_ACKNOWLEDGED_V1, true)?.commit()
+                current.dismiss()
+            }
+        }
         current.show()
-        val button = current.getButton(AlertDialog.BUTTON_POSITIVE)
-        button.minHeight = (48 * activity.resources.displayMetrics.density).toInt()
-        button.isAllCaps = true
-        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
-        button.typeface = activity.resources.getFont(R.font.montserrat)
+        val metrics = activity.resources.displayMetrics
+        current.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(
+                (metrics.widthPixels * 0.88f).toInt().coerceAtMost((720 * metrics.density).toInt()),
+                (metrics.heightPixels * 0.88f).toInt().coerceAtMost((600 * metrics.density).toInt())
+            )
+        }
     }
 
     fun dismiss() {

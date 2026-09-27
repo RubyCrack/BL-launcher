@@ -1,101 +1,187 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_legal_notice_dialog"
+    android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         android:paddingStart="24dp"
+        android:paddingTop="20dp"
         android:paddingEnd="24dp"
-        android:paddingTop="24dp"
-        android:paddingBottom="12dp">
+        android:paddingBottom="18dp">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="@font/montserrat"
-            android:includeFontPadding="false"
-            android:text="Seguridad vial y privacidad"
-            android:textColor="#FFFFFFFF"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+        <ImageView
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_legal_notice_icon"
+            android:importantForAccessibility="no"
+            android:padding="11dp"
+            android:src="@drawable/ic_legal_shield" />
 
-        <TextView
-            android:layout_width="match_parent"
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:fontFamily="@font/montserrat"
-            android:includeFontPadding="false"
-            android:text="Atención al volante"
-            android:textColor="#FFFFFFFF"
-            android:textSize="17sp"
-            android:textStyle="bold" />
+            android:layout_marginStart="16dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:fontFamily="@font/montserrat"
-            android:includeFontPadding="false"
-            android:lineSpacingExtra="3dp"
-            android:text="Configura y manipula la pantalla solo con el vehículo detenido en un lugar seguro. Mantén la atención en la carretera."
-            android:textColor="#FFE4E4E4"
-            android:textSize="16sp" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
+                android:text="Antes de empezar"
+                android:textColor="#FFF2F2F2"
+                android:textSize="22sp"
+                android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:fontFamily="@font/montserrat"
-            android:includeFontPadding="false"
-            android:text="Velocidad y radares"
-            android:textColor="#FFFFFFFF"
-            android:textSize="17sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:fontFamily="@font/montserrat"
-            android:includeFontPadding="false"
-            android:lineSpacingExtra="3dp"
-            android:text="Las lecturas y alertas son orientativas: pueden retrasarse o faltar. Respeta la señalización y usa el velocímetro del vehículo."
-            android:textColor="#FFE4E4E4"
-            android:textSize="16sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:fontFamily="@font/montserrat"
-            android:includeFontPadding="false"
-            android:text="Privacidad"
-            android:textColor="#FFFFFFFF"
-            android:textSize="17sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:fontFamily="@font/montserrat"
-            android:includeFontPadding="false"
-            android:lineSpacingExtra="3dp"
-            android:text="El visualizador analiza audio en memoria, sin grabarlo. Tiempo y radares consultan servicios externos con tu ubicación; el mapa usa Google Maps. La caché de radar y los diagnósticos pueden guardarse localmente."
-            android:textColor="#FFE4E4E4"
-            android:textSize="16sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:fontFamily="@font/montserrat"
-            android:includeFontPadding="false"
-            android:text="Puedes volver a leer este aviso y abrir los documentos completos en Ajustes › Acerca de."
-            android:textColor="#FFB8B8B8"
-            android:textSize="15sp" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
+                android:text="Seguridad vial y privacidad"
+                android:textColor="#FFBFC7D1"
+                android:textSize="15sp" />
+        </LinearLayout>
     </LinearLayout>
-</ScrollView>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#394452" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true"
+        android:scrollbarStyle="insideOverlay">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="24dp"
+            android:paddingTop="16dp"
+            android:paddingEnd="24dp"
+            android:paddingBottom="16dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
+                android:text="Atención al volante"
+                android:textColor="#FF8BD4F5"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
+                android:lineSpacingExtra="3dp"
+                android:text="Configura y manipula la pantalla solo con el vehículo detenido en un lugar seguro. Mantén la atención en la carretera."
+                android:textColor="#FFE4E4E4"
+                android:textSize="16sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="16dp"
+                android:background="#394452" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
+                android:text="Velocidad y radares"
+                android:textColor="#FF8BD4F5"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
+                android:lineSpacingExtra="3dp"
+                android:text="Las lecturas y alertas son orientativas: pueden retrasarse o faltar. Respeta la señalización y usa el velocímetro del vehículo."
+                android:textColor="#FFE4E4E4"
+                android:textSize="16sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="16dp"
+                android:background="#394452" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
+                android:text="Privacidad"
+                android:textColor="#FF8BD4F5"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
+                android:lineSpacingExtra="3dp"
+                android:text="El visualizador analiza audio en memoria, sin grabarlo. Tiempo y radares consultan servicios externos con tu ubicación; el mapa usa Google Maps. La caché de radar y los diagnósticos pueden guardarse localmente."
+                android:textColor="#FFE4E4E4"
+                android:textSize="16sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:fontFamily="@font/montserrat"
+                android:includeFontPadding="false"
+                android:lineSpacingExtra="2dp"
+                android:text="Puedes volver a leer este aviso y abrir los documentos completos en Ajustes › Acerca de."
+                android:textColor="#FFBFC7D1"
+                android:textSize="15sp" />
+        </LinearLayout>
+    </ScrollView>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#394452" />
+
+    <Button
+        android:id="@+id/legalNoticeAction"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginStart="24dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="24dp"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_legal_notice_action"
+        android:backgroundTint="@null"
+        android:fontFamily="@font/montserrat"
+        android:text="Entendido"
+        android:textAllCaps="false"
+        android:textColor="#FFFFFFFF"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+</LinearLayout>
