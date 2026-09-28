@@ -9,6 +9,9 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.cardview.widget.CardView
 import androidx.core.content.ContextCompat
@@ -165,6 +168,89 @@ internal class SettingsControlStyler(
         if (view is MaterialButton) styleMaterialButton(view)
         if (view is TextView) styleInlineTextControl(view)
         applyPressedFeedback(view)
+        styleInteractiveControls(view)
+    }
+
+    private fun styleInteractiveControls(view: View) {
+        when (view) {
+            is SeekBar -> styleSeekBar(view)
+            is ProgressBar -> styleProgressBar(view)
+            is EditText -> styleEditText(view)
+            is TextView -> styleActionTextView(view)
+            else -> styleDotIndicator(view)
+        }
+    }
+
+    private fun styleSeekBar(seekBar: SeekBar) {
+        if (seekBar.id == R.id.seekLedR || seekBar.id == R.id.seekLedG || seekBar.id == R.id.seekLedB) return
+        val palette = activePalette()
+        val tintColor = palette?.textPrimary ?: Color.WHITE
+        val trackBgColor = palette?.cardStroke ?: 0x33FFFFFF
+        val tintList = ColorStateList.valueOf(tintColor)
+        val trackBgList = ColorStateList.valueOf(trackBgColor)
+        seekBar.progressTintList = tintList
+        seekBar.thumbTintList = tintList
+        seekBar.progressBackgroundTintList = trackBgList
+    }
+
+    private fun styleProgressBar(progressBar: ProgressBar) {
+        val palette = activePalette()
+        val tintColor = palette?.textPrimary ?: Color.WHITE
+        progressBar.progressTintList = ColorStateList.valueOf(tintColor)
+    }
+
+    private fun styleEditText(editText: EditText) {
+        val palette = activePalette()
+        if (palette != null) {
+            editText.setTextColor(palette.textPrimary)
+            editText.setHintTextColor(palette.textSecondary)
+            editText.backgroundTintList = ColorStateList.valueOf(palette.cardStroke)
+        } else {
+            editText.setTextColor(Color.WHITE)
+            editText.setHintTextColor(0x88FFFFFF.toInt())
+            editText.backgroundTintList = ColorStateList.valueOf(0x33FFFFFF)
+        }
+    }
+
+    private fun styleActionTextView(view: TextView) {
+        val tagged = view.getTag(R.id.tag_settings_surface_kind) as? Int
+        val isActionBtn = tagged == SURFACE_KIND_ACTION_BTN ||
+            (view.id in ACTION_BUTTON_IDS) ||
+            (backgroundColor(view.background) == DARK_ACTION_BTN_SURFACE).also {
+                if (it) view.setTag(R.id.tag_settings_surface_kind, SURFACE_KIND_ACTION_BTN)
+            }
+        if (!isActionBtn) return
+
+        view.setTag(R.id.tag_settings_surface_kind, SURFACE_KIND_ACTION_BTN)
+        val palette = activePalette()
+        if (palette != null) {
+            view.background = roundedSurface(
+                palette.controlSurface,
+                radiusDp = 14,
+                strokeColor = palette.cardStroke
+            )
+            view.setTextColor(palette.textPrimary)
+        } else {
+            view.background = ContextCompat.getDrawable(context, R.drawable.bg_action_btn)
+            view.setTextColor(Color.WHITE)
+        }
+    }
+
+    private fun styleDotIndicator(view: View) {
+        if (view.id !in setOf(
+                R.id.dotWallpaperDefault,
+                R.id.dotWallpaperCustom,
+                R.id.dotClassic,
+                R.id.dotCard,
+                R.id.dotPerformance
+            )
+        ) return
+        val palette = activePalette()
+        val color = palette?.textPrimary ?: Color.WHITE
+        view.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+        }
     }
 
     internal fun applyManagedTextColor(textView: TextView, color: Int) {
@@ -300,6 +386,15 @@ internal class SettingsControlStyler(
     private companion object {
         private const val SURFACE_KIND_CARD = 1
         private const val SURFACE_KIND_CONTROL = 2
+        private const val SURFACE_KIND_ACTION_BTN = 3
+        private val DARK_ACTION_BTN_SURFACE = "#28FFFFFF".toColorInt()
+        private val ACTION_BUTTON_IDS = setOf(
+            R.id.btnSeleccionarNavApp,
+            R.id.btnSeleccionarPhoneApp,
+            R.id.btnSeleccionarSearchApp,
+            R.id.btnObtenerActuales,
+            R.id.btnGuardarCoordenadas
+        )
         private val COLOR_INACTIVO = "#BBFFFFFF".toColorInt()
         private val LIGHT_DIVIDER = "#22000000".toColorInt()
         private val DARK_DIVIDER = "#33FFFFFF".toColorInt()

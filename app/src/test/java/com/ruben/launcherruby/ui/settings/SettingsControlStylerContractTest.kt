@@ -548,6 +548,45 @@ class SettingsControlStylerContractTest {
         ).forEach { constant -> assertTokensOnce(constants, constant) }
     }
 
+    @Test
+    fun interactiveControlsStyleSeekBarsActionButtonsInputsAndDots() {
+        val contrast = method("applyContrastControlStyles")
+        assertOrdered(
+            contrast,
+            "applyPressedFeedback(view)",
+            "styleInteractiveControls(view)"
+        )
+        assertTokensOnce(contrast, "styleInteractiveControls(view)")
+
+        val interactive = KotlinSourceContract.rawMethodBody(source, "styleInteractiveControls")
+        assertOrdered(
+            interactive,
+            "is SeekBar -> styleSeekBar(view)",
+            "is ProgressBar -> styleProgressBar(view)",
+            "is EditText -> styleEditText(view)",
+            "is TextView -> styleActionTextView(view)",
+            "else -> styleDotIndicator(view)"
+        )
+
+        val seekBar = KotlinSourceContract.rawMethodBody(source, "styleSeekBar")
+        assertTokensOnce(seekBar, "if (seekBar.id == R.id.seekLedR || seekBar.id == R.id.seekLedG || seekBar.id == R.id.seekLedB) return")
+        assertOrdered(
+            seekBar,
+            "seekBar.progressTintList = tintList",
+            "seekBar.thumbTintList = tintList",
+            "seekBar.progressBackgroundTintList = trackBgList"
+        )
+
+        val editText = KotlinSourceContract.rawMethodBody(source, "styleEditText")
+        assertOrdered(
+            editText,
+            "editText.setTextColor(palette.textPrimary)",
+            "editText.setHintTextColor(palette.textSecondary)",
+            "editText.backgroundTintList = ColorStateList.valueOf(palette.cardStroke)"
+        )
+    }
+
     private fun method(name: String) = KotlinSourceContract.rawMethodBody(source, name)
 
 }
+
