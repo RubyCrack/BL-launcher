@@ -218,7 +218,8 @@ internal class MapSurfaceController(
             "Emerald Night" -> R.raw.map_style_emerald_night
             "Arctic Drive" -> R.raw.map_style_arctic_drive
             "Midnight Drive" -> R.raw.map_style_midnight_drive
-            "Sport Red" -> R.raw.map_style_racing
+            "Sport Red" -> R.raw.map_style_sport_red
+            "Cyber Purple" -> R.raw.map_style_cyber_purple
             "Dark" -> R.raw.map_style_dark
             "Light" -> R.raw.map_style_light
             else -> R.raw.map_style_theme
