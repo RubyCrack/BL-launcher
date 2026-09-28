@@ -29,9 +29,60 @@ internal data class DashboardDiagnosticData(
             "instFuel=${instantaneousFuel.asDiagnosticLogValue()} " +
             "ambientC=${ambientStored.toAmbientCelsius().asDiagnosticLogValue()}"
 
+    fun toTripStateSignature(): String =
+        "gear=${gear.asGearLogValue()} " +
+            "trip1Km=${tripOneKm.asDiagnosticLogValue()} " +
+            "rangeKm=${rangeKm.asDiagnosticLogValue()} " +
+            "ambientC=${ambientStored.toAmbientCelsius().asDiagnosticLogValue()}"
+
     fun toTripLogWithSample(speedKmh: Int, averageFuelSample: Float, instantaneousFuelSample: Float): String =
         "${toTripLog()} speedKmh=${speedKmh.asDiagnosticLogValue()} " +
             "avgFuelSample=$averageFuelSample instFuelSample=$instantaneousFuelSample"
+}
+
+internal class FuelSampleDiagnosticGate(
+    private val sampleIntervalMs: Long = DEFAULT_SAMPLE_INTERVAL_MS
+) {
+    data class Decision(
+        val shouldLog: Boolean,
+        val sampleGapMs: Long = 0L,
+        val callbacksSuppressed: Int = 0
+    )
+
+    init {
+        require(sampleIntervalMs > 0L) { "sampleIntervalMs must be greater than zero" }
+    }
+
+    private var lastEmittedAtMs: Long? = null
+    private var callbacksSuppressed = 0
+
+    @Synchronized
+    fun evaluate(nowMs: Long): Decision {
+        val lastAt = lastEmittedAtMs
+        if (lastAt != null && nowMs - lastAt < sampleIntervalMs) {
+            callbacksSuppressed++
+            return Decision(shouldLog = false)
+        }
+
+        val decision = Decision(
+            shouldLog = true,
+            sampleGapMs = lastAt?.let { nowMs - it } ?: 0L,
+            callbacksSuppressed = callbacksSuppressed
+        )
+        lastEmittedAtMs = nowMs
+        callbacksSuppressed = 0
+        return decision
+    }
+
+    @Synchronized
+    fun reset() {
+        lastEmittedAtMs = null
+        callbacksSuppressed = 0
+    }
+
+    private companion object {
+        const val DEFAULT_SAMPLE_INTERVAL_MS = 1_000L
+    }
 }
 
 internal data class JancarStatusDiagnosticData(

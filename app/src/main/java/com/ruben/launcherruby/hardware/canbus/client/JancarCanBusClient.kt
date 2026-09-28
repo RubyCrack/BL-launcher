@@ -145,6 +145,7 @@ object JancarCanBusClient {
     val state: StateFlow<NativeCanState> = _state.asStateFlow()
     private val callbackCounts = ConcurrentHashMap<String, AtomicInteger>()
     private val dashboardLogGate = ChangedOrHeartbeatGate(DASHBOARD_HEARTBEAT_MS)
+    private val fuelSampleLogGate = FuelSampleDiagnosticGate()
     private val steerLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
     private val radarLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
     private val hvacLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
@@ -175,7 +176,9 @@ object JancarCanBusClient {
                     CALLBACK_RADAR -> logParcelable("RADAR", data, ::readRadar)
                     CALLBACK_STEER -> logParcelable("STEER", data, ::readSteer)
                     CALLBACK_LIGHT -> logParcelable("LIGHT", data, ::readLight)
-                    CALLBACK_DASHBOARD -> logParcelable("DASHBOARD", data, ::readDashboard)
+                    CALLBACK_DASHBOARD -> logParcelable("DASHBOARD", data) {
+                        readDashboard(it, isCallback = true)
+                    }
                     CALLBACK_TPMS -> logUnsupportedCallback("TPMS", data)
                     CALLBACK_DTC -> logUnsupportedCallback("DTC", data)
                     CALLBACK_BACK_VIEW -> logUnsupportedCallback("BACK_VIEW", data)
@@ -237,6 +240,7 @@ object JancarCanBusClient {
     internal fun resetDiagnosticLogGates() {
         callbackCounts.clear()
         dashboardLogGate.reset()
+        fuelSampleLogGate.reset()
         steerLogGate.reset()
         radarLogGate.reset()
         hvacLogGate.reset()
@@ -295,7 +299,9 @@ object JancarCanBusClient {
         readGetter(binder, "RADAR", TRANSACTION_GET_RADAR, ::readRadar)
         readGetter(binder, "STEER", TRANSACTION_GET_STEER, ::readSteer)
         readGetter(binder, "LIGHT", TRANSACTION_GET_LIGHT, ::readLight)
-        readGetter(binder, "DASHBOARD", TRANSACTION_GET_DASHBOARD, ::readDashboard)
+        readGetter(binder, "DASHBOARD", TRANSACTION_GET_DASHBOARD) {
+            readDashboard(it, isCallback = false)
+        }
     }
 
     private fun readGetter(
@@ -398,7 +404,7 @@ object JancarCanBusClient {
         return builder.toString()
     }
 
-    private fun readDashboard(parcel: Parcel) {
+    private fun readDashboard(parcel: Parcel, isCallback: Boolean) {
         val gear = parcel.readInt()
         val odo = parcel.readInt()
         val range = parcel.readInt()
@@ -443,15 +449,36 @@ object JancarCanBusClient {
             ambientStored = ambient
         )
         val merged = dashboardDiagnostics.updateAndGet { current -> current.merge(update) }
+        if (isCallback) {
+            CanBusDiagnosticLogger.recordDashboardCallback(now)
+        }
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            val rawCanDebug = rawCanLoggingEnabled()
             // La velocidad procede del mismo DashboardInfo. No usar el valor fusionado:
             // podría conservar una muestra anterior y falsear la validación de consumo.
-            val decision = dashboardLogGate.evaluate(merged.toTripLog(), now, rawCanLoggingEnabled())
+            val decision = dashboardLogGate.evaluate(merged.toTripStateSignature(), now, rawCanDebug)
             if (decision.shouldLog) {
                 CanBusDiagnosticLogger.log(
                     "PSA_TRIP ${merged.toTripLogWithSample(speed, avgFuel, instFuel)} " +
-                        "suppressed=${decision.suppressed}"
+                        "sampleElapsedMs=$now suppressed=${decision.suppressed} " +
+                        "source=${if (isCallback) "dashboard_callback" else "dashboard_getter"} " +
+                        "logMode=${if (rawCanDebug) "raw_debug" else "state_change_or_10s_heartbeat"}"
                 )
+            }
+
+            // Fuel samples use their own bounded cadence. Enabling raw callback diagnostics
+            // keeps PSA_TRIP verbose, but never bypasses this 1 Hz sample limit.
+            if (isCallback) {
+                val sampleDecision = fuelSampleLogGate.evaluate(now)
+                if (sampleDecision.shouldLog) {
+                    CanBusDiagnosticLogger.log(
+                        "PSA_TRIP_SAMPLE source=dashboard_callback sampling=1hz rawCanDebug=$rawCanDebug " +
+                            "sampleElapsedMs=$now sampleGapMs=${sampleDecision.sampleGapMs} " +
+                            "callbacksSuppressed=${sampleDecision.callbacksSuppressed} " +
+                            "speedKmh=${speed.asDiagnosticLogValue()} " +
+                            "avgFuelSample=$avgFuel instFuelSample=$instFuel"
+                    )
+                }
             }
         }
     }

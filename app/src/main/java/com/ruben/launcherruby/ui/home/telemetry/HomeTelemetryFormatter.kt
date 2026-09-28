@@ -116,7 +116,7 @@ object HomeTelemetryFormatter {
             LauncherEventBus.TelemetryStatus.HYBRID ->
                 "Hybrid OK ${torqueDataSummary(state, lastObdEventMs)}"
             LauncherEventBus.TelemetryStatus.CANBUS ->
-                if (state.torqueInstalled) "CANBus OK; Torque sin datos" else "CANBus OK; Torque no instalado"
+                canbusDataSummary(state)
             LauncherEventBus.TelemetryStatus.TIMEOUT ->
                 "Telemetría perdida"
             LauncherEventBus.TelemetryStatus.UNKNOWN ->
@@ -131,5 +131,11 @@ object HomeTelemetryFormatter {
             "${((SystemClock.elapsedRealtime() - it) / 1000L).coerceAtLeast(0L)}s"
         }
         return listOfNotNull(pid, rpm, speed, age).joinToString(" · ")
+    }
+
+    private fun canbusDataSummary(state: CarTelemetryManager.CarState): String {
+        val rpm = state.canRpm.takeIf(::isKnownTelemetry)?.toString() ?: "s/d"
+        val speed = state.canSpeed.takeIf(::isKnownTelemetry)?.let { "$it km/h" } ?: "s/d"
+        return "CANBus · Vel $speed · RPM $rpm"
     }
 }

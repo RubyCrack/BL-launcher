@@ -10,11 +10,14 @@ class CanLogPrivacyContractTest {
 
     @Test
     fun gpsAndIcarLogsExcludeSensitivePayloads() {
+        val gpsSampler = source("hardware/canbus/diagnostics/DiagnosticGpsSampler.kt")
         val camera = source("features/maps/MapCameraController.kt")
         val icar = source("hardware/canbus/client/JancarCarServiceClient.kt")
         val snapshot = source("core/diagnostics/LauncherDiagnostics.kt")
-        assertTrue(camera.contains("\"GPS_SAMPLE speedKmh="))
-        assertFalse(camera.contains("\"GPS_SAMPLE lat="))
+        assertTrue(gpsSampler.contains("\"GPS_SAMPLE speedKmh="))
+        assertFalse(gpsSampler.contains("location.latitude"))
+        assertFalse(gpsSampler.contains("location.longitude"))
+        assertFalse(camera.contains("\"GPS_SAMPLE speedKmh="))
         assertTrue(icar.contains("vinPresent=${'$'}{state.vin.isNotBlank()}"))
         assertFalse(icar.contains("vin=${'$'}{"))
         assertFalse(icar.contains("ICAR_PUSH_LIGHT"))

@@ -60,6 +60,12 @@ object CanBusDiagnosticLogger {
         Thread(runnable, "CanBusDiagnosticAutoBackup").apply { isDaemon = true }
     }
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val diagnosticGpsSampler = DiagnosticGpsSampler(
+        isSessionActive = { token -> sessionAdmission.isCurrent(token) && sessionAdmission.isAccepting },
+        log = { event -> log(event) }
+    )
+    private val dashboardSignalGapTracker = DashboardSignalGapTracker()
+    private val dashboardSignalLock = Any()
     private val _state = MutableStateFlow(SessionState())
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
@@ -71,6 +77,10 @@ object CanBusDiagnosticLogger {
     private var healthFuture: ScheduledFuture<*>? = null
     @Volatile
     private var healthFutureToken: Long? = null
+    @Volatile
+    private var dashboardGapFuture: ScheduledFuture<*>? = null
+    @Volatile
+    private var dashboardGapFutureToken: Long? = null
     private val initializationLock = Any()
     @Volatile
     private var initializationScheduled = false
@@ -114,13 +124,22 @@ object CanBusDiagnosticLogger {
     fun startSession(context: Context, silent: Boolean = false) {
         initialize(context)
         val contextApp = context.applicationContext
-        sessionAdmission.start { token ->
-            runCatching { openSession(token, contextApp, silent) }
-                .onFailure { error -> handleWriterFailure(token, error) }
+        synchronized(dashboardSignalLock) {
+            val sessionStart = SystemClock.elapsedRealtime()
+            val token = sessionAdmission.start { sessionToken ->
+                runCatching { openSession(sessionToken, contextApp, silent, sessionStart) }
+                    .onFailure { error -> handleWriterFailure(sessionToken, error) }
+            }
+            token?.let { dashboardSignalGapTracker.startSession(it, sessionStart) }
         }
     }
 
-    private fun openSession(token: Long, context: Context, silent: Boolean) {
+    private fun openSession(
+        token: Long,
+        context: Context,
+        silent: Boolean,
+        diagnosticSessionStartElapsedMs: Long
+    ) {
         // A new generation owns a fresh writer. Detach every previous reference before any
         // allocation so an open failure cannot leave the old file available for export.
         closeWriter()
@@ -146,7 +165,7 @@ object CanBusDiagnosticLogger {
         writerOwnerToken = token
         linesSinceFlush = 0
         lastFlushAtMs = SystemClock.elapsedRealtime()
-        sessionStartElapsedMs = lastFlushAtMs
+        sessionStartElapsedMs = diagnosticSessionStartElapsedMs
         eventCounter.reset()
         JancarCanBusClient.resetDiagnosticLogGates()
         JancarCarServiceClient.resetDiagnosticLogGate()
@@ -163,14 +182,19 @@ object CanBusDiagnosticLogger {
         JancarRadioClient.logSnapshotToCan()
         JancarRadioClient.captureSnapshot()
         if (sessionAdmission.isCurrent(token) && sessionAdmission.isAccepting) {
+            mainHandler.post { diagnosticGpsSampler.start(context, token) }
             schedulePeriodicBackups(token)
             if (!silent) mainHandler.post { AlertUtils.show(context, "Registro CAN Activado") }
         }
     }
 
     fun stopSession(silent: Boolean = false, onExport: ((Boolean) -> Unit)? = null, reason: String? = null) {
-        val token = sessionAdmission.stop { sessionToken, droppedEvents ->
-            finishSessionStop(sessionToken, onExport, droppedEvents, reason)
+        val token = synchronized(dashboardSignalLock) {
+            sessionAdmission.stop { sessionToken, droppedEvents ->
+                finishSessionStop(sessionToken, onExport, droppedEvents, reason)
+            }.also { stoppedToken ->
+                stoppedToken?.let { dashboardSignalGapTracker.stopSession(it) }
+            }
         }
         if (token == null) {
             onExport?.let { callback -> mainHandler.post { callback(false) } }
@@ -178,6 +202,8 @@ object CanBusDiagnosticLogger {
         }
         cancelPeriodicBackups(token)
         cancelHealthSummaries(token)
+        cancelDashboardGapChecks(token)
+        mainHandler.post { diagnosticGpsSampler.stop(token) }
         if (!silent) AlertUtils.show(appContext, "Registro CAN Detenido")
     }
 
@@ -297,6 +323,15 @@ object CanBusDiagnosticLogger {
                 writeLine(token, "LOGGER_BACKPRESSURE dropped=$droppedEvents")
             }
             writeLine(token, admittedEvent)
+        }
+    }
+
+    /** Records only successfully parsed Dashboard callbacks, never initial getter snapshots. */
+    fun recordDashboardCallback(callbackElapsedMs: Long) {
+        synchronized(dashboardSignalLock) {
+            if (!sessionAdmission.isAccepting) return
+            val token = sessionAdmission.activeToken
+            dashboardSignalGapTracker.onDashboardCallback(token, callbackElapsedMs).forEach(::log)
         }
     }
 
@@ -458,7 +493,10 @@ object CanBusDiagnosticLogger {
         writerFailureReportedToken = token
 
         val isCurrentGeneration = sessionAdmission.isCurrent(token)
-        val acceptedFailure = sessionAdmission.fail(token)
+        val acceptedFailure = synchronized(dashboardSignalLock) {
+            dashboardSignalGapTracker.stopSession(token)
+            sessionAdmission.fail(token)
+        }
         if (writerOwnerToken == token) {
             val failedWriter = writer
             writer = null
@@ -468,6 +506,8 @@ object CanBusDiagnosticLogger {
         if (acceptedFailure) {
             cancelPeriodicBackups(token)
             cancelHealthSummaries(token)
+            cancelDashboardGapChecks(token)
+            mainHandler.post { diagnosticGpsSampler.stop(token) }
         }
         if (!isCurrentGeneration) return
 
@@ -495,6 +535,7 @@ object CanBusDiagnosticLogger {
             }
             cancelPeriodicBackupsLocked()
             scheduleHealthSummariesLocked(token)
+            scheduleDashboardGapChecksLocked(token)
             // scheduleWithFixedDelay keeps scheduler callbacks from piling up; the actual export
             // remains serialized by the logger executor.
             backupFuture = backupScheduler.scheduleWithFixedDelay(
@@ -552,6 +593,38 @@ object CanBusDiagnosticLogger {
         healthFuture?.cancel(false)
         healthFuture = null
         healthFutureToken = null
+    }
+
+    private fun scheduleDashboardGapChecksLocked(token: Long) {
+        cancelDashboardGapChecksLocked()
+        dashboardGapFuture = backupScheduler.scheduleWithFixedDelay(
+            { recordDashboardGapCheck(token, SystemClock.elapsedRealtime()) },
+            DASHBOARD_GAP_CHECK_INTERVAL_SECONDS,
+            DASHBOARD_GAP_CHECK_INTERVAL_SECONDS,
+            TimeUnit.SECONDS
+        )
+        dashboardGapFutureToken = token
+    }
+
+    private fun recordDashboardGapCheck(token: Long, nowElapsedMs: Long) {
+        synchronized(dashboardSignalLock) {
+            if (!sessionAdmission.isAccepting || !sessionAdmission.isCurrent(token)) return
+            dashboardSignalGapTracker.check(token, nowElapsedMs).forEach(::log)
+        }
+    }
+
+    private fun cancelDashboardGapChecks(token: Long? = null) {
+        synchronized(scheduleLock) {
+            if (token == null || dashboardGapFutureToken == token) {
+                cancelDashboardGapChecksLocked()
+            }
+        }
+    }
+
+    private fun cancelDashboardGapChecksLocked() {
+        dashboardGapFuture?.cancel(false)
+        dashboardGapFuture = null
+        dashboardGapFutureToken = null
     }
 
     private fun writeHealthSummary(token: Long) {
@@ -1089,6 +1162,7 @@ object CanBusDiagnosticLogger {
     private const val FLUSH_INTERVAL_MS = 2_000L
     private const val AUTO_BACKUP_INTERVAL_MINUTES = 15L
     private const val HEALTH_SUMMARY_INTERVAL_SECONDS = 60L
+    private const val DASHBOARD_GAP_CHECK_INTERVAL_SECONDS = 1L
     private const val PREFS_NAME = "canbus_diagnostic_logger"
     private const val KEY_EXPORT_TREE_URI = "export_tree_uri"
     private const val DEFAULT_DESTINATION_LABEL = "Descargas/BlackBird/CanBusLogs"

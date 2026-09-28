@@ -11,6 +11,50 @@ import java.util.Locale
 class CanDiagnosticDataTest {
 
     @Test
+    fun `trip state signature ignores fuel fluctuations but tracks trip state`() {
+        val original = DashboardDiagnosticData(
+            gear = 3,
+            tripOneKm = 321,
+            rangeKm = 740,
+            averageFuel = 5.4f,
+            instantaneousFuel = 4.8f,
+            ambientStored = 73f
+        )
+        val changedFuel = original.copy(averageFuel = 5.5f, instantaneousFuel = 5.2f)
+
+        assertEquals(original.toTripStateSignature(), changedFuel.toTripStateSignature())
+        assertEquals(
+            "gear=D trip1Km=321 rangeKm=740 ambientC=33.0",
+            original.toTripStateSignature()
+        )
+        assertFalse(original.copy(rangeKm = 741).toTripStateSignature() == original.toTripStateSignature())
+    }
+
+    @Test
+    fun `fuel sample gate emits immediately then at most once per second with gaps and counts`() {
+        val gate = FuelSampleDiagnosticGate()
+
+        val first = gate.evaluate(1_000L)
+        assertTrue(first.shouldLog)
+        assertEquals(0L, first.sampleGapMs)
+        assertEquals(0, first.callbacksSuppressed)
+
+        assertFalse(gate.evaluate(1_100L).shouldLog)
+        assertFalse(gate.evaluate(1_900L).shouldLog)
+
+        val next = gate.evaluate(2_250L)
+        assertTrue(next.shouldLog)
+        assertEquals(1_250L, next.sampleGapMs)
+        assertEquals(2, next.callbacksSuppressed)
+
+        gate.reset()
+        val firstInNextSession = gate.evaluate(5_000L)
+        assertTrue(firstInNextSession.shouldLog)
+        assertEquals(0L, firstInNextSession.sampleGapMs)
+        assertEquals(0, firstInNextSession.callbacksSuppressed)
+    }
+
+    @Test
     fun `battery voltage log is quantized and locale independent`() {
         val previousLocale = Locale.getDefault()
         Locale.setDefault(Locale("es", "ES"))
