@@ -198,7 +198,7 @@ class SettingsThemeController(
     private fun actualizarVisualOpcion(actual: String, opcIdMap: Map<TextView, String>) {
         opcIdMap.forEach { (tv, valor) ->
             val sel = valor == actual
-            settingsUiStyler.applySegmentOptionState(tv, sel, styleBackground = true)
+            settingsUiStyler.applySegmentOptionState(tv, sel)
         }
     }
 

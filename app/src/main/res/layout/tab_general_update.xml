@@ -95,46 +95,30 @@
                 android:layout_marginBottom="12dp" />
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_width="match_parent">
 
                 <TextView
                     android:id="@+id/btnUpdateStableChannel"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="0dp"
                     android:minWidth="48dp"
                     android:layout_height="56dp"
                     android:layout_weight="1"
-                    android:gravity="center"
-                    android:paddingHorizontal="12dp"
                     android:text="ESTABLE"
-                    android:textColor="#FFFFFF"
                     android:textSize="15sp"
-                    android:fontFamily="@font/montserrat"
-                    android:textStyle="bold"
-                    android:includeFontPadding="false"
-                    android:background="@drawable/bg_toggle_container"
-                    android:clickable="true"
-                    android:focusable="true" />
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnUpdateBetaChannel"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="0dp"
                     android:minWidth="48dp"
                     android:layout_height="56dp"
                     android:layout_weight="1"
-                    android:layout_marginStart="12dp"
-                    android:gravity="center"
-                    android:paddingHorizontal="12dp"
                     android:text="BETA"
-                    android:textColor="#FFFFFF"
                     android:textSize="15sp"
-                    android:fontFamily="@font/montserrat"
-                    android:textStyle="bold"
-                    android:includeFontPadding="false"
-                    android:background="@drawable/bg_toggle_container"
-                    android:clickable="true"
-                    android:focusable="true" />
+                    android:textStyle="bold" />
             </LinearLayout>
 
             <TextView

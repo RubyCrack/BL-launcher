@@ -225,39 +225,25 @@
 
     <LinearLayout
         android:id="@+id/performanceTachoModeContainer"
+        style="@style/Widget.BL.Settings.SegmentedControl"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="8dp"
-        android:orientation="horizontal">
+        android:layout_marginBottom="8dp">
 
         <TextView
             android:id="@+id/optPerformanceTacho"
+            style="@style/Widget.BL.Settings.SegmentOption"
             android:layout_width="0dp"
-            android:layout_height="52dp"
-            android:layout_marginEnd="8dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_zoom_btn"
-            android:backgroundTint="#2A2A3A"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
             android:text="Tacómetro"
-            android:textColor="#FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/optPerformanceSafety"
+            style="@style/Widget.BL.Settings.SegmentOption"
             android:layout_width="0dp"
-            android:layout_height="52dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_zoom_btn"
-            android:backgroundTint="#2A2A3A"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
             android:text="Ruta segura"
-            android:textColor="#FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>

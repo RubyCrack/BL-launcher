@@ -337,8 +337,8 @@ class SettingsGeneralController(
     private fun renderUpdateChannel(binding: TabGeneralUpdateBinding, state: OtaState) {
         val beta = OtaUpdater.channel == OtaChannel.BETA
         val busy = state.phase == OtaState.Phase.CHECKING || state.phase == OtaState.Phase.DOWNLOADING
-        settingsUiStyler.applySegmentOptionState(binding.btnUpdateStableChannel, !beta, styleBackground = true)
-        settingsUiStyler.applySegmentOptionState(binding.btnUpdateBetaChannel, beta, styleBackground = true)
+        settingsUiStyler.applySegmentOptionState(binding.btnUpdateStableChannel, !beta)
+        settingsUiStyler.applySegmentOptionState(binding.btnUpdateBetaChannel, beta)
         binding.btnUpdateStableChannel.isEnabled = !busy
         binding.btnUpdateBetaChannel.isEnabled = !busy
         if (busy) {
