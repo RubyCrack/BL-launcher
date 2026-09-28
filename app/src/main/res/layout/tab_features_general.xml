@@ -55,7 +55,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Google Maps"
-                android:textColor="#AAAAAA"
+                android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:layout_marginEnd="24dp"/>
@@ -96,7 +96,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Teléfono"
-                android:textColor="#AAAAAA"
+                android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:layout_marginEnd="24dp"/>
@@ -137,7 +137,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Google"
-                android:textColor="#AAAAAA"
+                android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:layout_marginEnd="24dp"/>

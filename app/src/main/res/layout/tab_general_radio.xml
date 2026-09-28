@@ -45,7 +45,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="No se han encontrado ajustes compatibles en esta radio."
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter" />
         </LinearLayout>

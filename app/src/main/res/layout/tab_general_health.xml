@@ -33,7 +33,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Perfil"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -64,7 +64,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Último arranque"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -97,7 +97,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Aplicación"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -128,7 +128,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Sistema"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -159,7 +159,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Almacenamiento"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -190,7 +190,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Permisos"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -221,7 +221,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Alertas"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -286,7 +286,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Fuente telemetría"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -396,7 +396,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="MCU"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -427,7 +427,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Fuentes vehículo"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -458,7 +458,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="AutoAI CAN"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -489,7 +489,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Jancar ICar"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -520,7 +520,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Tiempo"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -551,7 +551,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Mapas"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -599,7 +599,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Torque"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -630,7 +630,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Telemetría"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -661,7 +661,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Aplicaciones"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -692,7 +692,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Temperatura"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -723,7 +723,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="GPS"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -754,7 +754,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Bluetooth"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -785,7 +785,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="RAM total del sistema"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -816,7 +816,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="RAM de BL-LAUNCHER"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -847,7 +847,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="CPU app"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -879,7 +879,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Aplicaciones visibles"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -914,7 +914,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Render GPU~"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -945,7 +945,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Modo radio real"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter" />
 
@@ -990,7 +990,7 @@
             android:layout_height="wrap_content"
             android:fontFamily="@font/inter"
             android:text="Registro CAN: --"
-            android:textColor="#AAFFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="14sp" />
 
         <TextView
@@ -1000,7 +1000,7 @@
             android:layout_marginTop="6dp"
             android:fontFamily="@font/inter"
             android:text="Destino: Descargas/BlackBird/CanBusLogs"
-            android:textColor="#88FFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="14sp" />
 
         <androidx.appcompat.widget.SwitchCompat

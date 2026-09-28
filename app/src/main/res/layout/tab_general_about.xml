@@ -33,7 +33,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Dispositivo"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
@@ -61,7 +61,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Modelo"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
@@ -89,7 +89,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Firmware"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
@@ -117,7 +117,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Android"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
@@ -145,7 +145,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Versión de la app"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
@@ -178,7 +178,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Errores de la app"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
@@ -213,7 +213,7 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:text="Aviso legal y privacidad"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="16sp" />
 
             <TextView
@@ -245,7 +245,7 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:text="Documentos y fuentes"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="16sp" />
 
             <TextView

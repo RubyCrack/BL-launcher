@@ -115,7 +115,7 @@ class SettingsGeneralController(
                 ).apply { topMargin = dp(4) }
                 typeface = activity.resources.getFont(R.font.inter)
                 text = entry.packageName
-                setTextColor("#99FFFFFF".toColorInt())
+                setTextColor("#CCFFFFFF".toColorInt())
                 textSize = 13f
             })
             binding.radioSettingsContainer.addView(row)

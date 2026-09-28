@@ -60,7 +60,7 @@
                 android:layout_marginTop="6dp"
                 android:fontFamily="@font/inter"
                 android:text="Perfil activo"
-                android:textColor="#99FFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="14sp" />
 
             <TextView

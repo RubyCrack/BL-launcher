@@ -254,7 +254,7 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="8dp"
         android:text="Sustituye el tacómetro por la brújula, el radar más cercano y el estado del registro CAN."
-        android:textColor="#88FFFFFF"
+        android:textColor="#CCFFFFFF"
         android:textSize="12sp" />
 
     <View

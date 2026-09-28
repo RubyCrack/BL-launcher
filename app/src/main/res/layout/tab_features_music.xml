@@ -221,7 +221,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/inter"
                 android:text=""
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="14sp" />
         </LinearLayout>
 

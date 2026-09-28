@@ -62,7 +62,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="El color sigue la carátula de la música actual."
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/inter" />
         </LinearLayout>
@@ -172,7 +172,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="⚡ Los LEDs físicos se actualizan en tiempo real. Si no hay respuesta, verifica la conexión CANbus."
-            android:textColor="#88FFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="13sp"
             android:fontFamily="@font/inter"
             android:gravity="center_horizontal" />

@@ -39,7 +39,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Activa el GPS para velocidad, mapas y tiempo"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp"/>
             </LinearLayout>
@@ -81,7 +81,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Elige el aspecto del mapa o sincronízalo automáticamente"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="14sp"
                 android:layout_marginBottom="20dp"/>
 
@@ -191,7 +191,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Muestra radares cercanos en tiempo real"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp"/>
             </LinearLayout>
@@ -231,7 +231,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Filtra saltos del GPS usando la velocidad real del vehículo"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp"/>
             </LinearLayout>
@@ -270,7 +270,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Muestra la velocidad en el dock"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp"/>
             </LinearLayout>
@@ -310,7 +310,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Intervalo"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="16sp"/>
                 <SeekBar
                     android:id="@+id/seekGpsIntervalo"
@@ -356,7 +356,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Se usan para el tiempo cuando el GPS está desactivado"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="14sp"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="24dp"/>
@@ -371,7 +371,7 @@
                     android:layout_width="100dp"
                     android:layout_height="wrap_content"
                     android:text="Latitud"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="16sp"/>
                 <EditText
                     android:id="@+id/etLatDefault"
@@ -395,7 +395,7 @@
                     android:layout_width="100dp"
                     android:layout_height="wrap_content"
                     android:text="Longitud"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="16sp"/>
                 <EditText
                     android:id="@+id/etLonDefault"

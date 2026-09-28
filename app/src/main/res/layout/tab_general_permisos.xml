@@ -38,8 +38,9 @@
                 android:gravity="center" android:includeFontPadding="false" />
             <TextView android:id="@+id/btnUsageAccess" android:layout_width="wrap_content"
                 android:layout_height="48dp" android:minWidth="48dp" android:layout_marginStart="@dimen/settings_space_md" android:text="Abrir"
-                android:gravity="center" android:paddingHorizontal="20dp" android:textColor="#AAFFFFFF"
-                android:background="@drawable/bg_toggle_container" android:includeFontPadding="false" />
+                android:gravity="center" android:paddingHorizontal="20dp" android:textColor="#FFFFFF"
+                android:textStyle="bold" android:fontFamily="@font/inter"
+                android:background="@drawable/bg_action_btn" android:includeFontPadding="false" />
         </LinearLayout>
 
         <LinearLayout
@@ -68,7 +69,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="GPS y velocímetro"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -92,11 +93,12 @@
                 android:text="Activar"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
                 android:textSize="14sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -124,7 +126,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Visualizador de audio en vivo"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -147,11 +149,12 @@
                 android:text="Activar"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
                 android:textSize="14sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -179,7 +182,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Detección de música en reproducción"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -202,11 +205,12 @@
                 android:text="Activar"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
                 android:textSize="14sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -234,7 +238,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Fotos de perfil y fondos de pantalla"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -257,11 +261,12 @@
                 android:text="Activar"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
                 android:textSize="14sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -291,7 +296,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Indicador de conexión en el dock"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -315,11 +320,12 @@
                 android:text="Activar"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
                 android:textSize="14sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -349,7 +355,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Evita que Android cierre música, GPS y logs"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -374,11 +380,12 @@
                 android:text="Abrir"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
                 android:textSize="14sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -408,7 +415,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Mostrar sobre otras apps (widgets y controles globales)"
-                    android:textColor="#AAFFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -433,11 +440,12 @@
                 android:text="Abrir"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
                 android:textSize="14sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
-                android:background="@drawable/bg_toggle_container"
+                android:background="@drawable/bg_action_btn"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -445,7 +453,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Necesarios para el funcionamiento completo de BlackBird. Internet, Wi‑Fi, fondos y reinicio se autorizan automáticamente al instalar la app."
-            android:textColor="#88FFFFFF"
+            android:textColor="#CCFFFFFF"
             android:textSize="14sp"
             android:fontFamily="@font/inter"
             android:layout_marginTop="12dp"

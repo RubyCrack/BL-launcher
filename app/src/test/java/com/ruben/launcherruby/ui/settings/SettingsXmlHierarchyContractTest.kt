@@ -183,7 +183,7 @@ class SettingsXmlHierarchyContractTest {
         listOf(
             "btnUsageAccess", "btnUbicacion", "btnAudio", "btnNotificaciones",
             "btnImagenes", "btnBluetooth", "btnBattery", "btnOverlay"
-        ).forEach { assertAttribute("tab_general_permisos.xml", it, "background", "@drawable/bg_toggle_container") }
+        ).forEach { assertAttribute("tab_general_permisos.xml", it, "background", "@drawable/bg_action_btn") }
         assertAttribute("tab_general_update.xml", "btnCheckUpdate", "background", "@drawable/bg_action_btn")
         listOf("btnGrantAllPermissions", "btnOpenNativeSettings").forEach {
             assertAttribute("tab_general_permisos.xml", it, "layout_width", "0dp")
