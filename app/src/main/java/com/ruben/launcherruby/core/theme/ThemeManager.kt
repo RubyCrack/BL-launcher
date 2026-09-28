@@ -45,7 +45,9 @@ object ThemeManager {
         "Rose Dusk"      to ThemeColors(0xFF2A0A18.toInt(), 0xFF1A050F.toInt(), 0xFFFF2A75.toInt()),
         "Arctic Drive"   to ThemeColors(0xFF15232D.toInt(), 0xFF0B131A.toInt(), 0xFF33B5E5.toInt()),
         "Emerald Night"  to ThemeColors(0xFF05201A.toInt(), 0xFF01100C.toInt(), 0xFF00E676.toInt()),
-        "Midnight Drive" to ThemeColors(0xFF1E2124.toInt(), 0xFF171A1D.toInt(), 0xFFFFAB00.toInt())
+        "Midnight Drive" to ThemeColors(0xFF1E2124.toInt(), 0xFF171A1D.toInt(), 0xFFFFAB00.toInt()),
+        "Sport Red"      to ThemeColors(0xFF240808.toInt(), 0xFF120303.toInt(), 0xFFFF3B30.toInt()),
+        "Cyber Purple"   to ThemeColors(0xFF1A0C2E.toInt(), 0xFF0E051B.toInt(), 0xFFAF52DE.toInt())
     )
 
     fun getThemeColors(themeName: String?): ThemeColors =

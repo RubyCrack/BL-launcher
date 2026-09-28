@@ -114,7 +114,9 @@ class SettingsThemeController(
             "Rose Dusk" to "Atardecer rosa",
             "Arctic Drive" to "Ruta ártica",
             "Emerald Night" to "Noche esmeralda",
-            "Midnight Drive" to "Ruta nocturna"
+            "Midnight Drive" to "Ruta nocturna",
+            "Sport Red" to "Rojo deportivo",
+            "Cyber Purple" to "Púrpura cibernético"
         )
         val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
 

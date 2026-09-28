@@ -72,7 +72,7 @@ class SettingsPalettePolicyTest {
 
     @Test
     fun `permission status colors preserve the dark fallback`() {
-        listOf("Sky Glass", "Rose Dusk", "Arctic Drive", "Emerald Night", "Midnight Drive", null)
+        listOf("Sky Glass", "Rose Dusk", "Arctic Drive", "Emerald Night", "Midnight Drive", "Sport Red", "Cyber Purple", null)
             .forEach { theme ->
                 assertEquals(
                     0xFF2DAE5A.toInt(),
@@ -146,7 +146,7 @@ class SettingsPalettePolicyTest {
 
     @Test
     fun `all non light themes preserve the dark fallback contract`() {
-        listOf("Dark", "Sky Glass", "Rose Dusk", "Arctic Drive", "Emerald Night", "Midnight Drive", null)
+        listOf("Dark", "Sky Glass", "Rose Dusk", "Arctic Drive", "Emerald Night", "Midnight Drive", "Sport Red", "Cyber Purple", null)
             .forEach { theme -> assertNull(SettingsPalettePolicy.forTheme(theme)) }
 
         val selected = SettingsPalettePolicy.segmentOptionStyle("Midnight Drive", selected = true)
