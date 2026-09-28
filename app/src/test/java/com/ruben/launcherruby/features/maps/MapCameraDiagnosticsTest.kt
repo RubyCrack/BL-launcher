@@ -28,14 +28,18 @@ class MapCameraDiagnosticsTest {
             log = events::add
         )
 
-        diagnostics.cameraProfileChanged(MapCameraPolicy().resolve(90f))
+        diagnostics.cameraProfileChanged(
+            profile = MapCameraPolicy().resolve(90f),
+            gpsSpeedKmh = 90f,
+            effectiveSpeedKmh = 90f
+        )
         diagnostics.autoCenterTransition(MapAutoCenterTransition.PAUSE)
         diagnostics.autoCenterTransition(MapAutoCenterTransition.EXPIRY)
         diagnostics.autoCenterTransition(MapAutoCenterTransition.MANUAL_RESUME)
 
         assertEquals(
             listOf(
-                "MAP_CAMERA_PROFILE zoom=16.1 forwardM=60.0 lookAhead=true tilt=0.0",
+                "MAP_CAMERA_PROFILE gpsKmh=90.0 effectiveKmh=90.0 zoom=16.1 forwardM=60.0 lookAhead=true tilt=0.0",
                 "MAP_AUTO_CENTER action=pause",
                 "MAP_AUTO_CENTER action=expiry",
                 "MAP_AUTO_CENTER action=manual_resume"

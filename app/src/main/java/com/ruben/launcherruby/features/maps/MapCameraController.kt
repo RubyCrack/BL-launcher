@@ -12,7 +12,6 @@ import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import java.lang.ref.WeakReference
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
@@ -60,7 +59,6 @@ internal class MapCameraController(
         private const val CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS = 200L
         private const val CAMERA_SMOOTH_MIN_SPEED_MPS = 1.0f
         private const val DURACION_INTERP_MS = 950L
-        private const val GPS_DIAGNOSTIC_MIN_INTERVAL_MS = 5_000L
         private const val MPS_TO_KMH = 3.6f
         private const val LOCATION_ACCURACY_MAX_M = 80f
     }
@@ -83,7 +81,6 @@ internal class MapCameraController(
     private var cameraMoveRevision = 0L
     private var ultimoBearingEsFiable = false
     private var ultimaVelocidadMps = 0f
-    private var ultimoGpsDiagnosticLogMs = 0L
     private var camaraCalmadaPorTemperatura = false
     private val distBuffer = FloatArray(1)
 
@@ -211,7 +208,6 @@ internal class MapCameraController(
         ultimaCamaraPosicion = null
         ultimoCamaraBearing = -1f
         ultimaVelocidadMps = 0f
-        ultimoGpsDiagnosticLogMs = 0L
     }
 
     private fun procesarTickGpsEnMain(
@@ -223,10 +219,10 @@ internal class MapCameraController(
         ahoraMs: Long
     ) {
         val velocidadGps = if (location.hasSpeed()) location.speed else 0f
+        val gpsSpeedKmh = velocidadGps * MPS_TO_KMH
         val distanciaInferida = calcularDistanciaDesdeUltimaPosicion(nuevoLat, nuevoLng)
         positionController.resolveTick(ahoraMs, velocidadGps, distanciaInferida)
         ultimaVelocidadMps = positionController.effectiveSpeedMps
-        registrarMuestraGpsDiagnostic(location, tieneBearing, bearingGps, ahoraMs)
 
         val heading = headingReliabilityLatch.update(
             speedMps = ultimaVelocidadMps,
@@ -250,7 +246,7 @@ internal class MapCameraController(
             cameraFrameHandledOrPending = markerUpdate.cameraFrameHandledOrPending
         )
         if (profileUpdate == MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE) {
-            cameraDiagnostics.cameraProfileChanged(profile)
+            cameraDiagnostics.cameraProfileChanged(profile, gpsSpeedKmh, ultimaVelocidadMps * MPS_TO_KMH)
         }
         if (
             profileUpdate == MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE &&
@@ -260,7 +256,7 @@ internal class MapCameraController(
             actualizarCamaraEnVivo(nuevaPosicion, ultimoBearing, profile)
             if (cameraMoveRevision != revisionBeforeForcedUpdate) {
                 cameraProfileUpdateGate.recordApplied(profile)
-                cameraDiagnostics.cameraProfileChanged(profile)
+                cameraDiagnostics.cameraProfileChanged(profile, gpsSpeedKmh, ultimaVelocidadMps * MPS_TO_KMH)
                 ultimaCamaraPosicion = nuevaPosicion
                 ultimoCamaraBearing = ultimoBearing
                 positionController.recordCameraFollowFrame(ahoraMs)
@@ -358,25 +354,6 @@ internal class MapCameraController(
         return true
     }
 
-    private fun registrarMuestraGpsDiagnostic(
-        location: Location,
-        tieneBearing: Boolean,
-        bearingGps: Float,
-        ahoraMs: Long
-    ) {
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
-        if (ahoraMs - ultimoGpsDiagnosticLogMs < GPS_DIAGNOSTIC_MIN_INTERVAL_MS) return
-
-        ultimoGpsDiagnosticLogMs = ahoraMs
-        val speedKmh = if (location.hasSpeed()) location.speed * MPS_TO_KMH else null
-        val accuracy = if (location.hasAccuracy()) formatFloat(location.accuracy) else "--"
-        val bearing = if (tieneBearing) formatFloat(bearingGps) else "--"
-        CanBusDiagnosticLogger.log(
-            "GPS_SAMPLE speedKmh=${speedKmh?.let(::formatFloat) ?: "--"} " +
-                "bearing=$bearing accuracyM=$accuracy provider=${location.provider ?: "--"}"
-        )
-    }
-
     private fun centerOnFallback(position: LatLng, bearing: Float) {
         resumeAutoCenter()
         actualizarCamaraEnVivo(position, bearing)
@@ -428,7 +405,5 @@ internal class MapCameraController(
         if (diff < -180f) diff += 360f
         return abs(diff)
     }
-
-    private fun formatFloat(value: Float): String = String.format(Locale.US, "%.1f", value)
 
 }

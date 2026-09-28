@@ -8,7 +8,7 @@ internal class MapAutoZoomStabilizer(
 ) {
     private companion object {
         private const val SPEED_SMOOTHING_MS = 1_200f
-        private const val ZOOM_SETTLE_MS = 900L
+        private const val ZOOM_SETTLE_MS = 1_400L
         private const val MIN_ZOOM_CHANGE = 0.15f
     }
 

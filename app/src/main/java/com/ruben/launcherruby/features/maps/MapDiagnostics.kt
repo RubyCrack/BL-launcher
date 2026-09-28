@@ -104,7 +104,7 @@ object MapDiagnostics {
         val issues = buildList {
             if (!state.apiKeyPresent) add("KEY")
             if (!state.playServicesOk) add("PLAY")
-            if (!state.internetLikelyOk) add("NET")
+            if (!state.internetLikelyOk) add("RED")
             state.lastError?.let { add("ERR") }
         }
         return if (issues.isEmpty()) "OK" else issues.joinToString(", ")
