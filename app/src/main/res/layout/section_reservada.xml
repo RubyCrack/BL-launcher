@@ -14,7 +14,7 @@
         android:text="Sección"
         android:textColor="#FFFFFF"
         android:textSize="24sp"
-        android:fontFamily="@font/montserrat"
+        android:fontFamily="@font/inter"
         android:layout_marginBottom="16dp" />
 
     <TextView
@@ -24,7 +24,7 @@
         android:text="Próximamente."
         android:textColor="#66FFFFFF"
         android:textSize="17sp"
-        android:fontFamily="@font/montserrat"
+        android:fontFamily="@font/inter"
         android:gravity="center" />
 
 </LinearLayout>

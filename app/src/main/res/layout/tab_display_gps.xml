@@ -100,7 +100,7 @@
                     android:text="Auto"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
-                    android:fontFamily="@font/montserrat"
+                    android:fontFamily="@font/inter"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
                     android:focusable="true" />
@@ -114,7 +114,7 @@
                     android:text="Claro"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
-                    android:fontFamily="@font/montserrat"
+                    android:fontFamily="@font/inter"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
                     android:focusable="true" />
@@ -128,7 +128,7 @@
                     android:text="Oscuro"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
-                    android:fontFamily="@font/montserrat"
+                    android:fontFamily="@font/inter"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
                     android:focusable="true" />
@@ -142,7 +142,7 @@
                     android:text="Tema"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
-                    android:fontFamily="@font/montserrat"
+                    android:fontFamily="@font/inter"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
                     android:focusable="true" />
@@ -156,7 +156,7 @@
                     android:text="Arcade"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
-                    android:fontFamily="@font/montserrat"
+                    android:fontFamily="@font/inter"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
                     android:focusable="true" />

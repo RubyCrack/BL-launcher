@@ -30,7 +30,7 @@
         android:text="Red Wi-Fi"
         android:textColor="#FFFFFF"
         android:textSize="14sp"
-        android:fontFamily="@font/montserrat"
+        android:fontFamily="@font/inter"
         android:maxLines="1"
         android:ellipsize="end" />
 
@@ -42,7 +42,7 @@
         android:text="Conectado"
         android:textColor="#4CAF50"
         android:textSize="12sp"
-        android:fontFamily="@font/montserrat"
+        android:fontFamily="@font/inter"
         android:visibility="gone" />
 
 </LinearLayout>

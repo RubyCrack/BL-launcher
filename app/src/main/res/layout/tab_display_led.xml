@@ -64,7 +64,7 @@
                 android:text="El color sigue la carátula de la música actual."
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
-                android:fontFamily="@font/montserrat" />
+                android:fontFamily="@font/inter" />
         </LinearLayout>
 
         <LinearLayout
@@ -83,7 +83,7 @@
                 android:text="Color Personalizado"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:textStyle="bold"
                 android:layout_marginBottom="16dp" />
 
@@ -108,7 +108,7 @@
                     android:text="#FF5500"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
-                    android:fontFamily="@font/montserrat"
+                    android:fontFamily="@font/inter"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -118,9 +118,9 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:layout_marginBottom="16dp">
-                <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="R" android:textColor="#FFAA6666" android:textSize="16sp" android:fontFamily="@font/montserrat" android:textStyle="bold" />
+                <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="R" android:textColor="#FFAA6666" android:textSize="16sp" android:fontFamily="@font/inter" android:textStyle="bold" />
                 <SeekBar android:id="@+id/seekLedR" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minWidth="@dimen/settings_info_touch_size" android:minHeight="@dimen/settings_info_touch_size" android:max="255" android:progressTint="#FFAA6666" android:thumbTint="#FFAA6666" />
-                <TextView android:id="@+id/txtLedR" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="end" android:text="255" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="@font/montserrat" />
+                <TextView android:id="@+id/txtLedR" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="end" android:text="255" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="@font/inter" />
             </LinearLayout>
 
             <LinearLayout
@@ -129,9 +129,9 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:layout_marginBottom="16dp">
-                <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="G" android:textColor="#FF66AA66" android:textSize="16sp" android:fontFamily="@font/montserrat" android:textStyle="bold" />
+                <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="G" android:textColor="#FF66AA66" android:textSize="16sp" android:fontFamily="@font/inter" android:textStyle="bold" />
                 <SeekBar android:id="@+id/seekLedG" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minWidth="@dimen/settings_info_touch_size" android:minHeight="@dimen/settings_info_touch_size" android:max="255" android:progressTint="#FF66AA66" android:thumbTint="#FF66AA66" />
-                <TextView android:id="@+id/txtLedG" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="end" android:text="0" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="@font/montserrat" />
+                <TextView android:id="@+id/txtLedG" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="end" android:text="0" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="@font/inter" />
             </LinearLayout>
 
             <LinearLayout
@@ -140,9 +140,9 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:layout_marginBottom="24dp">
-                <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="B" android:textColor="#FF6688CC" android:textSize="16sp" android:fontFamily="@font/montserrat" android:textStyle="bold" />
+                <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="B" android:textColor="#FF6688CC" android:textSize="16sp" android:fontFamily="@font/inter" android:textStyle="bold" />
                 <SeekBar android:id="@+id/seekLedB" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minWidth="@dimen/settings_info_touch_size" android:minHeight="@dimen/settings_info_touch_size" android:max="255" android:progressTint="#FF6688CC" android:thumbTint="#FF6688CC" />
-                <TextView android:id="@+id/txtLedB" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="end" android:text="0" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="@font/montserrat" />
+                <TextView android:id="@+id/txtLedB" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="end" android:text="0" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="@font/inter" />
             </LinearLayout>
 
             <View
@@ -157,7 +157,7 @@
                 android:text="Presets Rápidos"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:textStyle="bold"
                 android:layout_marginBottom="12dp" />
 
@@ -174,7 +174,7 @@
             android:text="⚡ Los LEDs físicos se actualizan en tiempo real. Si no hay respuesta, verifica la conexión CANbus."
             android:textColor="#88FFFFFF"
             android:textSize="13sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:gravity="center_horizontal" />
 
     </LinearLayout>

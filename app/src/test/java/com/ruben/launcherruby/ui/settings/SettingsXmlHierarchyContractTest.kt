@@ -52,7 +52,7 @@ class SettingsXmlHierarchyContractTest {
         assertEquals("12dp", attribute(externalAppsRow, "paddingVertical"))
         assertEquals("420dp", attribute(externalAppsValue, "maxWidth"))
         assertEquals("14sp", attribute(externalAppsValue, "textSize"))
-        assertEquals("@font/montserrat", attribute(externalAppsValue, "fontFamily"))
+        assertEquals("@font/inter", attribute(externalAppsValue, "fontFamily"))
         assertEquals("bold", attribute(externalAppsValue, "textStyle"))
         assertEquals("end", attribute(externalAppsValue, "gravity"))
         assertEquals("false", attribute(externalAppsValue, "singleLine"))
@@ -301,7 +301,7 @@ class SettingsXmlHierarchyContractTest {
     fun displayPagesSharePageTitleStyleAndScreenPaddingWithoutDirectFontPaddingOverride() {
         assertEquals("wrap_content", styleItem("Text.BL.Settings.PageTitle", "android:layout_width"))
         assertEquals("wrap_content", styleItem("Text.BL.Settings.PageTitle", "android:layout_height"))
-        assertEquals("@font/montserrat", styleItem("Text.BL.Settings.PageTitle", "android:fontFamily"))
+        assertEquals("@font/inter", styleItem("Text.BL.Settings.PageTitle", "android:fontFamily"))
         assertEquals("#FFFFFF", styleItem("Text.BL.Settings.PageTitle", "android:textColor"))
         assertEquals("22sp", styleItem("Text.BL.Settings.PageTitle", "android:textSize"))
         assertEquals("bold", styleItem("Text.BL.Settings.PageTitle", "android:textStyle"))

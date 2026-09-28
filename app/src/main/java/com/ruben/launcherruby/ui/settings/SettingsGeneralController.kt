@@ -103,7 +103,7 @@ class SettingsGeneralController(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
-                typeface = activity.resources.getFont(R.font.montserrat)
+                typeface = activity.resources.getFont(R.font.inter)
                 text = entry.label
                 setTextColor(Color.WHITE)
                 textSize = 16f
@@ -113,7 +113,7 @@ class SettingsGeneralController(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(4) }
-                typeface = activity.resources.getFont(R.font.montserrat)
+                typeface = activity.resources.getFont(R.font.inter)
                 text = entry.packageName
                 setTextColor("#99FFFFFF".toColorInt())
                 textSize = 13f

@@ -26,7 +26,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="28dp"
-        android:fontFamily="@font/montserrat"
+        android:fontFamily="@font/inter"
         android:letterSpacing="0.1"
         android:text="@string/admin_perfiles"
         android:textColor="#FFFFFF"
@@ -117,7 +117,7 @@
                             android:textSize="17sp"
                             android:padding="14dp"
                             android:textStyle="bold"
-                            android:fontFamily="@font/montserrat"
+                            android:fontFamily="@font/inter"
                             android:inputType="textPersonName|textCapCharacters" />
 
                         <!-- Bloque launcher activo — click cicla al siguiente -->
@@ -140,7 +140,7 @@
                                 android:textColor="#AAFFFFFF"
                                 android:textSize="10sp"
                                 android:letterSpacing="0.12"
-                                android:fontFamily="@font/montserrat"
+                                android:fontFamily="@font/inter"
                                 android:textStyle="bold" />
 
                             <TextView
@@ -152,7 +152,7 @@
                                 android:textColor="#FFFFFF"
                                 android:textSize="18sp"
                                 android:letterSpacing="0.06"
-                                android:fontFamily="@font/montserrat"
+                                android:fontFamily="@font/inter"
                                 android:textStyle="bold" />
 
                             <TextView
@@ -162,7 +162,7 @@
                                 android:text="Toca para cambiar"
                                 android:textColor="#80FFFFFF"
                                 android:textSize="11sp"
-                                android:fontFamily="@font/montserrat" />
+                                android:fontFamily="@font/inter" />
 
                         </LinearLayout>
 
@@ -171,7 +171,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="48dp"
                             android:layout_marginTop="10dp"
-                            android:fontFamily="@font/montserrat"
+                            android:fontFamily="@font/inter"
                             android:text="Auto-iniciar"
                             android:textColor="#FFFFFF"
                             android:textSize="14sp"
@@ -231,7 +231,7 @@
                             android:textSize="17sp"
                             android:padding="14dp"
                             android:textStyle="bold"
-                            android:fontFamily="@font/montserrat"
+                            android:fontFamily="@font/inter"
                             android:inputType="textPersonName|textCapCharacters" />
 
                         <LinearLayout
@@ -253,7 +253,7 @@
                                 android:textColor="#AAFFFFFF"
                                 android:textSize="10sp"
                                 android:letterSpacing="0.12"
-                                android:fontFamily="@font/montserrat"
+                                android:fontFamily="@font/inter"
                                 android:textStyle="bold" />
 
                             <TextView
@@ -265,7 +265,7 @@
                                 android:textColor="#FFFFFF"
                                 android:textSize="18sp"
                                 android:letterSpacing="0.06"
-                                android:fontFamily="@font/montserrat"
+                                android:fontFamily="@font/inter"
                                 android:textStyle="bold" />
 
                             <TextView
@@ -275,7 +275,7 @@
                                 android:text="Toca para cambiar"
                                 android:textColor="#80FFFFFF"
                                 android:textSize="11sp"
-                                android:fontFamily="@font/montserrat" />
+                                android:fontFamily="@font/inter" />
 
                         </LinearLayout>
 
@@ -284,7 +284,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="48dp"
                             android:layout_marginTop="10dp"
-                            android:fontFamily="@font/montserrat"
+                            android:fontFamily="@font/inter"
                             android:text="Auto-iniciar"
                             android:textColor="#FFFFFF"
                             android:textSize="14sp"
@@ -301,7 +301,7 @@
                 android:layout_height="48dp"
                 android:layout_gravity="center"
                 android:layout_marginTop="12dp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:text="Desactivar Auto-inicio"
                 android:textColor="#80FFFFFF"
                 android:textSize="14sp" />

@@ -20,7 +20,7 @@
             android:text="Información del Sistema"
             android:textColor="#FFFFFF"
             android:textSize="22sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold"
             android:includeFontPadding="false"
             android:layout_marginBottom="24dp" />
@@ -35,7 +35,7 @@
                 android:text="Dispositivo"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
 
             <TextView
@@ -48,7 +48,7 @@
                 android:text="—"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:textStyle="normal"
                 android:includeFontPadding="false" />
         </LinearLayout>
@@ -63,7 +63,7 @@
                 android:text="Modelo"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
 
             <TextView
@@ -76,7 +76,7 @@
                 android:text="—"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:textStyle="normal"
                 android:includeFontPadding="false" />
         </LinearLayout>
@@ -91,7 +91,7 @@
                 android:text="Firmware"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
 
             <TextView
@@ -104,7 +104,7 @@
                 android:text="—"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:textStyle="normal"
                 android:includeFontPadding="false" />
         </LinearLayout>
@@ -119,7 +119,7 @@
                 android:text="Android"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
 
             <TextView
@@ -132,7 +132,7 @@
                 android:text="—"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:textStyle="normal"
                 android:includeFontPadding="false" />
         </LinearLayout>
@@ -147,7 +147,7 @@
                 android:text="Versión de la app"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
 
             <TextView
@@ -160,7 +160,7 @@
                 android:text="—"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:textStyle="normal"
                 android:includeFontPadding="false" />
         </LinearLayout>
@@ -180,7 +180,7 @@
                 android:text="Errores de la app"
                 android:textColor="#AAFFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
 
             <TextView
@@ -193,7 +193,7 @@
                 android:text="—"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:textStyle="normal"
                 android:includeFontPadding="false" />
         </LinearLayout>
@@ -210,7 +210,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:text="Aviso legal y privacidad"
                 android:textColor="#AAFFFFFF"
@@ -221,7 +221,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1.4"
                 android:layout_marginStart="@dimen/settings_space_md"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:gravity="end"
                 android:includeFontPadding="false"
                 android:text="Ver aviso ›"
@@ -242,7 +242,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:text="Documentos y fuentes"
                 android:textColor="#AAFFFFFF"
@@ -253,7 +253,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1.4"
                 android:layout_marginStart="@dimen/settings_space_md"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:gravity="end"
                 android:includeFontPadding="false"
                 android:text="Ver enlaces ›"

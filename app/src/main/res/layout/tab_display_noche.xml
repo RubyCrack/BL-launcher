@@ -70,7 +70,7 @@
                 android:text="Hora de inicio"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:textStyle="bold"
                 android:layout_marginBottom="12dp" />
 
@@ -101,7 +101,7 @@
                     android:text="21:00"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
-                    android:fontFamily="@font/montserrat"
+                    android:fontFamily="@font/inter"
                     android:textStyle="bold"
                     android:gravity="end" />
             </LinearLayout>
@@ -112,7 +112,7 @@
                 android:text="Hora de fin"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:textStyle="bold"
                 android:layout_marginBottom="12dp" />
 
@@ -142,7 +142,7 @@
                     android:text="07:00"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
-                    android:fontFamily="@font/montserrat"
+                    android:fontFamily="@font/inter"
                     android:textStyle="bold"
                     android:gravity="end" />
             </LinearLayout>

@@ -20,7 +20,7 @@
             android:text="Actualización de software"
             android:textColor="#FFFFFF"
             android:textSize="22sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold"
             android:includeFontPadding="false"
             android:layout_marginBottom="16dp" />
@@ -42,7 +42,7 @@
                     android:text="Versión instalada: —"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
-                    android:fontFamily="@font/montserrat"
+                    android:fontFamily="@font/inter"
                     android:includeFontPadding="false" />
 
                 <TextView
@@ -51,7 +51,7 @@
                     android:text="Versión activa en este dispositivo"
                     android:textColor="#AAFFFFFF"
                     android:textSize="14sp"
-                    android:fontFamily="@font/montserrat"
+                    android:fontFamily="@font/inter"
                     android:includeFontPadding="false"
                     android:layout_marginTop="6dp" />
             </LinearLayout>
@@ -67,7 +67,7 @@
                 android:paddingHorizontal="20dp"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:textStyle="bold"
                 android:includeFontPadding="false"
                 android:background="@drawable/bg_action_btn"
@@ -89,7 +89,7 @@
                 android:text="Canal de actualización"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:textStyle="bold"
                 android:includeFontPadding="false"
                 android:layout_marginBottom="12dp" />
@@ -128,7 +128,7 @@
                 android:text="Estable ofrece versiones recomendadas; Beta puede incluir cambios en prueba."
                 android:textColor="#AAFFFFFF"
                 android:textSize="14sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:layout_marginTop="12dp" />
         </LinearLayout>
@@ -140,7 +140,7 @@
             android:text="Pulsa COMPROBAR para buscar una versión."
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:includeFontPadding="false"
             android:paddingStart="4dp"
             android:paddingEnd="4dp"
@@ -161,7 +161,7 @@
             android:layout_height="wrap_content"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold"
             android:includeFontPadding="false"
             android:layout_marginTop="20dp"
@@ -173,7 +173,7 @@
             android:layout_height="wrap_content"
             android:textColor="#AAFFFFFF"
             android:textSize="14sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:includeFontPadding="false"
             android:layout_marginTop="10dp"
             android:visibility="gone" />
@@ -188,7 +188,7 @@
             android:paddingHorizontal="20dp"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold"
             android:includeFontPadding="false"
             android:background="@drawable/bg_action_btn"

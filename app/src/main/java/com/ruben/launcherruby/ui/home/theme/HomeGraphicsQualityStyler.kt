@@ -271,7 +271,7 @@ internal object HomeGraphicsQualityStyler {
     private fun styleClock(clock: TextView?, enhanced: Boolean) {
         clock ?: return
         clock.typeface = if (enhanced) {
-            ResourcesCompat.getFont(clock.context, R.font.montserrat_bold)
+            ResourcesCompat.getFont(clock.context, R.font.inter_bold)
                 ?: Typeface.create("sans-serif", Typeface.BOLD)
         } else {
             Typeface.create("sans-serif-condensed", Typeface.BOLD)

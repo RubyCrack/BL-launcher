@@ -118,7 +118,7 @@
                 android:tag="settings_keep_light_text"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:layout_marginTop="4dp" />
         </LinearLayout>
 
@@ -163,7 +163,7 @@
                 android:tag="settings_keep_light_text"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:layout_marginTop="4dp" />
         </LinearLayout>
 
@@ -208,7 +208,7 @@
                 android:tag="settings_keep_light_text"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:layout_marginTop="4dp" />
         </LinearLayout>
     </LinearLayout>

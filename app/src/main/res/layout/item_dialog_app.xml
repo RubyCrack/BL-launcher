@@ -23,7 +23,7 @@
         android:layout_marginStart="16dp"
         android:textColor="#FFFFFF"
         android:textSize="16sp"
-        android:fontFamily="@font/montserrat"
+        android:fontFamily="@font/inter"
         android:textStyle="bold" />
 
 </LinearLayout>

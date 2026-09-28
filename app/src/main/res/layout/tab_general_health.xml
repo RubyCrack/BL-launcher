@@ -13,7 +13,7 @@
         android:text="Estado del sistema"
         android:textColor="#FFFFFF"
         android:textSize="18sp"
-        android:fontFamily="@font/montserrat"
+        android:fontFamily="@font/inter"
         android:textStyle="bold"
         android:layout_marginBottom="16dp" />
 
@@ -35,7 +35,7 @@
             android:text="Perfil"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowProfileValue"
@@ -44,7 +44,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -66,7 +66,7 @@
             android:text="Último arranque"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowStartupValue"
@@ -77,7 +77,7 @@
             android:textAlignment="viewEnd"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -99,7 +99,7 @@
             android:text="Aplicación"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowAppValue"
@@ -108,7 +108,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -130,7 +130,7 @@
             android:text="Sistema"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowSystemValue"
@@ -139,7 +139,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -161,7 +161,7 @@
             android:text="Almacenamiento"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowStorageValue"
@@ -170,7 +170,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -192,7 +192,7 @@
             android:text="Permisos"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowPermissionsValue"
@@ -201,7 +201,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -223,7 +223,7 @@
             android:text="Alertas"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowAlertsValue"
@@ -232,7 +232,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -246,7 +246,7 @@
         android:background="@drawable/bg_action_btn"
         android:clickable="true"
         android:focusable="true"
-        android:fontFamily="@font/montserrat"
+        android:fontFamily="@font/inter"
         android:gravity="center"
         android:text="VER AVISOS"
         android:textColor="#FFFFFF"
@@ -263,7 +263,7 @@
         android:background="@drawable/bg_action_btn"
         android:clickable="true"
         android:focusable="true"
-        android:fontFamily="@font/montserrat"
+        android:fontFamily="@font/inter"
         android:gravity="center"
         android:text="ABRIR TORQUE"
         android:textColor="#FFFFFF"
@@ -288,7 +288,7 @@
             android:text="Fuente telemetría"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowTelemetrySourceValue"
@@ -297,7 +297,7 @@
             android:text="AUTO"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -313,7 +313,7 @@
             android:background="@drawable/bg_action_btn"
             android:clickable="true"
             android:focusable="true"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:gravity="center"
             android:text="AUTO"
             android:textColor="#FFFFFF"
@@ -332,7 +332,7 @@
             android:background="@drawable/bg_action_btn"
             android:clickable="true"
             android:focusable="true"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:gravity="center"
             android:text="AUTOAI"
             android:textColor="#FFFFFF"
@@ -350,7 +350,7 @@
             android:background="@drawable/bg_action_btn"
             android:clickable="true"
             android:focusable="true"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:gravity="center"
             android:text="ICAR"
             android:textColor="#FFFFFF"
@@ -368,7 +368,7 @@
             android:background="@drawable/bg_action_btn"
             android:clickable="true"
             android:focusable="true"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:gravity="center"
             android:text="TORQUE"
             android:textColor="#FFFFFF"
@@ -398,7 +398,7 @@
             android:text="MCU"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowMcuValue"
@@ -407,7 +407,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -429,7 +429,7 @@
             android:text="Fuentes vehículo"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowVehicleSourcesValue"
@@ -438,7 +438,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -460,7 +460,7 @@
             android:text="AutoAI CAN"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowAutoAiCanValue"
@@ -469,7 +469,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -491,7 +491,7 @@
             android:text="Jancar ICar"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowJancarIcarValue"
@@ -500,7 +500,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -522,7 +522,7 @@
             android:text="Tiempo"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowWeatherValue"
@@ -531,7 +531,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -553,7 +553,7 @@
             android:text="Mapas"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowMapsValue"
@@ -562,7 +562,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -576,7 +576,7 @@
         android:background="@drawable/bg_action_btn"
         android:clickable="true"
         android:focusable="true"
-        android:fontFamily="@font/montserrat"
+        android:fontFamily="@font/inter"
         android:gravity="center"
         android:text="PROBAR MAPA"
         android:textColor="#FFFFFF"
@@ -601,7 +601,7 @@
             android:text="Torque"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowTorqueValue"
@@ -610,7 +610,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -632,7 +632,7 @@
             android:text="Telemetría"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowTelemetryValue"
@@ -641,7 +641,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -663,7 +663,7 @@
             android:text="Aplicaciones"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowAppsValue"
@@ -672,7 +672,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -694,7 +694,7 @@
             android:text="Temperatura"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowThermalValue"
@@ -703,7 +703,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -725,7 +725,7 @@
             android:text="GPS"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowGpsValue"
@@ -734,7 +734,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -756,7 +756,7 @@
             android:text="Bluetooth"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowBluetoothValue"
@@ -765,7 +765,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -787,7 +787,7 @@
             android:text="RAM total del sistema"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowSystemMemoryValue"
@@ -796,7 +796,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -818,7 +818,7 @@
             android:text="RAM de BL-LAUNCHER"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowLauncherMemoryValue"
@@ -827,7 +827,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -849,7 +849,7 @@
             android:text="CPU app"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowLauncherCpuValue"
@@ -858,7 +858,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -881,7 +881,7 @@
             android:text="Aplicaciones visibles"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowExternalAppsValue"
@@ -894,7 +894,7 @@
             android:text="NO DISPONIBLE"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -916,7 +916,7 @@
             android:text="Render GPU~"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowRenderLoadValue"
@@ -925,7 +925,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -947,7 +947,7 @@
             android:text="Modo radio real"
             android:textColor="#AAFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat" />
+            android:fontFamily="@font/inter" />
 
         <TextView
             android:id="@+id/rowRadioModeValue"
@@ -956,7 +956,7 @@
             android:text="--"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -970,7 +970,7 @@
         android:background="@drawable/bg_action_btn"
         android:clickable="true"
         android:focusable="true"
-        android:fontFamily="@font/montserrat"
+        android:fontFamily="@font/inter"
         android:gravity="center"
         android:text="APLICAR MODO RADIO"
         android:textColor="#FFFFFF"
@@ -988,7 +988,7 @@
             android:id="@+id/rowCanLogValue"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:text="Registro CAN: --"
             android:textColor="#AAFFFFFF"
             android:textSize="14sp" />
@@ -998,7 +998,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:text="Destino: Descargas/BlackBird/CanBusLogs"
             android:textColor="#88FFFFFF"
             android:textSize="14sp" />
@@ -1008,7 +1008,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:text="Iniciar registro automáticamente al arrancar"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
@@ -1026,7 +1026,7 @@
                 android:background="@drawable/bg_action_btn"
                 android:clickable="true"
                 android:focusable="true"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:gravity="center"
                 android:text="INICIAR REGISTRO CAN"
                 android:textColor="#FFFFFF"
@@ -1045,7 +1045,7 @@
                 android:background="@drawable/bg_action_btn"
                 android:clickable="true"
                 android:focusable="true"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:gravity="center"
                 android:text="DETENER Y GUARDAR"
                 android:textColor="#FFFFFF"
@@ -1069,7 +1069,7 @@
                 android:background="@drawable/bg_action_btn"
                 android:clickable="true"
                 android:focusable="true"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:gravity="center"
                 android:text="ELEGIR CARPETA"
                 android:textColor="#FFFFFF"
@@ -1088,7 +1088,7 @@
                 android:background="@drawable/bg_action_btn"
                 android:clickable="true"
                 android:focusable="true"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:gravity="center"
                 android:text="USAR PREDETERMINADA"
                 android:textColor="#FFFFFF"
@@ -1108,7 +1108,7 @@
             android:background="@drawable/bg_action_btn"
             android:clickable="true"
             android:focusable="true"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:gravity="center"
             android:text="CAPTURAR LOGCAT OEM"
             android:textColor="#FFFFFF"
@@ -1125,7 +1125,7 @@
             android:background="@drawable/bg_action_btn"
             android:clickable="true"
             android:focusable="true"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:gravity="center"
             android:text="EXPORTAR DIAGNÓSTICO COMPLETO"
             android:textColor="#FFFFFF"
@@ -1140,7 +1140,7 @@
             android:background="@drawable/bg_action_btn"
             android:clickable="true"
             android:focusable="true"
-            android:fontFamily="@font/montserrat"
+            android:fontFamily="@font/inter"
             android:gravity="center"
             android:text="PROBAR TARJETA DE LLAMADA"
             android:textColor="#FFFFFF"

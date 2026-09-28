@@ -96,7 +96,7 @@
                 android:layout_marginTop="12dp"
                 android:background="#E61A1A1A"
                 android:clickable="false"
-                android:fontFamily="@font/montserrat"
+                android:fontFamily="@font/inter"
                 android:gravity="center"
                 android:importantForAccessibility="yes"
                 android:accessibilityLiveRegion="polite"
