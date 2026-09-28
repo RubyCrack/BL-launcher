@@ -118,6 +118,7 @@ class SettingsGeneralController(
                 setTextColor("#CCFFFFFF".toColorInt())
                 textSize = 13f
             })
+            settingsUiStyler.applyLightThemeContrast(row)
             binding.radioSettingsContainer.addView(row)
         }
     }

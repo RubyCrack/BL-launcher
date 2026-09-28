@@ -229,7 +229,8 @@ internal class SettingsControlStyler(
     private fun styleImageView(imageView: ImageView) {
         val isInfoBtn = imageView.contentDescription == "Información" ||
             imageView.id == R.id.btnGlobalDynamicInfo ||
-            imageView.id == R.id.infoMotionPresets
+            imageView.id == R.id.infoMotionPresets ||
+            (imageView.id != View.NO_ID && runCatching { imageView.resources.getResourceEntryName(imageView.id).contains("Info", ignoreCase = true) }.getOrDefault(false))
         if (!isInfoBtn) return
         val palette = activePalette()
         if (palette != null) {
