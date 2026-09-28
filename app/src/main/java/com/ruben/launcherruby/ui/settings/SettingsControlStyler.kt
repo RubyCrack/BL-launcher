@@ -10,9 +10,11 @@ import android.graphics.drawable.RippleDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.appcompat.widget.SwitchCompat
 import androidx.cardview.widget.CardView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
@@ -176,8 +178,66 @@ internal class SettingsControlStyler(
             is SeekBar -> styleSeekBar(view)
             is ProgressBar -> styleProgressBar(view)
             is EditText -> styleEditText(view)
-            is TextView -> styleActionTextView(view)
+            is SwitchCompat -> styleSwitch(view)
+            is TextView -> {
+                styleActionTextView(view)
+                styleSegmentOption(view)
+            }
+            is ImageView -> styleImageView(view)
             else -> styleDotIndicator(view)
+        }
+    }
+
+    private fun styleSwitch(switch: SwitchCompat) {
+        val palette = activePalette()
+        if (palette != null) {
+            val thumbStates = arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf(-android.R.attr.state_checked)
+            )
+            val thumbColors = intArrayOf(
+                palette.textPrimary,
+                0xFF8E95A2.toInt()
+            )
+            val trackStates = arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf(-android.R.attr.state_checked)
+            )
+            val trackColors = intArrayOf(
+                0x66000000,
+                0x22000000
+            )
+            switch.thumbTintList = ColorStateList(thumbStates, thumbColors)
+            switch.trackTintList = ColorStateList(trackStates, trackColors)
+        } else {
+            switch.thumbTintList = ColorStateList.valueOf(Color.WHITE)
+            switch.trackTintList = ColorStateList.valueOf(0x40FFFFFF)
+        }
+    }
+
+    private fun styleSegmentOption(view: TextView) {
+        val parent = view.parent as? ViewGroup ?: return
+        val isSegmentControl = parent.getTag(R.id.tag_settings_surface_kind) == SURFACE_KIND_CONTROL ||
+            (view.background is android.graphics.drawable.StateListDrawable)
+        if (!isSegmentControl) return
+        val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val style = SettingsPalettePolicy.segmentOptionStyle(themeName, view.isSelected)
+        view.setTextColor(style.textColor)
+        view.alpha = style.alpha
+    }
+
+    private fun styleImageView(imageView: ImageView) {
+        val isInfoBtn = imageView.contentDescription == "Información" ||
+            imageView.id == R.id.btnGlobalDynamicInfo ||
+            imageView.id == R.id.infoMotionPresets
+        if (!isInfoBtn) return
+        val palette = activePalette()
+        if (palette != null) {
+            imageView.imageTintList = ColorStateList.valueOf(palette.textSecondary)
+            imageView.alpha = 0.85f
+        } else {
+            imageView.imageTintList = null
+            imageView.alpha = 0.65f
         }
     }
 

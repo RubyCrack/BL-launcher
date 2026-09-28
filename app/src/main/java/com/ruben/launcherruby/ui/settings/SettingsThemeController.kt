@@ -79,13 +79,8 @@ class SettingsThemeController(
         val buttonOn = binding.btnGlobalDynamicOn
 
         fun update(on: Boolean) {
-            buttonOff.alpha = if (!on) 1f else 0.4f
-            buttonOff.setBackgroundResource(if (!on) com.ruben.launcherruby.R.drawable.bg_toggle_selected else android.R.color.transparent)
-            buttonOff.setTextColor(if (!on) Color.BLACK else Color.WHITE)
-            
-            buttonOn.alpha = if (on) 1f else 0.4f
-            buttonOn.setBackgroundResource(if (on) com.ruben.launcherruby.R.drawable.bg_toggle_selected else android.R.color.transparent)
-            buttonOn.setTextColor(if (on) Color.BLACK else Color.WHITE)
+            settingsUiStyler.applySegmentOptionState(buttonOff, !on)
+            settingsUiStyler.applySegmentOptionState(buttonOn, on)
         }
 
         update(profilePrefs.getBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, Prefs.Default.GLOBAL_DYNAMIC_BACKGROUND))
@@ -140,20 +135,14 @@ class SettingsThemeController(
     }
 
     private fun aplicarCambioTema(tema: String, container: android.widget.LinearLayout) {
+        val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        if (tema == temaActual) return
+
         profilePrefs.putString(Prefs.Key.UI_THEME, tema)
         AlertUtils.show(activity, "Tema $tema aplicado")
         ThemeManager.applyTheme(tema, animatedBackgroundView)
-        val temaClaro = tema == "Light"
-        container.children.forEach { child ->
-            if (child is TextView) {
-                settingsUiStyler.updateThemeChip(child, tema, temaClaro)
-            }
-        }
-        if (temaClaro) {
-            onThemeApplied()
-        } else {
-            activity.recreate()
-        }
+        onThemeApplied()
+        activity.recreate()
     }
 
     private fun configurarDashboardCards(binding: TabFeaturesDashboardBinding) {

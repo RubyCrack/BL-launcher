@@ -564,7 +564,11 @@ class SettingsControlStylerContractTest {
             "is SeekBar -> styleSeekBar(view)",
             "is ProgressBar -> styleProgressBar(view)",
             "is EditText -> styleEditText(view)",
-            "is TextView -> styleActionTextView(view)",
+            "is SwitchCompat -> styleSwitch(view)",
+            "is TextView ->",
+            "styleActionTextView(view)",
+            "styleSegmentOption(view)",
+            "is ImageView -> styleImageView(view)",
             "else -> styleDotIndicator(view)"
         )
 
