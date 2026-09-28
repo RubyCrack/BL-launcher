@@ -189,7 +189,7 @@ internal class SettingsControlStyler(
 
         val mask = GradientDrawable().apply {
             setColor(Color.WHITE)
-            cornerRadius = if (view is CardView) view.radius else dp(14).toFloat()
+            cornerRadius = if (view is CardView) view.radius else dp(16).toFloat()
         }
         val ripple = RippleDrawable(color, null, mask)
         view.foreground = ripple
@@ -232,7 +232,7 @@ internal class SettingsControlStyler(
             )
             else -> roundedSurface(
                 palette?.cardSurface ?: DARK_CARD_SURFACE,
-                radiusDp = 14,
+                radiusDp = 16,
                 strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE
             )
         }
@@ -303,14 +303,14 @@ internal class SettingsControlStyler(
         private val COLOR_INACTIVO = "#BBFFFFFF".toColorInt()
         private val LIGHT_DIVIDER = "#22000000".toColorInt()
         private val DARK_DIVIDER = "#33FFFFFF".toColorInt()
-        private val DARK_CARD_SURFACE = "#201E27".toColorInt()
+        private val DARK_CARD_SURFACE = "#1A1C20".toColorInt()
         private val DARK_CONTROL_SURFACE = "#181923".toColorInt()
         private val DARK_BUTTON_SURFACE = "#252331".toColorInt()
         private val DARK_INLINE_CONTROL_SURFACE = "#2A2A3A".toColorInt()
         private val DARK_SIDEBAR_SURFACE = "#0D0D18".toColorInt()
         private val DARK_SIDEBAR_SELECTION = "#34343D".toColorInt()
         private val DARK_BACK_SURFACE = "#292A34".toColorInt()
-        private val DARK_SURFACE_STROKE = "#2FFFFFFF".toColorInt()
+        private val DARK_SURFACE_STROKE = "#1FFFFFFF".toColorInt()
         private val DARK_CONTROL_STROKE = "#33FFFFFF".toColorInt()
         private val DARK_CHIP_BG = "#1AFFFFFF".toColorInt()
         private val DARK_CHIP_ACTIVE_BG = "#CCFFFFFF".toColorInt()

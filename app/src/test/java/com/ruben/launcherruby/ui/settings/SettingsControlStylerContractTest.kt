@@ -342,14 +342,14 @@ class SettingsControlStylerContractTest {
             "if (view.foreground != null) return",
             "val mask = GradientDrawable().apply",
             "setColor(Color.WHITE)",
-            "cornerRadius = if (view is CardView) view.radius else dp(14).toFloat()",
+            "cornerRadius = if (view is CardView) view.radius else dp(16).toFloat()",
             "val ripple = RippleDrawable(color, null, mask)",
             "view.foreground = ripple",
             "view.setTag(R.id.tag_settings_press_feedback, ripple)"
         )
         assertTokensOnce(pressed, "view is CardView")
         assertTokensOnce(pressed, "view.radius")
-        assertTokensOnce(pressed, "else dp(14).toFloat()")
+        assertTokensOnce(pressed, "else dp(16).toFloat()")
         assertTokensOnce(pressed, "existing.setColor(color)")
         assertTokensOnce(pressed, "if (view.foreground != null) return")
         assertTokensOnce(pressed, "val ripple = RippleDrawable(color, null, mask)")
@@ -449,7 +449,7 @@ class SettingsControlStylerContractTest {
         )
         assertTokensOnce(
             surface,
-            "else -> roundedSurface(palette?.cardSurface ?: DARK_CARD_SURFACE, radiusDp = 14, strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE)"
+            "else -> roundedSurface(palette?.cardSurface ?: DARK_CARD_SURFACE, radiusDp = 16, strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE)"
         )
         assertOnlyMutations(
             surface,
@@ -461,7 +461,7 @@ class SettingsControlStylerContractTest {
             surface,
             "roundedSurface(",
             "roundedSurface(palette?.controlSurface ?: DARK_CONTROL_SURFACE, radiusDp = 24, strokeColor = palette?.cardStroke ?: DARK_CONTROL_STROKE)",
-            "roundedSurface(palette?.cardSurface ?: DARK_CARD_SURFACE, radiusDp = 14, strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE)"
+            "roundedSurface(palette?.cardSurface ?: DARK_CARD_SURFACE, radiusDp = 16, strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE)"
         )
     }
 
@@ -531,14 +531,14 @@ class SettingsControlStylerContractTest {
             "COLOR_INACTIVO = \"#BBFFFFFF\".toColorInt()",
             "LIGHT_DIVIDER = \"#22000000\".toColorInt()",
             "DARK_DIVIDER = \"#33FFFFFF\".toColorInt()",
-            "DARK_CARD_SURFACE = \"#201E27\".toColorInt()",
+            "DARK_CARD_SURFACE = \"#1A1C20\".toColorInt()",
             "DARK_CONTROL_SURFACE = \"#181923\".toColorInt()",
             "DARK_BUTTON_SURFACE = \"#252331\".toColorInt()",
             "DARK_INLINE_CONTROL_SURFACE = \"#2A2A3A\".toColorInt()",
             "DARK_SIDEBAR_SURFACE = \"#0D0D18\".toColorInt()",
             "DARK_SIDEBAR_SELECTION = \"#34343D\".toColorInt()",
             "DARK_BACK_SURFACE = \"#292A34\".toColorInt()",
-            "DARK_SURFACE_STROKE = \"#2FFFFFFF\".toColorInt()",
+            "DARK_SURFACE_STROKE = \"#1FFFFFFF\".toColorInt()",
             "DARK_CONTROL_STROKE = \"#33FFFFFF\".toColorInt()",
             "DARK_CHIP_BG = \"#1AFFFFFF\".toColorInt()",
             "DARK_CHIP_ACTIVE_BG = \"#CCFFFFFF\".toColorInt()",
