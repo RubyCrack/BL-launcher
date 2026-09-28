@@ -232,7 +232,7 @@
                 android:scaleType="fitCenter"
                 android:background="@android:color/transparent"
                 android:src="@drawable/ic_shuffle"
-                app:tint="#80FFFFFF"
+                app:tint="#B3FFFFFF"
                 android:contentDescription="Aleatorio" />
 
             <ImageButton
@@ -243,7 +243,7 @@
                 android:scaleType="fitCenter"
                 android:background="@android:color/transparent"
                 android:src="@drawable/ic_repeat"
-                app:tint="#80FFFFFF"
+                app:tint="#B3FFFFFF"
                 android:contentDescription="Repetir" />
         </LinearLayout>
 
@@ -280,7 +280,7 @@
             android:marqueeRepeatLimit="marquee_forever"
             android:scrollHorizontally="true"
             android:text=""
-            android:textColor="#B3FFFFFF"
+            android:textColor="#DDFFFFFF"
             android:textSize="16sp"
             android:includeFontPadding="false"
             app:layout_constraintStart_toEndOf="@id/cardAlbumCruise"
@@ -337,7 +337,7 @@
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:text="--"
-                android:textColor="#88FFFFFF"
+                android:textColor="#CCFFFFFF"
                 android:textSize="13sp"
                 android:includeFontPadding="false" />
         </LinearLayout>
@@ -394,7 +394,7 @@
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:text="--"
-                    android:textColor="#88FFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="12sp"
                     android:includeFontPadding="false" />
 
@@ -404,7 +404,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:text="API"
-                    android:textColor="#88FFFFFF"
+                    android:textColor="#CCFFFFFF"
                     android:textSize="13sp"
                     android:textStyle="bold"
                     android:textAllCaps="true"
@@ -426,7 +426,7 @@
                 android:layout_height="24dp"
                 android:layout_marginEnd="8dp"
                 android:src="@drawable/ic_wifi"
-                app:tint="#AAFFFFFF"
+                app:tint="#CCFFFFFF"
                 android:contentDescription="WiFi" />
 
             <ImageView
@@ -435,7 +435,7 @@
                 android:layout_height="22dp"
                 android:layout_marginEnd="8dp"
                 android:src="@drawable/ic_bluetooth"
-                app:tint="#AAFFFFFF"
+                app:tint="#CCFFFFFF"
                 android:contentDescription="Bluetooth" />
 
             <ImageView
@@ -443,7 +443,7 @@
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:src="@drawable/ic_location"
-                app:tint="#AAFFFFFF"
+                app:tint="#CCFFFFFF"
                 android:contentDescription="GPS" />
         </LinearLayout>
     </LinearLayout>
@@ -492,7 +492,7 @@
                 android:fontFamily="sans-serif-condensed"
                 android:textSize="10sp"
                 android:letterSpacing="0.08"
-                android:textColor="#80FFFFFF"
+                android:textColor="#B3FFFFFF"
                 android:text="RANGE · km" />
         </LinearLayout>
 
@@ -519,7 +519,7 @@
                 android:fontFamily="sans-serif-condensed"
                 android:textSize="10sp"
                 android:letterSpacing="0.08"
-                android:textColor="#80FFFFFF"
+                android:textColor="#B3FFFFFF"
                 android:text="INST · L/100km" />
         </LinearLayout>
 
@@ -546,7 +546,7 @@
                 android:fontFamily="sans-serif-condensed"
                 android:textSize="10sp"
                 android:letterSpacing="0.08"
-                android:textColor="#80FFFFFF"
+                android:textColor="#B3FFFFFF"
                 android:text="AVG · L/100km" />
         </LinearLayout>
     </LinearLayout>
@@ -595,7 +595,7 @@
                 android:fontFamily="sans-serif-condensed"
                 android:textSize="10sp"
                 android:letterSpacing="0.08"
-                android:textColor="#80FFFFFF"
+                android:textColor="#B3FFFFFF"
                 android:text="DIST · km" />
         </LinearLayout>
 
@@ -622,7 +622,7 @@
                 android:fontFamily="sans-serif-condensed"
                 android:textSize="10sp"
                 android:letterSpacing="0.08"
-                android:textColor="#80FFFFFF"
+                android:textColor="#B3FFFFFF"
                 android:text="AVG SPD · km/h" />
         </LinearLayout>
 
@@ -649,7 +649,7 @@
                 android:fontFamily="sans-serif-condensed"
                 android:textSize="10sp"
                 android:letterSpacing="0.08"
-                android:textColor="#80FFFFFF"
+                android:textColor="#B3FFFFFF"
                 android:text="TIME · h:mm" />
         </LinearLayout>
     </LinearLayout>
@@ -683,7 +683,7 @@
             android:fontFamily="sans-serif-condensed"
             android:textStyle="bold"
             android:textSize="14sp"
-            android:textColor="#88FFFFFF"
+            android:textColor="#CCFFFFFF"
             android:text="CPU --°C" />
 
         <View
@@ -700,7 +700,7 @@
             android:fontFamily="sans-serif-condensed"
             android:textStyle="bold"
             android:textSize="14sp"
-            android:textColor="#88FFFFFF"
+            android:textColor="#CCFFFFFF"
             android:text="--" />
 
         <View
@@ -717,7 +717,7 @@
             android:fontFamily="sans-serif-condensed"
             android:textStyle="bold"
             android:textSize="14sp"
-            android:textColor="#88FFFFFF"
+            android:textColor="#CCFFFFFF"
             android:text="--" />
     </LinearLayout>
 
@@ -751,7 +751,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="RPM"
-        android:textColor="#88FFFFFF"
+        android:textColor="#CCFFFFFF"
         android:textSize="12sp"
         android:includeFontPadding="false"
         android:importantForAccessibility="no"
@@ -781,7 +781,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="BOOST"
-        android:textColor="#88FFFFFF"
+        android:textColor="#CCFFFFFF"
         android:textSize="11sp"
         android:includeFontPadding="false"
         android:importantForAccessibility="no"
@@ -795,7 +795,7 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="20dp"
         android:text="OBD --"
-        android:textColor="#88FFFFFF"
+        android:textColor="#CCFFFFFF"
         android:textSize="17sp"
         android:textStyle="bold"
         android:gravity="center"
@@ -811,7 +811,7 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="20dp"
         android:text="TEMP N/A"
-        android:textColor="#66FFFFFF"
+        android:textColor="#CCFFFFFF"
         android:textSize="17sp"
         android:textStyle="bold"
         android:gravity="center"

@@ -135,7 +135,7 @@
                 android:layout_margin="12dp"
                 android:visibility="gone"
                 app:cardBackgroundColor="#F21A73E8"
-                app:cardCornerRadius="18dp"
+                app:cardCornerRadius="20dp"
                 app:cardElevation="6dp">
                 <LinearLayout
                     android:layout_width="wrap_content"
@@ -181,7 +181,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text=""
-                            android:textColor="#B3FFFFFF"
+                            android:textColor="#CCFFFFFF"
                             android:textSize="11sp"
                             android:visibility="gone"/>
                     </LinearLayout>
@@ -499,7 +499,7 @@
                         android:gravity="center"
                         android:maxLines="1"
                         android:text="jueves, 21 may"
-                        android:textColor="#88FFFFFF"
+                        android:textColor="#CCFFFFFF"
                         android:textSize="13sp"
                         android:fontFamily="sans-serif"
                         android:includeFontPadding="false"
@@ -585,7 +585,7 @@
                                 android:layout_height="wrap_content"
                                 android:maxWidth="96dp"
                                 android:text="Madrid, ES"
-                                android:textColor="#88FFFFFF"
+                                android:textColor="#CCFFFFFF"
                                 android:textSize="12sp"
                                 android:includeFontPadding="false"
                                 android:maxLines="1"
@@ -600,7 +600,7 @@
                                 android:gravity="center"
                                 android:minWidth="32dp"
                                 android:text="API"
-                                android:textColor="#88FFFFFF"
+                                android:textColor="#CCFFFFFF"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
                                 android:includeFontPadding="false"
@@ -625,7 +625,7 @@
                         android:layout_width="24dp"
                         android:layout_height="24dp"
                         android:src="@drawable/ic_wifi"
-                        app:tint="#AAFFFFFF"
+                        app:tint="#CCFFFFFF"
                         android:layout_marginEnd="6dp"/>
 
                     <ImageView
@@ -633,7 +633,7 @@
                         android:layout_width="22dp"
                         android:layout_height="22dp"
                         android:src="@drawable/ic_bluetooth"
-                        app:tint="#AAFFFFFF"
+                        app:tint="#CCFFFFFF"
                         android:layout_marginEnd="6dp"/>
 
                     <ImageView
@@ -641,7 +641,7 @@
                         android:layout_width="22dp"
                         android:layout_height="22dp"
                         android:src="@drawable/ic_location"
-                        app:tint="#AAFFFFFF"/>
+                        app:tint="#CCFFFFFF"/>
                 </LinearLayout>
 
             </androidx.constraintlayout.widget.ConstraintLayout>
@@ -654,7 +654,7 @@
             android:layout_width="0dp"
             android:layout_height="0dp"
             app:cardBackgroundColor="@android:color/transparent"
-            app:cardCornerRadius="24dp"
+            app:cardCornerRadius="20dp"
             app:cardElevation="0dp"
             app:strokeWidth="1.5dp"
             app:strokeColor="#4DFFFFFF"
@@ -731,7 +731,7 @@
                         android:padding="8dp"
                         android:src="@drawable/ic_more_vertical"
                         android:background="?attr/selectableItemBackgroundBorderless"
-                        app:tint="#AAFFFFFF"
+                        app:tint="#CCFFFFFF"
                         app:layout_constraintTop_toTopOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"/>
 
@@ -851,7 +851,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:visibility="gone"
-                        android:textColor="#BBFFFFFF"
+                        android:textColor="#CCFFFFFF"
                         android:textSize="12sp"
                         android:textStyle="bold"
                         android:layout_marginHorizontal="6dp"
@@ -864,7 +864,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:visibility="gone"
-                        android:textColor="#BBFFFFFF"
+                        android:textColor="#CCFFFFFF"
                         android:textSize="12sp"
                         android:textStyle="bold"
                         android:layout_marginHorizontal="6dp"
@@ -952,7 +952,7 @@
                         android:padding="10dp"
                         android:visibility="gone"
                         android:layout_marginStart="6dp"
-                        app:tint="#80FFFFFF"
+                        app:tint="#B3FFFFFF"
                         app:layout_constraintTop_toTopOf="@id/controlsLayout"
                         app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
                         app:layout_constraintStart_toStartOf="parent"/>
@@ -969,7 +969,7 @@
                         android:padding="10dp"
                         android:visibility="gone"
                         android:layout_marginEnd="6dp"
-                        app:tint="#80FFFFFF"
+                        app:tint="#B3FFFFFF"
                         app:layout_constraintTop_toTopOf="@id/controlsLayout"
                         app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
                         app:layout_constraintEnd_toEndOf="parent"/>
@@ -987,7 +987,7 @@
             android:layout_height="0dp"
             android:visibility="gone"
             app:cardBackgroundColor="@android:color/transparent"
-            app:cardCornerRadius="24dp"
+            app:cardCornerRadius="20dp"
             app:cardElevation="0dp"
             app:strokeWidth="1.5dp"
             app:strokeColor="#4DFFFFFF"
@@ -1080,7 +1080,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:textColor="#AAFFFFFF"
+                        android:textColor="#DDFFFFFF"
                         android:textSize="18sp"
                         android:gravity="center"
                         android:maxLines="1"

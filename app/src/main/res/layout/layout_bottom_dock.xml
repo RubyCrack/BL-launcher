@@ -54,7 +54,7 @@
             android:contentDescription="@string/app_name"
             android:padding="14dp"
             android:src="@drawable/ic_telefono"
-            app:tint="#AAFFFFFF"/>
+            app:tint="#CCFFFFFF"/>
 
         <ImageButton
             android:id="@+id/btnApps"
@@ -65,7 +65,7 @@
             android:contentDescription="@string/app_name"
             android:padding="14dp"
             android:src="@drawable/ic_grid"
-            app:tint="#AAFFFFFF"/>
+            app:tint="#CCFFFFFF"/>
 
         <ImageButton
             android:id="@+id/btnMusic"
@@ -77,7 +77,7 @@
             android:padding="18dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_music_note"
-            app:tint="#AAFFFFFF"/>
+            app:tint="#CCFFFFFF"/>
 
         <ImageButton
             android:id="@+id/btnNav"
@@ -88,7 +88,7 @@
             android:contentDescription="@string/app_name"
             android:padding="14dp"
             android:src="@drawable/ic_navigation"
-            app:tint="#AAFFFFFF"/>
+            app:tint="#CCFFFFFF"/>
 
         <ImageButton
             android:id="@+id/btnWeb"
@@ -99,7 +99,7 @@
             android:contentDescription="@string/app_name"
             android:padding="14dp"
             android:src="@android:drawable/ic_menu_search"
-            app:tint="#AAFFFFFF"/>
+            app:tint="#CCFFFFFF"/>
 
         <ImageButton
             android:id="@+id/btnSettings"
@@ -110,7 +110,7 @@
             android:contentDescription="@string/app_name"
             android:padding="14dp"
             android:src="@drawable/ic_gear"
-            app:tint="#AAFFFFFF"/>
+            app:tint="#CCFFFFFF"/>
 
         <FrameLayout
             android:id="@+id/profileCell"
@@ -133,7 +133,7 @@
                 app:strokeWidth="1.5dp"
                 app:strokeColor="#33FFFFFF"
                 app:srcCompat="@drawable/ic_sidebar_user"
-                app:tint="#AAFFFFFF" />
+                app:tint="#CCFFFFFF" />
         </FrameLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
