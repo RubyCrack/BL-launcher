@@ -294,7 +294,6 @@ class MusicManager(
     val state: StateFlow<MusicState> = _state.asStateFlow()
 
     private val _caratula = MutableStateFlow<Bitmap?>(null)
-    val caratulaFlow: StateFlow<Bitmap?> = _caratula.asStateFlow()
 
     private val _artworkPublication = MutableStateFlow(MusicArtworkPublication())
     val artworkPublicationFlow: StateFlow<MusicArtworkPublication> =
@@ -624,20 +623,6 @@ class MusicManager(
      *   estándar. Aquí NUNCA se toca el FmService de la china.
      */
     private fun esRadioFmNativaOem(): Boolean = perfilActual()?.esRadioNativa == true
-
-    fun siguienteEmisora() {
-        transportController.nextStation(
-            isNativeRadio = esRadioFmNativaOem(),
-            radioUsesSkip = perfilActual()?.usaSkipParaEmisora == true
-        )
-    }
-
-    fun emisoraAnterior() {
-        transportController.previousStation(
-            isNativeRadio = esRadioFmNativaOem(),
-            radioUsesSkip = perfilActual()?.usaSkipParaEmisora == true
-        )
-    }
 
     fun siguiente() {
         transportController.next(
