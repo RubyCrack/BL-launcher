@@ -20,17 +20,6 @@ fun SharedPreferences.getSafeFloat(key: String, default: Float): Float =
         }
     }
 
-fun SharedPreferences.getSafeInt(key: String, default: Int): Int =
-    try {
-        getInt(key, default)
-    } catch (_: Exception) {
-        try {
-            getString(key, null)?.toInt() ?: default
-        } catch (_: Exception) {
-            default
-        }
-    }
-
 fun SharedPreferences.getSafeCoordinate(
     floatKey: String,
     stringKey: String,
