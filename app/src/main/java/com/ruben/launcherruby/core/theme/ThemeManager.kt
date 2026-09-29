@@ -105,12 +105,19 @@ object ThemeManager {
             alpha = 1f
         }
 
-        val accentTextColor = if (themeName == "Light" && luminance(colors.accent) > LUMINANCE_THRESHOLD_LIGHT) {
+        val accentTextColor = getSafeAccentTextColor(themeName, colors.accent)
+        applyAccentColor(accentViews, colors.accent, accentTextColor, colors.accentStateList)
+    }
+
+    /**
+     * Determines a safe text color derived from the accent color, ensuring contrast on light backgrounds.
+     */
+    fun getSafeAccentTextColor(themeName: String?, accentColor: Int): Int {
+        return if (themeName == "Light" && luminance(accentColor) > LUMINANCE_THRESHOLD_LIGHT) {
             Color.BLACK
         } else {
-            colors.accent
+            accentColor
         }
-        applyAccentColor(accentViews, colors.accent, accentTextColor, colors.accentStateList)
     }
 
     /** Applies the same accent treatment used by [applyTheme] to one safe view. */
