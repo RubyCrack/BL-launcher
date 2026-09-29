@@ -85,7 +85,6 @@ object JancarMediaSourceClient {
         val lastEvent: String = "idle"
     ) {
         val isPlaying: Boolean get() = playState == PLAY_STATE_PLAYING
-        val hasArt: Boolean get() = artPixels?.isNotEmpty() == true
     }
 
     private data class MediaChangeEvent(
