@@ -4,10 +4,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.content.Context
 import android.net.Uri
 import android.util.Log
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -15,8 +12,6 @@ import java.io.File
 import java.io.FileOutputStream
 
 object FileUtils {
-
-    private val ioScope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
 
     // FIX: withTimeout(10_000L) alrededor de la operación de copia.
     // En eMMC lento (caso real en AC8257) copyTo() puede bloquearse
@@ -48,18 +43,6 @@ object FileUtils {
             deleteTempFile(tmpFile)
             Log.e("FileUtils", "Error guardando imagen: ${e.message}")
             null
-        }
-    }
-
-    fun guardarImagenLocalAsync(
-        context: Context,
-        uri: Uri,
-        fileName: String,
-        onDone: (String?) -> Unit
-    ) {
-        ioScope.launch {
-            val path = guardarImagenLocal(context, uri, fileName)
-            withContext(DispatcherProvider.main) { onDone(path) }
         }
     }
 
