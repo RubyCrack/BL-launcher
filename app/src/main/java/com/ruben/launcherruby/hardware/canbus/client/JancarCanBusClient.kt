@@ -125,17 +125,6 @@ object JancarCanBusClient {
                 .ifBlank { "none" }
         }
 
-        fun toLogString(): String =
-            "bonnet=${bonnet.asLogValue()} flDoor=${frontLeftDoor.asLogValue()} " +
-                "frDoor=${frontRightDoor.asLogValue()} rlDoor=${rearLeftDoor.asLogValue()} " +
-                "rrDoor=${rearRightDoor.asLogValue()} trunk=${trunk.asLogValue()} " +
-                "electricTrunk=${electricTrunk.asLogValue()} " +
-                "electricTrunkDirection=${electricTrunkDirection.asLogValue()} " +
-                "leftBelt=${leftSafetyBelt.asLogValue()} rightBelt=${rightSafetyBelt.asLogValue()} " +
-                "sunroof=${sunroof.asLogValue()} sunshade=${sunroofSunshade.asLogValue()} " +
-                "flWindow=${frontLeftWindow.asLogValue()} frWindow=${frontRightWindow.asLogValue()} " +
-                "rlWindow=${rearLeftWindow.asLogValue()} rrWindow=${rearRightWindow.asLogValue()} " +
-                "lock=${lockStatus.asLogValue()}"
     }
 
     // Scope process-scoped, diseñado para vivir con la aplicación y manejar reconexiones.
@@ -528,12 +517,6 @@ object JancarCanBusClient {
             lastEvent = event
         ) }
     }
-
-    private fun IntArray.getOrUnknown(index: Int): Int =
-        getOrNull(index) ?: UNKNOWN_INT
-
-    private fun FloatArray.getOrUnknown(index: Int): Float =
-        getOrNull(index) ?: UNKNOWN_FLOAT
 
     private fun Float.toTelemetryInt(): Int =
         if (isFinite() && this > INVALID_TEMPERATURE_THRESHOLD) toInt() else UNKNOWN_INT
