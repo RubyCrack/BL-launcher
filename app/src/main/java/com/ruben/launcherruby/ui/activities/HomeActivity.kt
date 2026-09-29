@@ -1170,6 +1170,7 @@ class HomeActivity : AppCompatActivity() {
             )
         )
         accentViews = buildAccentViews()
+        applyThemeAccents()
     }
 
     private fun inicializarMapaPostLaunch(savedInstanceState: Bundle?): Boolean {
@@ -1312,6 +1313,7 @@ class HomeActivity : AppCompatActivity() {
             vinylController.onResume()
             themeMotionController.onResume()
             phoneCardController.onResume()
+            applyThemeAccents()
             applyGraphicsQualityPresentation(allowEntryFeedback = true)
         } else {
             radioWaveController.detener()
@@ -1708,6 +1710,16 @@ class HomeActivity : AppCompatActivity() {
         )
         musicTextController.bindViews(views.txtSongName, views.txtArtistAndAlbum)
         accentViews = buildAccentViews()
+        applyThemeAccents()
+    }
+
+    private fun applyThemeAccents() {
+        accentViews = buildAccentViews()
+        val theme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val colors = ThemeManager.getThemeColors(theme)
+        val accentTextColor = ThemeManager.getSafeAccentTextColor(theme, colors.accent)
+        ThemeManager.applyAccentColor(accentViews, colors.accent, accentTextColor, colors.accentStateList)
+        aplicarColorProgreso(colors.accent)
     }
 
     private fun buildAccentViews(): List<View> = buildList {
@@ -1717,9 +1729,17 @@ class HomeActivity : AppCompatActivity() {
         views.musicProgress?.let { add(it) }
         views.musicProgressBlock?.let { add(it) }
         views.musicProgressRing?.let { add(it) }
-        views.txtVelocidad?.let { add(it) }
         views.txtTiempoDock?.let { add(it) }
-        views.txtKmh?.let { add(it) }
+
+        val theme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        if (theme != "Sport Red") {
+            views.txtVelocidad?.let { add(it) }
+            views.txtKmh?.let { add(it) }
+        } else {
+            // HMI Safety: Restore default highly visible color (white) for speed in Sport Red
+            (views.txtVelocidad as? android.widget.TextView)?.setTextColor(android.graphics.Color.WHITE)
+            (views.txtKmh as? android.widget.TextView)?.setTextColor(android.graphics.Color.WHITE)
+        }
     }
 
     private fun aplicarWowModeEfectos() {
