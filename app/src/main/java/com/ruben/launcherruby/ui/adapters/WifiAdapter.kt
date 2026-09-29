@@ -81,14 +81,23 @@ internal class WifiAdapter(
         return key.hashCode().toLong() and 0xFFFFFFFFL
     }
 
+    // FIX-PERFORMANCE: Cache the palette to avoid disk I/O in onBindViewHolder.
+    // Theme changes trigger activity.recreate(), so this cache remains valid for the adapter's lifecycle.
+    private var cachedPalette: com.ruben.launcherruby.ui.settings.SettingsPalette? = null
+    private var isPaletteCached = false
+
     override fun onBindViewHolder(holder: VH, position: Int) {
         val red = redes[position]
         holder.n.text = red.SSID
         holder.e.visibility = if (red.SSID == ssidConectado) View.VISIBLE else View.GONE
 
-        val palette = SettingsPalettePolicy.forTheme(
-            ProfilePrefsManager(holder.itemView.context).getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        )
+        if (!isPaletteCached) {
+            val theme = ProfilePrefsManager(holder.itemView.context).getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+            cachedPalette = SettingsPalettePolicy.forTheme(theme)
+            isPaletteCached = true
+        }
+        val palette = cachedPalette
+
         if (palette != null) {
             holder.n.setTextColor(palette.textPrimary)
             holder.i.imageTintList = ColorStateList.valueOf(palette.textSecondary)
