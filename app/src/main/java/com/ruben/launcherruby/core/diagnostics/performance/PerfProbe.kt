@@ -297,14 +297,6 @@ object PerfProbe {
         }
     }
 
-    fun <T> traceDecode(label: String, block: () -> T): T {
-        if (!ENABLED) return block()
-        val start = SystemClock.elapsedRealtime()
-        val result = block()
-        decode(label, -1, -1, "?", SystemClock.elapsedRealtime() - start)
-        return result
-    }
-
     /**
      * Attach FrameMetrics + lifecycle to [activity] (call from each Activity's
      * onCreate). Records entry classification, marks creation/first frame, tracks
