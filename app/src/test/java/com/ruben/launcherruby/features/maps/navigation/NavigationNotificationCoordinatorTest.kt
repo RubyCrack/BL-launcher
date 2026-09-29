@@ -10,6 +10,21 @@ import org.junit.Test
 class NavigationNotificationCoordinatorTest {
 
     @Test
+    fun removingNonOwnerKeepsNavigationUntilOwnerIsRemoved() {
+        val coordinator = NavigationNotificationCoordinator()
+        coordinator.onNotificationUpdated(mapsPayload(key = "maps"), nowMs = 100L)
+        coordinator.onNotificationUpdated(wazePayload(key = "waze"), nowMs = 200L)
+
+        val nonOwnerRemoved = coordinator.onNotificationRemoved("maps")
+        val ownerRemoved = coordinator.onNotificationRemoved("waze")
+
+        assertSame(NavigationNotificationUpdate.Ignore, nonOwnerRemoved.update)
+        assertFalse(nonOwnerRemoved.cancelExpiry)
+        assertSame(NavigationNotificationUpdate.Clear, ownerRemoved.update)
+        assertTrue(ownerRemoved.cancelExpiry)
+    }
+
+    @Test
     fun malformedOwnerPromotesNewestRemainingValidCandidateImmediately() {
         val coordinator = NavigationNotificationCoordinator()
         coordinator.onNotificationUpdated(mapsPayload(key = "maps"), nowMs = 100L)
