@@ -157,14 +157,20 @@ class SettingsThemeController(
         binding.cardClassicDashboard.setOnClickListener {
             profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, "classic")
             actualizarDots("classic")
+            val currentTheme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+            ThemeManager.applyTheme(currentTheme, animatedBackgroundView)
         }
         binding.cardCardDashboard.setOnClickListener {
             profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, "card")
             actualizarDots("card")
+            val currentTheme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+            ThemeManager.applyTheme(currentTheme, animatedBackgroundView)
         }
         binding.cardPerformanceDashboard.setOnClickListener {
             profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, "performance")
             actualizarDots("performance")
+            val currentTheme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+            ThemeManager.applyTheme(currentTheme, animatedBackgroundView)
         }
     }
 
