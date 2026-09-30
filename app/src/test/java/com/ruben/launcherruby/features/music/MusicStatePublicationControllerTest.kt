@@ -10,7 +10,6 @@ import org.junit.Test
 class MusicStatePublicationControllerTest {
 
     private val stateFlow = MutableStateFlow(MusicManager.MusicState())
-    private val artworkFlow = MutableStateFlow<android.graphics.Bitmap?>(null)
     private val publicationFlow = MutableStateFlow(MusicArtworkPublication())
     private val logs = mutableListOf<String>()
     private var generation = 7L
@@ -19,7 +18,6 @@ class MusicStatePublicationControllerTest {
         publicationLock = Any(),
         currentGeneration = { generation },
         stateSink = stateFlow,
-        artworkSink = artworkFlow,
         publicationSink = publicationFlow,
         applyOptimism = { state -> state.copy(titulo = "optimistic:${state.titulo}") },
         logMetadataTransition = { packageName, origin, status ->
@@ -46,7 +44,6 @@ class MusicStatePublicationControllerTest {
         )
 
         assertEquals(originalState, stateFlow.value)
-        assertNull(artworkFlow.value)
         assertEquals(originalPublication, publicationFlow.value)
         assertEquals(emptyList<String>(), logs)
     }
@@ -87,7 +84,6 @@ class MusicStatePublicationControllerTest {
         )
 
         assertEquals("optimistic:Bt Track", stateFlow.value.titulo)
-        assertNull(artworkFlow.value)
         assertEquals("optimistic:Bt Track", publicationFlow.value.state.titulo)
         assertEquals("com.jancar.bluetooth", publicationFlow.value.source.packageName)
         assertEquals(1L, publicationFlow.value.source.revision)

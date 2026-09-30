@@ -57,16 +57,6 @@ internal class MusicTransportController(
         return true
     }
 
-    fun nextStation(isNativeRadio: Boolean, radioUsesSkip: Boolean) {
-        if (!actionGate.tryAcquire(nowMs())) return
-        routeNext(isNativeRadio, radioUsesSkip)
-    }
-
-    fun previousStation(isNativeRadio: Boolean, radioUsesSkip: Boolean) {
-        if (!actionGate.tryAcquire(nowMs())) return
-        routePrevious(isNativeRadio, radioUsesSkip)
-    }
-
     fun next(isRadioActive: Boolean, isNativeRadio: Boolean, radioUsesSkip: Boolean) {
         if (!actionGate.tryAcquire(nowMs())) return
         if (isRadioActive) routeNext(isNativeRadio, radioUsesSkip) else backend.skipToNext()

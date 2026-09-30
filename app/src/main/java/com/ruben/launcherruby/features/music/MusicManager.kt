@@ -47,7 +47,6 @@ import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import java.util.concurrent.atomic.AtomicLong
 
@@ -293,8 +292,6 @@ class MusicManager(
     private var reproduciendoReal = false
     val state: StateFlow<MusicState> = _state.asStateFlow()
 
-    private val _caratula = MutableStateFlow<Bitmap?>(null)
-
     private val _artworkPublication = MutableStateFlow(MusicArtworkPublication())
     val artworkPublicationFlow: StateFlow<MusicArtworkPublication> =
         _artworkPublication.asStateFlow()
@@ -318,7 +315,6 @@ class MusicManager(
         publicationLock = publicationLock,
         currentGeneration = { lifecycleGeneration.get() },
         stateSink = _state,
-        artworkSink = _caratula,
         publicationSink = _artworkPublication,
         applyOptimism = ::conOptimismoPlayPause,
         logMetadataTransition = ::logMetadataTransition
@@ -516,9 +512,6 @@ class MusicManager(
 
         sessionConnectionController.stop()
 
-        // Cerrar el canal antes de cancelar el scope para evitar
-        // que consumeAsFlow() lance ClosedReceiveChannelException internamente.
-        // No es necesario cerrar un SharedFlow.
         scope.cancel()
 
         synchronized(publicationLock) {
@@ -740,7 +733,7 @@ class MusicManager(
         return perfilActual()?.esRadio == true
     }
 
-    fun radioUsaSkip(): Boolean {
+    private fun radioUsaSkip(): Boolean {
         controladorActivo ?: return false
         return esRadioFmNativaOem() || perfilActual()?.usaSkipParaEmisora == true
     }
