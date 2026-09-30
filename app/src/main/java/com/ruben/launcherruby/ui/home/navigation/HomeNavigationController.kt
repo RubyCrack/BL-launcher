@@ -27,10 +27,6 @@ class HomeNavigationController {
         presentation.bind(::render)
     }
 
-    fun showLoading(distance: String, instruction: String) {
-        presentation.showLoading(distance, instruction)
-    }
-
     fun render(state: NavigationState.State) {
         presentation.render(state)
     }

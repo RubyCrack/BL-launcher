@@ -252,7 +252,11 @@ class HomeActivity : AppCompatActivity() {
             override fun refreshPreferences() = refreshFunctionalHomeState()
             override fun applyTheme() = themeMotionController.applyTheme(prefsCache.uiTheme)
             override fun notifyAlbumProfile() = albumArtController.onActiveProfileChanged()
-            override fun resumeAlbum() = albumArtController.onResume()
+            override fun resumeAlbum() {
+                // Apply the base accent before the cached album palette can restore its colors.
+                applyThemeAccents()
+                albumArtController.onResume()
+            }
             override fun reapplyAlbum() = albumArtController.reaplicarFondoMusicalActual()
             override fun suppressForReverse() = aplicarEstadoMarchaAtras(true)
             override fun onFailure(operation: String, error: Exception) {
@@ -1223,7 +1227,6 @@ class HomeActivity : AppCompatActivity() {
                     shield?.visibility = View.GONE
                 }
             },
-            onNavegacion = { d, c -> navigationController.showLoading(d, c) },
             onAutoCenterPausedChanged = { paused ->
                 mapPresentationController.renderAutoCenterPaused(paused)
             },
@@ -1313,7 +1316,6 @@ class HomeActivity : AppCompatActivity() {
             vinylController.onResume()
             themeMotionController.onResume()
             phoneCardController.onResume()
-            applyThemeAccents()
             applyGraphicsQualityPresentation(allowEntryFeedback = true)
         } else {
             radioWaveController.detener()

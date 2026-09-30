@@ -34,17 +34,6 @@ class HomeNavigationPresentation {
         this.renderer = renderer
     }
 
-    fun showLoading(distance: String, instruction: String) {
-        renderer?.render(
-            Model(
-                cardVisible = true,
-                progressVisible = true,
-                distance = distance,
-                instruction = instruction
-            )
-        )
-    }
-
     fun render(state: NavigationState.State) {
         val model = if (!state.active) {
             Model(cardVisible = false, progressVisible = false)

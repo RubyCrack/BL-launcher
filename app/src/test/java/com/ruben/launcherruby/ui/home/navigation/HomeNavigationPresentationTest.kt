@@ -54,25 +54,6 @@ class HomeNavigationPresentationTest {
     }
 
     @Test
-    fun loadingShowsProgressWithMapManagerTexts() {
-        val renderer = RecordingRenderer()
-        val presentation = HomeNavigationPresentation()
-        presentation.bind(renderer)
-
-        presentation.showLoading(distance = "300 m", instruction = "Avenida del Mar")
-
-        assertEquals(
-            HomeNavigationPresentation.Model(
-                cardVisible = true,
-                progressVisible = true,
-                distance = "300 m",
-                instruction = "Avenida del Mar"
-            ),
-            renderer.models.single()
-        )
-    }
-
-    @Test
     fun blankEtaIsHidden() {
         val renderer = RecordingRenderer()
         val presentation = HomeNavigationPresentation()
@@ -112,13 +93,20 @@ class HomeNavigationPresentationTest {
         val renderer = RecordingRenderer()
         val presentation = HomeNavigationPresentation()
         presentation.bind(renderer)
-        presentation.showLoading(distance = "100 m", instruction = "Primera")
+        presentation.render(
+            NavigationState.State(
+                active = true,
+                distance = "100 m",
+                instruction = "Primera"
+            )
+        )
 
         presentation.clear()
         presentation.render(NavigationState.State(active = true))
 
         assertEquals(1, renderer.models.size)
-        assertTrue(renderer.models.single().progressVisible)
+        assertTrue(renderer.models.single().cardVisible)
+        assertFalse(renderer.models.single().progressVisible)
     }
 
     private class RecordingRenderer : HomeNavigationPresentation.Renderer {

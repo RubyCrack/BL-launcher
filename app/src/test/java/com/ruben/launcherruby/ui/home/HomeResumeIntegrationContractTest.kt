@@ -8,6 +8,19 @@ import org.junit.Test
 /** Compiled wiring checks complement the coordinator's behavioral sequence tests. */
 class HomeResumeIntegrationContractTest {
     @Test
+    fun themeAccentsAreRestoredBeforeAlbumPaletteWithoutALaterOverwrite() {
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method(PORT, "public void resumeAlbum();"),
+            JavapBytecode.invocation("HomeActivity.access\$applyThemeAccents:"),
+            JavapBytecode.invocation("HomeAlbumArtController.onResume:")
+        )
+        assertFalse(
+            JavapBytecode.method(HOME, "protected void onResume();")
+                .contains("applyThemeAccents:")
+        )
+    }
+
+    @Test
     fun registrationSynchronizesRetainedProfileBeforeReadingTelemetryPreferences() {
         JavapBytecode.assertInOrder(
             JavapBytecode.method("com.ruben.launcherruby.ui.home.HomeViewModel", "public final void registrarTelemetria();"),
