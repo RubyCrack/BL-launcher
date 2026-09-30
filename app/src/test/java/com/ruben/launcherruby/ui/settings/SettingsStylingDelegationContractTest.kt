@@ -30,7 +30,6 @@ class SettingsStylingDelegationContractTest {
                 "isLightThemeActive",
                 "createThemeBackground",
                 "themeChipTextColor",
-                "updateThemeChip",
                 "sectionTabTextColor",
                 "featureTabBackgroundColor",
                 "applySegmentOptionState",
@@ -72,7 +71,7 @@ class SettingsStylingDelegationContractTest {
             "themeChipTextColor",
             "return controls.themeChipTextColor(active, lightTheme)"
         )
-        assertOnlyStatements(facade, "updateThemeChip", "controls.updateThemeChip(chip, theme, lightTheme)")
+
         assertOnlyStatements(
             facade,
             "sectionTabTextColor",

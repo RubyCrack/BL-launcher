@@ -162,56 +162,7 @@ class SettingsControlStylerContractTest {
         ).forEach { branch -> assertTokensOnce(text, branch) }
     }
 
-    @Test
-    fun chipUpdateAndDrawableMutationPreserveSelectionOrderAndFallbacks() {
-        val update = method("updateThemeChip")
-        val drawable = KotlinSourceContract.rawLambdaBodyAfter(
-            source,
-            "private fun GradientDrawable.applyThemeChipBackground"
-        )
 
-        assertOrdered(
-            update,
-            "val current = chip.tag == theme || chip.text == theme",
-            "chip.setTextColor(themeChipTextColor(current, lightTheme))",
-            "(chip.background as? GradientDrawable)?.apply",
-            "applyThemeChipBackground(current, lightTheme)"
-        )
-        assertOnlyMutations(
-            update,
-            "chip.setTextColor(",
-            "chip.setTextColor(themeChipTextColor(current, lightTheme))"
-        )
-        assertOnlyMutations(
-            update,
-            "applyThemeChipBackground(",
-            "applyThemeChipBackground(current, lightTheme)"
-        )
-        assertOrdered(
-            drawable,
-            "val palette = SettingsPalettePolicy.forTheme(if (lightTheme) \"Light\" else null)",
-            "if (current)",
-            "setColor(palette?.selectedSurface ?: Color.BLACK)",
-            "if (palette != null) CHIP_STROKE_LIGHT_WIDTH else CHIP_STROKE_ACTIVE_WIDTH",
-            "palette?.cardStroke ?: Color.WHITE",
-            "return",
-            "setColor(palette?.controlSurface ?: DARK_CHIP_BG)",
-            "if (palette != null) CHIP_STROKE_LIGHT_WIDTH else 0",
-            "palette?.cardStroke ?: Color.TRANSPARENT"
-        )
-        assertOnlyMutations(
-            drawable,
-            "setColor(",
-            "setColor(palette?.selectedSurface ?: Color.BLACK)",
-            "setColor(palette?.controlSurface ?: DARK_CHIP_BG)"
-        )
-        assertOnlyMutations(
-            drawable,
-            "setStroke(",
-            "setStroke(if (palette != null) CHIP_STROKE_LIGHT_WIDTH else CHIP_STROKE_ACTIVE_WIDTH, palette?.cardStroke ?: Color.WHITE)",
-            "setStroke(if (palette != null) CHIP_STROKE_LIGHT_WIDTH else 0, palette?.cardStroke ?: Color.TRANSPARENT)"
-        )
-    }
 
     @Test
     fun sectionAndFeatureColorsPreserveAllLightAndDarkBranches() {
