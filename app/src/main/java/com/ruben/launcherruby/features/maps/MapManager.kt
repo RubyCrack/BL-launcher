@@ -5,9 +5,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.maps.radar.MapRadarOverlayCoordinator
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import android.content.Context
-import android.content.Intent
 import android.location.Location
-import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -82,7 +80,6 @@ class MapManager(
     context: Context,
     mapView: MapView,
     private val onMapLoaded: (() -> Unit)? = null,
-    private val onNavegacion: ((distancia: String, calle: String) -> Unit)? = null,
     private val onAutoCenterPausedChanged: (Boolean) -> Unit = {},
     onStartupPhase: (StartupMapPhase, String?) -> Unit = { _, _ -> }
 ) {
@@ -104,12 +101,8 @@ class MapManager(
 
     private val liberado   = AtomicBoolean(false)
 
-    private var marcadorDestino:  Marker? = null
-
     private val cameraController = MapCameraController(
-        onProcessedFix = {},
-        onAutoCenterPausedChanged = onAutoCenterPausedChanged,
-        canFollowCamera = { marcadorDestino == null }
+        onAutoCenterPausedChanged = onAutoCenterPausedChanged
     )
 
     // Field name preserves the existing source-level cleanup-order contract;
@@ -192,17 +185,11 @@ class MapManager(
             null
         )
 
-        BestEffortCleanupRunner.run(
-            { marcadorDestino?.remove() },
-            { marcadorDestino = null },
-            {
-                MapReleaseCleanup.run(
-                    detachSurface = { surfaceController.detachCurrentMap() },
-                    releaseCamera = { cameraController.release() },
-                    releaseOverlay = { radarCoordinator.release() },
-                    releaseSurface = { surfaceController.release() }
-                )?.let { throw it }
-            }
+        MapReleaseCleanup.run(
+            detachSurface = { surfaceController.detachCurrentMap() },
+            releaseCamera = { cameraController.release() },
+            releaseOverlay = { radarCoordinator.release() },
+            releaseSurface = { surfaceController.release() }
         )?.let { failure ->
             MapDiagnostics.markError("MapManager release: ${failure.javaClass.simpleName}")
             Log.e(TAG, "Fallo al liberar MapManager", failure)
@@ -258,25 +245,4 @@ class MapManager(
     fun zoomIn() = cameraController.zoomIn()
 
     fun zoomOut() = cameraController.zoomOut()
-
-    fun buscar(consulta: String) {
-        try {
-            val uri    = Uri.parse("geo:0,0?q=${Uri.encode(consulta)}")
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                setPackage("com.google.android.apps.maps")
-            }
-            val target = if (intent.resolveActivity(context.packageManager) != null) intent
-            else Intent(Intent.ACTION_VIEW, uri)
-            context.startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            onNavegacion?.invoke("Calculando...", consulta)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error abriendo Maps: $e")
-        }
-    }
-
-    fun limpiarBusqueda() {
-        marcadorDestino?.remove()
-        marcadorDestino = null
-        cameraController.centerOnCurrentLocation()
-    }
 }

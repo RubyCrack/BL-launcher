@@ -24,4 +24,35 @@ class MapCameraControllerContractTest {
         assertFalse(text.contains("ProfilePrefsManager"))
         assertFalse(text.contains("MapRadarCoordinator"))
     }
+
+    @Test
+    fun releaseRunsBestEffortCleanupAfterClosingTheController() {
+        val text = source.readText()
+        val release = text.substringAfter("fun release()")
+            .substringBefore("private fun procesarTickGpsEnMain")
+
+        assertTrue(release.contains("released.compareAndSet(false, true)"))
+        assertTrue(release.contains("MapCameraReleaseCleanup.run("))
+        assertTrue(release.contains("releaseMarkerMotion = { markerMotionController.release() }"))
+        assertTrue(release.contains("releaseGpsUpdates = { gpsUpdateCoordinator.release() }"))
+        assertTrue(release.contains("clearMapAttachment = { mapAttachment.clear() }"))
+        assertTrue(release.contains("clearCameraState = {"))
+        assertTrue(release.contains("?.let { throw it }"))
+    }
+
+    @Test
+    fun gpsUpdatesKeepOneScalarSnapshotForCoalescedDelivery() {
+        val text = source.readText()
+        val snapshot = text.substringAfter("private data class GpsSnapshot(")
+            .substringBefore("\n    )")
+
+        assertTrue(snapshot.contains("val lat: Double"))
+        assertTrue(snapshot.contains("val lng: Double"))
+        assertTrue(snapshot.contains("val tieneBearing: Boolean"))
+        assertTrue(snapshot.contains("val bearingGps: Float"))
+        assertTrue(snapshot.contains("val speedMps: Float"))
+        assertTrue(text.contains("speedMps = if (location.hasSpeed()) location.speed else 0f"))
+        assertTrue(text.contains("MapGpsUpdateCoordinator<GpsSnapshot>("))
+        assertFalse(text.contains("Location(location)"))
+    }
 }

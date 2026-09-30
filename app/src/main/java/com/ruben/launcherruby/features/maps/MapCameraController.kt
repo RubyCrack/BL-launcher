@@ -15,14 +15,6 @@ import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
-internal data class MapProcessedFix(
-    val location: Location,
-    val latitude: Double,
-    val longitude: Double,
-    val bearingDegrees: Float?,
-    val speedKmh: Float
-)
-
 internal class MapAttachmentGate<T : Any> {
     private var attached = WeakReference<T>(null)
 
@@ -45,9 +37,7 @@ internal class MapAttachmentGate<T : Any> {
 
 /** Owns the GPS-to-marker-and-camera runtime independently from the map surface. */
 internal class MapCameraController(
-    private val onProcessedFix: (MapProcessedFix) -> Unit,
     onAutoCenterPausedChanged: (Boolean) -> Unit,
-    private val canFollowCamera: () -> Boolean,
     private val uiHandler: Handler = Handler(Looper.getMainLooper())
 ) {
     private companion object {
@@ -64,11 +54,11 @@ internal class MapCameraController(
     }
 
     private data class GpsSnapshot(
-        val location: Location,
         val lat: Double,
         val lng: Double,
         val tieneBearing: Boolean,
         val bearingGps: Float,
+        val speedMps: Float,
         val ahoraMs: Long
     )
 
@@ -114,7 +104,7 @@ internal class MapCameraController(
     private val markerMotionController = MapMarkerMotionController(
         markerFactory = GoogleMapMarkerFactory(::currentMap),
         positionController = positionController,
-        shouldFollowCamera = { canFollowCamera() && !isAutoCenterPaused() },
+        shouldFollowCamera = { !isAutoCenterPaused() },
         onInitialPosition = ::actualizarCamaraEnVivo,
         onCameraFrame = ::moverCamaraSiNecesario,
         movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,
@@ -125,11 +115,11 @@ internal class MapCameraController(
         deliver = { snapshot ->
             if (!released.get()) {
                 procesarTickGpsEnMain(
-                    snapshot.location,
                     snapshot.lat,
                     snapshot.lng,
                     snapshot.tieneBearing,
                     snapshot.bearingGps,
+                    snapshot.speedMps,
                     snapshot.ahoraMs
                 )
             }
@@ -156,11 +146,11 @@ internal class MapCameraController(
 
         gpsUpdateCoordinator.submit(
             GpsSnapshot(
-                location = Location(location),
                 lat = location.latitude,
                 lng = location.longitude,
                 tieneBearing = location.hasBearing() && location.speed > 0.5f,
                 bearingGps = location.bearing,
+                speedMps = if (location.hasSpeed()) location.speed else 0f,
                 // All time deltas use the monotonic clock; wall time can jump after boot.
                 ahoraMs = SystemClock.elapsedRealtime()
             )
@@ -197,28 +187,31 @@ internal class MapCameraController(
 
     fun release() {
         if (!released.compareAndSet(false, true)) return
-        uiHandler.removeCallbacks(autoCenterResumeRunnable)
-        autoCenterCoordinator.release()
-        markerMotionController.release()
-        headingReliabilityLatch.reset()
-        gpsUpdateCoordinator.release()
-        uiHandler.removeCallbacksAndMessages(null)
-        mapAttachment.clear()
-        miUbicacion = null
-        ultimaCamaraPosicion = null
-        ultimoCamaraBearing = -1f
-        ultimaVelocidadMps = 0f
+        MapCameraReleaseCleanup.run(
+            removeAutoCenterCallback = { uiHandler.removeCallbacks(autoCenterResumeRunnable) },
+            releaseAutoCenter = { autoCenterCoordinator.release() },
+            releaseMarkerMotion = { markerMotionController.release() },
+            resetHeadingReliability = { headingReliabilityLatch.reset() },
+            releaseGpsUpdates = { gpsUpdateCoordinator.release() },
+            removeHandlerCallbacks = { uiHandler.removeCallbacksAndMessages(null) },
+            clearMapAttachment = { mapAttachment.clear() },
+            clearCameraState = {
+                miUbicacion = null
+                ultimaCamaraPosicion = null
+                ultimoCamaraBearing = -1f
+                ultimaVelocidadMps = 0f
+            }
+        )?.let { throw it }
     }
 
     private fun procesarTickGpsEnMain(
-        location: Location,
         nuevoLat: Double,
         nuevoLng: Double,
         tieneBearing: Boolean,
         bearingGps: Float,
+        velocidadGps: Float,
         ahoraMs: Long
     ) {
-        val velocidadGps = if (location.hasSpeed()) location.speed else 0f
         val gpsSpeedKmh = velocidadGps * MPS_TO_KMH
         val distanciaInferida = calcularDistanciaDesdeUltimaPosicion(nuevoLat, nuevoLng)
         positionController.resolveTick(ahoraMs, velocidadGps, distanciaInferida)
@@ -248,10 +241,7 @@ internal class MapCameraController(
         if (profileUpdate == MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE) {
             cameraDiagnostics.cameraProfileChanged(profile, gpsSpeedKmh, ultimaVelocidadMps * MPS_TO_KMH)
         }
-        if (
-            profileUpdate == MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE &&
-            canFollowCamera()
-        ) {
+        if (profileUpdate == MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE) {
             val revisionBeforeForcedUpdate = cameraMoveRevision
             actualizarCamaraEnVivo(nuevaPosicion, ultimoBearing, profile)
             if (cameraMoveRevision != revisionBeforeForcedUpdate) {
@@ -262,16 +252,6 @@ internal class MapCameraController(
                 positionController.recordCameraFollowFrame(ahoraMs)
             }
         }
-
-        onProcessedFix(
-            MapProcessedFix(
-                location = Location(location),
-                latitude = nuevoLat,
-                longitude = nuevoLng,
-                bearingDegrees = bearingGps.takeIf { tieneBearing },
-                speedKmh = ultimaVelocidadMps * MPS_TO_KMH
-            )
-        )
     }
 
     private fun calcularDistanciaDesdeUltimaPosicion(nuevoLat: Double, nuevoLng: Double): Float {
