@@ -221,22 +221,30 @@ internal class MapMarkerMotionController(
     }
 
     fun release() {
-        animator.release()
-        marker?.remove()
-        marker = null
-        icon = null
-        from = null
-        target = null
-        clearRenderedState()
+        BestEffortCleanupRunner.run(
+            { animator.release() },
+            { marker?.remove() },
+            {
+                marker = null
+                icon = null
+                from = null
+                target = null
+                clearRenderedState()
+            }
+        )?.let { throw it }
     }
 
     fun detachMap() {
-        animator.cancel()
-        marker?.remove()
-        marker = null
-        from = null
-        target = null
-        clearRenderedState()
+        BestEffortCleanupRunner.run(
+            { animator.cancel() },
+            { marker?.remove() },
+            {
+                marker = null
+                from = null
+                target = null
+                clearRenderedState()
+            }
+        )?.let { throw it }
     }
 
     private fun clearRenderedState() {

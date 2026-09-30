@@ -6,6 +6,40 @@ import org.junit.Test
 
 class MapReleaseCleanupTest {
     @Test
+    fun `camera release clears later owners after an earlier failure`() {
+        val attempted = mutableListOf<String>()
+        val first = IllegalStateException("marker")
+        val second = IllegalArgumentException("handler")
+
+        val failure = MapCameraReleaseCleanup.run(
+            removeAutoCenterCallback = { attempted += "auto-center callback" },
+            releaseAutoCenter = { attempted += "auto-center" },
+            releaseMarkerMotion = { attempted += "marker"; throw first },
+            resetHeadingReliability = { attempted += "heading" },
+            releaseGpsUpdates = { attempted += "gps" },
+            removeHandlerCallbacks = { attempted += "handler"; throw second },
+            clearMapAttachment = { attempted += "map attachment" },
+            clearCameraState = { attempted += "camera state" }
+        )
+
+        assertEquals(
+            listOf(
+                "auto-center callback",
+                "auto-center",
+                "marker",
+                "heading",
+                "gps",
+                "handler",
+                "map attachment",
+                "camera state"
+            ),
+            attempted
+        )
+        assertSame(first, failure)
+        assertEquals(listOf(second), failure?.suppressed?.toList())
+    }
+
+    @Test
     fun `map consumer detachment reaches overlay after camera failure`() {
         val attempted = mutableListOf<String>()
         val first = IllegalStateException("camera")

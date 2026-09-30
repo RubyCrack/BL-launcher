@@ -6,7 +6,9 @@ import com.google.android.gms.dynamic.IObjectWrapper
 import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -73,6 +75,61 @@ class MapMarkerMotionControllerTest {
         assertFalse(harness.animator.released)
     }
 
+    @Test
+    fun releaseClearsOwnedReferencesAfterAnimatorAndMarkerFailures() {
+        val harness = MotionHarness()
+        val icon = bitmapDescriptor()
+        harness.controller.setIcon(icon)
+        harness.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        val originalMarker = harness.markers.single()
+        harness.animator.throwOnRelease = true
+        originalMarker.throwOnRemove = true
+
+        val failure = assertThrows(IllegalStateException::class.java) {
+            harness.controller.release()
+        }
+
+        assertEquals("animator release", failure.message)
+        assertEquals(listOf("marker remove"), failure.suppressed.map { it.message })
+        assertEquals(1, originalMarker.removeCount)
+
+        harness.animator.throwOnRelease = false
+        originalMarker.throwOnRemove = false
+        harness.controller.detachMap()
+        harness.controller.update(MOVED_POSITION, 0f, MOVING_SPEED_MPS, 950L)
+
+        assertEquals(2, harness.markers.size)
+        assertEquals(1, originalMarker.removeCount)
+        assertNull(harness.createdIcons.last())
+    }
+
+    @Test
+    fun detachClearsOwnedReferencesAfterAnimatorAndMarkerFailuresAndKeepsIcon() {
+        val harness = MotionHarness()
+        val icon = bitmapDescriptor()
+        harness.controller.setIcon(icon)
+        harness.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        val originalMarker = harness.markers.single()
+        harness.animator.throwOnCancel = true
+        originalMarker.throwOnRemove = true
+
+        val failure = assertThrows(IllegalStateException::class.java) {
+            harness.controller.detachMap()
+        }
+
+        assertEquals("animator cancel", failure.message)
+        assertEquals(listOf("marker remove"), failure.suppressed.map { it.message })
+        assertEquals(1, originalMarker.removeCount)
+
+        harness.animator.throwOnCancel = false
+        originalMarker.throwOnRemove = false
+        harness.controller.update(MOVED_POSITION, 0f, MOVING_SPEED_MPS, 950L)
+
+        assertEquals(2, harness.markers.size)
+        assertEquals(1, originalMarker.removeCount)
+        assertSame(icon, harness.createdIcons.last())
+    }
+
     private class MotionHarness {
         var followCamera = true
         var cameraFrameRendered = false
@@ -102,11 +159,15 @@ class MapMarkerMotionControllerTest {
 
     private class FakeMarkerHandle : MapMarkerHandle {
         var removed = false
+        var removeCount = 0
+        var throwOnRemove = false
         override var position: LatLng = POSITION
         override var rotation: Float = 0f
         override fun setIcon(icon: BitmapDescriptor) = Unit
         override fun remove() {
+            removeCount++
             removed = true
+            if (throwOnRemove) throw IllegalStateException("marker remove")
         }
     }
 
@@ -117,6 +178,8 @@ class MapMarkerMotionControllerTest {
         private var onCancel: () -> Unit = {}
         var cancelCount = 0
         var released = false
+        var throwOnCancel = false
+        var throwOnRelease = false
 
         fun attach(onFrame: (Float) -> Unit, onEnd: () -> Unit, onCancel: () -> Unit) {
             this.onFrame = onFrame
@@ -129,9 +192,11 @@ class MapMarkerMotionControllerTest {
         override fun cancel() {
             cancelCount++
             onCancel()
+            if (throwOnCancel) throw IllegalStateException("animator cancel")
         }
         override fun release() {
             released = true
+            if (throwOnRelease) throw IllegalStateException("animator release")
         }
     }
 
