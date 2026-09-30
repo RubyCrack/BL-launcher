@@ -32,20 +32,6 @@ object ClassicCompassTapeResolver {
         CompassMarker(330, "330", isMajor = false, isNorth = false)
     )
 
-    data class VisibleItem(
-        val label: String,
-        val screenAngleDegrees: Float,
-        val alphaFraction: Float,
-        val isMajor: Boolean,
-        val isNorth: Boolean
-    )
-
-    data class VisibleTick(
-        val screenAngleDegrees: Float,
-        val alphaFraction: Float,
-        val isMajor: Boolean
-    )
-
     fun deltaDegrees(targetAngle: Float, currentBearing: Float): Float {
         var delta = (targetAngle - currentBearing) % 360f
         if (delta > 180f) delta -= 360f
@@ -53,45 +39,5 @@ object ClassicCompassTapeResolver {
         return delta
     }
 
-    fun resolveVisibleMarkers(currentBearing: Float): List<VisibleItem> {
-        val list = mutableListOf<VisibleItem>()
-        for (m in MARKERS) {
-            val delta = deltaDegrees(m.headingDegrees.toFloat(), currentBearing)
-            if (abs(delta) <= FOV_HALF_DEGREES) {
-                val screenAngle = TOP_ZENITH_DEGREES + delta
-                val normalizedAbs = abs(delta) / FOV_HALF_DEGREES
-                val alpha = (1f - normalizedAbs * normalizedAbs).coerceIn(0f, 1f)
-                list.add(
-                    VisibleItem(
-                        label = m.label,
-                        screenAngleDegrees = screenAngle,
-                        alphaFraction = alpha,
-                        isMajor = m.isMajor,
-                        isNorth = m.isNorth
-                    )
-                )
-            }
-        }
-        return list
-    }
 
-    fun resolveVisibleTicks(currentBearing: Float): List<VisibleTick> {
-        val list = mutableListOf<VisibleTick>()
-        for (deg in 0 until 360 step 10) {
-            val delta = deltaDegrees(deg.toFloat(), currentBearing)
-            if (abs(delta) <= FOV_HALF_DEGREES) {
-                val screenAngle = TOP_ZENITH_DEGREES + delta
-                val normalizedAbs = abs(delta) / FOV_HALF_DEGREES
-                val alpha = (1f - normalizedAbs * normalizedAbs).coerceIn(0f, 1f)
-                list.add(
-                    VisibleTick(
-                        screenAngleDegrees = screenAngle,
-                        alphaFraction = alpha,
-                        isMajor = (deg % 30 == 0)
-                    )
-                )
-            }
-        }
-        return list
-    }
 }
