@@ -53,9 +53,6 @@ class SettingsUiStyler(
         return controls.themeChipTextColor(active, lightTheme)
     }
 
-    fun updateThemeChip(chip: TextView, theme: String, lightTheme: Boolean) {
-        controls.updateThemeChip(chip, theme, lightTheme)
-    }
 
     fun sectionTabTextColor(active: Boolean): Int {
         return controls.sectionTabTextColor(active)

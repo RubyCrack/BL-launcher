@@ -42,6 +42,28 @@ internal object MapConsumerDetachCleanup {
     )
 }
 
+internal object MapCameraReleaseCleanup {
+    fun run(
+        removeAutoCenterCallback: () -> Unit,
+        releaseAutoCenter: () -> Unit,
+        releaseMarkerMotion: () -> Unit,
+        resetHeadingReliability: () -> Unit,
+        releaseGpsUpdates: () -> Unit,
+        removeHandlerCallbacks: () -> Unit,
+        clearMapAttachment: () -> Unit,
+        clearCameraState: () -> Unit
+    ): Throwable? = BestEffortCleanupRunner.run(
+        removeAutoCenterCallback,
+        releaseAutoCenter,
+        releaseMarkerMotion,
+        resetHeadingReliability,
+        releaseGpsUpdates,
+        removeHandlerCallbacks,
+        clearMapAttachment,
+        clearCameraState
+    )
+}
+
 internal object MapSurfaceReleaseCleanup {
     fun run(
         detachMap: () -> Unit,

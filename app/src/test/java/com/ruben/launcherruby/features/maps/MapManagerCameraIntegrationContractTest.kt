@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.features.maps
 
 import java.io.File
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,18 +22,21 @@ class MapManagerCameraIntegrationContractTest {
     }
 
     @Test
-    fun searchMarkerBlocksBothCameraFollowPathsThroughNarrowCallback() {
+    fun autoCenterPauseGatesMarkerAndForcedCameraFollowing() {
         assertTrue(
-            Regex("canFollowCamera\\s*=\\s*\\{\\s*marcadorDestino\\s*==\\s*null\\s*}")
-                .containsMatchIn(source)
+            source.contains("onGesture = { cameraController.pauseAutoCenter(SystemClock.elapsedRealtime()) }")
         )
-        assertTrue(cameraSource.contains("private val canFollowCamera: () -> Boolean"))
-        assertEquals(2, Regex("canFollowCamera\\(\\)").findAll(cameraSource).count())
+        assertTrue(cameraSource.contains("shouldFollowCamera = { !isAutoCenterPaused() }"))
+        assertFalse(source.contains("marcadorDestino"))
+        assertFalse(cameraSource.contains("canFollowCamera"))
 
         val forcedUpdate = cameraSource.substringAfter(
             "profileUpdate == MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE"
-        ).substringBefore("onProcessedFix(")
-        assertTrue(forcedUpdate.contains("canFollowCamera()"))
+        ).substringBefore("private fun calcularDistanciaDesdeUltimaPosicion")
+        assertTrue(forcedUpdate.contains("actualizarCamaraEnVivo(nuevaPosicion, ultimoBearing, profile)"))
+
+        val liveCameraUpdate = cameraSource.substringAfter("private fun actualizarCamaraEnVivo(\n        posicion: LatLng,")
+        assertTrue(liveCameraUpdate.substringBefore("val target =").contains("if (isAutoCenterPaused()) return false"))
     }
 
     @Test
@@ -48,8 +50,6 @@ class MapManagerCameraIntegrationContractTest {
         assertTrue(surfaceReleaseIndex >= 0)
         assertTrue(release.contains("liberado.compareAndSet(false, true)"))
         assertTrue(release.contains("instanciaActiva.compareAndSet("))
-        assertTrue(release.contains("marcadorDestino?.remove()"))
-        assertTrue(release.contains("marcadorDestino = null"))
         assertTrue(release.contains("MapReleaseCleanup.run("))
         assertTrue(detachIndex < release.indexOf("cameraController.release()"))
         assertTrue(detachIndex < release.indexOf("radarCoordinator.release()"))

@@ -5,8 +5,6 @@ internal enum class MapCameraProfileUpdateDecision {
     CAMERA_FRAME_HANDLES_CHANGE,
     FORCE_CAMERA_UPDATE;
 
-    val profileChanged: Boolean
-        get() = this != UNCHANGED
 }
 
 /** Bounds profile-only camera refreshes to one update per quantized transition. */

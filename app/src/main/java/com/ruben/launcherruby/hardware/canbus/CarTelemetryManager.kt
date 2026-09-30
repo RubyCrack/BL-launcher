@@ -516,8 +516,6 @@ class CarTelemetryManager(
         )
     }
 
-    fun dumpTelemetryState() { /* ... */ }
-
     private fun allowsTorque(): Boolean =
         telemetrySource.let { it == SOURCE_AUTO || it == SOURCE_TORQUE }
 

@@ -217,21 +217,3 @@ class NavigationNotificationCoordinator {
         const val MALFORMED_GRACE_MS = 15_000L
     }
 }
-
-class NavigationNotificationOwnership {
-    private var ownerKey: String? = null
-
-    fun claim(notificationKey: String) {
-        ownerKey = notificationKey
-    }
-
-    fun releaseIfOwned(notificationKey: String): Boolean {
-        if (notificationKey != ownerKey) return false
-        ownerKey = null
-        return true
-    }
-
-    fun clear() {
-        ownerKey = null
-    }
-}

@@ -69,6 +69,8 @@ class HomeCardDashboardController(
         views.btnShuffle = binding.btnShuffle
         views.btnRepeat = binding.btnRepeat
         views.txtThermalWarningGlobal = binding.root.findViewById(R.id.txtThermalWarningGlobal)
+        views.txtVelocidad = binding.txtVelocidad
+        views.txtKmh = binding.txtKmh
         views.stubMapView = binding.stubMapView
         binding.weatherWidget.setOnClickListener { onWeatherRefresh() }
     }
@@ -79,8 +81,8 @@ class HomeCardDashboardController(
         mapContentInflated = true
 
         val root = binding.root
-        views.txtVelocidad = root.findViewById(R.id.txtVelocidad)
-        views.txtKmh = root.findViewById(R.id.txtKmh)
+        views.txtVelocidad = views.txtVelocidad ?: root.findViewById(R.id.txtVelocidad)
+        views.txtKmh = views.txtKmh ?: root.findViewById(R.id.txtKmh)
         views.iconGps = root.findViewById(R.id.iconGps)
         views.iconBluetooth = root.findViewById(R.id.iconBluetooth)
         views.navInfoCard = root.findViewById(R.id.navInfoCard)

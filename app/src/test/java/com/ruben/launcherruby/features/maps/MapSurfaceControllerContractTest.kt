@@ -71,4 +71,24 @@ class MapSurfaceControllerContractTest {
         assertTrue(attachIndex < loadCarIconIndex)
         assertTrue(loadCarIconIndex < loadedCallbackIndex)
     }
+
+    @Test
+    fun setupFailureClearsCandidateListenersEvenBeforeMapPublication() {
+        val catchBlock = source.readText()
+            .substringAfter("} catch (error: Throwable) {")
+            .substringBefore("MapDiagnostics.markFatalError(\"Map ready config:")
+
+        val ownershipCaptureIndex = catchBlock.indexOf("val ownsAttachment = attachedMap === map")
+        val identityClearIndex = catchBlock.indexOf("if (ownsAttachment) attachedMap = null")
+        val listenerCleanupIndex = catchBlock.indexOf("{ clearMapListeners(map) }")
+        val detachIndex = catchBlock.indexOf(
+            "{ if (mapPublished && ownsAttachment) onMapDetached(map) }"
+        )
+
+        assertTrue(ownershipCaptureIndex >= 0)
+        assertTrue(identityClearIndex > ownershipCaptureIndex)
+        assertTrue(listenerCleanupIndex > identityClearIndex)
+        assertTrue(detachIndex > listenerCleanupIndex)
+        assertFalse(catchBlock.substringBefore("{ clearMapListeners(map) }").contains("if (ownsAttachment) {"))
+    }
 }

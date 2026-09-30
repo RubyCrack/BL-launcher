@@ -36,12 +36,6 @@ object HomeTelemetryFormatter {
         return String.format(Locale.US, "%d:%02d", hours, minutes)
     }
 
-    fun intValueOrZero(value: Int): Float =
-        if (isKnownTelemetry(value)) value.toFloat() else 0f
-
-    fun floatValueOrZero(value: Float): Float =
-        if (isUnknownTelemetry(value)) 0f else value
-
     // Variantes que devuelven NaN para "sin dato": el gauge lo pinta como "--" en vez de fijar el
     // valor desconocido al mínimo de la escala (p.ej. aceite→40°C, voltaje→10V).
     fun intValueOrNaN(value: Int): Float =

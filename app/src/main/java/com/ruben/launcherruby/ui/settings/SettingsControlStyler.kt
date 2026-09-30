@@ -124,14 +124,6 @@ internal class SettingsControlStyler(
         }
     }
 
-    fun updateThemeChip(chip: TextView, theme: String, lightTheme: Boolean) {
-        val current = chip.tag == theme || chip.text == theme
-        chip.setTextColor(themeChipTextColor(current, lightTheme))
-        (chip.background as? GradientDrawable)?.apply {
-            applyThemeChipBackground(current, lightTheme)
-        }
-    }
-
     fun sectionTabTextColor(active: Boolean): Int {
         val palette = activePalette()
         return when {
@@ -392,24 +384,6 @@ internal class SettingsControlStyler(
 
     internal fun styleDivider(view: View, lightTheme: Boolean) {
         view.setBackgroundColor(if (lightTheme) LIGHT_DIVIDER else DARK_DIVIDER)
-    }
-
-    private fun GradientDrawable.applyThemeChipBackground(current: Boolean, lightTheme: Boolean) {
-        val palette = SettingsPalettePolicy.forTheme(if (lightTheme) "Light" else null)
-        if (current) {
-            setColor(palette?.selectedSurface ?: Color.BLACK)
-            setStroke(
-                if (palette != null) CHIP_STROKE_LIGHT_WIDTH else CHIP_STROKE_ACTIVE_WIDTH,
-                palette?.cardStroke ?: Color.WHITE
-            )
-            return
-        }
-
-        setColor(palette?.controlSurface ?: DARK_CHIP_BG)
-        setStroke(
-            if (palette != null) CHIP_STROKE_LIGHT_WIDTH else 0,
-            palette?.cardStroke ?: Color.TRANSPARENT
-        )
     }
 
     private fun roundedSurface(color: Int, radiusDp: Int, strokeColor: Int? = null) =

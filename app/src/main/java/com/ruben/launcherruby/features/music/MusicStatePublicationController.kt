@@ -14,7 +14,6 @@ internal class MusicStatePublicationController(
     private val publicationLock: Any,
     private val currentGeneration: () -> Long,
     private val stateSink: MutableStateFlow<MusicManager.MusicState>,
-    private val artworkSink: MutableStateFlow<android.graphics.Bitmap?>,
     private val publicationSink: MutableStateFlow<MusicArtworkPublication>,
     private val applyOptimism: (MusicManager.MusicState) -> MusicManager.MusicState,
     private val logMetadataTransition: (String, MetadataOrigin, PlaybackStatus) -> Unit
@@ -32,7 +31,6 @@ internal class MusicStatePublicationController(
             // Consumers react to artwork and read state.value, so state must be updated first.
             val publishedState = applyOptimism(result.state)
             stateSink.value = publishedState
-            artworkSink.value = result.caratula
             publishArtwork(packageName, publishedState, result.caratula)
             logMetadataTransition(packageName, publishedState.metadataOrigin, publishedState.playbackStatus)
         }
@@ -48,7 +46,6 @@ internal class MusicStatePublicationController(
 
             val publishedState = applyOptimism(state)
             stateSink.value = publishedState
-            artworkSink.value = null
             publishArtwork(packageName, publishedState, null)
             logMetadataTransition(packageName, publishedState.metadataOrigin, publishedState.playbackStatus)
         }
@@ -61,7 +58,6 @@ internal class MusicStatePublicationController(
         synchronized(publicationLock) {
             if (generation != currentGeneration()) return
             stateSink.value = state
-            artworkSink.value = null
             publishArtwork(state.paqueteApp, state, null)
         }
     }
@@ -70,7 +66,6 @@ internal class MusicStatePublicationController(
         synchronized(publicationLock) {
             val state = MusicManager.MusicState()
             stateSink.value = state
-            artworkSink.value = null
             publishArtwork("", state, null)
         }
     }

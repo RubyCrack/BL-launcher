@@ -150,13 +150,12 @@ internal class MapSurfaceController(
             }
             startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
         } catch (error: Throwable) {
-            if (attachedMap === map) {
-                attachedMap = null
-                BestEffortCleanupRunner.run(
-                    { clearMapListeners(map) },
-                    { if (mapPublished) onMapDetached(map) }
-                )?.takeIf { it !== error }?.let(error::addSuppressed)
-            }
+            val ownsAttachment = attachedMap === map
+            if (ownsAttachment) attachedMap = null
+            BestEffortCleanupRunner.run(
+                { clearMapListeners(map) },
+                { if (mapPublished && ownsAttachment) onMapDetached(map) }
+            )?.takeIf { it !== error }?.let(error::addSuppressed)
             MapDiagnostics.markFatalError("Map ready config: ${error.javaClass.simpleName}")
             startupPhaseEmitter.fail(error)
             Log.e(TAG, "No se pudo configurar GoogleMap", error)

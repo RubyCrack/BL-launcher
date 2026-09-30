@@ -197,8 +197,8 @@ internal class AndroidHomeThemeMotionPort(
         val colors = ThemeManager.getThemeColors(theme)
         classicDashboard()?.let { dashboard ->
             dashboard.applyThemeColors(colors.primary, colors.secondary, colors.accent)
-            applyProgressColor(colors.accent)
         }
+        applyProgressColor(colors.accent)
         views.animatedBackground?.visibility =
             if (animatedBackgroundEnabled) View.VISIBLE else View.GONE
         notifyMapThemeChanged()
