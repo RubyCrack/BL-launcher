@@ -113,17 +113,7 @@ object JancarCanBusClient {
                 .ifBlank { "none" }
         }
 
-        fun changesFrom(previous: CabinSnapshot): String {
-            if (!previous.hasKnownOpening()) return "initial"
-            return aperturas().zip(previous.aperturas())
-                .filter { (current, old) ->
-                    current.third != UNKNOWN_INT && old.third != UNKNOWN_INT && current.third != old.third
-                }
-                .joinToString("+") { (current, old) ->
-                    "${current.first}:${old.third}->${current.third}"
-                }
-                .ifBlank { "none" }
-        }
+
 
     }
 

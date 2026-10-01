@@ -65,7 +65,7 @@ class SafeRouteBadgeBoundsTest {
         val badge = SafeRouteBadgeBounds.resolve(300f, 110f, density, compact = true)
 
         assertTrue(text.right < badge.centerX - badge.halfWidth)
-        assertFalse(text.intersects(badge))
+
         assertEquals(8f, badge.centerX - badge.halfWidth - text.right, 0.001f)
     }
 

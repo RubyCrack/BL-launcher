@@ -481,9 +481,6 @@ internal data class SafeRouteCompactTextLayout(
     val right: Float,
     val maxWidth: Float
 ) {
-    fun intersects(badge: SafeRouteBadgeBounds): Boolean =
-        left < badge.centerX + badge.halfWidth &&
-            right > badge.centerX - badge.halfWidth
 
     companion object {
         private const val BADGE_GAP_DP = 8f

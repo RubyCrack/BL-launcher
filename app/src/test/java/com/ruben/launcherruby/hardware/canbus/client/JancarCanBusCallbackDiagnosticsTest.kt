@@ -5,26 +5,7 @@ import org.junit.Test
 
 class JancarCanBusCallbackDiagnosticsTest {
 
-    @Test fun cabinChanges_nameEveryOpeningTransition() {
-        val before = JancarCanBusClient.CabinSnapshot(
-            frontLeftDoor = 0,
-            frontRightDoor = 0,
-            rearLeftDoor = 0,
-            rearRightDoor = 0,
-            trunk = 0,
-            bonnet = 0
-        )
-        val after = before.copy(
-            rearLeftDoor = 1,
-            trunk = 1,
-            bonnet = 1
-        )
 
-        assertEquals(
-            "rearLeftDoor:0->1+trunk:0->1+bonnet:0->1",
-            after.changesFrom(before)
-        )
-    }
 
     @Test fun diagnosticLines_ordenaCallbacksYMarcaAusenciaDeEventos() {
         val diagnostics = JancarCanBusClient.CallbackDiagnostics(
