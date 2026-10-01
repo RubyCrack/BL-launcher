@@ -137,11 +137,18 @@ class HomeAutoLaunchController(
         } else {
             "auto_resume_ready"
         }
-        scheduleReturnAfterDelay(
-            delayMs = AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS,
-            priority = AutoResumeReturnPolicy.Priority.READINESS,
-            reason = reason
-        )
+
+        if (android.provider.Settings.canDrawOverlays(appContext)) {
+            cancelPendingReturn()
+            val serviceIntent = Intent(appContext, com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeOverlayService::class.java)
+            appContext.startService(serviceIntent)
+        } else {
+            scheduleReturnAfterDelay(
+                delayMs = AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS,
+                priority = AutoResumeReturnPolicy.Priority.READINESS,
+                reason = reason
+            )
+        }
     }
 
     private fun resolveLaunchablePackage(packageName: String?): String? =
