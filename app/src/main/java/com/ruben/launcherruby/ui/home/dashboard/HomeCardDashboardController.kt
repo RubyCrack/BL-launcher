@@ -76,7 +76,7 @@ class HomeCardDashboardController(
     }
 
     fun inflateMapContent(): Boolean {
-        if (!HomeCardMapInflationGate.shouldInflate(mapContentInflated)) return false
+        if (mapContentInflated) return false
         binding.stubMapView.inflate()
         mapContentInflated = true
 
@@ -112,7 +112,7 @@ class HomeCardDashboardController(
             binding.rpmWidget.strokeColor = state.rpmBorderColor
             cachedRpmBorderColor = state.rpmBorderColor
         }
-        if (HomeCardTachoUpdateGate.shouldUpdate(nowMs, lastTachoUpdateMs, TACHO_REFRESH_MS)) {
+        if (nowMs - lastTachoUpdateMs >= TACHO_REFRESH_MS) {
             binding.tachoViewCard.setRpm(state.rpm)
             lastTachoUpdateMs = nowMs
         }
