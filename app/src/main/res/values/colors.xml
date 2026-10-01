@@ -1,18 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="text_secondary">#AAAAAA</color>
-    <color name="borde_perfil_default">#FFFFFF</color>
-    <color name="transparent">#00000000</color>
 
-    <color name="black">#000000</color>
-    <color name="white">#FFFFFF</color>
     <!-- Fondo de ventana SOLO durante el arranque de HomeActivity (igual tono que el splash) para
          evitar la ventana en blanco mientras onCreate infla el mapa GMS. Se limpia tras el primer
          frame. -->
     <color name="home_launch_bg">#1A1A1A</color>
-    <color name="overlay_noche">#66000000</color>
-    <color name="vibrant_default">#1A1A2E</color>
-    <color name="vibrant_dimmed">#0A0A12</color>
+
 
     <!-- Classic instrument dashboard: fixed dark shell, independent from runtime themes. -->
     <color name="classic_root">#050505</color>

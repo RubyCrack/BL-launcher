@@ -11,11 +11,8 @@
     <string name="music_canvas_waiting_background">Canvas en espera: selecciona Música y Gradiente.</string>
     <string name="music_canvas_paused_motion">Canvas pausado por Movimiento. Activa Canvas en Apariencia &gt; Efectos.</string>
 
-    <string name="titulo_quien_conduce">¿Quién está conduciendo?</string>
-    <string name="admin_perfiles_btn">ADMIN. PERFILES</string>
     <string name="nombre_papa_default">PERFIL 1</string>
     <string name="nombre_ruben_default">PERFIL 2</string>
-    <string name="txt_splash">BLACKBIRD</string>
 
     <string name="admin_perfiles">ADMINISTRAR PERFILES</string>
     <string name="btn_guardar">GUARDAR CAMBIOS</string>
@@ -23,11 +20,7 @@
 
     <string name="toast_vacios">Escribe ambos nombres para continuar</string>
     <string name="toast_guardados">¡Cambios guardados con éxito!</string>
-    <string name="error_launcher">Aplicación no encontrada:</string>
-    <string name="error_generic">Error al procesar la solicitud</string>
 
-    <string name="desc_papa">Perfil de Perfil 1</string>
-    <string name="desc_ruben">Perfil de Rubén</string>
     <string name="sin_reproduccion">Sin reproducción</string>
     <string name="music_buffering">Cargando...</string>
     <string name="music_paused">Pausado</string>
@@ -45,14 +38,7 @@
     <string name="radio_seeking">Buscando emisora...</string>
     <string name="music_access_required">Acceso multimedia</string>
     <string name="music_access_hint">Actívalo en Ajustes y Permisos</string>
-    <string name="app_no_instalada">La app «%1$s» no está instalada.</string>
     <string name="app_no_instalada_fallback">La app «%1$s» no está instalada. Abriendo BlackBird.</string>
-    <string name="permiso_gps_denegado">Permiso de GPS denegado</string>
-    <string name="esperando_musica">Esperando música...</string>
-    <string name="fuente_api">API</string>
-    <string name="app_no_encontrada">Aplicación no encontrada</string>
-    <string name="wifi_sin_redes">No se han encontrado redes Wi-Fi cercanas</string>
-    <string name="wifi_falta_permiso">Falta permiso de ubicación para ver redes</string>
     <string name="user_active_profile">Perfil activo</string>
     <string name="user_switch_profile">CAMBIAR A %1$s</string>
     <string name="perfil_cambiado">Perfil activo: %1$s</string>
