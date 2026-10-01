@@ -81,12 +81,17 @@ class AutoResumeOverlayService : Service() {
             y = 50 // small offset from top
         }
 
-        overlayView = LayoutInflater.from(this).inflate(R.layout.layout_auto_resume_overlay, null)
+        // CRITICAL BUG FIX: Services don't have UI themes. Using '?attr/' in XML will crash here.
+        // We must wrap the context with our app's theme before inflating.
+        val themedContext = android.view.ContextThemeWrapper(this, R.style.Theme_LauncherRuby)
+        overlayView = LayoutInflater.from(themedContext).inflate(R.layout.layout_auto_resume_overlay, null)
         
         overlayView?.let { view ->
+            // Enlarge touch target: clicking anywhere in the container triggers the action
+            val container = view.findViewById<View>(R.id.contentContainer)
             val btnAction = view.findViewById<ImageView>(R.id.btnAction)
             
-            btnAction.setOnClickListener {
+            container.setOnClickListener {
                 if (!isManualMode) {
                     switchToManualMode()
                 } else {
