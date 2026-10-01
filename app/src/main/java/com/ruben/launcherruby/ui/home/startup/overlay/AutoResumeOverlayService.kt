@@ -1,8 +1,10 @@
 package com.ruben.launcherruby.ui.home.startup.overlay
 
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.CountDownTimer
@@ -26,16 +28,41 @@ class AutoResumeOverlayService : Service() {
     private var isManualMode = false
     private val totalTimeMs = 5000L
 
+    // Receiver to catch physical Home button press
+    private val homeButtonReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_CLOSE_SYSTEM_DIALOGS) {
+                stopSelf() // User pressed physical Home button, destroy overlay
+            }
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        showOverlay()
-        startCountdown()
+        val filter = IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+        registerReceiver(homeButtonReceiver, filter)
     }
 
-    private fun showOverlay() {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Reset state on every new auto-resume trigger
+        isManualMode = false
+        countDownTimer?.cancel()
+        
+        if (overlayView == null) {
+            createOverlayView()
+        } else {
+            // Reset UI if it was already showing
+            resetUI()
+        }
+        
+        startCountdown()
+        return START_NOT_STICKY
+    }
+
+    private fun createOverlayView() {
         val layoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -71,6 +98,15 @@ class AutoResumeOverlayService : Service() {
         }
     }
 
+    private fun resetUI() {
+        overlayView?.let { view ->
+            val progressBar = view.findViewById<ProgressBar>(R.id.progressBar)
+            val btnAction = view.findViewById<ImageView>(R.id.btnAction)
+            progressBar.visibility = View.VISIBLE
+            btnAction.setImageResource(android.R.drawable.ic_media_pause)
+        }
+    }
+
     private fun startCountdown() {
         val progressBar = overlayView?.findViewById<ProgressBar>(R.id.progressBar)
         val tvMessage = overlayView?.findViewById<TextView>(R.id.tvMessage)
@@ -80,7 +116,7 @@ class AutoResumeOverlayService : Service() {
                 val progress = ((millisUntilFinished.toFloat() / totalTimeMs) * 100).toInt()
                 progressBar?.progress = progress
                 val seconds = (millisUntilFinished / 1000) + 1
-                tvMessage?.text = "Volviendo al inicio en ${seconds}s"
+                tvMessage?.text = getString(R.string.auto_resume_returning, seconds)
             }
 
             override fun onFinish() {
@@ -101,8 +137,8 @@ class AutoResumeOverlayService : Service() {
             val btnAction = view.findViewById<ImageView>(R.id.btnAction)
 
             progressBar.visibility = View.GONE
-            tvMessage.text = "Volver al Launcher"
-            btnAction.setImageResource(android.R.drawable.ic_menu_revert) // using standard icon as fallback
+            tvMessage.text = getString(R.string.auto_resume_manual_return)
+            btnAction.setImageResource(android.R.drawable.ic_menu_revert)
         }
     }
 
@@ -116,6 +152,7 @@ class AutoResumeOverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        unregisterReceiver(homeButtonReceiver)
         countDownTimer?.cancel()
         overlayView?.let {
             if (it.isAttachedToWindow) {

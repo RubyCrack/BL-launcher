@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="auto_resume_returning">Volviendo al inicio en %1$ds</string>
+    <string name="auto_resume_manual_return">Volver al Launcher</string>
     <string name="app_name">BlackBird Launcher</string>
     <string name="optimize_memory">Liberar memoria</string>
     <string name="select_music_app">Seleccionar aplicación de música</string>

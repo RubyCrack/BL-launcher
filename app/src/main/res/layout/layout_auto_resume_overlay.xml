@@ -1,15 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/overlayRoot"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:layout_gravity="center_horizontal|top"
-    app:cardBackgroundColor="#CC000000"
-    app:cardCornerRadius="24dp"
-    app:cardElevation="8dp"
-    android:layout_marginTop="16dp">
+    app:cardBackgroundColor="#CC111111"
+    app:cardCornerRadius="16dp"
+    app:cardElevation="12dp"
+    android:layout_marginTop="24dp">
 
     <LinearLayout
         android:layout_width="wrap_content"
@@ -25,28 +24,32 @@
             android:gravity="center_vertical"
             android:paddingStart="24dp"
             android:paddingEnd="16dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp">
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp">
 
             <TextView
                 android:id="@+id/tvMessage"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Volviendo al inicio..."
-                android:textColor="#FFFFFF"
+                android:text="@string/auto_resume_returning"
+                android:textColor="#FF9800"
                 android:textSize="18sp"
                 android:textStyle="bold"
-                android:layout_marginEnd="16dp" />
+                android:layout_marginEnd="16dp"
+                android:shadowColor="#000000"
+                android:shadowDx="1"
+                android:shadowDy="1"
+                android:shadowRadius="2" />
 
             <ImageView
                 android:id="@+id/btnAction"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
                 android:padding="12dp"
                 android:src="@android:drawable/ic_media_pause"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Pausar"
-                app:tint="#FFFFFF" />
+                app:tint="#FF9800" />
 
         </LinearLayout>
 
@@ -54,13 +57,13 @@
             android:id="@+id/progressBar"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="4dp"
+            android:layout_height="6dp"
             android:layout_marginStart="24dp"
             android:layout_marginEnd="24dp"
-            android:layout_marginBottom="8dp"
+            android:layout_marginBottom="12dp"
             android:max="100"
             android:progress="100"
-            android:progressTint="#FF3333" />
+            android:progressTint="#FF9800" />
 
     </LinearLayout>
 
