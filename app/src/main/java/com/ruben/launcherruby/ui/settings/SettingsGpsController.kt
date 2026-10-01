@@ -99,7 +99,6 @@ class SettingsGpsController(
         binding.switchRadares.isChecked = profilePrefs.getBoolean(Prefs.Key.RADAR_ON, true)
         binding.switchRadares.setOnCheckedChangeListener { _, activo ->
             profilePrefs.putBoolean(Prefs.Key.RADAR_ON, activo)
-            MapManager.getInstancia()?.setRadaresActivos(activo)
         }
 
         // Fusión GPS+CAN (clave por perfil; HomeActivity la relee vía HomePrefsCache en onResume).

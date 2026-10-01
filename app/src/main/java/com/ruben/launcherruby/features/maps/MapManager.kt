@@ -150,16 +150,6 @@ class MapManager(
         surfaceController.setStylePreference(modo)
     }
 
-    /**
-     * Compatibility hook for Settings while runtime ownership moves to Home.
-     * Disabling clears the optional rendering surface; enabling waits for the
-     * next immutable runtime snapshot delivered through [updateRadarRecords].
-     */
-    @Deprecated("Radar enablement is owned by the headless runtime")
-    fun setRadaresActivos(activos: Boolean) {
-        if (!activos) radarCoordinator.updateRecords(emptyList())
-    }
-
     fun setCamaraCalmada(calmada: Boolean) {
         cameraController.setCalmMode(calmada)
     }
