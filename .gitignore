@@ -58,3 +58,8 @@ local.properties
 /docs/reverse_engineering/
 /PAQUETE_PLAN_OTA_CLAUDE.md
 /docs/GUIA_SOLUCION_CANBUS_Y_MODO_SLEEP.docx
+
+# Ephemeral audit and analysis scripts
+/*.py
+/delete_unused_files.sh
+

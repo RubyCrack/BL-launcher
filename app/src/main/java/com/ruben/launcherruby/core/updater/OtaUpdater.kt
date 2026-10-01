@@ -305,8 +305,8 @@ internal object OtaUpdater {
 
     fun installIntent(context: Context, file: File): Intent {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updater", file)
-        return Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
-            data = uri
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, false)
         }

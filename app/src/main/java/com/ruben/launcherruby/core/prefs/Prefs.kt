@@ -161,8 +161,7 @@ object Prefs {
 
         const val LAT_DEFAULT     = 40.4168f
         const val LON_DEFAULT     = -3.7038f
-        const val LAT_DEFAULT_STR_VALUE = "40.4168"
-        const val LON_DEFAULT_STR_VALUE = "-3.7038"
+
         const val UBICACION_NOM   = "Madrid, ES"
 
         // GPS a 1 Hz sin filtro de distancia: el chip GNSS emite NMEA a 1 Hz y el motor de fusión

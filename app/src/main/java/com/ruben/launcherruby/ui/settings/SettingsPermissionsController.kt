@@ -204,7 +204,7 @@ class SettingsPermissionsController(
 
     private fun hasUsageAccess(): Boolean {
         val appOps = activity.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        return appOps.checkOpNoThrow(
+        return appOps.unsafeCheckOpNoThrow(
             AppOpsManager.OPSTR_GET_USAGE_STATS,
             Process.myUid(),
             activity.packageName

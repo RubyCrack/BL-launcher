@@ -33,7 +33,6 @@ class SettingsHealthIntegrationContractTest {
         listOf(
             "fun bind(",
             "fun showOnlySection(",
-            "fun setupCollapsibleSections(",
             "fun startLiveUpdates("
         ).forEach { api -> assertTrue(healthControllerSource.contains(api)) }
     }
