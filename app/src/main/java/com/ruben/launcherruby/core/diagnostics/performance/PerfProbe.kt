@@ -27,6 +27,8 @@ import androidx.lifecycle.LifecycleOwner
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
+import com.ruben.launcherruby.core.thermal.ThermalWatchdogDiagnostics
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportDestination
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportResult
@@ -139,14 +141,19 @@ object PerfProbe {
     private var sessionRefreshRateHz = 60f
     private var sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(60f)
     private var sessionFrameStats = FrameStatsAccumulator(sessionFrameBudgetNanos)
+    @Volatile private var sessionFrameDiagnostics = PerformanceFrameDiagnostics(sessionFrameBudgetNanos)
     private val settingsFrameLoadMonitor = SettingsFrameLoadMonitor()
 
     private class Sample(
         val elapsedMs: Long, val javaUsedKb: Long, val javaMaxKb: Long,
         val nativeKb: Long, val pssKb: Long, val gcDelta: Long,
         val cpuJiffies: Long, val activity: String, val thermal: String,
-        val thermalLevel: String, val decorativeFrameInterval: String
+        val thermalLevel: String, val decorativeFrameInterval: String,
+        val homeSection: String, val watchdogEnabled: Boolean,
+        val watchdogReading: ThermalWatchdogDiagnostics.Reading?, val watchdogAgeMs: Long?,
+        val sensors: ThermalSensors
     )
+    private class ThermalSensors(val maxC: Int?, val maxSensor: String?, val zones: String)
     private val samples = ArrayList<Sample>(MAX_SAMPLES)
     private var droppedSamples = 0               // guarded by `samples` lock
 
@@ -186,7 +193,8 @@ object PerfProbe {
         val lifeWorstNs: Long, val sesTotal: Long, val ses16: Long, val ses33: Long,
         val ses50: Long, val ses100: Long, val sesWorstNs: Long,
         val durationMs: Long, val refreshRateHz: Float, val frameBudgetNanos: Long,
-        val frameStats: SectionStats?
+        val frameStats: SectionStats?,
+        val frameDiagnostics: PerformanceFrameDiagnostics.Snapshot
     )
 
     // ───────────────────────── always-on API (no-ops when disabled) ──────────
@@ -338,11 +346,11 @@ object PerfProbe {
 
         val window = activity.window
         val firstHomeFrame = AtomicBoolean(false)
-        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, droppedReports ->
             if (label == HOME_ACTIVITY_LABEL && firstHomeFrame.compareAndSet(false, true)) {
                 startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED)
             }
-            recordFrame(metrics, label == HOME_ACTIVITY_LABEL)
+            recordFrame(metrics, label, droppedReports)
         }
         val listenerAttached = runCatching {
             window.addOnFrameMetricsAvailableListener(listener, handler)
@@ -357,7 +365,11 @@ object PerfProbe {
         observeLifecycle(activity, label, window, listener)
     }
 
-    private fun recordFrame(metrics: FrameMetrics, isHomeFrame: Boolean) {
+    private fun recordFrame(metrics: FrameMetrics, activityLabel: String, droppedReports: Int) {
+        val isHomeFrame = activityLabel == HOME_ACTIVITY_LABEL
+        // Capture collector + clock origin together before inspecting the active flag.
+        // A stop/start while this callback runs cannot rebase it into the new session.
+        val diagnostics = sessionFrameDiagnostics
         val startupFrameNanos = startupFrameCaptureState.recordFrame(isHomeFrame) {
             metrics.getMetric(FrameMetrics.TOTAL_DURATION)
         }
@@ -384,6 +396,22 @@ object PerfProbe {
             if (ns > 100_000_000L) startupMapFrameOver100++
         }
         if (perfActive) {
+            diagnostics.record(
+                activity = activityLabel,
+                section = when {
+                    isHomeFrame -> FrameMetricsLogger.section
+                    activityLabel == "Settings" -> "settings"
+                    else -> "other"
+                },
+                observedAtMs = ((SystemClock.elapsedRealtimeNanos() - diagnostics.startedAtNanos) / 1_000_000L)
+                    .coerceAtLeast(0L),
+                durationNanos = ns,
+                droppedReports = droppedReports,
+                commandIssueNanos = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION),
+                swapBuffersNanos = metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION),
+                layoutMeasureNanos = metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION),
+                drawNanos = metrics.getMetric(FrameMetrics.DRAW_DURATION)
+            )
             frameTotal++
             if (ns > 16_700_000L) frameOver16++
             if (ns > 33_300_000L) frameOver33++
@@ -473,6 +501,7 @@ object PerfProbe {
         sessionRefreshRateHz = readDisplayRefreshRate(context)
         sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(sessionRefreshRateHz)
         sessionFrameStats = FrameStatsAccumulator(sessionFrameBudgetNanos)
+        sessionFrameDiagnostics = PerformanceFrameDiagnostics(sessionFrameBudgetNanos, sessionStartNanos)
         sessionFrameBase = longArrayOf(frameTotal, frameOver16, frameOver33, frameOver50, frameOver100)
         sessionWorstNs = 0L
         gcCountBase = readGcCount()
@@ -497,6 +526,7 @@ object PerfProbe {
         if (!ENABLED || !active) { onResult?.let { cb -> Handler(android.os.Looper.getMainLooper()).post { cb(true) } }; return }
         mark("SESSION_STOP")
         active = false
+        val frameDiagnostics = sessionFrameDiagnostics.finish()
         sampler?.shutdownNow()
         sampler = null
         synchronized(frameLock) { maybeQuitFrameThreadLocked() }
@@ -524,7 +554,8 @@ object PerfProbe {
             durationMs = durationMs,
             refreshRateHz = sessionRefreshRateHz,
             frameBudgetNanos = sessionFrameBudgetNanos,
-            frameStats = sessionFrameStats.sectionStats(PERFORMANCE_SECTION)
+            frameStats = sessionFrameStats.sectionStats(PERFORMANCE_SECTION),
+            frameDiagnostics = frameDiagnostics
         )
 
         val app = context.applicationContext
@@ -669,6 +700,8 @@ object PerfProbe {
     private fun sample(context: Context) {
         val rt = Runtime.getRuntime()
         val health = LauncherEventBus.health.value
+        val watchdog = ThermalWatchdogDiagnostics.latest
+        val sensors = readThermalSensors()
         val s = Sample(
             (SystemClock.elapsedRealtimeNanos() - sessionStartNanos) / 1_000_000,
             (rt.totalMemory() - rt.freeMemory()) / 1024,
@@ -678,9 +711,15 @@ object PerfProbe {
             readGcCount() - gcCountBase,
             readProcCpuJiffies(),                 // crudo acumulado; el delta se calcula en el informe vs cpuBase
             currentActivity,
-            thermal(context),
+            thermal(context, sensors.maxC),
             health.thermalLevel.name,
-            ThermalRenderBudget.intervalMs(health.thermalLevel)?.toString() ?: "off"
+            ThermalRenderBudget.intervalMs(health.thermalLevel)?.toString() ?: "off",
+            FrameMetricsLogger.section,
+            context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+                .getBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, Prefs.Default.THERMAL_WATCHDOG_ON),
+            watchdog,
+            watchdog?.let { (SystemClock.elapsedRealtime() - it.checkedAtMs).coerceAtLeast(0L) },
+            sensors
         )
         synchronized(samples) {
             if (addRetainingFirstAndLatest(samples, s, MAX_SAMPLES)) droppedSamples++
@@ -688,24 +727,35 @@ object PerfProbe {
     }
 
     /** API 29 thermal status if present, plus a best-effort sysfs zone temp (works on API 28). */
-    private fun thermal(context: Context): String {
+    private fun thermal(context: Context, zone: Int?): String {
         val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.let(::thermalStatusName) ?: "?"
         } else "n/a"
-        val zone = sysfsMaxTempC()
         return if (zone != null) "$status/${zone}C" else status
     }
 
-    private fun sysfsMaxTempC(): Int? {
-        val zones = File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") } ?: return null
+    private fun readThermalSensors(): ThermalSensors {
+        val zones = File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") }
+            ?: return ThermalSensors(null, null, "unreadable")
         var maxC = Int.MIN_VALUE
+        var maxSensor: String? = null
+        val readings = ArrayList<String>()
         for (z in zones) {
             val raw = runCatching { File(z, "temp").readText().trim().toInt() }.getOrNull() ?: continue
             val c = if (raw > 1000) raw / 1000 else raw
-            if (c in -40..150 && c > maxC) maxC = c
+            if (c !in -40..150) continue
+            val type = diagnosticToken(runCatching { File(z, "type").readText() }.getOrNull())
+            val sensor = "${z.name}:$type"
+            if (c > maxC) { maxC = c; maxSensor = sensor }
+            if (readings.size < 16) readings.add("$sensor:${c}C")
         }
-        return if (maxC == Int.MIN_VALUE) null else maxC
+        return ThermalSensors(maxC.takeUnless { it == Int.MIN_VALUE }, maxSensor,
+            readings.joinToString(",").ifEmpty { "unreadable" })
     }
+
+    private val unsafeDiagnosticToken = Regex("[^A-Za-z0-9._:-]")
+    private fun diagnosticToken(value: String?): String =
+        value?.trim()?.take(96)?.replace(unsafeDiagnosticToken, "_")?.ifEmpty { "unknown" } ?: "unknown"
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun thermalStatusName(pm: PowerManager): String = when (pm.currentThermalStatus) {
@@ -890,6 +940,27 @@ object PerfProbe {
             appendLine("WINDOW_STAGES avgLayout=${format(stats.avgLayoutMeasureMs)}ms " +
                 "avgDraw=${format(stats.avgDrawMs)}ms avgGpuApprox=${format(stats.avgGpuMs)}ms")
         }
+        val diagnostic = s.frameDiagnostics
+        appendLine("FRAME_CALLBACK_REPORTS_DROPPED count=${diagnostic.callbackReportsDropped} " +
+            "note=missing_metric_reports_not_display_frames")
+        appendLine("RENDER_STAGES avgCommandIssueMs=${format(diagnostic.avgCommandIssueMs)} " +
+            "avgSwapBuffersMs=${format(diagnostic.avgSwapBuffersMs)} note=not_direct_gpu_execution_time")
+        diagnostic.worst?.let { worst ->
+            appendLine("WORST_FRAME observedAtMs=${worst.observedAtMs} " +
+                "activity=${worst.activity} section=${worst.section} " +
+                "durationMs=${format(worst.durationNanos / 1_000_000.0)} " +
+                "commandIssueMs=${measuredStageMs(worst.commandIssueNanos)} " +
+                "swapBuffersMs=${measuredStageMs(worst.swapBuffersNanos)} " +
+                "timestamp=callback_receipt_relative_to_session")
+        }
+        appendLine("dropped in WINDOW_STATS = estimated exceeded frame budgets, not observed compositor drops")
+        appendLine("=== FRAMES BY WINDOW / HOME SECTION ===")
+        diagnostic.sections.forEach { section ->
+            appendLine("section=${section.section} frames=${section.frameCount} " +
+                "jankPct=${format(section.jankPercent)} p50Ms=${format(section.p50Ms)} " +
+                "p90Ms=${format(section.p90Ms)} p99Ms=${format(section.p99Ms)} " +
+                "worstMs=${format(section.worstMs)}")
+        }
     }
 
     private fun ms(ns: Long) = "%.1fms".format(ns / 1_000_000.0)
@@ -910,6 +981,14 @@ object PerfProbe {
             appendLine("%-8d %-8d %-8d %-8d %-8d %-4d %-6s %-12s %-7s %-6s %s".format(
                 x.elapsedMs, x.javaUsedKb, x.javaMaxKb, x.nativeKb, x.pssKb, x.gcDelta,
                 cpuStr, x.thermal, x.thermalLevel, x.decorativeFrameInterval, x.activity))
+        }
+        appendLine("=== RUNTIME CONTEXT / THERMAL WATCHDOG ===")
+        s.samples.forEach { x ->
+            appendLine("sampleMs=${x.elapsedMs} activity=${x.activity} homeSection=${x.homeSection} " +
+                "watchdogEnabled=${x.watchdogEnabled} watchdogTempC=${x.watchdogReading?.temperatureC ?: "n/a"} " +
+                "watchdogSensor=${diagnosticToken(x.watchdogReading?.sensor)} " +
+                "watchdogReadingAgeMs=${x.watchdogAgeMs ?: "n/a"} " +
+                "maxZoneSensor=${x.sensors.maxSensor ?: "n/a"} zones=${x.sensors.zones}")
         }
     }
 
@@ -935,7 +1014,11 @@ object PerfProbe {
             "thermal=$thermalRange thermalLevels=$thermalLevels")
     }
 
-    private fun format(value: Double): String = String.format(Locale.US, "%.2f", value)
+    private fun format(value: Double): String =
+        if (value.isFinite()) String.format(Locale.US, "%.2f", value) else "n/a"
+
+    private fun measuredStageMs(nanos: Long): String =
+        if (nanos < 0L) "n/a" else format(nanos / 1_000_000.0)
 
     private fun StringBuilder.appendDecodes(s: Snapshot) {
         appendLine(); appendLine("=== DECODES ===")

@@ -53,6 +53,7 @@ object FrameMetricsLogger {
     @Volatile private var lastExportStatus: String? = null
 
     val isActive: Boolean get() = active
+    val section: String get() = currentSection
 
     /** Fija el apartado al que se atribuyen los siguientes frames. */
     fun setSection(section: String) {
