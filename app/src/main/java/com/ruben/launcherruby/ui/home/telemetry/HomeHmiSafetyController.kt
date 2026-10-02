@@ -1,12 +1,14 @@
 package com.ruben.launcherruby.ui.home.telemetry
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.InAppAlertPriority
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.core.thermal.ThermalWatchdogDiagnostics
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -21,11 +23,16 @@ class HomeHmiSafetyController(
 
     fun checkThermalHealth() {
         lifecycleScope.launch {
-            val tempC = withContext(thermalDispatcher) {
+            val reading = withContext(thermalDispatcher) {
                 kotlinx.coroutines.withTimeoutOrNull(2_000L) {
                     getCpuTemperature()
                 }
             }
+            val tempC = reading?.temperatureC
+            ThermalWatchdogDiagnostics.latest = ThermalWatchdogDiagnostics.Reading(
+                tempC, reading?.let { "${it.name ?: "unknown"}:${it.type ?: "unknown"}" },
+                SystemClock.elapsedRealtime()
+            )
             val previousLevel = thermalLevel
             thermalLevel = thermalPolicy.evaluate(tempC, thermalLevel)
             LauncherEventBus.updateThermal(thermalLevel, tempC)
@@ -43,13 +50,13 @@ class HomeHmiSafetyController(
         }
     }
 
-    private fun getCpuTemperature(): Int? {
+    private fun getCpuTemperature(): ThermalZonePolicy.Reading? {
         val dir = File("/sys/class/thermal/")
         if (!dir.exists()) return null
 
         try {
             val zones = dir.listFiles { file -> file.name.startsWith("thermal_zone") } ?: return null
-            return ThermalZonePolicy.select(zones.map(::readThermalZone))
+            return ThermalZonePolicy.selectReading(zones.map(::readThermalZone))
         } catch (_: Exception) {
             return null
         }
@@ -57,7 +64,8 @@ class HomeHmiSafetyController(
 
     private fun readThermalZone(zone: File): ThermalZonePolicy.Zone = ThermalZonePolicy.Zone(
         type = readZoneFile(zone, "type"),
-        rawTemperature = readZoneFile(zone, "temp")
+        rawTemperature = readZoneFile(zone, "temp"),
+        name = zone.name
     )
 
     private fun readZoneFile(zone: File, name: String): String? =

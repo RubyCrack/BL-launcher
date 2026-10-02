@@ -6,6 +6,18 @@ import org.junit.Test
 
 class ThermalZonePolicyTest {
 
+    @Test fun diagnosticSelectionIdentifiesTheZoneActuallyUsedByTheWatchdog() {
+        val zones = listOf(
+            ThermalZonePolicy.Zone("battery", "90000", "thermal_zone0"),
+            ThermalZonePolicy.Zone("soc", "76000", "thermal_zone1")
+        )
+        val reading = ThermalZonePolicy.selectReading(zones)!!
+        assertEquals(76, reading.temperatureC)
+        assertEquals("soc", reading.type)
+        assertEquals("thermal_zone1", reading.name)
+        assertEquals(ThermalZonePolicy.select(zones), reading.temperatureC)
+    }
+
     @Test fun selectsTheHottestRelevantCpuSocOrMtkZone() {
         val selected = ThermalZonePolicy.select(
             listOf(
