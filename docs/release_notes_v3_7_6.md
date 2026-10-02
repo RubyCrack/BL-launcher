@@ -24,6 +24,8 @@ versionCode: 56
 * **Removed:** Saneamiento del widget de navegación: retirado el estado y métodos obsoletos de carga (`showLoading`) en `HomeNavigationController` y `HomeNavigationPresentation`.
 
 ### 🎵 Multimedia y Radio
+* **Added:** Retorno al launcher con una ventana flotante de cinco segundos tras la reanudación automática. Un toque pausa la cuenta y deja el retorno en modo manual.
+* **Fixed:** El modo manual conserva prioridad frente al retorno general de 30/60 segundos. Volver a Home o destruir su actividad cancela el overlay; los callbacks de sesiones anteriores se descartan. El retorno respeta Ajustes y recupera el temporizador anterior si no puede crear la ventana.
 * **Removed:** Limpieza en gestor musical (`MusicManager`): eliminado el flujo residual `caratula` sin uso activo (la propagación de arte visual opera de manera óptima a través de `MusicArtworkPublication`).
 * **Refactored:** Transporte depurado: retirados métodos redundantes (`nextStation`, `previousStation`) en `MusicTransportController` consolidando la lógica nativa de salto.
 

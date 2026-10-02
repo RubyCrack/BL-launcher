@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.Bundle
+import android.os.ResultReceiver
+import android.provider.Settings
+import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeOverlayService
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
@@ -50,6 +54,39 @@ class HomeAutoLaunchController(
     private var autoReturnPriority: AutoResumeReturnPolicy.Priority? = null
     private var autoReturnReason: String? = null
 
+    private val overlayReturnController = AutoResumeOverlayReturnController(
+        showOverlay = { listener ->
+            val receiver = object : ResultReceiver(autoReturnHandler) {
+                override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                    AutoResumeOverlayReturnController.Event.entries
+                        .firstOrNull { it.code == resultCode }?.let(listener)
+                }
+            }
+            val intent = Intent(appContext, AutoResumeOverlayService::class.java)
+                .putExtra(AutoResumeOverlayService.EXTRA_CALLBACK, receiver)
+            runCatching { appContext.startService(intent) != null }.getOrElse { error ->
+                CanBusDiagnosticLogger.log("AUTO_RETURN_OVERLAY_FAILURE operation=start type=${error.javaClass.simpleName}")
+                false
+            }
+        },
+        stopOverlay = {
+            runCatching { appContext.stopService(Intent(appContext, AutoResumeOverlayService::class.java)) }
+        },
+        canReturnHome = { !isActivityUnavailable() && !isUserBusyInSettings() },
+        returnHome = { returnToHome("auto_resume_overlay") },
+        fallback = {
+            scheduleReturnAfterDelay(
+                AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS,
+                AutoResumeReturnPolicy.Priority.READINESS,
+                "auto_resume_overlay_unavailable"
+            )
+        },
+        onFinished = {
+            autoReturnPriority = null
+            autoReturnReason = null
+        }
+    )
+
     fun schedulePostStartup() {
         val activeProfile = profilePrefs.activeProfile
         if (activeProfile in autoLaunchExecutedProfiles) return
@@ -93,6 +130,7 @@ class HomeAutoLaunchController(
     }
 
     fun cancelPendingReturn() {
+        overlayReturnController.cancel()
         autoReturnRunnable?.let { runnable ->
             autoReturnHandler.removeCallbacks(runnable)
         }
@@ -138,10 +176,14 @@ class HomeAutoLaunchController(
             "auto_resume_ready"
         }
 
-        if (android.provider.Settings.canDrawOverlays(appContext)) {
+        if (isActivityUnavailable() || isUserBusyInSettings()) return
+        if (runCatching { Settings.canDrawOverlays(appContext) }.getOrDefault(false)) {
             cancelPendingReturn()
-            val serviceIntent = Intent(appContext, com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeOverlayService::class.java)
-            appContext.startService(serviceIntent)
+            overlayReturnController.start()
+            if (overlayReturnController.isActive) {
+                autoReturnPriority = AutoResumeReturnPolicy.Priority.READINESS
+                autoReturnReason = reason
+            }
         } else {
             scheduleReturnAfterDelay(
                 delayMs = AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS,
@@ -286,14 +328,7 @@ class HomeAutoLaunchController(
                 CanBusDiagnosticLogger.log("AUTO_RETURN_SKIP reason=$reason user_in_settings=true")
                 return@Runnable
             }
-            val intent = Intent(appContext, HomeActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            val launched = runCatching { appContext.startActivity(intent) }.isSuccess
-            CanBusDiagnosticLogger.log(
-                "AUTO_RETURN_FIRE reason=$reason launched=$launched " +
-                    "elapsedMs=${android.os.SystemClock.elapsedRealtime()}"
-            )
+            returnToHome(reason)
         }
         autoReturnRunnable = runnable
         autoReturnPriority = priority
@@ -304,6 +339,17 @@ class HomeAutoLaunchController(
                 "elapsedMs=${android.os.SystemClock.elapsedRealtime()}"
         )
         autoReturnHandler.postDelayed(runnable, delayMs)
+    }
+
+    private fun returnToHome(reason: String) {
+        val intent = Intent(appContext, HomeActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val launched = runCatching { appContext.startActivity(intent) }.isSuccess
+        CanBusDiagnosticLogger.log(
+            "AUTO_RETURN_FIRE reason=$reason launched=$launched " +
+                "elapsedMs=${android.os.SystemClock.elapsedRealtime()}"
+        )
     }
 
     private companion object {
