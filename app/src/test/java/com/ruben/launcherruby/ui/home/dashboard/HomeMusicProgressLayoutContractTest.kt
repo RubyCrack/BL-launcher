@@ -34,12 +34,13 @@ class HomeMusicProgressLayoutContractTest {
     }
 
     @Test
-    fun timeLabelsSitAboveTheTallestProgressStyle() {
+    fun timeLabelsKeepASeparateLaneBelowSeekTarget() {
+        assertTrue(openingTag("progressContainer").contains("""app:layout_constraintBottom_toTopOf="@id/txtTimeCurrent""""))
         listOf("txtTimeCurrent", "txtTimeTotal").forEach { id ->
             val label = openingTag(id)
 
-            assertTrue(label.contains("""android:textSize="12sp""""))
-            assertTrue(label.contains("""android:layout_marginBottom="32dp""""))
+            assertTrue(label.contains("""android:textSize="14sp""""))
+            assertTrue(label.contains("""android:layout_marginBottom="4dp""""))
             assertTrue(
                 label.contains(
                     """app:layout_constraintBottom_toTopOf="@id/controlsLayout""""

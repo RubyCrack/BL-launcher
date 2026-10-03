@@ -35,6 +35,7 @@ class HomeCardDashboardController(
         views.imgAlbum = binding.imgAlbum
         views.albumCard = binding.cardAlbum
         views.musicWidget = binding.musicWidget
+        views.musicProgressContainer = binding.progressContainer
         views.musicProgress = binding.musicProgress
         views.btnSelectorMusica = binding.btnSelectorMusica
         views.musicProgressBlock = binding.musicProgressBlock

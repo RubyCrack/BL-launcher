@@ -8,6 +8,7 @@ import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
+import com.ruben.launcherruby.ui.home.music.MusicPanelContrastPolicy
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.WeatherUiState
 
@@ -149,8 +150,9 @@ class HomeClassicDashboardController(
         binding.classicSpeedometer.setAccentColor(style.accentColor)
         binding.classicVolumeSeek.progressTintList = tint
         binding.classicVolumeSeek.thumbTintList = tint
-        binding.btnSelectorMusica.imageTintList = tint
-        binding.btnPlayPause.imageTintList = tint
+        val musicTint = ColorStateList.valueOf(MusicPanelContrastPolicy.safeForeground(accent))
+        binding.btnSelectorMusica.imageTintList = musicTint
+        binding.btnPlayPause.imageTintList = musicTint
         binding.btnVolumeDown.imageTintList = tint
         binding.btnVolumeUp.imageTintList = tint
         binding.txtWeatherCity.setTextColor(accent)

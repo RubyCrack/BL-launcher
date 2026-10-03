@@ -95,7 +95,7 @@ class HomeClassicDashboardControllerContractTest {
         assertTrue(activity.contains("private fun aplicarColorProgreso(color: Int)"))
         assertTrue(activity.contains("musicModeControlsController.applyProgressColor(color)"))
         assertFalse(activity.contains("ColorUtils.setAlphaComponent(color, 51)"))
-        assertTrue(musicModeController.contains("ColorUtils.setAlphaComponent(color, TRACK_ALPHA)"))
+        assertTrue(musicModeController.contains("trackColor = MusicPanelContrastPolicy.PROGRESS_TRACK"))
     }
 
     @Test
