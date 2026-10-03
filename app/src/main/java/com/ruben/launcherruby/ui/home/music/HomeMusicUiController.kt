@@ -74,7 +74,7 @@ class HomeMusicUiController {
 
         val playIcon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         (btnPlayPause as? ImageView)?.setImageResource(playIcon)
-        (btnSelectorMusica as? MiniEqualizerView)?.setPlaying(playing && !isRadio)
+        (btnSelectorMusica as? MiniEqualizerView)?.setPlaying(playing, animate = !isRadio)
 
         val showControls = MusicControlsVisibilityPolicy.shouldShow(
             isRadio = isRadio,
@@ -120,8 +120,8 @@ class HomeMusicUiController {
     private fun Boolean.toVisibility(): Int = if (this) View.VISIBLE else View.GONE
 
     private companion object {
-        private const val CARD_ALBUM_DEFAULT_WIDTH_PERCENT = 0.44f
-        private const val CARD_ALBUM_RING_WIDTH_PERCENT = 0.50f
+        private const val CARD_ALBUM_DEFAULT_WIDTH_PERCENT = 0.30f
+        private const val CARD_ALBUM_RING_WIDTH_PERCENT = 0.38f
         private const val SEEKING_BUTTON_ALPHA = 0.45f
     }
 }

@@ -56,7 +56,7 @@ class HomeMusicModeControlsControllerTest {
         )
 
         assertEquals(
-            RepeatRender(true, true, 1f, R.drawable.ic_classic_repeat_one, ACCENT),
+            RepeatRender(true, true, 1f, R.drawable.ic_classic_repeat_one, SAFE_ACCENT),
             views.repeat
         )
     }
@@ -75,7 +75,7 @@ class HomeMusicModeControlsControllerTest {
             accent = ACCENT
         )
 
-        assertEquals(ShuffleRender(true, true, 1f, ACCENT), views.shuffle)
+        assertEquals(ShuffleRender(true, true, 1f, SAFE_ACCENT), views.shuffle)
         assertEquals(
             RepeatRender(false, false, DISABLED_ALPHA, R.drawable.ic_repeat, DIM),
             views.repeat
@@ -96,13 +96,13 @@ class HomeMusicModeControlsControllerTest {
         )
 
         assertEquals(
-            RepeatRender(true, true, 1f, R.drawable.ic_repeat, ACCENT),
+            RepeatRender(true, true, 1f, R.drawable.ic_repeat, SAFE_ACCENT),
             views.repeat
         )
     }
 
     @Test
-    fun activeModesUseSuppliedArtworkAccentWhileInactiveModesStayDim() {
+    fun activeModesUseReadableArtworkAccentWhileEnabledInactiveModesStayReadable() {
         val artworkAccent = 0xFF00C853.toInt()
         controller.render(
             state = state(
@@ -117,8 +117,8 @@ class HomeMusicModeControlsControllerTest {
             accent = artworkAccent
         )
 
-        assertEquals(artworkAccent, views.shuffle?.tintColor)
-        assertEquals(artworkAccent, views.repeat?.tintColor)
+        assertEquals(MusicPanelContrastPolicy.safeForeground(artworkAccent), views.shuffle?.tintColor)
+        assertEquals(MusicPanelContrastPolicy.safeForeground(artworkAccent), views.repeat?.tintColor)
 
         controller.render(
             state = state(
@@ -131,15 +131,50 @@ class HomeMusicModeControlsControllerTest {
             accent = artworkAccent
         )
 
-        assertEquals(DIM, views.shuffle?.tintColor)
-        assertEquals(DIM, views.repeat?.tintColor)
+        assertEquals(MusicPanelContrastPolicy.INACTIVE_FOREGROUND, views.shuffle?.tintColor)
+        assertEquals(MusicPanelContrastPolicy.INACTIVE_FOREGROUND, views.repeat?.tintColor)
     }
 
     @Test
-    fun progressTrackUsesTwentyPercentAccentAlpha() {
+    fun progressUsesReadableForegroundAndOpaqueNeutralTrack() {
         controller.applyProgressColor(0xFF336699.toInt())
 
-        assertEquals(ProgressColors(0xFF336699.toInt(), 0x33336699), views.progressColors)
+        assertEquals(ProgressColors(MusicPanelContrastPolicy.safeForeground(0xFF336699.toInt()), MusicPanelContrastPolicy.PROGRESS_TRACK), views.progressColors)
+    }
+
+    @Test
+    fun unsupportedActiveModesDoNotAppearSelected() {
+        controller.render(
+            state = state("com.spotify.music", shuffleOn = true, repeatMode = PlaybackStateCompat.REPEAT_MODE_ALL),
+            isRadio = false,
+            useClassicPresentation = true,
+            accent = ACCENT
+        )
+
+        assertEquals(false to false, views.selectedModes)
+        assertEquals(DIM, views.shuffle?.tintColor)
+        assertEquals(DIM, views.repeat?.tintColor)
+        assertEquals(DISABLED_ALPHA, views.shuffle?.alpha)
+    }
+
+    @Test
+    fun enabledModesExposeSelectionIndependentlyOfColor() {
+        controller.render(
+            state = state("org.example.player", supportsShuffle = true, supportsRepeat = true,
+                shuffleOn = true, repeatMode = PlaybackStateCompat.REPEAT_MODE_GROUP),
+            isRadio = false,
+            useClassicPresentation = false,
+            accent = ACCENT
+        )
+        assertEquals(true to true, views.selectedModes)
+
+        controller.render(
+            state = state("org.example.player", supportsShuffle = true, supportsRepeat = true),
+            isRadio = false,
+            useClassicPresentation = false,
+            accent = ACCENT
+        )
+        assertEquals(false to false, views.selectedModes)
     }
 
     private fun state(
@@ -160,6 +195,11 @@ class HomeMusicModeControlsControllerTest {
         var shuffle: ShuffleRender? = null
         var repeat: RepeatRender? = null
         var progressColors: ProgressColors? = null
+        var selectedModes: Pair<Boolean, Boolean>? = null
+
+        override fun renderModeState(shuffleSelected: Boolean, repeatSelected: Boolean, repeatMode: Int) {
+            selectedModes = shuffleSelected to repeatSelected
+        }
 
         override fun renderShuffle(visible: Boolean, enabled: Boolean, alpha: Float, tintColor: Int) {
             shuffle = ShuffleRender(visible, enabled, alpha, tintColor)
@@ -201,5 +241,6 @@ class HomeMusicModeControlsControllerTest {
         const val DISABLED_ALPHA = 0.45f
         const val ACCENT = 0xFF00C853.toInt()
         const val DIM = 0x80FFFFFF.toInt()
+        val SAFE_ACCENT = MusicPanelContrastPolicy.safeForeground(ACCENT)
     }
 }

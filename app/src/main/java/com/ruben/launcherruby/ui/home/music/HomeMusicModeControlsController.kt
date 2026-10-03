@@ -3,7 +3,6 @@ package com.ruben.launcherruby.ui.home.music
 import android.content.res.ColorStateList
 import android.support.v4.media.session.PlaybackStateCompat
 import android.view.View
-import androidx.core.graphics.ColorUtils
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.ui.home.HomeViews
@@ -12,12 +11,16 @@ interface HomeMusicModeControlsViewPort {
     fun renderShuffle(visible: Boolean, enabled: Boolean, alpha: Float, tintColor: Int)
     fun renderRepeat(visible: Boolean, enabled: Boolean, alpha: Float, iconRes: Int, tintColor: Int)
     fun applyProgressColors(progressColor: Int, trackColor: Int)
+    fun renderModeState(shuffleSelected: Boolean, repeatSelected: Boolean, repeatMode: Int) {}
 }
 
 class HomeMusicModeControlsController(
     private val views: HomeMusicModeControlsViewPort
 ) {
     constructor(views: HomeViews) : this(AndroidHomeMusicModeControlsViewPort(views))
+
+    private var cachedAccent: Int? = null
+    private var cachedForeground = MusicPanelContrastPolicy.INACTIVE_FOREGROUND
 
     fun render(
         state: MusicManager.MusicState,
@@ -41,11 +44,12 @@ class HomeMusicModeControlsController(
             )
         }
 
+        val foreground = safeAccent(accent)
         views.renderShuffle(
             visible = presentation.showShuffle,
             enabled = presentation.enableShuffle,
             alpha = enabledAlpha(presentation.enableShuffle),
-            tintColor = if (state.shuffleOn) accent else INACTIVE_TINT
+            tintColor = modeTint(presentation.enableShuffle, state.shuffleOn, foreground)
         )
 
         val repeatActive = state.repeatMode == PlaybackStateCompat.REPEAT_MODE_ONE ||
@@ -56,15 +60,34 @@ class HomeMusicModeControlsController(
             enabled = presentation.enableRepeat,
             alpha = enabledAlpha(presentation.enableRepeat),
             iconRes = repeatIcon(state.repeatMode, useClassicPresentation),
-            tintColor = if (repeatActive) accent else INACTIVE_TINT
+            tintColor = modeTint(presentation.enableRepeat, repeatActive, foreground)
+        )
+        views.renderModeState(
+            shuffleSelected = presentation.enableShuffle && state.shuffleOn,
+            repeatSelected = presentation.enableRepeat && repeatActive,
+            repeatMode = state.repeatMode
         )
     }
 
     fun applyProgressColor(color: Int) {
         views.applyProgressColors(
-            progressColor = color,
-            trackColor = ColorUtils.setAlphaComponent(color, TRACK_ALPHA)
+            progressColor = safeAccent(color),
+            trackColor = MusicPanelContrastPolicy.PROGRESS_TRACK
         )
+    }
+
+    private fun safeAccent(accent: Int): Int {
+        if (cachedAccent != accent) {
+            cachedForeground = MusicPanelContrastPolicy.safeForeground(accent)
+            cachedAccent = accent
+        }
+        return cachedForeground
+    }
+
+    private fun modeTint(enabled: Boolean, selected: Boolean, accent: Int): Int = when {
+        !enabled -> DISABLED_TINT
+        selected -> accent
+        else -> MusicPanelContrastPolicy.INACTIVE_FOREGROUND
     }
 
     private fun repeatIcon(repeatMode: Int, classic: Boolean): Int =
@@ -78,8 +101,7 @@ class HomeMusicModeControlsController(
 
     private companion object {
         const val DISABLED_ALPHA = 0.45f
-        const val TRACK_ALPHA = 51
-        const val INACTIVE_TINT = 0x80FFFFFF.toInt()
+        const val DISABLED_TINT = 0x80FFFFFF.toInt()
     }
 }
 
@@ -123,6 +145,26 @@ private class AndroidHomeMusicModeControlsViewPort(
         views.musicProgressRing?.apply {
             setProgressColor(progressColor)
             setTrackColor(trackColor)
+        }
+    }
+
+    override fun renderModeState(shuffleSelected: Boolean, repeatSelected: Boolean, repeatMode: Int) {
+        views.btnShuffle?.apply {
+            isSelected = shuffleSelected
+            contentDescription = context.getString(when {
+                !isEnabled -> R.string.music_shuffle_unavailable
+                shuffleSelected -> R.string.music_shuffle_on
+                else -> R.string.music_shuffle_off
+            })
+        }
+        views.btnRepeat?.apply {
+            isSelected = repeatSelected
+            contentDescription = context.getString(when {
+                !isEnabled -> R.string.music_repeat_unavailable
+                !repeatSelected -> R.string.music_repeat_off
+                repeatMode == PlaybackStateCompat.REPEAT_MODE_ONE -> R.string.music_repeat_one
+                else -> R.string.music_repeat_all
+            })
         }
     }
 
