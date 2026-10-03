@@ -25,6 +25,7 @@ class HomeGraphicsQualityStylerInstrumentedTest {
                 id = R.id.classicVerticalSplit
             }
             root.addView(guideline, ConstraintLayout.LayoutParams(0, 0).apply {
+                orientation = ConstraintLayout.LayoutParams.VERTICAL
                 guidePercent = 0.5f
             })
             val clock = TextView(context).apply {

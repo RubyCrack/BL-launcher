@@ -13,7 +13,7 @@ class MusicManagerNextTrackContractTest {
     fun managerPublishesNextTrackInASeparateStateFlow() {
         assertTrue(source.contains("private val _nextTrack = MutableStateFlow<NextTrack?>(null)"))
         assertTrue(source.contains("val nextTrack: StateFlow<NextTrack?> = _nextTrack.asStateFlow()"))
-        assertTrue(source.contains("onQueueChanged = ::publishNextTrack"))
+        assertTrue(source.contains("onQueueChanged = { controller -> publishNextTrack(controller, queueChanged = true) }"))
     }
 
     @Test
@@ -24,7 +24,10 @@ class MusicManagerNextTrackContractTest {
         assertTrue(publisher.contains("activeQueueItemId"))
         assertTrue(publisher.contains("controller.queue"))
         assertTrue(publisher.contains("QueueTrack("))
-        assertTrue(publisher.contains("MusicNextTrackResolver.resolve"))
+        assertTrue(publisher.contains("nextTrackPublicationCache.resolve("))
+        assertTrue(publisher.indexOf("nextTrackPublicationCache.resolve(") < publisher.indexOf("controller.queue"))
+        assertTrue(publisher.contains("sessionToken = controller.sessionToken"))
+        assertTrue(publisher.contains("queueChanged = queueChanged"))
     }
 
     @Test
@@ -35,7 +38,9 @@ class MusicManagerNextTrackContractTest {
             .substringBefore("fun togglePlayPause")
 
         assertTrue(sessionChange.contains("_nextTrack.value = null"))
+        assertTrue(sessionChange.contains("nextTrackPublicationCache.clear()"))
         assertTrue(source.contains("if (esRadioActiva())"))
         assertTrue(release.contains("_nextTrack.value = null"))
+        assertTrue(release.contains("nextTrackPublicationCache.clear()"))
     }
 }

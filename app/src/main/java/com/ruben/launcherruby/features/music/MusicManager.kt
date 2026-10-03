@@ -17,7 +17,7 @@ import com.ruben.launcherruby.features.music.policy.SmartLaunchDecision
 import com.ruben.launcherruby.features.music.policy.SmartMusicLaunchPolicy
 import com.ruben.launcherruby.features.music.policy.TrackMetadata
 import com.ruben.launcherruby.features.music.queue.CurrentTrack
-import com.ruben.launcherruby.features.music.queue.MusicNextTrackResolver
+import com.ruben.launcherruby.features.music.queue.MusicNextTrackPublicationCache
 import com.ruben.launcherruby.features.music.queue.NextTrack
 import com.ruben.launcherruby.features.music.queue.QueueTrack
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
@@ -298,6 +298,7 @@ class MusicManager(
 
     private val _nextTrack = MutableStateFlow<NextTrack?>(null)
     val nextTrack: StateFlow<NextTrack?> = _nextTrack.asStateFlow()
+    private val nextTrackPublicationCache = MusicNextTrackPublicationCache()
 
     private var scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
 
@@ -343,7 +344,7 @@ class MusicManager(
                 publishNextTrack(controller)
                 requestUpdate()
             },
-            onQueueChanged = ::publishNextTrack,
+            onQueueChanged = { controller -> publishNextTrack(controller, queueChanged = true) },
             onShuffleChanged = ::requestUpdate,
             onRepeatChanged = ::requestUpdate
         )
@@ -508,6 +509,7 @@ class MusicManager(
         packageMetadataResolver.clear()
         nativeSourceCoordinator.stop()
         onAutoResumeReady = null
+        nextTrackPublicationCache.clear()
         _nextTrack.value = null
 
         sessionConnectionController.stop()
@@ -789,6 +791,7 @@ class MusicManager(
     private fun requestUpdate() { updateSignal.tryEmit(Unit) }
 
     private fun onSessionControllerChanged(nuevo: MediaController?) {
+        nextTrackPublicationCache.clear()
         _nextTrack.value = null
         invalidatePerfilCache()
         stateBuilder.reset()
@@ -823,12 +826,14 @@ class MusicManager(
         requestUpdate()
     }
 
-    private fun publishNextTrack(controller: MediaController?) {
+    private fun publishNextTrack(controller: MediaController?, queueChanged: Boolean = false) {
         if (controller == null) {
+            nextTrackPublicationCache.clear()
             _nextTrack.value = null
             return
         }
         if (esRadioActiva()) {
+            nextTrackPublicationCache.clear()
             _nextTrack.value = null
             return
         }
@@ -842,15 +847,20 @@ class MusicManager(
             artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
                 ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
         )
-        val queue = controller.queue.orEmpty().map { item ->
-            QueueTrack(
-                queueId = item.queueId,
-                mediaId = item.description.mediaId.orEmpty(),
-                title = item.description.title?.toString().orEmpty(),
-                artist = item.description.subtitle?.toString().orEmpty()
-            )
+        _nextTrack.value = nextTrackPublicationCache.resolve(
+            sessionToken = controller.sessionToken,
+            current = current,
+            queueChanged = queueChanged
+        ) {
+            controller.queue.orEmpty().map { item ->
+                QueueTrack(
+                    queueId = item.queueId,
+                    mediaId = item.description.mediaId.orEmpty(),
+                    title = item.description.title?.toString().orEmpty(),
+                    artist = item.description.subtitle?.toString().orEmpty()
+                )
+            }
         }
-        _nextTrack.value = MusicNextTrackResolver.resolve(current, queue)
     }
 
     private fun autoResumeSession(ctrl: MediaController?): MusicAutoResumeSession? {

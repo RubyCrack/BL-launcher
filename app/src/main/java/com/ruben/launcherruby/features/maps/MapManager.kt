@@ -128,9 +128,20 @@ class MapManager(
     }
 
     fun iniciar() = surfaceController.start()
-    fun reanudar() = surfaceController.resume()
-    fun pausar() = surfaceController.pause()
-    fun detener() = surfaceController.stop()
+    fun reanudar() {
+        surfaceController.resume()
+        cameraController.resume()
+    }
+
+    fun pausar() {
+        cameraController.pause()
+        surfaceController.pause()
+    }
+
+    fun detener() {
+        cameraController.pause()
+        surfaceController.stop()
+    }
     fun bajaMemoria() = surfaceController.onLowMemory()
 
     /**

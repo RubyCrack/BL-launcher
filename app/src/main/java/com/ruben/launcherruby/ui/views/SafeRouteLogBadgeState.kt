@@ -12,8 +12,23 @@ internal data class SafeRouteLogBadgeState(
         fun resolve(
             canLogActive: Boolean,
             perfLogActive: Boolean,
-            fpsLogActive: Boolean
+            fpsLogActive: Boolean,
+            combinedPhase: String? = null
         ): SafeRouteLogBadgeState = when {
+            combinedPhase == "STOPPING" -> SafeRouteLogBadgeState(
+                label = "GUARDANDO", description = "guardando ambos registros CAN y rendimiento",
+                actionDescription = "esperar al guardado de ambos registros", tone = Tone.Active
+            )
+            combinedPhase == "STARTING" -> SafeRouteLogBadgeState(
+                label = "CAN + PERF", description = "iniciando registro CAN y rendimiento",
+                actionDescription = "detener y guardar ambos registros", tone = Tone.Active
+            )
+            combinedPhase == "RECORDING" || (canLogActive && perfLogActive) -> SafeRouteLogBadgeState(
+                label = "CAN + PERF",
+                description = "registro CAN y rendimiento activo",
+                actionDescription = "detener y guardar ambos registros",
+                tone = Tone.Active
+            )
             perfLogActive -> SafeRouteLogBadgeState(
                 label = "REC ● PERF",
                 description = "registro de rendimiento activo, CAN apagado",

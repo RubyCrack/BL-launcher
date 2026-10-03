@@ -4,6 +4,9 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticSessionContext
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsContext
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsSnapshot
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -151,12 +154,27 @@ object PerfProbe {
         val thermalLevel: String, val decorativeFrameInterval: String,
         val homeSection: String, val watchdogEnabled: Boolean,
         val watchdogReading: ThermalWatchdogDiagnostics.Reading?, val watchdogAgeMs: Long?,
-        val sensors: ThermalSensors
+        val sensors: ThermalSensors,
+        val graphics: DiagnosticGraphicsSnapshot,
+        val threadCpu: String
     )
+    private class SamplingSession(
+        val context: DiagnosticSessionContext,
+        val startNanos: Long,
+        val gcBase: Long,
+        val cpuSampler: CpuThreadSampler = CpuThreadSampler()
+    )
+    @Volatile private var samplingSession: SamplingSession? = null
+    internal val activeRecordingContext: DiagnosticSessionContext?
+        get() = samplingSession?.context.takeIf { active }
+
     private class ThermalSensors(val maxC: Int?, val maxSensor: String?, val zones: String)
     private val samples = ArrayList<Sample>(MAX_SAMPLES)
     private var droppedSamples = 0               // guarded by `samples` lock
 
+    private val exporting = kotlinx.coroutines.flow.MutableStateFlow(false)
+    internal val exportState: kotlinx.coroutines.flow.StateFlow<Boolean> = exporting
+    internal val isExporting: Boolean get() = exporting.value
     val isActive: Boolean get() = active
 
     fun startSettingsResourceMonitoring(refreshRateHz: Float): Long =
@@ -186,6 +204,7 @@ object PerfProbe {
     /** Immutable copy of session data, taken in stop() so a new start() can't race it. */
     private class Snapshot(
         val sessionId: String?, val canFile: String?, val hwAccel: Boolean?,
+        val recordingContext: DiagnosticSessionContext?,
         val startupTimeline: StartupTimelineSnapshot,
         val startupMapTrace: StartupMapTraceSnapshot,
         val marks: List<Mark>, val samples: List<Sample>, val dropped: Int, val cpuBase: Long, val decodes: List<Decode>,
@@ -490,14 +509,21 @@ object PerfProbe {
     // ───────────────────────────── session control ───────────────────────────
 
     /** Begin a perf session. No-op if already active. */
-    fun start(context: Context) {
-        if (!ENABLED || active) return
-        sessionId = LocalDateTime.now().format(FILE_DATE)
+    fun start(context: Context, recording: DiagnosticSessionContext? = null): Boolean {
+        if (!ENABLED || active || isExporting) return false
+        val session = recording ?: DiagnosticSessionContext(
+            "${LocalDateTime.now().format(FILE_DATE)}_${java.util.UUID.randomUUID().toString().take(8)}",
+            SystemClock.elapsedRealtime(), DiagnosticSessionContext.Mode.PERFORMANCE
+        )
+        if (session.mode != DiagnosticSessionContext.Mode.COMBINED) {
+            com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
+        }
+        sessionId = session.id
         // Refleja la sesión en curso de inmediato y borra el resultado anterior, para que un
         // diagnóstico durante la grabación no muestre el export de una sesión previa.
         lastSessionId = sessionId
         lastExportStatus = null
-        sessionStartNanos = SystemClock.elapsedRealtimeNanos()
+        sessionStartNanos = session.startedAtElapsedMs * 1_000_000L
         sessionRefreshRateHz = readDisplayRefreshRate(context)
         sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(sessionRefreshRateHz)
         sessionFrameStats = FrameStatsAccumulator(sessionFrameBudgetNanos)
@@ -506,15 +532,21 @@ object PerfProbe {
         sessionWorstNs = 0L
         gcCountBase = readGcCount()
         cpuJiffiesBase = readProcCpuJiffies()
-        synchronized(samples) { samples.clear(); droppedSamples = 0 }
-        active = true
+        val sampling = SamplingSession(session, sessionStartNanos, gcCountBase)
+        synchronized(samples) {
+            samplingSession = sampling
+            samples.clear()
+            droppedSamples = 0
+            active = true
+        }
         mark("SESSION_START id=$sessionId")
         val app = context.applicationContext
         sampler = Executors.newSingleThreadScheduledExecutor { r ->
             Thread(r, "perfprobe-sampler").apply { isDaemon = true }
         }.also {
-            it.scheduleWithFixedDelay({ runCatching { sample(app) } }, 0, SAMPLE_PERIOD_MS, TimeUnit.MILLISECONDS)
+            it.scheduleWithFixedDelay({ runCatching { sample(app, sampling) } }, 0, SAMPLE_PERIOD_MS, TimeUnit.MILLISECONDS)
         }
+        return true
     }
 
     /**
@@ -525,7 +557,11 @@ object PerfProbe {
     fun stop(context: Context, onResult: ((Boolean) -> Unit)? = null) {
         if (!ENABLED || !active) { onResult?.let { cb -> Handler(android.os.Looper.getMainLooper()).post { cb(true) } }; return }
         mark("SESSION_STOP")
-        active = false
+        val recording = samplingSession?.context
+        synchronized(samples) {
+            active = false
+            samplingSession = null
+        }
         val frameDiagnostics = sessionFrameDiagnostics.finish()
         sampler?.shutdownNow()
         sampler = null
@@ -536,6 +572,7 @@ object PerfProbe {
         // Snapshot synchronously so a concurrent start() can't mutate what we export.
         val snap = Snapshot(
             sessionId = sessionId,
+            recordingContext = recording,
             canFile = CanBusDiagnosticLogger.state.value.fileName
                 .takeIf { CanBusDiagnosticLogger.isAcceptingEvents },
             hwAccel = hwAccelerated,
@@ -559,6 +596,7 @@ object PerfProbe {
         )
 
         val app = context.applicationContext
+        exporting.value = true
         Thread({
             val report = runCatching { buildReport(app, snap) }
                 .getOrElse { "PerfProbe build error: ${it.javaClass.simpleName}: ${it.message}" }
@@ -576,6 +614,7 @@ object PerfProbe {
             val saved = exportResult.success && exportResult.verified
             lastSessionId = snap.sessionId
             lastExportStatus = exportResult.message
+            exporting.value = false
             Handler(android.os.Looper.getMainLooper()).post {
                 if (onResult != null) onResult(saved)
                 else AlertUtils.show(app, if (saved) "Registro terminado" else "No se pudo guardar el registro")
@@ -697,18 +736,20 @@ object PerfProbe {
         after[11].toLong() + after[12].toLong()
     }.getOrDefault(-1L)
 
-    private fun sample(context: Context) {
+    private fun sample(context: Context, session: SamplingSession) {
+        if (!active || samplingSession !== session) return
         val rt = Runtime.getRuntime()
         val health = LauncherEventBus.health.value
         val watchdog = ThermalWatchdogDiagnostics.latest
         val sensors = readThermalSensors()
+        val graphics = DiagnosticGraphicsContext.capture(context)
         val s = Sample(
-            (SystemClock.elapsedRealtimeNanos() - sessionStartNanos) / 1_000_000,
+            (SystemClock.elapsedRealtimeNanos() - session.startNanos) / 1_000_000,
             (rt.totalMemory() - rt.freeMemory()) / 1024,
             rt.maxMemory() / 1024,
             Debug.getNativeHeapAllocatedSize() / 1024,
             runCatching { Debug.getPss() }.getOrDefault(0L),
-            readGcCount() - gcCountBase,
+            readGcCount() - session.gcBase,
             readProcCpuJiffies(),                 // crudo acumulado; el delta se calcula en el informe vs cpuBase
             currentActivity,
             thermal(context, sensors.maxC),
@@ -719,10 +760,16 @@ object PerfProbe {
                 .getBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, Prefs.Default.THERMAL_WATCHDOG_ON),
             watchdog,
             watchdog?.let { (SystemClock.elapsedRealtime() - it.checkedAtMs).coerceAtLeast(0L) },
-            sensors
+            sensors,
+            graphics,
+            session.cpuSampler.sampleLine(sensors.maxC)
         )
         synchronized(samples) {
+            if (!active || samplingSession !== session) return
             if (addRetainingFirstAndLatest(samples, s, MAX_SAMPLES)) droppedSamples++
+        }
+        if (session.context.mode == DiagnosticSessionContext.Mode.COMBINED) {
+            CanBusDiagnosticLogger.recordGraphicsContext(session.context.id, graphics)
         }
     }
 
@@ -792,6 +839,7 @@ object PerfProbe {
 
     private fun buildReport(context: Context, s: Snapshot): String = buildString {
         appendLine("BlackBird PerfProbe - ${LocalDateTime.now().format(HUMAN_DATE)}")
+        s.recordingContext?.let { appendLine(it.reportLine()) }
         appendLine("session=${s.sessionId ?: "?"} durationMs=${s.durationMs} can_log=${s.canFile ?: "(exclusive/off)"}")
         if (PerformanceReportPolicy.isTooShort(s.durationMs)) {
             appendLine("WARNING SESSION_TOO_SHORT minimumMs=60000")
@@ -845,6 +893,7 @@ object PerfProbe {
 
     private fun StringBuilder.appendAnimation(context: Context) {
         appendLine(); appendLine("=== ANIMATION ===")
+        appendLine("snapshotAt=export historicalGraphics=RUNTIME_SAMPLES")
         val cr = context.contentResolver
         fun scale(key: String) =
             runCatching { Settings.Global.getFloat(cr, key) }.getOrNull()?.toString() ?: "?"
@@ -984,6 +1033,8 @@ object PerfProbe {
         }
         appendLine("=== RUNTIME CONTEXT / THERMAL WATCHDOG ===")
         s.samples.forEach { x ->
+            x.graphics.lines.forEach { line -> appendLine("sampleMs=${x.elapsedMs} $line") }
+            appendLine("sampleMs=${x.elapsedMs} ${x.threadCpu}")
             appendLine("sampleMs=${x.elapsedMs} activity=${x.activity} homeSection=${x.homeSection} " +
                 "watchdogEnabled=${x.watchdogEnabled} watchdogTempC=${x.watchdogReading?.temperatureC ?: "n/a"} " +
                 "watchdogSensor=${diagnosticToken(x.watchdogReading?.sensor)} " +

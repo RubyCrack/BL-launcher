@@ -207,6 +207,12 @@ class AngularTachoView @JvmOverloads constructor(
     // ── Animadores ────────────────────────────────────────────────────────
 
     // Interpolator compartido — stateless, reutilizable sin restricciones.
+    private var motionActive = true
+    private var motionVisible = false
+    private var calibrationStarted = false
+    // Once real RPM arrive, zero is a real reading rather than permission for a demo.
+    private var demoAllowed = true
+
     private val smoothInterpolator = AccelerateDecelerateInterpolator()
 
     // FIX-A (v14.0): calibrationAnimator como campo de clase; nunca se alloca dos veces.
@@ -214,6 +220,7 @@ class AngularTachoView @JvmOverloads constructor(
         duration     = 1800L
         interpolator = smoothInterpolator
         addUpdateListener {
+            if (!canAnimate()) return@addUpdateListener
             val newRpm = it.animatedValue as Float
             rpmDisplay = newRpm
             // FIX-J (v14.2): ídem para calibración.
@@ -227,13 +234,13 @@ class AngularTachoView @JvmOverloads constructor(
 
     // FIX-I (v14.1): Runnable de arranque de demo separado y cancelable.
     private val demoModeRunnable = Runnable {
-        if (isAttachedToWindow && rpmTarget == 0f) {
+        if (canAnimate() && demoAllowed && rpmTarget == 0f) {
             startDemoMode()
         }
     }
 
     private val demoStartRunnable = Runnable {
-        if (isAttachedToWindow && rpmTarget == 0f) {
+        if (canAnimate() && demoAllowed && rpmTarget == 0f) {
             runCalibration()
             removeCallbacks(demoModeRunnable)
             postDelayed(demoModeRunnable, 2_000L)
@@ -244,7 +251,8 @@ class AngularTachoView @JvmOverloads constructor(
     // FIX-A + FIX-C (v14.0): runCalibration reutiliza calibrationAnimator.
     // ─────────────────────────────────────────────────────────────────────
     private fun runCalibration() {
-        if (!isAttachedToWindow) return
+        if (!canAnimate() || !demoAllowed) return
+        calibrationStarted = true
         calibrationAnimator.cancel()
         calibrationAnimator.setFloatValues(0f, MAX_RPM, 0f)
         calibrationAnimator.start()
@@ -268,12 +276,14 @@ class AngularTachoView @JvmOverloads constructor(
         }
 
         if (target > 0f) {
+            demoAllowed = false
             removeCallbacks(demoStartRunnable)
             removeCallbacks(demoModeRunnable)
             stopDemoMode()
+            calibrationAnimator.cancel()
         }
 
-        if (isAttachedToWindow) {
+        if (canAnimate()) {
             postInvalidateOnAnimation()
         } else {
             rpmDisplay = target
@@ -285,33 +295,59 @@ class AngularTachoView @JvmOverloads constructor(
     // Ciclo de vida
     // ─────────────────────────────────────────────────────────────────────
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        applyLayerTypeForState()
-        removeCallbacks(demoStartRunnable)
-        removeCallbacks(demoModeRunnable)
-        postDelayed(demoStartRunnable, 1_200L)
+    fun setMotionActive(active: Boolean) {
+        motionActive = active
+        syncMotionVisibility()
     }
 
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        val isVisible = visibility == VISIBLE
-        if (isVisible) {
-            calibrationAnimator.resume()
-            demoAnimator?.resume()
-        } else {
-            lastFrameTimeNs = 0L
-            calibrationAnimator.pause()
-            demoAnimator?.pause()
-        }
-    }
+    private fun canAnimate(): Boolean =
+        motionActive && isAttachedToWindow && isShown && windowVisibility == VISIBLE
 
-    // FIX-C (v14.0): cancelar calibrationAnimator al desconectar.
-    override fun onDetachedFromWindow() {
+    private fun syncMotionVisibility() {
+        val visible = canAnimate()
+        if (visible == motionVisible) return
+        motionVisible = visible
         removeCallbacks(demoStartRunnable)
         removeCallbacks(demoModeRunnable)
         stopDemoMode()
         calibrationAnimator.cancel()
+        rpmDisplay = rpmTarget
+        fillPathDirty = true
+        lastFrameTimeNs = 0L
+        if (visible) {
+            invalidate()
+            if (demoAllowed && rpmTarget == 0f) {
+                // Run the entrance calibration once; never replay a cancelled sweep.
+                if (calibrationStarted) postDelayed(demoModeRunnable, 2_000L)
+                else postDelayed(demoStartRunnable, 1_200L)
+            }
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        applyLayerTypeForState()
+        syncMotionVisibility()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (isAttachedToWindow) syncMotionVisibility()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (isAttachedToWindow) syncMotionVisibility()
+    }
+
+    override fun onDetachedFromWindow() {
+        motionVisible = false
+        removeCallbacks(demoStartRunnable)
+        removeCallbacks(demoModeRunnable)
+        stopDemoMode()
+        calibrationAnimator.cancel()
+        rpmDisplay = rpmTarget
+        fillPathDirty = true
         lastFrameTimeNs = 0L
         super.onDetachedFromWindow()
     }
@@ -492,7 +528,7 @@ class AngularTachoView @JvmOverloads constructor(
         val totalLen = measureMain.length
         if (totalLen <= 0f) return
 
-        if (!calibrationAnimator.isRunning && !demoActive) {
+        if (canAnimate() && !calibrationAnimator.isRunning && !demoActive) {
             val now = android.os.SystemClock.elapsedRealtimeNanos()
             val dtNs = if (lastFrameTimeNs == 0L) 16_000_000L
                        else (now - lastFrameTimeNs).coerceAtMost(64_000_000L)
@@ -648,7 +684,8 @@ class AngularTachoView @JvmOverloads constructor(
     }
 
     private fun startDemoMode() {
-        if (!isAttachedToWindow || rpmTarget != 0f || demoActive) return
+        if (!canAnimate() || !demoAllowed || rpmTarget != 0f || demoActive) return
+        calibrationStarted = true
         demoActive = true
         applyLayerTypeForState()
         // FIX-H (v14.0): reutiliza smoothInterpolator.
@@ -657,6 +694,7 @@ class AngularTachoView @JvmOverloads constructor(
             repeatCount  = ValueAnimator.INFINITE
             interpolator = smoothInterpolator
             addUpdateListener {
+                if (!canAnimate()) return@addUpdateListener
                 rpmDisplay = it.animatedValue as Float
                 fillPathDirty = true   // FIX-J (v14.2)
                 invalidate()

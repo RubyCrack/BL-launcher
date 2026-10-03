@@ -130,9 +130,118 @@ class MapMarkerMotionControllerTest {
         assertSame(icon, harness.createdIcons.last())
     }
 
+    @Test
+    fun pauseCancelsAnimatorAndLateTicksCannotPublishMarkerOrCamera() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+        h.animator.render(0.4f)
+        val marker = h.markers.single()
+        val positionWrites = marker.positionWrites
+        val rotationWrites = marker.rotationWrites
+        val cameraFrames = h.cameraFrames.size
+        val cancels = h.animator.cancelCount
+
+        h.controller.pause()
+        h.animator.render(0.8f)
+        h.animator.finish()
+
+        assertEquals(cancels + 1, h.animator.cancelCount)
+        assertEquals(positionWrites, marker.positionWrites)
+        assertEquals(rotationWrites, marker.rotationWrites)
+        assertEquals(cameraFrames, h.cameraFrames.size)
+    }
+
+    @Test
+    fun pausedUpdatesOnlyRestoreNewestDestinationAndBearingWithoutReplay() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+        h.controller.pause()
+        val marker = h.markers.single()
+        val writes = marker.positionWrites
+        val starts = h.animator.startCount
+        val frames = h.cameraFrames.size
+        val latest = LatLng(40.01, -3.02)
+
+        assertFalse(h.controller.update(MOVED_POSITION, 180f, MOVING_SPEED_MPS, 950L).cameraFrameHandledOrPending)
+        assertFalse(h.controller.update(latest, 270f, MOVING_SPEED_MPS, 950L).cameraFrameHandledOrPending)
+        h.animator.render(1f)
+        h.animator.finish()
+        assertEquals(writes, marker.positionWrites)
+        assertEquals(starts, h.animator.startCount)
+        assertEquals(frames, h.cameraFrames.size)
+
+        h.controller.resume()
+        assertEquals(latest, marker.position)
+        assertEquals(270f, marker.rotation, 0f)
+        assertEquals(listOf(latest), h.cameraFrames.drop(frames))
+        assertEquals(starts, h.animator.startCount)
+        h.animator.render(0.5f)
+        h.animator.finish()
+        h.controller.resume()
+        assertEquals(latest, marker.position)
+        assertEquals(frames + 1, h.cameraFrames.size)
+        val next = LatLng(latest.latitude + 0.0002, latest.longitude)
+        h.controller.update(next, 280f, MOVING_SPEED_MPS, 950L)
+        h.animator.render(0.5f)
+        assertEquals(latest.latitude + 0.0001, marker.position.latitude, 1e-9)
+        assertEquals(275f, marker.rotation, 0.01f)
+    }
+
+    @Test
+    fun pauseBeforeFirstFixDefersCreationAndResumeKeepsGesturePause() {
+        val h = MotionHarness()
+        h.followCamera = false
+        h.controller.pause()
+        h.controller.update(POSITION, 180f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(MOVED_POSITION, 270f, MOVING_SPEED_MPS, 950L)
+        assertTrue(h.markers.isEmpty())
+        assertEquals(0, h.animator.startCount)
+        assertTrue(h.initialPositions.isEmpty())
+
+        h.controller.resume()
+        assertEquals(MOVED_POSITION, h.markers.single().position)
+        assertEquals(270f, h.markers.single().rotation, 0f)
+        assertTrue(h.cameraFrames.isEmpty())
+        assertTrue(h.initialPositions.isEmpty())
+    }
+
+    @Test
+    fun detachAndReleaseDuringPauseCannotResurrectOldMarker() {
+        for (release in listOf(false, true)) {
+            val h = MotionHarness()
+            h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+            h.controller.pause()
+            h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+            if (release) h.controller.release() else h.controller.detachMap()
+            h.animator.render(1f)
+            h.animator.finish()
+            h.controller.resume()
+            h.controller.resume()
+            assertEquals(1, h.markers.size)
+            assertTrue(h.markers.single().removed)
+            assertTrue(h.cameraFrames.isEmpty())
+        }
+    }
+
+    @Test
+    fun iconChangeDuringPauseIsAppliedOnlyOnResume() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        h.controller.pause()
+        val icon = bitmapDescriptor()
+        h.controller.setIcon(icon)
+        assertTrue(h.markers.single().icons.isEmpty())
+        h.controller.resume()
+        assertEquals(listOf(icon), h.markers.single().icons)
+    }
+
     private class MotionHarness {
         var followCamera = true
         var cameraFrameRendered = false
+        val cameraFrames = mutableListOf<LatLng>()
+        val initialPositions = mutableListOf<LatLng>()
         val animator = FakeMarkerAnimator()
         val markers = mutableListOf<FakeMarkerHandle>()
         val createdIcons = mutableListOf<BitmapDescriptor?>()
@@ -146,8 +255,14 @@ class MapMarkerMotionControllerTest {
             },
             positionController = positionController(),
             shouldFollowCamera = { followCamera },
-            onInitialPosition = { _, _ -> followCamera },
-            onCameraFrame = { _, _ -> cameraFrameRendered = true },
+            onInitialPosition = { position, _ ->
+                initialPositions += position
+                followCamera
+            },
+            onCameraFrame = { position, _ ->
+                cameraFrameRendered = true
+                cameraFrames += position
+            },
             movingSpeedThresholdMps = 1.5f,
             defaultAnimationDurationMs = 950L,
             animatorFactory = MapMarkerAnimatorFactory { _, onFrame, onEnd, onCancel ->
@@ -161,9 +276,14 @@ class MapMarkerMotionControllerTest {
         var removed = false
         var removeCount = 0
         var throwOnRemove = false
+        var positionWrites = 0
+        var rotationWrites = 0
+        val icons = mutableListOf<BitmapDescriptor>()
         override var position: LatLng = POSITION
+            set(value) { field = value; positionWrites++ }
         override var rotation: Float = 0f
-        override fun setIcon(icon: BitmapDescriptor) = Unit
+            set(value) { field = value; rotationWrites++ }
+        override fun setIcon(icon: BitmapDescriptor) { icons += icon }
         override fun remove() {
             removeCount++
             removed = true
@@ -176,6 +296,7 @@ class MapMarkerMotionControllerTest {
         private var onFrame: (Float) -> Unit = {}
         private var onEnd: () -> Unit = {}
         private var onCancel: () -> Unit = {}
+        var startCount = 0
         var cancelCount = 0
         var released = false
         var throwOnCancel = false
@@ -188,7 +309,8 @@ class MapMarkerMotionControllerTest {
         }
 
         fun render(fraction: Float) = onFrame(fraction)
-        override fun start() = Unit
+        fun finish() = onEnd()
+        override fun start() { startCount++ }
         override fun cancel() {
             cancelCount++
             onCancel()

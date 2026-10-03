@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -74,7 +75,7 @@ class HomePhoneCardController(
             if (!isCurrentSession(session)) return@launch
             collectionActive = true
             try {
-                callStates().collect { state ->
+                callStates().distinctUntilChanged().collect { state ->
                     if (isCurrentSession(session)) render(state)
                 }
             } finally {

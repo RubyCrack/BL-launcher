@@ -11,9 +11,19 @@ internal class DiagnosticSessionAdmission(
     private val maxPendingEvents: Int = DEFAULT_MAX_PENDING_EVENTS,
     private val enqueue: (Runnable) -> Unit
 ) {
+    data class Stats(val admitted: Long, val dropped: Long, val highWater: Int)
+
+    fun stats(token: Long): Stats? = synchronized(lock) {
+        generationStates[token]?.let { Stats(it.admitted, it.droppedTotal, it.highWater) }
+    }
+
     private data class GenerationState(
         var pendingEvents: Int = 0,
-        var droppedEvents: Long = 0L
+        var droppedEvents: Long = 0L,
+        var admitted: Long = 0L,
+        var droppedTotal: Long = 0L,
+        var highWater: Int = 0,
+        var awaitingStop: Boolean = false
     )
 
     init {
@@ -65,6 +75,7 @@ internal class DiagnosticSessionAdmission(
         val token = generation
         accepting = false
         val generationState = generationStates.getOrPut(token) { GenerationState() }
+        generationState.awaitingStop = true
         val droppedEvents = generationState.droppedEvents
         generationState.droppedEvents = 0L
         try {
@@ -73,13 +84,17 @@ internal class DiagnosticSessionAdmission(
                     try {
                         command(token, droppedEvents)
                     } finally {
-                        discardGenerationIfDrained(token)
+                        synchronized(lock) {
+                            generationStates[token]?.awaitingStop = false
+                            discardGenerationIfDrained(token)
+                        }
                     }
                 }
             )
             token
         } catch (error: Throwable) {
             accepting = true
+            generationState.awaitingStop = false
             generationState.droppedEvents += droppedEvents
             throw error
         }
@@ -99,6 +114,7 @@ internal class DiagnosticSessionAdmission(
         val generationState = generationStates.getOrPut(token) { GenerationState() }
         if (pendingEventsTotal >= maxPendingEvents) {
             generationState.droppedEvents++
+            generationState.droppedTotal++
             return@synchronized false
         }
 
@@ -106,6 +122,8 @@ internal class DiagnosticSessionAdmission(
         generationState.droppedEvents = 0L
         generationState.pendingEvents++
         pendingEventsTotal++
+        generationState.admitted++
+        generationState.highWater = maxOf(generationState.highWater, pendingEventsTotal)
         try {
             enqueue(
                 Runnable {
@@ -119,6 +137,7 @@ internal class DiagnosticSessionAdmission(
             true
         } catch (error: Throwable) {
             generationState.pendingEvents--
+            generationState.admitted--
             pendingEventsTotal--
             generationState.droppedEvents += droppedEvents
             throw error
@@ -166,7 +185,7 @@ internal class DiagnosticSessionAdmission(
 
     private fun discardGenerationIfDrained(token: Long) = synchronized(lock) {
         val state = generationStates[token] ?: return
-        if ((generation != token || !accepting) &&
+        if (!state.awaitingStop && (generation != token || !accepting) &&
             state.pendingEvents == 0 &&
             state.droppedEvents == 0L
         ) {

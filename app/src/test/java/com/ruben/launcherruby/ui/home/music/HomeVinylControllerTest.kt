@@ -8,6 +8,65 @@ import org.junit.Test
 
 class HomeVinylControllerTest {
     @Test
+    fun hidingTargetCancelsSpinAndHandoffAndShowingReplaysState() {
+        val fake = FakeVinylPort().apply { state = playingState(duration = 10_000L) }
+        val controller = controller(fake)
+        controller.onResume()
+        fake.nowMs = 9_500L
+        fake.runLatestFrame()
+        controller.onNewAlbumArt(hasBitmap = true)
+        val staleFrame = fake.spinCallbacks.single()
+        val rotation = fake.card.rotation
+
+        fake.setRenderingVisible(false)
+
+        assertTrue(fake.latestSpinWork.cancelled)
+        assertTrue(fake.latestHandoffWork.cancelled)
+        assertTrue(fake.hardwareDisabled)
+        assertEquals(null, staleFrame())
+        assertEquals(rotation, fake.card.rotation)
+        fake.setRenderingVisible(true)
+        assertEquals(2, fake.spinStarts)
+        assertTrue(fake.card.hardwareLayerEnabled)
+    }
+
+    @Test
+    fun initiallyHiddenTargetWaitsForShowAndPausedObserverCannotRestart() {
+        val fake = FakeVinylPort().apply { card.isRenderingVisible = false }
+        val controller = controller(fake)
+        controller.onResume()
+        assertEquals(0, fake.spinStarts)
+        fake.setRenderingVisible(true)
+        assertEquals(1, fake.spinStarts)
+        val lateVisibility = fake.visibilityCallback!!
+        controller.onPause()
+        assertTrue(fake.visibilityWork!!.cancelled)
+        lateVisibility(true)
+        assertEquals(1, fake.spinStarts)
+        controller.onDestroy()
+        lateVisibility(true)
+        assertEquals(1, fake.spinStarts)
+    }
+
+    @Test
+    fun detachedCallbackStopsBeforePlatformAttachmentFlagClears() {
+        val fake = FakeVinylPort()
+        controller(fake).onResume()
+        fake.visibilityCallback!!(false)
+        assertTrue(fake.latestSpinWork.cancelled)
+        assertTrue(fake.hardwareDisabled)
+    }
+
+    @Test
+    fun hiddenTargetStopsOnFrameEvenWithoutVisibilityNotification() {
+        val fake = FakeVinylPort()
+        controller(fake).onResume()
+        fake.card.isRenderingVisible = false
+        fake.runLatestFrame()
+        assertTrue(fake.hardwareDisabled)
+    }
+
+    @Test
     fun initialMusicAndArtworkEventsAreDeniedUntilResume() {
         val fake = FakeVinylPort()
         val controller = controller(fake)
@@ -323,6 +382,17 @@ class HomeVinylControllerTest {
         val latestHandoffWork get() = handoffWorks.last()
         val hardwareDisabled get() = !card.hardwareLayerEnabled
 
+        var visibilityCallback: ((Boolean) -> Unit)? = null
+        var visibilityWork: FakeWork? = null
+        override fun observeRenderingVisibility(onChanged: (Boolean) -> Unit): HomeVinylWork {
+            visibilityCallback = onChanged
+            return FakeWork {}.also { visibilityWork = it }
+        }
+        fun setRenderingVisible(visible: Boolean) {
+            card.isRenderingVisible = visible
+            visibilityCallback?.invoke(visible)
+        }
+
         override fun card(): HomeVinylCard? = availableCard
 
         override fun startSpin(onFrame: () -> Long?, onFinished: () -> Unit): HomeVinylWork {
@@ -349,6 +419,7 @@ class HomeVinylControllerTest {
     }
 
     private class FakeCard : HomeVinylCard {
+        override var isRenderingVisible: Boolean = true
         override val height: Int = 200
         override var radius: Float = 0f
         override var rotation: Float = 0f

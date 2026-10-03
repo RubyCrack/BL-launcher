@@ -273,6 +273,15 @@ class SettingsHealthStatusController internal constructor(
                 .flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)
                 .collectLatest { state -> onCanLogState(state) }
         }
+        launch {
+            kotlinx.coroutines.flow.combine(
+                com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.state,
+                PerfProbe.exportState,
+                com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger.exportState
+            ) { combined, _, _ -> combined }
+                .flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)
+                .collectLatest { onCanLogState(CanBusDiagnosticLogger.state.value) }
+        }
         if (monitorResources) {
             launch {
                 resourceSnapshots()

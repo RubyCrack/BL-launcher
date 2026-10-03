@@ -45,8 +45,8 @@ class HomeMiniEqualizerContractTest {
             viewSource.contains("private const val FRAME_INTERVAL_MS = 33L")
         )
         assertTrue(
-            "Continuous frames should use the 30 FPS delayed scheduler",
-            viewSource.contains("postInvalidateDelayed(FRAME_INTERVAL_MS)")
+            "Continuous frames should use the cancellable budgeted scheduler",
+            viewSource.contains("postDelayed(frameRunnable, frameIntervalMs ?: return)")
         )
     }
 }

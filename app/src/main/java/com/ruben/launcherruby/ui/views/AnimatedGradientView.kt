@@ -103,6 +103,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     private var canvasDimFactor = 0.55f
     private var canvasAmpBase = 0.72f
     private var canvasAmpRange = 0.28f
+    private var canvasIntensity = "medium"
 
     private val animRunnable: Runnable = Runnable {
         if (!animadorActivo) return@Runnable
@@ -201,6 +202,8 @@ class AnimatedGradientView @JvmOverloads constructor(
             "high" -> "high"
             else -> "medium"
         }
+        if (normalized == canvasIntensity) return
+        canvasIntensity = normalized
         val oldThrottle = canvasThrottleMs
         when (normalized) {
             "soft" -> {

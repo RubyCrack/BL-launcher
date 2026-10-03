@@ -18,6 +18,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.util.WeakHashMap
+
+/** Main-thread request identities; keys must not keep destroyed views alive. */
+internal class WallpaperRequestGate {
+    private val generations = WeakHashMap<Any, Long>()
+    fun begin(target: Any): Long = ((generations[target] ?: 0L) + 1L).also {
+        generations[target] = it
+    }
+    fun isCurrent(target: Any, generation: Long): Boolean = generations[target] == generation
+}
 
 internal object LauncherBackgroundCachePolicy {
     fun canRender(
@@ -65,6 +75,7 @@ object LauncherBackgrounds {
         val bitmap: Bitmap
     )
     @Volatile private var cachedWallpaper: WallpaperCache? = null
+    private val wallpaperRequests = WallpaperRequestGate()
 
     /** Clave de caché que invalida al reemplazar el archivo (mismo path, distinto timestamp). */
     private fun claveCache(path: String): String = "$path|${File(path).lastModified()}"
@@ -141,6 +152,8 @@ object LauncherBackgrounds {
         alive: () -> Boolean
     ) {
         val img = target ?: return
+        // Even a synchronous default/cache render invalidates an older decode for this view.
+        val generation = wallpaperRequests.begin(img)
         val resolved = resolveWallpaper(profilePrefs)
         if (resolved == null) {
             img.setImageResource(defaultRes)
@@ -167,14 +180,18 @@ object LauncherBackgrounds {
             val bmp = withContext(DispatcherProvider.io) {
                 if (resolved.prepared) decodePrepared(path, Bitmap.Config.ARGB_8888) else decodeSampled(path)
             }
+            val current = wallpaperRequests.isCurrent(img, generation) && alive() &&
+                resolveWallpaper(profilePrefs)?.let { claveCache(it.path) } == clave
+            if (!current) {
+                bmp?.recycle()
+                return@launch
+            }
             if (bmp == null) {
                 img.setImageResource(defaultRes)
                 return@launch
             }
-            // Cacheamos aunque la vista haya muerto: el bitmap sirve para el próximo render
-            // (otra Activity viva lo reusará por el camino rápido).
             cachedWallpaper = WallpaperCache(clave, path, bmp)
-            if (alive()) aplicarWallpaper(img, bmp)
+            aplicarWallpaper(img, bmp)
         }
     }
 

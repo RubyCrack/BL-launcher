@@ -158,7 +158,8 @@ class SafeRouteView @JvmOverloads constructor(
         canLogActive: Boolean,
         perfLogActive: Boolean = false,
         rangeKm: Int = UNKNOWN_RANGE_KM,
-        fpsLogActive: Boolean = false
+        fpsLogActive: Boolean = false,
+        combinedPhase: String? = null
     ) {
         setData(
             radarTitle = radarTitle,
@@ -169,7 +170,8 @@ class SafeRouteView @JvmOverloads constructor(
             canLogActive = canLogActive,
             perfLogActive = perfLogActive,
             rangeKm = rangeKm,
-            fpsLogActive = fpsLogActive
+            fpsLogActive = fpsLogActive,
+            combinedPhase = combinedPhase
         )
     }
 
@@ -182,7 +184,8 @@ class SafeRouteView @JvmOverloads constructor(
         canLogActive: Boolean,
         perfLogActive: Boolean = false,
         rangeKm: Int = UNKNOWN_RANGE_KM,
-        fpsLogActive: Boolean = false
+        fpsLogActive: Boolean = false,
+        combinedPhase: String? = null
     ) {
         radarPresentation = SafeRouteRadarPresentation.resolve(
             status = radarStatus,
@@ -196,7 +199,7 @@ class SafeRouteView @JvmOverloads constructor(
         this.perfLogActive = perfLogActive
         this.fpsLogActive = fpsLogActive
 
-        val nextBadgeState = SafeRouteLogBadgeState.resolve(canLogActive, perfLogActive, fpsLogActive)
+        val nextBadgeState = SafeRouteLogBadgeState.resolve(canLogActive, perfLogActive, fpsLogActive, combinedPhase)
         if (nextBadgeState != logBadgeState) {
             animateBadgeStateChange(nextBadgeState)
         } else {

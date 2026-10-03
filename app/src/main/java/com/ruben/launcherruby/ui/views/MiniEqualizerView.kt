@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.os.SystemClock
 import android.util.AttributeSet
+import android.view.View
 import androidx.appcompat.widget.AppCompatImageButton
 import kotlin.math.abs
 import kotlin.math.sin
@@ -14,7 +15,7 @@ import kotlin.math.sin
 /**
  * Mini-Ecualizador animado para la fuente de audio en cabecera de música.
  * Muestra 3 barras con extremos redondeados que oscilan a 30 FPS cuando se
- * está reproduciendo música y se posan en reposo estático al pausar (0% CPU).
+ * está reproduciendo música y se posan en reposo estático al pausar, sin callbacks periódicos.
  */
 class MiniEqualizerView @JvmOverloads constructor(
     context: Context,
@@ -39,6 +40,41 @@ class MiniEqualizerView @JvmOverloads constructor(
 
     private var isPlaying = false
     private var lastFrameTime = 0L
+    private var frameIntervalMs: Long? = null
+    private var frameScheduled = false
+    private val frameRunnable = Runnable {
+        frameScheduled = false
+        if (canAnimate()) invalidate()
+    }
+
+    /** null freezes the indicator without changing its playback state. */
+    fun setAnimationBudget(intervalMs: Long?) {
+        val next = intervalMs?.coerceAtLeast(FRAME_INTERVAL_MS)
+        if (frameIntervalMs == next) return
+        frameIntervalMs = next
+        syncAnimation()
+    }
+
+    private fun canAnimate(): Boolean = frameIntervalMs != null &&
+        isAttachedToWindow && isShown && windowVisibility == VISIBLE
+
+    private fun cancelFrame() {
+        removeCallbacks(frameRunnable)
+        frameScheduled = false
+    }
+
+    private fun syncAnimation() {
+        cancelFrame()
+        lastFrameTime = 0L
+        if (!canAnimate()) restingHeights.copyInto(currentHeights)
+        invalidate()
+    }
+
+    private fun scheduleFrame() {
+        if (frameScheduled || !canAnimate()) return
+        frameScheduled = true
+        postDelayed(frameRunnable, frameIntervalMs ?: return)
+    }
 
     init {
         updatePaintColor()
@@ -48,7 +84,7 @@ class MiniEqualizerView @JvmOverloads constructor(
         if (this.isPlaying == playing) return
         this.isPlaying = playing
         lastFrameTime = SystemClock.uptimeMillis()
-        postInvalidateOnAnimation()
+        syncAnimation()
     }
 
     override fun setImageTintList(tint: ColorStateList?) {
@@ -78,13 +114,15 @@ class MiniEqualizerView @JvmOverloads constructor(
         val dt = if (lastFrameTime > 0L) ((now - lastFrameTime).coerceIn(1L, 50L) / 1000f) else 0.016f
         lastFrameTime = now
 
+        val animate = canAnimate()
+        if (!animate) restingHeights.copyInto(currentHeights)
         val t = now / 1000.0
 
         var needsAnotherFrame = false
         val lerpFactor = (dt * 14f).coerceIn(0.05f, 0.5f)
 
         for (i in 0 until BAR_COUNT) {
-            val targetHeight = if (isPlaying) {
+            val targetHeight = if (animate && isPlaying) {
                 val wave = sin(t * FREQUENCIES[i] + PHASES[i]).toFloat() * 0.5f + 0.5f
                 minBarHeight + (maxBarHeight - minBarHeight) * wave
             } else {
@@ -93,7 +131,7 @@ class MiniEqualizerView @JvmOverloads constructor(
 
             currentHeights[i] += (targetHeight - currentHeights[i]) * lerpFactor
 
-            if (isPlaying || abs(currentHeights[i] - restingHeights[i]) > 0.3f * density) {
+            if (animate && (isPlaying || abs(currentHeights[i] - restingHeights[i]) > 0.3f * density)) {
                 needsAnotherFrame = true
             }
         }
@@ -113,25 +151,27 @@ class MiniEqualizerView @JvmOverloads constructor(
             canvas.drawRoundRect(barRect, cornerRadius, cornerRadius, barPaint)
         }
 
-        if (needsAnotherFrame && isShown) {
-            postInvalidateDelayed(FRAME_INTERVAL_MS)
-        }
+        if (needsAnotherFrame) scheduleFrame() else cancelFrame()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        lastFrameTime = SystemClock.uptimeMillis()
-        if (isPlaying) {
-            postInvalidateOnAnimation()
-        }
+        syncAnimation()
     }
 
-    override fun onVisibilityChanged(changedView: android.view.View, visibility: Int) {
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (visibility == android.view.View.VISIBLE && isPlaying) {
-            lastFrameTime = SystemClock.uptimeMillis()
-            postInvalidateOnAnimation()
-        }
+        if (isAttachedToWindow) syncAnimation()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (isAttachedToWindow) syncAnimation()
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelFrame()
+        super.onDetachedFromWindow()
     }
 
     companion object {

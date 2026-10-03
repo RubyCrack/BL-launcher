@@ -5,6 +5,13 @@ import org.junit.Test
 
 class DiagnosticRecordingPolicyTest {
 
+    @Test fun combinedOwnerStopsBothEvenDuringPartialStart() {
+        assertEquals(DiagnosticRecordingPolicy.Action.STOP_COMBINED,
+            DiagnosticRecordingPolicy.next(false, true, false, combinedOwned = true))
+        assertEquals(DiagnosticRecordingPolicy.Action.IGNORE,
+            DiagnosticRecordingPolicy.next(true, true, true, combinedOwned = true))
+    }
+
     @Test fun offStartsCanOnly() {
         assertEquals(
             DiagnosticRecordingPolicy.Action.START_CAN,

@@ -52,6 +52,9 @@ object FrameMetricsLogger {
     @Volatile private var lastSessionId: String? = null
     @Volatile private var lastExportStatus: String? = null
 
+    private val exporting = kotlinx.coroutines.flow.MutableStateFlow(false)
+    internal val exportState: kotlinx.coroutines.flow.StateFlow<Boolean> = exporting
+    internal val isExporting: Boolean get() = exporting.value
     val isActive: Boolean get() = active
     val section: String get() = currentSection
 
@@ -79,7 +82,8 @@ object FrameMetricsLogger {
 
     /** Inicia una sesión FPS. No-op si ya hay una. La exclusión con CAN la garantiza quien llama. */
     fun start(context: Context) {
-        if (!ENABLED || active) return
+        if (!ENABLED || active || isExporting) return
+        com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
         accumulator.reset()
         sessionId = LocalDateTime.now().format(FILE_DATE)
         lastSessionId = sessionId
@@ -103,6 +107,7 @@ object FrameMetricsLogger {
         val durationMs = SystemClock.elapsedRealtime() - sessionStartMs
         val sections = accumulator.snapshot()
         val app = context.applicationContext
+        exporting.value = true
         Thread({
             val report = runCatching { buildReport(id, durationMs, sections) }
                 .getOrElse { "FrameMetricsLogger build error: ${it.javaClass.simpleName}: ${it.message}" }
@@ -111,6 +116,7 @@ object FrameMetricsLogger {
             val saved = !status.startsWith("Error", ignoreCase = true)
             lastSessionId = id
             lastExportStatus = status
+            exporting.value = false
             Handler(Looper.getMainLooper()).post {
                 if (onResult != null) onResult(saved)
                 else AlertUtils.show(app, if (saved) "Registro FPS terminado" else "No se pudo guardar el registro FPS")

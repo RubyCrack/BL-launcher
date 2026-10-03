@@ -62,6 +62,10 @@ internal class MapCameraController(
         val ahoraMs: Long
     )
 
+    // Construction can happen while Home is STARTED or reverse already hides the map.
+    private var paused = true
+    private var pendingInitialPosition: LatLng? = null
+    private var autoCenterDeadlineMs: Long? = null
     private val released = AtomicBoolean(false)
     private val mapAttachment = MapAttachmentGate<GoogleMap>()
     private var miUbicacion: LatLng? = null
@@ -109,7 +113,7 @@ internal class MapCameraController(
         onCameraFrame = ::moverCamaraSiNecesario,
         movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,
         defaultAnimationDurationMs = DURACION_INTERP_MS
-    )
+    ).also { it.pause() }
     private val gpsUpdateCoordinator = MapGpsUpdateCoordinator<GpsSnapshot>(
         schedule = uiHandler::post,
         deliver = { snapshot ->
@@ -130,14 +134,57 @@ internal class MapCameraController(
         if (released.get()) return
         if (!mapAttachment.attach(map)) return
         markerMotionController.detachMap()
-        miUbicacion?.let(::centrarCamaraInicial) ?: centrarCamaraInicial(fallbackPosition, 0f)
+        if (paused) {
+            pendingInitialPosition = fallbackPosition
+        } else {
+            miUbicacion?.let(::centrarCamaraInicial) ?: centrarCamaraInicial(fallbackPosition, 0f)
+        }
     }
 
     fun detachMap(map: GoogleMap) {
         if (!mapAttachment.detach(map)) return
         markerMotionController.detachMap()
+        pendingInitialPosition = null
         ultimaCamaraPosicion = null
         ultimoCamaraBearing = -1f
+    }
+
+    fun pause() {
+        if (released.get() || paused) return
+        paused = true
+        uiHandler.removeCallbacks(autoCenterResumeRunnable)
+        markerMotionController.pause()
+    }
+
+    fun resume() {
+        if (released.get() || !paused) return
+        // A map may have been attached while hidden. Seed it before allowing publications.
+        miUbicacion?.let { position ->
+            markerMotionController.update(position, ultimoBearing, ultimaVelocidadMps, positionController.animationDurationMs)
+        }
+        paused = false
+        ultimaCamaraPosicion = null
+        ultimoCamaraBearing = -1f
+        val revisionBeforeResume = cameraMoveRevision
+        markerMotionController.resume()
+        if (cameraMoveRevision == revisionBeforeResume) {
+            val position = miUbicacion
+            if (position != null) actualizarCamaraEnVivo(position, ultimoBearing)
+            else pendingInitialPosition?.let { centrarCamaraInicial(it, 0f) }
+        }
+        pendingInitialPosition = null
+        if (cameraMoveRevision != revisionBeforeResume) {
+            ultimaCamaraPosicion = miUbicacion
+            ultimoCamaraBearing = ultimoBearing
+            cameraProfileUpdateGate.recordApplied(currentCameraProfile)
+            positionController.recordCameraFollowFrame(SystemClock.elapsedRealtime())
+        }
+        val nowMs = SystemClock.elapsedRealtime()
+        if (autoCenterCoordinator.isPaused(nowMs)) {
+            autoCenterDeadlineMs?.let { deadline ->
+                uiHandler.postDelayed(autoCenterResumeRunnable, (deadline - nowMs).coerceAtLeast(0L))
+            }
+        }
     }
 
     fun updateLocation(location: Location) {
@@ -168,21 +215,26 @@ internal class MapCameraController(
     fun centerOnCurrentLocation() {
         if (released.get()) return
         uiHandler.post {
-            if (released.get()) return@post
+            if (released.get() || paused) return@post
             resumeAutoCenter()
             miUbicacion?.let { actualizarCamaraEnVivo(it, ultimoBearing) }
         }
     }
 
-    fun zoomIn() = zoomManually(CameraUpdateFactory.zoomIn())
+    fun zoomIn() {
+        if (!released.get() && !paused) zoomManually(CameraUpdateFactory.zoomIn())
+    }
 
-    fun zoomOut() = zoomManually(CameraUpdateFactory.zoomOut())
+    fun zoomOut() {
+        if (!released.get() && !paused) zoomManually(CameraUpdateFactory.zoomOut())
+    }
 
     fun pauseAutoCenter(nowMs: Long) {
         if (released.get()) return
         val deadlineMs = autoCenterCoordinator.pause(nowMs) ?: return
+        autoCenterDeadlineMs = deadlineMs
         uiHandler.removeCallbacks(autoCenterResumeRunnable)
-        uiHandler.postDelayed(autoCenterResumeRunnable, (deadlineMs - nowMs).coerceAtLeast(0L))
+        if (!paused) uiHandler.postDelayed(autoCenterResumeRunnable, (deadlineMs - nowMs).coerceAtLeast(0L))
     }
 
     fun release() {
@@ -234,6 +286,7 @@ internal class MapCameraController(
             speedMps = ultimaVelocidadMps,
             animationDurationMs = positionController.animationDurationMs
         )
+        if (paused) return
         val profileUpdate = cameraProfileUpdateGate.resolve(
             profile = profile,
             cameraFrameHandledOrPending = markerUpdate.cameraFrameHandledOrPending
@@ -267,7 +320,7 @@ internal class MapCameraController(
     }
 
     private fun moverCamaraSiNecesario(posicion: LatLng, bearing: Float) {
-        if (isAutoCenterPaused()) return
+        if (released.get() || paused || isAutoCenterPaused()) return
 
         if (ultimaVelocidadMps >= CAMERA_SMOOTH_MIN_SPEED_MPS) {
             val now = SystemClock.elapsedRealtime()
@@ -309,6 +362,7 @@ internal class MapCameraController(
         bearing: Float,
         profile: MapCameraProfile
     ): Boolean {
+        if (released.get() || paused) return false
         if (isAutoCenterPaused()) return false
 
         val target = if (profile.usesDirectionalFollow && ultimoBearingEsFiable) {
@@ -346,7 +400,7 @@ internal class MapCameraController(
     private fun zoomManually(cameraUpdate: CameraUpdate) {
         if (released.get()) return
         uiHandler.post {
-            if (released.get()) return@post
+            if (released.get() || paused) return@post
             pauseAutoCenter(SystemClock.elapsedRealtime())
             currentMap()?.moveCamera(cameraUpdate)
         }
@@ -356,13 +410,15 @@ internal class MapCameraController(
         autoCenterCoordinator.isPaused(SystemClock.elapsedRealtime())
 
     private fun resumeAutoCenter() {
+        autoCenterDeadlineMs = null
         uiHandler.removeCallbacks(autoCenterResumeRunnable)
         autoCenterCoordinator.resume()
     }
 
     private fun resumeAutoCenterAtDeadline() {
-        if (released.get()) return
+        if (released.get() || paused) return
         if (isAutoCenterPaused()) return
+        autoCenterDeadlineMs = null
         miUbicacion?.let { actualizarCamaraEnVivo(it, ultimoBearing) }
     }
 

@@ -6,6 +6,45 @@ import org.junit.Test
 
 class CpuThreadSamplerTest {
 
+    @Test fun mixedThermalUnitsAreNormalizedBeforeChoosingMaximum() {
+        assertEquals(85, maxTempC(listOf(85, 84_000)))
+        assertEquals(91, maxTempC(listOf(85_000, 91)))
+        assertEquals(84, maxTempC(listOf(150_000, 84_000, -1, 0)))
+        assertNull(maxTempC(emptyList()))
+        assertNull(maxTempC(listOf(-1, 0, Long.MAX_VALUE)))
+    }
+
+    @Test fun samplersHaveIndependentCpuBaselines() {
+        var now = 1000L
+        var cpu = mapOf(1 to 100L)
+        fun sampler() = CpuThreadSampler(
+            readCpuTimesMs = { cpu }, nowMs = { now }, nameForTid = { "main" }, readTemperatureC = { null }
+        )
+        val can = sampler()
+        val perf = sampler()
+        assertEquals(true, can.sampleLine().contains("warming_up=true"))
+        now = 2000L; cpu = mapOf(1 to 200L)
+        assertEquals(true, perf.sampleLine().contains("warming_up=true"))
+        now = 3000L; cpu = mapOf(1 to 400L)
+        assertEquals(true, can.sampleLine().contains("procCpuPct=15"))
+        assertEquals(true, perf.sampleLine().contains("procCpuPct=20"))
+    }
+
+    @Test fun unavailableCpuResetsBaselineAndCounterRollbackOrMissingThreadIsIgnored() {
+        var now = 1000L
+        var cpu: Map<Int, Long>? = null
+        val sampler = CpuThreadSampler(
+            readCpuTimesMs = { cpu }, nowMs = { now }, nameForTid = { "thread_$it" }, readTemperatureC = { null }
+        )
+        assertEquals(true, sampler.sampleLine().contains("unavailable=true"))
+        now = 2000L; cpu = mapOf(1 to 300L, 2 to 500L)
+        assertEquals(true, sampler.sampleLine().contains("warming_up=true"))
+        now = 3000L; cpu = mapOf(1 to 200L)
+        assertEquals(true, sampler.sampleLine().contains("procCpuPct=0"))
+        now = 4000L; cpu = mapOf(1 to 300L)
+        assertEquals(true, sampler.sampleLine().contains("thread_1:10"))
+    }
+
     // Línea real de /proc/[tid]/stat: campo 2 entre paréntesis, utime=campo 14, stime=campo 15.
     private fun statLine(name: String, utime: Long, stime: Long): String =
         "123 ($name) S 1 123 0 0 -1 4194624 500 0 0 0 $utime $stime 0 0 20 0 1 0 300 0 0"

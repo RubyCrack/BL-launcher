@@ -612,6 +612,10 @@ class SettingsActivity : AppCompatActivity() {
      * detienen en el mismo punto. flushNow/stop son no-op si no estaban activos.
      */
     private fun detenerRegistrosCanYPerf() {
+        if (com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.ownsSession) {
+            com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.stop()
+            return
+        }
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.stop(this)
         // FrameMetricsLogger (claude_proposal 2026-06-26): el registro FPS comparte destino y permiso
         // legacy con el CAN, así que se detiene/exporta en el mismo punto. No-op si no estaba activo.

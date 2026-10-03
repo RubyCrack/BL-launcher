@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.home.music
 
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.google.android.material.card.MaterialCardView
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -18,12 +19,14 @@ import kotlin.math.pow
 
 interface HomeVinylPort {
     fun card(): HomeVinylCard?
+    fun observeRenderingVisibility(onChanged: (Boolean) -> Unit): HomeVinylWork
     fun startSpin(onFrame: () -> Long?, onFinished: () -> Unit): HomeVinylWork
     fun scheduleHandoff(delayMs: Long, onExpired: () -> Unit): HomeVinylWork
 }
 
 interface HomeVinylCard {
     val height: Int
+    val isRenderingVisible: Boolean
     var radius: Float
     var rotation: Float
     fun setHardwareLayer(enabled: Boolean)
@@ -58,6 +61,8 @@ class HomeVinylController(
     private var resumed = false
     private var destroyed = false
     private var thermalLevel = ThermalLevel.NORMAL
+    private var renderingVisible = false
+    private var visibilityWork: HomeVinylWork? = null
     private var spinWork: HomeVinylWork? = null
     private var handoffWork: HomeVinylWork? = null
     private var activeCard: HomeVinylCard? = null
@@ -74,6 +79,13 @@ class HomeVinylController(
     fun onResume() {
         if (destroyed) return
         resumed = true
+        renderingVisible = port.card()?.isRenderingVisible == true
+        if (visibilityWork == null) {
+            visibilityWork = port.observeRenderingVisibility { visible ->
+                renderingVisible = visible
+                if (resumed && !destroyed) reevaluate()
+            }
+        }
         reevaluate()
     }
 
@@ -81,6 +93,8 @@ class HomeVinylController(
     fun onPause() {
         if (destroyed) return
         resumed = false
+        visibilityWork?.cancel()
+        visibilityWork = null
         stopMotion(clearHolds = true)
     }
 
@@ -89,6 +103,8 @@ class HomeVinylController(
         if (destroyed) return
         destroyed = true
         resumed = false
+        visibilityWork?.cancel()
+        visibilityWork = null
         stopMotion(clearHolds = true)
         activeCard = null
     }
@@ -142,13 +158,17 @@ class HomeVinylController(
             stopMotion(clearHolds = true)
             return
         }
-        val card = port.card() ?: return
+        val card = port.card()
+        if (card == null || !card.isRenderingVisible) {
+            stopMotion(clearHolds = true)
+            return
+        }
         val radius = card.height.toFloat() / 2f
         if (radius > 0) card.radius = radius
         if (shouldSpin) startSpin(card) else stopMotion(clearHolds = false)
     }
 
-    private fun allowsAnimation() = resumed && !destroyed && isHostAvailable() && motionAllowed() &&
+    private fun allowsAnimation() = resumed && renderingVisible && !destroyed && isHostAvailable() && motionAllowed() &&
         thermalLevel != ThermalLevel.HOT && vinylEnabled()
 
     private fun startSpin(card: HomeVinylCard) {
@@ -165,7 +185,7 @@ class HomeVinylController(
 
     private fun spinFrame(generation: Long, card: HomeVinylCard): Long? {
         if (destroyed || activeSpinGeneration != generation) return null
-        if (!allowsAnimation()) {
+        if (!allowsAnimation() || !card.isRenderingVisible) {
             clearHolds()
             cancelHandoff()
             return null
@@ -300,11 +320,16 @@ class HomeVinylController(
     }
 }
 
-private class AndroidHomeVinylPort(
+internal class AndroidHomeVinylPort(
     private val scope: LifecycleCoroutineScope,
     private val cardProvider: () -> MaterialCardView?
 ) : HomeVinylPort {
     override fun card(): HomeVinylCard? = cardProvider()?.let(::AndroidHomeVinylCard)
+
+    override fun observeRenderingVisibility(onChanged: (Boolean) -> Unit): HomeVinylWork {
+        val card = cardProvider() ?: return object : HomeVinylWork { override fun cancel() = Unit }
+        return VinylVisibilityWork(card, onChanged)
+    }
     override fun startSpin(onFrame: () -> Long?, onFinished: () -> Unit): HomeVinylWork =
         JobHomeVinylWork(scope.launch(DispatcherProvider.mainImmediate) {
             try {
@@ -316,6 +341,8 @@ private class AndroidHomeVinylPort(
 }
 
 private class AndroidHomeVinylCard(private val card: MaterialCardView) : HomeVinylCard {
+    override val isRenderingVisible: Boolean
+        get() = card.isAttachedToWindow && card.windowVisibility == View.VISIBLE && card.isShown
     override val height: Int
         get() = card.height
     override var radius: Float
@@ -331,3 +358,59 @@ private class AndroidHomeVinylCard(private val card: MaterialCardView) : HomeVin
 }
 
 private class JobHomeVinylWork(private val job: Job) : HomeVinylWork { override fun cancel() = job.cancel() }
+
+/** Observe ancestor visibility without keeping a polling animation alive while hidden. */
+private class VinylVisibilityWork(
+    private val card: View,
+    private val onChanged: (Boolean) -> Unit
+) : HomeVinylWork, View.OnAttachStateChangeListener,
+    ViewTreeObserver.OnGlobalLayoutListener, ViewTreeObserver.OnPreDrawListener {
+    private var canceled = false
+    private var observer: ViewTreeObserver? = null
+    private var lastVisible = renderingVisible()
+
+    init {
+        card.addOnAttachStateChangeListener(this)
+        attachObserver()
+    }
+
+    private fun renderingVisible() =
+        card.isAttachedToWindow && card.windowVisibility == View.VISIBLE && card.isShown
+
+    private fun attachObserver() {
+        if (!card.isAttachedToWindow) return
+        val current = card.viewTreeObserver
+        if (observer === current) return
+        detachObserver()
+        observer = current
+        current.addOnGlobalLayoutListener(this)
+        current.addOnPreDrawListener(this)
+    }
+
+    private fun detachObserver() {
+        observer?.takeIf { it.isAlive }?.let {
+            it.removeOnGlobalLayoutListener(this)
+            it.removeOnPreDrawListener(this)
+        }
+        observer = null
+    }
+
+    private fun updateVisibility(visible: Boolean = renderingVisible()) {
+        if (canceled) return
+        if (visible == lastVisible) return
+        lastVisible = visible
+        onChanged(visible)
+    }
+
+    override fun onGlobalLayout() = updateVisibility()
+    override fun onPreDraw(): Boolean { updateVisibility(); return true }
+    override fun onViewAttachedToWindow(view: View) { attachObserver(); updateVisibility() }
+    override fun onViewDetachedFromWindow(view: View) { detachObserver(); updateVisibility(false) }
+
+    override fun cancel() {
+        if (canceled) return
+        canceled = true
+        card.removeOnAttachStateChangeListener(this)
+        detachObserver()
+    }
+}

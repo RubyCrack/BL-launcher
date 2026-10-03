@@ -10,7 +10,8 @@ import com.ruben.launcherruby.ui.home.HomeViews
 class HomePerformanceSafetyController(
     private val renderer: Renderer,
     private val isPerformanceActive: () -> Boolean,
-    private val isFpsActive: () -> Boolean
+    private val isFpsActive: () -> Boolean,
+    private val combinedPhase: () -> String? = { null }
 ) {
     interface Renderer {
         fun setMode(active: Boolean, showSpeed: Boolean)
@@ -27,7 +28,8 @@ class HomePerformanceSafetyController(
         val canLogActive: Boolean = false,
         val perfLogActive: Boolean = false,
         val rangeKm: Int = CarTelemetryManager.UNKNOWN_INT,
-        val fpsLogActive: Boolean = false
+        val fpsLogActive: Boolean = false,
+        val combinedPhase: String? = null
     )
 
     var isActive: Boolean = false
@@ -91,7 +93,8 @@ class HomePerformanceSafetyController(
             canLogActive = canLogActive,
             perfLogActive = perfLogActive,
             rangeKm = rangeKm,
-            fpsLogActive = fpsLogActive
+            fpsLogActive = fpsLogActive,
+            combinedPhase = combinedPhase()
         )
         if (snapshot == lastRendered) return
         lastRendered = snapshot
@@ -211,7 +214,8 @@ private class BindingHomePerformanceSafetyViewPort(
             canLogActive = snapshot.canLogActive,
             perfLogActive = snapshot.perfLogActive,
             rangeKm = snapshot.rangeKm,
-            fpsLogActive = snapshot.fpsLogActive
+            fpsLogActive = snapshot.fpsLogActive,
+            combinedPhase = snapshot.combinedPhase
         )
     }
 }

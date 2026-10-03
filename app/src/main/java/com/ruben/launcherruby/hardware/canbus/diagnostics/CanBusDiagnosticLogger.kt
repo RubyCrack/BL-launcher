@@ -7,6 +7,10 @@ import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticEventCounter
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticSessionContext
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsContext
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsSnapshot
+import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import android.Manifest
 import android.content.ContentResolver
 import android.content.ContentValues
@@ -106,7 +110,16 @@ object CanBusDiagnosticLogger {
     // Reloj monotónico de la sesión: el RTC de la unidad puede estar mal (los logs salen con fecha
     // falsa), pero elapsedRealtime nunca retrocede, así que el delta entre líneas siempre es fiable.
     private var sessionStartElapsedMs = 0L
+    @Volatile private var recordingSession: DiagnosticSessionContext? = null
+    @Volatile private var recordingSessionToken: Long? = null
+    internal val activeRecordingContext: DiagnosticSessionContext?
+        get() = recordingSession.takeIf { sessionAdmission.isAccepting && recordingSessionToken == sessionAdmission.activeToken }
+    private var writerRecordingContext: DiagnosticSessionContext? = null
+    private var writerFailureCallback: (() -> Unit)? = null
+    private val graphicsGate = ChangedOrHeartbeatGate(60_000L)
+    private var writerCost = DiagnosticWriterCost()
     private val eventCounter = DiagnosticEventCounter()
+    private var cpuSampler = com.ruben.launcherruby.core.diagnostics.performance.CpuThreadSampler()
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
@@ -121,24 +134,46 @@ object CanBusDiagnosticLogger {
         }
     }
 
-    fun startSession(context: Context, silent: Boolean = false) {
+    fun startSession(
+        context: Context,
+        silent: Boolean = false,
+        recording: DiagnosticSessionContext? = null,
+        onStarted: ((Boolean) -> Unit)? = null,
+        onFailure: (() -> Unit)? = null
+    ): Boolean {
         initialize(context)
         val contextApp = context.applicationContext
-        synchronized(dashboardSignalLock) {
-            val sessionStart = SystemClock.elapsedRealtime()
+        val session = recording ?: DiagnosticSessionContext(
+            "${LocalDateTime.now().format(FILE_DATE_FORMAT)}_${java.util.UUID.randomUUID().toString().take(8)}",
+            SystemClock.elapsedRealtime(), DiagnosticSessionContext.Mode.CAN
+        )
+        val accepted = synchronized(dashboardSignalLock) {
             val token = sessionAdmission.start { sessionToken ->
-                runCatching { openSession(sessionToken, contextApp, silent, sessionStart) }
-                    .onFailure { error -> handleWriterFailure(sessionToken, error) }
+                val opened = runCatching {
+                    openSession(sessionToken, contextApp, silent, session, onFailure)
+                }.onFailure { error -> handleWriterFailure(sessionToken, error) }.isSuccess
+                onStarted?.let { callback -> mainHandler.post { callback(opened) } }
             }
-            token?.let { dashboardSignalGapTracker.startSession(it, sessionStart) }
+            if (token != null) {
+                recordingSession = session
+                recordingSessionToken = token
+                dashboardSignalGapTracker.startSession(token, session.startedAtElapsedMs)
+            }
+            token != null
         }
+        // Notify the common owner outside the admission lock to avoid lock inversion.
+        if (accepted && session.mode != DiagnosticSessionContext.Mode.COMBINED) {
+            com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
+        }
+        return accepted
     }
 
     private fun openSession(
         token: Long,
         context: Context,
         silent: Boolean,
-        diagnosticSessionStartElapsedMs: Long
+        recording: DiagnosticSessionContext,
+        onFailure: (() -> Unit)?
     ) {
         // A new generation owns a fresh writer. Detach every previous reference before any
         // allocation so an open failure cannot leave the old file available for export.
@@ -148,6 +183,10 @@ object CanBusDiagnosticLogger {
         writerOwnerToken = null
         writerFailureReportedToken = null
         sessionContext = context
+        writerRecordingContext = recording
+        writerFailureCallback = onFailure
+        graphicsGate.reset()
+        writerCost = DiagnosticWriterCost()
         _state.value = SessionState()
         val logDir = File(context.filesDir, LOG_DIR)
         check((logDir.isDirectory || logDir.mkdirs()) && logDir.isDirectory) {
@@ -156,7 +195,7 @@ object CanBusDiagnosticLogger {
         pruneOldLogs(logDir, protectInterrupted = true)
         val file = DiagnosticFileAllocator.createNewFile(
             directory = logDir,
-            prefix = "canbus_${LocalDateTime.now().format(FILE_DATE_FORMAT)}"
+            prefix = "canbus_${recording.id}"
         )
         val newWriter = file.bufferedWriter()
         currentFile = file
@@ -165,8 +204,9 @@ object CanBusDiagnosticLogger {
         writerOwnerToken = token
         linesSinceFlush = 0
         lastFlushAtMs = SystemClock.elapsedRealtime()
-        sessionStartElapsedMs = diagnosticSessionStartElapsedMs
+        sessionStartElapsedMs = recording.startedAtElapsedMs
         eventCounter.reset()
+        cpuSampler = com.ruben.launcherruby.core.diagnostics.performance.CpuThreadSampler()
         JancarCanBusClient.resetDiagnosticLogGates()
         JancarCarServiceClient.resetDiagnosticLogGate()
         stateOwnerToken = token
@@ -175,7 +215,9 @@ object CanBusDiagnosticLogger {
         check(writeLine(token, "SESSION_MODE passive_read_only=true rawCanWrite=false rawUartAccess=false")) {
             "No se pudo escribir el modo de la sesión"
         }
+        check(writeLine(token, recording.reportLine())) { "No se pudo escribir el contexto de sesión" }
         writeSessionContext(token, context)
+        writeGraphicsContext(token, DiagnosticGraphicsContext.capture(context))
         JancarCanBusClient.captureSnapshot()
         JancarCarServiceClient.captureSnapshot()
         JancarMediaSourceClient.captureSnapshot()
@@ -225,8 +267,13 @@ object CanBusDiagnosticLogger {
             val reasonWritten = writeLine(token, "SESSION_STOP_REASON value=${sanitizeReason(reason)}")
             val stopWritten = writeLine(token, "SESSION_STOP_MANUAL")
             val summaryWritten = writeLine(token, buildSessionSummary(token))
+            val queue = sessionAdmission.stats(token)
+            val flushed = flushWriter(token)
+            val cost = writerCost.reportLine()
+            val queueWritten = writeLine(token, "LOGGER_QUEUE admitted=${queue?.admitted ?: -1} dropped=${queue?.dropped ?: -1} highWater=${queue?.highWater ?: -1} limit=256")
+            val costWritten = writeLine(token, cost)
             val closed = closeWriter(token)
-            backpressureWritten && reasonWritten && stopWritten && summaryWritten && closed
+            backpressureWritten && reasonWritten && stopWritten && summaryWritten && flushed && queueWritten && costWritten && closed
         } else {
             false
         }
@@ -326,6 +373,20 @@ object CanBusDiagnosticLogger {
         }
     }
 
+    internal fun recordGraphicsContext(sessionId: String, snapshot: DiagnosticGraphicsSnapshot) {
+        if (activeRecordingContext?.id != sessionId) return
+        sessionAdmission.log("GRAPHICS_CONTEXT") { token, _, dropped ->
+            if (writerRecordingContext?.id != sessionId || writerOwnerToken != token) return@log
+            if (dropped > 0) writeLine(token, "LOGGER_BACKPRESSURE dropped=$dropped")
+            writeGraphicsContext(token, snapshot)
+        }
+    }
+
+    private fun writeGraphicsContext(token: Long, snapshot: DiagnosticGraphicsSnapshot) {
+        if (!graphicsGate.evaluate(snapshot.signature, SystemClock.elapsedRealtime()).shouldLog) return
+        snapshot.lines.forEach { writeLine(token, it) }
+    }
+
     /** Records only successfully parsed Dashboard callbacks, never initial getter snapshots. */
     fun recordDashboardCallback(callbackElapsedMs: Long) {
         synchronized(dashboardSignalLock) {
@@ -377,10 +438,13 @@ object CanBusDiagnosticLogger {
         if (writerOwnerToken != token) return false
         val currentWriter = writer ?: return false
         return runCatching {
+            val writeStarted = SystemClock.elapsedRealtimeNanos()
             eventCounter.record(event)
-            currentWriter.append(LocalDateTime.now().format(LINE_DATE_FORMAT))
+            val date = LocalDateTime.now().format(LINE_DATE_FORMAT)
+            val elapsed = (SystemClock.elapsedRealtime() - sessionStartElapsedMs).toString()
+            currentWriter.append(date)
             currentWriter.append(" +")
-            currentWriter.append((SystemClock.elapsedRealtime() - sessionStartElapsedMs).toString())
+            currentWriter.append(elapsed)
             currentWriter.append("ms ")
             val limit = minOf(event.length, MAX_EVENT_LENGTH)
             for (i in 0 until limit) {
@@ -392,6 +456,7 @@ object CanBusDiagnosticLogger {
                 }
             }
             currentWriter.appendLine()
+            writerCost.write(date.length + 2 + elapsed.length + 3 + limit + 1, SystemClock.elapsedRealtimeNanos() - writeStarted)
             maybeFlush(currentWriter)
             true
         }.getOrElse { error ->
@@ -400,13 +465,19 @@ object CanBusDiagnosticLogger {
         }
     }
 
+    private fun measuredFlush(currentWriter: BufferedWriter) {
+        val started = SystemClock.elapsedRealtimeNanos()
+        try { currentWriter.flush() }
+        finally { writerCost.flush(SystemClock.elapsedRealtimeNanos() - started) }
+    }
+
     private fun maybeFlush(currentWriter: BufferedWriter) {
         linesSinceFlush++
         val now = SystemClock.elapsedRealtime()
         if (linesSinceFlush >= FLUSH_LINE_THRESHOLD ||
             now - lastFlushAtMs >= FLUSH_INTERVAL_MS
         ) {
-            currentWriter.flush()
+            measuredFlush(currentWriter)
             linesSinceFlush = 0
             lastFlushAtMs = now
         }
@@ -415,7 +486,7 @@ object CanBusDiagnosticLogger {
     private fun flushWriter(token: Long): Boolean {
         if (writerOwnerToken != token) return false
         return runCatching {
-            writer?.flush()
+            writer?.let(::measuredFlush)
             linesSinceFlush = 0
             lastFlushAtMs = SystemClock.elapsedRealtime()
             true
@@ -476,7 +547,7 @@ object CanBusDiagnosticLogger {
         var reportedFailure: Throwable? = null
         val closed = DiagnosticWriterCloser.close(
             writer = currentWriter,
-            flush = { it.flush() },
+            flush = { measuredFlush(it) },
             close = { it.close() },
             reportFailure = { error -> reportedFailure = error }
         )
@@ -520,6 +591,10 @@ object CanBusDiagnosticLogger {
                 fileName = resourceForSession(currentFile, currentFileOwnerToken, token)?.name,
                 exportStatus = message
             )
+        }
+        if (acceptedFailure) {
+            val failureCallback = writerFailureCallback
+            mainHandler.post { failureCallback?.invoke() }
         }
         if (shouldNotify) {
             mainHandler.post { appContext?.let { AlertUtils.show(it, message) } }
@@ -630,6 +705,7 @@ object CanBusDiagnosticLogger {
     private fun writeHealthSummary(token: Long) {
         if (writerOwnerToken != token) return
         val now = SystemClock.elapsedRealtime()
+        sessionContext?.let { writeGraphicsContext(token, DiagnosticGraphicsContext.capture(it)) }
         val can = JancarCanBusClient.state.value
         val icar = JancarCarServiceClient.state.value
         val radio = JancarRadioClient.snapshot.value
@@ -646,7 +722,7 @@ object CanBusDiagnosticLogger {
         // PERF_CPU: atribución térmica sin adb — temp del SoC + top de hilos del proceso
         // (androidmapsapi-* = mapa, RenderThread = Canvas/GPU, main). Ya estamos en el
         // executor del logger, fuera del Main. Ver CpuThreadSampler.
-        writeLine(token, com.ruben.launcherruby.core.diagnostics.performance.CpuThreadSampler.sampleLine())
+        writeLine(token, cpuSampler.sampleLine())
     }
 
     private fun buildSessionSummary(token: Long): String {

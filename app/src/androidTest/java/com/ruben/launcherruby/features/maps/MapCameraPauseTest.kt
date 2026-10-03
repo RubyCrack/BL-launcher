@@ -1,0 +1,168 @@
+package com.ruben.launcherruby.features.maps
+
+import android.location.Location
+import android.os.SystemClock
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.gms.dynamic.IObjectWrapper
+import com.google.android.gms.dynamic.ObjectWrapper
+import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.internal.ICameraUpdateFactoryDelegate
+import com.google.android.gms.maps.internal.IGoogleMapDelegate
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.LatLng
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.lang.reflect.Proxy
+
+/** Android handler/animator integration, with SDK delegates replaced only in the test. */
+@RunWith(AndroidJUnit4::class)
+class MapCameraPauseTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val positions = mutableListOf<CameraPosition>()
+    private var markerCreations = 0
+    private var factoryCalls = 0
+    private val factoryField = CameraUpdateFactory::class.java.getDeclaredField("zza").apply { isAccessible = true }
+    private var originalFactory: Any? = null
+    private lateinit var controller: MapCameraController
+    private lateinit var map: GoogleMap
+
+    @Before fun setUp() = onMain {
+        originalFactory = factoryField.get(null)
+        factoryField.set(null, delegate<ICameraUpdateFactoryDelegate> { method, args ->
+            factoryCalls++
+            if (method == "newCameraPosition") ObjectWrapper.wrap(args!![0] as CameraPosition)
+            else ObjectWrapper.wrap(method)
+        })
+        map = GoogleMap(delegate<IGoogleMapDelegate> { method, args ->
+            when (method) {
+                "moveCamera" -> positions.add(ObjectWrapper.unwrap<CameraPosition>(args!![0] as IObjectWrapper)).let { null }
+                // Marker interpolation has its own port tests; this isolates every camera path.
+                "addMarker" -> { markerCreations++; null }
+                else -> null
+            }
+        })
+        controller = MapCameraController(onAutoCenterPausedChanged = {})
+    }
+
+    @After fun tearDown() = onMain {
+        try { if (::controller.isInitialized) controller.release() }
+        finally { factoryField.set(null, originalFactory) }
+    }
+
+    @Test fun pausedGpsAndQueuedCommandsDoNoSdkWorkThenResumeUsesLatestFixOnce() {
+        onMain {
+            controller.resume()
+            controller.attachMap(map, FALLBACK)
+            controller.pause()
+            controller.updateLocation(fix(FALLBACK, 5f))
+            controller.updateLocation(fix(LATEST, 25f))
+        }
+        onMain {
+            assertEquals(1, positions.size)
+            assertEquals(0, markerCreations)
+            val calls = factoryCalls
+            controller.centerOnCurrentLocation()
+            controller.zoomIn()
+            controller.zoomOut()
+            assertEquals(calls, factoryCalls)
+        }
+        onMain { assertEquals(1, positions.size) }
+        onMain {
+            controller.resume()
+            assertEquals(2, positions.size)
+            assertEquals(LATEST.latitude, positions.last().target.latitude, 0.005)
+            assertEquals(LATEST.longitude, positions.last().target.longitude, 0.005)
+            controller.resume()
+            assertEquals(2, positions.size)
+        }
+    }
+
+    @Test fun resumePreservesGesturePauseUntilUserRecenters() {
+        onMain {
+            controller.resume()
+            controller.attachMap(map, FALLBACK)
+            controller.pauseAutoCenter(SystemClock.elapsedRealtime())
+            controller.pause()
+            controller.updateLocation(fix(LATEST, 0f))
+        }
+        onMain {
+            controller.resume()
+            controller.resume()
+            assertEquals(1, positions.size)
+            controller.centerOnCurrentLocation()
+        }
+        onMain {
+            assertEquals(2, positions.size)
+            assertEquals(LATEST, positions.last().target)
+        }
+    }
+
+    @Test fun attachmentWhilePausedDefersFallbackCenterUntilResume() {
+        onMain {
+            controller.pause()
+            controller.attachMap(map, FALLBACK)
+            assertTrue(positions.isEmpty())
+            controller.resume()
+            assertEquals(listOf(FALLBACK), positions.map { it.target })
+            controller.resume()
+            assertEquals(1, positions.size)
+        }
+    }
+
+    @Test fun newControllerCreatedWhileHostIsHiddenWaitsForExplicitResume() {
+        onMain {
+            controller.attachMap(map, FALLBACK)
+            assertTrue(positions.isEmpty())
+            controller.updateLocation(fix(LATEST, 0f))
+        }
+        onMain {
+            assertTrue(positions.isEmpty())
+            assertEquals(0, markerCreations)
+            controller.resume()
+            assertEquals(listOf(LATEST), positions.map { it.target })
+        }
+    }
+
+    @Test fun gestureDeadlineThatExpiresDuringPauseAllowsLatestPositionOnResume() {
+        onMain {
+            controller.resume()
+            controller.attachMap(map, FALLBACK)
+            controller.pauseAutoCenter(SystemClock.elapsedRealtime() - 15_001L)
+            controller.pause()
+            controller.updateLocation(fix(LATEST, 0f))
+        }
+        onMain {
+            assertEquals(1, positions.size)
+            controller.resume()
+            assertEquals(2, positions.size)
+            assertEquals(LATEST, positions.last().target)
+            controller.resume()
+            assertEquals(2, positions.size)
+        }
+    }
+
+    private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
+
+    private fun fix(position: LatLng, speedMps: Float) = Location("motion-test").apply {
+        latitude = position.latitude
+        longitude = position.longitude
+        accuracy = 5f
+        speed = speedMps
+        bearing = 90f
+    }
+
+    private inline fun <reified T> delegate(noinline call: (String, Array<out Any?>?) -> Any?): T =
+        Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, args ->
+            call(method.name, args)
+        } as T
+
+    private companion object {
+        val FALLBACK = LatLng(40.0, -3.0)
+        val LATEST = LatLng(40.1, -3.2)
+    }
+}

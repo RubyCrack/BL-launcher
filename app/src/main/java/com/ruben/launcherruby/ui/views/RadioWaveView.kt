@@ -93,7 +93,11 @@ class RadioWaveView @JvmOverloads constructor(
         private val PHASE3_OFFSET_LUT: Int = (2.0 * PHASE_TO_LUT).toInt()   // +2 rad
 
         // FIX-PHASE-WRAP: umbral para wrap de phase.
-        private const val TWO_PI = (2.0 * Math.PI).toFloat()
+        // 1.0, 1.7 and 0.8 all complete whole turns over 20π.
+        private const val SIMULATED_PHASE_PERIOD = (20.0 * Math.PI).toFloat()
+
+        internal fun advanceSimulatedPhase(phase: Float, elapsedMs: Long): Float =
+            (phase + PHASE_STEP * (elapsedMs / BASE_FRAME_MS)) % SIMULATED_PHASE_PERIOD
 
         // Amplitudes de mezcla (0.45 + 0.30 + 0.25 = 1.0)
         private const val AMP1 = 0.45f
@@ -147,8 +151,7 @@ class RadioWaveView @JvmOverloads constructor(
         if (elapsed >= frameIntervalMs) {
             lastSimFrameTime = now
             val phaseElapsed = elapsed.coerceAtMost(100L)
-            phase += PHASE_STEP * (phaseElapsed / BASE_FRAME_MS)
-            phase %= TWO_PI
+            phase = advanceSimulatedPhase(phase, phaseElapsed)
             recalcAmpTable()
             invalidate()
         }

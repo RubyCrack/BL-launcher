@@ -158,11 +158,13 @@ class HomeClassicDashboardController(
     }
 
     fun start() {
+        binding.classicSpeedometer.setMotionActive(true)
         volumeController.start()
         connectivityController.start()
     }
 
     fun resume() {
+        binding.classicSpeedometer.setMotionActive(true)
         volumeController.start()
         volumeController.refresh()
         connectivityController.start()
@@ -170,11 +172,13 @@ class HomeClassicDashboardController(
     }
 
     fun pause() {
+        binding.classicSpeedometer.setMotionActive(false)
         volumeController.stop()
         connectivityController.stop()
     }
 
     fun destroy() {
+        binding.classicSpeedometer.setMotionActive(false)
         binding.classicWeatherCard.setOnClickListener(null)
         binding.rowBluetooth.setOnClickListener(null)
         binding.rowWifi.setOnClickListener(null)

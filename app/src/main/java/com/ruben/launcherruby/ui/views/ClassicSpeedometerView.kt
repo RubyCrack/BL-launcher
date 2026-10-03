@@ -122,6 +122,49 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         updateAccessibilityDescription(state)
     }
 
+    private var motionActive = true
+    private var motionVisible = false
+
+    fun setMotionActive(active: Boolean) {
+        motionActive = active
+        if (isAttachedToWindow) syncMotionVisibility()
+    }
+
+    private fun canAnimate(): Boolean =
+        motionActive && isAttachedToWindow && isShown && windowVisibility == VISIBLE
+
+    private fun stopMotion() {
+        speedAnimator?.cancel()
+        speedAnimator = null
+        bearingAnimator?.cancel()
+        bearingAnimator = null
+        renderedNeedleFraction = state.needleFraction
+        renderedBearing = targetBearing
+    }
+
+    private fun syncMotionVisibility() {
+        val visible = canAnimate()
+        if (visible == motionVisible) return
+        motionVisible = visible
+        stopMotion()
+        if (visible) invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        syncMotionVisibility()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (isAttachedToWindow) syncMotionVisibility()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (isAttachedToWindow) syncMotionVisibility()
+    }
+
     fun setSpeed(speedKmh: Int?) {
         val next = ClassicSpeedometerState.from(speedKmh)
         if (next == state) return
@@ -133,13 +176,15 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             speedAnimator?.cancel()
             speedAnimator = null
             renderedNeedleFraction = next.needleFraction
+        } else if (!canAnimate()) {
+            stopMotion()
         } else {
             animateNeedleTo(
                 targetFraction = next.needleFraction,
                 hasData = next.displayText != "--",
             )
         }
-        invalidate()
+        if (canAnimate()) invalidate()
     }
 
     private fun animateNeedleTo(targetFraction: Float, hasData: Boolean) {
@@ -169,6 +214,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             duration = decision.durationMs
             interpolator = DecelerateInterpolator()
             addUpdateListener { animator ->
+                if (!canAnimate()) return@addUpdateListener
                 renderedNeedleFraction = animator.animatedValue as Float
                 invalidate()
             }
@@ -185,6 +231,10 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         val normalizedTarget = ((bearingDeg % 360f) + 360f) % 360f
         if (abs(normalizedTarget - targetBearing) < 0.3f) return
         targetBearing = normalizedTarget
+        if (!canAnimate()) {
+            stopMotion()
+            return
+        }
 
         bearingAnimator?.cancel()
         val start = renderedBearing
@@ -196,6 +246,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             duration = 280L
             interpolator = DecelerateInterpolator()
             addUpdateListener { anim ->
+                if (!canAnimate()) return@addUpdateListener
                 val fraction = anim.animatedFraction
                 renderedBearing = ((start + delta * fraction) % 360f + 360f) % 360f
                 invalidate()
@@ -445,6 +496,8 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         renderedNeedleFraction = state.needleFraction
         bearingAnimator?.cancel()
         bearingAnimator = null
+        renderedBearing = targetBearing
+        motionVisible = false
     }
 
     private companion object {

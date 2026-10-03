@@ -76,6 +76,12 @@ class HomeAlbumArtController(
     private var latestPublication = musicManager.artworkPublicationFlow.value
     private var currentPublicationToken: HomeAlbumArtHandoffState.PublicationToken? = null
     private var lastRenderedArtwork: RenderedArtwork? = null
+    private val albumTransition = HomeAlbumArtTransitionCompletion<Drawable>(
+        current = { views.imgAlbum?.drawable },
+        render = { views.imgAlbum?.setImageDrawable(it) },
+        schedule = { runnable, delay -> views.imgAlbum?.postDelayed(runnable, delay) },
+        unschedule = { views.imgAlbum?.removeCallbacks(it) }
+    )
     private val backdropController = HomeMusicBackdropController(
         context = appContext,
         lifecycleScope = lifecycleScope,
@@ -241,6 +247,7 @@ class HomeAlbumArtController(
             scheduleInactiveFallback(publication.state.playbackStatus)
             return
         }
+        albumTransition.settle()
         lastRenderedArtwork = renderedArtwork
         val isNewSong = acceptedArtworkTracks.onArtwork(
             source = publication.source,
@@ -265,6 +272,7 @@ class HomeAlbumArtController(
             transition.isCrossFadeEnabled = true
             views.imgAlbum?.setImageDrawable(transition)
             transition.startTransition(350)
+            albumTransition.start(transition, newDrawable, 350L)
             processArtwork(
                 bitmap = bitmap,
                 state = publication.state,
@@ -328,6 +336,7 @@ class HomeAlbumArtController(
     }
 
     fun onPause() {
+        albumTransition.settle()
         presentationLifecycle.pause()
         fallbackLifecycle.pause()
         asyncCoordinator.cancelFallback()
@@ -336,6 +345,8 @@ class HomeAlbumArtController(
     }
 
     fun onDestroy() {
+        albumTransition.cancel()
+        views.imgAlbum?.setImageDrawable(null)
         presentationLifecycle.pause()
         fallbackLifecycle.pause()
         asyncCoordinator.onDestroy()
@@ -358,6 +369,7 @@ class HomeAlbumArtController(
     }
 
     fun reevaluateBackdropTransition() {
+        if (!decorativeEffectsAllowed()) albumTransition.settle()
         backdropController.onTransitionPolicyChanged()
     }
 
@@ -395,7 +407,10 @@ class HomeAlbumArtController(
                 backdropController.onArtwork(bitmap)
             }
         }
-        if (setBitmap) views.imgAlbum?.setImageBitmap(bitmap)
+        if (setBitmap) {
+            albumTransition.cancel()
+            views.imgAlbum?.setImageBitmap(bitmap)
+        }
         if (presentationLifecycle.allowsDecorativeWork) {
             // FIX-AUDIT-5: solo extraer Palette si el fondo dinámico está activo en modo música.
             if (state.esCaratulaParaPalette && prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC) {
@@ -479,6 +494,7 @@ class HomeAlbumArtController(
     }
 
     private fun renderRadioIcon(icon: Drawable?, key: AlbumArtSnapshotKey) {
+        albumTransition.cancel()
         hasVisibleAlbumArt = false
         visibleArtworkKey = key.takeIf { it.isValid }
         visibleArtworkOwnership = HomeAlbumArtOwnership.RADIO
@@ -526,6 +542,7 @@ class HomeAlbumArtController(
     }
 
     private fun aplicarPlaceholderMusica() {
+        albumTransition.cancel()
         asyncCoordinator.cancelFallback()
         hasVisibleAlbumArt = false
         visibleArtworkKey = null
@@ -541,6 +558,7 @@ class HomeAlbumArtController(
     }
 
     private fun clearVisibleArtwork(clearBackdrop: Boolean) {
+        albumTransition.cancel()
         hasVisibleAlbumArt = false
         visibleArtworkKey = null
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
@@ -707,4 +725,43 @@ class HomeAlbumArtController(
         val bitmapGeneration: Int,
         val esCaratulaParaPalette: Boolean
     )
+}
+
+/** Retires both layers of a completed crossfade without overwriting a newer presentation. */
+internal class HomeAlbumArtTransitionCompletion<T : Any>(
+    private val current: () -> T?,
+    private val render: (T) -> Unit,
+    private val schedule: (Runnable, Long) -> Unit,
+    private val unschedule: (Runnable) -> Unit
+) {
+    private var completion: Runnable? = null
+    private var settleAction: (() -> Unit)? = null
+
+    fun start(transition: T, finalDrawable: T, durationMs: Long) {
+        cancel()
+        val settle = { if (current() === transition) render(finalDrawable) }
+        val callback = object : Runnable {
+            override fun run() {
+                if (completion !== this) return
+                completion = null
+                settleAction = null
+                settle()
+            }
+        }
+        settleAction = settle
+        completion = callback
+        schedule(callback, durationMs)
+    }
+
+    fun settle() {
+        val action = settleAction
+        cancel()
+        action?.invoke()
+    }
+
+    fun cancel() {
+        completion?.let(unschedule)
+        completion = null
+        settleAction = null
+    }
 }

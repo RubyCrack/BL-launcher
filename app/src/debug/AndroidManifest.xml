@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".testing.MotionTestActivity"
+            android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name=".testing.DiagnosticTestActivity"
+            android:exported="false" android:screenOrientation="landscape"
+            android:theme="@style/Theme.LauncherRuby" />
+    </application>
+</manifest>

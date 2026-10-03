@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.phone.CallCardMode
 import com.ruben.launcherruby.features.phone.CallCardState
+import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.ui.views.AnimatedGradientAnimationPolicy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -15,6 +16,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +25,53 @@ import org.junit.Test
 import kotlin.coroutines.CoroutineContext
 
 class HomePhoneCardControllerTest {
+    @Test fun unrelatedBluetoothUpdatesDoNotRenderTheSameCallState() {
+        val snapshots = MutableStateFlow(JancarBluetoothClient.BtSnapshot(callStatus = 0))
+        withFixture(Fixture(source = {
+            snapshots.map { CallCardState.from(it.callStatus, it.callNumber, it.callName) }
+        })) { f ->
+            f.controller.start(f.scope)
+            assertEquals(1, f.renderReads)
+            snapshots.value = snapshots.value.copy(connStatus = 2, lastSampleAtMs = 1L)
+            snapshots.value = snapshots.value.copy(a2dpConnected = true, lastSampleAtMs = 2L)
+            snapshots.value = snapshots.value.copy(battery = 80, lastSampleAtMs = 3L)
+            snapshots.value = snapshots.value.copy(lastSampleAtMs = 4L)
+            assertEquals(1, f.renderReads)
+        }
+    }
+
+    @Test fun eachVisibleCallFieldAndHangupRenderImmediately() {
+        val snapshots = MutableStateFlow(JancarBluetoothClient.BtSnapshot(callStatus = 0))
+        withFixture(Fixture(source = {
+            snapshots.map { CallCardState.from(it.callStatus, it.callNumber, it.callName) }
+        })) { f ->
+            f.controller.start(f.scope)
+            snapshots.value = snapshots.value.copy(callStatus = 1, callName = "Caller", callNumber = "123")
+            assertEquals(2, f.renderReads)
+            snapshots.value = snapshots.value.copy(callStatus = 4)
+            assertEquals(3, f.renderReads)
+            snapshots.value = snapshots.value.copy(callName = "Updated caller")
+            assertEquals(4, f.renderReads)
+            snapshots.value = snapshots.value.copy(callNumber = "456")
+            assertEquals(5, f.renderReads)
+            snapshots.value = snapshots.value.copy(callStatus = 0)
+            assertEquals(6, f.renderReads)
+            f.controller.onResume()
+            f.controller.onMotionPolicyChanged()
+            assertFalse(f.animating)
+        }
+    }
+
+    @Test fun restartRendersTheSameCurrentStateAgain() = withFixture { f ->
+        f.controller.start(f.scope)
+        assertEquals(1, f.renderReads)
+        f.controller.stop()
+        f.controller.start(f.scope)
+        assertEquals(2, f.renderReads)
+        f.controller.onResume()
+        assertTrue(f.animating)
+    }
+
     @Test fun startBeforeResumeDoesNotAuthorizeMotion() = withFixture { f ->
         f.controller.start(f.scope)
         f.controller.onMotionPolicyChanged()
@@ -230,11 +279,12 @@ class HomePhoneCardControllerTest {
         val states = MutableStateFlow(active())
         val requests = mutableListOf<Boolean>()
         var providerReads = 0
+        var renderReads = 0
         val animating: Boolean get() = AnimatedGradientAnimationPolicy.shouldAnimate(
             requests.lastOrNull() == true, true, true, true
         )
         val controller = HomePhoneCardController(
-            phoneWidgetProvider = { providerReads++; null }, musicWidgetProvider = { null },
+            phoneWidgetProvider = { providerReads++; renderReads++; null }, musicWidgetProvider = { null },
             animatedBgProvider = { null }, statusProvider = { null },
             primaryProvider = { null }, secondaryProvider = { null }, themeNameProvider = { null },
             motionAmbientProvider = { providerReads++; ambient() },

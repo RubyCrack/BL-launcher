@@ -145,6 +145,8 @@ internal class MapMarkerMotionController(
     private val animationEndGate = MapMarkerAnimationEndGate()
     private val distanceBuffer = FloatArray(1)
 
+    private var paused = false
+    private var iconDirty = false
     private var marker: MapMarkerHandle? = null
     private var icon: BitmapDescriptor? = null
     private var from: LatLng? = null
@@ -163,9 +165,39 @@ internal class MapMarkerMotionController(
         ::onAnimationCancel
     )
 
+    fun pause() {
+        if (paused) return
+        paused = true
+        animator.cancel()
+    }
+
+    fun resume() {
+        if (!paused) return
+        paused = false
+        val destination = target ?: return
+        val existing = marker
+        val currentMarker = existing ?: markerFactory.create(destination, icon)?.also { marker = it }
+            ?: return
+        if (existing != null && iconDirty) icon?.let(currentMarker::setIcon)
+        iconDirty = false
+        if (currentMarker.position != destination) currentMarker.position = destination
+        if (currentMarker.rotation != targetBearing) currentMarker.rotation = targetBearing
+        from = destination
+        fromBearing = targetBearing
+        lastFraction = 0f
+        lastRenderedLatitude = destination.latitude
+        lastRenderedLongitude = destination.longitude
+        lastRenderedBearing = targetBearing
+        if (shouldFollowCamera()) {
+            if (existing == null) onInitialPosition(destination, targetBearing)
+            else onCameraFrame(destination, targetBearing)
+        }
+    }
+
     fun setIcon(icon: BitmapDescriptor?) {
         this.icon = icon
-        if (icon != null) marker?.setIcon(icon)
+        if (paused) iconDirty = true
+        else if (icon != null) marker?.setIcon(icon)
     }
 
     fun update(
@@ -174,11 +206,17 @@ internal class MapMarkerMotionController(
         speedMps: Float,
         animationDurationMs: Long
     ): MarkerMotionUpdate {
+        if (paused) {
+            target = destination
+            targetBearing = bearing
+            return NO_CAMERA_FRAME
+        }
         if (marker == null) {
             marker = markerFactory.create(destination, icon) ?: return NO_CAMERA_FRAME
             from = destination
             target = destination
             fromBearing = bearing
+            targetBearing = bearing
             lastFraction = 0f
             lastRenderedLatitude = destination.latitude
             lastRenderedLongitude = destination.longitude
@@ -226,6 +264,7 @@ internal class MapMarkerMotionController(
             { marker?.remove() },
             {
                 marker = null
+                iconDirty = false
                 icon = null
                 from = null
                 target = null
@@ -257,6 +296,7 @@ internal class MapMarkerMotionController(
     }
 
     private fun renderFrame(fraction: Float) {
+        if (paused) return
         if (!frameResolver.shouldRenderFraction(lastFraction, fraction, minFrameFractionDelta)) return
         lastFraction = fraction
 
@@ -291,7 +331,9 @@ internal class MapMarkerMotionController(
     }
 
     private fun onAnimationEnd() {
-        if (animationEndGate.shouldCommitTargetOnEnd()) {
+        val shouldCommit = animationEndGate.shouldCommitTargetOnEnd()
+        if (paused) return
+        if (shouldCommit) {
             target?.let { from = it }
             fromBearing = targetBearing
         }
@@ -300,6 +342,7 @@ internal class MapMarkerMotionController(
 
     private fun onAnimationCancel() {
         animationEndGate.onAnimationCancelled()
+        if (paused) return
         marker?.let {
             from = it.position
             fromBearing = it.rotation

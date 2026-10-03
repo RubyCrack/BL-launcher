@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.activities
 
+import com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsContext
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -377,6 +379,8 @@ class HomeActivity : AppCompatActivity() {
     // cuando el binding activo es Performance. Ver HomeCruisePanelController.
     private var cruisePanel: com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController? = null
     private var pendingCanToPerfAfterPermission = false
+    private var pendingCombinedStopAfterPermission = false
+    private var diagnosticHomeToken = 0L
     private var logHandoffInProgress = false
     private val musicControlsLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
     private val musicLayoutLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
@@ -389,7 +393,8 @@ class HomeActivity : AppCompatActivity() {
                 cruisePanel = { cruisePanel }
             ),
             isPerformanceActive = { PerfProbe.isActive },
-            isFpsActive = { FrameMetricsLogger.isActive }
+            isFpsActive = { FrameMetricsLogger.isActive },
+            combinedPhase = { CombinedDiagnosticRecording.state.value.phase.name.takeUnless { it == "IDLE" } }
         )
     }
 
@@ -443,6 +448,7 @@ class HomeActivity : AppCompatActivity() {
             },
             aplicarNivelesTermicos = { level ->
                 vinylController.setThermalLevel(level)
+                updateMiniEqualizerMotion()
                 radioWaveController.setThermalLevel(level)
                 // THERMAL-CAM: cámara del mapa calmada (~5 Hz, umbral mayor) desde WARM.
                 mapManager?.setCamaraCalmada(level != ThermalLevel.NORMAL)
@@ -452,6 +458,7 @@ class HomeActivity : AppCompatActivity() {
                 phoneCardController.onMotionPolicyChanged()
             },
             calmarDecoraciones = {
+                updateMiniEqualizerMotion()
                 vinylController.onMotionPolicyChanged()
                 albumArtController.reevaluateBackdropTransition()
                 views.animatedBackground?.pausarAnimador()
@@ -686,6 +693,21 @@ class HomeActivity : AppCompatActivity() {
             motionAllowed = ::vinylMotionAllowed
         )
     }
+    private var miniEqualizerHostResumed = false
+
+    private fun updateMiniEqualizerMotion() {
+        val interval = com.ruben.launcherruby.ui.home.music.MiniEqualizerMotionPolicy.intervalMs(
+            hostResumed = miniEqualizerHostResumed,
+            startupMotionAllowed = isStartupMotionAllowed(),
+            ambientMotionEnabled = prefsCache.motion.ambient,
+            thermalLevel = thermalBudgetController.level,
+            suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
+            reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
+        )
+        (views.btnSelectorMusica as? com.ruben.launcherruby.ui.views.MiniEqualizerView)
+            ?.setAnimationBudget(interval)
+    }
+
     private fun vinylMotionAllowed(): Boolean =
         isStartupMotionAllowed() &&
             !thermalBudgetController.motionSuppressedBySpeed &&
@@ -735,6 +757,7 @@ class HomeActivity : AppCompatActivity() {
                     albumArtController.reevaluateBackdropTransition()
                 },
                 phoneMotionAction = {
+                    updateMiniEqualizerMotion()
                     phoneCardController.onMotionPolicyChanged()
                     vinylController.onMotionPolicyChanged()
                 },
@@ -809,6 +832,11 @@ class HomeActivity : AppCompatActivity() {
             "performance" -> Binding.Performance(ActivityHomePerformanceBinding.inflate(layoutInflater).also { setContentView(it.root) })
             else -> Binding.Classic(ActivityHomeBinding.inflate(layoutInflater).also { setContentView(it.root) })
         }
+        diagnosticHomeToken = DiagnosticGraphicsContext.home.register(when (ui) {
+            is Binding.Card -> "card"
+            is Binding.Performance -> "performance"
+            is Binding.Classic -> "classic"
+        })
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.contentView.ready:$tipo")
 
         // PERF: el windowBackground (@color/home_launch_bg) solo sirve para evitar
@@ -1311,13 +1339,22 @@ class HomeActivity : AppCompatActivity() {
         // onStart may already have scheduled cold stages; a failed profile preflight must
         // not let those stages run when Android subsequently reports RESUMED.
         if (result == HomeResumeResult.RESUMED) {
+            miniEqualizerHostResumed = true
+            DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, true)
+            views.tachoViewCard?.setMotionActive(true)
             if (!prefsRefreshedDuringResume) prefsCache.refresh()
+            updateMiniEqualizerMotion()
             radioWaveController.onResume()
             vinylController.onResume()
             themeMotionController.onResume()
             phoneCardController.onResume()
             applyGraphicsQualityPresentation(allowEntryFeedback = true)
         } else {
+            miniEqualizerHostResumed = false
+            updateMiniEqualizerMotion()
+            DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
+            views.tachoViewCard?.setMotionActive(false)
+            classicDashboard?.pause()
             radioWaveController.detener()
             vinylController.onPause()
             themeMotionController.onPause()
@@ -1411,6 +1448,21 @@ class HomeActivity : AppCompatActivity() {
             accent = surfaceAccent
         )
         actualizarShuffleRepeat(musicManager.state.value)
+        DiagnosticGraphicsContext.home.apply(diagnosticHomeToken, linkedMapOf(
+            "profile" to profilePrefs.activeProfile,
+            "dashboard" to DiagnosticGraphicsContext.home.current.dashboard,
+            "quality" to normalizedQuality, "theme" to theme,
+            "motion" to prefsCache.motionMode,
+            "touch" to prefsCache.motion.touch.toString(), "transitions" to transitionsAllowed.toString(),
+            "ambient" to prefsCache.motion.ambient.toString(), "canvas" to prefsCache.motion.canvas.toString(),
+            "mapMotion" to prefsCache.motion.map.toString(), "reduceDriving" to reduceMotionWhileDriving.toString(),
+            "vinyl" to prefsCache.vinylEffect.toString(), "waveMode" to prefsCache.waveMode,
+            "animatedBg" to prefsCache.animatedBgMode.toString(), "dynamicBg" to prefsCache.globalDynamicBackground.toString(),
+            "musicCanvas" to prefsCache.musicCanvasBackground.toString(), "canvasIntensity" to prefsCache.musicCanvasIntensity,
+            "musicBackground" to prefsCache.musicBackgroundStyle, "progress" to prefsCache.musicProgressStyle,
+            "neonGlow" to prefsCache.neonGlowOn.toString(), "thermalGlow" to prefsCache.thermalGlowOn.toString(),
+            "metalGlow" to prefsCache.metalGlowOn.toString(), "fusion" to prefsCache.mapFusionOn.toString()
+        ))
         if (allowEntryFeedback) {
             graphicsQualityAtLastResume = normalizedQuality
             hasResumedGraphicsPresentation = true
@@ -1520,6 +1572,10 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        miniEqualizerHostResumed = false
+        updateMiniEqualizerMotion()
+        DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
+        if (::ui.isInitialized) views.tachoViewCard?.setMotionActive(false)
         radioWaveController.detener()
         vinylController.onPause()
         themeMotionController.onPause()
@@ -1551,6 +1607,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
         if (!::ui.isInitialized) {
             // La redirección al selector ocurre antes de inflar Home. No crear
             // controladores ni ViewModel solo para destruirlos.
@@ -1799,6 +1856,7 @@ class HomeActivity : AppCompatActivity() {
                 launch { MapSafetyState.state.collectLatest { onMapSafetyStateChanged(it) } }
                 launch { NavigationState.state.collectLatest { s -> navigationController.render(s) } }
                 launch { CanBusDiagnosticLogger.state.collectLatest { onCanBusLoggerStateChanged(it) } }
+                launch { CombinedDiagnosticRecording.state.collectLatest { performanceSafetyController.refresh() } }
             }
         }
         if (ui is Binding.Performance) {
@@ -1847,6 +1905,7 @@ class HomeActivity : AppCompatActivity() {
      * animaciones que onResume reanudó quedarían vivos con la marcha atrás puesta.
      */
     private fun aplicarEstadoMarchaAtras(reverseActive: Boolean) {
+        updateMiniEqualizerMotion()
         vinylController.onMotionPolicyChanged()
         albumArtController.reevaluateBackdropTransition()
         if (reverseActive) {
@@ -2109,6 +2168,14 @@ class HomeActivity : AppCompatActivity() {
             }
             REQ_CAN_LOG_WRITE_STORAGE -> {
                 val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+                if (pendingCombinedStopAfterPermission) {
+                    pendingCombinedStopAfterPermission = false
+                    logHandoffInProgress = false
+                    if (granted) CombinedDiagnosticRecording.stop()
+                    else AlertUtils.show(this, "Registro activo: concede permiso o elige una carpeta para guardar")
+                    performanceSafetyController.refresh()
+                    return
+                }
                 if (granted && pendingCanToPerfAfterPermission) {
                     pendingCanToPerfAfterPermission = false
                     stopCanThenStartPerformance()
@@ -2143,7 +2210,10 @@ class HomeActivity : AppCompatActivity() {
         thermalHot = thermalBudgetController.level == ThermalLevel.HOT,
         suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
         reverseActive = JancarMcuEventMonitor.state.value.reverseActive
-    )
+    ).also {
+        DiagnosticGraphicsContext.home.motion(diagnosticHomeToken, it.musicCanvasActive,
+            it.musicPlaying, it.startupMotionAllowed, it.suppressedBySpeed)
+    }
 
     private fun actualizarShuffleRepeat(state: MusicManager.MusicState) {
         val useClassicPresentation = classicDashboard != null
@@ -2319,7 +2389,8 @@ class HomeActivity : AppCompatActivity() {
         when (DiagnosticRecordingPolicy.next(
             canActive = CanBusDiagnosticLogger.isAcceptingEvents,
             perfActive = com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.isActive,
-            handoffInProgress = logHandoffInProgress
+            handoffInProgress = logHandoffInProgress || PerfProbe.isExporting || FrameMetricsLogger.isExporting,
+            combinedOwned = CombinedDiagnosticRecording.ownsSession
         )) {
             DiagnosticRecordingPolicy.Action.START_CAN -> {
                 CanBusDiagnosticLogger.startSession(this)
@@ -2328,7 +2399,19 @@ class HomeActivity : AppCompatActivity() {
             }
             DiagnosticRecordingPolicy.Action.STOP_CAN_THEN_START_PERF -> requestCanToPerformanceHandoff()
             DiagnosticRecordingPolicy.Action.STOP_PERF -> stopPerformanceFromHome()
+            DiagnosticRecordingPolicy.Action.STOP_COMBINED -> requestCombinedStopFromHome()
             DiagnosticRecordingPolicy.Action.IGNORE -> Unit
+        }
+    }
+
+    private fun requestCombinedStopFromHome() {
+        if (CanBusDiagnosticLogger.requiresLegacyWritePermission(applicationContext)) {
+            logHandoffInProgress = true
+            pendingCombinedStopAfterPermission = true
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_CAN_LOG_WRITE_STORAGE)
+        } else {
+            CombinedDiagnosticRecording.stop()
+            performanceSafetyController.refresh()
         }
     }
 
