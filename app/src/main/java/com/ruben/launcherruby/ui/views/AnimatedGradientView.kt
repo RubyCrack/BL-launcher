@@ -52,6 +52,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     private var sourcePrincipal = Color.parseColor("#1A1A2E")
     private var sourceFondo = Color.parseColor("#0A0A0A")
     private var colorIntensity = 1f
+    private var maxColorChannel = 255
     private var colorPrincipal = sourcePrincipal
     private var colorFondo = sourceFondo
 
@@ -171,9 +172,24 @@ class AnimatedGradientView @JvmOverloads constructor(
         updateEffectiveColors()
     }
 
+    /** Caps only configured palette colors; no extra scrim draw or per-frame work. */
+    fun setMaxColorChannel(maximum: Int) {
+        val normalized = maximum.coerceIn(0, 255)
+        if (normalized == maxColorChannel) return
+        maxColorChannel = normalized
+        updateEffectiveColors()
+    }
+
+    private fun effectiveColor(source: Int): Int {
+        val dimmed = ThemeManager.dimColor(source, colorIntensity)
+        val peak = maxOf(Color.red(dimmed), Color.green(dimmed), Color.blue(dimmed))
+        return if (peak > maxColorChannel) ThemeManager.dimColor(dimmed, maxColorChannel.toFloat() / peak)
+            else dimmed
+    }
+
     private fun updateEffectiveColors() {
-        colorPrincipal = ThemeManager.dimColor(sourcePrincipal, colorIntensity)
-        colorFondo = ThemeManager.dimColor(sourceFondo, colorIntensity)
+        colorPrincipal = effectiveColor(sourcePrincipal)
+        colorFondo = effectiveColor(sourceFondo)
         gradientColors[0] = colorPrincipal
         gradientColors[1] = colorFondo
         gradientColors[2] = ThemeManager.dimColor(colorFondo, if (canvasMode) canvasDimFactor else 0.2f)

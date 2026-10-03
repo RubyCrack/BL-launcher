@@ -125,6 +125,8 @@ internal object HomeGraphicsQualityStyler {
         styleClassicDock(root, enhanced, accentColor)
         styleBottomDock(root, enhanced, accentColor)
         setOverlayAppearance(root, CLASSIC_GLASS_OVERLAYS, enhanced, accentColor)
+        // Music foregrounds assume a dark surface; a white glass layer breaks that budget.
+        root.findViewById<View>(R.id.classicMusicGlassOverlay)?.visibility = View.GONE
         for (id in CLASSIC_CARDS) {
             val card = root.findViewById<MaterialCardView>(id) ?: continue
             card.strokeWidth = if (enhanced) dp(root, 2f) else 0
@@ -159,8 +161,8 @@ internal object HomeGraphicsQualityStyler {
                 Color.WHITE
             }
         )
-        root.findViewById<View>(R.id.musicAnimatedBackground)?.alpha =
-            if (enhanced) MEDIA_BACKGROUND_ALPHA else 1f
+        // Keep the capped music palette opaque, including over custom wallpaper.
+        root.findViewById<View>(R.id.musicAnimatedBackground)?.alpha = 1f
         root.findViewById<View>(R.id.phoneAnimatedBackground)?.alpha =
             if (enhanced) MEDIA_BACKGROUND_ALPHA else 1f
         styleCardRim(
@@ -168,7 +170,11 @@ internal object HomeGraphicsQualityStyler {
             enhanced,
             accentColor
         )
-        styleCardSurface(root.findViewById(R.id.musicWidget), enhanced, accentColor)
+        root.findViewById<MaterialCardView>(R.id.musicWidget)?.let { card ->
+            styleCardRim(card, enhanced, accentColor)
+            card.setCardBackgroundColor(ContextCompat.getColor(root.context, R.color.classic_card))
+        }
+        root.findViewById<View>(R.id.cardMusicGlassOverlay)?.visibility = View.GONE
         styleCardSurface(root.findViewById(R.id.phoneWidget), enhanced, accentColor)
         styleBottomDock(root, enhanced, accentColor)
     }

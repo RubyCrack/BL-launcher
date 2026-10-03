@@ -188,6 +188,7 @@ internal class AndroidHomeThemeMotionPort(
             )
         }
 
+        views.animatedBackground?.takeIf { it.id == R.id.musicAnimatedBackground }?.setMaxColorChannel(76)
         ThemeManager.applyTheme(
             theme,
             views.animatedBackground,

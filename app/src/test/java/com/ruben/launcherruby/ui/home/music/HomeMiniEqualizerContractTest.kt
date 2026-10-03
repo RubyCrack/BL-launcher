@@ -28,7 +28,7 @@ class HomeMiniEqualizerContractTest {
         )
         assertTrue(
             "MiniEqualizerView must support setPlaying",
-            viewSource.contains("fun setPlaying(playing: Boolean)")
+            viewSource.contains("fun setPlaying(playing: Boolean, animate: Boolean = true)")
         )
         assertTrue(
             "updatePaintColor must guard against uninitialized barPaint during super init",

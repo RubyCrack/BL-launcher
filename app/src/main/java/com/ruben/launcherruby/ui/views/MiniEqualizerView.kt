@@ -9,6 +9,9 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
 import androidx.appcompat.widget.AppCompatImageButton
+import androidx.core.graphics.ColorUtils
+import androidx.core.content.ContextCompat
+import com.ruben.launcherruby.R
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -31,14 +34,25 @@ class MiniEqualizerView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val barWidth = 3.5f * density
     private val barSpacing = 3.5f * density
-    private val minBarHeight = 4f * density
-    private val maxBarHeight = 20f * density
+    private val minBarHeight = 8f * density
+    private val maxBarHeight = 18f * density
 
     // Alturas actuales para interpolación suave (lerp)
-    private val currentHeights = floatArrayOf(minBarHeight + 2f * density, minBarHeight + 7f * density, minBarHeight + 4f * density)
-    private val restingHeights = floatArrayOf(minBarHeight + 2f * density, minBarHeight + 7f * density, minBarHeight + 4f * density)
+    private val currentHeights = floatArrayOf(4f * density, 6f * density, 4f * density)
+    private val restingHeights = floatArrayOf(4f * density, 6f * density, 4f * density)
 
+    private val playingStaticHeights = floatArrayOf(10f * density, 16f * density, 12f * density)
+    private val surfaceColor = ContextCompat.getColor(context, R.color.classic_card)
+    private val pausedColor = ContextCompat.getColor(context, R.color.classic_text_secondary)
+    private val frameRect = RectF()
+    private val frameFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = surfaceColor }
+    private val frameStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 0.75f * density
+    }
+    private val frameCornerRadius = 8f * density
     private var isPlaying = false
+    private var playbackMotionAllowed = true
     private var lastFrameTime = 0L
     private var frameIntervalMs: Long? = null
     private var frameScheduled = false
@@ -55,7 +69,7 @@ class MiniEqualizerView @JvmOverloads constructor(
         syncAnimation()
     }
 
-    private fun canAnimate(): Boolean = frameIntervalMs != null &&
+    private fun canAnimate(): Boolean = playbackMotionAllowed && frameIntervalMs != null &&
         isAttachedToWindow && isShown && windowVisibility == VISIBLE
 
     private fun cancelFrame() {
@@ -66,9 +80,11 @@ class MiniEqualizerView @JvmOverloads constructor(
     private fun syncAnimation() {
         cancelFrame()
         lastFrameTime = 0L
-        if (!canAnimate()) restingHeights.copyInto(currentHeights)
+        if (!canAnimate()) staticHeights().copyInto(currentHeights)
         invalidate()
     }
+
+    private fun staticHeights() = if (isPlaying) playingStaticHeights else restingHeights
 
     private fun scheduleFrame() {
         if (frameScheduled || !canAnimate()) return
@@ -78,11 +94,15 @@ class MiniEqualizerView @JvmOverloads constructor(
 
     init {
         updatePaintColor()
+        updateAccessibilityDescription()
     }
 
-    fun setPlaying(playing: Boolean) {
-        if (this.isPlaying == playing) return
+    fun setPlaying(playing: Boolean, animate: Boolean = true) {
+        if (this.isPlaying == playing && playbackMotionAllowed == animate) return
         this.isPlaying = playing
+        playbackMotionAllowed = animate
+        updatePaintColor()
+        updateAccessibilityDescription()
         lastFrameTime = SystemClock.uptimeMillis()
         syncAnimation()
     }
@@ -96,11 +116,26 @@ class MiniEqualizerView @JvmOverloads constructor(
     private fun updatePaintColor() {
         val paint = barPaint ?: return
         val tintList = imageTintList
-        paint.color = if (tintList != null) {
-            tintList.getColorForState(drawableState, DEFAULT_COLOR)
-        } else {
-            DEFAULT_COLOR
+        val accent = tintList?.getColorForState(drawableState, DEFAULT_COLOR) ?: DEFAULT_COLOR
+        paint.color = readableColor(if (isPlaying) accent else pausedColor)
+        val stroke = frameStrokePaint ?: return
+        stroke.color = ColorUtils.blendARGB(surfaceColor, paint.color, if (isPressed) 0.55f else 0.30f)
+    }
+
+    // Configuration/state work only: never adjust colors inside the draw loop.
+    private fun readableColor(color: Int): Int {
+        val opaque = ColorUtils.setAlphaComponent(color, 255)
+        if (ColorUtils.calculateContrast(opaque, surfaceColor) >= 4.5) return opaque
+        for (step in 1..20) {
+            val candidate = ColorUtils.blendARGB(opaque, android.graphics.Color.WHITE, step / 20f)
+            if (ColorUtils.calculateContrast(candidate, surfaceColor) >= 4.5) return candidate
         }
+        return android.graphics.Color.WHITE
+    }
+
+    private fun updateAccessibilityDescription() {
+        contentDescription = context.getString(if (isPlaying) R.string.music_source_playing
+            else R.string.music_source_paused)
     }
 
     override fun drawableStateChanged() {
@@ -109,13 +144,22 @@ class MiniEqualizerView @JvmOverloads constructor(
         invalidate()
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val size = minOf(30f * density, w.toFloat(), h.toFloat())
+        frameRect.set((w - size) / 2f, (h - size) / 2f, (w + size) / 2f, (h + size) / 2f)
+    }
+
     override fun onDraw(canvas: Canvas) {
+        // An opaque local surface makes contrast independent of artwork or gradient colors.
+        canvas.drawRoundRect(frameRect, frameCornerRadius, frameCornerRadius, frameFillPaint)
+        canvas.drawRoundRect(frameRect, frameCornerRadius, frameCornerRadius, frameStrokePaint)
         val now = SystemClock.uptimeMillis()
         val dt = if (lastFrameTime > 0L) ((now - lastFrameTime).coerceIn(1L, 50L) / 1000f) else 0.016f
         lastFrameTime = now
 
         val animate = canAnimate()
-        if (!animate) restingHeights.copyInto(currentHeights)
+        if (!animate) staticHeights().copyInto(currentHeights)
         val t = now / 1000.0
 
         var needsAnotherFrame = false
@@ -126,7 +170,7 @@ class MiniEqualizerView @JvmOverloads constructor(
                 val wave = sin(t * FREQUENCIES[i] + PHASES[i]).toFloat() * 0.5f + 0.5f
                 minBarHeight + (maxBarHeight - minBarHeight) * wave
             } else {
-                restingHeights[i]
+                staticHeights()[i]
             }
 
             currentHeights[i] += (targetHeight - currentHeights[i]) * lerpFactor
@@ -176,7 +220,7 @@ class MiniEqualizerView @JvmOverloads constructor(
 
     companion object {
         private const val BAR_COUNT = 3
-        private val FREQUENCIES = doubleArrayOf(6.2, 9.4, 7.3)
+        private val FREQUENCIES = doubleArrayOf(3.2, 4.4, 3.8)
         private val PHASES = doubleArrayOf(0.0, 1.8, 3.6)
         private const val FRAME_INTERVAL_MS = 33L
         private const val DEFAULT_COLOR = 0xFF4CAF50.toInt()
