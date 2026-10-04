@@ -193,6 +193,8 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0):
     print(f"trip1Km=9999: {sum(fields.get('trip1Km') == '9999' for _, fields in trips)}")
     print(f"avgFuelSample=0.0: {sum(fields.get('avgFuelSample') == '0.0' for _, fields in observations)}")
     print(f"instFuelSample=-0.1: {sum(fields.get('instFuelSample') == '-0.1' for _, fields in observations)}")
+    print(f"Decoded fuel units (missing metadata = unknown): {dict(collections.Counter(fields.get('fuelUnit', 'unknown') for _, fields in observations))}")
+    print("Fuel values are preserved as received from the OEM decoder; units metadata does not validate physical accuracy.")
     if valid_fuel:
         print(f"Nonnegative instFuelSample: {len(valid_fuel)}; range {min(valid_fuel):.1f}..{max(valid_fuel):.1f}")
     print(f"Gear counts: {dict(collections.Counter(fields.get('gear', '--') for _, fields in trips))}")
