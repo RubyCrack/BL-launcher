@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.widget.SeekBar
+import android.widget.TextView
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
@@ -47,13 +48,12 @@ class HomeMusicProgressController(
     private val isActivityGone: () -> Boolean
 ) {
     private var progressJob: Job? = null
-    private var lastMaxDuration = -1L
     private var progressSeekingByUser = false
     private val pendingSeek = PendingSeekTracker(SEEK_CONFIRM_TIMEOUT_MS, SEEK_CONFIRM_TOLERANCE_MS)
 
     fun actualizarProgreso(state: MusicManager.MusicState) {
         actualizarSeekProgreso(state)
-        lastMaxDuration = actualizarBarrasProgreso(state, lastMaxDuration)
+        actualizarBarrasProgreso(state)
         if (shouldAdvance(state) && !isActivityGone()) {
             iniciarProgresoCoroutine()
         } else {
@@ -73,22 +73,16 @@ class HomeMusicProgressController(
                 if (isActivityGone()) break
                 val latestState = currentState() ?: break
                 if (!shouldAdvance(latestState)) break
-                lastMaxDuration = actualizarBarrasProgreso(latestState, lastMaxDuration)
+                actualizarBarrasProgreso(latestState)
             }
         }
     }
 
-    private fun actualizarBarrasProgreso(s: MusicManager.MusicState, lastMaxDuration: Long): Long {
-        if (progressSeekingByUser) return lastMaxDuration
-        if (s.duracion <= 0L) {
+    private fun actualizarBarrasProgreso(s: MusicManager.MusicState) {
+        if (progressSeekingByUser) return
+        if (s.esRadio || s.duracion <= 0L) {
             clearTimeline()
-            return -1L
-        }
-        val duracionInt = s.duracion.toInt()
-        if (s.duracion != lastMaxDuration) {
-            views.musicProgress?.max = duracionInt
-            views.musicProgressBlock?.max = duracionInt
-            views.musicProgressRing?.max = duracionInt
+            return
         }
         // coerceAtMost(s.duracion) garantiza actual ≤ duracion; no se necesita if adicional.
         val nowMs = SystemClock.elapsedRealtime()
@@ -102,13 +96,9 @@ class HomeMusicProgressController(
             nowMs = nowMs
         )
         val actual = pendingSeek.displayOverride(s.posicion, nowMs) ?: estimated
-        val actualInt = actual.toInt()
-        views.musicProgress?.progress = actualInt
-        views.musicProgressBlock?.progress = actualInt
-        views.musicProgressRing?.progress = actualInt
+        renderProgressSurface(s.duracion.toInt(), actual.toInt())
         setTimelineText(views.txtTimeCurrent, formatearTiempo(actual))
         setTimelineText(views.txtTimeTotal, formatearTiempo(s.duracion))
-        return s.duracion
     }
 
     private fun clearTimeline() {
@@ -116,7 +106,6 @@ class HomeMusicProgressController(
         views.musicProgress?.progress = 0
         views.musicProgressBlock?.progress = 0
         views.musicProgressRing?.progress = 0
-        lastMaxDuration = -1L
         setTimelineText(views.txtTimeCurrent, "")
         setTimelineText(views.txtTimeTotal, "")
     }
@@ -236,7 +225,7 @@ class HomeMusicProgressController(
             MotionEvent.ACTION_CANCEL -> {
                 progressSeekingByUser = false
                 view.parent?.requestDisallowInterceptTouchEvent(false)
-                actualizarBarrasProgreso(state, -1L)
+                actualizarBarrasProgreso(state)
                 true
             }
             else -> false
@@ -260,19 +249,31 @@ class HomeMusicProgressController(
 
     private fun mostrarPreviewSeek(positionMs: Long, durationMs: Long) {
         if (durationMs <= 0L) return
-        val max = durationMs.toInt()
-        val progress = positionMs.coerceIn(0L, durationMs).toInt()
-        views.musicProgress?.max = max
-        views.musicProgressBlock?.max = max
-        views.musicProgressRing?.max = max
-        views.musicProgress?.progress = progress
-        views.musicProgressBlock?.progress = progress
-        views.musicProgressRing?.progress = progress
-        views.txtTimeCurrent?.text = formatearTiempo(positionMs)
-        views.txtTimeTotal?.text = formatearTiempo(durationMs)
+        renderProgressSurface(durationMs.toInt(), positionMs.coerceIn(0L, durationMs).toInt())
+        setTimelineText(views.txtTimeCurrent, formatearTiempo(positionMs))
+        setTimelineText(views.txtTimeTotal, formatearTiempo(durationMs))
     }
 
-    private fun setTimelineText(view: android.widget.TextView?, text: String) {
+    private fun renderProgressSurface(max: Int, progress: Int) {
+        // Hidden surfaces keep their old values until selected; initialize the selected
+        // view from its own state so switching styles cannot reuse a stale duration.
+        when (progressStyle()) {
+            "line" -> views.musicProgress?.let {
+                if (it.max != max) it.max = max
+                if (it.progress != progress) it.progress = progress
+            }
+            "block" -> views.musicProgressBlock?.let {
+                if (it.max != max) it.max = max
+                if (it.progress != progress) it.progress = progress
+            }
+            "ring" -> views.musicProgressRing?.let {
+                if (it.max != max) it.max = max
+                if (it.progress != progress) it.progress = progress
+            }
+        }
+    }
+
+    private fun setTimelineText(view: TextView?, text: String) {
         if (view != null && view.text.toString() != text) view.text = text
     }
 
@@ -289,7 +290,6 @@ class HomeMusicProgressController(
         progressJob = null
         progressSeekingByUser = false
         pendingSeek.reset()
-        lastMaxDuration = -1L
     }
 
     private companion object {

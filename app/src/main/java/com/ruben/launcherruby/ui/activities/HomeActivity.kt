@@ -1600,7 +1600,8 @@ class HomeActivity : AppCompatActivity() {
         // siendo la radio/proxy (esRadio=true) tras abrir Spotify, confirma la condición de carrera.
         CanBusDiagnosticLogger.log("MUSIC_RESUME statePkg=${musicState.paqueteApp} [${musicManager.diagnosticoFuente()}]")
         actualizarVisibilidadControles(musicState)
-        musicProgressController.actualizarSeekProgreso(musicState)
+        // Refresh the selected surface immediately, including paused tracks after a style change.
+        musicProgressController.actualizarProgreso(musicState)
         vinylController.onPreferenceChanged()
 
         navigationController.render(NavigationState.state.value)

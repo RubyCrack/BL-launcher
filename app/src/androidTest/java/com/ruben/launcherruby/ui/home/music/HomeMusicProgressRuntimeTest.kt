@@ -15,6 +15,8 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.views.HorizontalFillProgressView
+import com.ruben.launcherruby.ui.views.PillProgressView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import org.junit.After
@@ -32,6 +34,7 @@ class HomeMusicProgressRuntimeTest {
     private lateinit var views: HomeViews
     private var current = MusicManager.MusicState()
     private var gone = false
+    private var style = "line"
     private var timestamp = 0L
 
     @Before fun setUp() = onMain {
@@ -40,12 +43,14 @@ class HomeMusicProgressRuntimeTest {
         manager = MusicManager(context, ProfilePrefsManager(context))
         views = HomeViews().apply {
             musicProgress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
+            musicProgressBlock = HorizontalFillProgressView(context)
+            musicProgressRing = PillProgressView(context)
             musicProgressTouch = View(context).apply { layout(0, 0, 1000, 100) }
             txtTimeCurrent = TextView(context)
             txtTimeTotal = TextView(context)
         }
         controller = HomeMusicProgressController(views, owner.lifecycleScope, manager,
-            { "line" }, { current }, { timestamp }, { gone })
+            { style }, { current }, { timestamp }, { gone })
     }
 
     @After fun tearDown() = onMain {
@@ -120,6 +125,47 @@ class HomeMusicProgressRuntimeTest {
         touch(MotionEvent.ACTION_CANCEL, 500f)
         assertTrue(views.musicProgress!!.progress in 10_000..10_100)
         assertSame(first, job())
+    }
+
+    @Test fun onlySelectedSurfaceChangesAndSwitchingStyleUsesLatestDurationAndPosition() = onMain {
+        views.musicProgressBlock!!.max = 999
+        views.musicProgressBlock!!.progress = 55
+        views.musicProgressRing!!.max = 999
+        views.musicProgressRing!!.progress = 55
+        publish(track().copy(playbackStatus = PlaybackStatus.PAUSED))
+        assertEquals(999, views.musicProgressBlock!!.max)
+        assertEquals(55, views.musicProgressBlock!!.progress)
+        assertEquals(999, views.musicProgressRing!!.max)
+        assertEquals(55, views.musicProgressRing!!.progress)
+        style = "block"
+        publish(track(120_000L).copy(posicion = 20_000L, playbackStatus = PlaybackStatus.PAUSED))
+        assertEquals(120_000, views.musicProgressBlock!!.max)
+        assertEquals(20_000, views.musicProgressBlock!!.progress)
+        assertEquals(60_000, views.musicProgress!!.max)
+        assertEquals(1000, views.musicProgress!!.progress)
+        assertEquals(999, views.musicProgressRing!!.max)
+        style = "ring"
+        publish(current)
+        assertEquals(120_000, views.musicProgressRing!!.max)
+        assertEquals(20_000, views.musicProgressRing!!.progress)
+        style = "line"
+        publish(current)
+        assertEquals(120_000, views.musicProgress!!.max)
+        assertEquals(20_000, views.musicProgress!!.progress)
+    }
+
+    @Test fun blockSeekPreviewDoesNotWriteHiddenLineOrRing() = onMain {
+        style = "block"
+        publish(track())
+        controller.configurarSeekProgreso()
+        val line = views.musicProgress!!.progress
+        val ring = views.musicProgressRing!!.progress
+        touch(MotionEvent.ACTION_DOWN, 500f)
+        assertEquals(30_000, views.musicProgressBlock!!.progress)
+        assertEquals(line, views.musicProgress!!.progress)
+        assertEquals(ring, views.musicProgressRing!!.progress)
+        touch(MotionEvent.ACTION_CANCEL, 500f)
+        assertTrue(views.musicProgressBlock!!.progress in 1000..1100)
     }
 
     private fun touch(action: Int, x: Float) {
