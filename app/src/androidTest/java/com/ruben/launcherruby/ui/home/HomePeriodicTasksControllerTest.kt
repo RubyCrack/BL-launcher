@@ -1,0 +1,174 @@
+package com.ruben.launcherruby.ui.home
+
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.channels.Channel
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class HomePeriodicTasksControllerTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val fixtures = mutableListOf<Fixture>()
+
+    private class Owner : LifecycleOwner {
+        val registry = LifecycleRegistry(this)
+        override val lifecycle: Lifecycle get() = registry
+    }
+    private class FakePort : HomePeriodicTasksController.Port {
+        var clockTicks = 0
+        var thermalTicks = 0
+        var thermalEnabled = true
+        var tripPauses = 0
+        val classicTicks = mutableListOf<Long>()
+        val tripTicks = mutableListOf<Long>()
+        override fun updateClockNightModeAndMap() { clockTicks++ }
+        override fun isThermalWatchdogEnabled() = thermalEnabled
+        override fun checkThermalHealth() { thermalTicks++ }
+        override fun updateClassic(nowMillis: Long) { classicTicks += nowMillis }
+        override fun updatePerformanceTrip(nowMillis: Long) { tripTicks += nowMillis }
+        override fun pausePerformanceTrip() { tripPauses++ }
+    }
+    private class Fixture {
+        val owner = Owner()
+        val port = FakePort()
+        var now = 100_000L
+        val waits = mutableListOf<Long>()
+        val pulses = listOf(30_000L, 10_000L, 1_000L).associateWith { Channel<Unit>(Channel.UNLIMITED) }
+        val controller = HomePeriodicTasksController(owner, port, nowMillis = { now }, waitForNextTick = {
+            waits += it
+            pulses.getValue(it).receive()
+        })
+        fun state(state: Lifecycle.State) { owner.registry.currentState = state }
+        fun startCommon() {
+            controller.startClock()
+            controller.startThermalWatchdog()
+        }
+        fun pulse(interval: Long) { assertTrue(pulses.getValue(interval).trySend(Unit).isSuccess) }
+    }
+
+    private fun onMain(action: () -> Unit) {
+        instrumentation.runOnMainSync(action)
+        instrumentation.waitForIdleSync()
+    }
+    private fun fixture(): Fixture {
+        lateinit var result: Fixture
+        onMain {
+            result = Fixture().also { it.state(Lifecycle.State.CREATED); fixtures += it }
+        }
+        return result
+    }
+    @After fun destroyOwners() {
+        onMain { fixtures.filter { it.owner.lifecycle.currentState != Lifecycle.State.DESTROYED }
+            .forEach { it.state(Lifecycle.State.DESTROYED) } }
+    }
+
+    @Test fun duplicateStartupDoesNotDuplicateJobsAndCadencesRemainIndependent() {
+        val f = fixture()
+        onMain {
+            repeat(2) {
+                f.startCommon()
+                f.controller.startDashboard(HomePeriodicTasksController.Dashboard.CLASSIC)
+            }
+        }
+        assertTrue(f.waits.isEmpty())
+        onMain { f.state(Lifecycle.State.STARTED) }
+        assertEquals(listOf(30_000L, 10_000L), f.waits)
+        assertTrue(f.port.classicTicks.isEmpty())
+        onMain { f.state(Lifecycle.State.RESUMED) }
+        assertEquals(listOf(100_000L), f.port.classicTicks)
+        assertEquals(1, f.port.clockTicks)
+        assertEquals(1, f.port.thermalTicks)
+        onMain { f.now = 101_000L; f.pulse(1_000L) }
+        assertEquals(listOf(100_000L, 101_000L), f.port.classicTicks)
+        assertEquals(1, f.port.clockTicks)
+        assertEquals(1, f.port.thermalTicks)
+        onMain { f.pulse(10_000L); f.pulse(30_000L) }
+        assertEquals(2, f.port.clockTicks)
+        assertEquals(2, f.port.thermalTicks)
+        assertEquals(2, f.waits.count { it == 1_000L })
+        assertEquals(2, f.waits.count { it == 10_000L })
+        assertEquals(2, f.waits.count { it == 30_000L })
+    }
+
+    @Test fun pauseStopsDashboardWhileStopAndDestroyCancelAllTasks() {
+        val f = fixture()
+        onMain { f.startCommon(); f.controller.startDashboard(HomePeriodicTasksController.Dashboard.CLASSIC); f.state(Lifecycle.State.RESUMED) }
+        onMain { f.state(Lifecycle.State.STARTED) }
+        onMain { f.pulse(30_000L); f.pulse(10_000L) }
+        assertEquals(1, f.port.classicTicks.size)
+        assertEquals(2, f.port.clockTicks)
+        onMain { f.state(Lifecycle.State.CREATED) }
+        assertEquals(2, f.port.thermalTicks)
+        onMain { f.state(Lifecycle.State.RESUMED) }
+        assertEquals(2, f.port.classicTicks.size)
+        assertEquals(3, f.port.clockTicks)
+        assertEquals(3, f.port.thermalTicks)
+        onMain { f.state(Lifecycle.State.DESTROYED) }
+        onMain { f.pulse(1_000L); f.pulse(10_000L); f.pulse(30_000L); f.startCommon() }
+        assertEquals(2, f.port.classicTicks.size)
+        assertEquals(3, f.port.clockTicks)
+        assertEquals(3, f.port.thermalTicks)
+        assertEquals(0, f.port.tripPauses)
+    }
+
+    @Test fun performanceTripPausesOnEveryExitAndRestartsWithFreshTimestamp() {
+        val f = fixture()
+        onMain { f.controller.startDashboard(HomePeriodicTasksController.Dashboard.PERFORMANCE); f.state(Lifecycle.State.RESUMED) }
+        onMain { f.now = 101_000L; f.pulse(1_000L) }
+        assertEquals(listOf(100_000L, 101_000L), f.port.tripTicks)
+        onMain { f.state(Lifecycle.State.STARTED) }
+        assertEquals(1, f.port.tripPauses)
+        onMain { f.now = 150_000L; f.state(Lifecycle.State.RESUMED) }
+        assertEquals(listOf(100_000L, 101_000L, 150_000L), f.port.tripTicks)
+        onMain { f.state(Lifecycle.State.DESTROYED) }
+        assertEquals(2, f.port.tripPauses)
+        assertTrue(f.port.classicTicks.isEmpty())
+    }
+
+    @Test fun cardNeverStartsOneSecondVehiclePolling() {
+        val f = fixture()
+        onMain { f.startCommon(); f.controller.startDashboard(HomePeriodicTasksController.Dashboard.CARD); f.state(Lifecycle.State.RESUMED) }
+        assertFalse(f.waits.contains(1_000L))
+        assertTrue(f.port.classicTicks.isEmpty())
+        assertTrue(f.port.tripTicks.isEmpty())
+        assertEquals(1, f.port.clockTicks)
+        assertEquals(1, f.port.thermalTicks)
+    }
+
+    @Test fun thermalPreferenceIsReadAgainWithoutRestartingClockOrWatchdog() {
+        val f = fixture()
+        onMain { f.port.thermalEnabled = false; f.startCommon(); f.state(Lifecycle.State.STARTED) }
+        assertEquals(0, f.port.thermalTicks)
+        onMain { f.port.thermalEnabled = true; f.pulse(10_000L) }
+        assertEquals(1, f.port.thermalTicks)
+        onMain { f.port.thermalEnabled = false; f.pulse(10_000L) }
+        assertEquals(1, f.port.thermalTicks)
+        assertEquals(1, f.port.clockTicks)
+        assertEquals(3, f.waits.count { it == 10_000L })
+    }
+
+    @Test fun replacementLifecycleCannotKeepOldPeriodicJobsRunning() {
+        val old = fixture()
+        onMain { old.startCommon(); old.controller.startDashboard(HomePeriodicTasksController.Dashboard.PERFORMANCE); old.state(Lifecycle.State.RESUMED) }
+        onMain { old.state(Lifecycle.State.DESTROYED) }
+        val replacement = fixture()
+        onMain { replacement.startCommon(); replacement.controller.startDashboard(HomePeriodicTasksController.Dashboard.CLASSIC); replacement.state(Lifecycle.State.RESUMED) }
+        onMain {
+            old.pulse(1_000L); old.pulse(10_000L); old.pulse(30_000L)
+            replacement.pulse(1_000L); replacement.pulse(10_000L); replacement.pulse(30_000L)
+        }
+        assertEquals(1, old.port.clockTicks)
+        assertEquals(1, old.port.thermalTicks)
+        assertEquals(1, old.port.tripTicks.size)
+        assertEquals(1, old.port.tripPauses)
+        assertEquals(2, replacement.port.clockTicks)
+        assertEquals(2, replacement.port.thermalTicks)
+        assertEquals(2, replacement.port.classicTicks.size)
+    }
+}
