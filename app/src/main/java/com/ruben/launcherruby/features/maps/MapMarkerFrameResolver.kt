@@ -16,9 +16,6 @@ internal class MapMarkerFrameResolver(
     private val rotationThresholdDegrees: Float,
     private val movementThresholdDegrees: Double
 ) {
-    fun shouldRenderFraction(lastFraction: Float, fraction: Float, minDelta: Float): Boolean =
-        fraction >= 1f || fraction - lastFraction >= minDelta
-
     fun willUpdatePosition(
         latitude: Double,
         longitude: Double,

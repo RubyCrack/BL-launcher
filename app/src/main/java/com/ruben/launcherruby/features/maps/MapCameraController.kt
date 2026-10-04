@@ -119,6 +119,7 @@ internal class MapCameraController(
         onCameraFrame = ::moverCamaraSiNecesario,
         movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,
         defaultAnimationDurationMs = DURACION_INTERP_MS,
+        publicationIntervalMs = { positionController.publicationIntervalMs(camaraCalmadaPorTemperatura) },
         work = work
     ).also { it.pause() }
     private val gpsUpdateCoordinator = MapGpsUpdateCoordinator<GpsSnapshot>(

@@ -56,13 +56,16 @@ internal class MapPositionController(
         calm: Boolean,
         hasPreviousPosition: Boolean
     ): Boolean {
-        val interval = if (calm) calmCameraFrameIntervalMs else cameraFrameIntervalMs
+        val interval = publicationIntervalMs(calm)
         if (hasPreviousPosition && nowMs - lastCameraFollowFrameMs < interval) {
             return false
         }
         lastCameraFollowFrameMs = nowMs
         return true
     }
+
+    fun publicationIntervalMs(calm: Boolean): Long =
+        if (calm) calmCameraFrameIntervalMs else cameraFrameIntervalMs
 
     fun recordCameraFollowFrame(nowMs: Long) {
         lastCameraFollowFrameMs = nowMs

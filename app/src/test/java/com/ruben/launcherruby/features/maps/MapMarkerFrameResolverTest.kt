@@ -136,20 +136,4 @@ class MapMarkerFrameResolverTest {
         )
     }
 
-    @Test
-    fun frameDeltaGateSkipsAnimatorNoise() {
-        assertFalse(resolver.shouldRenderFraction(lastFraction = 0.50f, fraction = 0.53f, minDelta = 0.04f))
-        assertTrue(resolver.shouldRenderFraction(lastFraction = 0.50f, fraction = 0.54f, minDelta = 0.04f))
-    }
-
-    @Test
-    fun finalAnimatorFrameIsNeverSkipped() {
-        assertTrue(
-            resolver.shouldRenderFraction(
-                lastFraction = 0.98f,
-                fraction = 1f,
-                minDelta = 0.04f
-            )
-        )
-    }
 }

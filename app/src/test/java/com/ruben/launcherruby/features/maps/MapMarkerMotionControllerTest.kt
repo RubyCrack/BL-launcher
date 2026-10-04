@@ -262,7 +262,72 @@ class MapMarkerMotionControllerTest {
         assertEquals(marker.rotationWrites.toLong(), registry.snapshot(3_000).counts[MapWorkEvent.MARKER_ROTATION.ordinal])
     }
 
+    @Test fun shortAnimationDoesNotPublishEveryAnimatorCallback() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 100L)
+        h.controller.update(LatLng(40.001, -3.0), 90f, MOVING_SPEED_MPS, 100L)
+        h.animator.renderAt(0.1f, 10L)
+        val writes = h.markers.single().positionWrites
+        h.animator.renderAt(0.2f, 20L)
+        h.animator.renderAt(0.4f, 40L)
+        assertEquals(writes, h.markers.single().positionWrites)
+        h.animator.renderAt(0.6f, 60L)
+        assertEquals(writes + 1, h.markers.single().positionWrites)
+    }
+
+    @Test fun restartingForGpsBurstDoesNotResetPublicationBudget() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 100L)
+        h.controller.update(LatLng(40.001, -3.0), 90f, MOVING_SPEED_MPS, 100L)
+        h.animator.renderAt(0.1f, 10L)
+        val writes = h.markers.single().positionWrites
+        h.controller.update(LatLng(40.002, -3.0), 100f, MOVING_SPEED_MPS, 100L)
+        h.animator.renderAt(0.5f, 20L)
+        assertEquals(writes, h.markers.single().positionWrites)
+        h.animator.renderAt(0.8f, 60L)
+        assertEquals(writes + 1, h.markers.single().positionWrites)
+    }
+
+    @Test fun calmModeChangesBudgetDuringAnimationAndFinalFrameBypassesIt() {
+        val h = MotionHarness()
+        val destination = LatLng(40.001, -3.0)
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(destination, 90f, MOVING_SPEED_MPS, 950L)
+        h.animator.renderAt(0.1f, 10L)
+        h.calm = true
+        val writes = h.markers.single().positionWrites
+        h.animator.renderAt(0.2f, 60L)
+        h.animator.renderAt(0.3f, 209L)
+        assertEquals(writes, h.markers.single().positionWrites)
+        h.animator.renderAt(0.4f, 210L)
+        assertEquals(writes + 1, h.markers.single().positionWrites)
+        h.animator.renderAt(1f, 220L)
+        assertEquals(destination, h.markers.single().position)
+        assertEquals(90f, h.markers.single().rotation, 0f)
+    }
+
+    @Test fun longAnimationCanPublishSmallFractionAfterTimeBudget() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 2_000L)
+        h.controller.update(LatLng(40.01, -3.0), 90f, MOVING_SPEED_MPS, 2_000L)
+        h.animator.renderAt(0.01f, 10L)
+        val writes = h.markers.single().positionWrites
+        h.animator.renderAt(0.035f, 60L)
+        assertEquals(writes + 1, h.markers.single().positionWrites)
+    }
+
+    @Test fun finalFrameCommitsSubthresholdDestinationExactly() {
+        val h = MotionHarness()
+        val destination = LatLng(POSITION.latitude + 0.000001, POSITION.longitude)
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 100L)
+        h.controller.update(destination, 1f, MOVING_SPEED_MPS, 100L)
+        h.animator.renderAt(1f, 10L)
+        assertEquals(destination, h.markers.single().position)
+        assertEquals(1f, h.markers.single().rotation, 0f)
+    }
+
     private class MotionHarness(work: MapWorkHandle? = null) {
+        var calm = false
         var followCamera = true
         var cameraFrameRendered = false
         val cameraFrames = mutableListOf<LatLng>()
@@ -294,6 +359,8 @@ class MapMarkerMotionControllerTest {
                 animator.attach(onFrame, onEnd, onCancel)
                 animator
             },
+            publicationIntervalMs = { if (calm) 200L else 50L },
+            elapsedRealtimeMs = { animator.nowMs },
             work = work
         )
     }
@@ -334,7 +401,12 @@ class MapMarkerMotionControllerTest {
             this.onCancel = onCancel
         }
 
-        fun render(fraction: Float) = onFrame(fraction)
+        var nowMs = 0L
+        fun render(fraction: Float) = renderAt(fraction, nowMs + 1_000L)
+        fun renderAt(fraction: Float, timeMs: Long) {
+            nowMs = timeMs
+            onFrame(fraction)
+        }
         fun finish() = onEnd()
         override fun start() { startCount++ }
         override fun cancel() {
