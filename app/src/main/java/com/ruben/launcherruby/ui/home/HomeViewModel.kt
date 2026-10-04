@@ -8,7 +8,6 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.features.weather.WeatherManager
-import com.ruben.launcherruby.features.weather.WeatherFormat
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.policy.MusicAccessPolicy
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
@@ -20,8 +19,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-
-import com.ruben.launcherruby.features.weather.WeatherIconResolver
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -132,52 +129,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun observarWeatherManager() {
         viewModelScope.launch(DispatcherProvider.default) {
             weatherManager.state.collectLatest { state ->
-                _weatherUiState.value = WeatherUiState(
-                    tempStr = "${state.temperatura}°",
-                    emoji = state.emoji,
-                    iconRes = WeatherIconResolver.iconResDeWeathercode(state.weathercode),
-                    staleAlpha = if (state.stale) 0.62f else 1f,
-                    textoCorto = state.textoCorto,
-                    weatherDesc = resolveWeatherDesc(state.weathercode, state.stale),
-                    sourceLabel = resolveSourceLabel(state),
-                    sourceColor = resolveSourceColor(state),
-                    backgroundColor = resolveBackgroundColor(state.tempCelsius),
-                    cityName = state.cityName
-                )
+                _weatherUiState.value = HomeWeatherUiMapper.map(state)
             }
-        }
-    }
-
-    private fun resolveWeatherDesc(weathercode: Int, stale: Boolean): String {
-        // Fuente única de verdad del mapeo weathercode→descripción (compartida con el emoji).
-        val desc = WeatherFormat.condicionDeWeathercode(weathercode).descripcion
-        return if (stale) "$desc · cache" else desc
-    }
-
-    private fun resolveSourceLabel(state: WeatherManager.WeatherState): String {
-        return when {
-            state.fuenteCanbus && state.stale -> "CAN/CACHE"
-            state.fuenteCanbus -> "CAN"
-            state.stale || state.fromCache -> "CACHE"
-            else -> "API"
-        }
-    }
-
-    private fun resolveSourceColor(state: WeatherManager.WeatherState): Int {
-        return when {
-            state.stale || state.fromCache -> COLOR_WEATHER_STALE
-            state.fuenteCanbus -> COLOR_WEATHER_CANBUS
-            else -> COLOR_WEATHER_NORMAL
-        }
-    }
-
-    // Umbrales en CELSIUS. Recibe la temperatura canónica en °C (no la de display, que puede
-    // venir en °F y dejaba el fondo siempre en "caliente" para usuarios en Fahrenheit).
-    private fun resolveBackgroundColor(celsius: Int): Int {
-        return when {
-            celsius < 15 -> COLOR_WEATHER_BG_COLD
-            celsius > 25 -> COLOR_WEATHER_BG_HOT
-            else -> COLOR_WEATHER_BG_NORMAL
         }
     }
 
@@ -263,12 +216,5 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         private val COLOR_RPM_REDLINE = Color.parseColor("#FF1744")
         private val COLOR_RPM_POWER   = Color.parseColor("#FF9100")
         private val COLOR_RPM_NORMAL  = Color.parseColor("#33FFFFFF")
-
-        private val COLOR_WEATHER_STALE    = Color.parseColor("#FFAB40")
-        private val COLOR_WEATHER_CANBUS   = Color.parseColor("#4CAF50")
-        private val COLOR_WEATHER_NORMAL   = Color.parseColor("#66FFFFFF")
-        private val COLOR_WEATHER_BG_COLD  = Color.parseColor("#E00A1A30")
-        private val COLOR_WEATHER_BG_HOT   = Color.parseColor("#E02B1208")
-        private val COLOR_WEATHER_BG_NORMAL = Color.parseColor("#CC121212")
     }
 }
