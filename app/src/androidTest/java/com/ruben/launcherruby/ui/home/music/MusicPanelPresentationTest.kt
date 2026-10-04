@@ -173,7 +173,7 @@ class MusicPanelPresentationTest {
                     val seek = find<View>(R.id.musicProgressTouch)!!
                     assertTrue("Seek target must remain 48dp", seek.height >= (48 * density).toInt())
                     for (id in listOf(R.id.txtSongName, R.id.txtArtistAndAlbum, R.id.txtNextTrack) + buttons) {
-                        assertFalse("$card/$style seek overlaps ${root.resources.getResourceEntryName(id)}",
+                        assertFalse("$card/$style seek overlaps ${root.resources.getResourceEntryName(id)} ${bounds(root, seek)} ${bounds(root, find<View>(id)!!)}",
                             Rect.intersects(bounds(root, seek), bounds(root, find<View>(id)!!)))
                     }
                 }
@@ -195,7 +195,9 @@ class MusicPanelPresentationTest {
                     assertEquals(if (radio) View.GONE else View.VISIBLE, find<View>(R.id.btnPlayPause)!!.visibility)
                 }
                 ui.updateControls(false, false, true, style, 180_000L, true, false)
+                val nextTrack = find<View>(R.id.txtNextTrack)!!
                 val artist = find<View>(R.id.txtArtistAndAlbum)!!
+                assertTrue("Next track stays below artist in both dashboards", bounds(root,nextTrack).top >= bounds(root,artist).bottom)
                 val currentTime = find<View>(R.id.txtTimeCurrent)!!
                 assertTrue("$card/$style metadata crosses time lane ${bounds(root,artist)} ${bounds(root,currentTime)}", bounds(root,artist).bottom <= bounds(root,currentTime).top)
             }

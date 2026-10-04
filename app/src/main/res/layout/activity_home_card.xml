@@ -709,19 +709,18 @@
                     <TextView
                         android:id="@+id/txtNextTrack"
                         android:layout_width="0dp"
-                        android:layout_height="26dp"
-                        android:layout_marginStart="6dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
                         android:ellipsize="end"
                         android:gravity="center"
                         android:includeFontPadding="false"
                         android:maxLines="1"
                         android:textColor="#DDFFFFFF"
                         android:textSize="14sp"
-                        android:visibility="invisible"
-                        app:layout_constraintTop_toTopOf="@id/imgAppActual"
-                        app:layout_constraintBottom_toBottomOf="@id/imgAppActual"
-                        app:layout_constraintStart_toEndOf="@id/imgAppActual"
-                        app:layout_constraintEnd_toStartOf="@id/btnSelectorMusica" />
+                        android:visibility="gone"
+                        app:layout_constraintTop_toBottomOf="@id/txtArtistAndAlbum"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent" />
 
                     <ImageButton
                         android:id="@+id/btnSelectorMusica"
@@ -740,12 +739,12 @@
                         android:id="@+id/cardAlbum"
                         android:layout_width="0dp"
                         android:layout_height="0dp"
-                        android:layout_marginTop="4dp"
+                        android:layout_marginTop="0dp"
                         app:cardCornerRadius="16dp"
                         app:cardElevation="8dp"
                         app:layout_constraintWidth_percent="0.30"
                         app:layout_constraintDimensionRatio="1:1"
-                        app:layout_constraintTop_toBottomOf="@id/txtNextTrack"
+                        app:layout_constraintTop_toBottomOf="@id/imgAppActual"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintEnd_toEndOf="parent">
                         <ImageView
@@ -758,9 +757,10 @@
                     <!-- Título -->
                     <TextView
                         android:id="@+id/txtSongName"
+                        android:includeFontPadding="false"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="4dp"
                         android:textColor="#FFFFFF"
                         android:textSize="20sp"
                         android:textStyle="bold"
@@ -774,6 +774,7 @@
                     <!-- Artista -->
                     <TextView
                         android:id="@+id/txtArtistAndAlbum"
+                        android:includeFontPadding="false"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"

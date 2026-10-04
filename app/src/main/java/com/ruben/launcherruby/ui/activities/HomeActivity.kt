@@ -2094,11 +2094,7 @@ class HomeActivity : AppCompatActivity() {
         val view = views.txtNextTrack ?: return
         val text = NextTrackTextFormatter.format(nextTrack)
         view.text = text.orEmpty()
-        view.visibility = when {
-            text != null -> View.VISIBLE
-            ui is Binding.Card -> View.INVISIBLE
-            else -> View.GONE
-        }
+        view.visibility = if (text != null) View.VISIBLE else View.GONE
     }
 
     /**
