@@ -95,7 +95,9 @@ internal class MapCameraController(
         defaultAnimationDurationMs = DURACION_INTERP_MS
     )
     private val cameraPolicy = MapCameraPolicy()
-    private val autoZoomStabilizer = MapAutoZoomStabilizer(cameraPolicy)
+    private var autoZoomStabilizer = MapAutoZoomStabilizer(cameraPolicy)
+    var dynamicZoomEnabled = true
+        private set
     private var currentCameraProfile = cameraPolicy.resolve(0f)
     private val cameraProfileUpdateGate = MapCameraProfileUpdateGate()
     private val cameraDiagnostics = MapCameraDiagnostics(
@@ -217,6 +219,22 @@ internal class MapCameraController(
         if (!released.get()) markerMotionController.setIcon(icon)
     }
 
+    fun setDynamicZoomEnabled(enabled: Boolean) {
+        if (released.get() || dynamicZoomEnabled == enabled) return
+        dynamicZoomEnabled = enabled
+        autoZoomStabilizer = MapAutoZoomStabilizer(cameraPolicy)
+        currentCameraProfile = if (enabled) {
+            autoZoomStabilizer.resolve(ultimaVelocidadMps * MPS_TO_KMH, SystemClock.elapsedRealtime())
+        } else cameraPolicy.fixedProfile()
+        // Hidden maps keep the profile for resume; gestures retain control until recenter.
+        if (!paused) miUbicacion?.let { position ->
+            if (actualizarCamaraEnVivo(position, ultimoBearing, currentCameraProfile)) {
+                cameraProfileUpdateGate.recordApplied(currentCameraProfile)
+                cameraDiagnostics.cameraProfileChanged(currentCameraProfile)
+            }
+        }
+    }
+
     fun setCalmMode(calm: Boolean) {
         if (!released.get()) {
             camaraCalmadaPorTemperatura = calm
@@ -290,7 +308,9 @@ internal class MapCameraController(
 
         val nuevaPosicion = LatLng(nuevoLat, nuevoLng)
         miUbicacion = nuevaPosicion
-        val profile = autoZoomStabilizer.resolve(ultimaVelocidadMps * MPS_TO_KMH, ahoraMs)
+        val profile = if (dynamicZoomEnabled) {
+            autoZoomStabilizer.resolve(ultimaVelocidadMps * MPS_TO_KMH, ahoraMs)
+        } else cameraPolicy.fixedProfile()
         currentCameraProfile = profile
         val markerUpdate = markerMotionController.update(
             destination = nuevaPosicion,

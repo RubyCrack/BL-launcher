@@ -72,4 +72,6 @@
     <string name="classic_consumption_can_help">≈ Lectura CAN Raise PSA en L/100 km, sin conversión por velocidad. Precisión pendiente de validar. La antigüedad indica la recepción del callback, no la generación del dato. Sin lectura válida se muestra —.</string>
     <string name="classic_consumption_torque_help">≈ Consumo calculado comunicado por Torque OBD en L/100 km. Precisión pendiente de validar con una referencia independiente.</string>
     <string name="classic_consumption_unavailable_help">Sin lectura reciente de consumo. El diagnóstico indica si falta conexión, muestra válida o una unidad conocida.</string>
+    <string name="map_dynamic_zoom_title">Zoom dinámico (beta)</string>
+    <string name="map_dynamic_zoom_description">Activado: ajusta el zoom según la velocidad y mantiene la vista plana. Desactivado: zoom fijo 17 con inclinación de 20°. Se aplica al volver a Home.</string>
 </resources>

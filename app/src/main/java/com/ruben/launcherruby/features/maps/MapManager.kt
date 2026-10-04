@@ -106,7 +106,11 @@ class MapManager(
     private val cameraController = MapCameraController(
         onAutoCenterPausedChanged = onAutoCenterPausedChanged,
         work = workDiagnostics
-    )
+    ).also {
+        it.setDynamicZoomEnabled(
+            prefsManager.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, Prefs.Default.MAP_DYNAMIC_ZOOM)
+        )
+    }
 
     // Field name preserves the existing source-level cleanup-order contract;
     // its concrete owner is now the rendering-only overlay coordinator.
@@ -132,6 +136,7 @@ class MapManager(
 
     fun iniciar() = surfaceController.start()
     fun reanudar() {
+        setZoomDinamico(prefsManager.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, Prefs.Default.MAP_DYNAMIC_ZOOM))
         surfaceController.resume()
         cameraController.resume()
         radarCoordinator.resume()
@@ -169,6 +174,8 @@ class MapManager(
     fun setPreferenciaEstilo(modo: String) {
         surfaceController.setStylePreference(modo)
     }
+
+    fun setZoomDinamico(enabled: Boolean) = cameraController.setDynamicZoomEnabled(enabled)
 
     fun setCamaraCalmada(calmada: Boolean) {
         cameraController.setCalmMode(calmada)

@@ -102,6 +102,49 @@
                 android:trackTint="#40FFFFFF" />
         </LinearLayout>
 
+        <LinearLayout
+            android:id="@+id/tarjetaDynamicZoom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="20dp"
+            android:background="@drawable/bg_settings_card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="20dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="16dp"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/map_dynamic_zoom_title"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/map_dynamic_zoom_description"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchDynamicZoom"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="64dp"
+                android:minHeight="64dp"
+                android:contentDescription="@string/map_dynamic_zoom_title"
+                android:thumbTint="#FFFFFF"
+                android:trackTint="#40FFFFFF" />
+        </LinearLayout>
+
         <!-- Tarjeta Modo de Mapa (AÑADIDO v3.4.5) -->
         <LinearLayout
             android:id="@+id/tarjetaModoMapa"

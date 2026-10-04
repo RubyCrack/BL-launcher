@@ -11,6 +11,7 @@ internal enum class MapCameraProfileUpdateDecision {
 internal class MapCameraProfileUpdateGate {
     private var initialized = false
     private var lastZoom = 0f
+    private var lastTilt = 0f
     private var lastDirectionalFollow = false
 
     fun resolve(
@@ -19,6 +20,7 @@ internal class MapCameraProfileUpdateGate {
     ): MapCameraProfileUpdateDecision {
         val changed = !initialized ||
             profile.zoom != lastZoom ||
+            profile.tiltDegrees != lastTilt ||
             profile.usesDirectionalFollow != lastDirectionalFollow
         if (!changed) return MapCameraProfileUpdateDecision.UNCHANGED
 
@@ -33,6 +35,7 @@ internal class MapCameraProfileUpdateGate {
     fun recordApplied(profile: MapCameraProfile) {
         initialized = true
         lastZoom = profile.zoom
+        lastTilt = profile.tiltDegrees
         lastDirectionalFollow = profile.usesDirectionalFollow
     }
 }

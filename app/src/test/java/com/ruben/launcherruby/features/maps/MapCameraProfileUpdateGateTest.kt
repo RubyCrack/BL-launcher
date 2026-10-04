@@ -70,6 +70,17 @@ class MapCameraProfileUpdateGateTest {
     }
 
     @Test
+    fun tiltOnlyChangeRequiresCameraUpdate() {
+        val gate = MapCameraProfileUpdateGate()
+        val flat = cameraPolicy.resolve(0f)
+        gate.recordApplied(flat)
+        assertEquals(
+            MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE,
+            gate.resolve(flat.copy(tiltDegrees = 20f), cameraFrameHandledOrPending = false)
+        )
+    }
+
+    @Test
     fun failedForcedUpdateDoesNotConsumeTheProfileChange() {
         val gate = MapCameraProfileUpdateGate()
         val profile = cameraPolicy.resolve(90f)

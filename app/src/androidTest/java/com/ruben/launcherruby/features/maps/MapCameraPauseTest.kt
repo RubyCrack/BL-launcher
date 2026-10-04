@@ -58,6 +58,33 @@ class MapCameraPauseTest {
         finally { factoryField.set(null, originalFactory) }
     }
 
+    @Test fun fixedModeSelectedWhilePausedAppliesOnResumeAndIgnoresSpeedZoom() {
+        onMain {
+            controller.setDynamicZoomEnabled(false)
+            controller.attachMap(map, FALLBACK)
+            controller.updateLocation(fix(LATEST, 0f))
+        }
+        onMain {
+            assertTrue(positions.isEmpty())
+            controller.resume()
+            assertEquals(17f, positions.last().zoom, 0f)
+            assertEquals(20f, positions.last().tilt, 0f)
+            controller.updateLocation(fix(LATEST, 30f))
+        }
+        onMain {
+            assertTrue(positions.all { it.zoom == 17f && it.tilt == 20f })
+            controller.pauseAutoCenter(SystemClock.elapsedRealtime())
+            val moves = positions.size
+            controller.setDynamicZoomEnabled(true)
+            assertEquals(moves, positions.size)
+            controller.centerOnCurrentLocation()
+        }
+        onMain {
+            assertEquals(0f, positions.last().tilt, 0f)
+            assertTrue(controller.dynamicZoomEnabled)
+        }
+    }
+
     @Test fun pausedGpsAndQueuedCommandsDoNoSdkWorkThenResumeUsesLatestFixOnce() {
         onMain {
             controller.resume()

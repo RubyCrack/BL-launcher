@@ -85,6 +85,7 @@ internal object DiagnosticGraphicsContext {
             "profile" to profileId,
             "dashboard" to dashboard,
             "cardMapEnabled" to cardMapEnabled.toString(),
+            "mapDynamicZoom" to profile.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, Prefs.Default.MAP_DYNAMIC_ZOOM).toString(),
             "mapSurfaceEnabled" to HomeMapSurfacePolicy.requiresMap(dashboard, cardMapEnabled).toString(),
             "quality" to profile.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY),
             "theme" to profile.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME),

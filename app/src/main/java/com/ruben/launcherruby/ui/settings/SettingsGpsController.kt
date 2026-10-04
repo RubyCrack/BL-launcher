@@ -66,6 +66,11 @@ class SettingsGpsController(
         binding.switchCardMap.setOnCheckedChangeListener { _, enabled ->
             profilePrefs.putBoolean(Prefs.Key.CARD_MAP_ENABLED, enabled)
         }
+        binding.switchDynamicZoom.isChecked =
+            profilePrefs.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, Prefs.Default.MAP_DYNAMIC_ZOOM)
+        binding.switchDynamicZoom.setOnCheckedChangeListener { _, enabled ->
+            profilePrefs.putBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, enabled)
+        }
         val tarjetasDependientes = listOf(
             binding.tarjetaVelocimetro,
             binding.tarjetaIntervalo,

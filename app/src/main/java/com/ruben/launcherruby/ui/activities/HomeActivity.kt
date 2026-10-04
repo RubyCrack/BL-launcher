@@ -1413,6 +1413,8 @@ class HomeActivity : AppCompatActivity() {
 
     private fun applyGraphicsQualityPresentationNow(allowEntryFeedback: Boolean) {
         if (!::ui.isInitialized) return
+        val dynamicMapZoom = profilePrefs.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, Prefs.Default.MAP_DYNAMIC_ZOOM)
+        mapManager?.setZoomDinamico(dynamicMapZoom)
         val root = when (val current = ui) {
             is Binding.Classic -> current.b.root
             is Binding.Card -> current.b.root
@@ -1485,6 +1487,7 @@ class HomeActivity : AppCompatActivity() {
             "profile" to profilePrefs.activeProfile,
             "dashboard" to DiagnosticGraphicsContext.home.current.dashboard,
             "mapSurfaceEnabled" to HomeMapSurfacePolicy.requiresMap(dashboardActual, cardMapEnabledActual).toString(),
+            "mapDynamicZoom" to dynamicMapZoom.toString(),
             "quality" to normalizedQuality, "theme" to theme,
             "motion" to prefsCache.motionMode,
             "touch" to prefsCache.motion.touch.toString(), "transitions" to transitionsAllowed.toString(),
