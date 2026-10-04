@@ -210,8 +210,6 @@ class HomeActivity : AppCompatActivity() {
     private var artworkDominantColor: Int? = null
     private var artworkVibrantColor: Int? = null
     private var artworkMusicModeAccentColor: Int? = null
-    private var activeArtworkSurfaceAccentColor: Int? = null
-    private var currentWeatherUiState: WeatherUiState? = null
     private var lastArtworkAccentTheme: String? = null
     private var lastArtworkAccentProfile: String? = null
     private var resumeCoordinatorInProgress = false
@@ -1428,7 +1426,7 @@ class HomeActivity : AppCompatActivity() {
         val surfaceAccent = artworkColor?.let {
             HomeArtworkAccentPolicy.resolve(it, themeColors.accent, artworkVibrant)
         } ?: themeColors.accent
-        activeArtworkSurfaceAccentColor = surfaceAccent.takeIf { artworkColor != null }
+        val weatherSurfaceAccent = surfaceAccent.takeIf { artworkColor != null }
         artworkMusicModeAccentColor = if (artworkColor != null) {
             HomeArtworkAccentPolicy.decorativeTextColor(surfaceAccent)
         } else {
@@ -1453,7 +1451,7 @@ class HomeActivity : AppCompatActivity() {
                 transitionsAllowed &&
                 !reduceMotionWhileDriving
         )
-        currentWeatherUiState?.let(::applyCardWeatherSurface)
+        cardDashboard?.updateWeatherSurfaceAccent(weatherSurfaceAccent)
         val isDynamicArtworkAccent = artworkColor != null
         classicDashboard?.applyThemeColors(
             primary = if (isDynamicArtworkAccent) {
@@ -2039,32 +2037,9 @@ class HomeActivity : AppCompatActivity() {
         )
     }
     private fun onWeatherUiStateChanged(state: WeatherUiState) {
-        currentWeatherUiState = state
         cruisePanel?.onWeatherUi(state)   // strip de tiempo del cruise panel (Performance)
         classicDashboard?.renderWeather(state)
-        cardUi?.let {
-            // El dock sigue exclusivamente al estado de WeatherManager: state.textoCorto ya
-            // contiene la temperatura CAN (convertida) cuando fuenteCanbus, o la de API si no.
-            // Sin el viejo guard cacheUltimaTempCan, no hay dos escritores compitiendo por él.
-            views.txtTiempoDock?.text = state.textoCorto
-            it.txtTiempoDock.alpha = state.staleAlpha
-            it.txtWeatherDesc.text = state.weatherDesc
-            it.txtWeatherDesc.alpha = state.staleAlpha
-            it.txtTempSourceLabel.text = state.sourceLabel
-            it.txtTempSourceLabel.setTextColor(state.sourceColor)
-            it.txtWeatherCity.text = state.cityName
-        }
-
-        applyCardWeatherSurface(state)
-    }
-
-    private fun applyCardWeatherSurface(state: WeatherUiState) {
-        views.cardWeather?.setCardBackgroundColor(
-            HomeArtworkAccentPolicy.weatherBackgroundColor(
-                weatherColor = state.backgroundColor,
-                artworkAccentColor = activeArtworkSurfaceAccentColor
-            )
-        )
+        cardDashboard?.renderWeather(state)
     }
 
     private fun onMusicStateChanged(state: MusicManager.MusicState) {
