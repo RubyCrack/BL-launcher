@@ -49,7 +49,7 @@ internal object CombinedDiagnosticRecording {
     )
 
     fun start(context: Context): Boolean {
-        if (ownsSession) return false
+        if (ownsSession || DiagnosticRecordingTransitions.isBusy) return false
         if (CanBusDiagnosticLogger.isAcceptingEvents || CanBusDiagnosticLogger.state.value.active || PerfProbe.isActive || FrameMetricsLogger.isActive || PerfProbe.isExporting || FrameMetricsLogger.isExporting) {
             AlertUtils.show(context, "Detén el registro actual antes de iniciar CAN + rendimiento")
             return false
