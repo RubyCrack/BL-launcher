@@ -18,13 +18,16 @@ class HomeThermalProtectionContractTest {
 
     @Test
     fun thermalWatchdogHasItsOwnTenSecondCadence() {
-        val clock = kotlinBlock(homeActivity, "private fun iniciarRelojCoroutine()")
-        val watchdog = kotlinBlock(homeActivity, "private fun iniciarVigilanciaTermicaCoroutine()")
+        val periodicTasks = File("src/main/java/com/ruben/launcherruby/ui/home/HomePeriodicTasksController.kt").readText()
+        val clock = kotlinBlock(periodicTasks, "fun startClock()")
+        val watchdog = kotlinBlock(periodicTasks, "fun startThermalWatchdog()")
 
-        assertFalse(clock.contains("comprobarSaludTermica()"))
-        assertTrue(watchdog.contains("comprobarSaludTermica()"))
-        assertTrue(watchdog.contains("delay(THERMAL_WATCHDOG_INTERVAL_MS)"))
-        assertTrue(homeActivity.contains("private const val THERMAL_WATCHDOG_INTERVAL_MS = 10_000L"))
+        assertFalse(clock.contains("checkThermalHealth()"))
+        assertTrue(watchdog.contains("if (port.isThermalWatchdogEnabled()) port.checkThermalHealth()"))
+        assertTrue(watchdog.contains("waitForNextTick(THERMAL_INTERVAL_MS)"))
+        assertTrue(periodicTasks.contains("const val THERMAL_INTERVAL_MS = 10_000L"))
+        assertTrue(homeActivity.contains("override fun isThermalWatchdogEnabled() = prefsCache.thermalWatchdogOn"))
+        assertTrue(homeActivity.contains("override fun checkThermalHealth() = comprobarSaludTermica()"))
     }
 
     @Test

@@ -28,6 +28,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.ViewModelProvider
+import com.ruben.launcherruby.ui.home.HomePeriodicTasksController
 import com.ruben.launcherruby.ui.home.HomeViewModel
 import com.ruben.launcherruby.ui.legal.LegalNoticeController
 import com.ruben.launcherruby.ui.home.TelemetryUiState
@@ -395,6 +396,27 @@ class HomeActivity : AppCompatActivity() {
             isFpsActive = { FrameMetricsLogger.isActive },
             combinedPhase = { CombinedDiagnosticRecording.state.value.phase.name.takeUnless { it == "IDLE" } }
         )
+    }
+
+    private val periodicTasksController by lazy(LazyThreadSafetyMode.NONE) {
+        HomePeriodicTasksController(this, object : HomePeriodicTasksController.Port {
+            override fun updateClockNightModeAndMap() {
+                actualizarRelojYCalendario()
+                nightModeController.applyIfAutomatic()
+                actualizarFallbackMapa()
+            }
+            override fun isThermalWatchdogEnabled() = prefsCache.thermalWatchdogOn
+            override fun checkThermalHealth() = comprobarSaludTermica()
+            override fun updateClassic(nowMillis: Long) {
+                val reading = viewModel.carManager.resolvedInstantConsumption(nowMillis)
+                classicDashboard?.renderVehicleReadings(viewModel.carManager.state.value.rangeKm, reading.reading)
+            }
+            override fun updatePerformanceTrip(nowMillis: Long) {
+                val speed = viewModel.carManager.resolvedTripSpeedSnapshot(nowMillis)
+                perfDashboard?.onTripTick(speed?.speedKmh, speed?.sampledAtMs, nowMillis)
+            }
+            override fun pausePerformanceTrip() { perfDashboard?.pauseTrip() }
+        })
     }
 
     private val nightModeController by lazy(LazyThreadSafetyMode.NONE) {
@@ -939,8 +961,8 @@ class HomeActivity : AppCompatActivity() {
                 finishBindings = ::finishDeferredViewBindings,
                 configureButtons = ::configurarBotones,
                 startClock = {
-                    iniciarRelojCoroutine()
-                    iniciarVigilanciaTermicaCoroutine()
+                    periodicTasksController.startClock()
+                    periodicTasksController.startThermalWatchdog()
                 },
                 observeData = ::observarFlujosDeDatos,
                 registerTelemetry = viewModel::registrarTelemetria,
@@ -1813,30 +1835,6 @@ class HomeActivity : AppCompatActivity() {
         perfDashboard?.setMetalGlow(metal)
     }
 
-    private fun iniciarRelojCoroutine() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (isActive) {
-                    actualizarRelojYCalendario()
-                    nightModeController.applyIfAutomatic()
-                    actualizarFallbackMapa()
-                    delay(30_000L)
-                }
-            }
-        }
-    }
-
-    private fun iniciarVigilanciaTermicaCoroutine() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (isActive) {
-                    if (prefsCache.thermalWatchdogOn) comprobarSaludTermica()
-                    delay(THERMAL_WATCHDOG_INTERVAL_MS)
-                }
-            }
-        }
-    }
-
     private fun observarFlujosDeDatos() {
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -1859,34 +1857,11 @@ class HomeActivity : AppCompatActivity() {
                 launch { DiagnosticRecordingTransitions.state.collectLatest { performanceSafetyController.refresh() } }
             }
         }
-        if (ui is Binding.Classic) {
-            lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-                repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    while (isActive) {
-                        val nowMs = SystemClock.elapsedRealtime()
-                        val reading = viewModel.carManager.resolvedInstantConsumption(nowMs)
-                        classicDashboard?.renderVehicleReadings(viewModel.carManager.state.value.rangeKm, reading.reading)
-                        delay(1_000L)
-                    }
-                }
-            }
-        }
-        if (ui is Binding.Performance) {
-            lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-                repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    try {
-                        while (isActive) {
-                            val nowMs = SystemClock.elapsedRealtime()
-                            val speed = viewModel.carManager.resolvedTripSpeedSnapshot(nowMs)
-                            perfDashboard?.onTripTick(speed?.speedKmh, speed?.sampledAtMs, nowMs)
-                            delay(1_000L)
-                        }
-                    } finally {
-                        perfDashboard?.pauseTrip()
-                    }
-                }
-            }
-        }
+        periodicTasksController.startDashboard(when (ui) {
+            is Binding.Classic -> HomePeriodicTasksController.Dashboard.CLASSIC
+            is Binding.Performance -> HomePeriodicTasksController.Dashboard.PERFORMANCE
+            else -> HomePeriodicTasksController.Dashboard.CARD
+        })
     }
 
     private fun onMapSafetyStateChanged(state: MapSafetyState.State) {
@@ -2430,7 +2405,6 @@ class HomeActivity : AppCompatActivity() {
         private const val REQ_CAN_LOG_WRITE_STORAGE = 1002
         private const val GATING_TACHO_MS = 25L
         private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
-        private const val THERMAL_WATCHDOG_INTERVAL_MS = 10_000L
         // Pasado este margen sin fix GPS nuevo, no se reduce el movimiento decorativo con una
         // velocidad antigua.
 
