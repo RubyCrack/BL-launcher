@@ -108,7 +108,7 @@ class HomeMusicAppSelectorController(
         private val MUSIC_APP_FALLBACKS = listOf(
             "com.spotify.music", "deezer.android.app", "fm.rockfm.radio", "com.google.android.music",
             "com.android.car.radio", "com.ivoox.app.android", "es.cope.android", "com.onda.android",
-            "es.cadenaser.android", "com.mytuner.radio", "com.radio.fmradio", "com.jancar.radio", "com.jancar.radio_v2",
+            "es.cadenaser.android", "com.mytuner.radio", "com.ilv.vradio", "com.radio.fmradio", "com.jancar.radio", "com.jancar.radio_v2",
             "com.xyauto.radio", "com.android.fmradio", "com.jancar.bluetooth", "com.jancar.music"
         )
     }

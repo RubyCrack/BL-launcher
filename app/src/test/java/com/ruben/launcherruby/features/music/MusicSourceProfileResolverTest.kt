@@ -23,6 +23,7 @@ class MusicSourceProfileResolverTest {
             "com.onda.android" to radio("Onda Cero"),
             "es.cadenaser.android" to radio("Cadena SER"),
             "com.mytuner.radio" to radio("myTuner Radio"),
+            "com.ilv.vradio" to radio("VRadio"),
             "com.radio.fmradio" to radio("FM Radio", skip = false, native = true),
             "com.jancar.radio" to radio("Radio", skip = false, native = true),
             "com.xyauto.radio" to radio("Radio", skip = false, native = true)
