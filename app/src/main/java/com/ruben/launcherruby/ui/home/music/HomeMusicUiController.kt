@@ -84,6 +84,33 @@ class HomeMusicUiController {
         controlsLayout?.visibility = if (showControls) View.VISIBLE else View.GONE
         updatePreviousNextButtons(isRadio, usesSkip, isNativeRadioWithoutArtwork)
         updateStationButtonsEnabled(isRadio && radioSeeking)
+        adjustClassicRadioControls(isRadio)
+    }
+
+    private fun adjustClassicRadioControls(isRadio: Boolean) {
+        // Classic owns the compact header and the flexible radio viewport.
+        if (btnSelectorMusica !is MiniEqualizerView) return
+        val density = controlsLayout?.resources?.displayMetrics?.density ?: return
+        fun resize(view: View?, sizeDp: Int, widthToo: Boolean) {
+            view ?: return
+            val size = (sizeDp * density + 0.5f).toInt()
+            val params = view.layoutParams
+            if (params.height == size && (!widthToo || params.width == size)) return
+            params.height = size
+            if (widthToo) params.width = size
+            view.layoutParams = params
+        }
+        resize(controlsLayout, if (isRadio) 64 else 56, false)
+        fun adjustButton(button: View?) {
+            resize(button, if (isRadio) 64 else 48, true)
+            (button as? ImageView)?.scaleType = if (isRadio) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER
+            val padding = ((if (isRadio) 8 else 10) * density + 0.5f).toInt()
+            if (button != null && button.paddingLeft != padding) {
+                button.setPadding(padding, padding, padding, padding)
+            }
+        }
+        adjustButton(btnPrev)
+        adjustButton(btnNext)
     }
 
     private fun adjustCardAlbumForRing(showRing: Boolean) {

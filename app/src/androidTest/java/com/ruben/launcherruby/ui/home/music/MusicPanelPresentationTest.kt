@@ -72,6 +72,55 @@ class MusicPanelPresentationTest {
         }
     }
 
+    @Test fun classicRadioUsesAvailableCenterSpaceAndLargerStationButtons() {
+        instrumentation.runOnMainSync {
+            val root = LayoutInflater.from(activity).inflate(R.layout.activity_home, null)
+            activity.setContentView(root)
+            fun <T : View> find(id: Int): T? = root.findViewById(id)
+            val ui = HomeMusicUiController()
+            ui.bindViews(HomeMusicUiController.MusicViews(find(R.id.musicProgress), find(R.id.musicProgressBlock),
+                find(R.id.musicProgressRing), find(R.id.progressContainer), find(R.id.cardAlbum),
+                find(R.id.txtTimeCurrent), find(R.id.txtTimeTotal), find(R.id.btnPlayPause),
+                find(R.id.controlsLayout), find(R.id.btnPrev), find(R.id.btnNext), find(R.id.btnSelectorMusica)), false)
+            find<TextView>(R.id.txtSongName)!!.text = "VRadio"
+            find<TextView>(R.id.txtArtistAndAlbum)!!.text = "Reproduciendo"
+            find<View>(R.id.btnShuffle)!!.visibility = View.GONE
+            find<View>(R.id.btnRepeat)!!.visibility = View.GONE
+            val wave = find<com.ruben.launcherruby.ui.views.RadioWaveView>(R.id.radioWaveView)!!
+            wave.visibility = View.VISIBLE
+            wave.iniciar()
+            val density = root.resources.displayMetrics.density
+            for (height in listOf(600, 720)) {
+                ui.updateControls(true, false, true, "line", 0, true, false)
+                root.measure(View.MeasureSpec.makeMeasureSpec((1024 * density).toInt(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec((height * density).toInt(), View.MeasureSpec.EXACTLY))
+                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                val album = find<View>(R.id.cardAlbum)!!
+                val controls = find<View>(R.id.controlsLayout)!!
+                assertTrue(bounds(root, wave).top >= bounds(root, album).bottom)
+                assertTrue(bounds(root, wave).bottom <= bounds(root, controls).top)
+                assertTrue("Wave viewport stays visible", wave.height > 0)
+                for (id in listOf(R.id.btnPrev, R.id.btnNext)) {
+                    val button = find<View>(id)!!
+                    assertEquals((64 * density + 0.5f).toInt(), button.width)
+                    assertEquals((64 * density + 0.5f).toInt(), button.height)
+                }
+                val widget = find<View>(R.id.musicWidget)!!
+                val image = Bitmap.createBitmap(widget.width, widget.height, Bitmap.Config.ARGB_8888)
+                val area = bounds(root, widget)
+                val canvas = Canvas(image)
+                canvas.translate(-area.left.toFloat(), -area.top.toFloat())
+                root.draw(canvas)
+                File(activity.filesDir, "radio-classic-$height.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                image.recycle()
+                ui.updateControls(false, false, true, "line", 180_000, false, false)
+                assertEquals((48 * density + 0.5f).toInt(), find<View>(R.id.btnPrev)!!.layoutParams.width)
+                assertEquals((56 * density + 0.5f).toInt(), controls.layoutParams.height)
+            }
+            wave.detener()
+        }
+    }
+
     private fun checkPanel(card: Boolean) {
         instrumentation.runOnMainSync {
             for (theme in themes) for (quality in listOf("standard", "enhanced")) for (style in listOf("line", "block", "ring")) {

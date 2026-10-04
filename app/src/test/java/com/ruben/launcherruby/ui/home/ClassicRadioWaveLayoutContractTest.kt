@@ -15,7 +15,7 @@ class ClassicRadioWaveLayoutContractTest {
             .substringBefore("/>")
 
         assertTrue(wave.contains("android:layout_width=\"0dp\""))
-        assertTrue(wave.contains("android:layout_height=\"52dp\""))
+        assertTrue(wave.contains("android:layout_height=\"0dp\""))
         assertTrue(wave.contains("app:layout_constraintStart_toStartOf=\"parent\""))
         assertTrue(wave.contains("app:layout_constraintEnd_toEndOf=\"parent\""))
     }
