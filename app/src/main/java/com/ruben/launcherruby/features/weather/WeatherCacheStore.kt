@@ -28,6 +28,11 @@ internal class WeatherCacheStore(private val prefs: SharedPreferences?) {
         }
     }
 
+    /** City enrichment must not refresh the age, units or temperature of the cached reading. */
+    fun saveCity(cityName: String) {
+        prefs?.edit { putString(WeatherCacheKeys.CITY, cityName) }
+    }
+
     private class SharedPrefsValues(private val prefs: SharedPreferences) : WeatherCacheValues {
         override fun contains(key: String): Boolean = prefs.contains(key)
         override fun getInt(key: String, fallback: Int): Int = prefs.getInt(key, fallback)

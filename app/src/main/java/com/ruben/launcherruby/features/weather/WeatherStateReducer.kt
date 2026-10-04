@@ -14,7 +14,8 @@ internal object WeatherStateReducer {
         val apiState: WeatherState? = null,
         val apiTemperatureCelsius: Int? = null,
         val canbusTemperatureCelsius: Int? = null,
-        val fahrenheit: Boolean = false
+        val fahrenheit: Boolean = false,
+        val apiGeneration: Long = 0L
     )
 
     sealed class Event {
@@ -24,6 +25,9 @@ internal object WeatherStateReducer {
         ) : Event()
 
         data class CanbusUpdate(val temperatureCelsius: Int?) : Event()
+
+        /** Enriches only the reading that initiated the geocoder request. */
+        data class CityResolved(val apiGeneration: Long, val cityName: String) : Event()
 
         data class UnitChanged(val fahrenheit: Boolean) : Event()
 
@@ -40,24 +44,36 @@ internal object WeatherStateReducer {
     fun reduce(previous: State, event: Event): State = when (event) {
         is Event.ApiUpdate -> reduceApi(previous, event)
         is Event.CanbusUpdate -> reduceCanbus(previous, event.temperatureCelsius)
+        is Event.CityResolved -> reduceCity(previous, event)
         is Event.UnitChanged -> reduceUnit(previous, event.fahrenheit)
         is Event.InitialCacheRestored -> reduceInitialCache(previous, event)
         is Event.OfflineCacheRestored -> reduceOfflineCache(previous, event.state)
     }
 
     private fun reduceApi(previous: State, event: Event.ApiUpdate): State {
+        val api = WeatherStateFactory.redisplay(event.state, event.temperatureCelsius, previous.fahrenheit)
         val visible = previous.canbusTemperatureCelsius?.let { canbusTemperature ->
             WeatherStateFactory.fromCanbus(
                 tempCelsius = canbusTemperature,
-                base = event.state,
+                base = api,
                 fahrenheit = previous.fahrenheit
             )
-        } ?: event.state
+        } ?: api
 
         return previous.copy(
             visibleState = visible,
-            apiState = event.state,
-            apiTemperatureCelsius = event.temperatureCelsius
+            apiState = api,
+            apiTemperatureCelsius = event.temperatureCelsius,
+            apiGeneration = previous.apiGeneration + 1L
+        )
+    }
+
+    private fun reduceCity(previous: State, event: Event.CityResolved): State {
+        val api = previous.apiState ?: return previous
+        if (previous.apiGeneration != event.apiGeneration) return previous
+        return previous.copy(
+            apiState = api.copy(cityName = event.cityName),
+            visibleState = previous.visibleState.copy(cityName = event.cityName)
         )
     }
 
