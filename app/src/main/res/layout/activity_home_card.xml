@@ -87,6 +87,19 @@
                 android:background="#12121A"
                 android:importantForAccessibility="no" />
 
+            <TextView
+                android:id="@+id/cardMapDisabledMessage"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:padding="24dp"
+                android:fontFamily="@font/inter"
+                android:gravity="center"
+                android:text="@string/card_map_disabled_message"
+                android:textColor="#CCFFFFFF"
+                android:textSize="18sp"
+                android:visibility="gone" />
+
             <!-- Calm map startup status remains readable above the flash shield. -->
             <TextView
                 android:id="@+id/mapStartupStatusBanner"

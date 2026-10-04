@@ -69,6 +69,7 @@ object Prefs {
         const val LAT_TRABAJO        = "lat_trabajo"
         const val LON_TRABAJO        = "lon_trabajo"
         const val MAP_STYLE_MODE     = "map_style_mode"
+        const val CARD_MAP_ENABLED   = "card_map_enabled"
         const val RADAR_ON           = "radar_enabled"
         // Fusión GPS+CAN (LocationFusionEngine). Sub-flag steering: OFF hasta calibrar (Q6).
         const val MAP_FUSION_ON          = "map_fusion_enabled"
@@ -172,6 +173,7 @@ object Prefs {
         const val GPS_INTERVALO   = 1_000L
         const val GPS_DISTANCIA   = 0f
         const val MAP_STYLE_MODE  = "auto"
+        const val CARD_MAP_ENABLED = true
         const val RADAR_ON        = true
         // OFF hasta validar en la unidad real (A/B revertible, proposal Q1)
         const val MAP_FUSION_ON          = false

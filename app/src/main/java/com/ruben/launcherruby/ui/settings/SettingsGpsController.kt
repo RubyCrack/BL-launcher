@@ -60,6 +60,12 @@ class SettingsGpsController(
     }
 
     private fun setupSwitches(binding: TabDisplayGpsBinding) {
+        // Independent of the GPS master: this controls only Card's map surface.
+        binding.switchCardMap.isChecked =
+            profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
+        binding.switchCardMap.setOnCheckedChangeListener { _, enabled ->
+            profilePrefs.putBoolean(Prefs.Key.CARD_MAP_ENABLED, enabled)
+        }
         val tarjetasDependientes = listOf(
             binding.tarjetaVelocimetro,
             binding.tarjetaIntervalo,

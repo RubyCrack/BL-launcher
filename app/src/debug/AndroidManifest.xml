@@ -5,5 +5,8 @@
         <activity android:name=".testing.DiagnosticTestActivity"
             android:exported="false" android:screenOrientation="landscape"
             android:theme="@style/Theme.LauncherRuby" />
+        <activity android:name=".testing.MapSettingsTestActivity"
+            android:exported="false" android:screenOrientation="landscape"
+            android:theme="@style/Theme.LauncherRuby" />
     </application>
 </manifest>

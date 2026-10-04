@@ -7,6 +7,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 
 /** Keeps no Activity/View reference. A recreated Home owns a new token. */
 internal class DiagnosticHomeContextRegistry {
@@ -78,9 +79,13 @@ internal object DiagnosticGraphicsContext {
         val profileId = profile.activeProfile
         val global = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         val motion = MotionSettingsManager.config(profile)
+        val dashboard = profile.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
+        val cardMapEnabled = profile.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
         val configured = linkedMapOf(
             "profile" to profileId,
-            "dashboard" to profile.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO),
+            "dashboard" to dashboard,
+            "cardMapEnabled" to cardMapEnabled.toString(),
+            "mapSurfaceEnabled" to HomeMapSurfacePolicy.requiresMap(dashboard, cardMapEnabled).toString(),
             "quality" to profile.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY),
             "theme" to profile.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME),
             "motion" to MotionSettingsManager.normalize(profile.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)),

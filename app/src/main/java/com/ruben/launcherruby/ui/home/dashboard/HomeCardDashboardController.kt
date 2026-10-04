@@ -8,7 +8,7 @@ import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.theme.HomeArtworkAccentPolicy
 
-/** Owns Card-only view binding and deferred map controls. */
+/** Owns Card view binding; panel controls remain independent of the optional MapView. */
 class HomeCardDashboardController(
     private val binding: ActivityHomeCardBinding,
     private val views: HomeViews,
@@ -19,6 +19,7 @@ class HomeCardDashboardController(
     private val onMapCenter: () -> Unit
 ) {
     private var mapContentInflated = false
+    private var mapSurfaceEnabled = true
     private var cachedRpmText: String? = null
     private var cachedRpmBorderColor: Int? = null
     private var lastTachoUpdateMs = 0L
@@ -78,13 +79,17 @@ class HomeCardDashboardController(
         views.txtKmh = binding.txtKmh
         views.stubMapView = binding.stubMapView
         binding.weatherWidget.setOnClickListener { onWeatherRefresh() }
+        bindMapPanelControls()
     }
 
     fun inflateMapContent(): Boolean {
-        if (mapContentInflated) return false
+        if (!mapSurfaceEnabled || mapContentInflated) return false
         binding.stubMapView.inflate()
         mapContentInflated = true
+        return true
+    }
 
+    private fun bindMapPanelControls() {
         val root = binding.root
         views.txtVelocidad = views.txtVelocidad ?: root.findViewById(R.id.txtVelocidad)
         views.txtKmh = views.txtKmh ?: root.findViewById(R.id.txtKmh)
@@ -105,7 +110,15 @@ class HomeCardDashboardController(
         views.btnZoomOutCard?.setOnClickListener { onMapZoomOut() }
         views.btnVolume?.setOnClickListener { onMapVolume() }
         views.btnCompass?.setOnClickListener { onMapCenter() }
-        return true
+    }
+
+    fun setMapSurfaceEnabled(enabled: Boolean) {
+        mapSurfaceEnabled = enabled
+        binding.cardMapDisabledMessage.visibility = if (enabled) View.GONE else View.VISIBLE
+        listOf(binding.btnZoomInCard, binding.btnZoomOutCard, binding.btnCompass).forEach {
+            it.isEnabled = enabled
+            it.alpha = if (enabled) 1f else 0.4f
+        }
     }
 
     fun renderWeather(state: WeatherUiState) {

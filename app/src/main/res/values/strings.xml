@@ -47,6 +47,9 @@
     <string name="map_fallback_startup">No se pudo iniciar el mapa</string>
     <string name="map_status_network">Sin red para cargar mapas</string>
     <string name="map_status_map_loading">Cargando mapa</string>
+    <string name="card_map_setting_title">Mostrar mapa en Card</string>
+    <string name="card_map_setting_description">Desactívalo para comparar el rendimiento sin mapa. El GPS y los avisos de radares conservan sus ajustes. Se aplica al volver a Home.</string>
+    <string name="card_map_disabled_message">Mapa desactivado</string>
     <string name="map_status_map_unconfirmed">Mapa sin confirmar</string>
     <string name="map_status_gps_disabled">GPS desactivado o sin permiso</string>
     <string name="map_status_gps_waiting">Buscando señal GPS</string>

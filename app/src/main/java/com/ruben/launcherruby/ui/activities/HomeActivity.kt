@@ -229,9 +229,12 @@ class HomeActivity : AppCompatActivity() {
             override fun isHostAvailable() = !isFinishing && !isDestroyed && ::ui.isInitialized
             override fun cancelPendingReturn() = autoLaunchController.cancelPendingReturn()
             override fun synchronizeActivityProfile() { profilePrefs.activeProfile }
-            override fun hasDashboardChanged() = profilePrefs.getString(
-                Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO
-            ) != dashboardActual
+            override fun hasDashboardChanged() = HomeMapSurfacePolicy.requiresRecreation(
+                currentDashboard = dashboardActual,
+                requestedDashboard = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO),
+                appliedCardMapEnabled = cardMapEnabledActual,
+                requestedCardMapEnabled = profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
+            )
             override fun synchronizeManagerProfile() { viewModel.synchronizeActiveProfile() }
             override fun registerTelemetry() = viewModel.registrarTelemetria()
             override fun resumeMode() = HomeStartupResumePolicy.resolve(
@@ -676,6 +679,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private var dashboardActual:   String? = null
+    private var cardMapEnabledActual = Prefs.Default.CARD_MAP_ENABLED
     // FIX-MCU-TRANSITION: solo reaccionar a transiciones de marcha atrás,
     // no a cada emisión de McuState (freno/ACC/keys).
     private var ultimoReverseActive: Boolean? = null
@@ -841,6 +845,7 @@ class HomeActivity : AppCompatActivity() {
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.binding.start")
         val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
         dashboardActual = tipo
+        cardMapEnabledActual = profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
 
         nightModeController.setMode(
             profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
@@ -1135,7 +1140,7 @@ class HomeActivity : AppCompatActivity() {
         if (!canInitialize) return false
 
         mapInitializationPending = false
-        if (HomeMapSurfacePolicy.requiresMap(dashboardActual)) {
+        if (HomeMapSurfacePolicy.requiresMap(dashboardActual, cardMapEnabledActual)) {
             MapDiagnostics.beginMapAttempt()
             mapPresentationController.onMapAttemptStarting()
             publishStartupMapPhase(StartupMapPhase.INFLATE_START)
@@ -1165,6 +1170,8 @@ class HomeActivity : AppCompatActivity() {
             // Reenvia el estado actual al mapa recien creado aunque la decision no haya cambiado.
             if (mapInitialized) nightModeController.reapplyAfterMapInflation()
         } else {
+            // Keep navigation, GPS indicators and volume alive without inflating MapView.
+            if (dashboardActual == "card") bindCardMapPanel()
             pendingMapSavedState = null
             publishStartupMapPhase(StartupMapPhase.UNAVAILABLE)
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark(
@@ -1209,6 +1216,10 @@ class HomeActivity : AppCompatActivity() {
         val inflated = cardDashboard?.inflateMapContent() ?: return
         if (!inflated) return
         mapInflated = true
+        bindCardMapPanel()
+    }
+
+    private fun bindCardMapPanel() {
         locationStatusController.bindIcons(views.iconGps, views.iconBluetooth)
         navigationController.bind(
             HomeNavigationController.NavigationViews(
@@ -1473,6 +1484,7 @@ class HomeActivity : AppCompatActivity() {
         DiagnosticGraphicsContext.home.apply(diagnosticHomeToken, linkedMapOf(
             "profile" to profilePrefs.activeProfile,
             "dashboard" to DiagnosticGraphicsContext.home.current.dashboard,
+            "mapSurfaceEnabled" to HomeMapSurfacePolicy.requiresMap(dashboardActual, cardMapEnabledActual).toString(),
             "quality" to normalizedQuality, "theme" to theme,
             "motion" to prefsCache.motionMode,
             "touch" to prefsCache.motion.touch.toString(), "transitions" to transitionsAllowed.toString(),
@@ -1732,7 +1744,10 @@ class HomeActivity : AppCompatActivity() {
                         )
                     },
                     onMapCenter = { mapManager?.centrarEnMiUbicacion() }
-                ).also { it.bindShell() }
+                ).also {
+                    it.bindShell()
+                    it.setMapSurfaceEnabled(cardMapEnabledActual)
+                }
             }
             is Binding.Performance -> {
                 classicDashboard = null
