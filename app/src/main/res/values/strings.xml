@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="auto_resume_title">Volviendo al inicio</string>
+    <string name="auto_resume_paused">Regreso en pausa</string>
+    <string name="auto_resume_stay">Toca para quedarte en la app</string>
+    <string name="auto_resume_return_action">Toca para volver al inicio</string>
+    <string name="auto_resume_seconds">%1$d s</string>
+    <string name="auto_resume_seconds_initial">5 s</string>
     <string name="auto_resume_returning">Volviendo al inicio en %1$ds</string>
     <string name="auto_resume_manual_return">Volver al Launcher</string>
     <string name="app_name">BlackBird Launcher</string>

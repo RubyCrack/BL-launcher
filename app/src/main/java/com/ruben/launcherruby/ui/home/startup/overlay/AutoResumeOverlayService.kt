@@ -14,13 +14,11 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
-import android.widget.ImageView
-import android.widget.ProgressBar
-import android.widget.TextView
 import androidx.core.content.IntentCompat
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
-import com.ruben.launcherruby.ui.home.startup.AutoResumeOverlayReturnController.Event
 
 /** Renders the pill; Home owns return priority, focus guards and cancellation. */
 class AutoResumeOverlayService : Service() {
@@ -29,14 +27,16 @@ class AutoResumeOverlayService : Service() {
     private var countDownTimer: CountDownTimer? = null
     private var callback: ResultReceiver? = null
     private var receiverRegistered = false
-    private var terminalEventSent = false
-    private var isManualMode = false
-    private val totalTimeMs = 5000L
+    private var presentation: AutoResumeOverlayPresentation? = null
+    private val countdown = AutoResumeCountdownController(
+        render = { presentation?.render(it) },
+        send = { event -> callback?.send(event.code, null) }
+    )
 
     private val homeButtonReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_CLOSE_SYSTEM_DIALOGS) {
-                send(Event.CANCELLED)
+                countdown.cancel()
                 stopSelf()
             }
         }
@@ -55,23 +55,24 @@ class AutoResumeOverlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         callback = intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_CALLBACK, ResultReceiver::class.java) }
         countDownTimer?.cancel()
-        terminalEventSent = false
-        isManualMode = false
         if (callback == null) {
             stopSelf()
             return START_NOT_STICKY
         }
+        val session = countdown.start()
         val shown = runCatching {
             check(Settings.canDrawOverlays(this)) { "overlay permission unavailable" }
             if (overlayView == null) createOverlayView()
-            resetUI()
+            val themeName = ProfilePrefsManager(applicationContext).getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+            presentation?.applyTheme(themeName)
+            presentation?.render(countdown.state)
         }.onFailure { error ->
             CanBusDiagnosticLogger.log("AUTO_RETURN_OVERLAY_FAILURE operation=show type=${error.javaClass.simpleName}")
         }.isSuccess
         if (shown) {
-            startCountdown()
+            startCountdown(session)
         } else {
-            send(Event.UNAVAILABLE)
+            countdown.unavailable()
             stopSelf()
         }
         return START_NOT_STICKY
@@ -79,7 +80,9 @@ class AutoResumeOverlayService : Service() {
 
     private fun createOverlayView() {
         val layoutParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            (460 * resources.displayMetrics.density).toInt().coerceAtMost(
+                resources.displayMetrics.widthPixels - (32 * resources.displayMetrics.density).toInt()
+            ).coerceAtLeast(1),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -88,71 +91,34 @@ class AutoResumeOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 50
+            y = (32 * resources.displayMetrics.density).toInt()
         }
         val themedContext = android.view.ContextThemeWrapper(this, R.style.Theme_LauncherRuby)
         val view = LayoutInflater.from(themedContext).inflate(R.layout.layout_auto_resume_overlay, null)
         overlayView = view
-        view.findViewById<View>(R.id.contentContainer).setOnClickListener {
-            if (!isManualMode) switchToManualMode() else requestReturn()
+        presentation = AutoResumeOverlayPresentation(view) {
+            countdown.click()
+            countDownTimer?.cancel()
+            if (countdown.state.phase == AutoResumeCountdownController.Phase.FINISHED) stopSelf()
         }
         windowManager.addView(view, layoutParams)
     }
 
-    private fun resetUI() {
-        overlayView?.let { view ->
-            view.findViewById<ProgressBar>(R.id.progressBar).apply {
-                visibility = View.VISIBLE
-                progress = 100
-            }
-            view.findViewById<ImageView>(R.id.btnAction).setImageResource(android.R.drawable.ic_media_pause)
-            view.findViewById<TextView>(R.id.tvMessage).text = getString(R.string.auto_resume_returning, 5L)
-        }
-    }
-
-    private fun startCountdown() {
-        val progressBar = overlayView?.findViewById<ProgressBar>(R.id.progressBar)
-        val tvMessage = overlayView?.findViewById<TextView>(R.id.tvMessage)
-        var lastSeconds = -1L
-        countDownTimer = object : CountDownTimer(totalTimeMs, 50) {
-            override fun onTick(millisUntilFinished: Long) {
-                progressBar?.progress = ((millisUntilFinished * 100) / totalTimeMs).toInt()
-                val seconds = (millisUntilFinished + 999) / 1000
-                if (seconds != lastSeconds) {
-                    lastSeconds = seconds
-                    tvMessage?.text = getString(R.string.auto_resume_returning, seconds)
-                }
-            }
+    private fun startCountdown(session: Long) {
+        countDownTimer = object : CountDownTimer(
+            AutoResumeCountdownController.DURATION_MS, AutoResumeCountdownController.TICK_INTERVAL_MS
+        ) {
+            override fun onTick(millisUntilFinished: Long) = countdown.tick(session, millisUntilFinished)
             override fun onFinish() {
-                if (!isManualMode) requestReturn()
+                countdown.finish(session)
+                if (countdown.state.phase == AutoResumeCountdownController.Phase.FINISHED) stopSelf()
             }
         }.start()
     }
 
-    private fun switchToManualMode() {
-        isManualMode = true
-        countDownTimer?.cancel()
-        send(Event.MANUAL)
-        overlayView?.let { view ->
-            view.findViewById<ProgressBar>(R.id.progressBar).visibility = View.GONE
-            view.findViewById<TextView>(R.id.tvMessage).text = getString(R.string.auto_resume_manual_return)
-            view.findViewById<ImageView>(R.id.btnAction).setImageResource(android.R.drawable.ic_menu_revert)
-        }
-    }
-
-    private fun requestReturn() {
-        send(Event.RETURN)
-        stopSelf()
-    }
-
-    private fun send(event: Event) {
-        if (event != Event.MANUAL) terminalEventSent = true
-        callback?.send(event.code, null)
-    }
-
     override fun onDestroy() {
         // System shutdown of a background service must not leave return ownership stuck.
-        if (!terminalEventSent) send(Event.UNAVAILABLE)
+        countdown.destroy()
         countDownTimer?.cancel()
         countDownTimer = null
         if (receiverRegistered) runCatching { unregisterReceiver(homeButtonReceiver) }
@@ -160,6 +126,7 @@ class AutoResumeOverlayService : Service() {
             if (view.isAttachedToWindow) runCatching { windowManager.removeView(view) }
         }
         overlayView = null
+        presentation = null
         callback = null
         super.onDestroy()
     }
