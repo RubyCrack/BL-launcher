@@ -21,11 +21,11 @@ class ClassicRadioWaveLayoutContractTest {
     }
 
     @Test
-    fun cardDashboardKeepsItsExistingWaveViewport() {
+    fun cardRadioWaveUsesTheSpaceBetweenMetadataAndControls() {
         val wave = cardLayout
             .substringAfter("android:id=\"@+id/radioWaveView\"")
             .substringBefore("/>")
 
-        assertTrue(wave.contains("android:layout_height=\"52dp\""))
+        assertTrue(wave.contains("android:layout_height=\"0dp\""))
     }
 }

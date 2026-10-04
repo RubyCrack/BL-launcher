@@ -72,16 +72,19 @@ class MusicPanelPresentationTest {
         }
     }
 
-    @Test fun classicRadioUsesAvailableCenterSpaceAndLargerStationButtons() {
+    @Test fun classicRadioUsesAvailableCenterSpaceAndLargerStationButtons() = checkRadioPanel(false)
+    @Test fun cardRadioUsesAvailableCenterSpaceAndLargerStationButtons() = checkRadioPanel(true)
+
+    private fun checkRadioPanel(card: Boolean) {
         instrumentation.runOnMainSync {
-            val root = LayoutInflater.from(activity).inflate(R.layout.activity_home, null)
+            val root = LayoutInflater.from(activity).inflate(if (card) R.layout.activity_home_card else R.layout.activity_home, null)
             activity.setContentView(root)
             fun <T : View> find(id: Int): T? = root.findViewById(id)
             val ui = HomeMusicUiController()
             ui.bindViews(HomeMusicUiController.MusicViews(find(R.id.musicProgress), find(R.id.musicProgressBlock),
                 find(R.id.musicProgressRing), find(R.id.progressContainer), find(R.id.cardAlbum),
                 find(R.id.txtTimeCurrent), find(R.id.txtTimeTotal), find(R.id.btnPlayPause),
-                find(R.id.controlsLayout), find(R.id.btnPrev), find(R.id.btnNext), find(R.id.btnSelectorMusica)), false)
+                find(R.id.controlsLayout), find(R.id.btnPrev), find(R.id.btnNext), find(R.id.btnSelectorMusica)), card)
             find<TextView>(R.id.txtSongName)!!.text = "VRadio"
             find<TextView>(R.id.txtArtistAndAlbum)!!.text = "Reproduciendo"
             find<View>(R.id.btnShuffle)!!.visibility = View.GONE
@@ -95,9 +98,9 @@ class MusicPanelPresentationTest {
                 root.measure(View.MeasureSpec.makeMeasureSpec((1024 * density).toInt(), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec((height * density).toInt(), View.MeasureSpec.EXACTLY))
                 root.layout(0, 0, root.measuredWidth, root.measuredHeight)
-                val album = find<View>(R.id.cardAlbum)!!
+                val header = find<View>(if (card) R.id.txtArtistAndAlbum else R.id.cardAlbum)!!
                 val controls = find<View>(R.id.controlsLayout)!!
-                assertTrue(bounds(root, wave).top >= bounds(root, album).bottom)
+                assertTrue(bounds(root, wave).top >= bounds(root, header).bottom)
                 assertTrue(bounds(root, wave).bottom <= bounds(root, controls).top)
                 assertTrue("Wave viewport stays visible", wave.height > 0)
                 for (id in listOf(R.id.btnPrev, R.id.btnNext)) {
@@ -111,7 +114,7 @@ class MusicPanelPresentationTest {
                 val canvas = Canvas(image)
                 canvas.translate(-area.left.toFloat(), -area.top.toFloat())
                 root.draw(canvas)
-                File(activity.filesDir, "radio-classic-$height.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                File(activity.filesDir, "radio-${if(card) "card" else "classic"}-$height.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 image.recycle()
                 ui.updateControls(false, false, true, "line", 180_000, false, false)
                 assertEquals((48 * density + 0.5f).toInt(), find<View>(R.id.btnPrev)!!.layoutParams.width)

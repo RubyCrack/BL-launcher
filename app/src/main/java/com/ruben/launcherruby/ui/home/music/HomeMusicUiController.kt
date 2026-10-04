@@ -84,12 +84,12 @@ class HomeMusicUiController {
         controlsLayout?.visibility = if (showControls) View.VISIBLE else View.GONE
         updatePreviousNextButtons(isRadio, usesSkip, isNativeRadioWithoutArtwork)
         updateStationButtonsEnabled(isRadio && radioSeeking)
-        adjustClassicRadioControls(isRadio)
+        adjustRadioControls(isRadio)
     }
 
-    private fun adjustClassicRadioControls(isRadio: Boolean) {
-        // Classic owns the compact header and the flexible radio viewport.
-        if (btnSelectorMusica !is MiniEqualizerView) return
+    private fun adjustRadioControls(isRadio: Boolean) {
+        // Card and Classic reserve a flexible viewport above radio station controls.
+        if (!isCardLayout && btnSelectorMusica !is MiniEqualizerView) return
         val density = controlsLayout?.resources?.displayMetrics?.density ?: return
         fun resize(view: View?, sizeDp: Int, widthToo: Boolean) {
             view ?: return
