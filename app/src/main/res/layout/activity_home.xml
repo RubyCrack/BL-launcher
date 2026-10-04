@@ -768,7 +768,7 @@
                         android:layout_weight="1"
                         android:gravity="center_vertical"
                         android:orientation="vertical"
-                        android:tooltipText="@string/classic_consumption_experimental_help">
+                        android:tooltipText="@string/classic_consumption_unavailable_help">
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"

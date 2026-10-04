@@ -15,6 +15,9 @@ import com.ruben.launcherruby.hardware.canbus.state.IcarTelemetryReducer
 import com.ruben.launcherruby.hardware.canbus.state.IntentCanTelemetryExtras
 import com.ruben.launcherruby.hardware.canbus.state.NativeCanTelemetryReducer
 import com.ruben.launcherruby.hardware.canbus.state.TorqueTelemetryParser
+import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionPolicy
+import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionResolution
+import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -181,25 +184,25 @@ class CarTelemetryManager(
 
     @Volatile private var instantConsumptionSample: TorqueTelemetryParser.ConsumptionSample? = null
 
-    // estimated marks unvalidated physical accuracy, including direct OEM CAN readings.
-    data class InstantConsumptionReading(val litersPer100Km: Float, val estimated: Boolean)
+    private val consumptionLogGate = ChangedOrHeartbeatGate(10_000L)
 
     /** Torque PID first, otherwise direct Raise PSA units with unvalidated physical accuracy. */
-    fun resolvedInstantConsumption(nowMs: Long): InstantConsumptionReading? {
-        val state = currentState()
-        val torqueSample = instantConsumptionSample
-        if (allowsTorque() && !state.obdTimedOut) {
-            com.ruben.launcherruby.hardware.canbus.state.ExperimentalConsumptionPolicy.confirmed(
-                torqueSample?.value ?: Float.NaN, torqueSample?.sampledAtMs ?: 0L, nowMs
-            )?.let { return InstantConsumptionReading(it, false) }
-        }
-        if (!allowsAutoAiCan()) return null
-        val native = JancarCanBusClient.state.value
-        if (!native.connected) return null
-        val reading = com.ruben.launcherruby.hardware.canbus.state.ExperimentalConsumptionPolicy.direct(
-            native.instantFuelSample, native.fuelUnit, native.lastFuelSampleAtMs, nowMs
-        ) ?: return null
-        return InstantConsumptionReading(reading, true)
+    fun resolvedInstantConsumption(nowMs: Long): InstantConsumptionResolution {
+        val source = telemetrySource
+        val result = InstantConsumptionPolicy.resolve(
+            nowMs, source == SOURCE_AUTO || source == SOURCE_TORQUE,
+            currentState().obdTimedOut, instantConsumptionSample,
+            source == SOURCE_AUTO || source == SOURCE_AUTOAI, JancarCanBusClient.state.value
+        )
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            val signature = result.toDiagnosticLog()
+            val decision = consumptionLogGate.evaluate("${CanBusDiagnosticLogger.activeSessionToken} $signature", nowMs)
+            if (decision.shouldLog) CanBusDiagnosticLogger.log(
+                "CONSUMPTION_RESOLUTION $signature displayConsumption=${result.reading?.litersPer100Km ?: "--"} " +
+                    "consumptionUnit=L/100km suppressed=${decision.suppressed}"
+            )
+        } else consumptionLogGate.reset()
+        return result
     }
 
     // Throttle del volcado de PIDs al registro CAN. Solo lo toca receiverThread.

@@ -194,7 +194,7 @@ object JancarCanBusClient {
         onBinderReady = { binder ->
             val config = JancarCanBoxConfigReader.read(requireNotNull(appContext))
             hvacSetpointCalibration = PsaHvacSetpointCalibration.from(config)
-            _state.update { it.copy(fuelUnit = com.ruben.launcherruby.hardware.canbus.state.ExperimentalConsumptionPolicy.unitFor(config)) }
+            _state.update { it.copy(fuelUnit = com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionPolicy.unitFor(config)) }
             registerListener(binder)
             readInitialState(binder)
         },

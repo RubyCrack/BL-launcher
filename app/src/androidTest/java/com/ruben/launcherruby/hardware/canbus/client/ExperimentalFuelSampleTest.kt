@@ -1,7 +1,7 @@
 package com.ruben.launcherruby.hardware.canbus.client
 
 import android.os.Parcel
-import com.ruben.launcherruby.hardware.canbus.state.ExperimentalConsumptionPolicy
+import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionPolicy
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
@@ -36,14 +36,14 @@ class ExperimentalFuelSampleTest {
             val callbackTime = flow.value.lastFuelSampleAtMs
             assertTrue(callbackTime > 0L)
             assertEquals(5f, flow.value.instantFuelSample, 0f)
-            assertEquals(5f, ExperimentalConsumptionPolicy.direct(flow.value.instantFuelSample,
+            assertEquals(5f, InstantConsumptionPolicy.direct(flow.value.instantFuelSample,
                 flow.value.fuelUnit, callbackTime, callbackTime)!!, 0f)
             sample(9f, false)
             assertEquals(callbackTime, flow.value.lastFuelSampleAtMs)
             assertEquals(5f, flow.value.instantFuelSample, 0f)
             sample(-0.1f, true)
             assertEquals(-0.1f, flow.value.instantFuelSample, 0f)
-            assertNull(ExperimentalConsumptionPolicy.direct(flow.value.instantFuelSample,
+            assertNull(InstantConsumptionPolicy.direct(flow.value.instantFuelSample,
                 flow.value.fuelUnit, flow.value.lastFuelSampleAtMs, flow.value.lastFuelSampleAtMs))
             val connection = client.javaClass.getDeclaredMethod("publishConnection", Boolean::class.javaPrimitiveType, String::class.java).apply { isAccessible = true }
             connection.invoke(client, false, "test_disconnect")

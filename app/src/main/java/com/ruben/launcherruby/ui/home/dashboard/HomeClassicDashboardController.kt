@@ -11,6 +11,9 @@ import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.ui.home.music.MusicPanelContrastPolicy
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.WeatherUiState
+import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
+import com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource
+import com.ruben.launcherruby.hardware.canbus.state.ConsumptionValidation
 
 class HomeClassicDashboardController(
     context: Context,
@@ -48,16 +51,19 @@ class HomeClassicDashboardController(
 
     fun renderVehicleReadings(
         rangeKm: Int,
-        consumption: com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.InstantConsumptionReading?
+        consumption: InstantConsumptionReading?
     ) {
         val range = com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter.formatRange(rangeKm).takeUnless { it == "--" } ?: "— km"
         if (binding.txtClassicRange.text.toString() != range) binding.txtClassicRange.text = range
         val fuel = consumption?.let {
-            (if (it.estimated) "≈ " else "") + String.format(java.util.Locale.getDefault(), "%.1f", it.litersPer100Km)
+            (if (it.validation == ConsumptionValidation.UNVALIDATED) "≈ " else "") + String.format(java.util.Locale.getDefault(), "%.1f", it.litersPer100Km)
         } ?: "—"
         if (binding.txtClassicConsumption.text.toString() != fuel) binding.txtClassicConsumption.text = fuel
-        val help = binding.root.context.getString(if (consumption?.estimated == false)
-            R.string.classic_consumption_torque_help else R.string.classic_consumption_experimental_help)
+        val help = binding.root.context.getString(when (consumption?.source) {
+            ConsumptionSource.TORQUE -> R.string.classic_consumption_torque_help
+            ConsumptionSource.RAISE_PSA -> R.string.classic_consumption_can_help
+            null -> R.string.classic_consumption_unavailable_help
+        })
         if (binding.classicConsumptionCell.tooltipText != help) binding.classicConsumptionCell.tooltipText = help
     }
 

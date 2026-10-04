@@ -5,6 +5,8 @@ import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
+import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
+import com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource
 import android.graphics.Rect
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -136,19 +138,21 @@ class MusicPanelPresentationTest {
             val binding = ActivityHomeBinding.bind(root)
             val controller = HomeClassicDashboardController(activity, activity.lifecycleScope, binding, HomeViews()) {}
             controller.bindShell()
-            controller.renderVehicleReadings(750, CarTelemetryManager.InstantConsumptionReading(6.5f, true))
+            controller.renderVehicleReadings(750, InstantConsumptionReading(6.5f, ConsumptionSource.RAISE_PSA))
             assertEquals("750 km", binding.txtClassicRange.text.toString())
             assertTrue(binding.txtClassicConsumption.text.toString().startsWith("≈"))
             assertTrue(binding.classicConsumptionCell.tooltipText.toString().contains("sin conversión por velocidad"))
             assertFalse(binding.classicConsumptionCell.tooltipText.toString().contains("L/h"))
             binding.safeRouteViewClassic.setData(null, null, false, false, rangeKm = 750)
             assertFalse(binding.safeRouteViewClassic.contentDescription.toString().contains("Autonomía"))
-            controller.renderVehicleReadings(750, CarTelemetryManager.InstantConsumptionReading(6.5f, false))
-            assertFalse(binding.txtClassicConsumption.text.toString().startsWith("≈"))
+            controller.renderVehicleReadings(750, InstantConsumptionReading(6.5f, ConsumptionSource.TORQUE))
+            assertTrue(binding.txtClassicConsumption.text.toString().startsWith("≈"))
+            assertTrue(binding.classicConsumptionCell.tooltipText.toString().contains("Torque"))
+            assertTrue(binding.classicConsumptionCell.tooltipText.toString().contains("pendiente de validar"))
             controller.renderVehicleReadings(CarTelemetryManager.UNKNOWN_INT, null)
             assertEquals("— km", binding.txtClassicRange.text.toString())
             assertEquals("—", binding.txtClassicConsumption.text.toString())
-            controller.renderVehicleReadings(750, CarTelemetryManager.InstantConsumptionReading(6.5f, true))
+            controller.renderVehicleReadings(750, InstantConsumptionReading(6.5f, ConsumptionSource.RAISE_PSA))
             root.measure(View.MeasureSpec.makeMeasureSpec((1024 * density).toInt(), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec((600 * density).toInt(), View.MeasureSpec.EXACTLY))
             root.layout(0, 0, root.measuredWidth, root.measuredHeight)
