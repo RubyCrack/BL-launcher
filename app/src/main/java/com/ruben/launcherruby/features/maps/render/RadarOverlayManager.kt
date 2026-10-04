@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.features.maps.render
 
 import android.content.Context
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkEvent
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkHandle
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -86,6 +88,12 @@ internal fun clearRadarRippleIfRemoved(
  *  FIX-D  Cada Runnable se elimina de pendientes al ejecutarse.
  */
 class RadarOverlayManager(private val context: Context) {
+
+    private var workDiagnostics: MapWorkHandle? = null
+
+    internal fun setWorkDiagnostics(work: MapWorkHandle) {
+        workDiagnostics = work
+    }
 
     private val handler  = Handler(Looper.getMainLooper())
     private val scope    = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
@@ -359,6 +367,7 @@ class RadarOverlayManager(private val context: Context) {
     }
 
     private fun clearRadarRipple() {
+        workDiagnostics?.update(rippleActive = false)
         rippleAnimator?.cancel()
         rippleAnimator = null
         rippleFrameGate.reset()
@@ -378,6 +387,7 @@ class RadarOverlayManager(private val context: Context) {
         )
 
     private fun startRippleAnimator() {
+        workDiagnostics?.update(rippleActive = true)
         rippleAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 1500L
             repeatCount = android.animation.ValueAnimator.INFINITE
@@ -388,8 +398,11 @@ class RadarOverlayManager(private val context: Context) {
                 rippleFrameGate.updateInterval(intervalMs)
                 if (!rippleFrameGate.shouldRun(SystemClock.uptimeMillis())) return@addUpdateListener
                 val fraction = anim.animatedFraction
-                rippleCircle?.radius = (fraction * 150.0) // Crece hasta 150 metros
-                rippleCircle?.fillColor = Color.argb(((1f - fraction) * 100).toInt(), 238, 59, 48)
+                rippleCircle?.let { circle ->
+                    circle.radius = (fraction * 150.0) // Crece hasta 150 metros
+                    circle.fillColor = Color.argb(((1f - fraction) * 100).toInt(), 238, 59, 48)
+                    workDiagnostics?.record(MapWorkEvent.RIPPLE_FRAME)
+                }
             }
             start()
         }

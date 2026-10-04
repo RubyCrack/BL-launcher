@@ -7,6 +7,8 @@ import android.content.Intent
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticSessionContext
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsContext
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsSnapshot
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkDiagnostics
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkSnapshot
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -156,6 +158,7 @@ object PerfProbe {
         val watchdogReading: ThermalWatchdogDiagnostics.Reading?, val watchdogAgeMs: Long?,
         val sensors: ThermalSensors,
         val graphics: DiagnosticGraphicsSnapshot,
+        val mapWork: MapWorkSnapshot,
         val threadCpu: String
     )
     private class SamplingSession(
@@ -762,6 +765,7 @@ object PerfProbe {
             watchdog?.let { (SystemClock.elapsedRealtime() - it.checkedAtMs).coerceAtLeast(0L) },
             sensors,
             graphics,
+            MapWorkDiagnostics.snapshot(SystemClock.elapsedRealtime()),
             session.cpuSampler.sampleLine(sensors.maxC)
         )
         synchronized(samples) {
@@ -770,6 +774,7 @@ object PerfProbe {
         }
         if (session.context.mode == DiagnosticSessionContext.Mode.COMBINED) {
             CanBusDiagnosticLogger.recordGraphicsContext(session.context.id, graphics)
+            CanBusDiagnosticLogger.recordMapWork(session.context.id, s.mapWork)
         }
     }
 
@@ -1034,6 +1039,7 @@ object PerfProbe {
         appendLine("=== RUNTIME CONTEXT / THERMAL WATCHDOG ===")
         s.samples.forEach { x ->
             x.graphics.lines.forEach { line -> appendLine("sampleMs=${x.elapsedMs} $line") }
+            appendLine("sampleMs=${x.elapsedMs} ${x.mapWork.reportLine()}")
             appendLine("sampleMs=${x.elapsedMs} ${x.threadCpu}")
             appendLine("sampleMs=${x.elapsedMs} activity=${x.activity} homeSection=${x.homeSection} " +
                 "watchdogEnabled=${x.watchdogEnabled} watchdogTempC=${x.watchdogReading?.temperatureC ?: "n/a"} " +

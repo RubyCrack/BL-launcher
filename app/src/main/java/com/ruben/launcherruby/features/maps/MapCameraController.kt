@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.features.maps
 
 import android.location.Location
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkEvent
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkHandle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -38,7 +40,8 @@ internal class MapAttachmentGate<T : Any> {
 /** Owns the GPS-to-marker-and-camera runtime independently from the map surface. */
 internal class MapCameraController(
     onAutoCenterPausedChanged: (Boolean) -> Unit,
-    private val uiHandler: Handler = Handler(Looper.getMainLooper())
+    private val uiHandler: Handler = Handler(Looper.getMainLooper()),
+    private val work: MapWorkHandle? = null
 ) {
     private companion object {
         private const val UMBRAL_CAM_MOVIMIENTO_M = 2.0f
@@ -101,7 +104,10 @@ internal class MapCameraController(
     )
     private val headingReliabilityLatch = MapHeadingReliabilityLatch()
     private val autoCenterCoordinator = MapAutoCenterCoordinator(
-        onPausedChanged = onAutoCenterPausedChanged,
+        onPausedChanged = {
+            work?.update(autoCenterPaused = it)
+            onAutoCenterPausedChanged(it)
+        },
         onTransition = cameraDiagnostics::autoCenterTransition
     )
     private val autoCenterResumeRunnable = Runnable(::resumeAutoCenterAtDeadline)
@@ -112,7 +118,8 @@ internal class MapCameraController(
         onInitialPosition = ::actualizarCamaraEnVivo,
         onCameraFrame = ::moverCamaraSiNecesario,
         movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,
-        defaultAnimationDurationMs = DURACION_INTERP_MS
+        defaultAnimationDurationMs = DURACION_INTERP_MS,
+        work = work
     ).also { it.pause() }
     private val gpsUpdateCoordinator = MapGpsUpdateCoordinator<GpsSnapshot>(
         schedule = uiHandler::post,
@@ -189,6 +196,7 @@ internal class MapCameraController(
 
     fun updateLocation(location: Location) {
         if (released.get()) return
+        work?.record(MapWorkEvent.LOCATION_INPUT)
         if (!positionController.acceptsLocation(location.hasAccuracy(), location.accuracy)) return
 
         gpsUpdateCoordinator.submit(
@@ -209,7 +217,10 @@ internal class MapCameraController(
     }
 
     fun setCalmMode(calm: Boolean) {
-        if (!released.get()) camaraCalmadaPorTemperatura = calm
+        if (!released.get()) {
+            camaraCalmadaPorTemperatura = calm
+            work?.update(calm = calm)
+        }
     }
 
     fun centerOnCurrentLocation() {
@@ -333,7 +344,7 @@ internal class MapCameraController(
             ) return
             ultimaCamaraPosicion = posicion
             ultimoCamaraBearing = bearing
-            actualizarCamaraEnVivo(posicion, bearing)
+            actualizarCamaraEnVivo(posicion, bearing, currentCameraProfile, MapWorkEvent.CAMERA_FOLLOW)
             return
         }
 
@@ -347,20 +358,22 @@ internal class MapCameraController(
 
         ultimaCamaraPosicion = posicion
         ultimoCamaraBearing = bearing
-        actualizarCamaraEnVivo(posicion, bearing)
+        actualizarCamaraEnVivo(posicion, bearing, currentCameraProfile, MapWorkEvent.CAMERA_FOLLOW)
     }
 
     private fun actualizarCamaraEnVivo(posicion: LatLng, bearing: Float): Boolean =
         actualizarCamaraEnVivo(
             posicion = posicion,
             bearing = bearing,
-            profile = currentCameraProfile
+            profile = currentCameraProfile,
+            reason = MapWorkEvent.CAMERA_CENTER
         )
 
     private fun actualizarCamaraEnVivo(
         posicion: LatLng,
         bearing: Float,
-        profile: MapCameraProfile
+        profile: MapCameraProfile,
+        reason: MapWorkEvent = MapWorkEvent.CAMERA_PROFILE
     ): Boolean {
         if (released.get() || paused) return false
         if (isAutoCenterPaused()) return false
@@ -384,6 +397,7 @@ internal class MapCameraController(
             .build()
         val map = currentMap() ?: return false
         map.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
+        work?.record(reason)
         cameraMoveRevision++
         return true
     }
@@ -402,7 +416,10 @@ internal class MapCameraController(
         uiHandler.post {
             if (released.get() || paused) return@post
             pauseAutoCenter(SystemClock.elapsedRealtime())
-            currentMap()?.moveCamera(cameraUpdate)
+            currentMap()?.let { map ->
+                map.moveCamera(cameraUpdate)
+                work?.record(MapWorkEvent.CAMERA_MANUAL)
+            }
         }
     }
 

@@ -1,6 +1,9 @@
 package com.ruben.launcherruby.features.maps
 
 import com.google.android.gms.maps.model.LatLng
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkEvent
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkHandle
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkRegistry
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.dynamic.IObjectWrapper
 import java.lang.reflect.Proxy
@@ -237,7 +240,29 @@ class MapMarkerMotionControllerTest {
         assertEquals(listOf(icon), h.markers.single().icons)
     }
 
-    private class MotionHarness {
+    @Test fun workCountersMatchSdkWritesAndStayStillWhilePaused() {
+        val registry = MapWorkRegistry()
+        val h = MotionHarness(registry.register())
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        val marker = h.markers.single()
+        val initialWrites = marker.positionWrites
+        h.controller.update(MOVED_POSITION, 45f, MOVING_SPEED_MPS, 950L)
+        h.animator.render(0.5f)
+        h.animator.render(1f)
+        val snapshot = registry.snapshot(1_000)
+        assertEquals((marker.positionWrites - initialWrites).toLong(), snapshot.counts[MapWorkEvent.MARKER_POSITION.ordinal])
+        assertEquals(marker.rotationWrites.toLong(), snapshot.counts[MapWorkEvent.MARKER_ROTATION.ordinal])
+        assertEquals(1L, snapshot.counts[MapWorkEvent.MARKER_ANIMATION_START.ordinal])
+        h.controller.pause()
+        h.controller.update(POSITION, 90f, MOVING_SPEED_MPS, 950L)
+        h.animator.render(1f)
+        assertEquals(snapshot.counts, registry.snapshot(2_000).counts)
+        h.controller.resume()
+        assertEquals((marker.positionWrites - initialWrites).toLong(), registry.snapshot(3_000).counts[MapWorkEvent.MARKER_POSITION.ordinal])
+        assertEquals(marker.rotationWrites.toLong(), registry.snapshot(3_000).counts[MapWorkEvent.MARKER_ROTATION.ordinal])
+    }
+
+    private class MotionHarness(work: MapWorkHandle? = null) {
         var followCamera = true
         var cameraFrameRendered = false
         val cameraFrames = mutableListOf<LatLng>()
@@ -268,7 +293,8 @@ class MapMarkerMotionControllerTest {
             animatorFactory = MapMarkerAnimatorFactory { _, onFrame, onEnd, onCancel ->
                 animator.attach(onFrame, onEnd, onCancel)
                 animator
-            }
+            },
+            work = work
         )
     }
 

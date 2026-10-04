@@ -5,6 +5,8 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.location.Location
 import android.view.animation.LinearInterpolator
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkEvent
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkHandle
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.LatLng
@@ -135,7 +137,8 @@ internal class MapMarkerMotionController(
     rotationThresholdDegrees: Float = 2f,
     movementThresholdDegrees: Double = 2.7e-6,
     private val minFrameFractionDelta: Float = 0.04f,
-    animatorFactory: MapMarkerAnimatorFactory = AndroidMapMarkerAnimatorFactory
+    animatorFactory: MapMarkerAnimatorFactory = AndroidMapMarkerAnimatorFactory,
+    private val work: MapWorkHandle? = null
 ) {
     private val frameResolver = MapMarkerFrameResolver(
         rotationThresholdDegrees = rotationThresholdDegrees,
@@ -180,8 +183,14 @@ internal class MapMarkerMotionController(
             ?: return
         if (existing != null && iconDirty) icon?.let(currentMarker::setIcon)
         iconDirty = false
-        if (currentMarker.position != destination) currentMarker.position = destination
-        if (currentMarker.rotation != targetBearing) currentMarker.rotation = targetBearing
+        if (currentMarker.position != destination) {
+            currentMarker.position = destination
+            work?.record(MapWorkEvent.MARKER_POSITION)
+        }
+        if (currentMarker.rotation != targetBearing) {
+            currentMarker.rotation = targetBearing
+            work?.record(MapWorkEvent.MARKER_ROTATION)
+        }
         from = destination
         fromBearing = targetBearing
         lastFraction = 0f
@@ -255,6 +264,7 @@ internal class MapMarkerMotionController(
         animator.cancel()
         animator.duration = animationDurationMs
         animator.start()
+        work?.record(MapWorkEvent.MARKER_ANIMATION_START)
         return if (cameraFramePending) CAMERA_FRAME_HANDLED_OR_PENDING else NO_CAMERA_FRAME
     }
 
@@ -319,11 +329,13 @@ internal class MapMarkerMotionController(
 
         if (reusableFrame.updateBearing) {
             currentMarker.rotation = reusableFrame.bearing
+            work?.record(MapWorkEvent.MARKER_ROTATION)
             lastRenderedBearing = reusableFrame.bearing
         }
         if (reusableFrame.updatePosition) {
             val position = LatLng(reusableFrame.latitude, reusableFrame.longitude)
             currentMarker.position = position
+            work?.record(MapWorkEvent.MARKER_POSITION)
             lastRenderedLatitude = reusableFrame.latitude
             lastRenderedLongitude = reusableFrame.longitude
             if (shouldFollowCamera()) onCameraFrame(position, reusableFrame.bearing)

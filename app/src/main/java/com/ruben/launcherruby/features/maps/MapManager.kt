@@ -5,6 +5,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.maps.radar.MapRadarOverlayCoordinator
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import android.content.Context
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkDiagnostics
 import android.location.Location
 import android.os.Bundle
 import android.os.SystemClock
@@ -101,14 +102,16 @@ class MapManager(
 
     private val liberado   = AtomicBoolean(false)
 
+    private val workDiagnostics = MapWorkDiagnostics.register()
     private val cameraController = MapCameraController(
-        onAutoCenterPausedChanged = onAutoCenterPausedChanged
+        onAutoCenterPausedChanged = onAutoCenterPausedChanged,
+        work = workDiagnostics
     )
 
     // Field name preserves the existing source-level cleanup-order contract;
     // its concrete owner is now the rendering-only overlay coordinator.
     private val radarCoordinator = MapRadarOverlayCoordinator(
-        overlayManager = RadarOverlayManager(this.context)
+        overlayManager = RadarOverlayManager(this.context).also { it.setWorkDiagnostics(workDiagnostics) }
     )
     private val surfaceController = MapSurfaceController(
         context = context,
@@ -132,17 +135,20 @@ class MapManager(
         surfaceController.resume()
         cameraController.resume()
         radarCoordinator.resume()
+        workDiagnostics.update(resumed = true)
     }
 
     fun pausar() {
         cameraController.pause()
         radarCoordinator.pause()
+        workDiagnostics.update(resumed = false)
         surfaceController.pause()
     }
 
     fun detener() {
         cameraController.pause()
         radarCoordinator.pause()
+        workDiagnostics.update(resumed = false)
         surfaceController.stop()
     }
     fun bajaMemoria() = surfaceController.onLowMemory()
@@ -182,6 +188,7 @@ class MapManager(
 
     fun liberar() {
         if (!liberado.compareAndSet(false, true)) return
+        workDiagnostics.release()
         // FIX-INSTANCIA-RACE: CAS para no borrar una instancia nueva si se
         // creó otra antes de que esta completase liberar().
         instanciaActiva.compareAndSet(
@@ -209,6 +216,7 @@ class MapManager(
         cameraController.attachMap(map, fallbackPosition())
         try {
             radarCoordinator.attachMap(map)
+            workDiagnostics.update(attached = true)
         } catch (error: Exception) {
             radarCoordinator.detachMap()
             cameraController.detachMap(map)
@@ -217,6 +225,7 @@ class MapManager(
     }
 
     private fun detachMap(map: GoogleMap) {
+        workDiagnostics.update(attached = false)
         MapConsumerDetachCleanup.run(
             detachCamera = { cameraController.detachMap(map) },
             detachOverlay = { radarCoordinator.detachMap() }

@@ -9,6 +9,8 @@ import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticEventCounter
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticSessionContext
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsContext
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkDiagnostics
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkSnapshot
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsSnapshot
 import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import android.Manifest
@@ -387,6 +389,15 @@ object CanBusDiagnosticLogger {
         snapshot.lines.forEach { writeLine(token, it) }
     }
 
+    internal fun recordMapWork(sessionId: String, snapshot: MapWorkSnapshot) {
+        if (activeRecordingContext?.id != sessionId) return
+        sessionAdmission.log("MAP_WORK") { token, _, dropped ->
+            if (writerRecordingContext?.id != sessionId || writerOwnerToken != token) return@log
+            if (dropped > 0) writeLine(token, "LOGGER_BACKPRESSURE dropped=$dropped")
+            writeLine(token, snapshot.reportLine())
+        }
+    }
+
     /** Records only successfully parsed Dashboard callbacks, never initial getter snapshots. */
     fun recordDashboardCallback(callbackElapsedMs: Long) {
         synchronized(dashboardSignalLock) {
@@ -706,6 +717,10 @@ object CanBusDiagnosticLogger {
         if (writerOwnerToken != token) return
         val now = SystemClock.elapsedRealtime()
         sessionContext?.let { writeGraphicsContext(token, DiagnosticGraphicsContext.capture(it)) }
+        // Combined mode receives the same five-second snapshot as the performance report.
+        if (writerRecordingContext?.mode != DiagnosticSessionContext.Mode.COMBINED) {
+            writeLine(token, MapWorkDiagnostics.snapshot(now).reportLine())
+        }
         val can = JancarCanBusClient.state.value
         val icar = JancarCarServiceClient.state.value
         val radio = JancarRadioClient.snapshot.value

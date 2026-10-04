@@ -2,6 +2,8 @@ package com.ruben.launcherruby.features.maps
 
 import android.location.Location
 import android.os.SystemClock
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkEvent
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.gms.dynamic.IObjectWrapper
@@ -30,6 +32,7 @@ class MapCameraPauseTest {
     private var originalFactory: Any? = null
     private lateinit var controller: MapCameraController
     private lateinit var map: GoogleMap
+    private lateinit var workRegistry: MapWorkRegistry
 
     @Before fun setUp() = onMain {
         originalFactory = factoryField.get(null)
@@ -46,7 +49,8 @@ class MapCameraPauseTest {
                 else -> null
             }
         })
-        controller = MapCameraController(onAutoCenterPausedChanged = {})
+        workRegistry = MapWorkRegistry()
+        controller = MapCameraController(onAutoCenterPausedChanged = {}, work = workRegistry.register())
     }
 
     @After fun tearDown() = onMain {
@@ -111,6 +115,29 @@ class MapCameraPauseTest {
             assertEquals(listOf(FALLBACK), positions.map { it.target })
             controller.resume()
             assertEquals(1, positions.size)
+        }
+    }
+
+    @Test fun cameraCountersTrackSdkMovesAndDoNotCountSuppressedPausedCommands() {
+        onMain {
+            controller.resume()
+            controller.attachMap(map, FALLBACK)
+            controller.setCalmMode(true)
+            controller.pause()
+            controller.updateLocation(fix(LATEST, 25f))
+            controller.centerOnCurrentLocation()
+            controller.zoomIn()
+            controller.zoomOut()
+        }
+        onMain {
+            val paused = workRegistry.snapshot(1_000)
+            assertEquals(1L, paused.counts[MapWorkEvent.CAMERA_CENTER.ordinal])
+            assertEquals(0L, paused.counts[MapWorkEvent.CAMERA_MANUAL.ordinal])
+            assertTrue(paused.calm)
+            controller.resume()
+            val resumed = workRegistry.snapshot(2_000)
+            assertEquals(positions.size.toLong(), resumed.counts[MapWorkEvent.CAMERA_CENTER.ordinal])
+            assertEquals(1L, resumed.counts[MapWorkEvent.LOCATION_INPUT.ordinal])
         }
     }
 

@@ -203,7 +203,12 @@ class CombinedDiagnosticRecordingTest {
             assertTrue(report.contains("quality=enhanced"))
             assertTrue(report.contains("quality=standard"))
             assertTrue(report.contains("profile=RUBEN"))
+            assertTrue(report.contains("MAP_WORK mapToken="))
+            assertTrue(report.contains("counterScope=map_instance_totals"))
         }
+        val mapLines = Regex("MAP_WORK [^\\r\\n]+")
+        assertTrue(mapLines.findAll(can).map { it.value }.toSet()
+            .intersect(mapLines.findAll(performance).map { it.value }.toSet()).isNotEmpty())
         assertTrue(can.contains("LOGGER_COST"))
         assertTrue(can.contains("LOGGER_QUEUE"))
         assertTrue(performance.contains("PERF_CPU"))
