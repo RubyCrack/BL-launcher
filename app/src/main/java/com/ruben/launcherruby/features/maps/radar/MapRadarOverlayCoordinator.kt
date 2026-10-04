@@ -48,12 +48,25 @@ internal class MapRadarOverlayState {
     private var latestRecords: List<RadarRecord> = emptyList()
     private var attached = false
     private var released = false
+    private var resumed = false
+    private var decorativeAnimationsRequested = false
 
     val canAnimate: Boolean
         get() = attached && !released
 
     val acceptsUpdates: Boolean
         get() = !released
+
+    val canRunDecorativeMotion: Boolean
+        get() = canAnimate && resumed && decorativeAnimationsRequested
+
+    fun setResumed(value: Boolean) {
+        if (!released) resumed = value
+    }
+
+    fun setDecorativeAnimations(value: Boolean) {
+        if (!released) decorativeAnimationsRequested = value
+    }
 
     fun attach(): List<RadarRecord>? {
         if (released) return null
@@ -104,6 +117,7 @@ internal class MapRadarOverlayCoordinator(
         if (attachedMap?.get() != null) overlayManager.limpiar()
         attachedMap = WeakReference(map)
         overlayManager.inicializar()
+        applyDecorativeMotion()
         refreshVisibleRecords(latestRecords, force = true)
     }
 
@@ -133,14 +147,30 @@ internal class MapRadarOverlayCoordinator(
     }
 
     fun animateNearby(location: Location) {
-        if (!state.canAnimate) return
+        if (!state.canRunDecorativeMotion) return
         attachedMap?.get()?.let { map ->
             overlayManager.animarRadarCercano(map, location)
         }
     }
 
     fun setDecorativeAnimations(enabled: Boolean) {
-        if (state.acceptsUpdates) overlayManager.setAnimacionesDecorativas(enabled)
+        if (!state.acceptsUpdates) return
+        state.setDecorativeAnimations(enabled)
+        applyDecorativeMotion()
+    }
+
+    fun pause() {
+        state.setResumed(false)
+        applyDecorativeMotion()
+    }
+
+    fun resume() {
+        state.setResumed(true)
+        applyDecorativeMotion()
+    }
+
+    private fun applyDecorativeMotion() {
+        overlayManager.setAnimacionesDecorativas(state.canRunDecorativeMotion)
     }
 
     fun release() {

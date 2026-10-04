@@ -1292,6 +1292,8 @@ class HomeActivity : AppCompatActivity() {
             }
         ).also {
             mapPresentationController.startMapInitialization(MapDiagnostics.inspect(this))
+            // The deferred map may not have existed when Home applied its thermal budget.
+            it.setCamaraCalmada(thermalBudgetController.level != ThermalLevel.NORMAL)
             it.inicializar(savedInstanceState)
             val radarSnapshot = radarRuntimeController?.state?.value ?: RadarRuntimeSnapshot()
             it.updateRadarRecords(radarRecordDeliveryGate.onMapAttached(radarSnapshot))
@@ -1309,6 +1311,7 @@ class HomeActivity : AppCompatActivity() {
                 it.reanudar()
             }
         }
+        themeMotionController.applyMapMotionPreference()
         actualizarFallbackMapa()
         return true
     }

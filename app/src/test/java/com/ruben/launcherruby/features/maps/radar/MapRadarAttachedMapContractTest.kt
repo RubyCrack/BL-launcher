@@ -112,4 +112,40 @@ class MapRadarAttachedMapContractTest {
     }
 
     private fun radar(id: Long) = RadarRecord(id, 40.0 + id, -3.0, "Radar $id")
+
+    @Test fun pausedOverlayCannotAnimateEvenWhenPreferenceChangesOrMapAttachesLate() {
+        val state = MapRadarOverlayState()
+        state.setDecorativeAnimations(true)
+        state.attach()
+        assertFalse(state.canRunDecorativeMotion)
+        state.setResumed(true)
+        assertTrue(state.canRunDecorativeMotion)
+        state.setResumed(false)
+        state.setDecorativeAnimations(false)
+        state.setDecorativeAnimations(true)
+        assertFalse(state.canRunDecorativeMotion)
+        state.setResumed(true)
+        assertTrue(state.canRunDecorativeMotion)
+    }
+
+    @Test fun resumePreservesDisabledPreferenceAndReleaseCannotReenableMotion() {
+        val state = MapRadarOverlayState()
+        state.attach()
+        state.setResumed(true)
+        state.setDecorativeAnimations(true)
+        state.setResumed(false)
+        state.setDecorativeAnimations(false)
+        state.setResumed(true)
+        assertFalse(state.canRunDecorativeMotion)
+        state.setDecorativeAnimations(true)
+        assertTrue(state.canRunDecorativeMotion)
+        state.detach()
+        assertFalse(state.canRunDecorativeMotion)
+        state.attach()
+        assertTrue(state.canRunDecorativeMotion)
+        state.release()
+        state.setResumed(true)
+        state.setDecorativeAnimations(true)
+        assertFalse(state.canRunDecorativeMotion)
+    }
 }

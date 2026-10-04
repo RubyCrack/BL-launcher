@@ -75,6 +75,12 @@ internal class HomeThemeMotionController(
         applyMotionPreference(environment())
     }
 
+    /** Replays only the policy of a newly attached, deferred map. */
+    fun applyMapMotionPreference() {
+        if (destroyed) return
+        applyMapMotionPreference(environment())
+    }
+
     fun applyCanvasMode() {
         if (destroyed) return
         applyCanvasMode(environment())
@@ -123,7 +129,12 @@ internal class HomeThemeMotionController(
         } else {
             port.hideRadioWave()
         }
-        port.setMapDecorativeMotion(snapshot.mapMotionEnabled && decorativeMotionAllowed)
+        applyMapMotionPreference(snapshot)
+    }
+
+    private fun applyMapMotionPreference(snapshot: Environment) {
+        port.setMapDecorativeMotion(snapshot.startupMotionAllowed &&
+            snapshot.mapMotionEnabled && snapshot.decorativeMotionAllowed())
     }
 
     private fun applyCanvasMode(snapshot: Environment) {

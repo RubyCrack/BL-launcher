@@ -9,6 +9,28 @@ import org.junit.Test
 
 class HomeThemeMotionControllerTest {
 
+    @Test fun deferredMapReplaysCurrentPolicyWithoutReconfiguringMusicOrBackground() {
+        val port = FakePort()
+        var current = allowedEnvironment()
+        val controller = controller(port) { current }
+        controller.applyMapMotionPreference()
+        assertEquals(listOf("mapMotion:true"), port.actions)
+        for (blocked in listOf(
+            current.copy(startupMotionAllowed = false), current.copy(mapMotionEnabled = false),
+            current.copy(thermalHot = true), current.copy(reverseActive = true),
+            current.copy(suppressedBySpeed = true)
+        )) {
+            current = blocked
+            port.actions.clear()
+            controller.applyMapMotionPreference()
+            assertEquals(listOf("mapMotion:false"), port.actions)
+        }
+        controller.onDestroy()
+        port.actions.clear()
+        controller.applyMapMotionPreference()
+        assertTrue(port.actions.isEmpty())
+    }
+
     @Test
     fun staticThemeRendersAndPausesWithoutApplyingMotion() {
         val port = FakePort()

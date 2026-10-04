@@ -131,15 +131,18 @@ class MapManager(
     fun reanudar() {
         surfaceController.resume()
         cameraController.resume()
+        radarCoordinator.resume()
     }
 
     fun pausar() {
         cameraController.pause()
+        radarCoordinator.pause()
         surfaceController.pause()
     }
 
     fun detener() {
         cameraController.pause()
+        radarCoordinator.pause()
         surfaceController.stop()
     }
     fun bajaMemoria() = surfaceController.onLowMemory()
