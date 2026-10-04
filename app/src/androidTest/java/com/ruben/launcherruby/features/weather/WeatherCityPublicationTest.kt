@@ -23,6 +23,49 @@ import kotlin.coroutines.CoroutineContext
 
 @RunWith(AndroidJUnit4::class)
 class WeatherCityPublicationTest {
+    @Test fun firstPublicationKeepsCachedCityForSameCoordinateCell() = runBlocking {
+        var geocoderCalls = 0
+        val resolver = WeatherCityResolver { _, _ -> geocoderCalls++; "Madrid" }
+        assertEquals("Madrid", resolver.resolve(40.4168, -3.7038))
+        val main = QueuedMainDispatcher()
+        val fixture = Fixture(main, resolver)
+        try {
+            main.runFirst()
+            fixture.manager.pedir(40.4170, -3.7040, true)
+            main.runFirst()
+            // Assert the first publication, before any queued city enrichment can run.
+            assertEquals("20°C", fixture.manager.state.value.textoCorto)
+            assertEquals("Madrid", fixture.manager.state.value.cityName)
+            withTimeout(5_000L) {
+                while (fixture.cache.load()?.cityName != "Madrid") delay(10L)
+            }
+            assertEquals(1, geocoderCalls)
+        } finally { fixture.close(); main.drain() }
+    }
+
+    @Test fun differentCoordinateCellDoesNotReusePreviousCityOrDelayTemperature() = runBlocking {
+        var calls = 0
+        val entered = CompletableDeferred<Unit>()
+        val city = CompletableDeferred<String?>()
+        val resolver = WeatherCityResolver { _, _ ->
+            if (++calls == 1) "Madrid" else { entered.complete(Unit); city.await() }
+        }
+        resolver.resolve(40.4168, -3.7038)
+        val fixture = Fixture(cityResolverOverride = resolver)
+        try {
+            fixture.manager.pedir(41.3874, 2.1686, true)
+            withTimeout(5_000L) { entered.await() }
+            val reading = fixture.manager.state.value
+            assertEquals("20°C", reading.textoCorto)
+            assertEquals("--", reading.cityName)
+            assertEquals("--", fixture.cache.load()?.cityName)
+            city.complete("Barcelona")
+            val enriched = withTimeout(5_000L) { fixture.manager.state.first { it.cityName == "Barcelona" } }
+            assertEquals(reading.copy(cityName = "Barcelona"), enriched)
+            assertEquals(2, calls)
+        } finally { fixture.close() }
+    }
+
     @Test fun queuedCanPublicationCannotUndoNewerUnitsOrCity() = runBlocking {
         val main = QueuedMainDispatcher()
         val fixture = Fixture(main)
@@ -151,7 +194,10 @@ class WeatherCityPublicationTest {
         } finally { fixture.close() }
     }
 
-    private class Fixture(mainDispatcher: CoroutineDispatcher = Dispatchers.Main) {
+    private class Fixture(
+        mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
+        cityResolverOverride: WeatherCityResolver? = null
+    ) {
         private val context = IsolatedContext(InstrumentationRegistry.getInstrumentation().targetContext)
         val profile = ProfilePrefsManager(context).apply { putString(Prefs.Key.UNIDAD_TEMP, "C") }
         val cache = WeatherCacheStore(context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE))
@@ -164,7 +210,7 @@ class WeatherCityPublicationTest {
                 .body("""{"current_weather":{"temperature":20,"weathercode":3}}""".toResponseBody()).build()
         }.build()
         val manager = WeatherManager(context, profile, Dispatchers.IO, mainDispatcher,
-            WeatherApiClient(client), WeatherCityResolver { _, _ ->
+            WeatherApiClient(client), cityResolverOverride ?: WeatherCityResolver { _, _ ->
                 geocoderEntered.complete(Unit)
                 try { city.await() } finally { geocoderExited.complete(Unit) }
             })

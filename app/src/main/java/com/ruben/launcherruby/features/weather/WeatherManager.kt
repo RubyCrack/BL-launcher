@@ -340,7 +340,7 @@ class WeatherManager internal constructor(
             tempCelsius = rawData.tempCelsius,
             emoji = emojiDeWeathercode(rawData.weatherCode),
             weathercode = rawData.weatherCode,
-            cityName = "--",
+            cityName = cityResolver.cachedCity(lat, lon) ?: "--",
             fahrenheit = usarFahrenheit,
             nowMs = System.currentTimeMillis()
         )
@@ -355,7 +355,7 @@ class WeatherManager internal constructor(
         // The reading is already visible and survives a failed or canceled geocoder.
         val city = cityResolver.resolve(lat, lon)
         currentCoroutineContext().ensureActive()
-        if (city == "--") return
+        if (city == "--" || city == newState.cityName) return
         val accepted = withContext(mainDispatcher) {
             val previous = weatherReducerState
             val next = reducirEstado(WeatherStateReducer.Event.CityResolved(generation, city))
