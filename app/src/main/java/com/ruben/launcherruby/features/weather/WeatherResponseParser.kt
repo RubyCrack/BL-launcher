@@ -1,0 +1,53 @@
+package com.ruben.launcherruby.features.weather
+
+import android.util.JsonReader
+import okhttp3.Response
+import java.io.InputStream
+import java.io.InputStreamReader
+
+/** Streaming Open-Meteo decoding; invalid/incomplete payloads remain absent readings. */
+internal object WeatherResponseParser {
+    fun parse(response: Response): WeatherReading? {
+        return runCatching {
+            response.body?.byteStream()?.let { stream -> analizarStreamJson(stream) }
+        }.getOrNull()
+    }
+
+    private fun analizarStreamJson(inputStream: InputStream): WeatherReading? {
+        JsonReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->
+            reader.beginObject()
+            while (reader.hasNext()) {
+                if (reader.nextName() == "current_weather") {
+                    return extraerValoresClima(reader)
+                } else {
+                    reader.skipValue()
+                }
+            }
+            reader.endObject()
+        }
+        return null
+    }
+
+    private fun extraerValoresClima(reader: JsonReader): WeatherReading? {
+        // temp nullable: si la respuesta trae el objeto current_weather pero SIN campo
+        // "temperature" (parcial/malformada), devolvemos null en vez de un 0 °C que se
+        // trataría como lectura válida y se cachearía. weathercode sí tolera ausencia (0 =
+        // despejado), porque open-meteo siempre lo incluye junto a la temperatura.
+        var temp: Int? = null
+        var code = 0
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                // Math.round (no toInt): toInt trunca hacia cero → 20.7 °C se mostraba como
+                // 20°, y en negativos -3.6 °C como -3° (debería ser -4°). Redondear al grado
+                // más cercano corrige hasta ~1° de sesgo en cada lectura.
+                "temperature" -> temp = try { Math.round(reader.nextDouble()).toInt() } catch (e: Exception) { null }
+                "weathercode" -> code = try { reader.nextInt() }            catch (e: Exception) { 0 }
+                else          -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        return temp?.let { WeatherReading(it, code) }
+    }
+
+}
