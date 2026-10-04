@@ -1864,7 +1864,7 @@ class HomeActivity : AppCompatActivity() {
                 repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     while (isActive) {
                         val nowMs = SystemClock.elapsedRealtime()
-                        val reading = viewModel.carManager.resolvedInstantConsumption(nowMs, LauncherEventBus.consumptionGpsSpeed)
+                        val reading = viewModel.carManager.resolvedInstantConsumption(nowMs)
                         classicDashboard?.renderVehicleReadings(viewModel.carManager.state.value.rangeKm, reading)
                         delay(1_000L)
                     }

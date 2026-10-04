@@ -54,8 +54,9 @@ object JancarCanBusClient {
         val hazard: Int = UNKNOWN_INT,
         val cabin: CabinSnapshot = CabinSnapshot(),
         val lastDashboardAtMs: Long = 0L,
-        // Raw sample: unit is deliberately unconfirmed; getter reads cannot refresh it.
+        // OEM decoded sample; clock measures Dashboard delivery, not ECU signal generation.
         val instantFuelSample: Float = Float.NaN,
+        val fuelUnit: String = "unknown",
         val lastFuelSampleAtMs: Long = 0L,
         val lastSpeedAtMs: Long = 0L,
         val lastLightAtMs: Long = 0L,
@@ -191,9 +192,9 @@ object JancarCanBusClient {
         scope = scope,
         resolveCanBusBinder = ::getCanService,
         onBinderReady = { binder ->
-            hvacSetpointCalibration = PsaHvacSetpointCalibration.from(
-                JancarCanBoxConfigReader.read(requireNotNull(appContext))
-            )
+            val config = JancarCanBoxConfigReader.read(requireNotNull(appContext))
+            hvacSetpointCalibration = PsaHvacSetpointCalibration.from(config)
+            _state.update { it.copy(fuelUnit = com.ruben.launcherruby.hardware.canbus.state.ExperimentalConsumptionPolicy.unitFor(config)) }
             registerListener(binder)
             readInitialState(binder)
         },
@@ -444,6 +445,7 @@ object JancarCanBusClient {
             if (decision.shouldLog) {
                 CanBusDiagnosticLogger.log(
                     "PSA_TRIP ${merged.toTripLogWithSample(speed, avgFuel, instFuel)} " +
+                        "${com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContractLog(_state.value.fuelUnit)} " +
                         "sampleElapsedMs=$now suppressed=${decision.suppressed} " +
                         "source=${if (isCallback) "dashboard_callback" else "dashboard_getter"} " +
                         "logMode=${if (rawCanDebug) "raw_debug" else "state_change_or_10s_heartbeat"}"
@@ -460,7 +462,8 @@ object JancarCanBusClient {
                             "sampleElapsedMs=$now sampleGapMs=${sampleDecision.sampleGapMs} " +
                             "callbacksSuppressed=${sampleDecision.callbacksSuppressed} " +
                             "speedKmh=${speed.asDiagnosticLogValue()} " +
-                            "avgFuelSample=$avgFuel instFuelSample=$instFuel"
+                            "avgFuelSample=$avgFuel instFuelSample=$instFuel " +
+                            com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContractLog(_state.value.fuelUnit)
                     )
                 }
             }

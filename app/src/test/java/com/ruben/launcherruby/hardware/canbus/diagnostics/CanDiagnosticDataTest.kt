@@ -10,6 +10,15 @@ import java.util.Locale
 
 class CanDiagnosticDataTest {
 
+    @Test fun `fuel metadata distinguishes decoder units from physical validation and source time`() {
+        val log = fuelContractLog("L/100km")
+        assertTrue(log.contains("fuelUnit=L/100km"))
+        assertTrue(log.contains("fuelConversion=none"))
+        assertTrue(log.contains("fuelValidation=unvalidated"))
+        assertTrue(log.contains("fuelTimestamp=dashboard_delivery"))
+        assertTrue(fuelContractLog("unknown").contains("fuelUnit=unknown"))
+    }
+
     @Test
     fun `trip state signature ignores fuel fluctuations but tracks trip state`() {
         val original = DashboardDiagnosticData(

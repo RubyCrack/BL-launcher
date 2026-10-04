@@ -3,6 +3,10 @@ package com.ruben.launcherruby.hardware.canbus.diagnostics
 import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfig
 import java.util.Locale
 
+internal fun fuelContractLog(unit: String): String =
+    "fuelUnit=$unit fuelValueStage=oem_decoded fuelConversion=none " +
+        "fuelValidation=unvalidated fuelTimestamp=dashboard_delivery"
+
 internal data class DashboardDiagnosticData(
     val gear: Int = UNKNOWN_INT,
     val tripOneKm: Int = UNKNOWN_INT,

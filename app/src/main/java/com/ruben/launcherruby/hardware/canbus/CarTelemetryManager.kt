@@ -109,12 +109,9 @@ class CarTelemetryManager(
         // (0x5C) puede no estar soportado por la EDC17 — quedará en UNKNOWN.
         val intakeTemp:          Int     = UNKNOWN_INT,
         val oilTemp:             Int     = UNKNOWN_INT,
-        // Consumo (L/100km). Fuente integrada aquí: Torque OBD. RePsaProtocol
-        // también publica instFuelCont en DashBoardInfo, pero la única captura
-        // conservada fue con el coche parado e indicó -0.1 (sentinel); falta
-        // comprobarlo en marcha antes de usarlo como fuente. Los PIDs de consumo
-        // de Torque son calculados (ff12xx); hash por confirmar con la captura
-        // TORQUE_PIDS. NaN = sin dato.
+        // Consumo Torque (L/100km). El resolver añade la lectura directa Raise PSA
+        // por separado: unidad del contrato OEM conocida, precisión sin validar.
+        // Los PIDs Torque ff12xx también son calculados. NaN = sin dato.
         val instantConsumption:  Float   = UNKNOWN_FLOAT,
         val avgConsumption:      Float   = UNKNOWN_FLOAT,
         // Posición de acelerador (%, PID 0x11) y presión de admisión/MAP (kPa, PID 0x0B).
@@ -184,13 +181,11 @@ class CarTelemetryManager(
 
     @Volatile private var instantConsumptionSample: TorqueTelemetryParser.ConsumptionSample? = null
 
+    // estimated marks unvalidated physical accuracy, including direct OEM CAN readings.
     data class InstantConsumptionReading(val litersPer100Km: Float, val estimated: Boolean)
 
-    /** Confirmed Torque PID first, otherwise the explicitly experimental passive CAN hypothesis. */
-    fun resolvedInstantConsumption(
-        nowMs: Long,
-        gps: com.ruben.launcherruby.core.safety.SpeedSample?
-    ): InstantConsumptionReading? {
+    /** Torque PID first, otherwise direct Raise PSA units with unvalidated physical accuracy. */
+    fun resolvedInstantConsumption(nowMs: Long): InstantConsumptionReading? {
         val state = currentState()
         val torqueSample = instantConsumptionSample
         if (allowsTorque() && !state.obdTimedOut) {
@@ -201,14 +196,10 @@ class CarTelemetryManager(
         if (!allowsAutoAiCan()) return null
         val native = JancarCanBusClient.state.value
         if (!native.connected) return null
-        val vehicle = resolvedTripSpeedSnapshot(nowMs)
-        val speed = vehicle?.let { com.ruben.launcherruby.core.safety.SpeedSample(it.speedKmh, it.sampledAtMs) }
-            ?: gps?.takeIf { it.sampledAtMs in 1..nowMs && nowMs - it.sampledAtMs <= 2_000L }
-            ?: return null
-        val estimate = com.ruben.launcherruby.hardware.canbus.state.ExperimentalConsumptionPolicy.estimate(
-            native.instantFuelSample, native.lastFuelSampleAtMs, speed.speedKmh, speed.sampledAtMs, nowMs
+        val reading = com.ruben.launcherruby.hardware.canbus.state.ExperimentalConsumptionPolicy.direct(
+            native.instantFuelSample, native.fuelUnit, native.lastFuelSampleAtMs, nowMs
         ) ?: return null
-        return InstantConsumptionReading(estimate, true)
+        return InstantConsumptionReading(reading, true)
     }
 
     // Throttle del volcado de PIDs al registro CAN. Solo lo toca receiverThread.

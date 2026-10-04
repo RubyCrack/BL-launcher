@@ -139,6 +139,8 @@ class MusicPanelPresentationTest {
             controller.renderVehicleReadings(750, CarTelemetryManager.InstantConsumptionReading(6.5f, true))
             assertEquals("750 km", binding.txtClassicRange.text.toString())
             assertTrue(binding.txtClassicConsumption.text.toString().startsWith("≈"))
+            assertTrue(binding.classicConsumptionCell.tooltipText.toString().contains("sin conversión por velocidad"))
+            assertFalse(binding.classicConsumptionCell.tooltipText.toString().contains("L/h"))
             binding.safeRouteViewClassic.setData(null, null, false, false, rangeKm = 750)
             assertFalse(binding.safeRouteViewClassic.contentDescription.toString().contains("Autonomía"))
             controller.renderVehicleReadings(750, CarTelemetryManager.InstantConsumptionReading(6.5f, false))
