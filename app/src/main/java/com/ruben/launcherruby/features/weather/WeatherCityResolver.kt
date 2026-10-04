@@ -8,7 +8,8 @@ internal class WeatherCityResolver(
     private var cachedLatitudeKey = Double.NaN
     private var cachedLongitudeKey = Double.NaN
 
-    suspend fun resolve(latitude: Double, longitude: Double): String {
+    /** Immediate lookup only; never geocodes or reuses a city from a different cell. */
+    fun cachedCity(latitude: Double, longitude: Double): String? {
         val latitudeKey = roundToCell(latitude)
         val longitudeKey = roundToCell(longitude)
         val cached = cachedCityName
@@ -20,11 +21,16 @@ internal class WeatherCityResolver(
             return cached
         }
 
+        return null
+    }
+
+    suspend fun resolve(latitude: Double, longitude: Double): String {
+        cachedCity(latitude, longitude)?.let { return it }
         val resolved = geocode(latitude, longitude)
         if (resolved != null) {
             cachedCityName = resolved
-            cachedLatitudeKey = latitudeKey
-            cachedLongitudeKey = longitudeKey
+            cachedLatitudeKey = roundToCell(latitude)
+            cachedLongitudeKey = roundToCell(longitude)
             return resolved
         }
 
