@@ -1,0 +1,63 @@
+package com.ruben.launcherruby.ui.home
+
+import com.ruben.launcherruby.features.weather.WeatherFormat
+import com.ruben.launcherruby.features.weather.WeatherIconResolver
+import com.ruben.launcherruby.features.weather.WeatherManager
+
+/** Projects weather data for all dashboards; owns no context, jobs or mutable state. */
+object HomeWeatherUiMapper {
+    fun map(state: WeatherManager.WeatherState): WeatherUiState {
+        return WeatherUiState(
+            tempStr = "${state.temperatura}°",
+            emoji = state.emoji,
+            iconRes = WeatherIconResolver.iconResDeWeathercode(state.weathercode),
+            staleAlpha = if (state.stale) 0.62f else 1f,
+            textoCorto = state.textoCorto,
+            weatherDesc = resolveWeatherDesc(state.weathercode, state.stale),
+            sourceLabel = resolveSourceLabel(state),
+            sourceColor = resolveSourceColor(state),
+            backgroundColor = resolveBackgroundColor(state.tempCelsius),
+            cityName = state.cityName
+        )
+    }
+
+    private fun resolveWeatherDesc(weathercode: Int, stale: Boolean): String {
+        // Fuente única de verdad del mapeo weathercode→descripción (compartida con el emoji).
+        val desc = WeatherFormat.condicionDeWeathercode(weathercode).descripcion
+        return if (stale) "$desc · cache" else desc
+    }
+
+    private fun resolveSourceLabel(state: WeatherManager.WeatherState): String {
+        return when {
+            state.fuenteCanbus && state.stale -> "CAN/CACHE"
+            state.fuenteCanbus -> "CAN"
+            state.stale || state.fromCache -> "CACHE"
+            else -> "API"
+        }
+    }
+
+    private fun resolveSourceColor(state: WeatherManager.WeatherState): Int {
+        return when {
+            state.stale || state.fromCache -> COLOR_WEATHER_STALE
+            state.fuenteCanbus -> COLOR_WEATHER_CANBUS
+            else -> COLOR_WEATHER_NORMAL
+        }
+    }
+
+    // Umbrales en CELSIUS. Recibe la temperatura canónica en °C (no la de display, que puede
+    // venir en °F y dejaba el fondo siempre en "caliente" para usuarios en Fahrenheit).
+    private fun resolveBackgroundColor(celsius: Int): Int {
+        return when {
+            celsius < 15 -> COLOR_WEATHER_BG_COLD
+            celsius > 25 -> COLOR_WEATHER_BG_HOT
+            else -> COLOR_WEATHER_BG_NORMAL
+        }
+    }
+
+    private const val COLOR_WEATHER_STALE = 0xFFFFAB40.toInt()
+    private const val COLOR_WEATHER_CANBUS = 0xFF4CAF50.toInt()
+    private const val COLOR_WEATHER_NORMAL = 0x66FFFFFF
+    private const val COLOR_WEATHER_BG_COLD = 0xE00A1A30.toInt()
+    private const val COLOR_WEATHER_BG_HOT = 0xE02B1208.toInt()
+    private const val COLOR_WEATHER_BG_NORMAL = 0xCC121212.toInt()
+}
