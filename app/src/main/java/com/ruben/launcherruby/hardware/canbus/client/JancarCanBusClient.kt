@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -58,6 +59,9 @@ object JancarCanBusClient {
         val instantFuelSample: Float = Float.NaN,
         val fuelUnit: String = "unknown",
         val lastFuelSampleAtMs: Long = 0L,
+        // Observed value continuity only; an unchanged value can be a genuine new sample.
+        val fuelValueChangedAtMs: Long = 0L,
+        val repeatedFuelCallbacks: Int = 0,
         val lastSpeedAtMs: Long = 0L,
         val lastLightAtMs: Long = 0L,
         val lastCabinAtMs: Long = 0L,
@@ -410,20 +414,27 @@ object JancarCanBusClient {
         parcel.readInt() // throttle: unavailable for this PSA profile
 
         val now = SystemClock.elapsedRealtime()
-        _state.update { it.copy(
-            connected = true,
-            gear = gear.validNonNegativeOr(it.gear),
-            rangeKm = range.validNonNegativeOr(it.rangeKm),
-            rpm = rpm.validNonNegativeOr(it.rpm),
-            speed = speed.validNonNegativeOr(it.speed),
-            lastSpeedAtMs = if (speed >= 0) now else it.lastSpeedAtMs,
-            coolantTemp = coolant.toTelemetryInt().knownOr(it.coolantTemp),
-            ambientTemp = ambient.toExteriorTemperatureInt().knownOr(it.ambientTemp),
-            lastDashboardAtMs = now,
-            instantFuelSample = if (isCallback) instFuel else it.instantFuelSample,
-            lastFuelSampleAtMs = if (isCallback) now else it.lastFuelSampleAtMs,
-            lastEvent = "dashboard"
-        ) }
+        val observed = _state.updateAndGet {
+            val repeatedFuel = isCallback && it.lastFuelSampleAtMs > 0L &&
+                (instFuel == it.instantFuelSample || (instFuel.isNaN() && it.instantFuelSample.isNaN()))
+            it.copy(
+                connected = true,
+                gear = gear.validNonNegativeOr(it.gear),
+                rangeKm = range.validNonNegativeOr(it.rangeKm),
+                rpm = rpm.validNonNegativeOr(it.rpm),
+                speed = speed.validNonNegativeOr(it.speed),
+                lastSpeedAtMs = if (speed >= 0) now else it.lastSpeedAtMs,
+                coolantTemp = coolant.toTelemetryInt().knownOr(it.coolantTemp),
+                ambientTemp = ambient.toExteriorTemperatureInt().knownOr(it.ambientTemp),
+                lastDashboardAtMs = now,
+                instantFuelSample = if (isCallback) instFuel else it.instantFuelSample,
+                lastFuelSampleAtMs = if (isCallback) now else it.lastFuelSampleAtMs,
+                fuelValueChangedAtMs = if (isCallback && !repeatedFuel) now else it.fuelValueChangedAtMs,
+                repeatedFuelCallbacks = if (!isCallback) it.repeatedFuelCallbacks else if (repeatedFuel)
+                    (it.repeatedFuelCallbacks.toLong() + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else 0,
+                lastEvent = "dashboard"
+            )
+        }
 
         val update = DashboardDiagnosticData(
             gear = gear.takeIf { it >= 0 } ?: UNKNOWN_INT,
@@ -445,7 +456,8 @@ object JancarCanBusClient {
             if (decision.shouldLog) {
                 CanBusDiagnosticLogger.log(
                     "PSA_TRIP ${merged.toTripLogWithSample(speed, avgFuel, instFuel)} " +
-                        "${com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContractLog(_state.value.fuelUnit)} " +
+                        "${com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContractLog(observed.fuelUnit)} " +
+                        "${com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContinuityLog(observed, now)} " +
                         "sampleElapsedMs=$now suppressed=${decision.suppressed} " +
                         "source=${if (isCallback) "dashboard_callback" else "dashboard_getter"} " +
                         "logMode=${if (rawCanDebug) "raw_debug" else "state_change_or_10s_heartbeat"}"
@@ -463,7 +475,8 @@ object JancarCanBusClient {
                             "callbacksSuppressed=${sampleDecision.callbacksSuppressed} " +
                             "speedKmh=${speed.asDiagnosticLogValue()} " +
                             "avgFuelSample=$avgFuel instFuelSample=$instFuel " +
-                            com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContractLog(_state.value.fuelUnit)
+                            "${com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContractLog(observed.fuelUnit)} " +
+                            com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContinuityLog(observed, now)
                     )
                 }
             }
@@ -514,6 +527,8 @@ object JancarCanBusClient {
             connected = connected,
             instantFuelSample = if (connected) it.instantFuelSample else Float.NaN,
             lastFuelSampleAtMs = if (connected) it.lastFuelSampleAtMs else 0L,
+            fuelValueChangedAtMs = if (connected) it.fuelValueChangedAtMs else 0L,
+            repeatedFuelCallbacks = if (connected) it.repeatedFuelCallbacks else 0,
             lastEvent = event
         ) }
     }

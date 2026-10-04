@@ -7,6 +7,11 @@ internal fun fuelContractLog(unit: String): String =
     "fuelUnit=$unit fuelValueStage=oem_decoded fuelConversion=none " +
         "fuelValidation=unvalidated fuelTimestamp=dashboard_delivery"
 
+internal fun fuelContinuityLog(state: com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState, nowMs: Long): String {
+    val age = if (state.fuelValueChangedAtMs in 1..nowMs) (nowMs - state.fuelValueChangedAtMs).toString() else "--"
+    return "fuelUnchangedForMs=$age fuelRepeatedCallbacks=${state.repeatedFuelCallbacks}"
+}
+
 internal data class DashboardDiagnosticData(
     val gear: Int = UNKNOWN_INT,
     val tripOneKm: Int = UNKNOWN_INT,

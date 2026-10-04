@@ -9,6 +9,13 @@ import org.junit.Test
 import java.util.Locale
 
 class CanDiagnosticDataTest {
+    @Test fun `fuel continuity reports observed repetition without claiming ECU age`() {
+        val state = com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState(
+            fuelValueChangedAtMs = 1000L, repeatedFuelCallbacks = 40
+        )
+        assertEquals("fuelUnchangedForMs=4000 fuelRepeatedCallbacks=40", fuelContinuityLog(state, 5000L))
+        assertTrue(fuelContinuityLog(state.copy(fuelValueChangedAtMs = 0L), 5000L).contains("fuelUnchangedForMs=--"))
+    }
 
     @Test fun `fuel metadata distinguishes decoder units from physical validation and source time`() {
         val log = fuelContractLog("L/100km")

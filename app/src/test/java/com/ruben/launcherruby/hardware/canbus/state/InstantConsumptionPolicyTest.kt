@@ -51,6 +51,11 @@ class InstantConsumptionPolicyTest {
         assertEquals(ConsumptionAvailability.DISABLED, resolve(canEnabled = false).canStatus)
         assertEquals(ConsumptionSource.RAISE_PSA, resolve(TorqueTelemetryParser.ConsumptionSample(6f, 10_000L), torqueEnabled = false).reading!!.source)
     }
+    @Test fun repeatedValuesAreObservationsNotAnExpiryCondition() {
+        val result = resolve(native = can().copy(fuelValueChangedAtMs = 1L, repeatedFuelCallbacks = 1000))
+        assertEquals(7f, result.reading!!.litersPer100Km, 0f)
+        assertEquals(ConsumptionValidation.UNVALIDATED, result.reading.validation)
+    }
     private fun direct(fuel: Float = 6f, fuelAt: Long = 10_000L, now: Long = 10_000L,
                        unit: String = "L/100km") =
         InstantConsumptionPolicy.direct(fuel, unit, fuelAt, now)

@@ -344,6 +344,7 @@ object LauncherDiagnostics {
         appendLine("instFuelSample=${snapshot.nativeCan.instantFuelSample}")
         appendLine("fuelDeliveryAgeMs=${ageMs(snapshot.nativeCan.lastFuelSampleAtMs)}")
         appendLine(com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContractLog(snapshot.nativeCan.fuelUnit))
+        appendLine(com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContinuityLog(snapshot.nativeCan, android.os.SystemClock.elapsedRealtime()))
         appendLine("lastLightAgeMs=${ageMs(snapshot.nativeCan.lastLightAtMs)}")
         appendLine("lastCabinAgeMs=${ageMs(snapshot.nativeCan.lastCabinAtMs)}")
         appendLine("rpm=${snapshot.nativeCan.rpm.asDiagnosticValue()}")
