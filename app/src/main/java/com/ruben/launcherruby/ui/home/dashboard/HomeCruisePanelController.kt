@@ -117,7 +117,7 @@ class HomeCruisePanelController(
     /** Tiempo + fuente desde el mismo WeatherUiState que el widget card. */
     fun onWeatherUi(uiState: WeatherUiState) {
         val key = "${uiState.tempStr}|${uiState.weatherDesc}|" +
-            "${uiState.cityName}|${uiState.sourceLabel}|${uiState.staleAlpha}"
+            "${uiState.cityName}|${uiState.sourceLabel}|${uiState.sourceColor}|${uiState.staleAlpha}"
         if (key != cacheWeather) {
             binding.txtWeatherTempCruise.text = uiState.tempStr
             binding.txtWeatherDescCruise.text = uiState.weatherDesc
