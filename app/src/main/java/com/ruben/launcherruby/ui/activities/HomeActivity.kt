@@ -1859,6 +1859,18 @@ class HomeActivity : AppCompatActivity() {
                 launch { CombinedDiagnosticRecording.state.collectLatest { performanceSafetyController.refresh() } }
             }
         }
+        if (ui is Binding.Classic) {
+            lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+                repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    while (isActive) {
+                        val nowMs = SystemClock.elapsedRealtime()
+                        val reading = viewModel.carManager.resolvedInstantConsumption(nowMs, LauncherEventBus.consumptionGpsSpeed)
+                        classicDashboard?.renderVehicleReadings(viewModel.carManager.state.value.rangeKm, reading)
+                        delay(1_000L)
+                    }
+                }
+            }
+        }
         if (ui is Binding.Performance) {
             lifecycleScope.launch(DispatcherProvider.mainImmediate) {
                 repeatOnLifecycle(Lifecycle.State.RESUMED) {

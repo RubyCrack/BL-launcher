@@ -46,6 +46,21 @@ class HomeClassicDashboardController(
         )
     )
 
+    fun renderVehicleReadings(
+        rangeKm: Int,
+        consumption: com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.InstantConsumptionReading?
+    ) {
+        val range = com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter.formatRange(rangeKm).takeUnless { it == "--" } ?: "— km"
+        if (binding.txtClassicRange.text.toString() != range) binding.txtClassicRange.text = range
+        val fuel = consumption?.let {
+            (if (it.estimated) "≈ " else "") + String.format(java.util.Locale.getDefault(), "%.1f", it.litersPer100Km)
+        } ?: "—"
+        if (binding.txtClassicConsumption.text.toString() != fuel) binding.txtClassicConsumption.text = fuel
+        val help = binding.root.context.getString(if (consumption?.estimated == false)
+            R.string.classic_consumption_torque_help else R.string.classic_consumption_experimental_help)
+        if (binding.classicConsumptionCell.tooltipText != help) binding.classicConsumptionCell.tooltipText = help
+    }
+
     fun bindShell() {
         views.txtClock = binding.txtClockMap
         views.txtSongName = binding.txtSongName
@@ -84,6 +99,7 @@ class HomeClassicDashboardController(
         views.txtPhoneSecondary = binding.txtPhoneSecondary
 
         views.safeRouteViewClassic = binding.safeRouteViewClassic
+        binding.safeRouteViewClassic.setRangeVisible(false)
 
         with(binding.classicVerticalDock) {
             views.btnHome = btnHome

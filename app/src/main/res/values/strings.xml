@@ -58,4 +58,8 @@
     <string name="dashboard_preview_classic_content_description">Vista previa del inicio Clásico</string>
     <string name="dashboard_preview_card_content_description">Vista previa del inicio Tarjetas con Ruta segura</string>
     <string name="dashboard_preview_performance_content_description">Vista previa del inicio Rendimiento</string>
+    <string name="classic_vehicle_range">Autonomía</string>
+    <string name="classic_vehicle_consumption">Instantáneo</string>
+    <string name="classic_consumption_experimental_help">≈ Estimación sin calibrar: supone que la muestra CAN llega en L/h y usa una velocidad reciente. Sin dato válido se muestra —.</string>
+    <string name="classic_consumption_torque_help">Consumo instantáneo comunicado por Torque OBD en L/100 km.</string>
 </resources>

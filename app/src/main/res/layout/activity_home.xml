@@ -615,14 +615,14 @@
                 android:layout_height="match_parent"
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp">
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp">
 
                 <!-- ── Fila Superior: Clima Compacto ── -->
                 <ImageView
                     android:id="@+id/imgWeatherIcon"
-                    android:layout_width="38dp"
-                    android:layout_height="38dp"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
                     android:contentDescription="Icono de clima"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_weather_sunny"
@@ -707,19 +707,105 @@
                     android:id="@+id/weatherDivider"
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="4dp"
                     android:background="#26FFFFFF"
                     app:layout_constraintTop_toBottomOf="@id/imgWeatherIcon" />
+
+                <androidx.constraintlayout.widget.Guideline
+                    android:id="@+id/classicVehicleSplit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    app:layout_constraintGuide_percent="0.54" />
+
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="10dp"
+                    android:background="#26FFFFFF"
+                    app:layout_constraintStart_toStartOf="@id/classicVehicleSplit"
+                    app:layout_constraintTop_toBottomOf="@id/weatherDivider"
+                    app:layout_constraintBottom_toBottomOf="parent" />
+
+                <LinearLayout
+                    android:id="@+id/classicVehicleReadings"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical"
+                    app:layout_constraintStart_toStartOf="@id/classicVehicleSplit"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintTop_toBottomOf="@id/weatherDivider"
+                    app:layout_constraintBottom_toBottomOf="parent">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical">
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/classic_vehicle_range"
+                            android:textColor="@color/classic_text_secondary"
+                            android:textSize="13sp" />
+                        <TextView
+                            android:id="@+id/txtClassicRange"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:text="— km"
+                            android:textColor="@color/classic_text_primary"
+                            android:textSize="26sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                    <LinearLayout
+                        android:id="@+id/classicConsumptionCell"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical"
+                        android:tooltipText="@string/classic_consumption_experimental_help">
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/classic_vehicle_consumption"
+                            android:textColor="@color/classic_text_secondary"
+                            android:textSize="13sp" />
+                        <TextView
+                            android:id="@+id/txtClassicConsumption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:text="—"
+                            android:textColor="@color/classic_text_primary"
+                            android:textSize="26sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="L/100 km"
+                            android:textColor="@color/classic_text_secondary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
 
                 <!-- ── Fila Inferior: Conectividad Compacta (3 Filas) ── -->
                 <LinearLayout
                     android:id="@+id/connectivityContainer"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="0dp"
                     android:layout_marginTop="4dp"
                     android:orientation="vertical"
                     app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintTop_toBottomOf="@id/weatherDivider">
+                    app:layout_constraintTop_toBottomOf="@id/weatherDivider"
+                    android:layout_marginEnd="10dp"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintEnd_toStartOf="@id/classicVehicleSplit">
 
                     <LinearLayout
                         android:id="@+id/rowBluetooth"

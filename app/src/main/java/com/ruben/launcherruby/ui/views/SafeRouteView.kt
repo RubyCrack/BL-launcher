@@ -33,6 +33,7 @@ class SafeRouteView @JvmOverloads constructor(
     private var perfLogActive = false
     private var fpsLogActive = false
     private var logBadgeState = SafeRouteLogBadgeState.resolve(false, false, false)
+    private var rangeVisible = true
     private var rangeKm = UNKNOWN_RANGE_KM
     private var rangeText = ""
     private var rangeTextWidth = 0f
@@ -244,13 +245,20 @@ class SafeRouteView @JvmOverloads constructor(
         logBadgeState = next
     }
 
+    fun setRangeVisible(visible: Boolean) {
+        if (rangeVisible == visible) return
+        rangeVisible = visible
+        updateContentDescription()
+        invalidate()
+    }
+
     private fun updateRangeText() {
         rangeText = if (hasValidRange()) "$rangeKm km" else "-- km"
         rangeTextWidth = paintRangeText.measureText(rangeText)
     }
 
     private fun updateContentDescription() {
-        val rangeDescription = if (hasValidRange()) {
+        val rangeDescription = if (rangeVisible && hasValidRange()) {
             "Autonomía $rangeKm kilómetros"
         } else {
             ""
@@ -348,6 +356,7 @@ class SafeRouteView @JvmOverloads constructor(
     }
 
     private fun drawRange(canvas: Canvas, centerX: Float, centerY: Float) {
+        if (!rangeVisible) return
         val d = density
         val valid = hasValidRange()
         val batteryWidth = if (compact) 26f * d else 36f * d
