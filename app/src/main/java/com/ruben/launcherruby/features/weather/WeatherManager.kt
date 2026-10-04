@@ -58,7 +58,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Mantenidas las correcciones anteriores de cancelación, caché y OkHttp.
  */
-class WeatherManager(
+class WeatherManager internal constructor(
     context: Context,
     // FIX-C2/C3 (completado): ProfilePrefsManager recibido por constructor para compartir
     // la MISMA instancia que CarTelemetryManager/MusicManager (HomeViewModel/MainActivity).
@@ -66,9 +66,19 @@ class WeatherManager(
     // setActiveProfile() en la instancia compartida, la suya quedaba con el perfil viejo
     // y leía UNIDAD_TEMP/LAT_DEFAULT/LON_DEFAULT (claves perfiladas) del perfil equivocado.
     private val profilePrefs: ProfilePrefsManager,
-    private val ioDispatcher: CoroutineDispatcher   = DispatcherProvider.io,
-    private val mainDispatcher: CoroutineDispatcher = DispatcherProvider.main
+    private val ioDispatcher: CoroutineDispatcher,
+    private val mainDispatcher: CoroutineDispatcher,
+    private val apiClient: WeatherApiClient,
+    private val cityResolver: WeatherCityResolver
 ) {
+    constructor(
+        context: Context,
+        profilePrefs: ProfilePrefsManager,
+        ioDispatcher: CoroutineDispatcher = DispatcherProvider.io,
+        mainDispatcher: CoroutineDispatcher = DispatcherProvider.main
+    ) : this(context, profilePrefs, ioDispatcher, mainDispatcher, WeatherApiClient(),
+        createCityResolver(context.applicationContext))
+
 
     // El estado se publica EXCLUSIVAMENTE por [state] (StateFlow). El antiguo WeatherListener era
     // un segundo canal que ningún consumidor llegó a cablear (todos colectan el flow) → eliminado.
@@ -94,11 +104,6 @@ class WeatherManager(
     private val cacheStore = WeatherCacheStore(
         appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
     )
-    private val androidGeocoder = AndroidWeatherGeocoder(appContext)
-    private val cityResolver = WeatherCityResolver { latitude, longitude ->
-        androidGeocoder.resolve(latitude, longitude)
-    }
-
     private var scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val _state = MutableStateFlow(WeatherState())
     val state: StateFlow<WeatherState> = _state.asStateFlow()
@@ -114,7 +119,6 @@ class WeatherManager(
     @Volatile private var ultimaConsultaOkMs = 0L
     @Volatile private var ultimoIntentoMs = 0L
 
-    private val apiClient = WeatherApiClient()
     private val requestCoordinator = WeatherRequestCoordinator()
     private val inicializacion = CompletableDeferred<Unit>()
 
@@ -135,6 +139,11 @@ class WeatherManager(
     }
 
     companion object {
+        private fun createCityResolver(context: Context): WeatherCityResolver {
+            val geocoder = AndroidWeatherGeocoder(context)
+            return WeatherCityResolver { latitude, longitude -> geocoder.resolve(latitude, longitude) }
+        }
+
         data class WeatherSnapshot(
             val available: Boolean,
             val tempText: String = "--",
@@ -323,25 +332,40 @@ class WeatherManager(
         if (!scope.isActive) return
         lastFetchCoordinates = WeatherLocationPolicy.Coordinates(lat, lon)
 
-        val city = cityResolver.resolve(lat, lon)
         val newState = WeatherStateFactory.fromApi(
             tempCelsius = rawData.tempCelsius,
             emoji = emojiDeWeathercode(rawData.weatherCode),
             weathercode = rawData.weatherCode,
-            cityName = city,
+            cityName = "--",
             fahrenheit = usarFahrenheit,
             nowMs = System.currentTimeMillis()
         )
 
-        guardarEnCache(rawData.tempCelsius, newState)
-        withContext(mainDispatcher) {
+        val generation = withContext(mainDispatcher) {
             aplicarNuevoEstadoApi(rawData.tempCelsius, newState)
         }
+        currentCoroutineContext().ensureActive()
+        guardarEnCache(rawData.tempCelsius, newState)
+
+        // Keep the request lease while resolving: no overlapping API/cache writers.
+        // The reading is already visible and survives a failed or canceled geocoder.
+        val city = cityResolver.resolve(lat, lon)
+        currentCoroutineContext().ensureActive()
+        if (city == "--") return
+        val accepted = withContext(mainDispatcher) {
+            val previous = weatherReducerState
+            val next = reducirEstado(WeatherStateReducer.Event.CityResolved(generation, city))
+            publicarEstadoSiCambia(next.visibleState)
+            next != previous && next.apiGeneration == generation
+        }
+        currentCoroutineContext().ensureActive()
+        if (accepted) cacheStore.saveCity(city)
     }
 
-    private fun aplicarNuevoEstadoApi(tempCelsius: Int, newState: WeatherState) {
+    private fun aplicarNuevoEstadoApi(tempCelsius: Int, newState: WeatherState): Long {
         val next = reducirEstado(WeatherStateReducer.Event.ApiUpdate(tempCelsius, newState))
         publicarEstadoSiCambia(next.visibleState)
+        return next.apiGeneration
     }
 
     private fun registrarIntento() {
@@ -351,7 +375,7 @@ class WeatherManager(
     }
 
     private fun guardarEnCache(tempCelsius: Int, newState: WeatherState) {
-        val now = System.currentTimeMillis()
+        val now = newState.updatedAtMs
         ultimaConsultaOkMs = now
         ultimoIntentoMs = now
         cacheStore.saveSuccess(now, tempCelsius, newState)
