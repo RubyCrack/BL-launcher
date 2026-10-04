@@ -22,6 +22,7 @@ import com.ruben.launcherruby.features.music.queue.NextTrack
 import com.ruben.launcherruby.features.music.queue.QueueTrack
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
 import com.ruben.launcherruby.features.music.session.MusicAutoResumeController
+import com.ruben.launcherruby.features.music.session.MusicAutoResumeWaitController
 import com.ruben.launcherruby.features.music.session.MusicAutoResumeCoordinator
 import com.ruben.launcherruby.features.music.session.MusicAutoResumeSession
 import com.ruben.launcherruby.features.music.session.MusicSessionConnectionController
@@ -161,7 +162,6 @@ class MusicManager(
 
         private const val AUTO_RESUME_LAUNCH_WINDOW_MS = 30_000L
         private const val AUTO_RESUME_RETRY_INTERVAL_MS = 3_000L
-        private const val AUTO_RESUME_POLL_INTERVAL_MS = 1_000L
         private const val AUTO_RESUME_MAX_ATTEMPTS = 5
         private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
         private const val BLUETOOTH_METADATA_TTL_MS = 5_000L
@@ -407,7 +407,11 @@ class MusicManager(
         onDiagnostic = CanBusDiagnosticLogger::log,
         diagnosticHeartbeatMs = MUSIC_DIAGNOSTIC_HEARTBEAT_MS
     )
-    private var autoResumeWaitJob: Job? = null
+    private val autoResumeWaitController = MusicAutoResumeWaitController(
+        controller = autoResumeController,
+        scopeProvider = { scope },
+        currentSession = { autoResumeSession(controladorActivo) }
+    )
     private var lastMetadataDiagnostic: String? = null
     private val nativeSourceCoordinator = MusicNativeSourceCoordinator(
         scopeProvider = { scope },
@@ -418,7 +422,7 @@ class MusicManager(
             requestUpdate()
         },
         onNativeRadioReady = { packageName ->
-            autoResumeController.discard(packageName)
+            autoResumeWaitController.discard(packageName)
             onAutoResumeReady?.invoke(packageName)
         },
         onNativeRadioContinuityRequired = JancarRadioClient::reopenForContinuity,
@@ -434,7 +438,7 @@ class MusicManager(
         },
         armAutoResume = ::markAutoResumeLaunch,
         cancelAutoResume = { packageName ->
-            cancelAutoResumeRequest(packageName, "manual_cancel")
+            autoResumeWaitController.cancel(packageName, "manual_cancel")
             nativeSourceCoordinator.cancelNativeRadioAutoReturn()
         }
     )
@@ -503,9 +507,7 @@ class MusicManager(
         metaDebounceJob = null
         debounceJob?.cancel()
         debounceJob = null
-        autoResumeWaitJob?.cancel()
-        autoResumeWaitJob = null
-        autoResumeController.clear()
+        autoResumeWaitController.clear()
         packageMetadataResolver.clear()
         nativeSourceCoordinator.stop()
         onAutoResumeReady = null
@@ -647,7 +649,7 @@ class MusicManager(
         val nowMs = SystemClock.elapsedRealtime()
         autoResumeController.mark(packageName)
         nativeSourceCoordinator.recordNativeRadioLaunch(packageName, nowMs)
-        ensureAutoResumeWaitJob()
+        autoResumeWaitController.ensureRunning()
         autoResumeController.evaluate(autoResumeSession(controladorActivo))
     }
 
@@ -657,7 +659,7 @@ class MusicManager(
         val nativeRadioArmed = nativeSourceCoordinator.armNativeRadioAutoReturn(packageName, nowMs)
         if (!nativeRadioArmed) {
             autoResumeController.mark(packageName)
-            ensureAutoResumeWaitJob()
+            autoResumeWaitController.ensureRunning()
             autoResumeController.evaluate(autoResumeSession(controladorActivo))
         }
     }
@@ -882,27 +884,6 @@ class MusicManager(
             radioActive = esRadioActiva(),
             requestPlay = { ctrl.transportControls.play() }
         )
-    }
-
-    private fun ensureAutoResumeWaitJob() {
-        if (autoResumeWaitJob?.isActive == true) return
-        autoResumeWaitJob = scope.launch(DispatcherProvider.main) {
-            while (isActive && autoResumeController.hasPendingRequests()) {
-                autoResumeController.expire()
-                autoResumeController.evaluate(autoResumeSession(controladorActivo))
-                if (autoResumeController.hasPendingRequests()) {
-                    delay(AUTO_RESUME_POLL_INTERVAL_MS)
-                }
-            }
-        }
-    }
-
-    private fun cancelAutoResumeRequest(packageName: String, reason: String) {
-        if (!autoResumeController.cancel(packageName, reason)) return
-        if (!autoResumeController.hasPendingRequests()) {
-            autoResumeWaitJob?.cancel()
-            autoResumeWaitJob = null
-        }
     }
 
     private fun precargarNombreApp(packageName: String) {
