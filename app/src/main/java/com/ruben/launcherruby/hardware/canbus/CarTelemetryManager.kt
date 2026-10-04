@@ -182,6 +182,35 @@ class CarTelemetryManager(
             nowMs = nowMs
         )
 
+    @Volatile private var instantConsumptionSample: TorqueTelemetryParser.ConsumptionSample? = null
+
+    data class InstantConsumptionReading(val litersPer100Km: Float, val estimated: Boolean)
+
+    /** Confirmed Torque PID first, otherwise the explicitly experimental passive CAN hypothesis. */
+    fun resolvedInstantConsumption(
+        nowMs: Long,
+        gps: com.ruben.launcherruby.core.safety.SpeedSample?
+    ): InstantConsumptionReading? {
+        val state = currentState()
+        val torqueSample = instantConsumptionSample
+        if (allowsTorque() && !state.obdTimedOut) {
+            com.ruben.launcherruby.hardware.canbus.state.ExperimentalConsumptionPolicy.confirmed(
+                torqueSample?.value ?: Float.NaN, torqueSample?.sampledAtMs ?: 0L, nowMs
+            )?.let { return InstantConsumptionReading(it, false) }
+        }
+        if (!allowsAutoAiCan()) return null
+        val native = JancarCanBusClient.state.value
+        if (!native.connected) return null
+        val vehicle = resolvedTripSpeedSnapshot(nowMs)
+        val speed = vehicle?.let { com.ruben.launcherruby.core.safety.SpeedSample(it.speedKmh, it.sampledAtMs) }
+            ?: gps?.takeIf { it.sampledAtMs in 1..nowMs && nowMs - it.sampledAtMs <= 2_000L }
+            ?: return null
+        val estimate = com.ruben.launcherruby.hardware.canbus.state.ExperimentalConsumptionPolicy.estimate(
+            native.instantFuelSample, native.lastFuelSampleAtMs, speed.speedKmh, speed.sampledAtMs, nowMs
+        ) ?: return null
+        return InstantConsumptionReading(estimate, true)
+    }
+
     // Throttle del volcado de PIDs al registro CAN. Solo lo toca receiverThread.
     private var lastTorqueSessionLogMs: Long = 0L
 
@@ -367,6 +396,7 @@ class CarTelemetryManager(
         if (TorqueTelemetryParser.hasSpeedSample(keys, values)) {
             lastObdSpeedEventMs = now
         }
+        TorqueTelemetryParser.consumptionSample(keys, values, now)?.let { instantConsumptionSample = it }
         val new = TorqueTelemetryParser.apply(old, keys, values)
         val resolved = CarTelemetryStateReducer.resolvePriorities(new, telemetrySource)
         if (resolved != old) emitCoalesced(resolved)

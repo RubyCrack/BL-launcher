@@ -33,6 +33,11 @@ internal object TorqueTelemetryParser {
 
         repeat(minOf(keys.size, values.size)) { index ->
             val value = values[index]
+            if (keys[index].equals(PID_INST_CONSUMPTION, ignoreCase = true)) {
+                instantConsumption = value.takeIf { it.isFinite() && it >= 0f } ?: Float.NaN
+                lastPidName = "INST_CONS"
+                return@repeat
+            }
             if (!value.isFinite()) return@repeat
             when (keys[index].lowercase()) {
                 PID_RPM -> { obdRpm = value.toInt(); lastPidName = "RPM" }
@@ -43,7 +48,6 @@ internal object TorqueTelemetryParser {
                 PID_VOLTAGE -> { batteryVoltage = value; lastPidName = "VOLTAGE" }
                 PID_INTAKE -> { intakeTemp = value.toInt(); lastPidName = "INTAKE" }
                 PID_OIL -> { oilTemp = value.toInt(); lastPidName = "OIL" }
-                PID_INST_CONSUMPTION -> { instantConsumption = value; lastPidName = "INST_CONS" }
                 PID_AVG_CONSUMPTION -> { avgConsumption = value; lastPidName = "AVG_CONS" }
                 PID_THROTTLE -> { throttlePosition = value; lastPidName = "THROTTLE" }
                 PID_MAP -> { mapPressure = value; lastPidName = "MAP" }
@@ -67,6 +71,18 @@ internal object TorqueTelemetryParser {
             mapPressure = mapPressure,
             lastObdPidName = lastPidName
         )
+    }
+
+    data class ConsumptionSample(val value: Float, val sampledAtMs: Long)
+
+    /** A separate clock avoids waking every CarState observer for unchanged fuel values. */
+    fun consumptionSample(keys: Array<String>, values: FloatArray, sampledAtMs: Long): ConsumptionSample? {
+        for (index in minOf(keys.size, values.size) - 1 downTo 0) {
+            if (keys[index].equals(PID_INST_CONSUMPTION, ignoreCase = true)) {
+                return ConsumptionSample(values[index].takeIf { it.isFinite() && it >= 0f } ?: Float.NaN, sampledAtMs)
+            }
+        }
+        return null
     }
 
     fun hasSpeedSample(keys: Array<String>, values: FloatArray): Boolean {

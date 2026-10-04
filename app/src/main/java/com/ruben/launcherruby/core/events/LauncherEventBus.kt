@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.update
 
 object LauncherEventBus {
 
+    @Volatile var consumptionGpsSpeed: com.ruben.launcherruby.core.safety.SpeedSample? = null
+        private set
+
     enum class TelemetryStatus {
         UNKNOWN,
         CANBUS,
@@ -70,6 +73,13 @@ object LauncherEventBus {
     }
 
     fun updateGps(location: Location) {
+        // Passive reuse of an actual GPS fix; never use a delivery timestamp or a fused speed.
+        consumptionGpsSpeed = if (location.provider == "gps" && location.hasSpeed() &&
+            location.speed.isFinite() && location.speed >= 0f && location.hasAccuracy() &&
+            location.accuracy.isFinite() && location.accuracy in 0f..30f
+        ) com.ruben.launcherruby.core.safety.SpeedSample(
+            (location.speed * 3.6f).toInt(), location.elapsedRealtimeNanos / 1_000_000L
+        ) else null
         if (location.hasSpeed()) {
             val sampledAtMs = location.elapsedRealtimeNanos / 1_000_000L
             DrivingActionSignals.updateGps((location.speed * 3.6f).toInt(), sampledAtMs)

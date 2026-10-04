@@ -54,6 +54,9 @@ object JancarCanBusClient {
         val hazard: Int = UNKNOWN_INT,
         val cabin: CabinSnapshot = CabinSnapshot(),
         val lastDashboardAtMs: Long = 0L,
+        // Raw sample: unit is deliberately unconfirmed; getter reads cannot refresh it.
+        val instantFuelSample: Float = Float.NaN,
+        val lastFuelSampleAtMs: Long = 0L,
         val lastSpeedAtMs: Long = 0L,
         val lastLightAtMs: Long = 0L,
         val lastCabinAtMs: Long = 0L,
@@ -416,6 +419,8 @@ object JancarCanBusClient {
             coolantTemp = coolant.toTelemetryInt().knownOr(it.coolantTemp),
             ambientTemp = ambient.toExteriorTemperatureInt().knownOr(it.ambientTemp),
             lastDashboardAtMs = now,
+            instantFuelSample = if (isCallback) instFuel else it.instantFuelSample,
+            lastFuelSampleAtMs = if (isCallback) now else it.lastFuelSampleAtMs,
             lastEvent = "dashboard"
         ) }
 
@@ -504,6 +509,8 @@ object JancarCanBusClient {
     private fun publishConnection(connected: Boolean, event: String) {
         _state.update { it.copy(
             connected = connected,
+            instantFuelSample = if (connected) it.instantFuelSample else Float.NaN,
+            lastFuelSampleAtMs = if (connected) it.lastFuelSampleAtMs else 0L,
             lastEvent = event
         ) }
     }

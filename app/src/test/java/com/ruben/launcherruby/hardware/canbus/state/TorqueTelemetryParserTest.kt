@@ -7,6 +7,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TorqueTelemetryParserTest {
+    @Test fun unrelatedPidsCannotRefreshConsumptionAndInvalidSampleClearsIt() {
+        val fuel = TorqueTelemetryParser.consumptionSample(arrayOf("ff125a"), floatArrayOf(6f), 1_000L)!!
+        assertEquals(null, TorqueTelemetryParser.consumptionSample(arrayOf("ff100c"), floatArrayOf(1500f), 7_000L))
+        assertEquals(null, ExperimentalConsumptionPolicy.confirmed(fuel.value, fuel.sampledAtMs, 7_000L))
+        for (bad in listOf(-0.1f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            val invalid = TorqueTelemetryParser.consumptionSample(arrayOf("ff125a"), floatArrayOf(bad), 2_000L)!!
+            assertTrue(invalid.value.isNaN())
+            val state = TorqueTelemetryParser.apply(CarState(instantConsumption = 6f), arrayOf("ff125a"), floatArrayOf(bad))
+            assertTrue(state.instantConsumption.isNaN())
+        }
+    }
+
     @Test
     fun detectsOnlyFiniteSpeedPidSamples() {
         assertTrue(
