@@ -47,33 +47,33 @@ class HomeMusicProgressController(
     private val isActivityGone: () -> Boolean
 ) {
     private var progressJob: Job? = null
+    private var lastMaxDuration = -1L
     private var progressSeekingByUser = false
     private val pendingSeek = PendingSeekTracker(SEEK_CONFIRM_TIMEOUT_MS, SEEK_CONFIRM_TOLERANCE_MS)
 
     fun actualizarProgreso(state: MusicManager.MusicState) {
         actualizarSeekProgreso(state)
-        if (state.playbackStatus == PlaybackStatus.PLAYING) {
-            iniciarProgresoCoroutine(state)
+        lastMaxDuration = actualizarBarrasProgreso(state, lastMaxDuration)
+        if (shouldAdvance(state) && !isActivityGone()) {
+            iniciarProgresoCoroutine()
         } else {
             progressJob?.cancel()
             progressJob = null
-            actualizarBarrasProgreso(state, -1L)
         }
     }
 
-    private fun iniciarProgresoCoroutine(initialState: MusicManager.MusicState) {
-        progressJob?.cancel()
+    private fun shouldAdvance(state: MusicManager.MusicState): Boolean =
+        state.playbackStatus == PlaybackStatus.PLAYING && !state.esRadio && state.duracion > 0L
+
+    private fun iniciarProgresoCoroutine() {
+        if (progressJob?.isActive == true) return
         progressJob = scope.launch(DispatcherProvider.mainImmediate) {
-            var s = initialState
-            var lastMaxDuration = -1L
-            while (isActive && s.playbackStatus == PlaybackStatus.PLAYING) {
-                lastMaxDuration = actualizarBarrasProgreso(s, lastMaxDuration)
+            while (isActive) {
                 delay(1000L)
-                // FIX-M8: Verificar que la Activity sigue viva tras el delay.
-                // Si onDestroy() se ejecutó durante el delay de 1s, acceder a vistas
-                // de una Activity destruida puede lanzar excepciones en ROMs modificadas.
                 if (isActivityGone()) break
-                s = currentState() ?: break
+                val latestState = currentState() ?: break
+                if (!shouldAdvance(latestState)) break
+                lastMaxDuration = actualizarBarrasProgreso(latestState, lastMaxDuration)
             }
         }
     }
@@ -106,8 +106,8 @@ class HomeMusicProgressController(
         views.musicProgress?.progress = actualInt
         views.musicProgressBlock?.progress = actualInt
         views.musicProgressRing?.progress = actualInt
-        views.txtTimeCurrent?.text = formatearTiempo(actual)
-        views.txtTimeTotal?.text = formatearTiempo(s.duracion)
+        setTimelineText(views.txtTimeCurrent, formatearTiempo(actual))
+        setTimelineText(views.txtTimeTotal, formatearTiempo(s.duracion))
         return s.duracion
     }
 
@@ -116,8 +116,9 @@ class HomeMusicProgressController(
         views.musicProgress?.progress = 0
         views.musicProgressBlock?.progress = 0
         views.musicProgressRing?.progress = 0
-        views.txtTimeCurrent?.text = ""
-        views.txtTimeTotal?.text = ""
+        lastMaxDuration = -1L
+        setTimelineText(views.txtTimeCurrent, "")
+        setTimelineText(views.txtTimeTotal, "")
     }
 
     fun actualizarSeekProgreso(state: MusicManager.MusicState) {
@@ -271,6 +272,10 @@ class HomeMusicProgressController(
         views.txtTimeTotal?.text = formatearTiempo(durationMs)
     }
 
+    private fun setTimelineText(view: android.widget.TextView?, text: String) {
+        if (view != null && view.text.toString() != text) view.text = text
+    }
+
     private fun formatearTiempo(ms: Long): String {
         val t = ms / 1000
         val m = t / 60
@@ -284,6 +289,7 @@ class HomeMusicProgressController(
         progressJob = null
         progressSeekingByUser = false
         pendingSeek.reset()
+        lastMaxDuration = -1L
     }
 
     private companion object {
