@@ -7,11 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MapCameraPolicyTest {
-    @Test fun fixedProfileIsStableAndUsesGentleTilt() {
+    @Test fun fixedProfileIsStableAndUsesFlatTilt() {
         val policy = MapCameraPolicy()
         val fixed = policy.fixedProfile()
         assertEquals(17f, fixed.zoom, 0f)
-        assertEquals(20f, fixed.tiltDegrees, 0f)
+        assertEquals(0f, fixed.tiltDegrees, 0f)
         for (speed in listOf(0f, 5f, 20f, 50f, 120f)) {
             policy.resolve(speed)
             assertSame(fixed, policy.fixedProfile())

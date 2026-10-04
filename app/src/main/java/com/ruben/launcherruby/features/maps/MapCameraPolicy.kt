@@ -89,7 +89,7 @@ class MapCameraPolicy {
 
     private companion object {
         private val FIXED_PROFILE = MapCameraProfile(
-            zoom = 17f, forwardDistanceM = 35f, tiltDegrees = 20f, usesDirectionalFollow = true
+            zoom = 17f, forwardDistanceM = 35f, tiltDegrees = 0f, usesDirectionalFollow = true
         )
         private const val EARTH_RADIUS_M = 6_371_000.0
         private const val MIN_LOOK_AHEAD_SPEED_KMH = 5f
