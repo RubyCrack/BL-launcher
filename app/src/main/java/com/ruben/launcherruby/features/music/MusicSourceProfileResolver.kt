@@ -8,7 +8,33 @@ internal data class MusicSessionPackageResolution(
     val visualPackage: String
 )
 
+/** Source rules and per-manager active-profile cache. Confined to the manager's Main thread. */
 internal class MusicSourceProfileResolver {
+    private var cachedProfile: MusicAppProfile? = null
+    private var profileResolved = false
+
+    fun currentProfile(hasSession: Boolean, resolve: () -> MusicAppProfile?): MusicAppProfile? {
+        if (profileResolved) return cachedProfile
+        if (!hasSession) return null
+        return resolve().also {
+            cachedProfile = it
+            profileResolved = true
+        }
+    }
+
+    fun invalidateProfileCache() {
+        cachedProfile = null
+        profileResolved = false
+    }
+
+    fun sourceName(
+        source: MediaSourceResolver.Source,
+        stationName: () -> String,
+        applicationName: () -> String
+    ): String = if (source == MediaSourceResolver.Source.NATIVE_RADIO) {
+        stationName().trim().ifBlank { RADIO_SOURCE_NAME }
+    } else applicationName()
+
     fun source(input: MediaSourceResolver.Input): MediaSourceResolver.Source =
         MediaSourceResolver.resolve(input)
 

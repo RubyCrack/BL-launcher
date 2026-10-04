@@ -11,19 +11,14 @@ class MusicManagerProfileCacheContractTest {
     ).readText()
 
     @Test
-    fun `profile cache remembers a resolved null and centralizes invalidation`() {
-        val profileAccessor = source.substringAfter("private fun perfilActual()")
-            .substringBefore("private val packageMetadataResolver")
-
-        assertTrue(source.contains("private var perfilCacheResolved = false"))
-        assertTrue(source.contains("private fun invalidatePerfilCache()"))
-        assertTrue(profileAccessor.contains("if (perfilCacheResolved) return perfilCache"))
-        assertTrue(profileAccessor.contains("perfilCacheResolved = true"))
+    fun `manager delegates cache while keeping invalidation boundaries`() {
+        assertTrue(source.contains("sourceProfileResolver.currentProfile("))
+        assertTrue(source.contains("sourceProfileResolver.invalidateProfileCache()"))
         assertTrue(source.split("invalidatePerfilCache()").size >= 6)
-
+        assertFalse(source.contains("private var perfilCache"))
         val sessionCallback = source.substringAfter("private fun onSessionControllerChanged")
             .substringBefore("private fun publishNextTrack")
-        assertFalse(sessionCallback.contains("perfilCache = null"))
+        assertTrue(sessionCallback.contains("invalidatePerfilCache()"))
     }
 
     @Test

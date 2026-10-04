@@ -4,6 +4,8 @@ import android.media.session.PlaybackState
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MusicSourceProfileResolverTest {
@@ -192,6 +194,70 @@ class MusicSourceProfileResolverTest {
         assertEquals("com.jancar.radio", resolution.persistentPackage)
         assertEquals("com.jancar.radio", resolution.visualPackage)
         assertEquals(0, fallbackLookups)
+    }
+
+    @Test fun resolvedNullIsCachedUntilInvalidation() {
+        var calls = 0
+        repeat(20) {
+            assertNull(resolver.currentProfile(true) { calls++; null })
+        }
+        assertEquals(1, calls)
+        resolver.invalidateProfileCache()
+        assertNull(resolver.currentProfile(true) { calls++; null })
+        assertEquals(2, calls)
+    }
+
+    @Test fun absentSessionDoesNotResolveOrPoisonLaterSession() {
+        var calls = 0
+        assertNull(resolver.currentProfile(false) { calls++; radio("unexpected") })
+        assertEquals(0, calls)
+        val profile = radio("VRadio")
+        assertSame(profile, resolver.currentProfile(true) { calls++; profile })
+        assertEquals(1, calls)
+    }
+
+    @Test fun cachedProfileKeepsIdentityAndInvalidationReconcilesChangedSource() {
+        var source = MediaSourceResolver.Source.STANDARD
+        val resolve = {
+            resolver.profile("com.jancar.services", source) { false }
+        }
+        assertNull(resolver.currentProfile(true, resolve))
+        source = MediaSourceResolver.Source.NATIVE_RADIO
+        assertNull(resolver.currentProfile(true, resolve))
+        resolver.invalidateProfileCache()
+        val native = resolver.currentProfile(true, resolve)!!
+        assertTrue(native.esRadioNativa)
+        assertSame(native, resolver.currentProfile(true) { error("cached profile was recomputed") })
+        // Preserve the old manager's cache-first ordering during session teardown.
+        assertSame(native, resolver.currentProfile(false) { error("no session") })
+        resolver.invalidateProfileCache()
+        assertNull(resolver.currentProfile(false, resolve))
+    }
+
+    @Test fun nativeRadioNameUsesTrimmedRdsAndFallbackWithoutAppLookup() {
+        var station = "  ROCK FM  "
+        var appLookups = 0
+        fun name() = resolver.sourceName(MediaSourceResolver.Source.NATIVE_RADIO,
+            { station }, { appLookups++; "OEM proxy" })
+        assertEquals("ROCK FM", name())
+        station = "   "
+        assertEquals("Radio", name())
+        assertEquals(0, appLookups)
+    }
+
+    @Test fun standardAndBluetoothNamesNeverReadStationRds() {
+        for (source in listOf(MediaSourceResolver.Source.STANDARD, MediaSourceResolver.Source.NATIVE_BLUETOOTH)) {
+            assertEquals("Spotify", resolver.sourceName(source,
+                { error("irrelevant RDS lookup") }, { "Spotify" }))
+        }
+    }
+
+    @Test fun knownRadioProfileSkipsGenericMetadataDetection() {
+        val profile = resolver.profile("com.ilv.vradio", MediaSourceResolver.Source.STANDARD) {
+            error("known package should bypass metadata heuristics")
+        }!!
+        assertTrue(profile.esRadio)
+        assertEquals("VRadio", profile.nombreMostrable)
     }
 
     private fun radio(

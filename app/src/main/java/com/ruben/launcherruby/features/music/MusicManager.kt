@@ -158,8 +158,6 @@ class MusicManager(
 
         // FIX-BITMAP: escalado/caché de carátula extraído a AlbumArtProcessor.
 
-        private const val NOMBRE_FUENTE_RADIO = "Radio"
-
         private const val AUTO_RESUME_LAUNCH_WINDOW_MS = 30_000L
         private const val AUTO_RESUME_RETRY_INTERVAL_MS = 3_000L
         private const val AUTO_RESUME_MAX_ATTEMPTS = 5
@@ -172,6 +170,7 @@ class MusicManager(
     // ── Perfiles explícitos ───────────────────────────────────────────────
 
     private val sourceProfileResolver = MusicSourceProfileResolver()
+    private val activeProfileLookup: () -> MusicAppProfile? = ::resolveActiveProfile
 
     private fun perfilPara(packageName: String): MusicAppProfile? =
         sourceProfileResolver.fallbackProfile(packageName)
@@ -184,9 +183,6 @@ class MusicManager(
     // Resolución del estado/carátula extraída a un núcleo puro (comparte radioDetector).
     private val stateBuilder = MusicStateBuilder(radioDetector)
     private val playbackSnapshotResolver = MusicPlaybackSnapshotResolver(BLUETOOTH_METADATA_TTL_MS)
-
-    private var perfilCache: MusicAppProfile? = null
-    private var perfilCacheResolved = false
 
     private fun perfilEfectivo(
         packageName: String,
@@ -215,18 +211,11 @@ class MusicManager(
     private fun fuenteEsRadioNativa(packageName: String?): Boolean =
         fuenteNativa(packageName) == MediaSourceResolver.Source.NATIVE_RADIO
 
-    /** Nombre de fuente a mostrar: nombre real de la emisora (RDS) o "Radio" para la radio nativa. */
-    private fun nombreFuente(packageName: String): String =
-        if (fuenteEsRadioNativa(packageName)) etiquetaRadioNativa() else obtenerNombreApp(packageName)
-
-    /**
-     * Etiqueta de la radio nativa con la señal AUTORITATIVA del head unit: el nombre RDS real de la
-     * emisora que ya lee de forma pasiva [JancarRadioClient] (IRadio.getPSText, sin tomar el control
-     * del tuner). Si aún no hay RDS, cae a "Radio". Sustituye a la heurística frágil de
-     * RadioMetadataDetector para la radio nativa (council 2026-06-27, evidencia OEM IRadio).
-     */
-    private fun etiquetaRadioNativa(): String =
-        JancarRadioClient.snapshot.value.stationName.trim().ifBlank { NOMBRE_FUENTE_RADIO }
+    private fun nombreFuente(packageName: String): String = sourceProfileResolver.sourceName(
+        source = fuenteNativa(packageName),
+        stationName = { JancarRadioClient.snapshot.value.stationName },
+        applicationName = { obtenerNombreApp(packageName) }
+    )
 
     /**
      * Paquete a persistir como preferido para una sesión. Si la sesión es un proxy OEM pero la
@@ -259,23 +248,17 @@ class MusicManager(
     private fun paqueteVisualParaSesion(ctrlPackage: String): String =
         resolveSessionPackages(ctrlPackage).visualPackage
 
-    private fun perfilActual(): MusicAppProfile? {
-        if (perfilCacheResolved) return perfilCache
+    private fun perfilActual(): MusicAppProfile? = sourceProfileResolver.currentProfile(
+        hasSession = controladorActivo != null,
+        resolve = activeProfileLookup
+    )
+
+    private fun resolveActiveProfile(): MusicAppProfile? {
         val controller = controladorActivo ?: return null
-        return perfilEfectivo(
-            controller.packageName,
-            controller.metadata,
-            controller.playbackState
-        ).also { profile ->
-            perfilCache = profile
-            perfilCacheResolved = true
-        }
+        return perfilEfectivo(controller.packageName, controller.metadata, controller.playbackState)
     }
 
-    private fun invalidatePerfilCache() {
-        perfilCache = null
-        perfilCacheResolved = false
-    }
+    private fun invalidatePerfilCache() = sourceProfileResolver.invalidateProfileCache()
 
     // ─────────────────────────────────────────────────────────────────────
 
@@ -323,7 +306,7 @@ class MusicManager(
     // Continuidad de radio y caché de regex viven ahora en stateBuilder.
 
     // El controller de sesión registra callbacks con Handler de Main: en ROMs AC8257
-    // pueden llegar por Binder, pero MusicManager mantiene perfilCache y state en Main.
+    // pueden llegar por Binder, pero MusicManager mantiene el resolver de perfiles y state en Main.
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionConnectionController by lazy {
         MusicSessionConnectionController(
@@ -779,7 +762,7 @@ class MusicManager(
         debounceJob?.cancel() // FIX-DOUBLE-INIT: evita job huérfano si iniciar() se llama dos veces
         // FIX-THREAD-CONFINEMENT: publicarEstado() se ejecuta en Main, igual que los callbacks
         // de MusicSessionConnectionController y los getters que invoca la UI. Así el estado mutable
-        // compartido entero (controladorActivo, perfilCache, ultimo*Radio*, lastRegex*, albumArt, radioDetector)
+        // compartido entero (controladorActivo, sourceProfileResolver, ultimo*Radio*, lastRegex*, albumArt, radioDetector)
         // se toca desde un único hilo → se elimina la carrera de datos que existía cuando esto
         // corría en Default. El escalado de bitmap es CPU barata y está cache-gated (identidad
         // del bitmap), así que no produce jank perceptible en el AC8257.
