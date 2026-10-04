@@ -193,7 +193,11 @@ class WeatherManager internal constructor(
         if (next == previous || _state.value == next.visibleState) return
 
         scope.launch(mainDispatcher) {
-            _state.value = next.visibleState
+            // Main can be delayed while CAN/API/unit/city events advance the reducer.
+            // Read and publish atomically so this queued task cannot restore its old snapshot.
+            synchronized(weatherReducerLock) {
+                publicarEstadoSiCambia(weatherReducerState.visibleState)
+            }
         }
     }
 

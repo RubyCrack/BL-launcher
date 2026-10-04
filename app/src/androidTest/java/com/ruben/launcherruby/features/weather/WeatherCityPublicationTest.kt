@@ -17,9 +17,77 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
 @RunWith(AndroidJUnit4::class)
 class WeatherCityPublicationTest {
+    @Test fun queuedCanPublicationCannotUndoNewerUnitsOrCity() = runBlocking {
+        val main = QueuedMainDispatcher()
+        val fixture = Fixture(main)
+        try {
+            main.runFirst() // Initial cache/unit restoration.
+            fixture.manager.pedir(40.0, -3.0, true)
+            main.runFirst() // Publish API reading.
+            withTimeout(5_000L) { fixture.geocoderEntered.await() }
+
+            fixture.manager.actualizarTemperaturaCanbus(25) // Keep this old snapshot queued.
+            fixture.profile.putString(Prefs.Key.UNIDAD_TEMP, "F")
+            fixture.manager.refrescarPreferencias()
+            main.awaitCount(2)
+            main.runLast() // Publish new units before the queued CAN update.
+            assertEquals("77°F", fixture.manager.state.value.textoCorto)
+
+            fixture.city.complete("Madrid")
+            main.awaitCount(2)
+            main.runLast() // Enrich city before the old CAN publication.
+            val latest = fixture.manager.state.value
+            assertEquals("Madrid", latest.cityName)
+            main.runFirst()
+            assertEquals(latest, fixture.manager.state.value)
+        } finally { fixture.close(); main.drain() }
+    }
+
+    @Test fun queuedCanSamplesAlwaysPublishLatestValueAndDuplicatesDoNotEnqueue() = runBlocking {
+        val main = QueuedMainDispatcher()
+        val fixture = Fixture(main)
+        try {
+            main.runFirst()
+            fixture.manager.pedir(40.0, -3.0, true)
+            main.runFirst()
+            withTimeout(5_000L) { fixture.geocoderEntered.await() }
+            fixture.manager.actualizarTemperaturaCanbus(25)
+            fixture.manager.actualizarTemperaturaCanbus(26)
+            repeat(20) { fixture.manager.actualizarTemperaturaCanbus(26) }
+            assertEquals(2, main.count)
+            main.runLast()
+            assertEquals("26°C", fixture.manager.state.value.textoCorto)
+            main.runFirst()
+            assertEquals("26°C", fixture.manager.state.value.textoCorto)
+            assertEquals(0, main.count)
+            repeat(20) { fixture.manager.actualizarTemperaturaCanbus(26) }
+            assertEquals(0, main.count)
+        } finally { fixture.close(); main.drain() }
+    }
+
+    @Test fun releasingManagerDiscardsQueuedCanPublication() = runBlocking {
+        val main = QueuedMainDispatcher()
+        val fixture = Fixture(main)
+        try {
+            main.runFirst()
+            fixture.manager.pedir(40.0, -3.0, true)
+            main.runFirst()
+            withTimeout(5_000L) { fixture.geocoderEntered.await() }
+            val published = fixture.manager.state.value
+            fixture.manager.actualizarTemperaturaCanbus(25)
+            assertEquals(1, main.count)
+            fixture.manager.liberar()
+            main.drain()
+            assertEquals(published, fixture.manager.state.value)
+        } finally { fixture.close(); main.drain() }
+    }
+
     @Test fun readingAndCacheArriveWhileGeocoderWaitsAndCityPreservesCanAndUnits() = runBlocking {
         val fixture = Fixture()
         try {
@@ -83,7 +151,7 @@ class WeatherCityPublicationTest {
         } finally { fixture.close() }
     }
 
-    private class Fixture {
+    private class Fixture(mainDispatcher: CoroutineDispatcher = Dispatchers.Main) {
         private val context = IsolatedContext(InstrumentationRegistry.getInstrumentation().targetContext)
         val profile = ProfilePrefsManager(context).apply { putString(Prefs.Key.UNIDAD_TEMP, "C") }
         val cache = WeatherCacheStore(context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE))
@@ -95,7 +163,7 @@ class WeatherCityPublicationTest {
                 .code(200).message("controlled weather")
                 .body("""{"current_weather":{"temperature":20,"weathercode":3}}""".toResponseBody()).build()
         }.build()
-        val manager = WeatherManager(context, profile, Dispatchers.IO, Dispatchers.Main,
+        val manager = WeatherManager(context, profile, Dispatchers.IO, mainDispatcher,
             WeatherApiClient(client), WeatherCityResolver { _, _ ->
                 geocoderEntered.complete(Unit)
                 try { city.await() } finally { geocoderExited.complete(Unit) }
@@ -105,6 +173,23 @@ class WeatherCityPublicationTest {
             client.dispatcher.executorService.shutdownNow()
             client.connectionPool.evictAll()
             context.clear()
+        }
+    }
+
+    /** Tasks execute on Android Main; the test can force a delayed callback to run last. */
+    private class QueuedMainDispatcher : CoroutineDispatcher() {
+        private val queue = LinkedBlockingDeque<Runnable>()
+        val count: Int get() = queue.size
+        override fun dispatch(context: CoroutineContext, block: Runnable) { queue.addLast(block) }
+        suspend fun awaitCount(expected: Int) = withTimeout(5_000L) {
+            while (count < expected) delay(10L)
+        }
+        fun runFirst() = run(queue.pollFirst(5, TimeUnit.SECONDS))
+        fun runLast() = run(queue.pollLast(5, TimeUnit.SECONDS))
+        fun drain() { while (queue.isNotEmpty()) run(queue.pollFirst()) }
+        private fun run(task: Runnable?) {
+            assertNotNull("Expected queued Main task", task)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(task!!)
         }
     }
 
