@@ -5,6 +5,8 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.WeatherUiState
+import com.ruben.launcherruby.ui.home.theme.HomeArtworkAccentPolicy
 
 /** Owns Card-only view binding and deferred map controls. */
 class HomeCardDashboardController(
@@ -20,6 +22,8 @@ class HomeCardDashboardController(
     private var cachedRpmText: String? = null
     private var cachedRpmBorderColor: Int? = null
     private var lastTachoUpdateMs = 0L
+    private var weatherState: WeatherUiState? = null
+    private var weatherSurfaceAccent: Int? = null
 
     fun bindShell() {
         views.cardRpm = binding.rpmWidget
@@ -102,6 +106,31 @@ class HomeCardDashboardController(
         views.btnVolume?.setOnClickListener { onMapVolume() }
         views.btnCompass?.setOnClickListener { onMapCenter() }
         return true
+    }
+
+    fun renderWeather(state: WeatherUiState) {
+        weatherState = state
+        // WeatherManager already selects CAN/API/cache and the display unit for the dock.
+        binding.txtTiempoDock.text = state.textoCorto
+        binding.txtTiempoDock.alpha = state.staleAlpha
+        binding.txtWeatherDesc.text = state.weatherDesc
+        binding.txtWeatherDesc.alpha = state.staleAlpha
+        binding.txtTempSourceLabel.text = state.sourceLabel
+        binding.txtTempSourceLabel.setTextColor(state.sourceColor)
+        binding.txtWeatherCity.text = state.cityName
+        applyWeatherSurface(state)
+    }
+
+    /** Called after graphics styling so an artwork/theme change preserves the latest weather. */
+    fun updateWeatherSurfaceAccent(artworkAccentColor: Int?) {
+        weatherSurfaceAccent = artworkAccentColor
+        weatherState?.let(::applyWeatherSurface)
+    }
+
+    private fun applyWeatherSurface(state: WeatherUiState) {
+        binding.weatherWidget.setCardBackgroundColor(
+            HomeArtworkAccentPolicy.weatherBackgroundColor(state.backgroundColor, weatherSurfaceAccent)
+        )
     }
 
     fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
