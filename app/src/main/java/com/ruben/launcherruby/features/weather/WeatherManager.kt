@@ -5,24 +5,12 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import android.content.Context
 import android.location.Location
-import android.util.JsonReader
 import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import okhttp3.Call
-import okhttp3.Callback
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-import java.io.IOException
-import java.io.InputStream
-import java.io.InputStreamReader
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * WeatherManager v4.6 — Geocoder-Async Edition
@@ -126,6 +114,7 @@ class WeatherManager(
     @Volatile private var ultimaConsultaOkMs = 0L
     @Volatile private var ultimoIntentoMs = 0L
 
+    private val apiClient = WeatherApiClient()
     private val requestCoordinator = WeatherRequestCoordinator()
     private val inicializacion = CompletableDeferred<Unit>()
 
@@ -154,14 +143,8 @@ class WeatherManager(
             val stale: Boolean = false
         )
 
-        private const val URL_TEMPLATE     = "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current_weather=true"
         private const val THROTTLE_MS      = 900_000L
         private const val STALE_AFTER_MS   = 3_600_000L
-        private val HTTP_CLIENT: OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .build()
 
         // Delegado a WeatherFormat (pura/testeable); se mantiene aquí por compatibilidad de API.
         fun emojiDeWeathercode(code: Int): String = WeatherFormat.emojiDeWeathercode(code)
@@ -303,7 +286,7 @@ class WeatherManager(
             try {
                 registrarIntento()
                 val target = coordinates()
-                realizarConsultaOkHttp(HTTP_CLIENT, target.latitude, target.longitude)
+                realizarConsultaApi(target.latitude, target.longitude)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -334,13 +317,9 @@ class WeatherManager(
         }
     }
 
-    private suspend fun realizarConsultaOkHttp(client: OkHttpClient, lat: Double, lon: Double) {
-        // La temperatura es el dato primario: se pide PRIMERO y no espera al geocoder (lento y
-        // propenso a colgarse). Si la red falla, ni siquiera geocodificamos (antes se geocodificaba
-        // y se descartaba el resultado en ese caso).
-        val url     = String.format(java.util.Locale.US, URL_TEMPLATE, lat, lon)
-        val request = Request.Builder().url(url).build()
-        val rawData = ejecutarConsultaAsync(client, request).getOrThrow()
+    private suspend fun realizarConsultaApi(lat: Double, lon: Double) {
+        // La lectura se obtiene antes de geocodificar; un fallo de red evita esa consulta.
+        val rawData = apiClient.fetch(lat, lon).getOrThrow()
         if (!scope.isActive) return
         lastFetchCoordinates = WeatherLocationPolicy.Coordinates(lat, lon)
 
@@ -358,79 +337,6 @@ class WeatherManager(
         withContext(mainDispatcher) {
             aplicarNuevoEstadoApi(rawData.tempCelsius, newState)
         }
-    }
-
-    private suspend fun ejecutarConsultaAsync(client: OkHttpClient, request: Request): WeatherFetchResult =
-        suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(request)
-            continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (continuation.isActive) continuation.resumeWithException(e)
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    reanudarConRespuesta(continuation, response)
-                }
-            })
-        }
-
-    private fun reanudarConRespuesta(
-        continuation: CancellableContinuation<WeatherFetchResult>,
-        response: Response
-    ) {
-        response.use {
-            val reading = if (it.isSuccessful) {
-                parsearRespuestaClima(it)?.let { parsed -> WeatherReading(parsed.first, parsed.second) }
-            } else {
-                null
-            }
-            val result = WeatherFetchResult.fromHttp(it.isSuccessful, reading)
-            if (continuation.isActive) continuation.resume(result)
-        }
-    }
-
-    private fun parsearRespuestaClima(response: Response): Pair<Int, Int>? {
-        return runCatching {
-            response.body?.byteStream()?.let { stream -> analizarStreamJson(stream) }
-        }.getOrNull()
-    }
-
-    private fun analizarStreamJson(inputStream: InputStream): Pair<Int, Int>? {
-        JsonReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->
-            reader.beginObject()
-            while (reader.hasNext()) {
-                if (reader.nextName() == "current_weather") {
-                    return extraerValoresClima(reader)
-                } else {
-                    reader.skipValue()
-                }
-            }
-            reader.endObject()
-        }
-        return null
-    }
-
-    private fun extraerValoresClima(reader: JsonReader): Pair<Int, Int>? {
-        // temp nullable: si la respuesta trae el objeto current_weather pero SIN campo
-        // "temperature" (parcial/malformada), devolvemos null en vez de un 0 °C que se
-        // trataría como lectura válida y se cachearía. weathercode sí tolera ausencia (0 =
-        // despejado), porque open-meteo siempre lo incluye junto a la temperatura.
-        var temp: Int? = null
-        var code = 0
-        reader.beginObject()
-        while (reader.hasNext()) {
-            when (reader.nextName()) {
-                // Math.round (no toInt): toInt trunca hacia cero → 20.7 °C se mostraba como
-                // 20°, y en negativos -3.6 °C como -3° (debería ser -4°). Redondear al grado
-                // más cercano corrige hasta ~1° de sesgo en cada lectura.
-                "temperature" -> temp = try { Math.round(reader.nextDouble()).toInt() } catch (e: Exception) { null }
-                "weathercode" -> code = try { reader.nextInt() }            catch (e: Exception) { 0 }
-                else          -> reader.skipValue()
-            }
-        }
-        reader.endObject()
-        return temp?.let { Pair(it, code) }
     }
 
     private fun aplicarNuevoEstadoApi(tempCelsius: Int, newState: WeatherState) {
