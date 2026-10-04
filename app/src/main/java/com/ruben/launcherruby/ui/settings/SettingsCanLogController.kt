@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions
+import com.ruben.launcherruby.core.diagnostics.recording.RecordingTransitionCoordinator
 import com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording
 import com.ruben.launcherruby.core.diagnostics.recording.CombinedRecordingCoordinator
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
@@ -45,9 +47,10 @@ class SettingsCanLogController(
         // de frames. Por eso el paso CAN→FPS PRIMERO para y guarda el CAN en la carpeta elegida y
         // SOLO cuando termina de exportar arranca el registro FPS: nunca solapan (ver handoffCanToFps).
         tabBinding.btnStartCanLog.setOnClickListener {
+            if (DiagnosticRecordingTransitions.isBusy) return@setOnClickListener
             when {
                 CombinedDiagnosticRecording.ownsSession || PerfProbe.isActive -> requestStopWithPermission()
-                CanBusDiagnosticLogger.isAcceptingEvents -> handoffCanToFps(tabBinding) // CAN → FPS
+                CanBusDiagnosticLogger.isAcceptingEvents -> handoffCanToFps() // CAN → FPS
                 FrameMetricsLogger.isActive -> requestStopWithPermission()              // FPS → Ninguno
                 else -> {                                                               // Ninguno → CAN
                     CanBusDiagnosticLogger.startSession(context)
@@ -113,19 +116,12 @@ class SettingsCanLogController(
      * coincide con la medición de frames. En API 28 sin carpeta SAF hace falta permiso de escritura;
      * en ese caso se delega en la parada con permiso y el FPS se arranca con otro toque.
      */
-    private fun handoffCanToFps(tabBinding: TabGeneralHealthBinding) {
+    private fun handoffCanToFps() {
         if (CanBusDiagnosticLogger.requiresLegacyWritePermission(context)) {
             requestStopWithPermission()
             return
         }
-        CanBusDiagnosticLogger.stopSession(silent = true, reason = "fps_handoff", onExport = { ok ->
-            FrameMetricsLogger.start(context)
-            updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
-            AlertUtils.show(
-                context,
-                if (ok) "CAN guardado — midiendo FPS por apartado" else "CAN con error al guardar — midiendo FPS"
-            )
-        })
+        DiagnosticRecordingTransitions.request(context, RecordingTransitionCoordinator.Target.FPS)
     }
 
     fun updateCanLogState(
@@ -135,8 +131,8 @@ class SettingsCanLogController(
         val fpsActive = FrameMetricsLogger.isActive
         val combined = CombinedDiagnosticRecording.state.value
         val perfActive = PerfProbe.isActive
-        val running = state.active || fpsActive || perfActive || combined.owned
-        val canClosing = state.active && !CanBusDiagnosticLogger.isAcceptingEvents
+        val running = state.active || fpsActive || perfActive || combined.owned || DiagnosticRecordingTransitions.isBusy
+        val canClosing = (state.active && !CanBusDiagnosticLogger.isAcceptingEvents) || DiagnosticRecordingTransitions.isBusy
         tabBinding.rowCanLogValue.text = when {
             combined.owned -> when (combined.phase) {
                 CombinedRecordingCoordinator.Phase.STARTING -> "CAN + rendimiento: iniciando…"
@@ -152,7 +148,7 @@ class SettingsCanLogController(
         // El modo combinado conserva su dueño hasta que terminan ambos exportadores.
         tabBinding.btnStartCanLog.alpha = if (combined.owned || canClosing || PerfProbe.isExporting || FrameMetricsLogger.isExporting) DISABLED_ALPHA else ENABLED_ALPHA
         tabBinding.btnStartCanLog.isEnabled = !combined.owned && !canClosing && !PerfProbe.isExporting && !FrameMetricsLogger.isExporting
-        tabBinding.btnStartCombinedLog.isEnabled = !running && !CanBusDiagnosticLogger.isAcceptingEvents && !PerfProbe.isExporting && !FrameMetricsLogger.isExporting
+        tabBinding.btnStartCombinedLog.isEnabled = !running && !canClosing && !CanBusDiagnosticLogger.isAcceptingEvents && !PerfProbe.isExporting && !FrameMetricsLogger.isExporting
         tabBinding.btnStartCombinedLog.alpha = if (tabBinding.btnStartCombinedLog.isEnabled) ENABLED_ALPHA else DISABLED_ALPHA
         tabBinding.btnStopCanLog.alpha = if (running) ENABLED_ALPHA else DISABLED_ALPHA
         tabBinding.btnStopCanLog.isEnabled = running && combined.phase != CombinedRecordingCoordinator.Phase.STOPPING

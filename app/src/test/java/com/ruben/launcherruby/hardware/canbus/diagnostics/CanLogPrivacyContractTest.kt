@@ -60,7 +60,7 @@ class CanLogPrivacyContractTest {
         assertTrue(repository.contains("onError(\"network_${'$'}{e.javaClass.simpleName}\")"))
         assertTrue(repository.contains("onError(\"http_${'$'}{resp.code}\")"))
         assertTrue(source("ui/activities/SettingsActivity.kt").contains("reason = \"user_stop\""))
-        assertTrue(source("ui/activities/HomeActivity.kt").contains("reason = \"performance_handoff\""))
-        assertTrue(source("ui/settings/SettingsCanLogController.kt").contains("reason = \"fps_handoff\""))
+        assertTrue(source("core/diagnostics/recording/DiagnosticRecordingTransitions.kt").contains("reason = \"performance_handoff\""))
+        assertTrue(source("core/diagnostics/recording/DiagnosticRecordingTransitions.kt").contains("reason = \"fps_handoff\""))
     }
 }

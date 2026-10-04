@@ -612,6 +612,7 @@ class SettingsActivity : AppCompatActivity() {
      * detienen en el mismo punto. flushNow/stop son no-op si no estaban activos.
      */
     private fun detenerRegistrosCanYPerf() {
+        com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions.cancel()
         if (com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.ownsSession) {
             com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.stop()
             return

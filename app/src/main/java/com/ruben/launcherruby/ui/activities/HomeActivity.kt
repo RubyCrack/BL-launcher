@@ -119,6 +119,8 @@ import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingPolicy
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions
+import com.ruben.launcherruby.core.diagnostics.recording.RecordingTransitionCoordinator
 import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -378,10 +380,7 @@ class HomeActivity : AppCompatActivity() {
     // Cruise panel (mini-player de música del modo safety en Performance). Null salvo
     // cuando el binding activo es Performance. Ver HomeCruisePanelController.
     private var cruisePanel: com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController? = null
-    private var pendingCanToPerfAfterPermission = false
-    private var pendingCombinedStopAfterPermission = false
     private var diagnosticHomeToken = 0L
-    private var logHandoffInProgress = false
     private val musicControlsLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
     private val musicLayoutLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
     private val performanceSafetyController by lazy(LazyThreadSafetyMode.NONE) {
@@ -1857,6 +1856,7 @@ class HomeActivity : AppCompatActivity() {
                 launch { NavigationState.state.collectLatest { s -> navigationController.render(s) } }
                 launch { CanBusDiagnosticLogger.state.collectLatest { onCanBusLoggerStateChanged(it) } }
                 launch { CombinedDiagnosticRecording.state.collectLatest { performanceSafetyController.refresh() } }
+                launch { DiagnosticRecordingTransitions.state.collectLatest { performanceSafetyController.refresh() } }
             }
         }
         if (ui is Binding.Classic) {
@@ -2176,22 +2176,8 @@ class HomeActivity : AppCompatActivity() {
             }
             REQ_CAN_LOG_WRITE_STORAGE -> {
                 val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-                if (pendingCombinedStopAfterPermission) {
-                    pendingCombinedStopAfterPermission = false
-                    logHandoffInProgress = false
-                    if (granted) CombinedDiagnosticRecording.stop()
-                    else AlertUtils.show(this, "Registro activo: concede permiso o elige una carpeta para guardar")
-                    performanceSafetyController.refresh()
-                    return
-                }
-                if (granted && pendingCanToPerfAfterPermission) {
-                    pendingCanToPerfAfterPermission = false
-                    stopCanThenStartPerformance()
-                } else {
-                    pendingCanToPerfAfterPermission = false
-                    logHandoffInProgress = false
-                    AlertUtils.show(this, "No se pudo guardar el registro. Usa Elegir carpeta para guardar.")
-                }
+                DiagnosticRecordingTransitions.permissionResult(granted)
+                performanceSafetyController.refresh()
             }
         }
     }
@@ -2397,7 +2383,9 @@ class HomeActivity : AppCompatActivity() {
         when (DiagnosticRecordingPolicy.next(
             canActive = CanBusDiagnosticLogger.isAcceptingEvents,
             perfActive = com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.isActive,
-            handoffInProgress = logHandoffInProgress || PerfProbe.isExporting || FrameMetricsLogger.isExporting,
+            handoffInProgress = DiagnosticRecordingTransitions.isBusy ||
+                (CanBusDiagnosticLogger.state.value.active && !CanBusDiagnosticLogger.isAcceptingEvents) ||
+                PerfProbe.isExporting || FrameMetricsLogger.isExporting,
             combinedOwned = CombinedDiagnosticRecording.ownsSession
         )) {
             DiagnosticRecordingPolicy.Action.START_CAN -> {
@@ -2405,55 +2393,20 @@ class HomeActivity : AppCompatActivity() {
                 performanceSafetyController.onCanLog(true)
                 performanceSafetyController.refresh()
             }
-            DiagnosticRecordingPolicy.Action.STOP_CAN_THEN_START_PERF -> requestCanToPerformanceHandoff()
-            DiagnosticRecordingPolicy.Action.STOP_PERF -> stopPerformanceFromHome()
-            DiagnosticRecordingPolicy.Action.STOP_COMBINED -> requestCombinedStopFromHome()
+            DiagnosticRecordingPolicy.Action.STOP_CAN_THEN_START_PERF -> requestRecordingTransition(RecordingTransitionCoordinator.Target.PERFORMANCE)
+            DiagnosticRecordingPolicy.Action.STOP_PERF -> {
+                DiagnosticRecordingTransitions.stopPerformance(applicationContext)
+                performanceSafetyController.refresh()
+            }
+            DiagnosticRecordingPolicy.Action.STOP_COMBINED -> requestRecordingTransition(RecordingTransitionCoordinator.Target.STOP_COMBINED)
             DiagnosticRecordingPolicy.Action.IGNORE -> Unit
         }
     }
 
-    private fun requestCombinedStopFromHome() {
-        if (CanBusDiagnosticLogger.requiresLegacyWritePermission(applicationContext)) {
-            logHandoffInProgress = true
-            pendingCombinedStopAfterPermission = true
+    private fun requestRecordingTransition(target: RecordingTransitionCoordinator.Target) {
+        if (DiagnosticRecordingTransitions.request(applicationContext, target) ==
+            RecordingTransitionCoordinator.Result.REQUEST_PERMISSION) {
             requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_CAN_LOG_WRITE_STORAGE)
-        } else {
-            CombinedDiagnosticRecording.stop()
-            performanceSafetyController.refresh()
-        }
-    }
-
-    private fun requestCanToPerformanceHandoff() {
-        logHandoffInProgress = true
-        if (CanBusDiagnosticLogger.requiresLegacyWritePermission(applicationContext)) {
-            pendingCanToPerfAfterPermission = true
-            requestPermissions(
-                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                REQ_CAN_LOG_WRITE_STORAGE
-            )
-            return
-        }
-        stopCanThenStartPerformance()
-    }
-
-    private fun stopCanThenStartPerformance() {
-        val appCtx = applicationContext
-        CanBusDiagnosticLogger.stopSession(silent = true, reason = "performance_handoff", onExport = { canSaved ->
-            com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.start(appCtx)
-            logHandoffInProgress = false
-            if (!isDestroyed) performanceSafetyController.refresh()
-            AlertUtils.show(
-                appCtx,
-                if (canSaved) "CAN guardado — registro Performance iniciado"
-                else "CAN con error al guardar — registro Performance iniciado"
-            )
-        })
-    }
-
-    private fun stopPerformanceFromHome() {
-        val appCtx = applicationContext
-        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.stop(this) { saved ->
-            AlertUtils.show(appCtx, if (saved) "Performance guardado" else "No se pudo guardar Performance")
         }
         performanceSafetyController.refresh()
     }
