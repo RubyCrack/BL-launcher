@@ -21,12 +21,19 @@ import android.util.LruCache
  */
 object AppIconCache {
 
+    private const val MAX_CACHE_KB = 8 * 1024
+
     // 8 MB: sizeOf devuelve KB (ancho*alto*4 bytes ARGB_8888 / 1024). Tope conservador para 1 GB RAM.
-    private val cache = object : LruCache<String, Drawable>(8 * 1024) {
+    private val cache = object : LruCache<String, Drawable>(MAX_CACHE_KB) {
         override fun sizeOf(key: String, value: Drawable): Int {
             val w = value.intrinsicWidth.coerceAtLeast(1)
             val h = value.intrinsicHeight.coerceAtLeast(1)
-            return (w * h * 4) / 1024
+            // One KB holds 256 ARGB pixels. Round up so tiny/vector icons never have zero
+            // weight, and use Long so large intrinsic dimensions cannot overflow the budget.
+            val pixels = w.toLong() * h
+            // Oversized entries need only exceed the budget. Saturating here also prevents
+            // LruCache's Int total from overflowing when other icons are already retained.
+            return ((pixels + 255L) / 256L).coerceAtMost(MAX_CACHE_KB + 1L).toInt()
         }
     }
     private val lock = Any()
