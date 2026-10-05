@@ -5,6 +5,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,7 +54,7 @@ internal class HomeAlbumArtVisualEffectsController(
                 pendingDelivery = PaletteDelivery(canDeliver, onReady)
                 cachedPaletteDeliveryGeneration++
                 paletteJob?.cancel()
-                paletteJob = scope.launch {
+                val job = scope.launch(start = CoroutineStart.LAZY) {
                     try {
                         val result = runSafely(null) {
                             withContext(workerDispatcher) { produce() }
@@ -69,7 +70,9 @@ internal class HomeAlbumArtVisualEffectsController(
                                 paletteTicket = null
                                 paletteJob = null
                                 pendingDelivery = null
-                                if (latestDelivery?.canDeliver?.invoke() == true) {
+                                if (latestDelivery?.canDeliver?.invoke() == true &&
+                                    state.isCurrent(ticket)
+                                ) {
                                     latestDelivery.onReady(result)
                                 }
                             }
@@ -77,10 +80,14 @@ internal class HomeAlbumArtVisualEffectsController(
                     } finally {
                         if (paletteTicket === ticket) {
                             paletteJob = null
+                            paletteTicket = null
                             pendingDelivery = null
                         }
                     }
                 }
+                // Main.immediate may run callbacks before launch returns. Install ownership first.
+                paletteJob = job
+                job.start()
             }
 
             HomeAlbumArtPaletteRequest.Rejected -> Unit
@@ -129,7 +136,9 @@ internal class HomeAlbumArtVisualEffectsController(
         cancelPalette()
         val deliveryGeneration = ++cachedPaletteDeliveryGeneration
         scope.launch(deliveryDispatcher) {
-            if (!destroyed && deliveryGeneration == cachedPaletteDeliveryGeneration && canDeliver()) {
+            if (!destroyed && deliveryGeneration == cachedPaletteDeliveryGeneration &&
+                canDeliver() && !destroyed && deliveryGeneration == cachedPaletteDeliveryGeneration
+            ) {
                 onReady(result)
             }
         }

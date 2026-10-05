@@ -127,6 +127,62 @@ class HomeAlbumArtVisualEffectsControllerTest {
         assertEquals(listOf("first", "reentrant"), delivered)
     }
 
+    @Test fun immediateCallbackCannotOverwriteNewPendingJob() = runBlocking {
+        val controller = controller()
+        val release = CompletableDeferred<Unit>()
+        var extractions = 0
+        val delivered = mutableListOf<String>()
+        try {
+            controller.requestPalette(ArtworkIdentity(1, 1),
+                produce = { HomePaletteExtractor.Result(1, 2, null) }, canDeliver = { true }) {
+                controller.requestPalette(ArtworkIdentity(2, 1), produce = {
+                    extractions++
+                    release.await()
+                    HomePaletteExtractor.Result(3, 4, null)
+                }, canDeliver = { true }, onReady = { delivered += "second" })
+            }
+            controller.requestPalette(ArtworkIdentity(2, 1), produce = {
+                extractions++
+                HomePaletteExtractor.Result(3, 4, null)
+            }, canDeliver = { true }, onReady = { delivered += "latest" })
+            assertEquals(1, extractions)
+            assertTrue(delivered.isEmpty())
+            controller.onPause()
+            release.complete(Unit)
+            yield()
+            assertTrue(delivered.isEmpty())
+        } finally {
+            controller.onDestroy()
+            release.complete(Unit)
+        }
+    }
+
+    @Test fun predicateCannotPublishAfterRevokingLifecycleOrReplacingRequest() = runBlocking {
+        for (cached in listOf(false, true)) {
+            for (revoke in listOf("pause", "destroy", "replace")) {
+                val controller = controller()
+                val result = HomePaletteExtractor.Result(1, 2, null)
+                val delivered = mutableListOf<String>()
+                if (cached) {
+                    controller.requestPalette(ArtworkIdentity(1, 1), { result }, { true }) {}
+                    yield()
+                }
+                controller.requestPalette(ArtworkIdentity(1, 1), { result }, {
+                    when (revoke) {
+                        "pause" -> controller.onPause()
+                        "destroy" -> controller.onDestroy()
+                        "replace" -> controller.requestPalette(ArtworkIdentity(2, 1),
+                            { result }, { true }) { delivered += "fresh" }
+                    }
+                    true
+                }) { delivered += "stale" }
+                yield()
+                assertEquals(if (revoke == "replace") listOf("fresh") else emptyList<String>(), delivered)
+                controller.onDestroy()
+            }
+        }
+    }
+
     @Test fun changedBitmapGenerationReplacesPendingExtraction() = runBlocking {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
