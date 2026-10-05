@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.music
 
 import android.content.Context
+import android.widget.ImageView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.AppIconCache
@@ -73,12 +74,23 @@ private class AndroidHomeMusicAppIconPort(
     private val views: HomeViews
 ) : HomeMusicAppIconPort {
     private var job: Job? = null
+    private val defaultDockTint = views.btnMusic.imageTintList
+    private val defaultHeaderTint = views.imgAppActual?.imageTintList
 
     override fun renderCached(packageName: String): Boolean {
         val dockIcon = AppIconCache[packageName] ?: return false
-        views.imgAppActual?.setImageDrawable(AppIconCache[packageName])
-        views.btnMusic.setImageDrawable(dockIcon)
-        views.btnMusic.imageTintList = null
+        views.imgAppActual?.apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            imageTintList = null
+            clearColorFilter()
+            setImageDrawable(AppIconCache[packageName])
+        }
+        views.btnMusic.apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            imageTintList = null
+            clearColorFilter()
+            setImageDrawable(dockIcon)
+        }
         return true
     }
 
@@ -97,6 +109,18 @@ private class AndroidHomeMusicAppIconPort(
     }
 
     override fun renderDefault() {
-        views.btnMusic.setImageResource(R.drawable.ic_music_note)
+        // Retire the previous app's logo in the metadata header as well as the dock.
+        views.imgAppActual?.apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            clearColorFilter()
+            imageTintList = defaultHeaderTint
+            setImageResource(R.drawable.ic_music_note)
+        }
+        views.btnMusic.apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            clearColorFilter()
+            imageTintList = defaultDockTint
+            setImageResource(R.drawable.ic_music_note)
+        }
     }
 }
