@@ -95,7 +95,13 @@ class HomeMusicBackdropController(
     }
 
     fun reapplyPresentation() {
-        if (backdropState.isShowing && displayedBackdrop != null && isArtworkPresentationEnabled()) {
+        if (!isArtworkPresentationEnabled()) {
+            // Dropping the image must also retire its identity and pending producer. Otherwise
+            // enabling artwork again can mistake a cleared backdrop for an already displayed one.
+            onFallback()
+            return
+        }
+        if (backdropState.isShowing && displayedBackdrop != null) {
             showBackdrop(displayedBackdrop!!, allowCrossfade = false)
         } else {
             showFallback()

@@ -11,6 +11,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.views.BlurOperationHandle
+import kotlinx.coroutines.Job
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,6 +96,28 @@ class HomeMusicBackdropRenderingTest {
         f.controller.onTrimMemory()
         f.controller.onResume()
         assertEquals(1, f.image.bitmapWrites)
+    }
+
+    @Test fun disablingPresentationInvalidatesCurrentIdentityAndPendingWork() = withFixture { f ->
+        val bitmap = f.present()
+        val identity = ArtworkIdentity(System.identityHashCode(bitmap), bitmap.generationId)
+        val field = HomeMusicBackdropController::class.java.getDeclaredField("backdropState").apply { isAccessible = true }
+        val state = field.get(f.controller) as HomeMusicBackdropState
+        val pending = state.begin(ArtworkIdentity(123, 1))!!
+        val pendingJob = Job()
+        HomeMusicBackdropController::class.java.getDeclaredField("backdropOperation")
+            .apply { isAccessible = true }.set(f.controller, BlurOperationHandle(pendingJob))
+        f.style = MusicBackgroundStylePolicy.GRADIENT
+        f.controller.reapplyPresentation()
+        assertFalse(state.hasCurrent(identity))
+        assertFalse(state.isPending(pending))
+        assertTrue(pendingJob.isCancelled)
+        assertNull(f.image.drawable)
+        // Returning to artwork must allow a new request for the same cover.
+        f.style = MusicBackgroundStylePolicy.ARTWORK
+        val retried = state.begin(identity)
+        assertNotNull(retried)
+        assertTrue(state.complete(retried!!))
     }
 
     @Test fun disablingBackdropClearsItOnceAndRepeatedFallbackDoesNoDrawableWork() = withFixture { f ->
