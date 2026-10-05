@@ -75,7 +75,7 @@ import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceSafetyController
 import com.ruben.launcherruby.ui.home.dashboard.AndroidHomePerformanceSafetyRenderer
 import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
-import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedSourceCoordinator
+import com.ruben.launcherruby.ui.home.dashboard.HomeDashboardPresentation
 import com.ruben.launcherruby.ui.home.theme.HomeNightModeController
 import com.ruben.launcherruby.ui.home.theme.HomeGraphicsQualityStyler
 import com.ruben.launcherruby.ui.home.theme.HomeArtworkAccentPolicy
@@ -214,7 +214,7 @@ class HomeActivity : AppCompatActivity() {
     private var prefsRefreshedDuringResume = false
     private var graphicsPresentationInProgress = false
     private var classicDashboard: HomeClassicDashboardController? = null
-    private val classicSpeedSource = ClassicSpeedSourceCoordinator()
+    private var activeDashboard: HomeDashboardPresentation? = null
 
     // ── Variables Globales ──────────────────────────────────────────────────
     private val prefs: SharedPreferences by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
@@ -245,7 +245,7 @@ class HomeActivity : AppCompatActivity() {
                     ultimoReverseActive = it
                 }
             override fun beginResume() {
-                classicDashboard?.resume()
+                activeDashboard?.resume()
                 stagedStartupController.onResumed()
             }
             override fun resumeMap() { mapManager?.reanudar() }
@@ -519,9 +519,7 @@ class HomeActivity : AppCompatActivity() {
             lifecycleScope,
             isActivityDestroyed = { isDestroyed || isFinishing },
             updateSpeedText = {
-                classicSpeedSource.onGps(it).let { update ->
-                    if (update.shouldRender) classicDashboard?.renderSpeed(update.speedKmh)
-                }
+                classicDashboard?.onGpsSpeed(it)
                 views.txtVelocidad?.text = it
             },
             updateMapPosition = { loc ->
@@ -678,11 +676,9 @@ class HomeActivity : AppCompatActivity() {
             currentReading = { cacheRealTelemetryState?.let { NeedleSweepReading(it.rpm, it.speed ?: 0) } },
             isHostDestroyed = { isDestroyed || isFinishing },
             onCompleted = {
-                perfDashboard?.invalidateSpeedCache()
-                cardDashboard?.invalidateTelemetryCache()
+                activeDashboard?.invalidateTelemetryCache()
                 cacheRealTelemetryState?.let {
                     actualizarRpmVisual(it)
-                    perfDashboard?.onTelemetry(it)
                 } ?: aplicarValoresSweep(0, null)
             }
         )
@@ -1320,7 +1316,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        classicDashboard?.start()
+        activeDashboard?.start()
         stagedStartupController.onStarted()
         val mapInitializedNow = initializePendingMapIfSafe()
         if (!mapInitializedNow) mapManager?.iniciar()
@@ -1373,7 +1369,7 @@ class HomeActivity : AppCompatActivity() {
             updateMiniEqualizerMotion()
             DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
             views.tachoViewCard?.setMotionActive(false)
-            classicDashboard?.pause()
+            activeDashboard?.pause()
             radioWaveController.detener()
             vinylController.onPause()
             themeMotionController.onPause()
@@ -1401,11 +1397,7 @@ class HomeActivity : AppCompatActivity() {
         if (!::ui.isInitialized) return
         val dynamicMapZoom = profilePrefs.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, Prefs.Default.MAP_DYNAMIC_ZOOM)
         mapManager?.setZoomDinamico(dynamicMapZoom)
-        val root = when (val current = ui) {
-            is Binding.Classic -> current.b.root
-            is Binding.Card -> current.b.root
-            is Binding.Performance -> current.b.root
-        }
+        val root = activeDashboard?.root ?: return
         val quality = profilePrefs.getString(
             Prefs.Key.GRAPHICS_QUALITY,
             Prefs.Default.GRAPHICS_QUALITY
@@ -1606,7 +1598,7 @@ class HomeActivity : AppCompatActivity() {
         phoneCardController.stop()
         stagedStartupController.onPaused()
         musicManager.onHomeForegroundChanged(false)
-        classicDashboard?.pause()
+        activeDashboard?.pause()
         albumArtController.onPause()
         super.onPause()
         FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
@@ -1658,7 +1650,8 @@ class HomeActivity : AppCompatActivity() {
         performanceSafetyController.clear()
         profileSwitchController.close()
         nightModeController.clear()
-        classicDashboard?.destroy()
+        activeDashboard?.destroy()
+        activeDashboard = null
         classicDashboard = null
         super.onDestroy()
         // FIX-A4+M1: Cancelar animators INFINITE para liberar referencias a views.
@@ -1743,13 +1736,19 @@ class HomeActivity : AppCompatActivity() {
                 classicDashboard = null
                 cardDashboard = null
                 val b = u.b
-                perfDashboard = HomePerformanceDashboardController(b, views, tripComputer).also {
+                perfDashboard = HomePerformanceDashboardController(b, views, tripComputer,
+                    renderCruiseWeather = { cruisePanel?.onWeatherUi(it) }).also {
                     it.bindShell()
                     it.bindTripReset()
                 }
                 cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(b, musicManager, applicationContext).also { it.bind() }
 
             }
+        }
+        activeDashboard = when (ui) {
+            is Binding.Classic -> classicDashboard
+            is Binding.Card -> cardDashboard
+            is Binding.Performance -> perfDashboard
         }
     }
 
@@ -1922,7 +1921,6 @@ class HomeActivity : AppCompatActivity() {
             cacheRealTelemetryState = state
         } else {
             actualizarRpmVisual(state)
-            perfDashboard?.onTelemetry(state)
         }
 
         nightModeController.onLightsChanged(
@@ -1933,27 +1931,11 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun actualizarRpmVisual(state: TelemetryUiState) {
-        val ahora = android.os.SystemClock.uptimeMillis()
-        val telemetrySpeed = state.speed
-        classicSpeedSource.onTelemetry(telemetrySpeed).let { update ->
-            if (update.shouldRender) {
-                classicDashboard?.renderSpeed(update.speedKmh)
-            }
-        }
-
-        cardDashboard?.renderTelemetry(state, ahora)
-
-        perfDashboard?.renderTacho(state.rpm, ahora)
+        activeDashboard?.renderTelemetry(state, SystemClock.uptimeMillis())
     }
 
     private fun aplicarValoresSweep(rpm: Int, speed: Int?) {
-        val rpmText = rpm.toString()
-        val speedText = speed?.toString() ?: "--"
-
-        classicDashboard?.renderSpeed(speed)
-        if (cardDashboard != null) cardDashboard?.renderSweep(rpm, speed)
-        else views.txtVelocidad?.text = speedText
-        perfDashboard?.renderSweep(rpm, speed)
+        activeDashboard?.renderSweep(rpm, speed)
     }
 
     private fun actualizarEstadoTermicoPerformance(level: ThermalLevel, tempC: Int?) {
@@ -2008,9 +1990,7 @@ class HomeActivity : AppCompatActivity() {
         )
     }
     private fun onWeatherUiStateChanged(state: WeatherUiState) {
-        cruisePanel?.onWeatherUi(state)   // strip de tiempo del cruise panel (Performance)
-        classicDashboard?.renderWeather(state)
-        cardDashboard?.renderWeather(state)
+        activeDashboard?.renderWeather(state)
     }
 
     private fun onMusicStateChanged(state: MusicManager.MusicState) {

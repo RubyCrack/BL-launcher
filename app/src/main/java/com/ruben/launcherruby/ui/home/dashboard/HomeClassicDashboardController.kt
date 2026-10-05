@@ -11,6 +11,7 @@ import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.ui.home.music.MusicPanelContrastPolicy
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.WeatherUiState
+import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
 import com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource
 import com.ruben.launcherruby.hardware.canbus.state.ConsumptionValidation
@@ -21,7 +22,22 @@ class HomeClassicDashboardController(
     private val binding: ActivityHomeBinding,
     private val views: HomeViews,
     private val onWeatherRefresh: () -> Unit
-) {
+) : HomeDashboardPresentation {
+    override val root: View get() = binding.root
+    private val speedSource = ClassicSpeedSourceCoordinator()
+
+    override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
+        val update = speedSource.onTelemetry(state.speed)
+        if (update.shouldRender) renderSpeed(update.speedKmh)
+    }
+
+    fun onGpsSpeed(speedText: String) {
+        val update = speedSource.onGps(speedText)
+        if (update.shouldRender) renderSpeed(update.speedKmh)
+    }
+
+    override fun renderSweep(rpm: Int, speed: Int?) { renderSpeed(speed) }
+
     private val navigator = ClassicSettingsNavigator.from(context)
     private val volumeController = HomeMediaVolumeController(
         context = context,
@@ -143,7 +159,7 @@ class HomeClassicDashboardController(
         binding.classicSpeedCard.visibility = if (visible) View.VISIBLE else View.INVISIBLE
     }
 
-    fun renderWeather(state: WeatherUiState) {
+    override fun renderWeather(state: WeatherUiState) {
         binding.txtWeatherTemperature.text = state.tempStr
         binding.imgWeatherIcon.imageTintList = null
         binding.imgWeatherIcon.setImageResource(state.iconRes)
@@ -181,13 +197,13 @@ class HomeClassicDashboardController(
         binding.txtPhoneStatus.setTextColor(accent)
     }
 
-    fun start() {
+    override fun start() {
         binding.classicSpeedometer.setMotionActive(true)
         volumeController.start()
         connectivityController.start()
     }
 
-    fun resume() {
+    override fun resume() {
         binding.classicSpeedometer.setMotionActive(true)
         volumeController.start()
         volumeController.refresh()
@@ -195,13 +211,13 @@ class HomeClassicDashboardController(
         connectivityController.refresh()
     }
 
-    fun pause() {
+    override fun pause() {
         binding.classicSpeedometer.setMotionActive(false)
         volumeController.stop()
         connectivityController.stop()
     }
 
-    fun destroy() {
+    override fun destroy() {
         binding.classicSpeedometer.setMotionActive(false)
         binding.classicWeatherCard.setOnClickListener(null)
         binding.rowBluetooth.setOnClickListener(null)

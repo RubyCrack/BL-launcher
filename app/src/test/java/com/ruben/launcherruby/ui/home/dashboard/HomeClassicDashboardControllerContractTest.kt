@@ -26,10 +26,11 @@ class HomeClassicDashboardControllerContractTest {
     @Test
     fun activityDelegatesClassicOwnership() {
         assertTrue(activity.contains("HomeClassicDashboardController("))
-        assertTrue(activity.contains("classicDashboard?.renderSpeed("))
-        assertTrue(activity.contains("classicDashboard?.renderWeather("))
+        assertTrue(activity.contains("activeDashboard?.renderTelemetry("))
+        assertTrue(activity.contains("classicDashboard?.onGpsSpeed("))
+        assertTrue(activity.contains("activeDashboard?.renderWeather("))
         listOf("start()", "resume()", "pause()", "destroy()").forEach {
-            assertTrue("Missing Classic lifecycle $it", activity.contains("classicDashboard?.$it"))
+            assertTrue("Missing Classic lifecycle $it", activity.contains("activeDashboard?.$it"))
         }
         assertFalse(activity.contains("classicUi?.txtRpm"))
         assertFalse(activity.contains("classicUi?.cardRpmMap"))

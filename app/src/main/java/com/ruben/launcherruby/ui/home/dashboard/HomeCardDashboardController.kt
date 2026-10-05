@@ -17,7 +17,8 @@ class HomeCardDashboardController(
     private val onMapZoomOut: () -> Unit,
     private val onMapVolume: () -> Unit,
     private val onMapCenter: () -> Unit
-) {
+) : HomeDashboardPresentation {
+    override val root: View get() = binding.root
     private var mapContentInflated = false
     private var mapSurfaceEnabled = true
     private var cachedRpmText: String? = null
@@ -121,7 +122,7 @@ class HomeCardDashboardController(
         }
     }
 
-    fun renderWeather(state: WeatherUiState) {
+    override fun renderWeather(state: WeatherUiState) {
         weatherState = state
         // WeatherManager already selects CAN/API/cache and the display unit for the dock.
         binding.txtTiempoDock.text = state.textoCorto
@@ -146,7 +147,7 @@ class HomeCardDashboardController(
         )
     }
 
-    fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
+    override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
         if (state.rpmText != cachedRpmText) {
             binding.txtRpmCard.text = state.rpmText
             cachedRpmText = state.rpmText
@@ -161,7 +162,7 @@ class HomeCardDashboardController(
         }
     }
 
-    fun renderSweep(rpm: Int, speed: Int?) {
+    override fun renderSweep(rpm: Int, speed: Int?) {
         binding.txtRpmCard.text = rpm.toString()
         binding.tachoViewCard.setRpm(rpm)
         views.txtVelocidad?.text = speed?.toString() ?: "--"
@@ -173,7 +174,7 @@ class HomeCardDashboardController(
         binding.txtRpmCard.visibility = if (active) View.GONE else View.VISIBLE
     }
 
-    fun invalidateTelemetryCache() {
+    override fun invalidateTelemetryCache() {
         cachedRpmText = null
         cachedRpmBorderColor = null
         lastTachoUpdateMs = 0L

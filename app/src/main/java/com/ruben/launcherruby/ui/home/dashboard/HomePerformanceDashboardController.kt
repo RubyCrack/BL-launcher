@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import android.view.View
+import com.ruben.launcherruby.ui.home.WeatherUiState
 import androidx.core.graphics.toColorInt
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.LauncherEventBus
@@ -13,8 +15,19 @@ import com.ruben.launcherruby.ui.home.telemetry.TripComputer
 class HomePerformanceDashboardController(
     private val binding: ActivityHomePerformanceBinding,
     private val views: HomeViews,
-    private val tripComputer: TripComputer
-) {
+    private val tripComputer: TripComputer,
+    private val renderCruiseWeather: (WeatherUiState) -> Unit = {}
+) : HomeDashboardPresentation {
+    override val root: View get() = binding.root
+
+    override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
+        renderTacho(state.rpm, nowMs)
+        onTelemetry(state)
+    }
+
+    override fun renderWeather(state: WeatherUiState) = renderCruiseWeather(state)
+    override fun invalidateTelemetryCache() = invalidateSpeedCache()
+
     private var lastTachoUpdateMs = 0L
 
     // Dirty-check caches: evitan relayout por tick cuando el texto no cambia.
@@ -60,7 +73,7 @@ class HomePerformanceDashboardController(
         lastTachoUpdateMs = nowMs
     }
 
-    fun renderSweep(rpm: Int, speed: Int?) {
+    override fun renderSweep(rpm: Int, speed: Int?) {
         binding.tachoViewPerformance.setRpm(rpm)
         binding.txtRpmPerf.text = rpm.toString()
         binding.txtVelocidadPerf.text = speed?.toString() ?: "--"

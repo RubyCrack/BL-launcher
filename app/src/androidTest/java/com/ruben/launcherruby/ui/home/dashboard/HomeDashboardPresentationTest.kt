@@ -1,0 +1,101 @@
+package com.ruben.launcherruby.ui.home.dashboard
+
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
+import android.view.View
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.lifecycleScope
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.databinding.ActivityHomeBinding
+import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.TelemetryUiState
+import com.ruben.launcherruby.ui.home.WeatherUiState
+import com.ruben.launcherruby.ui.views.ClassicSpeedometerView
+import kotlinx.coroutines.cancel
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class HomeDashboardPresentationTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun homePresentationCallbacksReachOnlySelectedOwnerAndKeepPayloads() = instrumentation.runOnMainSync {
+        // Exercise the real presentation entry points without starting shared hardware services.
+        val home = HomeActivity()
+        val active = HomeActivity::class.java.getDeclaredField("activeDashboard").apply { isAccessible = true }
+        val owners = List(3) { RecordingDashboard(View(instrumentation.targetContext)) }
+        val telemetry = TelemetryUiState(rpm = 1800, speed = 42)
+        val weather = WeatherUiState(tempStr = "15°", sourceLabel = "CAN")
+        owners.forEachIndexed { selected, owner ->
+            val before = owners.map { it.telemetryCalls to it.weatherCalls }
+            active.set(home, owner)
+            invoke(home, "actualizarRpmVisual", arrayOf(TelemetryUiState::class.java), telemetry)
+            invoke(home, "onWeatherUiStateChanged", arrayOf(WeatherUiState::class.java), weather)
+            invoke(home, "aplicarValoresSweep", arrayOf(Int::class.javaPrimitiveType!!, Int::class.javaObjectType), 3200, null)
+            assertSame(telemetry, owner.lastTelemetry)
+            assertSame(weather, owner.lastWeather)
+            assertEquals(3200 to null, owner.lastSweep)
+            owners.forEachIndexed { index, other ->
+                val expectedDelta = if (index == selected) 1 else 0
+                assertEquals(before[index].first + expectedDelta, other.telemetryCalls)
+                assertEquals(before[index].second + expectedDelta, other.weatherCalls)
+            }
+        }
+        active.set(home, null)
+        invoke(home, "onWeatherUiStateChanged", arrayOf(WeatherUiState::class.java), weather)
+    }
+
+    @Test fun classicOwnsGpsCanPriorityIncludingValidZeroAndGpsFallback() = instrumentation.runOnMainSync {
+        val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_LauncherRuby)
+        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
+        val owner = TestOwner()
+        val controller = HomeClassicDashboardController(context, owner.lifecycleScope, binding, HomeViews()) {}
+        val presentation: HomeDashboardPresentation = controller
+        try {
+            controller.bindShell()
+            assertSame(binding.root, presentation.root)
+            controller.onGpsSpeed("20")
+            assertEquals("20", speed(binding.classicSpeedometer))
+            presentation.renderTelemetry(TelemetryUiState(speed = 0), 100L)
+            controller.onGpsSpeed("40")
+            assertEquals("0", speed(binding.classicSpeedometer))
+            presentation.renderTelemetry(TelemetryUiState(speed = null), 200L)
+            assertEquals("40", speed(binding.classicSpeedometer))
+            presentation.renderSweep(3000, 90)
+            assertEquals("90", speed(binding.classicSpeedometer))
+            presentation.renderTelemetry(TelemetryUiState(speed = 42), 300L)
+            assertEquals("42", speed(binding.classicSpeedometer))
+        } finally {
+            presentation.destroy()
+            owner.lifecycleScope.cancel()
+        }
+    }
+
+    private fun speed(view: ClassicSpeedometerView): String =
+        (ClassicSpeedometerView::class.java.getDeclaredField("state").apply { isAccessible = true }
+            .get(view) as ClassicSpeedometerState).displayText
+
+    private fun invoke(home: HomeActivity, name: String, types: Array<Class<*>>, vararg values: Any?) {
+        HomeActivity::class.java.getDeclaredMethod(name, *types).apply { isAccessible = true }.invoke(home, *values)
+    }
+
+    private class RecordingDashboard(override val root: View) : HomeDashboardPresentation {
+        var telemetryCalls = 0
+        var weatherCalls = 0
+        var lastTelemetry: TelemetryUiState? = null
+        var lastWeather: WeatherUiState? = null
+        var lastSweep: Pair<Int, Int?>? = null
+        override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) { telemetryCalls++; lastTelemetry = state }
+        override fun renderWeather(state: WeatherUiState) { weatherCalls++; lastWeather = state }
+        override fun renderSweep(rpm: Int, speed: Int?) { lastSweep = rpm to speed }
+    }
+    private class TestOwner : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+    }
+}
