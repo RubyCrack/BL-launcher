@@ -27,8 +27,8 @@ import com.ruben.launcherruby.ui.home.HomeViews
  *
  * Extraído de HomeActivity (paso 3 del troceado) para aislar la publicación y presentación de
  * carátula. El trabajo/cache de Palette pertenece a [HomeAlbumArtVisualEffectsController],
- * el backdrop a [HomeMusicBackdropController] y la liberación global a
- * [HomeMusicBlurResourceOwner].
+ * la aplicación de colores a [HomeArtworkPaletteController], el backdrop a
+ * [HomeMusicBackdropController] y la liberación global a [HomeMusicBlurResourceOwner].
  *
  * Entrada pública:
  *   - [onMusicPublication]: llamar desde el collector de artworkPublicationFlow.
@@ -39,7 +39,7 @@ import com.ruben.launcherruby.ui.home.HomeViews
  */
 class HomeAlbumArtController(
     context: Context,
-    private val lifecycleScope: LifecycleCoroutineScope,
+    lifecycleScope: LifecycleCoroutineScope,
     private val prefsCache: HomePrefsCache,
     private val profilePrefs: ProfilePrefsManager,
     private val views: HomeViews,
@@ -48,13 +48,13 @@ class HomeAlbumArtController(
     private val fmTunerActive: () -> Boolean,
     private val isActivityDestroyed: () -> Boolean,
     private val onApplyTheme: () -> Unit,
-    private val onApplyCanvasMode: () -> Unit,
-    private val onApplyProgressColor: (Int) -> Unit,
-    private val onSyncLeds: (Int?) -> Unit,
-    private val accentColor: () -> Int,
-    private val onArtworkThemeColorsChanged: (dominantColor: Int?, vibrantColor: Int?) -> Unit = { _, _ -> },
+    onApplyCanvasMode: () -> Unit,
+    onApplyProgressColor: (Int) -> Unit,
+    onSyncLeds: (Int?) -> Unit,
+    accentColor: () -> Int,
+    onArtworkThemeColorsChanged: (dominantColor: Int?, vibrantColor: Int?) -> Unit = { _, _ -> },
     private val decorativeEffectsAllowed: () -> Boolean = { true },
-    private val backdropTransitionAllowed: () -> Boolean = { true }
+    backdropTransitionAllowed: () -> Boolean = { true }
 ) {
     private val appContext = context.applicationContext
     private val asyncCoordinator = HomeAlbumArtAsyncCoordinator.create(
@@ -80,7 +80,6 @@ class HomeAlbumArtController(
     )
     private val backdropController = HomeMusicBackdropController(
         context = appContext,
-        lifecycleScope = lifecycleScope,
         views = views,
         animatedBackgroundMode = { prefsCache.animatedBgMode },
         backgroundStyle = { prefsCache.musicBackgroundStyle },

@@ -6,7 +6,6 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.TransitionDrawable
 import android.view.View
 import android.widget.ImageView
-import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.ui.home.HomeViews
@@ -17,7 +16,6 @@ import kotlinx.coroutines.withContext
 
 class HomeMusicBackdropController(
     context: Context,
-    private val lifecycleScope: LifecycleCoroutineScope,
     private val views: HomeViews,
     private val animatedBackgroundMode: () -> Int,
     private val backgroundStyle: () -> String,

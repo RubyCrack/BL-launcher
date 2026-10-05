@@ -7,15 +7,10 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.TransitionDrawable
 import android.view.View
 import android.widget.ImageView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.ui.home.HomeViews
-import kotlinx.coroutines.cancel
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,10 +18,6 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HomeMusicBackdropRenderingTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private class Owner : LifecycleOwner {
-        private val registry = LifecycleRegistry(this)
-        override val lifecycle: Lifecycle get() = registry
-    }
     private class RecordingImageView(context: Context) : ImageView(context) {
         var bitmapWrites = 0
         var clears = 0
@@ -41,12 +32,11 @@ class HomeMusicBackdropRenderingTest {
     }
     private class Fixture {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val owner = Owner()
         val image = RecordingImageView(context)
         val views = HomeViews().apply { musicAlbumBackdrop = image }
         var mode = Prefs.BG_MODE_MUSIC
         var style = MusicBackgroundStylePolicy.ARTWORK
-        val controller = HomeMusicBackdropController(context, owner.lifecycleScope, views,
+        val controller = HomeMusicBackdropController(context, views,
             { mode }, { style }, { false })
         val bitmaps = mutableListOf<Bitmap>()
         fun present(crossfade: Boolean = false): Bitmap {
@@ -62,7 +52,6 @@ class HomeMusicBackdropRenderingTest {
         }
         fun cleanup() {
             controller.onDestroy()
-            owner.lifecycleScope.cancel()
             bitmaps.forEach { it.recycle() }
         }
     }

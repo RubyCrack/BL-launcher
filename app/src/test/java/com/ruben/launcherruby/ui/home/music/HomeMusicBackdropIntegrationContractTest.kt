@@ -25,7 +25,6 @@ class HomeMusicBackdropIntegrationContractTest {
     @Test
     fun albumControllerOwnsBackdropWithTaskInterfaces() {
         assertTrue(albumController.contains("private val backdropController = HomeMusicBackdropController("))
-        assertTrue(albumController.contains("lifecycleScope = lifecycleScope"))
         assertTrue(albumController.contains("views = views"))
         assertTrue(albumController.contains("animatedBackgroundMode = { prefsCache.animatedBgMode }"))
         assertTrue(albumController.contains("backgroundStyle = { prefsCache.musicBackgroundStyle }"))
