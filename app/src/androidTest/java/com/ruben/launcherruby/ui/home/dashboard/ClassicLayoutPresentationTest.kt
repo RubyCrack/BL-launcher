@@ -92,7 +92,14 @@ class ClassicLayoutPresentationTest {
                                 for (view in listOf(b.imgWeatherIcon, b.txtWeatherTemperature, b.txtWeatherCity, b.txtWeatherSource, b.txtWeatherDescription)) {
                                     assertTrue("Weather child outside card: ${view.id}", cards[1].contains(bounds(b.root, view)))
                                 }
-                                assertTrue(b.txtWeatherTemperature.textSize / f.context.resources.displayMetrics.scaledDensity >= 30f)
+                                assertTrue(b.txtWeatherTemperature.textSize / f.context.resources.displayMetrics.scaledDensity >= 34f)
+                                val hero = b.imgWeatherIcon.parent as View
+                                assertTrue(abs(bounds(b.root, hero).centerX() - cards[1].centerX()) <= 2)
+                                assertEquals((58 * f.context.resources.displayMetrics.density).toInt(), b.imgWeatherIcon.width)
+                                val icon = bounds(b.root, b.imgWeatherIcon)
+                                val temperature = bounds(b.root, b.txtWeatherTemperature)
+                                assertEquals((8 * f.context.resources.displayMetrics.density).toInt(), temperature.left - icon.right)
+                                assertTrue(abs(icon.centerY() - temperature.centerY()) <= 1)
                                 assertTrue(bounds(b.root, b.txtWeatherCity).top >= bounds(b.root, b.txtWeatherTemperature).bottom)
                                 assertTrue(bounds(b.root, b.txtWeatherSource).top >= bounds(b.root, b.txtWeatherCity).bottom)
                                 for (text in listOf(b.txtClockMap, b.txtWeatherTemperature, b.txtWeatherCity, b.txtWeatherSource, b.txtWeatherDescription)) {

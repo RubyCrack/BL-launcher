@@ -913,38 +913,39 @@
                 android:gravity="center"
                 android:orientation="vertical"
                 android:paddingHorizontal="12dp"
-                android:paddingVertical="10dp">
+                android:paddingVertical="8dp">
 
                 <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="56dp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="64dp"
+                    android:layout_gravity="center_horizontal"
                     android:gravity="center"
                     android:orientation="horizontal">
 
                     <ImageView
                         android:id="@+id/imgWeatherIcon"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
                         android:contentDescription="Icono de clima"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_weather_sunny" />
 
                     <TextView
                         android:id="@+id/txtWeatherTemperature"
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="match_parent"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
+                        android:maxWidth="92dp"
+                        android:layout_marginStart="8dp"
                         android:autoSizeTextType="uniform"
-                        android:autoSizeMinTextSize="30sp"
-                        android:autoSizeMaxTextSize="46sp"
+                        android:autoSizeMinTextSize="34sp"
+                        android:autoSizeMaxTextSize="54sp"
                         android:autoSizeStepGranularity="2sp"
                         android:fontFamily="sans-serif-condensed"
                         android:gravity="center"
                         android:includeFontPadding="false"
                         android:maxLines="1"
                         android:textColor="@color/classic_text_primary"
-                        android:textSize="46sp"
+                        android:textSize="54sp"
                         android:textStyle="bold"
                         tools:text="18°" />
                 </LinearLayout>
@@ -953,13 +954,13 @@
                     android:id="@+id/txtWeatherCity"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="4dp"
                     android:ellipsize="end"
                     android:gravity="center"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_text_primary"
-                    android:textSize="16sp"
+                    android:textSize="20sp"
                     android:textStyle="bold"
                     tools:text="Madrid" />
 
@@ -967,14 +968,14 @@
                     android:id="@+id/txtWeatherSource"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="4dp"
                     android:background="@drawable/bg_classic_pill_badge"
                     android:gravity="center"
                     android:includeFontPadding="false"
                     android:paddingHorizontal="8dp"
                     android:paddingVertical="3dp"
                     android:textColor="@color/classic_text_secondary"
-                    android:textSize="12sp"
+                    android:textSize="14sp"
                     android:textStyle="bold"
                     tools:text="CAN/CACHE" />
 
@@ -982,13 +983,13 @@
                     android:id="@+id/txtWeatherDescription"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="4dp"
                     android:ellipsize="end"
                     android:gravity="center"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_text_secondary"
-                    android:textSize="13sp"
+                    android:textSize="16sp"
                     tools:text="Lluvia" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
