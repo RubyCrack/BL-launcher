@@ -62,10 +62,6 @@ class HomeAlbumArtController(
         scope = lifecycleScope
     )
 
-    private var dynamicMusicPaletteApplied = false
-    private var hasReportedArtworkDominantColor = false
-    private var reportedArtworkDominantColor: Int? = null
-    private var reportedArtworkVibrantColor: Int? = null
     private var suppressedArtworkAccentIdentity: ArtworkIdentity? = null
     private var hasVisibleAlbumArt = false
     private val handoffState = HomeAlbumArtHandoffState()
@@ -91,6 +87,21 @@ class HomeAlbumArtController(
         isActivityDestroyed = isActivityDestroyed,
         transitionAllowed = backdropTransitionAllowed
     )
+    private val paletteController = HomeArtworkPaletteController(
+        views = views,
+        animatedBackgroundMode = { prefsCache.animatedBgMode },
+        globalDynamicBackground = { prefsCache.globalDynamicBackground },
+        wallpaperActive = { LauncherBackgrounds.isWallpaperActive(profilePrefs) },
+        isActivityDestroyed = isActivityDestroyed,
+        onApplyTheme = onApplyTheme,
+        onApplyCanvasMode = onApplyCanvasMode,
+        onApplyProgressColor = onApplyProgressColor,
+        onSyncLeds = onSyncLeds,
+        accentColor = accentColor,
+        onArtworkThemeColorsChanged = onArtworkThemeColorsChanged,
+        decorativeEffectsAllowed = decorativeEffectsAllowed,
+        reapplyBackdrop = backdropController::reapplyPresentation
+    )
     private val presentationLifecycle = HomeMusicPresentationLifecycleState()
     private val backdropRefreshState = HomeMusicBackdropRefreshState()
     private val visualEffectsController = HomeAlbumArtVisualEffectsController(
@@ -113,24 +124,24 @@ class HomeAlbumArtController(
             canvasEnabled = prefsCache.musicCanvasBackground
         ) &&
             latestPublication.state.esCaratulaParaPalette &&
-            dynamicMusicPaletteApplied &&
+            paletteController.dynamicMusicPaletteApplied &&
             prefsCache.motion.canvas
 
     fun clearDynamicPalette() {
-        dynamicMusicPaletteApplied = false
-        clearArtworkDominantColor()
+        paletteController.resetDynamicPalette()
+        paletteController.clearArtworkThemeColors()
         backdropController.reapplyPresentation()
     }
 
     /** Clears the dashboard accent when its graphics or animated-background mode changes. */
     fun clearArtworkThemeColor() {
-        clearArtworkDominantColor()
+        paletteController.clearArtworkThemeColors()
     }
 
     /** Keeps the selected theme visible until the current track supplies different artwork. */
     fun suppressArtworkThemeColorForCurrentArtwork() {
         suppressedArtworkAccentIdentity = currentRealArtwork()?.let(::artworkIdentity)
-        clearArtworkDominantColor()
+        paletteController.clearArtworkThemeColors()
     }
 
     fun onMusicPublication(publication: MusicArtworkPublication) {
@@ -147,7 +158,7 @@ class HomeAlbumArtController(
             renderSignature = renderSignature
         ) ?: return
         if (!publication.state.esCaratulaParaPalette || publication.artwork == null) {
-            clearArtworkDominantColor()
+            paletteController.clearArtworkThemeColors()
         }
         if (transition.isReplay) {
             latestPublication = publication
@@ -162,7 +173,7 @@ class HomeAlbumArtController(
         }
         if (transition.keyChanged || transition.trackChanged) {
             // Avoid carrying the previous song's accent while a new cover is loading.
-            clearArtworkDominantColor()
+            paletteController.clearArtworkThemeColors()
         }
         latestPublication = publication
         currentPublicationToken = transition.token
@@ -357,15 +368,15 @@ class HomeAlbumArtController(
     fun onTrimMemory() {
         asyncCoordinator.onTrimMemory()
         blurResourceOwner.onUiHidden()
-        dynamicMusicPaletteApplied = false
+        paletteController.resetDynamicPalette()
         suppressedArtworkAccentIdentity = null
-        clearArtworkDominantColor()
+        paletteController.clearArtworkThemeColors()
     }
 
     fun onLowMemory() {
         blurResourceOwner.onLowMemory()
         suppressedArtworkAccentIdentity = null
-        clearArtworkDominantColor()
+        paletteController.clearArtworkThemeColors()
     }
 
     fun reevaluateBackdropTransition() {
@@ -385,7 +396,7 @@ class HomeAlbumArtController(
     ) {
         if (!handoffState.isCurrent(token)) return
         if (!isRealArtwork || !state.esCaratulaParaPalette) {
-            clearArtworkDominantColor()
+            paletteController.clearArtworkThemeColors()
         }
         val incomingArtworkIdentity = artworkIdentity(bitmap)
         if (suppressedArtworkAccentIdentity != null &&
@@ -417,7 +428,7 @@ class HomeAlbumArtController(
                 aplicarFondoDinamico(bitmap)
             } else {
                 visualEffectsController.cancelPalette()
-                dynamicMusicPaletteApplied = false
+                paletteController.resetDynamicPalette()
                 views.animatedBackground?.visibility =
                     if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
                 onApplyTheme()
@@ -500,7 +511,7 @@ class HomeAlbumArtController(
         visibleArtworkOwnership = HomeAlbumArtOwnership.RADIO
         lastRenderedArtwork = null
         visualEffectsController.cancelPalette()
-        dynamicMusicPaletteApplied = false
+        paletteController.resetDynamicPalette()
         if (icon != null) {
             views.imgAlbum?.setImageDrawable(icon)
         } else {
@@ -550,7 +561,7 @@ class HomeAlbumArtController(
         lastRenderedArtwork = null
         fallbackLifecycle.clear()
         visualEffectsController.cancelPalette()
-        dynamicMusicPaletteApplied = false
+        paletteController.resetDynamicPalette()
         views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
         views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         onApplyTheme()
@@ -565,7 +576,7 @@ class HomeAlbumArtController(
         lastRenderedArtwork = null
         fallbackLifecycle.clear()
         visualEffectsController.cancelPalette()
-        dynamicMusicPaletteApplied = false
+        paletteController.resetDynamicPalette()
         views.imgAlbum?.setImageDrawable(null)
         views.animatedBackground?.visibility =
             if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
@@ -649,40 +660,7 @@ class HomeAlbumArtController(
     )
 
     private fun aplicarPaletteResult(result: HomePaletteExtractor.Result) {
-        if (isActivityDestroyed()) return
-        val mode = prefsCache.animatedBgMode
-        
-        views.animatedBackground?.visibility = if (mode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
-        
-        if (mode == Prefs.BG_MODE_MUSIC) {
-            dynamicMusicPaletteApplied = true
-            val acceptedRealArtwork = hasAcceptedRealArtworkForPalette()
-            reportArtworkThemeColors(
-                dominantColor = result.dominantColor.takeIf { acceptedRealArtwork },
-                vibrantColor = result.vibrantSwatchColor.takeIf { acceptedRealArtwork }
-            )
-            onApplyCanvasMode()
-            views.animatedBackground?.setColores(result.vibrant, result.dimmed)
-            // Con wallpaper activo, no tintamos backgroundGradient con el color del álbum: mantenemos
-            // la foto + scrim. El gradiente animado del panel musical sí refleja el álbum.
-            if (prefsCache.globalDynamicBackground && !LauncherBackgrounds.isWallpaperActive(profilePrefs)) {
-                views.backgroundGradient?.setColorFilter(result.dimmed, android.graphics.PorterDuff.Mode.MULTIPLY)
-            } else {
-                views.backgroundGradient?.clearColorFilter()
-            }
-            onApplyProgressColor(result.vibrant)
-            views.radioWaveView?.setColor(result.vibrant)
-            if (decorativeEffectsAllowed()) onSyncLeds(result.led)
-        } else {
-            dynamicMusicPaletteApplied = false
-            clearArtworkDominantColor()
-            onApplyTheme()
-            val themeColor = accentColor()
-            onApplyProgressColor(themeColor)
-            views.radioWaveView?.setColor(themeColor)
-            if (decorativeEffectsAllowed()) onSyncLeds(themeColor)
-        }
-        backdropController.reapplyPresentation()
+        paletteController.apply(result, acceptedRealArtwork = hasAcceptedRealArtworkForPalette())
     }
 
     private fun hasAcceptedRealArtworkForPalette(): Boolean {
@@ -693,26 +671,6 @@ class HomeAlbumArtController(
             rendered.key == snapshotKeyFor(latestPublication) &&
             visibleArtworkOwnership == HomeAlbumArtOwnership.MUSIC &&
             artworkIdentity(currentArtwork) != suppressedArtworkAccentIdentity
-    }
-
-    private fun reportArtworkThemeColors(dominantColor: Int?, vibrantColor: Int?) {
-        if (hasReportedArtworkDominantColor &&
-            reportedArtworkDominantColor == dominantColor &&
-            reportedArtworkVibrantColor == vibrantColor
-        ) return
-        hasReportedArtworkDominantColor = true
-        reportedArtworkDominantColor = dominantColor
-        reportedArtworkVibrantColor = vibrantColor
-        onArtworkThemeColorsChanged(dominantColor, vibrantColor)
-    }
-
-    private fun clearArtworkDominantColor() {
-        val shouldNotify = hasReportedArtworkDominantColor &&
-            (reportedArtworkDominantColor != null || reportedArtworkVibrantColor != null)
-        hasReportedArtworkDominantColor = false
-        reportedArtworkDominantColor = null
-        reportedArtworkVibrantColor = null
-        if (shouldNotify) onArtworkThemeColorsChanged(null, null)
     }
 
     private data class RenderedArtwork(

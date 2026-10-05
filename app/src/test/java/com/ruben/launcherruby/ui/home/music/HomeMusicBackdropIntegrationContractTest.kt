@@ -9,6 +9,9 @@ class HomeMusicBackdropIntegrationContractTest {
     private val albumController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
     ).readText()
+    private val paletteController = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/music/HomeArtworkPaletteController.kt"
+    ).readText()
     private val homeActivity = File(
         "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
     ).readText()
@@ -111,7 +114,7 @@ class HomeMusicBackdropIntegrationContractTest {
 
     @Test
     fun paletteAndThemeWritesReapplyBackdropPresentationLast() {
-        val palette = kotlinBlock(albumController, "private fun aplicarPaletteResult(")
+        val palette = kotlinBlock(paletteController, "fun apply(")
         val resumePresentation = kotlinBlock(albumController, "fun reaplicarFondoMusicalActual()")
         val themeCompletion = kotlinBlock(albumController, "fun clearDynamicPalette()")
 
@@ -119,7 +122,7 @@ class HomeMusicBackdropIntegrationContractTest {
             palette,
             "views.animatedBackground?.visibility",
             "views.animatedBackground?.setColores",
-            "backdropController.reapplyPresentation()"
+            "reapplyBackdrop()"
         )
         assertInOrder(
             resumePresentation,
@@ -128,7 +131,7 @@ class HomeMusicBackdropIntegrationContractTest {
         )
         assertInOrder(
             themeCompletion,
-            "dynamicMusicPaletteApplied = false",
+            "paletteController.resetDynamicPalette()",
             "backdropController.reapplyPresentation()"
         )
     }

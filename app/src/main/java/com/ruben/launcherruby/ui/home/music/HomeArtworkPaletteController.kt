@@ -1,0 +1,88 @@
+package com.ruben.launcherruby.ui.home.music
+
+import android.view.View
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.ui.home.HomeViews
+
+/** Applies palette presentation; artwork acceptance and asynchronous freshness stay with the caller. */
+internal class HomeArtworkPaletteController(
+    private val views: HomeViews,
+    private val animatedBackgroundMode: () -> Int,
+    private val globalDynamicBackground: () -> Boolean,
+    private val wallpaperActive: () -> Boolean,
+    private val isActivityDestroyed: () -> Boolean,
+    private val onApplyTheme: () -> Unit,
+    private val onApplyCanvasMode: () -> Unit,
+    private val onApplyProgressColor: (Int) -> Unit,
+    private val onSyncLeds: (Int?) -> Unit,
+    private val accentColor: () -> Int,
+    private val onArtworkThemeColorsChanged: (Int?, Int?) -> Unit,
+    private val decorativeEffectsAllowed: () -> Boolean,
+    private val reapplyBackdrop: () -> Unit
+) {
+    var dynamicMusicPaletteApplied = false
+        private set
+    private var hasReportedArtworkDominantColor = false
+    private var reportedArtworkDominantColor: Int? = null
+    private var reportedArtworkVibrantColor: Int? = null
+
+    fun resetDynamicPalette() {
+        dynamicMusicPaletteApplied = false
+    }
+
+    fun apply(result: HomePaletteExtractor.Result, acceptedRealArtwork: Boolean) {
+        if (isActivityDestroyed()) return
+        val mode = animatedBackgroundMode()
+
+        views.animatedBackground?.visibility = if (mode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
+
+        if (mode == Prefs.BG_MODE_MUSIC) {
+            dynamicMusicPaletteApplied = true
+            reportArtworkThemeColors(
+                dominantColor = result.dominantColor.takeIf { acceptedRealArtwork },
+                vibrantColor = result.vibrantSwatchColor.takeIf { acceptedRealArtwork }
+            )
+            onApplyCanvasMode()
+            views.animatedBackground?.setColores(result.vibrant, result.dimmed)
+            // Con wallpaper activo, no tintamos backgroundGradient con el color del álbum: mantenemos
+            // la foto + scrim. El gradiente animado del panel musical sí refleja el álbum.
+            if (globalDynamicBackground() && !wallpaperActive()) {
+                views.backgroundGradient?.setColorFilter(result.dimmed, android.graphics.PorterDuff.Mode.MULTIPLY)
+            } else {
+                views.backgroundGradient?.clearColorFilter()
+            }
+            onApplyProgressColor(result.vibrant)
+            views.radioWaveView?.setColor(result.vibrant)
+            if (decorativeEffectsAllowed()) onSyncLeds(result.led)
+        } else {
+            dynamicMusicPaletteApplied = false
+            clearArtworkThemeColors()
+            onApplyTheme()
+            val themeColor = accentColor()
+            onApplyProgressColor(themeColor)
+            views.radioWaveView?.setColor(themeColor)
+            if (decorativeEffectsAllowed()) onSyncLeds(themeColor)
+        }
+        reapplyBackdrop()
+    }
+
+    private fun reportArtworkThemeColors(dominantColor: Int?, vibrantColor: Int?) {
+        if (hasReportedArtworkDominantColor &&
+            reportedArtworkDominantColor == dominantColor &&
+            reportedArtworkVibrantColor == vibrantColor
+        ) return
+        hasReportedArtworkDominantColor = true
+        reportedArtworkDominantColor = dominantColor
+        reportedArtworkVibrantColor = vibrantColor
+        onArtworkThemeColorsChanged(dominantColor, vibrantColor)
+    }
+
+    fun clearArtworkThemeColors() {
+        val shouldNotify = hasReportedArtworkDominantColor &&
+            (reportedArtworkDominantColor != null || reportedArtworkVibrantColor != null)
+        hasReportedArtworkDominantColor = false
+        reportedArtworkDominantColor = null
+        reportedArtworkVibrantColor = null
+        if (shouldNotify) onArtworkThemeColorsChanged(null, null)
+    }
+}
