@@ -97,20 +97,18 @@ internal object HomeGraphicsQualityStyler {
             }
         )
         clock?.let {
+            it.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 34f)
             val params = it.layoutParams as? ConstraintLayout.LayoutParams
             if (params != null) {
                 params.width = ViewGroup.LayoutParams.WRAP_CONTENT
-                if (enhanced) {
-                    params.startToStart = R.id.classicVerticalSplit
-                    params.endToEnd = R.id.classicVerticalSplit
-                } else {
-                    params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-                    params.endToStart = ConstraintLayout.LayoutParams.UNSET
-                    params.endToEnd = ConstraintLayout.LayoutParams.UNSET
-                }
+                params.height = dp(root, 56f)
+                params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                params.startToEnd = ConstraintLayout.LayoutParams.UNSET
+                params.endToStart = ConstraintLayout.LayoutParams.UNSET
+                params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
                 it.layoutParams = params
             }
-            it.gravity = if (enhanced) Gravity.CENTER else Gravity.CENTER_VERTICAL
+            it.gravity = Gravity.CENTER
         }
         root.findViewById<View>(R.id.txtThermalWarningGlobal)?.let { warning ->
             val params = warning.layoutParams as? ConstraintLayout.LayoutParams
@@ -344,6 +342,7 @@ internal object HomeGraphicsQualityStyler {
         R.id.classicMusicCard,
         R.id.classicSpeedCard,
         R.id.classicVolumeCard,
+        R.id.classicConnectivityCard,
         R.id.classicWeatherCard,
         R.id.classicSafeRouteCard
     )
@@ -352,6 +351,7 @@ internal object HomeGraphicsQualityStyler {
         R.id.classicMusicGlassOverlay,
         R.id.classicSpeedGlassOverlay,
         R.id.classicVolumeGlassOverlay,
+        R.id.classicConnectivityGlassOverlay,
         R.id.classicWeatherGlassOverlay,
         R.id.classicSafeRouteGlassOverlay
     )

@@ -63,7 +63,9 @@ class HomeGraphicsQualityStylerInstrumentedTest {
                 kotlin.math.abs(clock.left + clock.width / 2 - 500) <= 2)
 
             apply("standard")
-            assertEquals("Estándar devuelve el reloj al inicio", 0, clock.left)
+            assertTrue("Estándar también mantiene el reloj centrado",
+                kotlin.math.abs(clock.left + clock.width / 2 - 500) <= 2)
+            assertEquals(34f * context.resources.displayMetrics.scaledDensity, clock.textSize, 0.1f)
 
             apply("enhanced")
             assertTrue("El segundo cambio a Realzado vuelve a centrar el reloj",

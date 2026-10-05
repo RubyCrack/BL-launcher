@@ -166,7 +166,7 @@ class HomeClassicDashboardController(
         binding.txtWeatherDescription.setTextIfChanged(state.weatherDesc)
         binding.txtWeatherCity.setTextIfChanged(state.cityName)
         binding.txtWeatherSource.setTextIfChanged(state.sourceLabel)
-        binding.txtWeatherSource.setTextColorIfChanged(state.sourceColor)
+        binding.txtWeatherSource.setTextColorIfChanged(MusicPanelContrastPolicy.safeForeground(state.sourceColor))
         binding.txtWeatherTemperature.setAlphaIfChanged(state.staleAlpha)
         binding.imgWeatherIcon.setAlphaIfChanged(state.staleAlpha)
     }
