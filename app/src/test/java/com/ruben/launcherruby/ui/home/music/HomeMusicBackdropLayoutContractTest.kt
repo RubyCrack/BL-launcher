@@ -23,7 +23,7 @@ class HomeMusicBackdropLayoutContractTest {
     private val cardController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeCardDashboardController.kt"
     ).readText()
-    private val activity = File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText()
+    private val performanceController = File("src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomePerformanceDashboardController.kt").readText()
 
     @Test
     fun classicAndCardExposeOneBackdropBeforeAnimatedBackground() {
@@ -49,14 +49,14 @@ class HomeMusicBackdropLayoutContractTest {
         assertNull(homeViews.musicAlbumBackdrop)
         assertTrue(classicController.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdrop"))
         assertTrue(cardController.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdrop"))
-        assertPerformanceBackdropIsCleared(activity)
+        assertPerformanceBackdropIsCleared(performanceController)
     }
 
     @Test
     fun strengthenedGuardsRejectTheirMutations() {
         assertThrows(AssertionError::class.java) {
             assertPerformanceBackdropIsCleared(
-                "is Binding.Performance -> {\n" +
+                "fun bindShell() {\n" +
                     "    /* views.musicAlbumBackdrop = null */\n" +
                     "    val fake = \"\"\"views.musicAlbumBackdrop = null\"\"\"\n" +
                     "    views.musicAlbumBackdrop = binding.musicAlbumBackdrop\n" +
@@ -65,7 +65,7 @@ class HomeMusicBackdropLayoutContractTest {
         }
         assertThrows(AssertionError::class.java) {
             assertPerformanceBackdropIsCleared(
-                "is Binding.Performance -> {\n" +
+                "fun bindShell() {\n" +
                     "    /* outer comment\n" +
                     "        /* nested comment */\n" +
                     "        views.musicAlbumBackdrop = null\n" +
@@ -105,7 +105,7 @@ class HomeMusicBackdropLayoutContractTest {
     private fun assertPerformanceBackdropIsCleared(source: String) {
         val performanceBody = extractKotlinBlock(
             sanitizeKotlinSource(source),
-            "is Binding.Performance -> {"
+            "fun bindShell() {"
         )
         val assignment = Regex("(?m)^[ \\t]*views\\.musicAlbumBackdrop = null[ \\t]*$")
         assertTrue(assignment.containsMatchIn(performanceBody))

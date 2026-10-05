@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import androidx.core.graphics.toColorInt
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.ui.home.HomeViews
@@ -8,22 +9,14 @@ import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
 
-/**
- * Rendering del dashboard "performance": los 6 gauges circulares (turbo, coolant,
- * load, intake, voltage, oil), los textos de RPM/velocidad/boost y la etiqueta de
- * estado de telemetría. Extraído de HomeActivity para adelgazarla (regla #5).
- *
- * Alcance INTENCIONADAMENTE limitado a *pintado*. La captura/handoff CAN, el widget
- * de seguridad (safe-route) y el toggle tacho/safety siguen en HomeActivity porque
- * son gestión de ciclo de vida de captura, no renderizado de dashboard, y mezclarlos
- * aquí reconstruiría un god-object más pequeño. El tacho se sigue actualizando desde
- * HomeActivity (compartido con el gating del Card).
- */
+/** Owns Performance's view binding and presentation; capture and safety stay in their owners. */
 class HomePerformanceDashboardController(
     private val binding: ActivityHomePerformanceBinding,
     private val views: HomeViews,
     private val tripComputer: TripComputer
 ) {
+    private var lastTachoUpdateMs = 0L
+
     // Dirty-check caches: evitan relayout por tick cuando el texto no cambia.
     private var cacheSpeed: String? = null
     private var cacheBoost: String? = null
@@ -36,6 +29,52 @@ class HomePerformanceDashboardController(
     private var cacheTripTime: String? = null
     private var cacheDoorStatus: String? = null
     private var cacheLightsStatus: String? = null
+
+    fun bindShell() {
+        views.txtClock = binding.txtWeatherTimeCruise; views.txtVelocidad = binding.txtVelocidadPerf; views.txtTiempoDock = null
+        views.txtSongName = null; views.txtArtistAndAlbum = null; views.imgAppActual = null
+        views.txtNextTrack = null
+        views.btnPlayPause = null; views.imgAlbum = binding.albumArtCruise; views.albumCard = binding.cardAlbumCruise; views.musicWidget = null
+        views.musicAlbumBackdrop = null
+        views.musicProgress = null; views.musicProgressBlock = null; views.musicProgressRing = null; views.btnSelectorMusica = null
+        views.musicProgressTouch = null
+
+        views.iconGps = binding.root.findViewById(R.id.iconGps)
+        views.iconBluetooth = binding.root.findViewById(R.id.iconBluetooth)
+        views.txtThermalWarningGlobal = binding.root.findViewById(R.id.txtThermalWarningGlobal)
+
+        views.btnHome = binding.bottomDock.btnHome; views.btnPhone = binding.bottomDock.btnPhone; views.btnApps = binding.bottomDock.btnApps; views.btnMusic = binding.bottomDock.btnMusic
+        views.btnNav = binding.bottomDock.btnNav; views.btnWeb = binding.bottomDock.btnWeb; views.btnSettings = binding.bottomDock.btnSettings
+        views.btnProfile = binding.bottomDock.btnProfile
+        views.btnProfileTouchTarget = binding.bottomDock.profileCell
+        views.animatedBackground = binding.animatedBackground; views.radioWaveView = null
+
+        views.safeRouteViewPerformance = binding.safeRouteViewPerformance
+        views.txtKmh = binding.root.findViewById(R.id.txtKmh)
+        bindGauges()
+    }
+
+    fun renderTacho(rpm: Int, nowMs: Long) {
+        if (nowMs - lastTachoUpdateMs < TACHO_REFRESH_MS) return
+        binding.tachoViewPerformance.setRpm(rpm)
+        lastTachoUpdateMs = nowMs
+    }
+
+    fun renderSweep(rpm: Int, speed: Int?) {
+        binding.tachoViewPerformance.setRpm(rpm)
+        binding.txtRpmPerf.text = rpm.toString()
+        binding.txtVelocidadPerf.text = speed?.toString() ?: "--"
+    }
+
+    fun renderDate(date: String) { binding.txtWeatherDateCruise.text = date }
+
+    fun renderThermalStatus(text: String, hot: Boolean) {
+        val color = if (hot) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
+        binding.txtThermalStatusPerf.text = text
+        binding.txtThermalStatusPerf.setTextColor(color)
+        binding.txtThermalStatusCruise.text = text
+        binding.txtThermalStatusCruise.setTextColor(color)
+    }
 
     /** Cablea el tap para reiniciar el ordenador de viaje (misma tarjeta que combustible). */
     fun bindTripReset() {
@@ -207,6 +246,8 @@ class HomePerformanceDashboardController(
     }
 
     private companion object {
+        const val TACHO_REFRESH_MS = 25L
+        val COLOR_TEXT_MUTED = "#66FFFFFF".toColorInt()
         val COLOR_GAUGE_TURBO   = "#4CAF50".toColorInt()
         val COLOR_GAUGE_COOLANT = "#2196F3".toColorInt()
         val COLOR_GAUGE_LOAD    = "#FF9800".toColorInt()

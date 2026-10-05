@@ -22,7 +22,6 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
-import androidx.core.graphics.toColorInt
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -452,15 +451,7 @@ class HomeActivity : AppCompatActivity() {
     private val thermalBudgetController by lazy {
         HomeThermalBudgetController(
             renderStatus = { texto, hot, tempC ->
-                performanceUi?.txtThermalStatusPerf?.text = texto
-                performanceUi?.txtThermalStatusPerf?.setTextColor(
-                    if (hot) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
-                )
-                // Espejo en la tarjeta de estado del cruise panel (misma info, sin cambiar de dashboard).
-                performanceUi?.txtThermalStatusCruise?.text = texto
-                performanceUi?.txtThermalStatusCruise?.setTextColor(
-                    if (hot) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
-                )
+                perfDashboard?.renderThermalStatus(texto, hot)
                 views.txtThermalWarningGlobal?.visibility = if (hot) View.VISIBLE else View.GONE
                 views.txtThermalWarningGlobal?.text =
                     if (hot) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
@@ -814,7 +805,6 @@ class HomeActivity : AppCompatActivity() {
     private var accentViews: List<View> = emptyList()
 
     // FIX v3.4.5: Gating de Telemetría.
-    private var ultimoUpdateVisualTacho = 0L
 
     private var modoNocheForzado: String
         get() = nightModeController.mode
@@ -1753,32 +1743,12 @@ class HomeActivity : AppCompatActivity() {
                 classicDashboard = null
                 cardDashboard = null
                 val b = u.b
-                views.txtClock = b.txtWeatherTimeCruise; views.txtVelocidad = b.txtVelocidadPerf; views.txtTiempoDock = null
-                views.txtSongName = null; views.txtArtistAndAlbum = null; views.imgAppActual = null
-                views.txtNextTrack = null
-                views.btnPlayPause = null; views.imgAlbum = b.albumArtCruise; views.albumCard = b.cardAlbumCruise; views.musicWidget = null
-                views.musicAlbumBackdrop = null
-                views.musicProgress = null; views.musicProgressBlock = null; views.musicProgressRing = null; views.btnSelectorMusica = null
-                views.musicProgressTouch = null
-
-                views.iconGps = b.root.findViewById(R.id.iconGps)
-                views.iconBluetooth = b.root.findViewById(R.id.iconBluetooth)
-                views.txtThermalWarningGlobal = b.root.findViewById(R.id.txtThermalWarningGlobal)
-
-                views.btnHome = b.bottomDock.btnHome; views.btnPhone = b.bottomDock.btnPhone; views.btnApps = b.bottomDock.btnApps; views.btnMusic = b.bottomDock.btnMusic
-                views.btnNav = b.bottomDock.btnNav; views.btnWeb = b.bottomDock.btnWeb; views.btnSettings = b.bottomDock.btnSettings
-                views.btnProfile = b.bottomDock.btnProfile
-                views.btnProfileTouchTarget = b.bottomDock.profileCell
-                views.animatedBackground = b.animatedBackground; views.radioWaveView = null
-
                 perfDashboard = HomePerformanceDashboardController(b, views, tripComputer).also {
-                    it.bindGauges()
+                    it.bindShell()
                     it.bindTripReset()
                 }
-                views.safeRouteViewPerformance = b.safeRouteViewPerformance
                 cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(b, musicManager, applicationContext).also { it.bind() }
 
-                views.txtKmh = b.root.findViewById(R.id.txtKmh)
             }
         }
     }
@@ -1973,10 +1943,7 @@ class HomeActivity : AppCompatActivity() {
 
         cardDashboard?.renderTelemetry(state, ahora)
 
-        if (ahora - ultimoUpdateVisualTacho >= GATING_TACHO_MS) {
-            performanceUi?.tachoViewPerformance?.setRpm(state.rpm)
-            ultimoUpdateVisualTacho = ahora
-        }
+        perfDashboard?.renderTacho(state.rpm, ahora)
     }
 
     private fun aplicarValoresSweep(rpm: Int, speed: Int?) {
@@ -1986,13 +1953,7 @@ class HomeActivity : AppCompatActivity() {
         classicDashboard?.renderSpeed(speed)
         if (cardDashboard != null) cardDashboard?.renderSweep(rpm, speed)
         else views.txtVelocidad?.text = speedText
-        performanceUi?.tachoViewPerformance?.setRpm(rpm)
-
-        if (ui is Binding.Performance) {
-            val b = (ui as Binding.Performance).b
-            b.txtRpmPerf.text = rpmText
-            b.txtVelocidadPerf.text = speedText
-        }
+        perfDashboard?.renderSweep(rpm, speed)
     }
 
     private fun actualizarEstadoTermicoPerformance(level: ThermalLevel, tempC: Int?) {
@@ -2215,8 +2176,7 @@ class HomeActivity : AppCompatActivity() {
             views.txtClock?.text = clock.time
             cacheUltimoReloj = clock.time
             // Cruise panel (Performance): fecha bajo la hora del strip de tiempo.
-            performanceUi?.txtWeatherDateCruise?.text =
-                "${clock.dayName}, ${clock.dayNumber} ${clock.month}"
+            perfDashboard?.renderDate("${clock.dayName}, ${clock.dayNumber} ${clock.month}")
         }
     }
 
@@ -2383,12 +2343,8 @@ class HomeActivity : AppCompatActivity() {
 
     companion object {
 
-        private val COLOR_TEXT_WARNING  = "#FFFF7043".toColorInt()
-        private val COLOR_TEXT_MUTED    = "#66FFFFFF".toColorInt()
-
         private const val REQ_RECORD_AUDIO = 1001
         private const val REQ_CAN_LOG_WRITE_STORAGE = 1002
-        private const val GATING_TACHO_MS = 25L
         private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
         // Pasado este margen sin fix GPS nuevo, no se reduce el movimiento decorativo con una
         // velocidad antigua.

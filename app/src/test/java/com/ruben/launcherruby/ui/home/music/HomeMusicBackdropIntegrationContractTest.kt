@@ -203,7 +203,11 @@ class HomeMusicBackdropIntegrationContractTest {
 
         assertFalse(Regex("private var .*Backdrop.*Bitmap").containsMatchIn(homeActivity))
         assertFalse(Regex("private var .*backdrop.*Job", RegexOption.IGNORE_CASE).containsMatchIn(homeActivity))
-        assertTrue(kotlinBlock(initViews, "is Binding.Performance ->")
+        val performanceController = File(
+            "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomePerformanceDashboardController.kt"
+        ).readText()
+        assertTrue(kotlinBlock(initViews, "is Binding.Performance ->").contains("it.bindShell()"))
+        assertTrue(kotlinBlock(performanceController, "fun bindShell()")
             .contains("views.musicAlbumBackdrop = null"))
     }
 
