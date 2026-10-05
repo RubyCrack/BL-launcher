@@ -1,5 +1,8 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import android.graphics.Color
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
@@ -71,6 +74,43 @@ class HomeDashboardPresentationTest {
             assertEquals("90", speed(binding.classicSpeedometer))
             presentation.renderTelemetry(TelemetryUiState(speed = 42), 300L)
             assertEquals("42", speed(binding.classicSpeedometer))
+        } finally {
+            presentation.destroy()
+            owner.lifecycleScope.cancel()
+        }
+    }
+
+    @Test fun classicRepeatedWeatherAvoidsWritesAndContractPreservesMotionLifecycle() = instrumentation.runOnMainSync {
+        val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_LauncherRuby)
+        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
+        val owner = TestOwner()
+        val controller = HomeClassicDashboardController(context, owner.lifecycleScope, binding, HomeViews()) {}
+        val presentation: HomeDashboardPresentation = controller
+        try {
+            controller.bindShell()
+            val weather = WeatherUiState(tempStr = "15°", cityName = "Madrid", sourceLabel = "API")
+            presentation.renderWeather(weather)
+            var writes = 0
+            val watcher = object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { writes++ }
+                override fun afterTextChanged(s: Editable?) {}
+            }
+            listOf(binding.txtWeatherTemperature, binding.txtWeatherDescription, binding.txtWeatherCity, binding.txtWeatherSource)
+                .forEach { it.addTextChangedListener(watcher) }
+            repeat(20) { presentation.renderWeather(weather) }
+            assertEquals(0, writes)
+            presentation.renderWeather(weather.copy(sourceLabel = "CAN", sourceColor = Color.CYAN, staleAlpha = 0.62f))
+            assertEquals(1, writes)
+            assertEquals(Color.CYAN, binding.txtWeatherSource.currentTextColor)
+            assertEquals(0.62f, binding.txtWeatherTemperature.alpha, 0f)
+            val motion = ClassicSpeedometerView::class.java.getDeclaredField("motionActive").apply { isAccessible = true }
+            presentation.start()
+            assertTrue(motion.getBoolean(binding.classicSpeedometer))
+            presentation.pause()
+            assertFalse(motion.getBoolean(binding.classicSpeedometer))
+            presentation.resume()
+            assertTrue(motion.getBoolean(binding.classicSpeedometer))
         } finally {
             presentation.destroy()
             owner.lifecycleScope.cancel()

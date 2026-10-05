@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import android.graphics.Color
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -30,6 +32,29 @@ class HomeCardWeatherRenderingTest {
     private fun fixture(): Fixture {
         val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_LauncherRuby)
         return Fixture(ActivityHomeCardBinding.inflate(LayoutInflater.from(context)))
+    }
+
+    @Test fun duplicateWeatherDoesNotRewriteTextAndSourceChangesRemainVisible() {
+        instrumentation.runOnMainSync {
+            val f = fixture()
+            val state = WeatherUiState(textoCorto = "15°", weatherDesc = "Nubes", cityName = "Madrid", sourceLabel = "API")
+            f.controller.renderWeather(state)
+            var writes = 0
+            val watcher = object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { writes++ }
+                override fun afterTextChanged(s: Editable?) {}
+            }
+            listOf(f.binding.txtTiempoDock, f.binding.txtWeatherDesc, f.binding.txtWeatherCity, f.binding.txtTempSourceLabel)
+                .forEach { it.addTextChangedListener(watcher) }
+            repeat(20) { f.controller.renderWeather(state) }
+            assertEquals(0, writes)
+            f.controller.renderWeather(state.copy(sourceLabel = "CAN", sourceColor = Color.CYAN, staleAlpha = 0.62f))
+            assertEquals(1, writes)
+            assertEquals("CAN", f.binding.txtTempSourceLabel.text.toString())
+            assertEquals(Color.CYAN, f.binding.txtTempSourceLabel.currentTextColor)
+            assertEquals(0.62f, f.binding.txtTiempoDock.alpha, 0f)
+        }
     }
 
     @Test fun weatherProjectionPreservesDockLabelsColorsAlphaAndDisplayUnits() {

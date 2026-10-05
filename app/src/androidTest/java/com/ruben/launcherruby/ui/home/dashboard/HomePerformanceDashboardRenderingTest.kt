@@ -1,6 +1,9 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import android.graphics.Color
+import android.text.Editable
+import android.text.TextWatcher
+import android.widget.TextView
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -72,6 +75,43 @@ class HomePerformanceDashboardRenderingTest {
         f.controller.onTelemetry(TelemetryUiState(rpmText = "1500", speedText = "42"))
         assertEquals("1500", f.binding.txtRpmPerf.text.toString())
         assertEquals("42", f.binding.txtVelocidadPerf.text.toString())
+    }
+
+    @Test fun repeatedTelemetryAndThermalTextDoNotWriteAgainButExternalChangesAreRestored() = instrumentation.runOnMainSync {
+        val f = fixture()
+        val state = TelemetryUiState(rpmText = "1800", speedText = "42")
+        f.controller.onTelemetry(state)
+        f.controller.renderThermalStatus("NORMAL", false)
+        f.controller.renderDate("lunes, 5 octubre")
+        val rpmWrites = TextWrites(f.binding.txtRpmPerf)
+        val thermalWrites = TextWrites(f.binding.txtThermalStatusPerf)
+        val cruiseWrites = TextWrites(f.binding.txtThermalStatusCruise)
+        val dateWrites = TextWrites(f.binding.txtWeatherDateCruise)
+        repeat(20) {
+            f.controller.onTelemetry(state)
+            f.controller.renderThermalStatus("NORMAL", false)
+            f.controller.renderDate("lunes, 5 octubre")
+        }
+        assertEquals(0, rpmWrites.count)
+        assertEquals(0, thermalWrites.count)
+        assertEquals(0, cruiseWrites.count)
+        assertEquals(0, dateWrites.count)
+        f.controller.renderSweep(3200, null)
+        f.controller.onTelemetry(state)
+        assertEquals("1800", f.binding.txtRpmPerf.text.toString())
+        f.binding.txtThermalStatusPerf.text = "external"
+        f.binding.txtThermalStatusPerf.setTextColor(Color.MAGENTA)
+        f.controller.renderThermalStatus("NORMAL", false)
+        assertEquals("NORMAL", f.binding.txtThermalStatusPerf.text.toString())
+        assertEquals(Color.parseColor("#66FFFFFF"), f.binding.txtThermalStatusPerf.currentTextColor)
+    }
+
+    private class TextWrites(view: TextView) : TextWatcher {
+        var count = 0
+        init { view.addTextChangedListener(this) }
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { this.count++ }
+        override fun afterTextChanged(s: Editable?) {}
     }
 
     @Test fun tachoKeeps25msGateAndTripResetKeepsItsAction() = instrumentation.runOnMainSync {

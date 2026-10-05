@@ -79,14 +79,14 @@ class HomePerformanceDashboardController(
         binding.txtVelocidadPerf.text = speed?.toString() ?: "--"
     }
 
-    fun renderDate(date: String) { binding.txtWeatherDateCruise.text = date }
+    fun renderDate(date: String) { binding.txtWeatherDateCruise.setTextIfChanged(date) }
 
     fun renderThermalStatus(text: String, hot: Boolean) {
         val color = if (hot) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
-        binding.txtThermalStatusPerf.text = text
-        binding.txtThermalStatusPerf.setTextColor(color)
-        binding.txtThermalStatusCruise.text = text
-        binding.txtThermalStatusCruise.setTextColor(color)
+        binding.txtThermalStatusPerf.setTextIfChanged(text)
+        binding.txtThermalStatusPerf.setTextColorIfChanged(color)
+        binding.txtThermalStatusCruise.setTextIfChanged(text)
+        binding.txtThermalStatusCruise.setTextColorIfChanged(color)
     }
 
     /** Cablea el tap para reiniciar el ordenador de viaje (misma tarjeta que combustible). */
@@ -136,7 +136,7 @@ class HomePerformanceDashboardController(
     }
 
     fun onTelemetry(state: TelemetryUiState) {
-        binding.txtRpmPerf.text = state.rpmText
+        binding.txtRpmPerf.setTextIfChanged(state.rpmText)
 
         if (state.speedText != cacheSpeed) {
             binding.txtVelocidadPerf.text = state.speedText

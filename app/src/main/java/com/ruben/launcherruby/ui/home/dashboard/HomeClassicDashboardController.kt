@@ -160,15 +160,15 @@ class HomeClassicDashboardController(
     }
 
     override fun renderWeather(state: WeatherUiState) {
-        binding.txtWeatherTemperature.text = state.tempStr
+        binding.txtWeatherTemperature.setTextIfChanged(state.tempStr)
         binding.imgWeatherIcon.imageTintList = null
         binding.imgWeatherIcon.setImageResource(state.iconRes)
-        binding.txtWeatherDescription.text = state.weatherDesc
-        binding.txtWeatherCity.text = state.cityName
-        binding.txtWeatherSource.text = state.sourceLabel
-        binding.txtWeatherSource.setTextColor(state.sourceColor)
-        binding.txtWeatherTemperature.alpha = state.staleAlpha
-        binding.imgWeatherIcon.alpha = state.staleAlpha
+        binding.txtWeatherDescription.setTextIfChanged(state.weatherDesc)
+        binding.txtWeatherCity.setTextIfChanged(state.cityName)
+        binding.txtWeatherSource.setTextIfChanged(state.sourceLabel)
+        binding.txtWeatherSource.setTextColorIfChanged(state.sourceColor)
+        binding.txtWeatherTemperature.setAlphaIfChanged(state.staleAlpha)
+        binding.imgWeatherIcon.setAlphaIfChanged(state.staleAlpha)
     }
 
     fun onGnssSignal(snapshot: GnssSignalSnapshot) {

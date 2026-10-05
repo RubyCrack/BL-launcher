@@ -125,13 +125,13 @@ class HomeCardDashboardController(
     override fun renderWeather(state: WeatherUiState) {
         weatherState = state
         // WeatherManager already selects CAN/API/cache and the display unit for the dock.
-        binding.txtTiempoDock.text = state.textoCorto
-        binding.txtTiempoDock.alpha = state.staleAlpha
-        binding.txtWeatherDesc.text = state.weatherDesc
-        binding.txtWeatherDesc.alpha = state.staleAlpha
-        binding.txtTempSourceLabel.text = state.sourceLabel
-        binding.txtTempSourceLabel.setTextColor(state.sourceColor)
-        binding.txtWeatherCity.text = state.cityName
+        binding.txtTiempoDock.setTextIfChanged(state.textoCorto)
+        binding.txtTiempoDock.setAlphaIfChanged(state.staleAlpha)
+        binding.txtWeatherDesc.setTextIfChanged(state.weatherDesc)
+        binding.txtWeatherDesc.setAlphaIfChanged(state.staleAlpha)
+        binding.txtTempSourceLabel.setTextIfChanged(state.sourceLabel)
+        binding.txtTempSourceLabel.setTextColorIfChanged(state.sourceColor)
+        binding.txtWeatherCity.setTextIfChanged(state.cityName)
         applyWeatherSurface(state)
     }
 
@@ -142,9 +142,10 @@ class HomeCardDashboardController(
     }
 
     private fun applyWeatherSurface(state: WeatherUiState) {
-        binding.weatherWidget.setCardBackgroundColor(
-            HomeArtworkAccentPolicy.weatherBackgroundColor(state.backgroundColor, weatherSurfaceAccent)
-        )
+        val color = HomeArtworkAccentPolicy.weatherBackgroundColor(state.backgroundColor, weatherSurfaceAccent)
+        if (binding.weatherWidget.cardBackgroundColor.defaultColor != color) {
+            binding.weatherWidget.setCardBackgroundColor(color)
+        }
     }
 
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
