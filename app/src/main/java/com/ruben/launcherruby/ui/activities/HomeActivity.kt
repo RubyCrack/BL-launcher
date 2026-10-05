@@ -195,7 +195,6 @@ class HomeActivity : AppCompatActivity() {
     }
     private lateinit var ui: Binding
     private val classicUi     get() = (ui as? Binding.Classic)?.b
-    private val cardUi        get() = (ui as? Binding.Card)?.b
     private val performanceUi get() = (ui as? Binding.Performance)?.b
 
     // ── ViewStubs para Instant Launch (v5.0) ──────────────────────────────
@@ -371,8 +370,6 @@ class HomeActivity : AppCompatActivity() {
     }
 
     // ── Estado interno y Caché de UI (v4.4 Efficiency) ─────────────────────
-    private var cacheUltimasRpm:      String? = null
-    private var cacheUltimoColorBordeRpm: Int? = null
     private var cacheUltimoReloj:     String? = null
     // Rendering del dashboard "performance" (gauges + textos de estado). Null salvo
     // cuando el binding activo es Performance. Ver HomePerformanceDashboardController.
@@ -691,7 +688,6 @@ class HomeActivity : AppCompatActivity() {
             isHostDestroyed = { isDestroyed || isFinishing },
             onCompleted = {
                 perfDashboard?.invalidateSpeedCache()
-                cacheUltimasRpm = null
                 cardDashboard?.invalidateTelemetryCache()
                 cacheRealTelemetryState?.let {
                     actualizarRpmVisual(it)
@@ -1973,14 +1969,6 @@ class HomeActivity : AppCompatActivity() {
             if (update.shouldRender) {
                 classicDashboard?.renderSpeed(update.speedKmh)
             }
-        }
-
-        if (state.rpmText != cacheUltimasRpm) {
-            cacheUltimasRpm = state.rpmText
-        }
-
-        if (state.rpmBorderColor != cacheUltimoColorBordeRpm) {
-            cacheUltimoColorBordeRpm = state.rpmBorderColor
         }
 
         cardDashboard?.renderTelemetry(state, ahora)
