@@ -105,6 +105,28 @@ class HomeAlbumArtVisualEffectsControllerTest {
         }
     }
 
+    @Test fun completedPaletteAllowsReentrantConsumerToReuseCache() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val delivered = mutableListOf<String>()
+        val result = HomePaletteExtractor.Result(1, 2, null)
+        val controller = controller()
+        controller.requestPalette(ArtworkIdentity(1, 1), produce = {
+            started.complete(Unit)
+            release.await()
+            result
+        }, canDeliver = { true }, onReady = {
+            delivered += "first"
+            controller.requestPalette(ArtworkIdentity(1, 1), produce = {
+                error("completed palette must reuse cache")
+            }, canDeliver = { true }, onReady = { delivered += "reentrant" })
+        })
+        started.await()
+        release.complete(Unit)
+        yield()
+        assertEquals(listOf("first", "reentrant"), delivered)
+    }
+
     @Test fun changedBitmapGenerationReplacesPendingExtraction() = runBlocking {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()

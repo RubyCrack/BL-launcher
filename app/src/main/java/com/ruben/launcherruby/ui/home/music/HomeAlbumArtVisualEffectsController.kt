@@ -35,10 +35,9 @@ internal class HomeAlbumArtVisualEffectsController(
         canDeliver: () -> Boolean,
         onReady: (HomePaletteExtractor.Result) -> Unit
     ) {
-        val delivery = PaletteDelivery(canDeliver, onReady)
         // Keep the expensive producer; presentation may have a newer acceptance predicate/callback.
         if (paletteTicket?.identity == identity && paletteJob?.isActive == true) {
-            pendingDelivery = delivery
+            pendingDelivery = PaletteDelivery(canDeliver, onReady)
             return
         }
         when (val request = state.beginPalette(identity)) {
@@ -51,7 +50,7 @@ internal class HomeAlbumArtVisualEffectsController(
             is HomeAlbumArtPaletteRequest.Start -> {
                 val ticket = request.ticket
                 paletteTicket = ticket
-                pendingDelivery = delivery
+                pendingDelivery = PaletteDelivery(canDeliver, onReady)
                 cachedPaletteDeliveryGeneration++
                 paletteJob?.cancel()
                 paletteJob = scope.launch {
@@ -65,6 +64,11 @@ internal class HomeAlbumArtVisualEffectsController(
                                 state.completePalette(ticket, result)
                             ) {
                                 val latestDelivery = pendingDelivery
+                                // The producer is complete. Reentrant requests must use the cache,
+                                // rather than joining work that can no longer publish again.
+                                paletteTicket = null
+                                paletteJob = null
+                                pendingDelivery = null
                                 if (latestDelivery?.canDeliver?.invoke() == true) {
                                     latestDelivery.onReady(result)
                                 }
