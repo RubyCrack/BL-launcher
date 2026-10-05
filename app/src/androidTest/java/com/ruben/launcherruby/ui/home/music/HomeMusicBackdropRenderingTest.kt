@@ -1,0 +1,120 @@
+package com.ruben.launcherruby.ui.home.music
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.TransitionDrawable
+import android.view.View
+import android.widget.ImageView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.lifecycleScope
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.ui.home.HomeViews
+import kotlinx.coroutines.cancel
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class HomeMusicBackdropRenderingTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private class Owner : LifecycleOwner {
+        private val registry = LifecycleRegistry(this)
+        override val lifecycle: Lifecycle get() = registry
+    }
+    private class RecordingImageView(context: Context) : ImageView(context) {
+        var bitmapWrites = 0
+        var clears = 0
+        override fun setImageBitmap(bitmap: Bitmap?) {
+            bitmapWrites++
+            super.setImageBitmap(bitmap)
+        }
+        override fun setImageDrawable(drawable: Drawable?) {
+            if (drawable == null) clears++
+            super.setImageDrawable(drawable)
+        }
+    }
+    private class Fixture {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val owner = Owner()
+        val image = RecordingImageView(context)
+        val views = HomeViews().apply { musicAlbumBackdrop = image }
+        var mode = Prefs.BG_MODE_MUSIC
+        var style = MusicBackgroundStylePolicy.ARTWORK
+        val controller = HomeMusicBackdropController(context, owner.lifecycleScope, views,
+            { mode }, { style }, { false })
+        val bitmaps = mutableListOf<Bitmap>()
+        fun present(crossfade: Boolean = false): Bitmap {
+            val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+            bitmaps += bitmap
+            val field = HomeMusicBackdropController::class.java.getDeclaredField("backdropState").apply { isAccessible = true }
+            val state = field.get(controller) as HomeMusicBackdropState
+            state.resume()
+            state.complete(state.begin(ArtworkIdentity(System.identityHashCode(bitmap), bitmap.generationId))!!)
+            HomeMusicBackdropController::class.java.getDeclaredMethod("showBackdrop", Bitmap::class.java, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(controller, bitmap, crossfade)
+            return bitmap
+        }
+        fun cleanup() {
+            controller.onDestroy()
+            owner.lifecycleScope.cancel()
+            bitmaps.forEach { it.recycle() }
+        }
+    }
+    private fun withFixture(action: (Fixture) -> Unit) = instrumentation.runOnMainSync {
+        val f = Fixture()
+        try { action(f) } finally { f.cleanup() }
+    }
+
+    @Test fun repeatedReapplyDoesNotReassignTheSameBitmap() = withFixture { f ->
+        val bitmap = f.present()
+        val drawable = f.image.drawable
+        f.image.bitmapWrites = 0
+        repeat(20) { f.controller.reapplyPresentation() }
+        assertEquals(0, f.image.bitmapWrites)
+        assertSame(drawable, f.image.drawable)
+        assertSame(bitmap, (f.image.drawable as BitmapDrawable).bitmap)
+        assertEquals(View.VISIBLE, f.image.visibility)
+    }
+
+    @Test fun reapplyRestoresExternallyReplacedDrawableAndVisibility() = withFixture { f ->
+        val bitmap = f.present()
+        f.image.setImageDrawable(null)
+        f.image.visibility = View.GONE
+        f.image.bitmapWrites = 0
+        f.controller.reapplyPresentation()
+        assertEquals(1, f.image.bitmapWrites)
+        assertSame(bitmap, (f.image.drawable as BitmapDrawable).bitmap)
+        assertEquals(View.VISIBLE, f.image.visibility)
+    }
+
+    @Test fun pauseCollapsesCrossfadeOnceAndRetainsFinalBackdrop() = withFixture { f ->
+        f.present()
+        val bitmap = f.present(crossfade = true)
+        assertTrue(f.image.drawable is TransitionDrawable)
+        f.image.bitmapWrites = 0
+        f.controller.onPause()
+        assertEquals(1, f.image.bitmapWrites)
+        assertSame(bitmap, (f.image.drawable as BitmapDrawable).bitmap)
+        f.controller.onPause()
+        f.controller.onTrimMemory()
+        f.controller.onResume()
+        assertEquals(1, f.image.bitmapWrites)
+    }
+
+    @Test fun disablingBackdropClearsItOnceAndRepeatedFallbackDoesNoDrawableWork() = withFixture { f ->
+        f.present()
+        f.image.clears = 0
+        f.style = MusicBackgroundStylePolicy.GRADIENT
+        f.controller.reapplyPresentation()
+        repeat(20) { f.controller.onFallback() }
+        assertEquals(1, f.image.clears)
+        assertNull(f.image.drawable)
+        assertEquals(View.GONE, f.image.visibility)
+    }
+}

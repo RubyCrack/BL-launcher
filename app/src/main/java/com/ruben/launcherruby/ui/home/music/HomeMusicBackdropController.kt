@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.TransitionDrawable
 import android.view.View
+import android.widget.ImageView
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -173,18 +174,23 @@ class HomeMusicBackdropController(
             transitionRunnable = completion
             backdropView.postDelayed(completion, CROSSFADE_DURATION_MS)
         } else {
-            backdropView.setImageBitmap(backdrop)
+            setBackdropBitmapIfChanged(backdropView, backdrop)
         }
         displayedBackdrop = backdrop
         backdropView.visibility = View.VISIBLE
         views.animatedBackground?.visibility = View.GONE
     }
 
+    private fun setBackdropBitmapIfChanged(view: ImageView, bitmap: Bitmap) {
+        // Read the actual presentation so an externally replaced drawable is still restored.
+        if ((view.drawable as? BitmapDrawable)?.bitmap !== bitmap) view.setImageBitmap(bitmap)
+    }
+
     private fun showFallback() {
         cancelBackdropTransition()
         displayedBackdrop = null
         views.musicAlbumBackdrop?.apply {
-            setImageDrawable(null)
+            if (drawable != null) setImageDrawable(null)
             visibility = View.GONE
         }
         views.animatedBackground?.visibility =
@@ -211,7 +217,7 @@ class HomeMusicBackdropController(
         val backdrop = displayedBackdrop
         cancelBackdropTransition()
         if (backdropView != null && backdrop != null && backdropView.visibility == View.VISIBLE) {
-            backdropView.setImageBitmap(backdrop)
+            setBackdropBitmapIfChanged(backdropView, backdrop)
         }
     }
 

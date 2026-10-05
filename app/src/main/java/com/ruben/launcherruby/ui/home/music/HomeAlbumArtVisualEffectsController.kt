@@ -23,6 +23,7 @@ internal class HomeAlbumArtVisualEffectsController(
     private val state: HomeAlbumArtVisualEffectsState = HomeAlbumArtVisualEffectsState()
 ) {
     private var paletteJob: Job? = null
+    private var pendingDelivery: PaletteDelivery? = null
     private var paletteTicket: HomeAlbumArtVisualEffectTicket? = null
     private var cachedPaletteDeliveryGeneration = 0L
     private var destroyed = false
@@ -34,6 +35,12 @@ internal class HomeAlbumArtVisualEffectsController(
         canDeliver: () -> Boolean,
         onReady: (HomePaletteExtractor.Result) -> Unit
     ) {
+        val delivery = PaletteDelivery(canDeliver, onReady)
+        // Keep the expensive producer; presentation may have a newer acceptance predicate/callback.
+        if (paletteTicket?.identity == identity && paletteJob?.isActive == true) {
+            pendingDelivery = delivery
+            return
+        }
         when (val request = state.beginPalette(identity)) {
             is HomeAlbumArtPaletteRequest.Cached -> deliverCachedPalette(
                 result = request.result,
@@ -44,6 +51,7 @@ internal class HomeAlbumArtVisualEffectsController(
             is HomeAlbumArtPaletteRequest.Start -> {
                 val ticket = request.ticket
                 paletteTicket = ticket
+                pendingDelivery = delivery
                 cachedPaletteDeliveryGeneration++
                 paletteJob?.cancel()
                 paletteJob = scope.launch {
@@ -54,14 +62,19 @@ internal class HomeAlbumArtVisualEffectsController(
                         withContext(deliveryDispatcher) {
                             if (
                                 paletteTicket === ticket &&
-                                state.completePalette(ticket, result) &&
-                                canDeliver()
+                                state.completePalette(ticket, result)
                             ) {
-                                onReady(result)
+                                val latestDelivery = pendingDelivery
+                                if (latestDelivery?.canDeliver?.invoke() == true) {
+                                    latestDelivery.onReady(result)
+                                }
                             }
                         }
                     } finally {
-                        if (paletteTicket === ticket) paletteJob = null
+                        if (paletteTicket === ticket) {
+                            paletteJob = null
+                            pendingDelivery = null
+                        }
                     }
                 }
             }
@@ -74,6 +87,7 @@ internal class HomeAlbumArtVisualEffectsController(
     fun cancelPalette() {
         state.cancelPalette()
         paletteTicket = null
+        pendingDelivery = null
         cachedPaletteDeliveryGeneration++
         paletteJob?.cancel()
         paletteJob = null
@@ -116,6 +130,11 @@ internal class HomeAlbumArtVisualEffectsController(
             }
         }
     }
+
+    private data class PaletteDelivery(
+        val canDeliver: () -> Boolean,
+        val onReady: (HomePaletteExtractor.Result) -> Unit
+    )
 
     private suspend fun <T> runSafely(defaultValue: T, operation: suspend () -> T): T =
         try {

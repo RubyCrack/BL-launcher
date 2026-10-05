@@ -40,6 +40,93 @@ class HomeAlbumArtVisualEffectsControllerTest {
         assertEquals(listOf(result, result), delivered)
     }
 
+    @Test fun repeatedPendingIdentitySharesExtractionAndUsesLatestConsumer() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var extractions = 0
+        val delivered = mutableListOf<String>()
+        val result = HomePaletteExtractor.Result(1, 2, null)
+        val controller = controller()
+        controller.requestPalette(ArtworkIdentity(1, 1), produce = {
+            extractions++
+            started.complete(Unit)
+            release.await()
+            result
+        }, canDeliver = { false }, onReady = { delivered += "old" })
+        started.await()
+        repeat(20) {
+            controller.requestPalette(ArtworkIdentity(1, 1), produce = {
+                extractions++
+                result
+            }, canDeliver = { true }, onReady = { delivered += "latest" })
+        }
+        assertEquals(1, extractions)
+        assertTrue(delivered.isEmpty())
+        release.complete(Unit)
+        yield()
+        assertEquals(listOf("latest"), delivered)
+    }
+
+    @Test fun latestPendingPredicateCanRejectResultAndPauseCancelsSharedWork() = runBlocking {
+        for (pause in listOf(false, true)) {
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            var extractions = 0
+            val delivered = mutableListOf<HomePaletteExtractor.Result>()
+            val result = HomePaletteExtractor.Result(1, 2, null)
+            val controller = controller()
+            controller.requestPalette(ArtworkIdentity(1, 1), produce = {
+                extractions++
+                withContext(NonCancellable) {
+                    started.complete(Unit)
+                    release.await()
+                    result
+                }
+            }, canDeliver = { true }, onReady = delivered::add)
+            started.await()
+            controller.requestPalette(ArtworkIdentity(1, 1), produce = {
+                error("duplicate pending identity must not extract")
+            }, canDeliver = { pause }, onReady = delivered::add)
+            if (pause) controller.onPause()
+            release.complete(Unit)
+            yield()
+            assertEquals(1, extractions)
+            assertTrue(delivered.isEmpty())
+            controller.onResume()
+            controller.requestPalette(ArtworkIdentity(1, 1), produce = {
+                extractions++
+                result
+            }, canDeliver = { true }, onReady = delivered::add)
+            yield()
+            // A rejected presentation may reuse the valid cache; a cancelled producer cannot.
+            assertEquals(if (pause) 2 else 1, extractions)
+            assertEquals(listOf(result), delivered)
+            controller.onDestroy()
+        }
+    }
+
+    @Test fun changedBitmapGenerationReplacesPendingExtraction() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val stale = HomePaletteExtractor.Result(1, 2, null)
+        val fresh = HomePaletteExtractor.Result(3, 4, null)
+        val delivered = mutableListOf<HomePaletteExtractor.Result>()
+        val controller = controller()
+        controller.requestPalette(ArtworkIdentity(1, 1), produce = {
+            withContext(NonCancellable) {
+                started.complete(Unit)
+                release.await()
+                stale
+            }
+        }, canDeliver = { true }, onReady = delivered::add)
+        started.await()
+        controller.requestPalette(ArtworkIdentity(1, 2), produce = { fresh },
+            canDeliver = { true }, onReady = delivered::add)
+        release.complete(Unit)
+        yield()
+        assertEquals(listOf(fresh), delivered)
+    }
+
     @Test fun pausePreservesCacheWhileMemoryPressureClearsIt() = runBlocking {
         var extractions = 0
         val controller = controller()
