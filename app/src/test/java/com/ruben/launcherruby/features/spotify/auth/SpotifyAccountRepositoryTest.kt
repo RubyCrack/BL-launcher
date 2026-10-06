@@ -1,0 +1,85 @@
+package com.ruben.launcherruby.features.spotify.auth
+
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class SpotifyAccountRepositoryTest {
+    private class Store : SpotifyCredentialStore {
+        val values = mutableMapOf<String, SpotifyCredentials>()
+        override suspend fun read(profileId: String) = values[profileId]
+        override suspend fun write(profileId: String, credentials: SpotifyCredentials) { values[profileId] = credentials }
+        override suspend fun clear(profileId: String) { values.remove(profileId) }
+    }
+    private fun credentials(access: String = "old", expires: Long = 0) = SpotifyCredentials(access, "refresh", SpotifyConfig.SCOPES.split(' ').toSet(), expires)
+    private class Gateway : SpotifyAccountGateway {
+        var exchanges = 0; var refreshes = 0; var probes = 0
+        var gate: CompletableDeferred<Unit>? = null
+        var error: SpotifyRequestException? = null
+        override suspend fun exchange(callback: SpotifyCallbackResult.Accepted): SpotifyCredentials {
+            exchanges++; gate?.await(); return SpotifyCredentials("new", "refresh", SpotifyConfig.SCOPES.split(' ').toSet(), 1_000_000)
+        }
+        override suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials { refreshes++; gate?.await(); return SpotifyCredentials("renewed", previous.refreshToken, previous.grantedScopes, 1_000_000) }
+        override suspend fun probe(accessToken: String): SpotifyPlaybackProbe { probes++; error?.let { throw it }; return SpotifyPlaybackProbe("phone", "playlist", true, true) }
+    }
+    @Test fun readingLocalStateMakesNoRequest() = runBlocking {
+        val store = Store(); val gateway = Gateway()
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
+        assertEquals(SpotifyConnectionState.Disconnected, repo.localState("PAPA"))
+        store.values["PAPA"] = credentials()
+        assertEquals(SpotifyConnectionState.Connected, repo.localState("PAPA"))
+        assertEquals(0, gateway.probes + gateway.refreshes + gateway.exchanges)
+    }
+    @Test fun disconnectAndProfileInvalidationRejectLateExchange() = runBlocking {
+        for (disconnect in listOf(true, false)) {
+            val store = Store(); val gateway = Gateway().apply { gate = CompletableDeferred() }
+            store.values["PAPA"] = credentials()
+            val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
+            val generation = repo.invalidatePending("PAPA")
+            val job = async { repo.accept(SpotifyCallbackResult.Accepted("fake", "verifier", "PAPA", generation)) }
+            yield()
+            if (disconnect) repo.disconnect("PAPA") else repo.invalidatePending("PAPA")
+            gateway.gate!!.complete(Unit)
+            try { job.await(); fail("late exchange committed") } catch (_: CancellationException) { }
+            assertNull(store.values["RUBEN"])
+            if (disconnect) assertNull(store.values["PAPA"]) else assertEquals("old", store.values["PAPA"]?.accessToken)
+        }
+    }
+    @Test fun simultaneousRequestsRenewOnlyOnce() = runBlocking {
+        val store = Store().apply { values["PAPA"] = credentials() }
+        val gateway = Gateway().apply { gate = CompletableDeferred() }
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
+        val first = async { repo.probe("PAPA") }; val second = async { repo.probe("PAPA") }
+        yield(); gateway.gate!!.complete(Unit)
+        assertEquals("phone", first.await().deviceName); second.await()
+        assertEquals(1, gateway.refreshes)
+    }
+    @Test fun repeatedUnauthorizedClearsOnlyAffectedProfileAndRetriesOnce() = runBlocking {
+        val store = Store().apply { values["PAPA"] = credentials(expires = 1_000_000); values["RUBEN"] = credentials() }
+        val gateway = Gateway().apply { error = SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED) }
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
+        try { repo.probe("PAPA"); fail("401 accepted") } catch (e: SpotifyRequestException) { assertEquals(SpotifyFailure.RECONNECT_REQUIRED, e.failure) }
+        assertEquals(2, gateway.probes); assertEquals(1, gateway.refreshes)
+        assertNull(store.values["PAPA"]); assertNotNull(store.values["RUBEN"])
+    }
+    @Test fun cooldownDoesNotScheduleRetryAndForbiddenDoesNotRefresh() = runBlocking {
+        val store = Store().apply { values["PAPA"] = credentials(expires = 1_000_000) }
+        val gateway = Gateway().apply { error = SpotifyRequestException(SpotifyFailure.RATE_LIMITED, 60) }
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
+        repeat(2) { try { repo.probe("PAPA"); fail() } catch (_: SpotifyRequestException) {} }
+        assertEquals(1, gateway.probes); assertEquals(0, gateway.refreshes)
+        val other = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
+        gateway.error = SpotifyRequestException(SpotifyFailure.FORBIDDEN)
+        try { other.probe("PAPA"); fail() } catch (_: SpotifyRequestException) {}
+        assertEquals(0, gateway.refreshes)
+    }
+    @Test fun disconnectWhileRefreshingDoesNotResurrectCredentials() = runBlocking {
+        val store = Store().apply { values["PAPA"] = credentials() }
+        val gateway = Gateway().apply { gate = CompletableDeferred() }
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
+        val job = async { repo.probe("PAPA") }; yield()
+        repo.disconnect("PAPA"); gateway.gate!!.complete(Unit)
+        try { job.await(); fail("late refresh committed") } catch (_: CancellationException) {}
+        assertNull(store.values["PAPA"]); assertEquals(0, gateway.probes)
+    }
+}
