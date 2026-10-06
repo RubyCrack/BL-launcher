@@ -1576,7 +1576,9 @@ class HomeActivity : AppCompatActivity() {
         // INSTRUMENTACIÓN BUG #2/#3: marca el momento del refresco SÍNCRONO de controles en onResume,
         // que corre ANTES de que iniciar() resincronice la sesión activa. Si aquí la fuente sigue
         // siendo la radio/proxy (esRadio=true) tras abrir Spotify, confirma la condición de carrera.
-        CanBusDiagnosticLogger.log("MUSIC_RESUME statePkg=${musicState.paqueteApp} [${musicManager.diagnosticoFuente()}]")
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            CanBusDiagnosticLogger.log("MUSIC_RESUME statePkg=${musicState.paqueteApp} [${musicManager.diagnosticoFuente()}]")
+        }
         actualizarVisibilidadControles(musicState)
         // Refresh the selected surface immediately, including paused tracks after a style change.
         musicProgressController.actualizarProgreso(musicState)
@@ -1967,10 +1969,10 @@ class HomeActivity : AppCompatActivity() {
         // registra la decisión de visibilidad de controles + la fuente que la dicta. Si tras volver
         // de Spotify los controles quedan GONE, esperamos ver aquí esRadio=true (fuente proxy obsoleta)
         // mientras statePkg ya es Spotify. No-op sin sesión de log activa.
-        val diagnostic = "esRadio=$esRadio esRadioNativa=$esRadioNativa usaSkip=$usaSkip " +
-            "playing=${state.reproduciendo} statePkg=${state.paqueteApp} " +
-            "[${musicManager.diagnosticoFuente()}]"
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            val diagnostic = "esRadio=$esRadio esRadioNativa=$esRadioNativa usaSkip=$usaSkip " +
+                "playing=${state.reproduciendo} statePkg=${state.paqueteApp} " +
+                "[${musicManager.diagnosticoFuente()}]"
             val signature = "${CanBusDiagnosticLogger.activeSessionToken}|$diagnostic"
             val decision = musicControlsLogGate.evaluate(signature, SystemClock.elapsedRealtime())
             if (decision.shouldLog) {
