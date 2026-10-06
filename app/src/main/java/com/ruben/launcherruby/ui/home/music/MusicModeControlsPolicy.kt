@@ -16,7 +16,7 @@ object MusicModeControlsPolicy {
     ): Presentation {
         if (isRadio) return Presentation(false, false, false, false)
 
-        val isSpotify = packageName in SPOTIFY_PACKAGES
+        val isSpotify = packageName == SPOTIFY_PACKAGE
         return Presentation(
             showShuffle = isSpotify || supportsShuffle,
             enableShuffle = supportsShuffle,
@@ -25,5 +25,5 @@ object MusicModeControlsPolicy {
         )
     }
 
-    private val SPOTIFY_PACKAGES = setOf("com.spotify.music", "com.spotify.lite")
+    private const val SPOTIFY_PACKAGE = "com.spotify.music"
 }

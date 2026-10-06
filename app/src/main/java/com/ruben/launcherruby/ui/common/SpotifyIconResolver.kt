@@ -7,7 +7,7 @@ import com.ruben.launcherruby.R
 internal object SpotifyIconResolver {
     @DrawableRes
     fun drawableFor(packageName: String, themeName: String): Int? {
-        if (packageName != SPOTIFY_PACKAGE && packageName != SPOTIFY_LITE_PACKAGE) return null
+        if (packageName != SPOTIFY_PACKAGE) return null
         return when (themeName) {
             "Light" -> R.drawable.ic_spotify_light
             "Sky Glass" -> R.drawable.ic_spotify_sky_glass
@@ -22,5 +22,4 @@ internal object SpotifyIconResolver {
     }
 
     private const val SPOTIFY_PACKAGE = "com.spotify.music"
-    private const val SPOTIFY_LITE_PACKAGE = "com.spotify.lite"
 }

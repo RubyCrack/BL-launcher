@@ -132,9 +132,9 @@ class HomeDockIconRenderingTest {
                     button.imageTintList = android.content.res.ColorStateList.valueOf(Color.RED)
                     button.setColorFilter(Color.RED)
                     header?.setColorFilter(Color.RED)
-                    controller.render("com.spotify.lite")
+                    controller.render("com.spotify.music")
 
-                    assertNull(AppIconCache["com.spotify.lite"])
+                    assertNull(AppIconCache["com.spotify.music"])
                     assertEquals(ImageView.ScaleType.FIT_CENTER, button.scaleType)
                     assertNull(button.imageTintList)
                     assertNull(button.colorFilter)

@@ -7,7 +7,7 @@ import org.junit.Test
 
 class SpotifyIconResolverTest {
     @Test
-    fun resolvesEveryLauncherThemeForBothSpotifyPackages() {
+    fun resolvesEveryLauncherThemeForSpotify() {
         val expected = mapOf(
             "Light" to R.drawable.ic_spotify_light,
             "Dark" to R.drawable.ic_spotify_dark,
@@ -22,7 +22,6 @@ class SpotifyIconResolverTest {
 
         expected.forEach { (theme, resource) ->
             assertEquals(resource, SpotifyIconResolver.drawableFor("com.spotify.music", theme))
-            assertEquals(resource, SpotifyIconResolver.drawableFor("com.spotify.lite", theme))
         }
     }
 
@@ -32,6 +31,7 @@ class SpotifyIconResolverTest {
             R.drawable.ic_spotify_dark,
             SpotifyIconResolver.drawableFor("com.spotify.music", "future theme")
         )
+        assertNull(SpotifyIconResolver.drawableFor("com.spotify.lite", "Dark"))
         assertNull(SpotifyIconResolver.drawableFor("com.example.player", "Dark"))
     }
 }
