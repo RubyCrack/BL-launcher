@@ -8,6 +8,7 @@ import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
+import android.os.Looper
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
 
@@ -44,6 +45,21 @@ internal class MusicSessionConnectionController(
 
     private var mediaCallback: MediaController.Callback? = null
     private var compatCallback: MediaControllerCompat.Callback? = null
+    private var candidates: List<MediaController> = emptyList()
+    private val candidateCallbacks = linkedMapOf<MediaSession.Token, CandidateCallback>()
+    private val selectionRefresh = Runnable {
+        if (isStarted) connect(candidates)
+    }
+
+    /** Preference changes also matter when Android's active session list is unchanged. */
+    fun refreshSelection() {
+        if (Looper.myLooper() == mainHandler.looper) {
+            if (isStarted) connect(candidates)
+        } else {
+            mainHandler.removeCallbacks(selectionRefresh)
+            mainHandler.post(selectionRefresh)
+        }
+    }
 
     fun start() {
         if (isStarted) return
@@ -62,7 +78,7 @@ internal class MusicSessionConnectionController(
         sessionListener = listener
 
         try {
-            manager.addOnActiveSessionsChangedListener(listener, notificationListenerComponent)
+            manager.addOnActiveSessionsChangedListener(listener, notificationListenerComponent, mainHandler)
             connect(manager.getActiveSessions(notificationListenerComponent))
             isStarted = true
         } catch (e: SecurityException) {
@@ -77,6 +93,13 @@ internal class MusicSessionConnectionController(
     fun stop() {
         callbackGate.stop()
         callbackLeaseGate.release()
+        mainHandler.removeCallbacks(selectionRefresh)
+        val retiredCandidates = candidateCallbacks.values.toList()
+        candidateCallbacks.clear()
+        candidates = emptyList()
+        retiredCandidates.forEach { observed ->
+            BestEffortCleanup.runAll({ observed.controller.unregisterCallback(observed) })
+        }
         val currentController = activeController
         val currentMediaCallback = mediaCallback
         val currentCompatController = compatController
@@ -100,8 +123,10 @@ internal class MusicSessionConnectionController(
     }
 
     private fun connect(controllers: List<MediaController>) {
+        candidates = controllers.toList()
         val next = selectController(controllers)
         if (!SessionTokenChangePolicy.didChange(activeController?.sessionToken, next?.sessionToken)) {
+            synchronizeCandidateCallbacks()
             return
         }
 
@@ -114,6 +139,7 @@ internal class MusicSessionConnectionController(
         compatCallback = null
 
         activeController = next
+        synchronizeCandidateCallbacks()
         compatController = next?.sessionToken?.let { token ->
             runCatching {
                 MediaControllerCompat(context, MediaSessionCompat.Token.fromToken(token))
@@ -133,10 +159,50 @@ internal class MusicSessionConnectionController(
         onQueueChanged(next)
     }
 
+    private fun synchronizeCandidateCallbacks() {
+        // The selected controller already has a native callback for metadata/playback.
+        // Observe only other tokens to avoid duplicating its framework event delivery.
+        val selectedToken = activeController?.sessionToken
+        val tokens = candidates.mapTo(hashSetOf()) { it.sessionToken }.apply { remove(selectedToken) }
+        val retired = candidateCallbacks.keys.filter { it !in tokens }
+        retired.forEach { token ->
+            candidateCallbacks.remove(token)?.let { observed ->
+                BestEffortCleanup.runAll({ observed.controller.unregisterCallback(observed) })
+            }
+        }
+        candidates.forEach { controller ->
+            if (controller.sessionToken != selectedToken && controller.sessionToken !in candidateCallbacks) {
+                val observed = CandidateCallback(controller)
+                candidateCallbacks[controller.sessionToken] = observed
+                controller.registerCallback(observed, mainHandler)
+            }
+        }
+    }
+
+    /** Observe only playback transitions in other sessions, never their metadata/queue bursts. */
+    private inner class CandidateCallback(val controller: MediaController) : MediaController.Callback() {
+        private var lastState = controller.playbackState?.state
+
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            if (candidateCallbacks[controller.sessionToken] !== this) return
+            val nextState = state?.state
+            if (lastState == nextState) return
+            lastState = nextState
+            connect(candidates)
+        }
+
+        override fun onSessionDestroyed() {
+            if (candidateCallbacks[controller.sessionToken] !== this) return
+            connect(candidates.filterNot { it.sessionToken == controller.sessionToken })
+        }
+    }
+
     private fun mediaCallback(
         controller: MediaController,
         lease: MusicSessionCallbackLeaseGate.Lease<MediaSession.Token>
     ) = object : MediaController.Callback() {
+        private var lastState = controller.playbackState?.state
+
         override fun onMetadataChanged(metadata: MediaMetadata?) {
             if (callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
                 onMetadataChanged(controller)
@@ -145,7 +211,19 @@ internal class MusicSessionConnectionController(
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             if (callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
-                onPlaybackChanged(controller)
+                if (lastState != state?.state) {
+                    lastState = state?.state
+                    connect(candidates)
+                }
+                if (callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                    onPlaybackChanged(controller)
+                }
+            }
+        }
+
+        override fun onSessionDestroyed() {
+            if (callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                connect(candidates.filterNot { it.sessionToken == controller.sessionToken })
             }
         }
 

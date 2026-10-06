@@ -415,6 +415,7 @@ class MusicManager(
         selectPackage = { packageName ->
             paquetePreferido = packageName
             precargarNombreApp(packageName)
+            sessionConnectionController.refreshSelection()
         },
         launchPackage = { packageName ->
             JancarAppCatalog.launch(context, packageName, Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -435,6 +436,7 @@ class MusicManager(
         if (!paquetePreferidoCache.reload()) return
         packageMetadataResolver.clear()
         invalidatePerfilCache()
+        sessionConnectionController.refreshSelection()
         requestUpdate()
     }
 
