@@ -42,26 +42,26 @@ class SettingsHealthIntegrationContractTest {
         val bind = block(healthControllerSource, "fun bind")
 
         listOf(
-            "binding.rowProfileValue.text =",
-            "binding.rowAppValue.text =",
-            "binding.rowStartupValue.text = SettingsHealthFormatter.startup(",
-            "binding.rowSystemValue.text =",
-            "binding.rowStorageValue.text =",
-            "binding.rowPermissionsValue.text =",
-            "binding.rowAlertsValue.text =",
-            "binding.rowTelemetryValue.text = SettingsHealthFormatter.withTelemetryAge(",
-            "binding.rowMapsValue.text = MapDiagnostics.compactStatus(diagnostics.maps)",
-            "binding.rowTorqueValue.text = SettingsHealthFormatter.withTelemetryAge(",
-            "binding.rowMcuValue.text = SettingsHealthFormatter.mcu(",
-            "binding.rowVehicleSourcesValue.text = SettingsHealthFormatter.vehicleSources(",
-            "binding.rowAutoAiCanValue.text = SettingsHealthFormatter.nativeCan(",
-            "binding.rowJancarIcarValue.text = SettingsHealthFormatter.icar(",
-            "binding.rowThermalValue.text = SettingsHealthFormatter.thermal(",
-            "binding.rowGpsValue.text = resolveGpsState(",
-            "binding.rowWeatherValue.text = resolveWeatherState(",
-            "binding.rowBluetoothValue.text = resolveBluetoothState()",
-            "binding.rowAppsValue.text = SettingsHealthFormatter.apps("
-        ).forEach { assignment -> assertTrue(bind.contains(assignment)) }
+            "binding.rowProfileValue.setTextIfChanged(",
+            "binding.rowAppValue.setTextIfChanged(",
+            "binding.rowStartupValue.setTextIfChanged(SettingsHealthFormatter.startup(",
+            "binding.rowSystemValue.setTextIfChanged(",
+            "binding.rowStorageValue.setTextIfChanged(",
+            "binding.rowPermissionsValue.setTextIfChanged(",
+            "binding.rowAlertsValue.setTextIfChanged(",
+            "binding.rowTelemetryValue.setTextIfChanged(SettingsHealthFormatter.withTelemetryAge(",
+            "binding.rowMapsValue.setTextIfChanged(MapDiagnostics.compactStatus(diagnostics.maps))",
+            "binding.rowTorqueValue.setTextIfChanged(SettingsHealthFormatter.withTelemetryAge(",
+            "binding.rowMcuValue.setTextIfChanged(SettingsHealthFormatter.mcu(",
+            "binding.rowVehicleSourcesValue.setTextIfChanged(SettingsHealthFormatter.vehicleSources(",
+            "binding.rowAutoAiCanValue.setTextIfChanged(SettingsHealthFormatter.nativeCan(",
+            "binding.rowJancarIcarValue.setTextIfChanged(SettingsHealthFormatter.icar(",
+            "binding.rowThermalValue.setTextIfChanged(SettingsHealthFormatter.thermal(",
+            "binding.rowGpsValue.setTextIfChanged(resolveGpsState(",
+            "binding.rowWeatherValue.setTextIfChanged(resolveWeatherState(",
+            "binding.rowBluetoothValue.setTextIfChanged(resolveBluetoothState()",
+            "binding.rowAppsValue.setTextIfChanged(SettingsHealthFormatter.apps("
+        ).forEach { assignment -> assertTrue(assignment, bind.contains(assignment)) }
 
         listOf(
             "actionsController.torqueState(health)",
@@ -89,11 +89,11 @@ class SettingsHealthIntegrationContractTest {
     fun diagnosticsResourceMonitorRendersFiveRowsOffMainAndStopsWithLifecycle() {
         val render = block(healthControllerSource, "private fun renderResources")
         listOf(
-            "binding.rowSystemMemoryValue.text = text.systemRam",
-            "binding.rowLauncherMemoryValue.text = text.launcherMemory",
-            "binding.rowLauncherCpuValue.text = text.launcherCpu",
-            "binding.rowExternalAppsValue.text = text.externalApps",
-            "binding.rowRenderLoadValue.text = text.renderLoad"
+            "binding.rowSystemMemoryValue.setTextIfChanged(text.systemRam)",
+            "binding.rowLauncherMemoryValue.setTextIfChanged(text.launcherMemory)",
+            "binding.rowLauncherCpuValue.setTextIfChanged(text.launcherCpu)",
+            "binding.rowExternalAppsValue.setTextIfChanged(text.externalApps)",
+            "binding.rowRenderLoadValue.setTextIfChanged(text.renderLoad)"
         ).forEach { assignment -> assertTrue(render.contains(assignment)) }
 
         val updates = block(healthControllerSource, "private fun resourceSnapshots")
@@ -123,7 +123,7 @@ class SettingsHealthIntegrationContractTest {
 
         assertTrue(healthFlow.contains(".sample(HEALTH_BIND_THROTTLE_MS)"))
         assertTrue(healthFlow.contains(".flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)"))
-        assertTrue(healthFlow.contains(".collect { health -> bind(binding, health) }"))
+        assertTrue(healthFlow.contains(".collect { health -> bind(binding, health, page) }"))
         assertTrue(canLogFlow.contains(".flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)"))
         assertTrue(canLogFlow.contains(".collectLatest { state -> onCanLogState(state) }"))
         assertTrue(healthControllerSource.contains("private const val HEALTH_BIND_THROTTLE_MS = 1000L"))
@@ -132,7 +132,7 @@ class SettingsHealthIntegrationContractTest {
     @Test
     fun systemSectionKeepsInitialBindFilteringConditionalCanLogAndTheLiveUpdateJob() {
         val page = block(systemSectionSource, "private fun showAdvancedPage")
-        val initialBind = page.indexOf("healthController.bind(binding, LauncherEventBus.health.value)")
+        val initialBind = page.indexOf("healthController.bind(binding, LauncherEventBus.health.value, page)")
         val conditionalCanLog = page.indexOf("canLogController.bind(binding)")
         val filter = page.indexOf("healthController.showOnlySection(view, binding, page)")
         val liveJob = page.indexOf("healthController.startLiveUpdates(")

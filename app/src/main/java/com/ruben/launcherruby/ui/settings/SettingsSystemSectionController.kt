@@ -154,7 +154,7 @@ internal class SettingsSystemSectionController(
             onShow = { view ->
                 val binding = TabGeneralHealthBinding.bind(view)
                 LauncherDiagnostics.invalidateStaticCache()
-                healthController.bind(binding, LauncherEventBus.health.value)
+                healthController.bind(binding, LauncherEventBus.health.value, page)
                 if (page == SettingsHealthStatusController.AdvancedPage.LOGS ||
                     page == SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS
                 ) {
@@ -163,6 +163,7 @@ internal class SettingsSystemSectionController(
                 healthController.showOnlySection(view, binding, page)
                 healthController.startLiveUpdates(
                     binding = binding,
+                    page = page,
                     monitorResources = page == SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS
                 ) { state ->
                     canLogController.updateCanLogState(binding, state)
