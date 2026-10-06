@@ -574,7 +574,7 @@ class HomeActivity : AppCompatActivity() {
     private val musicModeControlsController by lazy {
         HomeMusicModeControlsController(views)
     }
-    private val musicAppIconController by lazy {
+    private val musicAppIconControllerDelegate = lazy {
         HomeMusicAppIconController(
             scope = lifecycleScope,
             context = applicationContext,
@@ -582,9 +582,11 @@ class HomeActivity : AppCompatActivity() {
             onDefaultIconRendered = {
                 themeMotionController.applyTheme(prefsCache.uiTheme)
                 albumArtController.reaplicarFondoMusicalActual()
-            }
+            },
+            currentTheme = { profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) }
         )
     }
+    private val musicAppIconController by musicAppIconControllerDelegate
     private val nativeRadioPresentationController by lazy {
         HomeNativeRadioPresentationController(
             views = views,
@@ -1787,6 +1789,11 @@ class HomeActivity : AppCompatActivity() {
         val accentTextColor = ThemeManager.getSafeAccentTextColor(theme, colors.accent)
         ThemeManager.applyAccentColor(accentViews, colors.accent, accentTextColor, colors.accentStateList)
         aplicarColorProgreso(colors.accent)
+        // Keep an active Spotify mark in sync after the accent pass without creating
+        // the icon controller before music UI has been initialized.
+        if (musicAppIconControllerDelegate.isInitialized()) {
+            musicAppIconController.refreshTheme(theme)
+        }
     }
 
     private fun buildAccentViews(): List<View> = buildList {

@@ -5,6 +5,7 @@ import android.widget.ImageView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.AppIconCache
+import com.ruben.launcherruby.ui.common.SpotifyIconResolver
 import com.ruben.launcherruby.ui.home.HomeViews
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -16,13 +17,16 @@ internal interface HomeMusicAppIconPort {
     fun load(packageName: String, onLoaded: (Boolean) -> Unit)
     fun cancelPending()
     fun renderDefault()
+    fun renderThemedSpotify(resourceId: Int) = Unit
 }
 
 internal class HomeMusicAppIconController(
     private val port: HomeMusicAppIconPort,
-    private val onDefaultIconRendered: () -> Unit
+    private val onDefaultIconRendered: () -> Unit,
+    private val currentTheme: () -> String = { DEFAULT_THEME }
 ) {
     private var currentPackage: String? = null
+    private var currentThemeName: String? = null
     private var destroyed = false
 
     constructor(
@@ -32,16 +36,35 @@ internal class HomeMusicAppIconController(
         onDefaultIconRendered: () -> Unit
     ) : this(
         port = AndroidHomeMusicAppIconPort(scope, context.applicationContext, views),
-        onDefaultIconRendered = onDefaultIconRendered
+        onDefaultIconRendered = onDefaultIconRendered,
+        currentTheme = { DEFAULT_THEME }
+    )
+
+    constructor(
+        scope: CoroutineScope,
+        context: Context,
+        views: HomeViews,
+        currentTheme: () -> String,
+        onDefaultIconRendered: () -> Unit
+    ) : this(
+        port = AndroidHomeMusicAppIconPort(scope, context.applicationContext, views),
+        onDefaultIconRendered = onDefaultIconRendered,
+        currentTheme = currentTheme
     )
 
     fun render(packageName: String) {
         if (destroyed || packageName == currentPackage) return
         currentPackage = packageName
+        currentThemeName = currentTheme()
         port.cancelPending()
 
         if (packageName.isEmpty()) {
             renderDefault()
+            return
+        }
+        val spotifyResource = SpotifyIconResolver.drawableFor(packageName, currentThemeName!!)
+        if (spotifyResource != null) {
+            port.renderThemedSpotify(spotifyResource)
             return
         }
         if (port.renderCached(packageName)) return
@@ -54,6 +77,15 @@ internal class HomeMusicAppIconController(
             currentPackage = null
             renderDefault()
         }
+    }
+
+    /** Repaints only Spotify; active app icons and pending loads remain untouched. */
+    fun refreshTheme(themeName: String) {
+        if (destroyed || currentThemeName == themeName) return
+        currentThemeName = themeName
+        val packageName = currentPackage ?: return
+        val spotifyResource = SpotifyIconResolver.drawableFor(packageName, themeName) ?: return
+        port.renderThemedSpotify(spotifyResource)
     }
 
     fun onDestroy() {
@@ -123,4 +155,21 @@ private class AndroidHomeMusicAppIconPort(
             setImageResource(R.drawable.ic_music_note)
         }
     }
+
+    override fun renderThemedSpotify(resourceId: Int) {
+        views.imgAppActual?.apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            imageTintList = null
+            clearColorFilter()
+            setImageResource(resourceId)
+        }
+        views.btnMusic.apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            imageTintList = null
+            clearColorFilter()
+            setImageResource(resourceId)
+        }
+    }
 }
+
+private const val DEFAULT_THEME = "Dark"

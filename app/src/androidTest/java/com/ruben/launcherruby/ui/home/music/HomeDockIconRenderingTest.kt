@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.music
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
@@ -103,5 +104,79 @@ class HomeDockIconRenderingTest {
                 }
             }
         }
+    }
+
+    @Test fun spotifyThemeResourceBypassesPackageCacheAndRefreshesSamePackageAcrossDashboards() {
+        instrumentation.runOnMainSync {
+            val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_LauncherRuby)
+            val inflater = LayoutInflater.from(context)
+            val roots = listOf(
+                ActivityHomeBinding.inflate(inflater).root,
+                ActivityHomeCardBinding.inflate(inflater).root,
+                ActivityHomePerformanceBinding.inflate(inflater).root
+            )
+            for (root in roots) {
+                val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+                val button = root.findViewById<ImageButton>(R.id.btnMusic)
+                val header: ImageView? = root.findViewById(R.id.imgAppActual)
+                var theme = "Dark"
+                val controller = HomeMusicAppIconController(
+                    scope,
+                    context,
+                    HomeViews().apply { btnMusic = button; imgAppActual = header },
+                    currentTheme = { theme },
+                    onDefaultIconRendered = {}
+                )
+                try {
+                    AppIconCache.trim()
+                    button.imageTintList = android.content.res.ColorStateList.valueOf(Color.RED)
+                    button.setColorFilter(Color.RED)
+                    header?.setColorFilter(Color.RED)
+                    controller.render("com.spotify.lite")
+
+                    assertNull(AppIconCache["com.spotify.lite"])
+                    assertEquals(ImageView.ScaleType.FIT_CENTER, button.scaleType)
+                    assertNull(button.imageTintList)
+                    assertNull(button.colorFilter)
+                    assertBitmapResource(context, button, R.drawable.ic_spotify_dark)
+                    header?.let {
+                        assertEquals(ImageView.ScaleType.FIT_CENTER, it.scaleType)
+                        assertNull(it.imageTintList)
+                        assertNull(it.colorFilter)
+                        assertNotSame(button.drawable, it.drawable)
+                        assertBitmapResource(context, it, R.drawable.ic_spotify_dark)
+                    }
+
+                    theme = "Light"
+                    // Same package and no new music state: the theme hook repaints both targets.
+                    button.imageTintList = android.content.res.ColorStateList.valueOf(Color.RED)
+                    button.setColorFilter(Color.RED)
+                    header?.setColorFilter(Color.RED)
+                    controller.refreshTheme(theme)
+
+                    assertNull(button.imageTintList)
+                    assertNull(button.colorFilter)
+                    assertBitmapResource(context, button, R.drawable.ic_spotify_light)
+                    header?.let {
+                        assertNull(it.imageTintList)
+                        assertNull(it.colorFilter)
+                        assertBitmapResource(context, it, R.drawable.ic_spotify_light)
+                    }
+                } finally {
+                    controller.onDestroy()
+                    scope.cancel()
+                    button.setImageDrawable(null)
+                    header?.setImageDrawable(null)
+                    AppIconCache.trim()
+                }
+            }
+        }
+    }
+
+    private fun assertBitmapResource(context: android.content.Context, view: ImageView, resourceId: Int) {
+        val actual = (view.drawable as BitmapDrawable).bitmap
+        val expected = BitmapFactory.decodeResource(context.resources, resourceId)
+        assertTrue(actual.sameAs(expected))
+        expected.recycle()
     }
 }

@@ -1,11 +1,56 @@
 package com.ruben.launcherruby.ui.home.music
 
+import com.ruben.launcherruby.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeMusicAppIconControllerTest {
+
+    @Test
+    fun spotifyThemeRefreshReplacesTheLogoWithoutAnotherMusicPackageEmission() {
+        val port = FakePort()
+        var theme = "Dark"
+        val controller = HomeMusicAppIconController(
+            port = port,
+            onDefaultIconRendered = port::recordDefaultTheme,
+            currentTheme = { theme }
+        )
+
+        controller.render("com.spotify.music")
+        controller.refreshTheme(theme)
+        theme = "Light"
+        controller.refreshTheme(theme)
+
+        assertEquals(listOf(R.drawable.ic_spotify_dark, R.drawable.ic_spotify_light), port.spotifyResources)
+        assertTrue(port.loadRequests.isEmpty())
+        assertEquals(1, port.cancelCount)
+        assertEquals(0, port.defaultIconCount)
+    }
+
+    @Test
+    fun themeRefreshDoesNotCancelAnUnrelatedPendingAppIconLoad() {
+        val port = FakePort()
+        var theme = "Dark"
+        val packageName = "com.example.player"
+        val controller = HomeMusicAppIconController(
+            port = port,
+            onDefaultIconRendered = port::recordDefaultTheme,
+            currentTheme = { theme }
+        )
+
+        controller.render(packageName)
+        theme = "Light"
+        controller.refreshTheme(theme)
+        port.cachedPackages += packageName
+        port.complete(packageName, loaded = true)
+
+        assertEquals(listOf(packageName), port.loadRequests)
+        assertEquals(1, port.cancelCount)
+        assertEquals(listOf(packageName, packageName), port.renderAttempts)
+        assertEquals(0, port.defaultIconCount)
+    }
 
     @Test
     fun blankPackageCancelsPendingLoadAndRestoresDefaultIcon() {
@@ -81,6 +126,7 @@ class HomeMusicAppIconControllerTest {
     ) : HomeMusicAppIconPort {
         val renderAttempts = mutableListOf<String>()
         val loadRequests = mutableListOf<String>()
+        val spotifyResources = mutableListOf<Int>()
         private val callbacks = mutableMapOf<String, (Boolean) -> Unit>()
         var cancelCount = 0
         var defaultIconCount = 0
@@ -102,6 +148,10 @@ class HomeMusicAppIconControllerTest {
 
         override fun renderDefault() {
             defaultIconCount++
+        }
+
+        override fun renderThemedSpotify(resourceId: Int) {
+            spotifyResources += resourceId
         }
 
         fun recordDefaultTheme() {
