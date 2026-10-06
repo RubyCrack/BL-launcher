@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.settings
 
+import android.graphics.drawable.BitmapDrawable
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ActivityScenario
@@ -12,6 +13,7 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.TabFunctionsMusicPlaybackBinding
 import com.ruben.launcherruby.ui.activities.SettingsActivity
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
+import com.ruben.launcherruby.ui.common.SpotifyIconResolver
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
@@ -39,6 +41,22 @@ class SettingsSpotifyConnectionTest {
                             assertTrue(button.height >= 64 * activity.resources.displayMetrics.density)
                             assertTrue(button.width > 0)
                         }
+                        assertSettingsSpotifyIcon(activity, theme)
+                        if (theme == "Light") {
+                            val visualThemeRefresh = activity.javaClass
+                                .getDeclaredMethod("applySettingsVisualTheme")
+                                .apply { isAccessible = true }
+                            listOf(
+                                "Light", "Dark", "Sky Glass", "Rose Dusk", "Arctic Drive",
+                                "Emerald Night", "Midnight Drive", "Sport Red", "Cyber Purple"
+                            ).forEach { selectedTheme ->
+                                profiles.putString(Prefs.Key.UI_THEME, selectedTheme)
+                                visualThemeRefresh.invoke(activity)
+                                assertSettingsSpotifyIcon(activity, selectedTheme)
+                            }
+                            profiles.putString(Prefs.Key.UI_THEME, theme)
+                            visualThemeRefresh.invoke(activity)
+                        }
                     }
                     android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(
                         "screencap -p /sdcard/Download/BL-spotify-settings-$theme.png")).use { it.readBytes() }
@@ -48,6 +66,21 @@ class SettingsSpotifyConnectionTest {
             if (original == null) profiles.remove(Prefs.Key.UI_THEME) else profiles.putString(Prefs.Key.UI_THEME, original)
         }
     }
+
+    private fun assertSettingsSpotifyIcon(activity: SettingsActivity, theme: String) {
+        val logo = activity.findViewById<android.widget.ImageView>(R.id.imgSpotifyLogo)
+        val expectedSize = (36 * activity.resources.displayMetrics.density).toInt()
+        assertEquals(expectedSize, logo.width)
+        assertEquals(expectedSize, logo.height)
+        assertEquals(android.widget.ImageView.ScaleType.FIT_CENTER, logo.scaleType)
+        assertNull(logo.imageTintList)
+        assertNull(logo.colorFilter)
+        val expectedResource = SpotifyIconResolver.drawableFor("com.spotify.music", theme)!!
+        val expected = activity.resources.getDrawable(expectedResource, activity.theme) as BitmapDrawable
+        val actual = logo.drawable as BitmapDrawable
+        assertTrue(actual.bitmap.sameAs(expected.bitmap))
+    }
+
     private class Store : SpotifyCredentialStore {
         var saved: SpotifyCredentials? = null
         override suspend fun read(profileId: String) = saved

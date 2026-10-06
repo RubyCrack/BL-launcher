@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.settings
 import android.content.Intent
 import android.net.Uri
 import android.view.View
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
@@ -10,9 +11,11 @@ import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.databinding.TabFunctionsMusicPlaybackBinding
 import com.ruben.launcherruby.features.spotify.auth.*
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
+import com.ruben.launcherruby.ui.common.SpotifyIconResolver
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -33,10 +36,14 @@ internal class SettingsSpotifyController(
 
     fun bind(binding: TabFunctionsMusicPlaybackBinding) {
         bound = binding
+        renderSpotifyIcon(binding)
         binding.btnSpotifyConnect.setOnClickListener { guard.runWhenStationary("conectar Spotify") { model.connect(profiles.activeProfile) } }
         binding.btnSpotifyProbe.setOnClickListener { model.probe(profiles.activeProfile) }
         binding.btnSpotifyDisconnect.setOnClickListener { model.disconnect(profiles.activeProfile) }
         binding.btnSpotifyCancel.setOnClickListener { model.cancelAuthorization() }
+    }
+    fun refreshTheme() {
+        bound?.let(::renderSpotifyIcon)
     }
     fun onShow(binding: TabFunctionsMusicPlaybackBinding): Job {
         collector?.cancel()
@@ -98,5 +105,17 @@ internal class SettingsSpotifyController(
     private fun enabled(view: TextView, enabled: Boolean) {
         view.isEnabled = enabled
         view.alpha = if (enabled) 1f else 0.45f
+    }
+
+    private fun renderSpotifyIcon(binding: TabFunctionsMusicPlaybackBinding) {
+        val theme = profiles.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val drawable = SpotifyIconResolver.drawableFor("com.spotify.music", theme)
+            ?: R.drawable.ic_spotify_dark
+        binding.imgSpotifyLogo.apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            imageTintList = null
+            clearColorFilter()
+            setImageResource(drawable)
+        }
     }
 }
