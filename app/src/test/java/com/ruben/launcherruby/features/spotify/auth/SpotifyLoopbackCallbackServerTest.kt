@@ -1,0 +1,66 @@
+package com.ruben.launcherruby.features.spotify.auth
+
+import java.net.Socket
+import java.net.URI
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class SpotifyLoopbackCallbackServerTest {
+    @Test fun cancellationClosesListeningSocket() = runBlocking {
+        val ready = CompletableDeferred<Int>()
+        val server = SpotifyLoopbackCallbackServer(SpotifyAuthSession(nowElapsedMs = { 1L }), port = 0)
+        val job = launch { server.awaitCallback { ready.complete(server.boundPort) } }
+        val port = withTimeout(2000) { ready.await() }
+        job.cancelAndJoin()
+        assertTrue(runCatching { Socket("127.0.0.1", port).close() }.isFailure)
+    }
+    @Test fun validCallbackCompletesAndInvalidDoesNotConsumeSession() = runBlocking {
+        val session = SpotifyAuthSession(nowElapsedMs = { 1L })
+        val req = session.prepare("RUBEN", 7)
+        val state = URI(req.authorizationUrl).rawQuery.split('&').first { it.startsWith("state=") }
+        val server = SpotifyLoopbackCallbackServer(session, port = 0)
+        val ready = CompletableDeferred<Int>()
+        val result = async { server.awaitCallback { ready.complete(server.boundPort) } }
+        val port = withTimeout(2000) { ready.await() }
+        withContext(Dispatchers.IO) {
+            for (target in listOf("/favicon.ico", "/callback?$state&code=fake")) Socket("127.0.0.1", port).use {
+                it.soTimeout = 2000
+                it.getOutputStream().write("GET $target HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray())
+                val response = it.getInputStream().bufferedReader().readText()
+                assertFalse(response.contains("code=fake"))
+            }
+        }
+        assertTrue(withTimeout(2000) { result.await() } is SpotifyCallbackResult.Accepted)
+        assertTrue(runCatching { Socket("127.0.0.1", port).close() }.isFailure)
+    }
+    @Test fun occupiedPortAndDeadlineDoNotLeaveListener() = runBlocking {
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { occupied ->
+            try {
+                SpotifyLoopbackCallbackServer(SpotifyAuthSession(nowElapsedMs = { 1L }), port = occupied.localPort).awaitCallback {}
+                fail("occupied port accepted")
+            } catch (failure: SpotifyRequestException) { assertEquals(SpotifyFailure.PORT_IN_USE, failure.failure) }
+        }
+        val server = SpotifyLoopbackCallbackServer(SpotifyAuthSession(nowElapsedMs = { 1L }), port = 0, timeoutMs = 30)
+        assertEquals(SpotifyCallbackResult.Expired, server.awaitCallback {})
+        assertTrue(runCatching { Socket("127.0.0.1", server.boundPort).close() }.isFailure)
+    }
+    @Test fun abandonedBrowserConnectionDoesNotCancelConsent() = runBlocking {
+        val session = SpotifyAuthSession(nowElapsedMs = { 1L })
+        val request = session.prepare("PAPA", 1)
+        val state = URI(request.authorizationUrl).rawQuery.split('&').first { it.startsWith("state=") }
+        val server = SpotifyLoopbackCallbackServer(session, port = 0, clientTimeoutMs = 30)
+        val ready = CompletableDeferred<Int>()
+        val result = async { server.awaitCallback { ready.complete(server.boundPort) } }
+        val port = withTimeout(2000) { ready.await() }
+        withContext(Dispatchers.IO) {
+            Socket("127.0.0.1", port).use { it.soTimeout = 2000; it.getInputStream().readBytes() }
+            Socket("127.0.0.1", port).use {
+                it.soTimeout = 2000
+                it.getOutputStream().write("GET /callback?$state&code=x HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray())
+                it.getInputStream().readBytes()
+            }
+        }
+        assertTrue(withTimeout(2000) { result.await() } is SpotifyCallbackResult.Accepted)
+    }
+}
