@@ -51,5 +51,42 @@
                     android:text="Abrir Web" />
             </LinearLayout>
         </LinearLayout>
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start">
+            <TextView
+                style="@style/Text.BL.Settings.RowTitle"
+                android:layout_width="match_parent"
+                android:layout_weight="0"
+                android:text="@string/spotify_connection_title" />
+            <TextView
+                android:id="@+id/txtSpotifyStatus"
+                style="@style/Text.BL.Settings.RowTitle"
+                android:layout_width="match_parent"
+                android:layout_weight="0"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="16dp"
+                android:textStyle="normal"
+                android:text="@string/spotify_disconnected" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="64dp" android:orientation="horizontal">
+                <TextView android:id="@+id/btnSpotifyConnect" style="@style/Widget.BL.Settings.SegmentOption"
+                    android:background="@drawable/bg_action_btn"
+                    android:layout_width="0dp" android:layout_weight="1" android:layout_height="64dp"
+                    android:layout_marginEnd="8dp" android:text="@string/spotify_connect" />
+                <TextView android:id="@+id/btnSpotifyProbe" style="@style/Widget.BL.Settings.SegmentOption"
+                    android:background="@drawable/bg_action_btn"
+                    android:layout_width="0dp" android:layout_weight="1" android:layout_height="64dp"
+                    android:layout_marginEnd="8dp" android:text="@string/spotify_probe" />
+                <TextView android:id="@+id/btnSpotifyDisconnect" style="@style/Widget.BL.Settings.SegmentOption"
+                    android:background="@drawable/bg_action_btn"
+                    android:layout_width="0dp" android:layout_weight="1" android:layout_height="64dp"
+                    android:text="@string/spotify_disconnect" />
+            </LinearLayout>
+            <TextView android:id="@+id/btnSpotifyCancel" style="@style/Widget.BL.Settings.SegmentOption"
+                android:background="@drawable/bg_action_btn"
+                android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginTop="8dp"
+                android:visibility="gone" android:text="@string/spotify_cancel" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

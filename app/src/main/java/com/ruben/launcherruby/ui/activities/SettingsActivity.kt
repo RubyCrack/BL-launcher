@@ -60,6 +60,10 @@ import com.ruben.launcherruby.ui.settings.SettingsWifiController
 import com.ruben.launcherruby.ui.settings.tweaks.SettingsAndroidTweaksController
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
+import androidx.lifecycle.ViewModelProvider
+import com.ruben.launcherruby.features.spotify.SpotifyServices
+import com.ruben.launcherruby.ui.settings.SettingsSpotifyController
+import com.ruben.launcherruby.ui.settings.SettingsSpotifyViewModel
 import java.io.File
 import java.lang.ref.WeakReference
 
@@ -110,6 +114,12 @@ class SettingsActivity : AppCompatActivity() {
         SettingsMusicController(this, profilePrefs, ::actualizarEstadoBoton, ::mostrarPopupInfo)
     }
     private val settingsMusicController by settingsMusicControllerDelegate
+    private val settingsSpotifyControllerDelegate = lazy {
+        val model = ViewModelProvider(this, SettingsSpotifyViewModel.Factory(SpotifyServices.get(applicationContext).accounts))
+            .get(SettingsSpotifyViewModel::class.java)
+        SettingsSpotifyController(this, profilePrefs, lifecycleScope, model, drivingActionGuard)
+    }
+    private val settingsSpotifyController by settingsSpotifyControllerDelegate
     private val settingsWifiControllerDelegate = lazy {
         SettingsWifiController(this, ::actualizarEstadoBoton)
     }
@@ -220,6 +230,7 @@ class SettingsActivity : AppCompatActivity() {
             profilePrefs = profilePrefs,
             featuresController = settingsFeaturesController,
             musicController = settingsMusicController,
+            spotifyController = { settingsSpotifyController },
             gpsController = settingsGpsController,
             styler = settingsUiStyler,
             updateTab = settingsUiStyler::applySectionTabState,
@@ -413,6 +424,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onPause() {
         enPrimerPlano = false
+        if (settingsSpotifyControllerDelegate.isInitialized()) settingsSpotifyControllerDelegate.value.onPause()
         if (settingsGeneralControllerDelegate.isInitialized()) {
             settingsGeneralControllerDelegate.value.cancelErrorRequests()
         }
@@ -436,6 +448,7 @@ class SettingsActivity : AppCompatActivity() {
                 },
                 releaseControllers = listOf(
                     { drivingActionGuard.close() },
+                    { if (settingsSpotifyControllerDelegate.isInitialized()) settingsSpotifyControllerDelegate.value.close() },
                     // FIX-AUDIT-4: cerrar diálogos modales que viven en controllers para no
                     // filtrar ventanas si la Activity se destruye/recrea con uno abierto.
                     {

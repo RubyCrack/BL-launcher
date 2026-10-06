@@ -20,6 +20,7 @@ internal class SettingsFunctionsSectionController(
     private val profilePrefs: ProfilePrefsManager,
     private val featuresController: SettingsFeaturesController,
     private val musicController: SettingsMusicController,
+    private val spotifyController: () -> SettingsSpotifyController,
     private val gpsController: SettingsGpsController,
     private val styler: SettingsUiStyler,
     private val updateTab: (TextView, Boolean) -> Unit,
@@ -73,9 +74,12 @@ internal class SettingsFunctionsSectionController(
             R.layout.tab_functions_music_playback,
             onShow = { view ->
                 musicController.onShowPlayback(TabFunctionsMusicPlaybackBinding.bind(view))
-                null
+                spotifyController().onShow(TabFunctionsMusicPlaybackBinding.bind(view))
             },
-            init = { view -> musicController.bindPlayback(TabFunctionsMusicPlaybackBinding.bind(view)) }
+            init = { view ->
+                musicController.bindPlayback(TabFunctionsMusicPlaybackBinding.bind(view))
+                spotifyController().bind(TabFunctionsMusicPlaybackBinding.bind(view))
+            }
         )
     }
 

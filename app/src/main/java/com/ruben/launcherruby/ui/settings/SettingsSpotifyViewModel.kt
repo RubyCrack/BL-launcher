@@ -1,0 +1,154 @@
+package com.ruben.launcherruby.ui.settings
+
+import android.os.SystemClock
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.ruben.launcherruby.features.spotify.auth.*
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** The consent transaction survives the external browser, never the owning ViewModel. */
+internal class SettingsSpotifyViewModel(
+    private val accounts: SpotifyAccountRepository,
+    private val sessionFactory: () -> SpotifyAuthSession = { SpotifyAuthSession(nowElapsedMs = SystemClock::elapsedRealtime) },
+    private val serverFactory: (SpotifyAuthSession) -> SpotifyLoopbackCallbackServer = ::SpotifyLoopbackCallbackServer
+) : ViewModel() {
+    private val mutableState = MutableStateFlow<SpotifyConnectionState>(SpotifyConnectionState.LoadingLocal)
+    val state: StateFlow<SpotifyConnectionState> = mutableState.asStateFlow()
+    private val version = AtomicLong()
+    private var profile: String? = null
+    private var operation: Job? = null
+    private var localRead: Job? = null
+    private var server: SpotifyLoopbackCallbackServer? = null
+    private var beforeProbe: SpotifyConnectionState = SpotifyConnectionState.Connected
+    var hasLocalAccount: Boolean = false
+        private set
+
+    fun loadLocal(profileId: String) {
+        selectProfile(profileId)
+        if (operation?.isActive == true) return
+        // Returning from consent must not erase its failure with a local snapshot.
+        if (state.value is SpotifyConnectionState.Failed) return
+        localRead?.cancel()
+        val request = version.incrementAndGet()
+        localRead = viewModelScope.launch { runSafely(request) { publishLocal(profileId, request) } }
+    }
+    fun connect(profileId: String) {
+        selectProfile(profileId)
+        if (operation?.isActive == true) return
+        localRead?.cancel()
+        val request = version.incrementAndGet()
+        val generation = accounts.invalidatePending(profileId)
+        mutableState.value = SpotifyConnectionState.Authorizing
+        operation = viewModelScope.launch {
+            runSafely(request) {
+                val (session, authorization) = withContext(Dispatchers.IO) {
+                    val pending = sessionFactory()
+                    pending to pending.prepare(profileId, generation)
+                }
+                val listener = serverFactory(session)
+                server = listener
+                try {
+                    when (val callback = listener.awaitCallback {
+                        viewModelScope.launch {
+                            if (request == version.get()) mutableState.value = SpotifyConnectionState.AwaitingConsent(authorization)
+                        }
+                    }) {
+                        is SpotifyCallbackResult.Accepted -> {
+                            accounts.accept(callback)
+                            if (request == version.get()) { hasLocalAccount = true; mutableState.value = SpotifyConnectionState.Connected }
+                        }
+                        SpotifyCallbackResult.Expired -> throw SpotifyRequestException(SpotifyFailure.EXPIRED)
+                        else -> publishLocal(profileId, request)
+                    }
+                } finally { listener.close(); if (server === listener) server = null }
+            }
+        }
+    }
+    fun browserLaunchResult(generation: Long, launched: Boolean) {
+        val awaiting = state.value as? SpotifyConnectionState.AwaitingConsent ?: return
+        if (awaiting.request.generation != generation) return
+        if (launched) mutableState.value = SpotifyConnectionState.Authorizing
+        else { cancelPending(); mutableState.value = SpotifyConnectionState.Failed(SpotifyFailure.NO_BROWSER) }
+    }
+    fun cancelAuthorization() {
+        val selected = profile ?: return
+        cancelPending()
+        loadLocal(selected)
+    }
+    fun disconnect(profileId: String) {
+        selectProfile(profileId)
+        cancelPending()
+        val request = version.incrementAndGet()
+        mutableState.value = SpotifyConnectionState.LoadingLocal
+        operation = viewModelScope.launch { runSafely(request) {
+            accounts.disconnect(profileId)
+            if (request == version.get()) { hasLocalAccount = false; mutableState.value = SpotifyConnectionState.Disconnected }
+        } }
+    }
+    fun probe(profileId: String) {
+        selectProfile(profileId)
+        if (operation?.isActive == true) return
+        localRead?.cancel()
+        val request = version.incrementAndGet()
+        beforeProbe = state.value
+        mutableState.value = SpotifyConnectionState.Checking
+        operation = viewModelScope.launch {
+            runSafely(request) {
+                val result = try { accounts.probe(profileId) } catch (failure: SpotifyRequestException) {
+                    if (request == version.get() && failure.failure == SpotifyFailure.RECONNECT_REQUIRED) hasLocalAccount = false
+                    throw failure
+                }
+                if (request == version.get()) mutableState.value = SpotifyConnectionState.Checked(result)
+            }
+        }
+    }
+    fun cancelProbe() {
+        if (state.value != SpotifyConnectionState.Checking) return
+        version.incrementAndGet()
+        operation?.cancel(); operation = null
+        mutableState.value = beforeProbe
+    }
+    private fun selectProfile(profileId: String) {
+        SpotifyConfig.requireProfile(profileId)
+        if (profile != profileId) {
+            cancelPending()
+            profile = profileId
+            hasLocalAccount = false
+            mutableState.value = SpotifyConnectionState.LoadingLocal
+        }
+    }
+    private fun cancelPending() {
+        version.incrementAndGet()
+        profile?.let(accounts::invalidatePending)
+        localRead?.cancel(); localRead = null
+        operation?.cancel(); operation = null
+        server?.close(); server = null
+    }
+    private suspend fun runSafely(request: Long, block: suspend () -> Unit) {
+        try { block() } catch (cancel: CancellationException) { throw cancel }
+        catch (failure: SpotifyRequestException) {
+            if (request == version.get()) {
+                if (failure.failure == SpotifyFailure.STORAGE) hasLocalAccount = false
+                mutableState.value = SpotifyConnectionState.Failed(failure.failure,
+                    failure.retryAfterSeconds?.let { System.currentTimeMillis() + it * 1000 })
+            }
+        }
+    }
+    private suspend fun publishLocal(profileId: String, request: Long) {
+        val local = accounts.localState(profileId)
+        if (request == version.get()) { hasLocalAccount = local == SpotifyConnectionState.Connected; mutableState.value = local }
+    }
+    override fun onCleared() { cancelPending() }
+
+    class Factory(private val accounts: SpotifyAccountRepository) : ViewModelProvider.Factory {
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            require(modelClass == SettingsSpotifyViewModel::class.java)
+            @Suppress("UNCHECKED_CAST") return SettingsSpotifyViewModel(accounts) as T
+        }
+    }
+}

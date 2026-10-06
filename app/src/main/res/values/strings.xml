@@ -1,5 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="spotify_connection_title">Spotify · cuenta</string>
+    <string name="spotify_connect">Conectar</string>
+    <string name="spotify_probe">Probar conexión</string>
+    <string name="spotify_disconnect">Desconectar</string>
+    <string name="spotify_cancel">Cancelar</string>
+    <string name="spotify_loading_local">Leyendo conexión…</string>
+    <string name="spotify_disconnected">Sin conectar</string>
+    <string name="spotify_connected">Cuenta conectada · lectura</string>
+    <string name="spotify_authorizing">Esperando autorización en el navegador…</string>
+    <string name="spotify_checking">Consultando Spotify…</string>
+    <string name="spotify_checked_idle">Conexión correcta · sin reproducción activa</string>
+    <string name="spotify_checked_device">Conexión correcta · %1$s</string>
+    <string name="spotify_unknown_device">dispositivo no indicado</string>
+    <string name="spotify_error_network">Sin conexión. Puedes volver a probar.</string>
+    <string name="spotify_error_response">Respuesta no válida de Spotify. Vuelve a intentarlo.</string>
+    <string name="spotify_error_reconnect">La autorización ha caducado. Conecta la cuenta de nuevo.</string>
+    <string name="spotify_error_forbidden">Spotify ha rechazado el acceso. Revisa la cuenta y sus permisos.</string>
+    <string name="spotify_error_rate">Spotify pide esperar. Vuelve a probar más tarde.</string>
+    <string name="spotify_error_port">No se puede recibir la autorización. Cierra otra conexión y vuelve a probar.</string>
+    <string name="spotify_error_browser">No hay un navegador disponible para conectar Spotify.</string>
+    <string name="spotify_error_storage">No se puede recuperar la cuenta guardada. Desconecta y vuelve a conectar.</string>
+    <string name="spotify_error_expired">La conexión ha caducado. Vuelve a pulsar Conectar.</string>
     <string name="auto_resume_title">Volviendo al inicio</string>
     <string name="auto_resume_paused">Regreso en pausa</string>
     <string name="auto_resume_stay">Toca para quedarte en la app</string>

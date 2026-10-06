@@ -1,0 +1,191 @@
+package com.ruben.launcherruby.ui.settings
+
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.lifecycleScope
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.features.spotify.auth.*
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.databinding.TabFunctionsMusicPlaybackBinding
+import com.ruben.launcherruby.ui.activities.SettingsActivity
+import com.ruben.launcherruby.ui.common.DrivingActionGuard
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SettingsSpotifyConnectionTest {
+    @Test fun musicConnectionPageFitsLightAndDarkThemes() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val profiles = ProfilePrefsManager(instrumentation.targetContext)
+        val original = profiles.getNullableString(Prefs.Key.UI_THEME)
+        try {
+            for (theme in listOf("Light", "Dark")) {
+                profiles.putString(Prefs.Key.UI_THEME, theme)
+                ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        activity.javaClass.getDeclaredMethod("mostrarSeccionFunctions", String::class.java).apply { isAccessible = true }.invoke(activity, "music")
+                    }
+                    androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.btnSpotifyConnect))
+                        .check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+                    scenario.onActivity { activity ->
+                        for (id in listOf(R.id.btnSpotifyConnect, R.id.btnSpotifyProbe, R.id.btnSpotifyDisconnect)) {
+                            val button = activity.findViewById<android.widget.TextView>(id)
+                            assertTrue(button.height >= 64 * activity.resources.displayMetrics.density)
+                            assertTrue(button.width > 0)
+                        }
+                    }
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(
+                        "screencap -p /sdcard/Download/BL-spotify-settings-$theme.png")).use { it.readBytes() }
+                }
+            }
+        } finally {
+            if (original == null) profiles.remove(Prefs.Key.UI_THEME) else profiles.putString(Prefs.Key.UI_THEME, original)
+        }
+    }
+    private class Store : SpotifyCredentialStore {
+        var saved: SpotifyCredentials? = null
+        override suspend fun read(profileId: String) = saved
+        override suspend fun write(profileId: String, credentials: SpotifyCredentials) { saved = credentials }
+        override suspend fun clear(profileId: String) { saved = null }
+    }
+    private class Gateway : SpotifyAccountGateway {
+        var calls = 0
+        override suspend fun exchange(callback: SpotifyCallbackResult.Accepted): SpotifyCredentials = error("no callback expected")
+        override suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials = error("no refresh expected")
+        override suspend fun probe(accessToken: String): SpotifyPlaybackProbe { calls++; return SpotifyPlaybackProbe(null, null, false, false) }
+    }
+    @Test fun bindingMusicControlsStartsNoNetwork() {
+        val gateway = Gateway()
+        val model = SettingsSpotifyViewModel(SpotifyAccountRepository(Store(), gateway))
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val guard = DrivingActionGuard(activity)
+                val controller = SettingsSpotifyController(activity, ProfilePrefsManager(activity), activity.lifecycleScope, model, guard)
+                val binding = TabFunctionsMusicPlaybackBinding.inflate(activity.layoutInflater)
+                controller.bind(binding)
+                val collector = controller.onShow(binding)
+                assertEquals(0, gateway.calls)
+                assertEquals(64, (binding.btnSpotifyConnect.layoutParams.height / activity.resources.displayMetrics.density).toInt())
+                collector.cancel(); controller.close(); guard.close()
+            }
+        }
+        val owner = ViewModelStore()
+        onMain { owner.put("spotify", model); owner.clear() }
+    }
+    @Test fun localReadsNeverQueryAndProbeIsExplicit() = runBlocking {
+        val store = Store().apply { saved = SpotifyCredentials("fake", "fake-refresh", SpotifyConfig.SCOPES.split(' ').toSet(), Long.MAX_VALUE) }
+        val gateway = Gateway()
+        val repository = SpotifyAccountRepository(store, gateway)
+        val model = SettingsSpotifyViewModel(repository)
+        val owner = ViewModelStore()
+        onMain { owner.put("spotify", model); model.loadLocal("PAPA") }
+        try {
+            withTimeout(2000) { model.state.first { it == SpotifyConnectionState.Connected } }
+            assertEquals(0, gateway.calls)
+            onMain { model.probe("PAPA") }
+            val result = withTimeout(2000) { model.state.first { it is SpotifyConnectionState.Checked } } as SpotifyConnectionState.Checked
+            assertFalse(result.probe.available)
+            assertEquals(1, gateway.calls)
+        } finally { onMain { owner.clear() } }
+    }
+    @Test fun doubleConnectNoBrowserAndFinalDestructionCloseListener() = runBlocking {
+        val repo = SpotifyAccountRepository(Store(), Gateway())
+        var starts = 0
+        var listener: SpotifyLoopbackCallbackServer? = null
+        val model = SettingsSpotifyViewModel(repo, serverFactory = { session ->
+            starts++; SpotifyLoopbackCallbackServer(session, port = 0).also { listener = it }
+        })
+        val owner = ViewModelStore()
+        onMain { owner.put("spotify", model); model.connect("RUBEN"); model.connect("RUBEN") }
+        val awaiting = withTimeout(3000) { model.state.first { it is SpotifyConnectionState.AwaitingConsent } } as SpotifyConnectionState.AwaitingConsent
+        assertEquals(1, starts)
+        onMain { model.browserLaunchResult(awaiting.request.generation, false) }
+        val result = withTimeout(2000) { model.state.first { it is SpotifyConnectionState.Failed } } as SpotifyConnectionState.Failed
+        assertEquals(SpotifyFailure.NO_BROWSER, result.reason)
+        assertTrue(runCatching { java.net.Socket("127.0.0.1", listener!!.boundPort).close() }.isFailure)
+        onMain {
+            model.loadLocal("RUBEN")
+            assertEquals(SpotifyFailure.NO_BROWSER, (model.state.value as? SpotifyConnectionState.Failed)?.reason)
+        }
+        onMain { owner.clear() }
+    }
+    @Test fun consentSurvivesPauseAndRecreationWithoutReopeningBrowser() = runBlocking {
+        val repo = SpotifyAccountRepository(Store(), Gateway())
+        var listener: SpotifyLoopbackCallbackServer? = null
+        val model = SettingsSpotifyViewModel(repo, serverFactory = { session ->
+            SpotifyLoopbackCallbackServer(session, port = 0).also { listener = it }
+        })
+        val owner = ViewModelStore()
+        onMain { owner.put("spotify", model) }
+        var openings = 0
+        val browserOpened = CompletableDeferred<Unit>()
+        var controller: SettingsSpotifyController? = null
+        var guard: DrivingActionGuard? = null
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            fun attach() = scenario.onActivity { activity ->
+                val profiles = ProfilePrefsManager(activity)
+                guard = DrivingActionGuard(activity)
+                controller = SettingsSpotifyController(activity, profiles, activity.lifecycleScope, model, guard!!,
+                    openBrowser = { openings++; browserOpened.complete(Unit); true })
+                controller!!.onShow(TabFunctionsMusicPlaybackBinding.inflate(activity.layoutInflater))
+            }
+            try {
+                attach()
+                try { withTimeout(3000) { model.state.first { it == SpotifyConnectionState.Disconnected } } }
+                catch (failure: TimeoutCancellationException) { throw AssertionError("local state: ${model.state.value.javaClass.simpleName}", failure) }
+                scenario.onActivity { model.connect(ProfilePrefsManager(it).activeProfile) }
+                withTimeout(3000) { browserOpened.await() }
+                onMain { assertEquals(SpotifyConnectionState.Authorizing, model.state.value); assertEquals(1, openings) }
+                scenario.onActivity { controller!!.onPause() }
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                assertEquals(SpotifyConnectionState.Authorizing, model.state.value)
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                scenario.onActivity { controller!!.close(); guard!!.close() }
+                scenario.recreate()
+                attach()
+                assertEquals(1, openings)
+                assertEquals(SpotifyConnectionState.Authorizing, model.state.value)
+                onMain { owner.clear() }
+                assertTrue(runCatching { java.net.Socket("127.0.0.1", listener!!.boundPort).close() }.isFailure)
+            } finally { scenario.onActivity { controller?.close(); guard?.close() }; onMain { owner.clear() } }
+        }
+    }
+    @Test fun validAndroidCallbackStoresAccountWithoutProbingPlayback() = runBlocking {
+        val store = Store()
+        val gateway = object : SpotifyAccountGateway {
+            override suspend fun exchange(callback: SpotifyCallbackResult.Accepted): SpotifyCredentials {
+                assertEquals("RUBEN", callback.profileId)
+                return SpotifyCredentials("new-account", "fake-refresh", SpotifyConfig.SCOPES.split(' ').toSet(), Long.MAX_VALUE)
+            }
+            override suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials = error("unexpected refresh")
+            override suspend fun probe(accessToken: String): SpotifyPlaybackProbe = error("automatic probe forbidden")
+        }
+        var listener: SpotifyLoopbackCallbackServer? = null
+        val model = SettingsSpotifyViewModel(SpotifyAccountRepository(store, gateway), serverFactory = { session ->
+            SpotifyLoopbackCallbackServer(session, port = 0).also { listener = it }
+        })
+        val owner = ViewModelStore()
+        onMain { owner.put("spotify", model); model.connect("RUBEN") }
+        try {
+            val awaiting = withTimeout(3000) { model.state.first { it is SpotifyConnectionState.AwaitingConsent } } as SpotifyConnectionState.AwaitingConsent
+            onMain { model.browserLaunchResult(awaiting.request.generation, true) }
+            val state = java.net.URI(awaiting.request.authorizationUrl).rawQuery.split('&').first { it.startsWith("state=") }
+            withContext(Dispatchers.IO) {
+                java.net.Socket("127.0.0.1", listener!!.boundPort).use {
+                    it.soTimeout = 2000
+                    it.getOutputStream().write("GET /callback?$state&code=fake-code HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray())
+                    assertFalse(it.getInputStream().readBytes().toString(Charsets.UTF_8).contains("fake-code"))
+                }
+            }
+            withTimeout(3000) { model.state.first { it == SpotifyConnectionState.Connected } }
+            assertEquals("new-account", store.saved?.accessToken)
+        } finally { onMain { owner.clear() } }
+    }
+    private fun onMain(action: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(action)
+}
