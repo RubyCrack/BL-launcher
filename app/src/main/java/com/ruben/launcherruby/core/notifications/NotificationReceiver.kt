@@ -64,6 +64,7 @@ class NotificationReceiver : NotificationListenerService() {
     }
 
     override fun onListenerConnected() {
+        if (destroying) return
         super.onListenerConnected()
         val active = activeNotifications.orEmpty()
         val lease = listenerState.connect(active.associate { notification ->
