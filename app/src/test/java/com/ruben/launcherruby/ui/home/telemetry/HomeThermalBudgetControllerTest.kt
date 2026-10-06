@@ -51,6 +51,60 @@ class HomeThermalBudgetControllerTest {
     }
 
     @Test
+    fun repeatedTelemetryOnlyAppliesMotionOnSuppressionTransitions() {
+        val recorder = Recorder(reduceMotion = true)
+        val controller = recorder.controller()
+
+        listOf(0, 0, 20, 30).forEach(controller::onSpeedChanged)
+        assertEquals(1, recorder.restoreCount)
+        listOf(31, 31, 50, 45).forEach(controller::onSpeedChanged)
+        assertEquals(1, recorder.calmCount)
+        listOf(30, 25, 0, 0).forEach(controller::onSpeedChanged)
+        assertEquals(2, recorder.restoreCount)
+    }
+
+    @Test
+    fun preferenceChangeAndExplicitReapplyStillRestoreMotion() {
+        val recorder = Recorder(reduceMotion = true)
+        val controller = recorder.controller()
+        controller.onSpeedChanged(50)
+
+        recorder.reduceMotion = false
+        controller.onSpeedChanged(50)
+        controller.onSpeedChanged(50)
+        assertFalse(controller.motionSuppressedBySpeed)
+        assertEquals(1, recorder.restoreCount)
+
+        controller.reaplicar()
+        assertEquals(2, recorder.restoreCount)
+        assertEquals(1, recorder.refreshCount)
+    }
+
+    @Test
+    fun freshGpsFallbackOnlyAppliesMotionWhenItsDecisionChanges() {
+        val recorder = Recorder(reduceMotion = true, gps = GpsSpeedSnapshot(8_000L, 50))
+        val controller = recorder.controller()
+        repeat(5) { controller.onSpeedChanged(null) }
+        assertEquals(1, recorder.calmCount)
+
+        recorder.gps = GpsSpeedSnapshot(9_000L, 0)
+        repeat(5) { controller.onSpeedChanged(null) }
+        assertEquals(1, recorder.restoreCount)
+    }
+
+    @Test
+    fun hotWarningTracksTemperatureEvenWhenItsTitleIsUnchanged() {
+        val recorder = Recorder()
+        val controller = recorder.controller()
+        controller.onThermalUpdate(ThermalLevel.HOT, 88)
+        controller.onThermalUpdate(ThermalLevel.HOT, 93)
+        controller.onThermalUpdate(ThermalLevel.HOT, 93)
+        controller.onThermalUpdate(ThermalLevel.HOT, null)
+
+        assertEquals(listOf(88, 93, null), recorder.renderedTemperatures)
+    }
+
+    @Test
     fun validTelemetryZeroRepresentsStoppedEvenWhenGpsIsMoving() {
         val recorder = Recorder(
             reduceMotion = true,
@@ -160,13 +214,17 @@ class HomeThermalBudgetControllerTest {
         var gps: GpsSpeedSnapshot = GpsSpeedSnapshot(0L, 0)
     ) {
         val renderedTexts = mutableListOf<String>()
+        val renderedTemperatures = mutableListOf<Int?>()
         val appliedLevels = mutableListOf<ThermalLevel>()
         var calmCount = 0
         var restoreCount = 0
         var refreshCount = 0
 
         fun controller() = HomeThermalBudgetController(
-            renderStatus = { text, _, _ -> renderedTexts += text },
+            renderStatus = { text, _, temp ->
+                renderedTexts += text
+                renderedTemperatures += temp
+            },
             aplicarNivelesTermicos = { appliedLevels += it },
             calmarDecoraciones = { calmCount++ },
             restaurarPreferenciaMovimiento = { restoreCount++ },

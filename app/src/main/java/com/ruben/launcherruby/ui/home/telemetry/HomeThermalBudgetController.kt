@@ -47,6 +47,8 @@ class HomeThermalBudgetController(
         private set
 
     private var cacheUltimoTexto: String? = null
+    private var cacheUltimaTemperatura: Int? = null
+    private var lastSpeedMotionSuppression: Boolean? = null
 
     fun onThermalUpdate(nuevoNivel: ThermalLevel, tempC: Int?) {
         level = nuevoNivel
@@ -56,9 +58,10 @@ class HomeThermalBudgetController(
             ThermalLevel.WARM -> "$baseText · 20 FPS"
             ThermalLevel.HOT -> "THERMAL OVERHEAT"
         }
-        if (texto != cacheUltimoTexto) {
+        if (texto != cacheUltimoTexto || tempC != cacheUltimaTemperatura) {
             renderStatus(texto, nuevoNivel == ThermalLevel.HOT, tempC)
             cacheUltimoTexto = texto
+            cacheUltimaTemperatura = tempC
         }
         aplicarPresupuesto(nuevoNivel)
     }
@@ -89,6 +92,10 @@ class HomeThermalBudgetController(
 
         motionSuppressedBySpeed =
             reduceMotionWhileDriving() && speedForHmi > REDUCE_MOTION_SPEED_THRESHOLD_KMH
+        // RPM, doors and sample timestamps also emit telemetry. Reapply motion only
+        // when its speed decision changes; explicit thermal/resume reapply stays independent.
+        if (motionSuppressedBySpeed == lastSpeedMotionSuppression) return
+        lastSpeedMotionSuppression = motionSuppressedBySpeed
         if (motionSuppressedBySpeed) {
             calmarDecoraciones()
         } else {
