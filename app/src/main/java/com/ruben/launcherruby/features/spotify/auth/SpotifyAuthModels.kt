@@ -1,0 +1,48 @@
+package com.ruben.launcherruby.features.spotify.auth
+
+internal object SpotifyConfig {
+    const val CLIENT_ID = "REDACTED_SPOTIFY_CLIENT_ID"
+    const val REDIRECT = "http://127.0.0.1:8888/callback"
+    const val SCOPES = "user-read-currently-playing user-read-playback-state playlist-read-private"
+    fun requireProfile(profileId: String) { require(profileId == "PAPA" || profileId == "RUBEN") }
+}
+
+internal class SpotifyCredentials(
+    val accessToken: String, val refreshToken: String,
+    val grantedScopes: Set<String>, val expiresAtEpochMs: Long
+) {
+    override fun toString() = "SpotifyCredentials(redacted)"
+}
+
+internal class SpotifyAuthorizationRequest(val profileId: String, val authorizationUrl: String, val generation: Long) {
+    override fun toString() = "SpotifyAuthorizationRequest(redacted)"
+}
+
+internal sealed interface SpotifyCallbackResult {
+    class Accepted(val code: String, val verifier: String, val profileId: String, val generation: Long) : SpotifyCallbackResult {
+        override fun toString() = "Accepted(redacted)"
+    }
+    data object Denied : SpotifyCallbackResult
+    data object Invalid : SpotifyCallbackResult
+    data object Expired : SpotifyCallbackResult
+}
+
+internal enum class SpotifyFailure {
+    NETWORK, INVALID_RESPONSE, RECONNECT_REQUIRED, FORBIDDEN, RATE_LIMITED,
+    PORT_IN_USE, NO_BROWSER, STORAGE, EXPIRED
+}
+internal class SpotifyRequestException(val failure: SpotifyFailure, val retryAfterSeconds: Long? = null) :
+    Exception(failure.name)
+
+internal data class SpotifyPlaybackProbe(val deviceName: String?, val contextType: String?, val isPlaying: Boolean, val available: Boolean)
+
+internal sealed interface SpotifyConnectionState {
+    data object LoadingLocal : SpotifyConnectionState
+    data object Disconnected : SpotifyConnectionState
+    class AwaitingConsent(val request: SpotifyAuthorizationRequest) : SpotifyConnectionState
+    data object Authorizing : SpotifyConnectionState
+    data object Connected : SpotifyConnectionState
+    data object Checking : SpotifyConnectionState
+    data class Checked(val probe: SpotifyPlaybackProbe) : SpotifyConnectionState
+    data class Failed(val reason: SpotifyFailure, val retryAtEpochMs: Long? = null) : SpotifyConnectionState
+}
