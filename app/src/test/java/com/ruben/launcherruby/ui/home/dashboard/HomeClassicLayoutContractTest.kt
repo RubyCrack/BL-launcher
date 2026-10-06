@@ -105,11 +105,11 @@ class HomeClassicLayoutContractTest {
 
     @Test
     fun classicMusicMetadataIsReadable() {
-        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_width=\"64dp\""))
-        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_height=\"64dp\""))
-        assertTrue(openingTag(layout, "txtSongName").contains("android:textSize=\"22sp\""))
-        assertTrue(openingTag(layout, "txtArtistAndAlbum").contains("android:textSize=\"16sp\""))
-        assertTrue(openingTag(layout, "txtNextTrack").contains("android:textSize=\"14sp\""))
+        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_width=\"84dp\""))
+        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_height=\"84dp\""))
+        assertTrue(openingTag(layout, "txtSongName").contains("android:textSize=\"27sp\""))
+        assertTrue(openingTag(layout, "txtArtistAndAlbum").contains("android:textSize=\"18sp\""))
+        assertTrue(openingTag(layout, "txtNextTrack").contains("android:textSize=\"16sp\""))
         listOf("txtSongName", "txtArtistAndAlbum", "txtNextTrack").forEach { id ->
             val tag = openingTag(layout, id)
             assertTrue("$id must stay on one line", tag.contains("android:maxLines=\"1\""))

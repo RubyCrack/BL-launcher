@@ -139,9 +139,9 @@
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardAlbum"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
-                    app:cardCornerRadius="14dp"
+                    android:layout_width="84dp"
+                    android:layout_height="84dp"
+                    app:cardCornerRadius="18dp"
                     app:cardElevation="0dp"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent">
@@ -157,8 +157,8 @@
 
                 <com.ruben.launcherruby.ui.views.MiniEqualizerView
                     android:id="@+id/btnSelectorMusica"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Fuente de audio"
                     app:layout_constraintEnd_toEndOf="parent"
@@ -167,8 +167,8 @@
 
                 <ImageView
                     android:id="@+id/imgAppActual"
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
                     android:layout_marginStart="12dp"
                     android:contentDescription="Aplicación de audio"
                     app:layout_constraintStart_toEndOf="@id/cardAlbum"
@@ -180,11 +180,12 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
+                    android:layout_marginEnd="6dp"
                     android:ellipsize="end"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_text_primary"
-                    android:textSize="22sp"
+                    android:textSize="27sp"
                     android:textStyle="bold"
                     app:layout_constraintEnd_toStartOf="@id/btnSelectorMusica"
                     app:layout_constraintStart_toEndOf="@id/imgAppActual"
@@ -200,7 +201,7 @@
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_music_text_secondary"
-                    android:textSize="16sp"
+                    android:textSize="18sp"
                     app:layout_constraintEnd_toEndOf="@id/txtSongName"
                     app:layout_constraintStart_toStartOf="@id/txtSongName"
                     app:layout_constraintTop_toBottomOf="@id/txtSongName"
@@ -215,7 +216,7 @@
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_music_text_secondary"
-                    android:textSize="14sp"
+                    android:textSize="16sp"
                     android:visibility="gone"
                     app:layout_constraintEnd_toEndOf="@id/txtSongName"
                     app:layout_constraintStart_toStartOf="@id/txtSongName"

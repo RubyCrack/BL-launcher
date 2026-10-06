@@ -32,16 +32,16 @@ class MiniEqualizerView @JvmOverloads constructor(
     private val barRect = RectF()
 
     private val density = resources.displayMetrics.density
-    private val barWidth = 3.5f * density
-    private val barSpacing = 3.5f * density
-    private val minBarHeight = 8f * density
-    private val maxBarHeight = 18f * density
+    private val barWidth = 4.2f * density
+    private val barSpacing = 3.8f * density
+    private val minBarHeight = 10f * density
+    private val maxBarHeight = 22f * density
 
     // Alturas actuales para interpolación suave (lerp)
-    private val currentHeights = floatArrayOf(4f * density, 6f * density, 4f * density)
-    private val restingHeights = floatArrayOf(4f * density, 6f * density, 4f * density)
+    private val currentHeights = floatArrayOf(5f * density, 8f * density, 5f * density)
+    private val restingHeights = floatArrayOf(5f * density, 8f * density, 5f * density)
 
-    private val playingStaticHeights = floatArrayOf(10f * density, 16f * density, 12f * density)
+    private val playingStaticHeights = floatArrayOf(12f * density, 20f * density, 14f * density)
     private val surfaceColor = ContextCompat.getColor(context, R.color.classic_card)
     private val pausedColor = ContextCompat.getColor(context, R.color.classic_text_secondary)
     private val frameRect = RectF()
@@ -50,7 +50,7 @@ class MiniEqualizerView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeWidth = 0.75f * density
     }
-    private val frameCornerRadius = 8f * density
+    private val frameCornerRadius = 10f * density
     private var isPlaying = false
     private var playbackMotionAllowed = true
     private var lastFrameTime = 0L
@@ -146,7 +146,7 @@ class MiniEqualizerView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val size = minOf(30f * density, w.toFloat(), h.toFloat())
+        val size = minOf(36f * density, w.toFloat(), h.toFloat())
         frameRect.set((w - size) / 2f, (h - size) / 2f, (w + size) / 2f, (h + size) / 2f)
     }
 

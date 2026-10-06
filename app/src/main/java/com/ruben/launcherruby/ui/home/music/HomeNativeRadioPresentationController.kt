@@ -104,7 +104,7 @@ private class AndroidHomeNativeRadioPresentationViewPort(
     }
 
     private companion object {
-        const val FM_WAVE_HEIGHT_DP = 72f
+        const val FM_WAVE_HEIGHT_DP = 52f
         const val FM_WAVE_CARD_HEIGHT_DP = 52f
     }
 }

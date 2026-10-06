@@ -38,7 +38,7 @@ class HomeNativeRadioPresentationContractTest {
             "(song as? AutoResizeTextView)?.autoResizeEnabled = true",
             "song.setTypeface(songTextNormalTypeface, Typeface.BOLD)",
             "FM_WAVE_CARD_HEIGHT_DP = 52f",
-            "FM_WAVE_HEIGHT_DP = 72f",
+            "FM_WAVE_HEIGHT_DP = 52f",
             "radioWaveDefaultHeight.takeIf { it > 0 } ?: params.height",
             "if (params.height != targetHeight)"
         ).forEach { expected ->
