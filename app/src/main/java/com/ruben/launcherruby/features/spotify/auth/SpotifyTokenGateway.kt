@@ -50,12 +50,14 @@ internal class SpotifyTokenGateway(
         }
         fun parseCredentials(body: String, nowMs: Long, previous: SpotifyCredentials?): SpotifyCredentials = parseSafely {
             val json = JSONObject(body)
-            val access = json.getString("access_token").also { require(it.length in 1..8192 && it.none(Char::isWhitespace)) }
-            val refresh = if (json.has("refresh_token")) json.getString("refresh_token") else previous?.refreshToken.orEmpty()
-            require(refresh.length in 1..8192 && refresh.none(Char::isWhitespace))
-            require(json.optString("token_type").equals("Bearer", true))
-            val expiry = json.getLong("expires_in").also { require(it in 1..86400) }
-            val scopes = if (json.has("scope")) json.getString("scope").split(' ').filter(String::isNotBlank).toSet()
+            val access = (json.opt("access_token") as? String ?: error("invalid token"))
+                .also { require(it.length in 1..8192 && it.all { c -> c.code in 33..126 }) }
+            val refresh = if (json.has("refresh_token")) json.opt("refresh_token") as? String ?: error("invalid refresh") else previous?.refreshToken.orEmpty()
+            require(refresh.length in 1..8192 && refresh.all { c -> c.code in 33..126 })
+            require((json.opt("token_type") as? String).equals("Bearer", true))
+            val rawExpiry = json.opt("expires_in") as? Number ?: error("invalid expiry")
+            val expiry = rawExpiry.toLong().also { require(it in 1..86400 && rawExpiry.toDouble() == it.toDouble()) }
+            val scopes = if (json.has("scope")) (json.opt("scope") as? String ?: error("invalid scopes")).split(' ').filter(String::isNotBlank).toSet()
                 else previous?.grantedScopes ?: emptySet()
             require(scopes.containsAll(SpotifyConfig.SCOPES.split(' ')))
             SpotifyCredentials(access, refresh, scopes, Math.addExact(nowMs, expiry * 1000))

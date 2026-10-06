@@ -63,4 +63,24 @@ class SpotifyLoopbackCallbackServerTest {
         }
         assertTrue(withTimeout(2000) { result.await() } is SpotifyCallbackResult.Accepted)
     }
+    @Test fun aNewConsentCanImmediatelyReusePortAfterCallback() = runBlocking {
+        var port = 0
+        repeat(2) {
+            val session = SpotifyAuthSession(nowElapsedMs = { 1L })
+            val request = session.prepare("PAPA", 1)
+            val state = URI(request.authorizationUrl).rawQuery.split('&').first { it.startsWith("state=") }
+            val server = SpotifyLoopbackCallbackServer(session, port = port)
+            val ready = CompletableDeferred<Int>()
+            val result = async { server.awaitCallback { ready.complete(server.boundPort) } }
+            port = withTimeout(2000) { ready.await() }
+            withContext(Dispatchers.IO) {
+                Socket("127.0.0.1", port).use { socket ->
+                    socket.getOutputStream().write("GET /callback?$state&code=x HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray())
+                    socket.soTimeout = 2000
+                    socket.getInputStream().readBytes()
+                }
+            }
+            assertTrue(withTimeout(2000) { result.await() } is SpotifyCallbackResult.Accepted)
+        }
+    }
 }

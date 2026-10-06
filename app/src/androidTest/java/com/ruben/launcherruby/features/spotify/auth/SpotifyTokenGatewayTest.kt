@@ -27,4 +27,11 @@ class SpotifyTokenGatewayTest {
         assertNull(result.deviceName)
         assertNull(result.contextType)
     }
+    @Test fun nullStructuredAndControlCharacterTokensAreRejected() {
+        for (access in listOf("null", "{}", "\"bad\\u0000token\"", "\"bad\\u00e9token\"")) {
+            val json = """{"access_token":$access,"refresh_token":"refresh","token_type":"Bearer","expires_in":3600,"scope":"${SpotifyConfig.SCOPES}"}"""
+            try { SpotifyTokenGateway.parseCredentials(json, 0, null); fail("non-string or unsafe token accepted") }
+            catch (failure: SpotifyRequestException) { assertEquals(SpotifyFailure.INVALID_RESPONSE, failure.failure) }
+        }
+    }
 }
