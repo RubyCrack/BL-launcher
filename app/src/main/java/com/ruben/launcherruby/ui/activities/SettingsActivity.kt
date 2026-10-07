@@ -369,8 +369,8 @@ class SettingsActivity : AppCompatActivity() {
         permissionCoordinator.restore(savedInstanceState?.getString("permission_action"))
 
         val route = SettingsNavigationPolicy.restore(
-            savedInstanceState?.getString("seccion") ?: ultimaSeccion,
-            savedInstanceState?.getString("tab") ?: ultimoTab
+            savedInstanceState?.getString("seccion") ?: intent.getStringExtra("settings_section") ?: ultimaSeccion,
+            savedInstanceState?.getString("tab") ?: intent.getStringExtra("settings_tab") ?: ultimoTab
         )
         val nestedTab = SettingsNestedNavigationPolicy.restore(
             route.section,

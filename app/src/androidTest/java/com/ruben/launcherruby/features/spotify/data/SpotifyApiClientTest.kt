@@ -21,7 +21,7 @@ class SpotifyApiClientTest {
                 var cancelled = false
                 override fun request() = request
                 override fun execute(): Response = error("sync forbidden")
-                override fun enqueue(callback: Callback) { callback.onResponse(this, Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                override fun enqueue(responseCallback: Callback) { responseCallback.onResponse(this, Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
                     .code(code).message("fixture").body(body.toResponseBody()).build()) }
                 override fun cancel() { cancelled = true }
                 override fun isExecuted() = true
