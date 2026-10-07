@@ -9,16 +9,18 @@ class SpotifyLibraryRepositoryTest {
     internal class Gateway : SpotifyLibraryGateway {
         val offsets = mutableListOf<Int>(); var playbackCalls = 0; var names = 0; var plays = 0
         var gate: CompletableDeferred<Unit>? = null
+        var failure: SpotifyRequestException? = null
+        var context = SpotifyPlaybackContext(true, true, null)
         override suspend fun playlists(accessToken: String, offset: Int): SpotifyPlaylistPage {
-            offsets += offset; gate?.await()
+            offsets += offset; gate?.await(); failure?.let { throw it }
             return SpotifyPlaylistPage(offset, 100, (offset until offset + 20).map { SpotifyPlaylist(it.toString().padStart(22, '0'), "Playlist $it") }, offset < 80)
         }
-        override suspend fun playback(accessToken: String): SpotifyPlaybackContext { playbackCalls++; return SpotifyPlaybackContext(true, true, null) }
+        override suspend fun playback(accessToken: String): SpotifyPlaybackContext { playbackCalls++; return context }
         override suspend fun playlistName(accessToken: String, playlistId: String): String { names++; return "Outside page" }
         override suspend fun play(accessToken: String, playlistId: String) { plays++ }
     }
-    internal fun accounts(): SpotifyAccountRepository = SpotifyAccountRepository(object : SpotifyCredentialStore {
-        override suspend fun read(profileId: String) = SpotifyCredentials("fake", "refresh", SpotifyConfig.SCOPES.split(' ').toSet(), Long.MAX_VALUE)
+    internal fun accounts(scopes: String = SpotifyConfig.SCOPES): SpotifyAccountRepository = SpotifyAccountRepository(object : SpotifyCredentialStore {
+        override suspend fun read(profileId: String) = SpotifyCredentials("fake", "refresh", scopes.split(' ').toSet(), Long.MAX_VALUE)
         override suspend fun write(profileId: String, credentials: SpotifyCredentials) { }
         override suspend fun clear(profileId: String) { }
     }, object : SpotifyAccountGateway {

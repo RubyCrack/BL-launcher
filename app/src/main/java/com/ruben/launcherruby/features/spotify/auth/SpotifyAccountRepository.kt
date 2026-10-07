@@ -3,6 +3,9 @@ package com.ruben.launcherruby.features.spotify.auth
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -20,12 +23,15 @@ internal class SpotifyAccountRepository(
         val retryAt = AtomicLong()
     }
     private val accounts = ConcurrentHashMap<String, Account>()
+    private val changes = MutableStateFlow(0L)
+    val identityChanges = changes.asStateFlow()
+    private fun invalidated(profile: String) { onInvalidated(profile); changes.update { it + 1 } }
     private fun account(profile: String): Account {
         SpotifyConfig.requireProfile(profile)
         return accounts.getOrPut(profile) { Account() }
     }
     fun generation(profileId: String) = account(profileId).generation.get()
-    fun invalidatePending(profileId: String): Long = account(profileId).generation.incrementAndGet().also { onInvalidated(profileId) }
+    fun invalidatePending(profileId: String): Long = account(profileId).generation.incrementAndGet().also { invalidated(profileId) }
     suspend fun localState(profileId: String): SpotifyConnectionState = account(profileId).writes.withLock {
         if (store.read(profileId) == null) SpotifyConnectionState.Disconnected else SpotifyConnectionState.Connected
     }
@@ -40,7 +46,7 @@ internal class SpotifyAccountRepository(
     suspend fun disconnect(profileId: String) {
         val owner = account(profileId)
         owner.generation.incrementAndGet()
-        onInvalidated(profileId)
+        invalidated(profileId)
         withContext(NonCancellable) { owner.writes.withLock { store.clear(profileId) } }
     }
     suspend fun canControlPlayback(profileId: String): Boolean = account(profileId).writes.withLock {
@@ -100,7 +106,7 @@ internal class SpotifyAccountRepository(
                     if (previous == null) store.clear(profile) else store.write(profile, previous)
                     throw CancellationException()
                 }
-                if (replacing) { owner.generation.incrementAndGet(); onInvalidated(profile) }
+                if (replacing) { owner.generation.incrementAndGet(); invalidated(profile) }
             }
         }
     }
