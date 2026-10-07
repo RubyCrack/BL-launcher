@@ -1,0 +1,77 @@
+package com.ruben.launcherruby.features.spotify.data
+
+import com.ruben.launcherruby.features.spotify.auth.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+
+internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHttpClient()) : SpotifyLibraryGateway {
+    override suspend fun playlists(accessToken: String, offset: Int): SpotifyPlaylistPage = withContext(Dispatchers.IO) {
+        require(offset in 0..100_000 && offset % 20 == 0)
+        parse {
+            val json = JSONObject(body(request(accessToken, "/me/playlists?limit=20&offset=$offset")))
+            val actualOffset = integer(json, "offset"); val total = integer(json, "total")
+            require(actualOffset == offset)
+            val items = json.getJSONArray("items"); require(items.length() <= 20)
+            val slots = (0 until items.length()).map { i ->
+                if (items.isNull(i)) null else {
+                    val item = items.getJSONObject(i)
+                    SpotifyPlaylist(id(item.getString("id")), name(item.getString("name")))
+                }
+            }
+            require(offset + slots.size <= total || slots.isEmpty())
+            require(slots.isNotEmpty() || offset >= total)
+            SpotifyPlaylistPage(offset, total, slots, offset + slots.size < total)
+        }
+    }
+    override suspend fun playback(accessToken: String): SpotifyPlaybackContext = withContext(Dispatchers.IO) {
+        val response = request(accessToken, "/me/player")
+        if (response.status == 204) SpotifyPlaybackContext(false, false, null) else parse {
+            val json = JSONObject(body(response)); val device = json.optJSONObject("device")
+            val context = json.optJSONObject("context")
+            val playlistId = if (context?.optString("type") == "playlist") {
+                val uri = context.getString("uri"); require(uri.startsWith("spotify:playlist:")); id(uri.removePrefix("spotify:playlist:"))
+            } else null
+            SpotifyPlaybackContext(true, device?.optBoolean("is_active") == true && !device.optBoolean("is_restricted", true), playlistId)
+        }
+    }
+    override suspend fun playlistName(accessToken: String, playlistId: String): String = withContext(Dispatchers.IO) {
+        id(playlistId)
+        parse {
+            val json = JSONObject(body(request(accessToken, "/playlists/$playlistId?fields=id,name")))
+            require(json.getString("id") == playlistId); name(json.getString("name"))
+        }
+    }
+    override suspend fun play(accessToken: String, playlistId: String) = withContext(Dispatchers.IO) {
+        id(playlistId)
+        val payload = JSONObject().put("context_uri", "spotify:playlist:$playlistId").toString()
+        val response = http.execute(builder(accessToken, "/me/player/play").put(payload.toRequestBody("application/json".toMediaType())).build())
+        if (response.status != 204) throw failure(response, playing = true)
+    }
+    private fun builder(token: String, path: String) = Request.Builder().url("https://api.spotify.com/v1$path")
+        .header("Authorization", "Bearer $token").header("Accept", "application/json")
+    private suspend fun request(token: String, path: String) = http.execute(builder(token, path).build())
+    private fun body(response: SpotifyHttpResponse): String {
+        if (response.status != 200) throw failure(response)
+        return response.body ?: throw SpotifyRequestException(SpotifyFailure.INVALID_RESPONSE)
+    }
+    private fun failure(response: SpotifyHttpResponse, playing: Boolean = false) = SpotifyRequestException(when(response.status) {
+        401 -> SpotifyFailure.RECONNECT_REQUIRED
+        403 -> SpotifyFailure.FORBIDDEN
+        404 -> if (playing) SpotifyFailure.NO_ACTIVE_DEVICE else SpotifyFailure.NOT_FOUND
+        429 -> SpotifyFailure.RATE_LIMITED
+        else -> SpotifyFailure.NETWORK
+    }, response.retryAfterSeconds)
+    private fun id(value: String): String = value.also { require(it.matches(Regex("[A-Za-z0-9]{22}"))) }
+    private fun name(value: String) = value.take(300).replace(Regex("[\\p{Cntrl}]"), " ").ifBlank { "Playlist" }
+    private fun integer(json: JSONObject, key: String): Int {
+        val raw = json.get(key) as? Number ?: error("integer expected")
+        return raw.toInt().also { require(it >= 0 && raw.toDouble() == it.toDouble()) }
+    }
+    private inline fun <T> parse(block: () -> T): T = try { block() }
+        catch (e: SpotifyRequestException) { throw e }
+        catch (_: Exception) { throw SpotifyRequestException(SpotifyFailure.INVALID_RESPONSE) }
+}
