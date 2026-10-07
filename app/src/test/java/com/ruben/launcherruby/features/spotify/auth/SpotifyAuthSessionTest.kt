@@ -43,11 +43,43 @@ class SpotifyAuthSessionTest {
             callback(request, "&code=x&code=y"), callback(request, "&code=x&error=denied"),
             callback(request) + "&state=${state(request)}", callback(request) + "#fragment",
             "/callback?state=%FF&code=x", "/callback?state=%GG&code=x", "/other?state=${state(request)}&code=x",
-            callback(request, "&code="), callback(request, "&code=x&unexpected=y")
+            callback(request, "&code="), callback(request, "&code=x&%73tate=other")
         )
         for (target in invalid) assertEquals(target, SpotifyCallbackResult.Invalid, session.consume("127.0.0.1:8888", target))
         assertEquals(SpotifyCallbackResult.Invalid, session.consume("evil.example:8888", callback(request)))
         assertTrue(session.consume("127.0.0.1:8888", callback(request)) is SpotifyCallbackResult.Accepted)
+    }
+
+    @Test fun oauthResponseExtensionsDoNotInvalidateTheAuthorization() {
+        for (extension in listOf("&scope=playlist-read-private", "&iss=https%3A%2F%2Faccounts.spotify.com",
+            "&optional=", "&description=m%C3%BAsica")) {
+            val session = session()
+            val request = session.prepare("PAPA", 9)
+            val result = session.consume("127.0.0.1:8888", callback(request) + extension)
+            assertTrue(extension, result is SpotifyCallbackResult.Accepted)
+            assertEquals("test-code", (result as SpotifyCallbackResult.Accepted).code)
+            assertEquals(SpotifyCallbackResult.Invalid, session.consume("127.0.0.1:8888", callback(request)))
+        }
+    }
+
+    @Test fun denialExtensionsAreAllowedButDuplicateAndAmbiguousResponsesAreRejected() {
+        val session = session()
+        val request = session.prepare("RUBEN", 2)
+        for (suffix in listOf("&code=x&code=y&scope=read", "&code=x&error=denied&scope=read",
+            "&error=denied&error=other", "&code=x&extra=a&extra=b")) {
+            assertEquals(SpotifyCallbackResult.Invalid, session.consume("127.0.0.1:8888", callback(request, suffix)))
+        }
+        assertEquals(SpotifyCallbackResult.Denied, session.consume("127.0.0.1:8888",
+            callback(request, "&error=access_denied&error_description=No%20autorizado")))
+    }
+
+    @Test fun authorizationCodesAreBoundedByTheRequestInsteadOfAnAssumedTwoKilobyteSize() {
+        val session = session()
+        val request = session.prepare("PAPA", 3)
+        val code = "a".repeat(3000)
+        val result = session.consume("127.0.0.1:8888", callback(request, "&code=$code"))
+        assertTrue(result is SpotifyCallbackResult.Accepted)
+        assertEquals(code, (result as SpotifyCallbackResult.Accepted).code)
     }
 
     @Test fun expirationCancellationAndDenial() {

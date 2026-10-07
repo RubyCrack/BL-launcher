@@ -212,7 +212,7 @@ class SettingsSpotifyConnectionTest {
             withContext(Dispatchers.IO) {
                 java.net.Socket("127.0.0.1", listener!!.boundPort).use {
                     it.soTimeout = 2000
-                    it.getOutputStream().write("GET /callback?$state&code=fake-code HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray())
+                    it.getOutputStream().write("GET /callback?$state&code=fake-code&scope=playlist-read-private HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray())
                     assertFalse(it.getInputStream().readBytes().toString(Charsets.UTF_8).contains("fake-code"))
                 }
             }

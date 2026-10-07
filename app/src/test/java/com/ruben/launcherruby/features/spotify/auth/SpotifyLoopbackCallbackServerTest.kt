@@ -24,11 +24,21 @@ class SpotifyLoopbackCallbackServerTest {
         val result = async { server.awaitCallback { ready.complete(server.boundPort) } }
         val port = withTimeout(2000) { ready.await() }
         withContext(Dispatchers.IO) {
-            for (target in listOf("/favicon.ico", "/callback?$state&code=fake")) Socket("127.0.0.1", port).use {
+            for (target in listOf("/favicon.ico", "/callback?state=wrong-private-state&code=private-rejected-code",
+                "/callback?$state&code=fake&scope=playlist-read-private")) Socket("127.0.0.1", port).use {
                 it.soTimeout = 2000
                 it.getOutputStream().write("GET $target HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray())
                 val response = it.getInputStream().bufferedReader().readText()
                 assertFalse(response.contains("code=fake"))
+                assertFalse(response.contains("private-rejected-code"))
+                assertFalse(response.contains("wrong-private-state"))
+                assertFalse(response.contains(state))
+                if (target.contains("wrong-private-state")) {
+                    assertTrue(response.startsWith("HTTP/1.1 400"))
+                    assertTrue(response.contains("otra solicitud de conexión"))
+                } else if (target.contains("scope=")) {
+                    assertTrue(response.startsWith("HTTP/1.1 200"))
+                }
             }
         }
         assertTrue(withTimeout(2000) { result.await() } is SpotifyCallbackResult.Accepted)

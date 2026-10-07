@@ -43,10 +43,12 @@ internal class SpotifyLoopbackCallbackServer(
                                 val headers = readHeaders(it)
                                 val line = headers.firstOrNull()?.split(' ') ?: emptyList()
                                 val hosts = headers.drop(1).filter { h -> h.substringBefore(':').equals("Host", true) }
-                                val candidate = if (line.size == 3 && line[0] == "GET" && line[2] in setOf("HTTP/1.1", "HTTP/1.0") && hosts.size == 1)
+                                val validHttp = line.size == 3 && line[0] == "GET" && line[2] in setOf("HTTP/1.1", "HTTP/1.0") && hosts.size == 1
+                                val candidate = if (validHttp)
                                     session.consume(hosts.single().substringAfter(':').trim(), line[1]) else SpotifyCallbackResult.Invalid
                                 // Losing the browser response must not lose an already validated code.
-                                runCatching { respond(it, candidate != SpotifyCallbackResult.Invalid) }
+                                runCatching { respond(it, candidate != SpotifyCallbackResult.Invalid,
+                                    if (validHttp) session.lastRejection else null) }
                                 candidate
                             } } catch (_: IOException) { SpotifyCallbackResult.Invalid }
                             client = null
@@ -80,8 +82,10 @@ internal class SpotifyLoopbackCallbackServer(
         return emptyList()
     }
 
-    private fun respond(socket: Socket, accepted: Boolean) {
-        val message = if (accepted) "Autorización recibida. Vuelve a Ajustes para comprobar el resultado." else "Solicitud no válida."
+    private fun respond(socket: Socket, accepted: Boolean, reason: SpotifyCallbackRejection?) {
+        // Only fixed diagnostic text reaches the browser; never echo query values or headers.
+        val message = if (accepted) "Autorización recibida. Vuelve a Ajustes para comprobar el resultado."
+            else "Solicitud no válida. ${reason?.message ?: "El formato de la petición no es válido."}"
         val body = "<!doctype html><html lang=\"es\"><meta charset=\"utf-8\"><title>Spotify</title><body><p>$message</p></body></html>".toByteArray()
         socket.getOutputStream().write(("HTTP/1.1 ${if (accepted) "200 OK" else "400 Bad Request"}\r\n" +
             "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n" +
