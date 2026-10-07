@@ -8,7 +8,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SpotifyTokenGatewayTest {
     @Test fun refreshWithoutNewTokenPreservesOldAndScopes() {
-        val old = SpotifyCredentials("old-access", "old-refresh", SpotifyConfig.SCOPES.split(' ').toSet(), 1)
+        val old = SpotifyCredentials("old-access", "old-refresh", SpotifyConfig.READ_SCOPES.split(' ').toSet(), 1)
         val result = SpotifyTokenGateway.parseCredentials("""{"access_token":"new-access","token_type":"Bearer","expires_in":3600}""", 100, old)
         assertEquals("old-refresh", result.refreshToken)
         assertEquals(3_600_100L, result.expiresAtEpochMs)

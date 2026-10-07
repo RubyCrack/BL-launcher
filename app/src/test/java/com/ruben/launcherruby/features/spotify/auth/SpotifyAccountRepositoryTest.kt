@@ -82,4 +82,28 @@ class SpotifyAccountRepositoryTest {
         try { job.await(); fail("late refresh committed") } catch (_: CancellationException) {}
         assertNull(store.values["PAPA"]); assertEquals(0, gateway.probes)
     }
+    @Test fun readOnlyAccountRenewsButMissingControlPermissionPreservesAccount() = runBlocking {
+        val store = Store().apply { values["PAPA"] = SpotifyCredentials("old", "refresh", setOf("user-read-currently-playing", "user-read-playback-state", "playlist-read-private"), 0) }
+        val gateway = Gateway()
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
+        assertEquals("phone", repo.probe("PAPA").deviceName)
+        assertFalse(repo.canControlPlayback("PAPA"))
+        var sent = false
+        try {
+            repo.withAccessToken("PAPA", setOf("user-modify-playback-state")) { sent = true }
+            fail("Missing permission accepted")
+        } catch (e: SpotifyRequestException) { assertEquals(SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED, e.failure) }
+        assertFalse(sent); assertNotNull(store.values["PAPA"]); assertEquals(1, gateway.refreshes)
+    }
+    @Test fun replacementAccountRejectsInFlightRead() = runBlocking {
+        val store = Store().apply { values["PAPA"] = credentials(expires = 1_000_000) }
+        val repo = SpotifyAccountRepository(store, Gateway(), nowEpochMs = { 10_000 })
+        val barrier = CompletableDeferred<Unit>()
+        val read = async { repo.withAccessToken("PAPA", emptySet()) { barrier.await(); "old data" } }
+        yield()
+        repo.accept(SpotifyCallbackResult.Accepted("fake", "verifier", "PAPA", repo.generation("PAPA")))
+        barrier.complete(Unit)
+        try { read.await(); fail("stale read accepted") } catch (_: CancellationException) { }
+    }
+
 }

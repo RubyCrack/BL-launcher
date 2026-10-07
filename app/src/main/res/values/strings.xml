@@ -96,4 +96,7 @@
     <string name="classic_consumption_unavailable_help">Sin lectura reciente de consumo. El diagnóstico indica si falta conexión, muestra válida o una unidad conocida.</string>
     <string name="map_dynamic_zoom_title">Zoom dinámico (beta)</string>
     <string name="map_dynamic_zoom_description">Activado: ajusta el zoom según la velocidad. Desactivado: zoom fijo 17 con vista plana (máximo rendimiento). Se aplica al volver a Home.</string>
+    <string name="spotify_play_permission">Vuelve a conectar Spotify para permitir reproducir playlists.</string>
+    <string name="spotify_playlist_missing">Esta playlist ya no está disponible.</string>
+    <string name="spotify_no_active_device">Activa Spotify en un dispositivo y pulsa Actualizar.</string>
 </resources>

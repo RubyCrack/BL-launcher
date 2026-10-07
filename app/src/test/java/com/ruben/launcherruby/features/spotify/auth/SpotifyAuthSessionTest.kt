@@ -13,14 +13,14 @@ class SpotifyAuthSessionTest {
     private fun callback(request: SpotifyAuthorizationRequest, suffix: String = "&code=test-code") =
         "/callback?state=${state(request)}$suffix"
 
-    @Test fun rfc7636ChallengeAndReadOnlyScopes() {
+    @Test fun rfc7636ChallengeAndPlaybackScopes() {
         assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
             SpotifyAuthSession.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
         val request = session().prepare("RUBEN", 4)
         val query = URLDecoder.decode(URI(request.authorizationUrl).rawQuery, "UTF-8")
         assertTrue(query.contains("redirect_uri=http://127.0.0.1:8888/callback"))
         assertTrue(query.contains("scope=user-read-currently-playing user-read-playback-state playlist-read-private"))
-        assertFalse(query.contains("modify"))
+        assertTrue(query.contains("user-modify-playback-state"))
         assertFalse(request.toString().contains(state(request)))
     }
 

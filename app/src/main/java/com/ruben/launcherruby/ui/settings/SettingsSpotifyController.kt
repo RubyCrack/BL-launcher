@@ -92,6 +92,9 @@ internal class SettingsSpotifyController(
                 SpotifyFailure.NO_BROWSER -> R.string.spotify_error_browser
                 SpotifyFailure.STORAGE -> R.string.spotify_error_storage
                 SpotifyFailure.EXPIRED -> R.string.spotify_error_expired
+                SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED -> R.string.spotify_play_permission
+                SpotifyFailure.NOT_FOUND -> R.string.spotify_playlist_missing
+                SpotifyFailure.NO_ACTIVE_DEVICE -> R.string.spotify_no_active_device
             })
         }
         if (binding.txtSpotifyStatus.text.toString() != text) binding.txtSpotifyStatus.text = text
