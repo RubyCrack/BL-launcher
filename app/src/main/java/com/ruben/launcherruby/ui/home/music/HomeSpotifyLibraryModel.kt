@@ -46,27 +46,37 @@ internal class HomeSpotifyLibraryModel(
         val previous = state.value
         mutable.value = previous.copy(loading = true, failure = null, selectionAccepted = false)
         operation = scope.launch {
+            var availableState = previous
             try {
+                if (accounts.localState(selected) == SpotifyConnectionState.Disconnected) {
+                    if (valid(request, selected)) mutable.value = previous.copy(loading = false, canPlay = false,
+                        failure = SpotifyFailure.RECONNECT_REQUIRED, showAccountAction = true)
+                    return@launch
+                }
                 val canControl = accounts.canControlPlayback(selected)
                 val (page, playback) = coroutineScope {
                     val page = async { repository.page(selected, (index / 4) * 20, force) }
-                    val playback = if (readPlayback) async { repository.playback(selected, force) } else null
+                    val playback = if (readPlayback) async {
+                        try { Result.success(repository.playback(selected, force)) }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: SpotifyRequestException) { Result.failure<SpotifyPlaybackContext>(e) }
+                    } else null
                     page.await() to playback?.await()
                 }
-                val label = if (playback == null) previous.contextLabel else playback.playlistId?.let {
+                val shownIndex = index.coerceAtMost(((page.total.toLong() + 4) / 5 - 1).coerceAtLeast(0).toInt())
+                val rowStart = (shownIndex * 5 - page.offset).coerceAtLeast(0)
+                availableState = previous.copy(pageIndex = shownIndex, total = page.total, rows = page.items.drop(rowStart).take(5))
+                val playbackValue = playback?.getOrThrow()
+                val label = if (playbackValue == null) previous.contextLabel else playbackValue.playlistId?.let {
                     repository.contextName(selected, it)?.let { name -> "Playlist actual: $name" } ?: "Playlist actual no disponible"
                 } ?: "Sin playlist activa"
                 if (!valid(request, selected)) return@launch
-                // A changed playlist count can make the old visual page unavailable.
-                val shownIndex = index.coerceAtMost(((page.total.toLong() + 4) / 5 - 1).coerceAtLeast(0).toInt())
-                val rowStart = (shownIndex * 5 - page.offset).coerceAtLeast(0)
-                mutable.value = previous.copy(loading = false, pageIndex = shownIndex, total = page.total,
-                    rows = page.items.drop(rowStart).take(5), contextLabel = label,
-                    canPlay = canControl && (playback?.controllable ?: previous.canPlay),
-                    failure = if (!canControl) SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED else if (playback != null && !playback.controllable) SpotifyFailure.NO_ACTIVE_DEVICE else null,
-                    showAccountAction = !canControl, showPreviousData = false)
+                mutable.value = availableState.copy(loading = false, contextLabel = label,
+                    canPlay = canControl && (playbackValue?.controllable ?: previous.canPlay),
+                    failure = if (!canControl) SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED else if (playbackValue != null && !playbackValue.controllable) SpotifyFailure.NO_ACTIVE_DEVICE else if (playbackValue == null) previous.failure else null,
+                    showAccountAction = !canControl, showPreviousData = if (readPlayback) false else previous.showPreviousData)
             } catch (e: CancellationException) { throw e }
-            catch (e: SpotifyRequestException) { publishFailure(request, selected, e.failure, previous) }
+            catch (e: SpotifyRequestException) { publishFailure(request, selected, e.failure, availableState) }
         }
     }
     fun select(playlistId: String) {
