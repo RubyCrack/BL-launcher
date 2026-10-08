@@ -19,8 +19,10 @@ internal object SpotifyPopupGeometry {
         val width=minOf(dp(if(queue) 400 else 440),availableWidth)
         // Below never silently flips above, and left never silently becomes below.
         val availableHeight=if(direction==SpotifyPopupDirection.BELOW) bottom-maxOf(anchor.bottom+gap,top) else bottom-top
-        val compact=availableHeight<dp(if(queue) 312 else 368)
-        val row=dp(if(queue) 56 else if(compact) 92 else 112); val fixed=dp(if(compact) 116 else 144)
+        val compact=availableHeight<dp(if(queue) 376 else 416)
+        val row=dp(if(queue) 56 else if(compact) 92 else 112)
+        // Navigation and actions keep 48dp targets; small playlists collapse only the count.
+        val fixed=dp(if(compact) { if(queue) 180 else 120 } else { if(queue) 208 else 192 })
         val maxRows=if(queue && availableHeight>=dp(480)) 4 else 3
         val rows=((availableHeight-fixed)/row).coerceAtMost(maxRows)
         if (width < dp(312) || rows<2) return null

@@ -103,8 +103,10 @@
     <string name="spotify_library_tab">Playlists</string>
     <string name="spotify_queue_tab">Cola</string>
     <string name="spotify_queue_title">Cola de Spotify</string>
-    <string name="spotify_queue_current">Sonando: %1$s</string>
-    <string name="spotify_queue_previous">Última lectura: %1$s</string>
+    <string name="spotify_queue_current_label">Actual</string>
+    <string name="spotify_queue_previous_label">Última lectura</string>
+    <string name="spotify_queue_next_short">Siguiente</string>
+    <string name="spotify_queue_row_accessibility">%1$d. %2$s · %3$s</string>
     <string name="spotify_queue_loading">Consultando cola…</string>
     <string name="spotify_queue_sending">Enviando salto…</string>
     <string name="spotify_queue_next">Siguiente canción</string>
@@ -115,6 +117,7 @@
     <string name="spotify_queue_unavailable">Elemento no disponible</string>
     <string name="spotify_queue_missing">La cola no está disponible</string>
     <string name="spotify_queue_permission">Vuelve a conectar Spotify para controlar la reproducción.</string>
+    <string name="spotify_account_short">Ajustes</string>
     <string name="spotify_refresh">Actualizar</string>
     <string name="spotify_close">Cerrar</string>
     <string name="spotify_playlist_unavailable">Playlist no disponible</string>

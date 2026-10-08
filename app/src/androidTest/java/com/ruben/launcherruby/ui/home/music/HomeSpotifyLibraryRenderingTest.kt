@@ -83,7 +83,7 @@ class HomeSpotifyLibraryRenderingTest {
         val activity=instrumentation.startActivitySync(Intent(instrumentation.targetContext,DiagnosticTestActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
         try {
-            for(theme in listOf("Light","Dark","Sky Glass")) {
+            for(theme in listOf("Light","Dark","Sky Glass","Rose Dusk","Arctic Drive","Emerald Night","Midnight Drive","Sport Red","Cyber Purple")) {
                 val gateway=Gateway(); val accounts=accounts()
                 lateinit var controller:HomeSpotifyLibraryController
                 lateinit var model:HomeSpotifyLibraryModel
@@ -114,7 +114,7 @@ class HomeSpotifyLibraryRenderingTest {
                     assertEquals(1,gateway.queueCalls); assertEquals(SpotifyLibraryTab.QUEUE,model.state.value.tab)
                     val content=popup().contentView
                     assertTrue(content.width<folderWidth); assertTrue(content.height<folderHeight)
-                    assertEquals("Sonando: Suena ahora",content.findViewById<android.widget.TextView>(R.id.spotifyPlaylistContext).text.toString())
+                    assertEquals("Suena ahora",content.findViewById<android.widget.TextView>(R.id.spotifyPlaylistContext).text.toString())
                     assertEquals("Artista actual",content.findViewById<android.widget.TextView>(R.id.spotifyQueueArtist).text.toString())
                     val list=content.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows)
                     assertTrue(list.layoutManager is androidx.recyclerview.widget.LinearLayoutManager)
@@ -125,6 +125,18 @@ class HomeSpotifyLibraryRenderingTest {
                     assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(title.currentTextColor,surface)>=7)
                     assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(artist.currentTextColor,surface)>=4.5)
                     assertTrue(artist.bottom<=item.height); assertTrue(content.findViewById<View>(R.id.spotifyQueueTab).isSelected)
+                    assertEquals("Actual",content.findViewById<android.widget.TextView>(R.id.spotifyCurrentLabel).text.toString())
+                    assertEquals("01",item.findViewById<android.widget.TextView>(R.id.spotifyQueueNumber).text.toString())
+                    val navigation=content.findViewById<View>(R.id.spotifyBrowserNavigation)
+                    val header=content.findViewById<View>(R.id.spotifyBrowserHeader)
+                    val actions=content.findViewById<View>(R.id.spotifyPlaylistActions)
+                    assertTrue(navigation.bottom<=header.top)
+                    assertTrue(header.bottom<=list.top)
+                    assertTrue(list.bottom<=actions.top)
+                    val metadata=content.findViewById<android.widget.TextView>(R.id.spotifyPlaylistContext)
+                    assertTrue(metadata.height>=metadata.lineHeight)
+                    assertTrue(metadata.bottom<=header.height)
+                    assertTrue(artist.height>=artist.lineHeight)
                     for(id in listOf(R.id.spotifyLibraryTab,R.id.spotifyQueueTab,R.id.spotifyPlaylistRefresh,R.id.spotifyPlaylistClose,R.id.spotifyQueueNext)) {
                         val target=content.findViewById<View>(id)
                         assertTrue(target.width>=48*activity.resources.displayMetrics.density)
@@ -164,7 +176,7 @@ class HomeSpotifyLibraryRenderingTest {
                 instrumentation.runOnMainSync {
                     assertEquals(4,gateway.queueCalls); assertEquals(1,gateway.skips)
                     val content=popup().contentView
-                    assertTrue(content.findViewById<android.widget.TextView>(R.id.spotifyPlaylistContext).text.toString().startsWith("Última lectura:"))
+                    assertTrue(content.findViewById<android.widget.TextView>(R.id.spotifyCurrentLabel).text.toString()=="Última lectura")
                     assertFalse(content.findViewById<View>(R.id.spotifyQueueNext).isEnabled)
                     gateway.queueFailure=null
                 }
@@ -218,8 +230,8 @@ class HomeSpotifyLibraryRenderingTest {
         val activity=instrumentation.startActivitySync(Intent(instrumentation.targetContext,DiagnosticTestActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
         try {
-            for(theme in listOf("Light","Dark")) {
-                val snapshotName="spotify-folders-${if(card)"card" else "classic"}-$theme.png"
+            for(theme in listOf("Light","Dark","Sky Glass","Rose Dusk","Arctic Drive","Emerald Night","Midnight Drive","Sport Red","Cyber Purple")) {
+                val snapshotName="spotify-folders-${if(card)"card" else "classic"}-${theme.replace(' ','_')}.png"
                 val gateway=Gateway(); val accounts=accounts()
                 lateinit var controller:HomeSpotifyLibraryController
                 lateinit var model:HomeSpotifyLibraryModel
@@ -282,7 +294,7 @@ class HomeSpotifyLibraryRenderingTest {
                 android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(
                     "cp ${activity.externalCacheDir!!.absolutePath}/$snapshotName /sdcard/Download/$snapshotName")).use { it.readBytes() }
                 android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(
-                    "screencap -p /sdcard/Download/BL-spotify-playlists-${if(card)"card" else "classic"}-$theme.png")).use { it.readBytes() }
+                    "screencap -p /sdcard/Download/BL-spotify-playlists-${if(card)"card" else "classic"}-${theme.replace(' ','_')}.png")).use { it.readBytes() }
                 val listMatcher=androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyPlaylistRows)
                 androidx.test.espresso.Espresso.onView(listMatcher).perform(androidx.test.espresso.action.ViewActions.swipeUp())
                 instrumentation.waitForIdleSync()

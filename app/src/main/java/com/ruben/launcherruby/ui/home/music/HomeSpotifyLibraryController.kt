@@ -11,6 +11,9 @@ import android.view.Gravity
 import android.view.View
 import android.widget.PopupWindow
 import android.widget.Toast
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import com.ruben.launcherruby.ui.common.SpotifyIconResolver
 import androidx.activity.ComponentActivity
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
@@ -90,13 +93,28 @@ internal class HomeSpotifyLibraryController(
         val ui=PopupSpotifyPlaylistsBinding.inflate(activity.layoutInflater)
         val theme=themeName(); val colors=ThemeManager.getThemeColors(theme)
         val foreground=if(theme=="Light") Color.BLACK else Color.WHITE
-        val background=GradientDrawable().apply { setColor(colors.primary); cornerRadius=dp(16).toFloat(); setStroke(dp(1),colors.accent) }
+        val background=GradientDrawable().apply { setColor(colors.primary); cornerRadius=dp(16).toFloat(); setStroke(dp(1),ColorUtils.blendARGB(colors.primary,foreground,.18f)) }
         ui.root.background=background; ui.root.clipToOutline=true
         listOf(ui.spotifyPlaylistContext,ui.spotifyPlaylistStatus,ui.spotifyLibraryTab,ui.spotifyQueueTab).forEach { it.setTextColor(foreground) }
-        ui.spotifyQueueArtist.setTextColor(ColorUtils.blendARGB(colors.primary,foreground,.8f))
-        listOf(ui.spotifyPlaylistRefresh,ui.spotifyPlaylistClose,ui.spotifyQueueNext).forEach {
-            it.imageTintList=ColorStateList.valueOf(foreground); it.tooltipText=it.contentDescription
+        val secondaryText=ColorUtils.blendARGB(colors.primary,foreground,.8f)
+        ui.spotifyPlaylistStatus.setTextColor(secondaryText)
+        ui.spotifyQueueArtist.setTextColor(secondaryText)
+        ui.spotifyCurrentLabel.setTextColor(foreground)
+        ui.spotifyBrowserBrand.setImageResource(SpotifyIconResolver.drawableFor("com.spotify.music",theme) ?: R.drawable.ic_spotify_dark)
+        ui.spotifyPlaylistClose.imageTintList=ColorStateList.valueOf(foreground)
+        ui.spotifyPlaylistClose.tooltipText=ui.spotifyPlaylistClose.contentDescription
+        ui.spotifyBrowserTabs.background=GradientDrawable().apply {
+            setColor(ColorUtils.blendARGB(colors.primary,foreground,.04f)); cornerRadius=dp(10).toFloat()
         }
+        val currentSurface=GradientDrawable().apply {
+            setColor(ColorUtils.blendARGB(colors.primary,foreground,.06f)); cornerRadius=dp(12).toFloat()
+        }
+        listOf(ui.spotifyPlaylistRefresh,ui.spotifyQueueNext).forEach {
+            it.setTextColor(foreground); it.background=tabBackground(colors,foreground)
+            it.compoundDrawablePadding=dp(8); it.tooltipText=it.contentDescription
+        }
+        actionIcon(ui.spotifyQueueNext,R.drawable.ic_radio_next,foreground)
+        ui.spotifyQueueNext.isSelected=true
         listOf(ui.spotifyLibraryTab,ui.spotifyQueueTab).forEach { it.background=tabBackground(colors,foreground) }
         val playlists=SpotifyPlaylistAdapter(activity,foreground,colors,placement(SpotifyLibraryTab.PLAYLISTS)?.compact ?: true) {
             id -> if(canInteract()) model?.select(id)
@@ -109,10 +127,17 @@ internal class HomeSpotifyLibraryController(
             ui.spotifyPlaylistRows.clearOnScrollListeners()
             while(ui.spotifyPlaylistRows.itemDecorationCount>0) ui.spotifyPlaylistRows.removeItemDecorationAt(0)
             ui.spotifyPlaylistRows.adapter=null
-            ui.spotifyBrowserHeader.layoutParams=ui.spotifyBrowserHeader.layoutParams.apply { height=dp(if(size.compact) 44 else 56) }
-            ui.spotifyPlaylistStatus.layoutParams=ui.spotifyPlaylistStatus.layoutParams.apply { height=dp(if(size.compact) 24 else 32) }
+            ui.root.tag=size.compact
+            ui.spotifyBrowserNavigation.layoutParams=ui.spotifyBrowserNavigation.layoutParams.apply { height=dp(if(size.compact) 48 else 56) }
+            ui.spotifyBrowserHeader.background=if(isQueue) currentSurface else null
+            ui.spotifyBrowserHeader.layoutParams=ui.spotifyBrowserHeader.layoutParams.apply {
+                height=dp(if(isQueue) { if(size.compact) 60 else 72 } else { if(size.compact) 24 else 56 })
+            }
+            ui.spotifyCurrentLabel.layoutParams=ui.spotifyCurrentLabel.layoutParams.apply { height=dp(if(size.compact) 16 else 20) }
+            ui.spotifyPlaylistContext.textSize=if(isQueue) { if(size.compact) 18f else 22f } else { if(size.compact) 16f else 20f }
+            ui.spotifyPlaylistStatus.layoutParams=ui.spotifyPlaylistStatus.layoutParams.apply { height=dp(24) }
             ui.spotifyPlaylistActions.layoutParams=ui.spotifyPlaylistActions.layoutParams.apply { height=dp(if(size.compact) 48 else 56) }
-            ui.spotifyPlaylistContext.maxLines=if(isQueue) 1 else 2
+            ui.spotifyPlaylistContext.maxLines=if(isQueue || size.compact) 1 else 2
             ui.spotifyQueueNext.isVisible=isQueue
             ui.spotifyLibraryTab.isSelected=!isQueue; ui.spotifyQueueTab.isSelected=isQueue
             ui.spotifyLibraryTab.setTypeface(null,if(isQueue) android.graphics.Typeface.NORMAL else android.graphics.Typeface.BOLD)
@@ -188,9 +213,9 @@ internal class HomeSpotifyLibraryController(
     private fun render(ui: PopupSpotifyPlaylistsBinding, playlists: SpotifyPlaylistAdapter, queue: SpotifyQueueAdapter, state: SpotifyLibraryUiState) {
         val isQueue=state.tab==SpotifyLibraryTab.QUEUE
         val current=state.queue?.current
-        ui.spotifyPlaylistContext.text=if(isQueue) current?.let { activity.getString(
-            if(state.showPreviousData) R.string.spotify_queue_previous else R.string.spotify_queue_current,it.title) }
-            ?: activity.getString(R.string.spotify_queue_title) else state.contextLabel
+        ui.spotifyPlaylistContext.text=if(isQueue) current?.title ?: activity.getString(R.string.spotify_queue_title) else state.contextLabel
+        ui.spotifyCurrentLabel.isVisible=isQueue && current!=null
+        ui.spotifyCurrentLabel.setText(if(state.showPreviousData) R.string.spotify_queue_previous_label else R.string.spotify_queue_current_label)
         ui.spotifyQueueArtist.text=if(isQueue) current?.subtitle.orEmpty() else ""
         ui.spotifyQueueArtist.isVisible=isQueue && current!=null
         val message=when {
@@ -206,17 +231,31 @@ internal class HomeSpotifyLibraryController(
             else -> activity.getString(R.string.spotify_playlist_count_complete,state.rows.size)
         }
         ui.spotifyPlaylistStatus.text=if(state.showPreviousData) activity.getString(R.string.spotify_playlist_old,message) else message
+        // Compact folders retain the current playlist. Transient/error messages take its place,
+        // keeping four large tiles and both navigation/action bars inside the short Classic screen.
+        val compactFolders=ui.root.tag==true && !isQueue
+        val importantStatus=state.loading || state.sending || state.failure!=null || state.rows.isEmpty() || state.showPreviousData
+        ui.spotifyBrowserHeader.isVisible=!compactFolders || !importantStatus
+        ui.spotifyPlaylistStatus.isVisible=!compactFolders || importantStatus
         if(isQueue) queue.update(state.queue?.upcoming.orEmpty())
         else playlists.update(state.rows,state.currentPlaylistId,state.canPlay && !state.loading && !state.sending)
         enable(ui.spotifyQueueNext,state.canPlay && !state.loading && !state.sending && state.failure==null)
         enable(ui.spotifyPlaylistRefresh,!state.loading && !state.sending)
-        ui.spotifyPlaylistRefresh.setImageResource(if(state.showAccountAction) R.drawable.ic_classic_settings else R.drawable.ic_spotify_refresh)
+        actionIcon(ui.spotifyPlaylistRefresh,if(state.showAccountAction) R.drawable.ic_classic_settings else R.drawable.ic_spotify_refresh,
+            ui.spotifyPlaylistRefresh.currentTextColor)
+        ui.spotifyPlaylistRefresh.setText(if(state.showAccountAction) R.string.spotify_account_short else R.string.spotify_refresh)
         ui.spotifyPlaylistRefresh.contentDescription=activity.getString(if(state.showAccountAction) R.string.spotify_playlist_account else R.string.spotify_refresh)
         ui.spotifyPlaylistRefresh.tooltipText=ui.spotifyPlaylistRefresh.contentDescription
     }
+    private fun actionIcon(view: TextView, resource: Int, color: Int) {
+        if(view.tag==resource) return
+        val icon=ContextCompat.getDrawable(activity,resource)?.mutate()
+        icon?.setTint(color); icon?.setBounds(0,0,dp(20),dp(20))
+        view.setCompoundDrawablesRelative(icon,null,null,null); view.tag=resource
+    }
     private fun tabBackground(colors: ThemeManager.ThemeColors, foreground: Int): RippleDrawable {
         val accent=colors.accent.takeIf { ColorUtils.calculateContrast(it,colors.primary)>=3.0 } ?: foreground
-        val selected=GradientDrawable().apply { setColor(ColorUtils.blendARGB(colors.primary,accent,.1f)); cornerRadius=dp(8).toFloat(); setStroke(dp(1),accent) }
+        val selected=GradientDrawable().apply { setColor(ColorUtils.blendARGB(colors.primary,accent,.12f)); cornerRadius=dp(8).toFloat(); setStroke(dp(1),accent) }
         val states=StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_selected),selected)
             addState(intArrayOf(),GradientDrawable().apply { setColor(Color.TRANSPARENT) })

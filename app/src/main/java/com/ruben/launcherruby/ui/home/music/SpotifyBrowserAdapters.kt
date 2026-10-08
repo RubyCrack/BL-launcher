@@ -31,7 +31,7 @@ internal class SpotifyPlaylistAdapter(private val context: android.content.Conte
         val stroke=if(selected) iconColor else ColorUtils.blendARGB(colors.secondary,color,.18f)
         val shape=GradientDrawable().apply {
             setColor(surface); cornerRadius=dp(12).toFloat()
-            setStroke(dp(if(selected) 2 else 1),stroke)
+            setStroke(dp(1),stroke)
         }
         return RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(color,24)),shape,null)
     }
@@ -74,12 +74,18 @@ internal class SpotifyQueueAdapter(private val foreground: Int, private val back
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ui=ItemSpotifyQueueBinding.inflate(android.view.LayoutInflater.from(parent.context),parent,false)
         ui.spotifyQueueTitle.setTextColor(foreground)
-        ui.spotifyQueueSubtitle.setTextColor(ColorUtils.blendARGB(background,foreground,.8f))
+        val secondary=ColorUtils.blendARGB(background,foreground,.8f)
+        ui.spotifyQueueSubtitle.setTextColor(secondary)
+        ui.spotifyQueueNumber.setTextColor(secondary)
+        ui.spotifyQueueDivider.setBackgroundColor(ColorUtils.blendARGB(background,foreground,.12f))
         return Holder(ui)
     }
     override fun getItemCount() = items.size
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item=items[position]
+        holder.ui.spotifyQueueNumber.text=String.format(java.util.Locale.ROOT,"%02d",position+1)
+        holder.ui.root.contentDescription=holder.ui.root.context.getString(R.string.spotify_queue_row_accessibility,
+            position+1,item?.title ?: holder.ui.root.context.getString(R.string.spotify_queue_unavailable),item?.subtitle.orEmpty())
         holder.ui.spotifyQueueTitle.text=item?.title ?: holder.ui.root.context.getString(R.string.spotify_queue_unavailable)
         holder.ui.spotifyQueueSubtitle.text=item?.subtitle.orEmpty()
         holder.ui.root.alpha=if(item==null) .45f else 1f
