@@ -138,9 +138,9 @@ internal class SettingsThemeMotionController(
             showInfo(
                 "Niveles de movimiento",
                 "Elige cuánta animación quieres en todo el launcher:\n\n" +
-                    "• OFF — Sin animaciones. Máxima fluidez y mínimo consumo.\n" +
+                    "• OFF — Sin animaciones decorativas. Los indicadores siguen mostrando los datos.\n" +
                     "• LOW — Solo lo esencial: feedback al tocar y transiciones de pantalla.\n" +
-                    "• MED — Equilibrado: añade el fondo animado del panel. (Recomendado)\n" +
+                    "• MED — Equilibrado: añade animaciones ambientales cuando están disponibles.\n" +
                     "• HIGH — Todos los efectos activos. El más vistoso, el que más CPU/GPU usa.\n" +
                     "• CUST — Tú eliges efecto por efecto en la lista de abajo."
             )
@@ -161,16 +161,16 @@ internal class SettingsThemeMotionController(
         }
         binding.infoMotionAmbient.setOnClickListener {
             showInfo(
-                "Fondo animado",
-                "El degradado del panel principal se mueve suavemente de forma continua, dando " +
-                    "sensación de fondo \"vivo\". Coste medio: se dibuja sin parar mientras está visible."
+                "Animaciones ambientales",
+                "Permite el movimiento del fondo, los indicadores musicales y el ecualizador de radio. " +
+                    "Paleta fija y Carátula mantienen su fondo estático. Desactívalo para reducir redibujados."
             )
         }
         binding.infoMotionCanvas.setOnClickListener {
             showInfo(
-                "Canvas de carátula",
-                "Movimiento tipo \"Canvas\": usa la carátula del álbum como fondo animado del " +
-                    "reproductor. Requiere el fondo dinámico activo. Coste medio-alto."
+                "Movimiento del degradado",
+                "Modula el degradado con los colores de la portada. Requiere el fondo Degradado y " +
+                    "Canvas activado en Música. No reproduce vídeo ni anima la imagen de la carátula."
             )
         }
         binding.infoMotionMap.setOnClickListener {

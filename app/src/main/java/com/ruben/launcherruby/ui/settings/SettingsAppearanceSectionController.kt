@@ -97,7 +97,11 @@ internal class SettingsAppearanceSectionController(
         tabHost.show(
             container = container,
             cacheKey = cacheKey,
-            layoutRes = R.layout.tab_features_dashboard
+            layoutRes = R.layout.tab_features_dashboard,
+            onShow = { view ->
+                themeController.refreshDashboardEffectsVisibility(TabFeaturesDashboardBinding.bind(view))
+                null
+            }
         ) { view ->
             val tab = TabFeaturesDashboardBinding.bind(view)
             themeController.bindDashboard(tab)

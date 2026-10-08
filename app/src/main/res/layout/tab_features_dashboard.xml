@@ -308,8 +308,15 @@
         </LinearLayout>
     </LinearLayout>
 
+    <LinearLayout
+        android:id="@+id/dashboardEffectToggles"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
     <!-- Neon Glow -->
     <LinearLayout
+        android:id="@+id/rowNeonGlow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_toggle_container"
@@ -329,6 +336,7 @@
 
         <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/switchNeonGlow"
+            android:minHeight="48dp"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:thumbTint="#FFFFFF"
@@ -337,6 +345,7 @@
 
     <!-- Metal Reflections -->
     <LinearLayout
+        android:id="@+id/rowMetalGlow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_toggle_container"
@@ -356,14 +365,16 @@
 
         <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/switchMetalGlow"
+            android:minHeight="48dp"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:thumbTint="#FFFFFF"
             android:trackTint="#40FFFFFF"/>
     </LinearLayout>
 
-    <!-- Thermal Waves -->
+    <!-- Warm equalizer colors -->
     <LinearLayout
+        android:id="@+id/rowThermalGlow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_toggle_container"
@@ -376,18 +387,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Ondas térmicas del ecualizador"
+            android:text="Colores cálidos del ecualizador"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:textSize="16sp"/>
 
         <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/switchThermalGlow"
+            android:minHeight="48dp"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:thumbTint="#FFFFFF"
             android:trackTint="#40FFFFFF"/>
     </LinearLayout>
 
+    </LinearLayout>
     </LinearLayout>
 </ScrollView>

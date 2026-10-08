@@ -50,6 +50,15 @@ class SettingsThemeController(
 
         configurarGraphicsQuality(binding)
         configurarGlobalDynamic(binding)
+        refreshDashboardEffectsVisibility(binding)
+    }
+
+    /** Visibility never rewrites the profile's stored choices. */
+    fun refreshDashboardEffectsVisibility(binding: TabFeaturesDashboardBinding) {
+        val dashboard = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
+        binding.rowNeonGlow.visibility = if (dashboard == "card") View.VISIBLE else View.GONE
+        binding.rowMetalGlow.visibility = if (dashboard == "performance") View.VISIBLE else View.GONE
+        binding.rowThermalGlow.visibility = if (dashboard == "performance") View.GONE else View.VISIBLE
     }
 
     private fun configurarGraphicsQuality(binding: TabFeaturesDashboardBinding) {
@@ -150,6 +159,7 @@ class SettingsThemeController(
             binding.dotClassic.visibility = if (tipo == "classic") View.VISIBLE else View.GONE
             binding.dotCard.visibility    = if (tipo == "card")    View.VISIBLE else View.GONE
             binding.dotPerformance.visibility = if (tipo == "performance") View.VISIBLE else View.GONE
+            refreshDashboardEffectsVisibility(binding)
         }
 
         actualizarDots(profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO))
