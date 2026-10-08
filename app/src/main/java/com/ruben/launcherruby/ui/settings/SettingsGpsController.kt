@@ -74,7 +74,7 @@ class SettingsGpsController(
         val tarjetasDependientes = listOf(
             binding.tarjetaVelocimetro,
             binding.tarjetaIntervalo,
-            binding.tarjetaCoordenadas,
+            binding.tarjetaDynamicZoom,
             binding.tarjetaModoMapa,
             binding.tarjetaRadares,
             binding.tarjetaMapFusion

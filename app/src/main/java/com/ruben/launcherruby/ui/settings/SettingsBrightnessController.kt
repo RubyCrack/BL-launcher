@@ -38,7 +38,7 @@ internal class SettingsBrightnessController(
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val level = SettingsBrightnessPolicy.levelFromSeek(progress)
                 binding.txtBrilloValor.text = "$level%"
-                applyBrightness(SettingsBrightnessPolicy.windowBrightness(level))
+                if (fromUser) applyBrightness(SettingsBrightnessPolicy.windowBrightness(level))
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
@@ -62,6 +62,8 @@ internal class SettingsBrightnessController(
                 profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, 70)
             )
             applyBrightness(SettingsBrightnessPolicy.windowBrightness(storedLevel))
+        } else {
+            applyBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
         }
     }
 }

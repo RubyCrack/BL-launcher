@@ -422,7 +422,7 @@
         <!--
             AÑADIDO: id="tarjetaCoordenadas" — antes era anónimo.
             Necesario para que setupGpsSwitches() pueda deshabilitarla
-            junto con las otras dos tarjetas dependientes.
+            Las coordenadas de respaldo siguen disponibles con el GPS desactivado.
         -->
         <LinearLayout
             android:id="@+id/tarjetaCoordenadas"

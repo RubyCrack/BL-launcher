@@ -18,6 +18,7 @@
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginEnd">@dimen/settings_space_sm</item>
         <item name="android:fontFamily">@font/inter</item>
         <item name="android:textColor">#FFFFFF</item>
         <item name="android:textSize">@dimen/settings_row_title_text_size</item>

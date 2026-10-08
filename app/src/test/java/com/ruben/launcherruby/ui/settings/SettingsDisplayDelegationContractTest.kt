@@ -549,7 +549,7 @@ class SettingsDisplayDelegationContractTest {
     }
 
     @Test
-    fun storedBrightnessAppliesOnceOnlyForManualAndNeverPersists() {
+    fun storedBrightnessRestoresManualOrSystemOverrideAndNeverPersists() {
         val storedApply = KotlinSourceContract.methodBody(brightnessController, "applyStoredBrightness")
 
         assertEquals(0, KotlinSourceContract.occurrences(storedApply, "profilePrefs.put"))
@@ -562,7 +562,8 @@ class SettingsDisplayDelegationContractTest {
             storedApply,
             "applyBrightness(SettingsBrightnessPolicy.windowBrightness(storedLevel))"
         )
-        assertEquals(1, KotlinSourceContract.occurrences(storedApply, "applyBrightness("))
+        assertEquals(2, KotlinSourceContract.occurrences(storedApply, "applyBrightness("))
+        assertContainsOnce(storedApply, "applyBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)")
     }
 
     @Test
