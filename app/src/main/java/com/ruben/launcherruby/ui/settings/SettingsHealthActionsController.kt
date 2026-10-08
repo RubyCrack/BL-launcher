@@ -16,7 +16,8 @@ import com.ruben.launcherruby.ui.common.AlertUtils
 
 internal class SettingsHealthActionsController(
     private val activity: AppCompatActivity,
-    private val profilePrefs: ProfilePrefsManager
+    private val profilePrefs: ProfilePrefsManager,
+    private val onRadioModeApplied: () -> Unit = {}
 ) {
     private val operationalNoticesControllerDelegate = lazy {
         SettingsOperationalNoticesController(activity, profilePrefs)
@@ -98,6 +99,7 @@ internal class SettingsHealthActionsController(
             profilePrefs.putBoolean(Prefs.Key.NEON_GLOW_ON, preset.neonGlowOn)
             profilePrefs.putBoolean(Prefs.Key.METAL_GLOW_ON, preset.metalGlowOn)
             profilePrefs.putBoolean(Prefs.Key.THERMAL_GLOW_ON, preset.thermalGlowOn)
+            onRadioModeApplied()
             binding.rowRadioModeValue.text = "ON"
             binding.btnApplyRadioMode.text = "MODO RADIO ACTIVO"
             AlertUtils.show(activity, "Modo radio real aplicado")

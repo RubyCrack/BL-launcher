@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.flowWithLifecycle
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.crash.AppErrorLog
@@ -295,7 +296,7 @@ class SettingsGeneralController(
 
     fun observeUpdate(binding: TabGeneralUpdateBinding): Job = activity.lifecycleScope.launch {
         OtaUpdater.restoreVerifiedApk(activity.applicationContext)
-        OtaUpdater.state.collect { state ->
+        OtaUpdater.state.flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED).collect { state ->
             renderUpdateChannel(binding, state)
             binding.txtUpdateStatus.text = state.message
             binding.btnCheckUpdate.isEnabled = state.phase != OtaState.Phase.CHECKING &&

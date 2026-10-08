@@ -94,7 +94,12 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
     private val settingsHealthActionsControllerDelegate = lazy {
-        SettingsHealthActionsController(this, profilePrefs)
+        SettingsHealthActionsController(this, profilePrefs) {
+            // The preset changes values represented by these cached, currently hidden tabs.
+            listOf("theme_dash", "appearance_theme", "appearance_effects", "appearance_theme_choices", "appearance_effects_dashboard",
+                "appearance_music_visual", "feat_aut", "feat_gen", "functions_music_playback")
+                .forEach(tabHostController::invalidate)
+        }
     }
     private val settingsHealthActionsController by settingsHealthActionsControllerDelegate
     private val settingsHealthStatusController by lazy {
@@ -666,6 +671,7 @@ class SettingsActivity : AppCompatActivity() {
      * para que onDestroy lo cierre y no salte WindowLeaked.
      */
     private fun mostrarPopupInfo(titulo: String, mensaje: String) {
+        dialogoActivo?.dismiss()
         val view = layoutInflater.inflate(R.layout.dialog_warning, null)
         val dialog = AlertDialog.Builder(this)
             .setView(view)
@@ -691,6 +697,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun mostrarPopupThermal(onAccept: () -> Unit, onCancel: () -> Unit) {
+        dialogoActivo?.dismiss()
         val view = layoutInflater.inflate(R.layout.dialog_warning, null)
         val dialog = AlertDialog.Builder(this)
             .setView(view)
