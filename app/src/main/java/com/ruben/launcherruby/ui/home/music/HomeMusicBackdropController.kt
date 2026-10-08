@@ -56,7 +56,7 @@ class HomeMusicBackdropController(
             )
         } else null
         if (geometry == null) {
-            // Do not keep an older mask when the current foreground layout is unmeasured.
+            // Wait until the current viewport has a usable size.
             cancelBackdropWork()
             backdropState.clear()
             showFallback()
@@ -65,7 +65,7 @@ class HomeMusicBackdropController(
 
         val geometryChanged = backdropState.clearIfGeometryChanged(geometry)
         if (geometryChanged) {
-            // A stale mask can expose newly moved text during the replacement render.
+            // A resized viewport needs a new crop and blur radius.
             cancelBackdropWork()
             showFallback()
         }

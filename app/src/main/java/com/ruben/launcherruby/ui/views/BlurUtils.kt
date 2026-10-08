@@ -5,14 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.RectF
-import android.graphics.Shader
 import android.util.Log
 import com.ruben.launcherruby.core.events.DispatcherProvider
-import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropFade
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropGeometry
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropRenderingPolicy
 import kotlin.math.roundToInt
@@ -81,7 +77,14 @@ object BlurUtils {
                     colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.92f) })
                 }
                 canvas.drawBitmap(original, sourceRect, bounds, artworkPaint)
-                drawScrim(canvas, size.width, size.height, geometry)
+                val pixels = IntArray(size.width * size.height)
+                renderingBitmap.getPixels(pixels, 0, size.width, 0, 0, size.width, size.height)
+                val scale = size.width.toFloat() / geometry.viewportWidth
+                val radius = (geometry.blurRadiusPx * scale).roundToInt().coerceIn(1, 12)
+                MusicBackdropSoftBlur.apply(pixels, size.width, size.height, radius)
+                renderingBitmap.setPixels(pixels, 0, size.width, 0, 0, size.width, size.height)
+                // One uniform scrim: even white artwork remains readable, without rectangular bands.
+                canvas.drawColor(SCRIM_COLOR)
 
                 val immutableOutput = renderingBitmap.copy(Bitmap.Config.ARGB_8888, false)
                 renderingBitmap.recycle()
@@ -95,75 +98,7 @@ object BlurUtils {
         }
     }
 
-    private fun drawScrim(
-        canvas: Canvas,
-        width: Int,
-        height: Int,
-        geometry: HomeMusicBackdropGeometry
-    ) {
-        val scaleX = width / geometry.viewportWidth.toFloat()
-        val scaleY = height / geometry.viewportHeight.toFloat()
-        geometry.horizontalFade?.let { fade ->
-            drawFade(
-                canvas, width, height,
-                fade.startPx * scaleX, 0f,
-                fade.endPx * scaleX, 0f
-            )
-        }
-        geometry.bottomFade?.let { fade ->
-            drawVerticalFade(canvas, width, height, fade, scaleY)
-        }
-        geometry.headerFade?.let { fade ->
-            drawVerticalFade(canvas, width, height, fade, scaleY, colors = FADE_OUT_COLORS)
-        }
-        geometry.lowerFade?.let { fade ->
-            drawVerticalFade(canvas, width, height, fade, scaleY)
-        }
-    }
-
-    private fun drawVerticalFade(
-        canvas: Canvas,
-        width: Int,
-        height: Int,
-        fade: HomeMusicBackdropFade,
-        scaleY: Float,
-        colors: IntArray = FADE_COLORS
-    ) {
-        drawFade(
-            canvas, width, height,
-            0f, fade.startPx * scaleY,
-            0f, fade.endPx * scaleY,
-            colors
-        )
-    }
-
-    private fun drawFade(
-        canvas: Canvas,
-        width: Int,
-        height: Int,
-        startX: Float,
-        startY: Float,
-        endX: Float,
-        endY: Float,
-        colors: IntArray = FADE_COLORS
-    ) {
-        val paint = Paint().apply {
-            shader = LinearGradient(
-                startX,
-                startY,
-                endX,
-                endY,
-                colors,
-                null,
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), paint)
-    }
-
     private const val TAG = "BlurUtils"
     private const val BACKDROP_BASE_COLOR = 0xFF0D0D0D.toInt()
     private const val SCRIM_COLOR = 0xB3000000.toInt()
-    private val FADE_OUT_COLORS = intArrayOf(SCRIM_COLOR, 0x00000000)
-    private val FADE_COLORS = intArrayOf(0x00000000, SCRIM_COLOR)
 }

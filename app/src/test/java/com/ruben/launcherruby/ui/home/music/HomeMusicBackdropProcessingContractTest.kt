@@ -48,7 +48,7 @@ class HomeMusicBackdropProcessingContractTest {
         assertTrue(musicBackdrop.contains("HomeMusicBackdropRenderingPolicy.outputSize("))
         assertTrue(musicBackdrop.contains("HomeMusicBackdropRenderingPolicy.centerCrop("))
         assertTrue(musicBackdrop.contains("canvas.drawColor(BACKDROP_BASE_COLOR)"))
-        assertTrue(musicBackdrop.contains("drawScrim(canvas, size.width, size.height, geometry)"))
+        assertTrue(musicBackdrop.contains("canvas.drawColor(SCRIM_COLOR)"))
         assertTrue(musicBackdrop.contains("ColorMatrixColorFilter"))
         assertTrue(musicBackdrop.contains("copy(Bitmap.Config.ARGB_8888, false)"))
         assertTrue(musicBackdrop.contains("renderingBitmap.recycle()"))

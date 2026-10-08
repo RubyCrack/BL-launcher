@@ -147,12 +147,12 @@ class HomeMusicBackdropStateTest {
     }
 
     @Test
-    fun geometryChangeForSameArtworkClearsDisplayedMaskBeforeRerender() {
+    fun viewportChangeForSameArtworkClearsDisplayedBackdropBeforeRerender() {
         val state = HomeMusicBackdropState()
         val artwork = ArtworkIdentity(8, 3)
         val original = request(artwork, width = 500, height = 180)
         state.complete(state.begin(original)!!)
-        val movedForeground = request(artwork, width = 500, height = 180, earliestTextLeft = 310)
+        val movedForeground = request(artwork, width = 600, height = 180)
 
         assertTrue(state.clearIfGeometryChanged(movedForeground.geometry))
         assertFalse(state.isShowing)
@@ -164,20 +164,9 @@ class HomeMusicBackdropStateTest {
         artwork: ArtworkIdentity,
         width: Int = 100,
         height: Int = 100,
-        profile: HomeMusicBackdropProfile = HomeMusicBackdropProfile.CLASSIC,
-        earliestTextLeft: Int = width / 2
+        profile: HomeMusicBackdropProfile = HomeMusicBackdropProfile.CLASSIC
     ): HomeMusicBackdropRequestKey {
-        val geometry = when (profile) {
-            HomeMusicBackdropProfile.CLASSIC -> HomeMusicBackdropRenderingPolicy.classicGeometry(
-                width, height, earliestTextLeft, height * 2 / 3, 24, 26, 2
-            )
-            HomeMusicBackdropProfile.CARD -> HomeMusicBackdropRenderingPolicy.cardGeometry(
-                width, height, height / 6, height * 2 / 3, 8, 24, 2
-            )
-            HomeMusicBackdropProfile.PERFORMANCE -> HomeMusicBackdropRenderingPolicy.performanceGeometry(
-                width, height, earliestTextLeft, 24, 2
-            )
-        }
+        val geometry = HomeMusicBackdropGeometry(profile, width, height)
         return HomeMusicBackdropRequestKey(artwork, geometry)
     }
 }

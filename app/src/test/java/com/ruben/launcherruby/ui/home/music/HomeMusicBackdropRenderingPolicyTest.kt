@@ -39,70 +39,32 @@ class HomeMusicBackdropRenderingPolicyTest {
     }
 
     @Test
-    fun measuredMasksProtectActualForegroundBoundariesAndKeepImageOnlyAreasBright() {
-        val classic = HomeMusicBackdropRenderingPolicy.classicGeometry(
-            width = 500,
-            height = 180,
-            earliestTextLeft = 260,
-            earliestControlTop = 112,
-            horizontalFadePx = 24,
-            verticalFadePx = 26,
-            safetyMarginPx = 2
-        )
-        assertEquals(0, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(classic, 0.35f, 0.25f))
+    fun uniformScrimProtectsEveryProfileWithoutBrightBands() {
+        val classic = HomeMusicBackdropGeometry(HomeMusicBackdropProfile.CLASSIC, 500, 180)
+        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(classic, 0.35f, 0.25f))
         assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(classic, 0.516f, 0.25f))
         assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(classic, 0.10f, 0.612f))
-        assertEquals(232, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(classic, 0.516f, 0.612f))
+        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(classic, 0.516f, 0.612f))
 
-        val card = HomeMusicBackdropRenderingPolicy.cardGeometry(
-            width = 348,
-            height = 340,
-            headerBottom = 58,
-            earliestLowerContentTop = 137,
-            headerFadePx = 8,
-            lowerFadePx = 24,
-            safetyMarginPx = 2
-        )
+        val card = HomeMusicBackdropGeometry(HomeMusicBackdropProfile.CARD, 348, 340)
         assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(card, 0.50f, 50f / 340f))
-        assertEquals(0, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(card, 0.50f, 70f / 340f))
-        assertEquals(0, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(card, 0.50f, 102f / 340f))
+        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(card, 0.50f, 70f / 340f))
+        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(card, 0.50f, 102f / 340f))
         assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(card, 0.50f, 137f / 340f))
 
-        val tallerCard = HomeMusicBackdropRenderingPolicy.cardGeometry(
-            width = 348,
-            height = 421,
-            headerBottom = 58,
-            earliestLowerContentTop = 137,
-            headerFadePx = 8,
-            lowerFadePx = 24,
-            safetyMarginPx = 2
-        )
+        val tallerCard = HomeMusicBackdropGeometry(HomeMusicBackdropProfile.CARD, 348, 421)
         assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(tallerCard, 0.50f, 137f / 421f))
         assertTrue("viewport resize changes the render key geometry", card != tallerCard)
 
-        val performance = HomeMusicBackdropRenderingPolicy.performanceGeometry(
-            width = 420,
-            height = 132,
-            earliestTextOrControlLeft = 140,
-            horizontalFadePx = 24,
-            safetyMarginPx = 2
-        )
-        assertEquals(0, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(performance, 0.10f, 0.50f))
+        val performance = HomeMusicBackdropGeometry(HomeMusicBackdropProfile.PERFORMANCE, 420, 132)
+        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(performance, 0.10f, 0.50f))
         assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(performance, 138f / 420f, 0.50f))
     }
 
     @Test
-    fun overlappingCardScrimsUseCanvasSourceOverAlpha() {
-        val tightCard = HomeMusicBackdropRenderingPolicy.cardGeometry(
-            width = 200,
-            height = 100,
-            headerBottom = 50,
-            earliestLowerContentTop = 52,
-            headerFadePx = 8,
-            lowerFadePx = 24,
-            safetyMarginPx = 2
-        )
-        assertEquals(232, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(tightCard, 0.5f, 0.5f))
+    fun tightCardUsesTheSameUniformProtection() {
+        val tightCard = HomeMusicBackdropGeometry(HomeMusicBackdropProfile.CARD, 200, 100)
+        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(tightCard, 0.5f, 0.5f))
     }
 
 }

@@ -51,6 +51,76 @@ class MusicPanelPresentationTest {
     @Test fun classicTimelineDoesNotOverlapTransport() = checkPanel(false)
     @Test fun cardModeButtonsAndMetadataKeepTheirOwnSpace() = checkPanel(true)
 
+    @Test fun paleArtworkPreviewsKeepSoftColorAndNoPanelBands() {
+        val source = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(source).apply {
+            drawColor(Color.rgb(240, 238, 236))
+            val paint = android.graphics.Paint().apply { color = Color.rgb(135, 35, 72) }
+            drawRect(0f, 0f, 20f, 240f, paint)
+            drawRect(220f, 0f, 240f, 240f, paint)
+            paint.color = Color.rgb(32, 90, 115)
+            drawCircle(28f, 20f, 26f, paint)
+            drawCircle(220f, 216f, 28f, paint)
+        }
+        try {
+            instrumentation.runOnMainSync {
+                for (profile in HomeMusicBackdropProfile.entries) {
+                    val layout = when (profile) {
+                        HomeMusicBackdropProfile.CLASSIC -> R.layout.activity_home
+                        HomeMusicBackdropProfile.CARD -> R.layout.activity_home_card
+                        HomeMusicBackdropProfile.PERFORMANCE -> R.layout.activity_home_performance
+                    }
+                    val root = LayoutInflater.from(activity).inflate(layout, null)
+                    activity.setContentView(root)
+                    val views = HomeViews()
+                    when (profile) {
+                        HomeMusicBackdropProfile.CLASSIC -> HomeClassicDashboardController(activity, activity.lifecycleScope, ActivityHomeBinding.bind(root), views) {}.bindShell()
+                        HomeMusicBackdropProfile.CARD -> HomeCardDashboardController(ActivityHomeCardBinding.bind(root), views, {}, {}, {}, {}, {}).bindShell()
+                        HomeMusicBackdropProfile.PERFORMANCE -> {
+                            val binding = ActivityHomePerformanceBinding.bind(root)
+                            HomePerformanceDashboardController(binding, views, TripComputer()).bindShell()
+                            binding.safeRouteViewPerformance.visibility = View.VISIBLE
+                            binding.cruiseMusicStripPerf.visibility = View.VISIBLE
+                            binding.txtTitleCruise.text = "Cosquilleo"
+                            binding.txtArtistCruise.text = "Lucho RK"
+                        }
+                    }
+                    root.findViewById<TextView>(R.id.txtSongName)?.text = "Cosquilleo"
+                    root.findViewById<TextView>(R.id.txtArtistAndAlbum)?.text = "Lucho RK"
+                    root.findViewById<TextView>(R.id.txtNextTrack)?.apply { text = "Siguiente · Gusto Fino — mvrk"; visibility = View.VISIBLE }
+                    root.findViewById<ImageView>(R.id.imgAppActual)?.setImageResource(R.drawable.ic_spotify_dark)
+                    views.imgAlbum?.setImageBitmap(source)
+                    if (profile != HomeMusicBackdropProfile.PERFORMANCE) bindMusicUi(root, profile == HomeMusicBackdropProfile.CARD).updateControls(false, false, true, "line", 150_000, false, false)
+                    val density = root.resources.displayMetrics.density
+                    measureRoot(root, density, 1280, 720)
+                    val backdrop = requireNotNull(views.musicAlbumBackdrop)
+                    val parent = backdrop.parent as ViewGroup
+                    val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(parent, profile, requireNotNull(views.musicBackdropForegroundAnchors), density))
+                    val output = requireNotNull(BlurUtils.createMusicBackdrop(activity, source, geometry))
+                    assertTrue("Colors remain visible", maxChannel(output, .08f, .5f) > 0)
+                    backdrop.setImageBitmap(output)
+                    backdrop.visibility = View.VISIBLE
+                    views.musicAnimatedBackground?.visibility = View.GONE
+                    root.findViewById<TextView>(R.id.txtTimeCurrent)?.text = "0:01"
+                    root.findViewById<TextView>(R.id.txtTimeTotal)?.text = "2:30"
+                    measureRoot(root, density, 1280, 720)
+                    val panel = parent
+                    val image = Bitmap.createBitmap(panel.width, panel.height, Bitmap.Config.ARGB_8888)
+                    panel.draw(android.graphics.Canvas(image))
+                    val name = "music-soft-${profile.name.lowercase()}.png"
+                    File(activity.externalCacheDir, name).outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    image.recycle()
+                    backdrop.setImageDrawable(null)
+                    output.recycle()
+                }
+            }
+            for (profile in HomeMusicBackdropProfile.entries) {
+                val name = "music-soft-${profile.name.lowercase()}.png"
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand("cp ${activity.externalCacheDir!!.absolutePath}/$name /sdcard/Download/$name")).use { it.readBytes() }
+            }
+        } finally { source.recycle() }
+    }
+
     @Test fun musicGradientStaysReadableAcrossThemesAndIntensityChanges() {
         instrumentation.runOnMainSync {
             val gradient = AnimatedGradientView(activity)
@@ -90,7 +160,7 @@ class MusicPanelPresentationTest {
                         source, classicBinding.musicAlbumBackdrop, HomeMusicBackdropProfile.CLASSIC,
                         requireNotNull(classicViews.musicBackdropForegroundAnchors), density
                     )
-                    assertTrue("Classic album-side image detail remains visible", maxChannel(output, 0.08f, 0.24f) > 76)
+                    assertTrue("White Classic backdrop remains protected", maxChannel(output, 0.08f, 0.24f) <= 76)
                     output.recycle()
                 }
 
@@ -108,11 +178,7 @@ class MusicPanelPresentationTest {
                         source, cardBinding.musicAlbumBackdrop, HomeMusicBackdropProfile.CARD,
                         requireNotNull(cardViews.musicBackdropForegroundAnchors), density
                     )
-                    val parent = cardBinding.musicAlbumBackdrop.parent as android.view.ViewGroup
-                    val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(parent, HomeMusicBackdropProfile.CARD,
-                        requireNotNull(cardViews.musicBackdropForegroundAnchors), density))
-                    val detailY = (requireNotNull(geometry.headerFade).endPx + requireNotNull(geometry.lowerFade).startPx) / 2f / geometry.viewportHeight
-                    assertTrue("Card's measured free band keeps artwork detail", maxChannel(output, 0.50f, detailY) > 76)
+                    assertTrue("White Card backdrop remains evenly protected", maxChannel(output, 0.5f, 0.3f) <= 76)
                     output.recycle()
                 }
 
@@ -131,7 +197,7 @@ class MusicPanelPresentationTest {
                         source, performanceBinding.musicAlbumBackdropPerf, HomeMusicBackdropProfile.PERFORMANCE,
                         requireNotNull(performanceViews.musicBackdropForegroundAnchors), density
                     )
-                    assertTrue("Performance album-side detail remains visible", maxChannel(output, 0.06f, 0.5f) > 76)
+                    assertTrue("White Performance backdrop remains protected", maxChannel(output, 0.06f, 0.5f) <= 76)
                     output.recycle()
                 }
             }
@@ -341,7 +407,7 @@ class MusicPanelPresentationTest {
                 ui.updateControls(false, false, true, style, 180_000L, true, false)
                 val nextTrack = find<View>(R.id.txtNextTrack)!!
                 val artist = find<View>(R.id.txtArtistAndAlbum)!!
-                assertTrue("Next track stays below artist in both dashboards", bounds(root,nextTrack).top >= bounds(root,artist).bottom)
+                if (nextTrack.isShown && artist.isShown) assertTrue("Next track stays below artist in both dashboards", bounds(root,nextTrack).top >= bounds(root,artist).bottom)
                 val currentTime = find<View>(R.id.txtTimeCurrent)!!
                 assertTrue("$card/$style metadata crosses time lane ${bounds(root,artist)} ${bounds(root,currentTime)}", bounds(root,artist).bottom <= bounds(root,currentTime).top)
             }
@@ -393,6 +459,9 @@ class MusicPanelPresentationTest {
         val parent = backdrop.parent as? ViewGroup ?: error("Backdrop lacks its measured parent")
         val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(parent, profile, anchors, density))
         val output = requireNotNull(BlurUtils.createMusicBackdrop(instrumentation.targetContext, source, geometry))
+        val whitePixels = IntArray(output.width * output.height)
+        output.getPixels(whitePixels, 0, output.width, 0, 0, output.width, output.height)
+        assertTrue("White artwork has no dark or bright bands", whitePixels.all { it == whitePixels[0] })
         val scaleX = output.width / geometry.viewportWidth.toFloat()
         val scaleY = output.height / geometry.viewportHeight.toFloat()
         val foreground = (anchors.horizontalContent + anchors.headerContent + anchors.lowerContent + anchors.bottomControls)

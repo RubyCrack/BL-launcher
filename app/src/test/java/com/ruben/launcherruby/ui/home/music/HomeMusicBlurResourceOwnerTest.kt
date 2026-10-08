@@ -131,15 +131,7 @@ class HomeMusicBlurResourceOwnerTest {
 
     private fun request(artwork: ArtworkIdentity) = HomeMusicBackdropRequestKey(
         artwork = artwork,
-        geometry = HomeMusicBackdropRenderingPolicy.classicGeometry(
-            width = 320,
-            height = 180,
-            earliestTextLeft = 160,
-            earliestControlTop = 120,
-            horizontalFadePx = 24,
-            verticalFadePx = 26,
-            safetyMarginPx = 2
-        )
+        geometry = HomeMusicBackdropGeometry(HomeMusicBackdropProfile.CLASSIC, 320, 180)
     )
 
     private class QueuedDispatcher : CoroutineDispatcher() {
