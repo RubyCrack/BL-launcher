@@ -124,9 +124,11 @@ internal class SettingsSystemSectionController(
     }
 
     private fun showPermissions(container: FrameLayout) {
-        tabHost.show(container, "gen_permisos", R.layout.tab_general_permisos) { view ->
-            permissionsController.bind(TabGeneralPermisosBinding.bind(view))
-        }
+        tabHost.show(container, "gen_permisos", R.layout.tab_general_permisos,
+            onShow = { view ->
+                permissionsController.bind(TabGeneralPermisosBinding.bind(view))
+                null
+            }, init = { })
     }
 
     private fun showAndroidTweaks(container: FrameLayout) {
