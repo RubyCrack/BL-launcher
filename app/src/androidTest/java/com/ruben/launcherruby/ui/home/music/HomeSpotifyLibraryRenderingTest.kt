@@ -127,6 +127,23 @@ class HomeSpotifyLibraryRenderingTest {
                     assertTrue(artist.bottom<=item.height); assertTrue(content.findViewById<View>(R.id.spotifyQueueTab).isSelected)
                     assertEquals("Actual",content.findViewById<android.widget.TextView>(R.id.spotifyCurrentLabel).text.toString())
                     assertEquals("01",item.findViewById<android.widget.TextView>(R.id.spotifyQueueNumber).text.toString())
+                    val inter=activity.resources.getFont(R.font.inter)
+                    val libraryTab=content.findViewById<android.widget.TextView>(R.id.spotifyLibraryTab)
+                    val queueTab=content.findViewById<android.widget.TextView>(R.id.spotifyQueueTab)
+                    assertEquals(android.graphics.Typeface.create(inter,android.graphics.Typeface.NORMAL),libraryTab.typeface)
+                    assertEquals(android.graphics.Typeface.create(inter,android.graphics.Typeface.BOLD),queueTab.typeface)
+                    val number=item.findViewById<android.widget.TextView>(R.id.spotifyQueueNumber)
+                    assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(number.currentTextColor,surface)>=4.5)
+                    for(id in listOf(R.id.spotifyPlaylistRefresh,R.id.spotifyQueueNext)) {
+                        val action=content.findViewById<android.widget.Button>(id)
+                        assertFalse(action.isSelected)
+                        val shape=(action.background as android.graphics.drawable.RippleDrawable).getDrawable(0) as android.graphics.drawable.GradientDrawable
+                        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(action.currentTextColor,shape.color!!.defaultColor)>=7)
+                        assertTrue(action.paddingStart>=12*activity.resources.displayMetrics.density)
+                        val icon=action.compoundDrawablesRelative[0]!!
+                        val available=action.width-action.paddingStart-action.paddingEnd-icon.bounds.width()-action.compoundDrawablePadding
+                        assertTrue("Action text clipped",action.paint.measureText(action.text.toString())<=available)
+                    }
                     val navigation=content.findViewById<View>(R.id.spotifyBrowserNavigation)
                     val header=content.findViewById<View>(R.id.spotifyBrowserHeader)
                     val actions=content.findViewById<View>(R.id.spotifyPlaylistActions)
@@ -190,6 +207,11 @@ class HomeSpotifyLibraryRenderingTest {
                 instrumentation.runOnMainSync {
                     assertEquals(5,gateway.queueCalls); assertEquals(SpotifyLibraryTab.PLAYLISTS,model.state.value.tab)
                     assertEquals(folderWidth,popup().contentView.width); assertEquals(folderHeight,popup().contentView.height)
+                    val inter=activity.resources.getFont(R.font.inter)
+                    assertEquals(android.graphics.Typeface.create(inter,android.graphics.Typeface.BOLD),
+                        popup().contentView.findViewById<android.widget.TextView>(R.id.spotifyLibraryTab).typeface)
+                    assertEquals(android.graphics.Typeface.create(inter,android.graphics.Typeface.NORMAL),
+                        popup().contentView.findViewById<android.widget.TextView>(R.id.spotifyQueueTab).typeface)
                 }
                 androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyQueueTab))
                     .perform(androidx.test.espresso.action.ViewActions.click())

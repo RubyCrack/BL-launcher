@@ -104,23 +104,30 @@ internal class HomeSpotifyLibraryController(
         ui.spotifyPlaylistClose.imageTintList=ColorStateList.valueOf(foreground)
         ui.spotifyPlaylistClose.tooltipText=ui.spotifyPlaylistClose.contentDescription
         ui.spotifyBrowserTabs.background=GradientDrawable().apply {
-            setColor(ColorUtils.blendARGB(colors.primary,foreground,.04f)); cornerRadius=dp(10).toFloat()
+            setColor(ColorUtils.blendARGB(colors.primary,foreground,.05f)); cornerRadius=dp(10).toFloat()
+            setStroke(dp(1),ColorUtils.blendARGB(colors.primary,foreground,.12f))
         }
         val currentSurface=GradientDrawable().apply {
-            setColor(ColorUtils.blendARGB(colors.primary,foreground,.06f)); cornerRadius=dp(12).toFloat()
+            setColor(ColorUtils.blendARGB(colors.primary,foreground,.07f)); cornerRadius=dp(12).toFloat()
+            setStroke(dp(1),ColorUtils.blendARGB(colors.primary,foreground,.14f))
         }
-        listOf(ui.spotifyPlaylistRefresh,ui.spotifyQueueNext).forEach {
-            it.setTextColor(foreground); it.background=tabBackground(colors,foreground)
-            it.compoundDrawablePadding=dp(8); it.tooltipText=it.contentDescription
-        }
+        ui.spotifyPlaylistRefresh.setTextColor(foreground)
+        ui.spotifyPlaylistRefresh.background=actionButtonBackground(colors,foreground,false)
+        ui.spotifyPlaylistRefresh.compoundDrawablePadding=dp(8)
+        ui.spotifyPlaylistRefresh.tooltipText=ui.spotifyPlaylistRefresh.contentDescription
+
+        ui.spotifyQueueNext.setTextColor(foreground)
+        ui.spotifyQueueNext.background=actionButtonBackground(colors,foreground,true)
+        ui.spotifyQueueNext.compoundDrawablePadding=dp(8)
+        ui.spotifyQueueNext.tooltipText=ui.spotifyQueueNext.contentDescription
         actionIcon(ui.spotifyQueueNext,R.drawable.ic_radio_next,foreground)
-        ui.spotifyQueueNext.isSelected=true
         listOf(ui.spotifyLibraryTab,ui.spotifyQueueTab).forEach { it.background=tabBackground(colors,foreground) }
         val playlists=SpotifyPlaylistAdapter(activity,foreground,colors,placement(SpotifyLibraryTab.PLAYLISTS)?.compact ?: true) {
             id -> if(canInteract()) model?.select(id)
         }
         val queue=SpotifyQueueAdapter(foreground,colors.primary)
         val owner=model ?: modelProvider().also { model=it }
+        val tabTypeface=ui.spotifyLibraryTab.typeface
         var renderedTab=selectedTab
         fun configureTab(tab: SpotifyLibraryTab, size: SpotifyPopupBounds) {
             val isQueue=tab==SpotifyLibraryTab.QUEUE
@@ -140,8 +147,10 @@ internal class HomeSpotifyLibraryController(
             ui.spotifyPlaylistContext.maxLines=if(isQueue || size.compact) 1 else 2
             ui.spotifyQueueNext.isVisible=isQueue
             ui.spotifyLibraryTab.isSelected=!isQueue; ui.spotifyQueueTab.isSelected=isQueue
-            ui.spotifyLibraryTab.setTypeface(null,if(isQueue) android.graphics.Typeface.NORMAL else android.graphics.Typeface.BOLD)
-            ui.spotifyQueueTab.setTypeface(null,if(isQueue) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            ui.spotifyLibraryTab.setTextColor(if(!isQueue) foreground else secondaryText)
+            ui.spotifyQueueTab.setTextColor(if(isQueue) foreground else secondaryText)
+            ui.spotifyLibraryTab.setTypeface(tabTypeface,if(isQueue) android.graphics.Typeface.NORMAL else android.graphics.Typeface.BOLD)
+            ui.spotifyQueueTab.setTypeface(tabTypeface,if(isQueue) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             ui.spotifyPlaylistRows.itemAnimator=null
             if(isQueue) {
                 ui.spotifyPlaylistRows.layoutManager=LinearLayoutManager(activity)
@@ -255,12 +264,20 @@ internal class HomeSpotifyLibraryController(
     }
     private fun tabBackground(colors: ThemeManager.ThemeColors, foreground: Int): RippleDrawable {
         val accent=colors.accent.takeIf { ColorUtils.calculateContrast(it,colors.primary)>=3.0 } ?: foreground
-        val selected=GradientDrawable().apply { setColor(ColorUtils.blendARGB(colors.primary,accent,.12f)); cornerRadius=dp(8).toFloat(); setStroke(dp(1),accent) }
+        val selected=GradientDrawable().apply { setColor(ColorUtils.blendARGB(colors.primary,accent,.14f)); cornerRadius=dp(8).toFloat(); setStroke(dp(1),ColorUtils.blendARGB(colors.primary,accent,.35f)) }
         val states=StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_selected),selected)
             addState(intArrayOf(),GradientDrawable().apply { setColor(Color.TRANSPARENT) })
         }
-        return RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(foreground,24)),states,null)
+        return RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(foreground,28)),states,null)
+    }
+    private fun actionButtonBackground(colors: ThemeManager.ThemeColors, foreground: Int, primary: Boolean): RippleDrawable {
+        val accent=colors.accent.takeIf { ColorUtils.calculateContrast(it,colors.primary)>=3.0 } ?: foreground
+        val bg=if(primary) ColorUtils.blendARGB(colors.primary,accent,.16f) else ColorUtils.blendARGB(colors.primary,foreground,.08f)
+        val stroke=if(primary) ColorUtils.blendARGB(colors.primary,accent,.35f) else ColorUtils.blendARGB(colors.primary,foreground,.16f)
+        val shape=GradientDrawable().apply { setColor(bg); cornerRadius=dp(10).toFloat(); setStroke(dp(1),stroke) }
+        val rippleColor=if(primary) accent else foreground
+        return RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(rippleColor,28)),shape,null)
     }
     private fun failureString(failure: SpotifyFailure, queue: Boolean): Int=when(failure) {
         SpotifyFailure.NETWORK -> R.string.spotify_error_network

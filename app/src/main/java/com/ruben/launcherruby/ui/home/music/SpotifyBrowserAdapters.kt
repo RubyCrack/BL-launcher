@@ -76,7 +76,7 @@ internal class SpotifyQueueAdapter(private val foreground: Int, private val back
         ui.spotifyQueueTitle.setTextColor(foreground)
         val secondary=ColorUtils.blendARGB(background,foreground,.8f)
         ui.spotifyQueueSubtitle.setTextColor(secondary)
-        ui.spotifyQueueNumber.setTextColor(secondary)
+        ui.spotifyQueueNumber.setTextColor(ColorUtils.blendARGB(background,foreground,.65f))
         ui.spotifyQueueDivider.setBackgroundColor(ColorUtils.blendARGB(background,foreground,.12f))
         return Holder(ui)
     }
