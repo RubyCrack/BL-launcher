@@ -209,7 +209,7 @@ object Prefs {
         const val AUTO_RESUME       = false
         const val SHOW_MUSIC_WIDGET = true
         const val MUSIC_PROGRESS_STYLE = "line"
-        const val MUSIC_BACKGROUND_STYLE = "gradient"
+        const val MUSIC_BACKGROUND_STYLE = "palette"
         const val WAVE_MODE         = "simulated"
         const val ANIMATED_BG_MODE = BG_MODE_MUSIC
         const val GLOBAL_DYNAMIC_BACKGROUND = false

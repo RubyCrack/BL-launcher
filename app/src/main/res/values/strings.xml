@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="music_background_palette">Paleta fija</string>
     <string name="spotify_connection_title">Spotify · cuenta</string>
     <string name="spotify_connect">Conectar</string>
     <string name="spotify_probe">Probar conexión</string>

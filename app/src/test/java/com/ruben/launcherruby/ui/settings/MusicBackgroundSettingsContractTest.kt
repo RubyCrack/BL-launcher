@@ -24,7 +24,7 @@ class MusicBackgroundSettingsContractTest {
     @Test
     fun widgetBackgroundSelectorUsesTheSharedSegmentStyle() {
         assertTrue(layout.contains("android:id=\"@+id/rowMusicBackgroundStyle\""))
-        listOf("btnMusicBackgroundGradient", "btnMusicBackgroundArtwork").forEach { id ->
+        listOf("btnMusicBackgroundPalette", "btnMusicBackgroundGradient", "btnMusicBackgroundArtwork").forEach { id ->
             assertTrue(openingTag(id).contains("style=\"@style/Widget.BL.Settings.SegmentOption\""))
         }
     }
@@ -71,7 +71,7 @@ class MusicBackgroundSettingsContractTest {
         assertListenerWrites("configureCanvasIntensity", "binding.btnCanvasHigh.setOnClickListener", "profilePrefs.putString(Prefs.Key.MUSIC_CANVAS_INTENSITY, CANVAS_HIGH)")
 
         assertEquals(3, KotlinSourceContract.occurrences(backgroundController, "profilePrefs.putInt(Prefs.Key.ANIMATED_BG_MODE"))
-        assertEquals(2, KotlinSourceContract.occurrences(backgroundController, "profilePrefs.putString(Prefs.Key.MUSIC_BACKGROUND_STYLE"))
+        assertEquals(3, KotlinSourceContract.occurrences(backgroundController, "profilePrefs.putString(Prefs.Key.MUSIC_BACKGROUND_STYLE"))
         assertEquals(2, KotlinSourceContract.occurrences(backgroundController, "profilePrefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND"))
         assertEquals(3, KotlinSourceContract.occurrences(backgroundController, "profilePrefs.putString(Prefs.Key.MUSIC_CANVAS_INTENSITY"))
     }

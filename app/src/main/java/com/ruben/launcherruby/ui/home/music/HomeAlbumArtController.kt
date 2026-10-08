@@ -100,7 +100,8 @@ class HomeAlbumArtController(
         accentColor = accentColor,
         onArtworkThemeColorsChanged = onArtworkThemeColorsChanged,
         decorativeEffectsAllowed = decorativeEffectsAllowed,
-        reapplyBackdrop = backdropController::reapplyPresentation
+        reapplyBackdrop = backdropController::reapplyPresentation,
+        backgroundStyle = { prefsCache.musicBackgroundStyle }
     )
     private val presentationLifecycle = HomeMusicPresentationLifecycleState()
     private val backdropRefreshState = HomeMusicBackdropRefreshState()

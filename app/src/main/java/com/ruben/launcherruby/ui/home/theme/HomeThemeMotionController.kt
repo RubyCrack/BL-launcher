@@ -7,6 +7,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.music.MusicBackgroundStylePolicy
 import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
@@ -200,6 +201,10 @@ internal class AndroidHomeThemeMotionPort(
             )
         }
 
+        views.musicAnimatedBackground?.setStaticPresentation(MusicBackgroundStylePolicy.isStaticPaletteEnabled(
+            profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE),
+            profilePrefs.getString(Prefs.Key.MUSIC_BACKGROUND_STYLE, Prefs.Default.MUSIC_BACKGROUND_STYLE)
+        ))
         views.musicAnimatedBackground?.setMaxColorChannel(76)
         ThemeManager.applyTheme(
             theme,

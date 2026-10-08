@@ -99,6 +99,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     private var animadorActivo  = false
     private var canvasMode = false
     private var musicPanelPresentation = false
+    private var staticPresentation = false
     private var canvasPulse = 0f
     private var canvasThrottleMs = 66L
     private var canvasDurationMs = 12_000L
@@ -181,6 +182,16 @@ class AnimatedGradientView @JvmOverloads constructor(
         updateMiddleStop()
         buildShader()
         postInvalidateOnAnimation()
+    }
+
+    /** A static palette cannot be restarted by generic lifecycle or motion callbacks. */
+    fun setStaticPresentation(enabled: Boolean) {
+        if (staticPresentation == enabled) return
+        staticPresentation = enabled
+        recomputarAnimador()
+        matrizSucia = true
+        buildShader()
+        invalidate()
     }
 
     /** Caps only configured palette colors; no extra scrim draw or per-frame work. */
@@ -332,7 +343,9 @@ class AnimatedGradientView @JvmOverloads constructor(
 
         if (matrizSucia) {
             val amp = if (canvasMode) canvasAmpBase + canvasPulse * canvasAmpRange else 1f
-            if (musicPanelPresentation) {
+            if (staticPresentation) {
+                shaderMatrix.reset()
+            } else if (musicPanelPresentation) {
                 val angle = sinTable[indiceTabla] * if (canvasMode) 4.5f * amp else 2.5f
                 shaderMatrix.setRotate(angle, cx0, cy0)
             } else {
@@ -355,7 +368,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     private fun recomputarAnimador() {
         setAnimadorActivo(
             AnimatedGradientAnimationPolicy.shouldAnimate(
-                animationDesired = animadorDeseado,
+                animationDesired = animadorDeseado && !staticPresentation,
                 attachedToWindow = isAttachedToWindow,
                 windowVisible = windowVisibility == VISIBLE,
                 viewVisible = isShown
@@ -375,7 +388,9 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     private fun buildShader() {
         if (radio <= 0f) return
-        val newShader = if (musicPanelPresentation) {
+        val newShader = if (staticPresentation) {
+            LinearGradient(0f, 0f, anchura, altura, intArrayOf(colorPrincipal, colorFondo), null, Shader.TileMode.CLAMP)
+        } else if (musicPanelPresentation) {
             LinearGradient(
                 0f,
                 altura * 0.46f,

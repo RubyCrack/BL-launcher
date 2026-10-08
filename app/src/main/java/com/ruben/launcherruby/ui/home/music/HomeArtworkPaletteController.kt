@@ -18,7 +18,8 @@ internal class HomeArtworkPaletteController(
     private val accentColor: () -> Int,
     private val onArtworkThemeColorsChanged: (Int?, Int?) -> Unit,
     private val decorativeEffectsAllowed: () -> Boolean,
-    private val reapplyBackdrop: () -> Unit
+    private val reapplyBackdrop: () -> Unit,
+    private val backgroundStyle: () -> String = { MusicBackgroundStylePolicy.GRADIENT }
 ) {
     var dynamicMusicPaletteApplied = false
         private set
@@ -37,6 +38,9 @@ internal class HomeArtworkPaletteController(
         val globalAnimatedBackground = views.animatedBackground
         val musicAnimatedBackground = views.musicAnimatedBackground
             ?.takeIf { it !== globalAnimatedBackground }
+        views.musicAnimatedBackground?.setStaticPresentation(
+            MusicBackgroundStylePolicy.isStaticPaletteEnabled(mode, backgroundStyle())
+        )
         val gradientVisibility = if (mode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         globalAnimatedBackground?.visibility = gradientVisibility
         musicAnimatedBackground?.visibility = gradientVisibility

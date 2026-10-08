@@ -7,6 +7,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MusicBackgroundStylePolicyTest {
+    @Test fun staticPalettePreservesOtherStylesAndDisablesArtworkAndCanvas() {
+        assertEquals(MusicBackgroundStylePolicy.PALETTE, MusicBackgroundStylePolicy.normalize("PALETTE"))
+        assertTrue(MusicBackgroundStylePolicy.isStaticPaletteEnabled(Prefs.BG_MODE_MUSIC, "palette"))
+        assertFalse(MusicBackgroundStylePolicy.isStaticPaletteEnabled(Prefs.BG_MODE_THEME, "palette"))
+        assertFalse(MusicBackgroundStylePolicy.isArtworkEnabled(Prefs.BG_MODE_MUSIC, "palette", true))
+        assertFalse(MusicBackgroundStylePolicy.areCanvasControlsEnabled(Prefs.BG_MODE_MUSIC, "palette", true))
+        assertEquals("artwork", MusicBackgroundStylePolicy.normalize("artwork"))
+        assertEquals("gradient", MusicBackgroundStylePolicy.normalize("gradient"))
+    }
+
 
     @Test
     fun unknownStyleNormalizesToGradient() {

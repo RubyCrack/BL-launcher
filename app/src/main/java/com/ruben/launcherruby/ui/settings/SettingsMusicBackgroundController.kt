@@ -81,6 +81,7 @@ internal class SettingsMusicBackgroundController(
                 binding.btnMusicBackgroundGradient,
                 normalizedStyle == MusicBackgroundStylePolicy.GRADIENT
             )
+            updateButtonState(binding.btnMusicBackgroundPalette, normalizedStyle == MusicBackgroundStylePolicy.PALETTE)
             updateButtonState(
                 binding.btnMusicBackgroundArtwork,
                 normalizedStyle == MusicBackgroundStylePolicy.ARTWORK
@@ -103,6 +104,11 @@ internal class SettingsMusicBackgroundController(
                 MusicBackgroundStylePolicy.GRADIENT
             )
             update(MusicBackgroundStylePolicy.GRADIENT)
+            refreshCanvasPresentation(binding)
+        }
+        binding.btnMusicBackgroundPalette.setOnClickListener {
+            profilePrefs.putString(Prefs.Key.MUSIC_BACKGROUND_STYLE, MusicBackgroundStylePolicy.PALETTE)
+            update(MusicBackgroundStylePolicy.PALETTE)
             refreshCanvasPresentation(binding)
         }
         binding.btnMusicBackgroundArtwork.setOnClickListener {

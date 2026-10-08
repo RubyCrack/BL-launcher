@@ -49,6 +49,10 @@
 
             <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
                 <TextView
+                    android:id="@+id/btnMusicBackgroundPalette"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:text="@string/music_background_palette" />
+                <TextView
                     android:id="@+id/btnMusicBackgroundGradient"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:text="Gradiente" />
