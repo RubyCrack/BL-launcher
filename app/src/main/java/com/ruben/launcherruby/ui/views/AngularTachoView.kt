@@ -604,10 +604,9 @@ class AngularTachoView @JvmOverloads constructor(
      */
     private fun drawFillAndGlow(canvas: Canvas, color: Int) {
         if (lastFillLen <= 1f) return
-        if (glowShaderWhite == null) return
-
         paintSharp.color = color
         canvas.drawPath(pathFill, paintSharp)
+        if (!isNeonGlowEnabled || glowShaderWhite == null) return
 
         paintGlow.shader = when {
             rpmDisplay >= REDLINE_RPM -> glowShaderRed
