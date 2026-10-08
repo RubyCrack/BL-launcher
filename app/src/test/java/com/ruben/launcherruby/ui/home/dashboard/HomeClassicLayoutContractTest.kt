@@ -88,7 +88,8 @@ class HomeClassicLayoutContractTest {
         assertTrue("Gradient must be behind the padded content", backgroundPosition < contentPosition)
         assertTrue(openingTag(layout, "musicAnimatedBackground").contains("layout_width=\"match_parent\""))
         assertTrue(openingTag(layout, "musicAnimatedBackground").contains("layout_height=\"match_parent\""))
-        assertTrue(openingTag(layout, "musicWidget").contains("android:padding=\"14dp\""))
+        assertTrue(openingTag(layout, "musicWidget").contains("android:paddingHorizontal=\"14dp\""))
+        assertTrue(openingTag(layout, "musicWidget").contains("android:paddingVertical=\"6dp\""))
 
         val orderedIds = listOf("btnShuffle", "btnPrev", "btnPlayPause", "btnNext", "btnRepeat")
         val positions = orderedIds.map { layout.indexOf("@+id/$it") }
