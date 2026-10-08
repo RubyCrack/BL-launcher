@@ -1,163 +1,194 @@
 versionCode: 56
 
-# BlackBird Launcher v3.7.6 "Jazz" (Pre-release)
+# BlackBird Launcher v3.7.6 «Jazz» — Pre-release
 
 > [!NOTE]
-> **Versión Preliminar en Fase de Pruebas (Canal Beta - "Jazz"):** Compilación enfocada en la eliminación radical de trabajo invisible de renderizado (*Zero Ghost Work*), integración de cuenta y Web API de Spotify con OAuth 2.0 PKCE y almacenamiento cifrado en Android Keystore, iconografía de Spotify reactiva y tematizada en los tres salpicaderos y Ajustes, relevo fluido de sesiones multimedia con observador desacoplado de candidatos, blindaje del receptor de notificaciones ante conexiones tardías tras destrucción, telemetría unificada en conducción real sobre hardware automotriz MediaTek AC8257 (garantizando cadencia sostenida de 30–40 FPS sin tirones del Garbage Collector), rediseño visual del salpicadero Clásico con reloj centrado de gran formato y tarjeta meteorológica dedicada independiente (`classicWeatherCard`), autonomía y consumo instantáneo directo mediante ingeniería inversa del bus CAN Raise PSA, blindaje estricto de memoria en la caché de iconos (`AppIconCache`), escalado armónico de logos en el dock (`scaleType="fitCenter"`), estabilidad térmica activa del SoC y rediseño ergonómico de controles multimedia. Incluye conmutador de superficie de mapa en Card para comparativas de rendimiento A/B, selector de zoom dinámico beta vs cámara fija cenital plana (zoom 17, `tilt=0°`), sincronización de cadencia entre cámara y marcador bajo presupuesto térmico, suspensión síncrona del pulso continuo de radares en segundo plano, refresco selectivo de salud en Ajustes con dirty-checking, coalescencia de políticas de movimiento por velocidad y actualización térmica en caliente, muestreo forense de órdenes de mapa (`MapWorkDiagnostics`), política formal de consumo instantáneo (`InstantConsumptionPolicy`) con lectura directa en L/100 km, contrato polimórfico unificado de salpicaderos (`HomeDashboardPresentation`), prevención de pasadas de medida y layout redundantes mediante comprobaciones de estado visual previo (`DashboardViewUpdates`), aislamiento de paleta de carátula con coalescencia y entrega reentrante (`HomeArtworkPaletteController`), renderizado exclusivo en la superficie de progreso musical activa (`HomeMusicProgressController`), píldora inteligente temática de auto-reanudación con contraste WCAG AA (`AutoResumeOverlayPresentation`), publicación meteorológica en dos fases con retención espacial de ciudad, reconocimiento nativo de VRadio, poda de 56 recursos obsoletos, saneamiento del paquete descontinuado Spotify Lite y una suite ampliada a **2.119 pruebas unitarias superadas al 100%**.
+> Versión preliminar centrada en mejorar la estabilidad, reducir trabajo gráfico innecesario y facilitar el acceso a la música desde el launcher.
+>
+> Incluye un salpicadero Clásico más legible, playlists y cola de Spotify, mejoras del mapa y diagnóstico combinado CAN + rendimiento. El rendimiento final en la radio y la exactitud del consumo instantáneo siguen pendientes de validación en conducción real.
 
----
+## ✨ Novedades principales
 
-### 🧭 Salpicadero Clásico e Instrumentación
-* **Added:** Tarjeta meteorológica dedicada e independiente (`classicWeatherCard`): división simétrica de la franja inferior del salpicadero Clásico en 3 tarjetas independientes (Conectividad / Vehículo, Clima y Ruta Segura/Radar). Incorpora overlay de cristal reactivo a temas (`classicWeatherGlassOverlay`) y protección de contraste completa.
-* **Improved:** Reloj superior de gran formato y centrado geométrico (`txtClockMap`): reposicionado al centro exacto de la superficie principal del salpicadero (`classicMainSurface`) con auto-sizing tipográfico dinámico (de 34sp a 56sp), proporcionando una lectura horaria inmediata y sin distracciones al volante.
-* **Style:** Tipografía y jerarquía visual del clima optimizadas para automoción: icono meteorológico ampliado de 44dp a 58dp (`scaleType="fitCenter"`), lectura de temperatura destacada a 54sp (en negrita `sans-serif-condensed`), cabecera centrada respecto a la tarjeta, tipografía de ciudad a 20sp, badge de origen de datos a 14sp y estado atmosférico a 16sp, garantizando legibilidad perfecta de un vistazo (*automotive glanceability*) en pantallas de 1024×600 y 1280×720 incluso con escala de fuente del sistema al 1.3x.
-* **Added:** Panel de autonomía y consumo instantáneo en el cuadro Clásico (`txtClassicRange`, `txtClassicConsumption`): integración directa de métricas de viaje junto a los indicadores de conectividad. Proyecta lecturas validadas de Torque OBD o datos directos por CAN Raise PSA (`InstantConsumptionPolicy`) en L/100 km con indicativo de aproximación `≈` (mientras no cuenten con verificación por referencia externa) y descarte automático del centinela de dato no disponible (-0.1).
-* **Added:** Tooltips explicativos contextuales en la celda de consumo (`classicConsumptionCell`): detallan al conductor si la lectura procede de Torque OBD (estimada en L/100 km), del bus CAN Raise PSA (lectura directa OEM en L/100 km sin conversión por velocidad) o si está no disponible por desconexión, muestra caducada (>5 s) o unidad desconocida.
-* **Optimized:** Coalescencia de supresión de movimiento y refresco térmico dinámico (`HomeThermalBudgetController`): la política de calma visual por velocidad ahora solo despacha transiciones (`calmarDecoraciones` / `restaurarPreferenciaMovimiento`) cuando la decisión cambia efectivamente, suprimiendo reconfiguraciones redundantes ante cada tick de telemetría CAN. Además, en estado de sobrecalentamiento `HOT` ("THERMAL OVERHEAT"), la lectura numérica de temperatura en grados (°C) se refresca en vivo en lugar de permanecer congelada.
-* **Optimized:** Cero asignaciones en brújula (`ClassicCompassTapeResolver`): eliminadas clases intermedias e instanciaciones cíclicas en cada frame de dibujo. La proyección de cinta ahora opera con escalares primitivos, erradicando micro-tirones (*jank*) por recolección de basura.
-* **Improved:** Velocímetro analógico amortiguado: respuesta cinemática suavizada en aguja física manteniendo lecturas digitales numéricas inmediatas y sin desfase temporal.
-* **Fixed:** Presupuesto de movimiento térmico en mini ecualizador (`MiniEqualizerView`, `MiniEqualizerMotionPolicy`): el indicador dinámico del cuadro Clásico respeta estrictamente `MotionConfig` y la política térmica (`HOT` / `WARM`), deteniendo su bucle de animación cuando las decoraciones están desactivadas o el procesador alcanza temperaturas elevadas.
+- Spotify integrado: conexión de cuenta, selección de playlists y consulta de la cola desde el launcher.
+- Clásico renovado: reloj centrado y ampliado, tarjeta meteorológica independiente y panel de autonomía y consumo.
+- Menos trabajo gráfico innecesario: suspensión de animaciones y actualizaciones en superficies ocultas o inactivas.
+- Mapa configurable: opción para desactivar el mapa en Card y comparar su impacto en el rendimiento.
+- Zoom dinámico beta: elección entre zoom adaptativo y seguimiento con zoom fijo y cámara plana.
+- Diagnóstico CAN + rendimiento: grabación conjunta para correlacionar eventos del vehículo con el comportamiento del launcher.
 
-### 🗺️ Cartografía, Google Maps y Motor GPS
-* **Added:** Conmutador opcional de superficie de mapa en Card (`CARD_MAP_ENABLED`, `switchCardMap` en Ajustes ➔ Pantalla y GPS): permite desactivar selectivamente la vista pesada de Google Maps para realizar pruebas comparativas A/B de rendimiento, sustituyendo el mapa por un panel oscuro de bajo consumo con velocímetro digital e indicadores de estado, conservando activos en todo momento el motor de radares *Headless*, el panel de navegación y los avisos de seguridad.
-* **Added:** Conmutador de zoom dinámico beta (`MAP_DYNAMIC_ZOOM`, `switchDynamicZoom` en Ajustes ➔ Pantalla y GPS): permite alternar entre el seguimiento con zoom adaptativo según velocidad y un perfil de cámara fija a zoom 17 con vista 100% cenital plana (`tilt=0°`), suprimiendo el horizonte simulado y las animaciones continuas de escala para minimizar al extremo el consumo de GPU/CPU en pruebas comparativas.
-* **Fixed:** Suspensión síncrona del pulso continuo de radares (`MapRadarOverlayCoordinator`): el animador de halo continuo (`ValueAnimator.INFINITE`) generado en `RadarOverlayManager` se cancela de inmediato cuando el mapa entra en pausa, se engrana la marcha atrás o el SoC entra en sobrecalentamiento (`WARM` / `HOT`), erradicando una fuga silenciosa de ciclos en la GPU PowerVR.
-* **Fixed:** Reaplicación determinista de la política térmica al crear el mapa diferido (`HomeThemeMotionController.onMapAttached`): garantiza que `MapManager` herede de inmediato el perfil térmico activo (`WARM` / `HOT`) tras su inflado asíncrono, evitando arranques momentáneos a máxima cadencia de renderizado.
-* **Optimized:** Cadencia unificada entre cámara y marcador de posición (`MapCameraController`, `MapMarkerMotionController`, `MapPositionController`): sincronización del presupuesto temporal de publicaciones del marcador con la cadencia de seguimiento de la cámara (50 ms / 20 Hz en modo normal y 200 ms / 5 Hz en modo calmado térmico `WARM`/`HOT`). Sustituye el antiguo filtro arbitrario de fracción de frame (`minDelta=0.04f`) por compuertas basadas en tiempo real (`publicationIntervalMs`), eliminando publicaciones excesivas en interpolaciones cortas mientras garantiza que el frame final aterrice de forma matemática y exacta en el destino GPS sin deriva.
-* **Fixed:** Suspensión de movimiento de marcadores y congelación de interpolación de cámara (`MapCameraController`, `MapMarkerMotionController`) mientras el mapa está en pausa o la pantalla no está visible.
-* **Refactored:** Extracción de la política de sondeo de caché de radares (`RadarCacheProbePolicy`), eliminando la compuerta obsoleta acoplada `MapRadarDeliveryGate`.
-* **Optimized:** Pipeline de snapshots GPS eficiente en `MapCameraController`, utilizando coordenadas primitivas en lugar de retener instancias completas de `Location`.
-* **Fixed:** Integración con `BestEffortCleanupRunner` para garantizar la liberación total al destruir la cámara del mapa, cancelando animadores y desregistrando escuchadores con seguridad.
-* **Removed:** Retirada definitiva de hooks heredados de radares y eliminación de la búsqueda heredada de destinos en `MapManager`.
+## 🎵 Spotify, música y radio
 
-### 🚗 Bus CAN, Consumo Instantáneo y Telemetría PSA
-* **Refactored:** Lectura directa OEM en L/100 km para PSA Raise (`RePsaProtocol.java` comando serial 0x33 y `CanPsaTripCom.java`): descompilación y confirmación de que la trama serial de consumo ya entrega décimas de L/100 km, sustituyendo la fórmula experimental anterior de conversión por velocidad (`100 × valor / velocidad`) que distorsionaba el dato en marcha.
-* **Refactored:** Política formalizada de consumo instantáneo (`InstantConsumptionPolicy`, `InstantConsumptionResolution`): separación estricta entre disponibilidad de la fuente (`ConsumptionAvailability`), método de validación física (`ConsumptionValidation`) y origen (`ConsumptionSource`), gestionando el arbitraje transparente entre Torque OBD y CAN Raise PSA con registros diagnósticos estructurados (`CONSUMPTION_RESOLUTION`) y compuerta de latido cada 10 s.
-* **Fixed:** Manejo robusto del centinela `0xFF 0xFF` (-0.1): identificación de valores negativos como dato no disponible `—` en lugar de proyectar consumos negativos absurdos, aceptando cero real en retención de motor (inyección cortada) y respetando la caducidad a los 5 s de falta de entrega.
-* **Added:** Monitorización de continuidad y repetición de combustible (`fuelContinuityLog`, `fuelValueChangedAtMs`, `repeatedFuelCallbacks`): seguimiento forense de tramas idénticas sucesivas para distinguir datos estáticos reales (crucero en autovía o retención prolongada) de bloqueos de señal, evitando la caducidad indebida de lecturas válidas constantes.
-* **Added:** Trazabilidad de contrato de combustible (`fuelContractLog`): registro del estadio de la muestra decodificada OEM (`fuelValueStage=oem_decoded fuelConversion=none`), unidades resueltas (`L/100km`) y antigüedad de entrega para auditar consumos en logs de carretera.
+### Spotify
 
-### 📊 Diagnósticos del Sistema y Telemetría Forense Unificada
-* **Added:** Muestreo de órdenes de trabajo del mapa (`MapWorkDiagnostics`): contadores agregados en sesiones de diagnóstico (`mapCameraUpdates`, `mapMarkerUpdates`, `mapPulseAnimators`) integrados en `PerfProbe` y `CanBusDiagnosticLogger` para auditar con exactitud las llamadas a `moveCamera`, actualizaciones de rotación/posición del marcador de vehículo y animadores de pulso activos.
-* **Refactored:** Desacoplamiento de transiciones de registro fuera de las actividades (`DiagnosticRecordingTransitions`, `RecordingTransitionCoordinator`): la gestión de inicio, parada, relevos encadenados (CAN $\rightarrow$ FPS, CAN $\rightarrow$ Performance) y esperas de permisos SAF reside ahora fuera del ciclo de vida de `HomeActivity` y `SettingsActivity`, protegiendo la persistencia de logs ante cambios de configuración, pulsaciones repetidas o destrucción de pantallas.
-* **Added:** Grabación combinada de CAN y rendimiento (`CombinedRecordingCoordinator`) bajo un mismo identificador de sesión (`diagnosticSessionId`), permitiendo correlacionar eventos de bus con caídas de fotogramas sin discrepancia temporal.
-* **Added:** Muestreo detallado de CPU por hilo (`CpuThreadSampler`) desglosando el uso de `GLThread`, `RenderThread`, `MainLooper` y decodificadores multimedia, con normalización previa de zonas térmicas del SoC.
-* **Added:** Estimación forense de GPU y fases de renderizado (`avgGpuApprox`, `avgLayout`, `avgDraw`) en `FrameMetricsLogger` para diagnosticar cuellos de botella en la rasterización del hardware.
-* **Added:** Controles unificados en Ajustes (`SettingsCanLogController`) para iniciar y detener sesiones combinadas con retroalimentación visual inmediata mediante el badge de `SafeRouteView`.
-* **Added:** Medición de sobrecoste del registrador (`DiagnosticWriterCost`) para monitorizar colas de eventos, eventos perdidos y tiempos de volcado a disco.
-* **Added:** Registro de la fuente del sensor en el monitor térmico (*thermal watchdog*) para trazar con exactitud los orígenes de temperatura del hardware.
+- **Added:** Conexión de cuenta mediante OAuth 2.0 PKCE, con recepción de la autorización en un servidor local temporal.
+- **Security:** Tokens de acceso y refresco cifrados por perfil mediante Android Keystore.
+- **Added:** Explorador de playlists en cuadrícula de carpetas, con desplazamiento y carga paginada.
+- **Added:** Panel de cola con canción actual, próximas canciones, actualización manual y salto a la siguiente.
+- **Optimized:** Consultas bajo demanda al abrir el panel, cambiar de pestaña, actualizar o completar un salto, evitando el sondeo periódico de playlists y cola.
+- **Refactored:** Consulta de biblioteca y cola separada de MusicManager, con responsabilidades propias de datos, estado y presentación.
+- **Improved:** Presentación adaptada a Card y Classic, con iconos tematizados, fuente Inter, filas numeradas y controles táctiles de al menos 48 dp.
+- **Improved:** Navegación mediante pestañas superiores, bloque diferenciado para la canción actual y acciones con icono y texto.
+- **Improved:** Botones con mayor separación y margen interior para evitar que sus iconos queden pegados al borde.
+- **Fixed:** La fuente Inter se conserva al cambiar entre Playlists y Cola.
+- **Fixed:** El botón Siguiente deja de utilizar un estado de selección propio de una pestaña.
+- **Fixed:** Protección frente a pulsaciones repetidas y respuestas recibidas después de cerrar el panel.
+- **Fixed:** Un fallo al consultar la cola después de un salto aceptado no provoca que se repita el salto.
+- **Diagnostics:** Identificación de datos anteriores mediante el estado «Última lectura» cuando falla la actualización.
 
-### 🎵 Multimedia, Radio y Ergonomía en Marcha
-* **Added:** Integración de cuenta y Web API de Spotify (`SpotifyAccountRepository`, `SpotifyAuthSession`, `SpotifyTokenGateway`): arquitectura de autenticación segura OAuth 2.0 con PKCE (RFC 7636) y servidor de bucle local efímero (`SpotifyLoopbackCallbackServer`) en puerto aleatorio, capturando la redirección del navegador del vehículo sin exponer secretos de cliente ni intermediarios web inseguros.
-* **Security:** Almacenamiento blindado de credenciales con Android Keystore (`AndroidSpotifyCredentialStore`): persistencia de tokens de acceso y refresco cifrados por perfil de usuario activo con claves respaldadas por hardware, validación estricta de payloads y rechazo de campos malformados o incompletos.
-* **Added:** Iconografía tematizada dinámica de Spotify (`SpotifyIconResolver`, `res/drawable-nodpi/`): 9 variantes gráficas en alta fidelidad correspondientes a cada tema del launcher (`Dark`, `Light`, `Sky Glass`, `Rose Dusk`, `Arctic Drive`, `Emerald Night`, `Midnight Drive`, `Sport Red`, `Cyber Purple`) con acentos cromáticos adaptados y aclarados (+15% HSL) para máxima legibilidad sobre fondo vehicular.
-* **Optimized:** Sincronización de temas en caliente para Spotify (`HomeMusicAppIconController.refreshTheme`, `HomeActivity`): repintado reactivo instantáneo del icono en el dock inferior y en la cabecera de reproducción al alternar temas visuales, sin recargar paquetes ni interferir con otras apps multimedia en reproducción.
-* **Added:** Explorador desplegable de playlists y cola de reproducción de Spotify (`HomeSpotifyLibraryController`, `SpotifyLibraryRepository`): navegación paginada en cuadrícula de carpetas táctiles, lectura y refresco de cola en tiempo real, salto rápido a siguiente pista (`skipNext`), segmented control temático y diseño adaptativo para pantallas reducidas (`SpotifyPopupGeometry`) con áreas táctiles mínimas $\ge 48\text{dp}$.
-* **Fixed:** Relevo fluido de sesiones multimedia sin bloqueo (`MusicSessionConnectionController`, `MusicManager`): refresco inmediato de selección (`refreshSelection`) al conmutar apps preferidas, y observación desacoplada de candidatos (`CandidateCallback`) atenta exclusivamente a transiciones de reproducción (`onPlaybackStateChanged`) en tokens secundarios sin duplicar ráfagas de metadatos, transfiriendo el control de inmediato hacia Spotify cuando reanuda la música.
-* **Removed:** Supresión definitiva del soporte del paquete discontinuado Spotify Lite (`com.spotify.lite` en `SpotifyIconResolver` y `MusicModeControlsPolicy`), saneando el código tras la baja oficial de la app y el apagón de sus servidores.
-* **Optimized:** Omisión de introspección y diagnósticos de fuente inactivos (`HomeActivity`): eliminación de llamadas síncronas redundantes a `musicManager.diagnosticoFuente()` y concatenación de strings en el hilo principal (`MainLooper`) durante `onResume` y actualizaciones de visibilidad de controles, condicionándolas a que exista una sesión de logs de CAN activa (`CanBusDiagnosticLogger.isAcceptingEvents`).
-* **Fixed:** Escalado de logos en el dock y restauración de presentación por defecto (`HomeMusicAppIconController`, `layout_bottom_dock.xml`, `layout_classic_vertical_dock.xml`): adición de `scaleType="fitCenter"` a todos los botones del dock inferior y vertical, ajustando el padding del botón musical a 10dp para evitar recortes y deformaciones de iconos de apps de terceros (Spotify, Radio, Navegación), y restaurando limpiamente el icono `ic_music_note` con su tinte original (`imageTintList`) al pausar o cerrar la fuente.
-* **Fixed:** Propiedad estricta de Jobs y rechazo de paletas revocadas (`HomeAlbumArtVisualEffectsController`): uso de `CoroutineStart.LAZY` para garantizar que la asignación del `Job` se complete antes de la ejecución de callbacks inmediatos (`Main.immediate`), y validación estricta de `state.isCurrent(ticket)` para no aplicar colores caducados ante saltos rápidos de pista.
-* **Fixed:** Invalidación de caché de fondo al desactivar presentación de carátula (`HomeMusicBackdropController.reapplyPresentation`): purga inmediata de la identidad de la carátula y cancelación de trabajos pendientes de desenfoque al conmutar a degradados estáticos, evitando que reactivar el fondo deje la vista vacía.
-* **Refactored:** Aislamiento de la presentación de paleta de carátula (`HomeArtworkPaletteController`): extracción completa de la aplicación de colores dominantes y vibrantes fuera de `HomeAlbumArtController`, gestionando de forma desacoplada contrastes seguros WCAG AA, iluminación LED sincronizada y tonos armónicos para fondos y widgets.
-* **Optimized:** Coalescencia y entrega reentrante de paletas (`HomeAlbumArtVisualEffectsController`): coalescencia síncrona de solicitudes rápidas de extracción de color para evitar análisis concurrentes en segundo plano, y entrega inmediata a nuevos consumidores de la paleta en caché si el bitmap no ha cambiado.
-* **Optimized:** Actualización exclusiva de la superficie de progreso activa (`HomeMusicProgressController.renderProgressSurface`): en cada tick de un segundo ya no se actualizan las tres variantes de barras (`line`, `block`, `ring`) simultáneamente, sino únicamente la superficie visible según el estilo activo, erradicando invalidaciones y pasadas de renderizado redundantes en vistas ocultas.
-* **Optimized:** Reutilización de tarea de progreso y detención sin línea temporal (`HomeMusicProgressController`): prevención de creación de corrutinas duplicadas en `MainImmediate` si el ciclo de avance ya está activo, y cancelación síncrona inmediata cuando la pista no tiene duración o se sintoniza la radio.
-* **Refactored:** Desacoplamiento de caché de perfiles y nombres de fuente (`MusicSourceProfileResolver`): delegación de la resolución y caché de perfiles de apps musicales y de etiquetas de emisoras RDS fuera del monolito de `MusicManager`, manteniéndolo confinado al hilo principal.
-* **Refactored:** Ciclo de espera de auto-reanudación desacoplado (`MusicAutoResumeWaitController`): extracción del bucle de sondeo y expiración de sesiones fuera de `MusicManager`, eliminando corrutinas huérfanas y simplificando la gestión de reproducción pendiente.
-* **Added:** Reconocimiento nativo de VRadio (`MusicSourceProfileResolver`): identificación de VRadio como fuente de radio online en streaming, habilitando sus controles de emisora y metadatos nativos.
-* **Improved:** Sintonizador de radio rediseñado: centrado armónico de ondas reactivas en salpicaderos Clásico y Tarjetas, y botones de emisora agrandados para pulsación cómoda y precisa en marcha.
-* **Added:** Política de contraste estricto en controles de música (`MusicPanelContrastPolicy`): garantiza legibilidad y accesibilidad (WCAG AA) para los botones de aleatorio (*shuffle*) y repetición (*repeat*) frente a acentos dinámicos de carátula, calculando dinámicamente primeros planos seguros.
-* **Added:** Nuevo fondo selector para controles de modo (`bg_music_mode_button.xml`) con estados visuales activos/inactivos dedicados y descripciones de accesibilidad completas para lectores de pantalla.
-* **Improved:** Ergonomía y dimensiones de controles multimedia: botonera central optimizada a 56dp de altura en salpicaderos Clásico y Tarjetas, con botones anterior/siguiente a 48dp y reproducir/pausa a 56dp para pulsación segura al volante.
-* **Added:** Área táctil dedicada para barra de progreso (`musicProgressTouch`): altura de 48dp para facilitar el desplazamiento táctil (*scrubbing*) de canciones sin interferir con otros widgets.
-* **Optimized:** Reubicación de pista siguiente en cuadro Tarjetas (`txtNextTrack`): reposicionado bajo la información de artista con visibilidad `GONE` cuando está inactivo, liberando espacio para que la carátula crezca limpiamente.
-* **Optimized:** Caché de publicación de siguiente pista (`MusicNextTrackPublicationCache`): omisión de escaneos repetidos de la cola en `MusicManager`, ahorrando ciclos de CPU durante la reproducción.
-* **Fixed:** Liberación de memoria en transiciones de carátula (`HomeAlbumArtController`): al finalizar el crossfade, el `TransitionDrawable` se sustituye por un `BitmapDrawable` estático, liberando el bitmap anterior de la memoria GPU/heap.
-* **Fixed:** Parada y liberación de capa hardware en el vinilo (`HomeVinylController`): el giro del vinilo se pausa y se desmonta su capa de renderizado cuando la tarjeta de llamada u otro widget lo tapa.
+### Reproducción y presentación
 
-### 🌤️ Meteorología, Conectividad y Presentación
-* **Fixed:** Retención de ciudad en refrescos de la misma zona (`WeatherCityResolver.cachedCity`): la primera proyección de datos meteorológicos conserva de inmediato el nombre de la ciudad resuelto si el vehículo permanece en la misma cuadrícula de coordenadas (~1,1 km), evitando parpadeos visuales a `"--"` mientras el geocoder confirma la posición.
-* **Fixed:** Publicación atómica ante callbacks encolados de CAN (`WeatherManager`): sincronización bajo cerrojo al despertar en el hilo principal para publicar el estado vivo actual, impidiendo que una muestra retardada de temperatura exterior revierta el nombre de la ciudad o la unidad (°C/°F).
-* **Fixed:** Repintado reactivo del distintivo de fuente en salpicadero Performance (`HomeCruisePanelController`): inclusión de `sourceColor` en la clave de deduplicación, asegurando que las transiciones entre datos vivos y cacheados actualicen su color de alerta de inmediato.
-* **Fixed:** Publicación inmediata del tiempo en dos fases (`WeatherManager`, `WeatherStateReducer`): la temperatura e icono se proyectan de inmediato en la tarjeta de inicio en cuanto responde la API de Open-Meteo, sin esperar de forma bloqueante a que el geocoder inverso resuelva el nombre de la ciudad.
-* **Fixed:** Preservación de frescura ante fallos de geolocalización (`WeatherCityEnrichmentTest`): si la resolución del nombre de la ciudad falla por falta de cobertura o lentitud de red en carretera, la muestra de temperatura y clima se conserva fresca en lugar de invalidarse.
-* **Refactored:** Aislamiento de transporte HTTP y parseo JSON (`WeatherApiClient`, `WeatherResponseParser`): extracción del cliente de red con manejo resiliente de cabeceras, códigos HTTP y parseo en streaming fuera de `WeatherManager`.
-* **Refactored:** Mapeo desacoplado de interfaz meteorológica (`HomeWeatherUiMapper`): lógica de formateo de temperaturas y asignación de iconos WMO extraída de `HomeViewModel` a funciones puras testeadas.
-* **Refactored:** Control visual en salpicadero de Tarjetas (`HomeCardDashboardController.renderWeather`): el renderizado de la tarjeta meteorológica reside ahora en su propio controlador de salpicadero, suprimiendo manipulaciones directas en `HomeActivity`.
+- **Fixed:** Mejoras del relevo entre sesiones multimedia, especialmente al pasar de VRadio a Spotify.
+- **Added:** Reconocimiento de VRadio como fuente de radio online.
+- **Improved:** Controles de emisora más grandes y ecualizador mejor colocado en Card y Classic.
+- **Improved:** Iconografía de Spotify adaptada a los nueve temas visuales del launcher.
+- **Fixed:** Escalado de iconos del dock para reducir recortes y deformaciones.
+- **Added:** Política de contraste para controles musicales sobre fondos derivados de la carátula.
+- **Optimized:** Actualización exclusiva de la variante de progreso musical visible.
+- **Optimized:** Detención de la tarea de progreso cuando no existe una línea temporal válida.
+- **Fixed:** Mejor gestión de solicitudes de paleta y rechazo de resultados correspondientes a una carátula anterior.
+- **Fixed:** Liberación de referencias a la carátula anterior al finalizar su transición.
+- **Fixed:** Pausa de animaciones musicales cuando su superficie queda oculta.
+- **Refactored:** Separación de responsabilidades de perfiles de fuente, espera de auto-reanudación y publicación de la siguiente pista.
 
-### 🎨 Gráficos, Acabados y Trabajo Invisible (Zero Ghost Work)
-* **Fixed:** Contabilidad segura de memoria y blindaje contra fugas en caché de iconos (`AppIconCache`): cálculo de peso en `Long` con redondeo estricto hacia arriba a un mínimo de 1 KB (`((pixels + 255L) / 256L)`), erradicando el bypass de desalojo de drawables pequeños/vectoriales que saturaban la RAM con peso 0, y aplicando saturación protegida para prevenir desbordamientos de enteros de 32 bits ante dimensiones anómalas.
-* **Optimized:** Supresión de pasadas de layout/measure en textos y estilos (`DashboardViewUpdates.kt`): extensiones de alto rendimiento `setTextIfChanged`, `setTextColorIfChanged` y `setAlphaIfChanged` en los salpicaderos Clásico, Tarjetas y Rendimiento, verificando si el valor visual ya está presente antes de alterar la vista para erradicar recálculos innecesarios en Android.
-* **Fixed:** Suspensión de animaciones en instrumentos ocultos (`AngularTachoView`, `ClassicSpeedometerView`): las agujas analógicas y halos luminosos detienen inmediatamente sus animadores cuando la vista queda oculta o en `onStop`, previniendo sobrecarga en la GPU.
-* **Fixed:** Control de generación en fondos de pantalla (`LauncherBackgrounds`): validación estricta de solicitudes obsoletas para evitar que cargas asíncronas lentas sobreescriban el fondo actual, reciclando bitmaps descartados.
-* **Fixed:** Continuidad de fase en ondas simuladas (`RadioWaveView`): unificación del período de fase a un múltiplo común de 20π, eliminando discontinuidades visuales abruptas en el oscilador armónico.
-* **Optimized:** Canvas reactivo inteligente (`AnimatedGradientView`): omisión de regeneración de shaders radiales cuando la intensidad normalizada no cambia.
-* **Fixed:** Preservación de cancelación del modo demo de RPM al recibir datos reales del tacómetro.
+## 🧭 Salpicadero Clásico e instrumentación
 
-### 💊 Auto-Reanudación y Píldora Inteligente (Overlay)
-* **Refactored:** Máquina de estados de cuenta atrás desacoplada (`AutoResumeCountdownController`): aislamiento total del temporizador de 5 segundos (`COUNTING`, `MANUAL`, `FINISHED`) y sus eventos terminales respecto al servicio de ventana y contexto gráfico.
-* **Added:** Estilo temático reactivo con contraste WCAG AA (`AutoResumeOverlayPresentation`): la píldora adapta su fondo, bordes, tipografía y barra de progreso a la paleta activa (`ThemeManager`), calculando contrastes superiores a 4.5:1 para el botón de acción tanto en temas oscuros como claros.
-* **Improved:** Clarificación ergonómica de estados y acciones: el overlay distingue nítidamente el retorno en curso (*"Volviendo al inicio…"* con botón *"Permanecer"*) de la pausa manual (*"Retorno pausado"* con botón *"Volver ahora"* y tiempo `—`), dotando de descripciones completas de accesibilidad a todo el componente.
-* **Fixed:** El modo manual ahora conserva prioridad frente al retorno general de 30/60 segundos.
-* **Fixed:** Coordinación del ciclo de vida del retorno: volver a Home o destruir su actividad cancela el overlay correctamente, y los callbacks de sesiones anteriores se descartan.
-* **Fixed:** Resolución de un cierre inesperado (*crash*) relacionado con el tema del overlay y mejora en el tamaño de las áreas táctiles (*touch targets*).
-* **Fixed:** Corrección de errores visuales menores del overlay y actualización del estilo de icono para la app Torque.
+- **Improved:** Reloj superior centrado y de mayor tamaño.
+- **Added:** Tarjeta meteorológica independiente.
+- **Improved:** Franja inferior organizada en tarjetas de conectividad/vehículo, meteorología y ruta segura.
+- **Improved:** Temperatura e icono meteorológico ampliados, acompañados de ciudad, estado atmosférico y origen de los datos.
+- **Added:** Panel de autonomía y consumo instantáneo junto a los indicadores de conectividad.
+- **Added:** Información contextual sobre el origen y la disponibilidad del consumo.
+- **Fixed:** El mini ecualizador respeta la configuración de movimiento y el presupuesto térmico.
+- **Fixed:** La temperatura numérica continúa actualizándose durante el estado de sobrecalentamiento.
+- **Optimized:** Aplicación de políticas de movimiento únicamente cuando cambia la decisión, evitando reconfiguraciones ante cada muestra CAN.
+- **Optimized:** Reducción de asignaciones temporales en la proyección de la brújula.
+- **Improved:** Respuesta amortiguada de la aguja del velocímetro, conservando la actualización inmediata de la lectura digital.
 
-### 🏠 Salpicaderos, Ciclo de Vida y Arquitectura
-* **Refactored:** Contrato unificado de salpicaderos (`HomeDashboardPresentation`): interfaz polimórfica que estandariza el ciclo de vida y renderizado (`renderTelemetry`, `renderWeather`, `renderSweep`, `start`, `resume`, `pause`, `destroy`) para Clásico, Tarjetas y Rendimiento, permitiendo a `HomeActivity` interactuar a través de un único `activeDashboard` y suprimiendo bifurcaciones de control dispersas.
-* **Refactored:** Encapsulación de vistas y renderizado de Rendimiento (`HomePerformanceDashboardController`): el controlador asume la propiedad directa del inflado (`bindShell`), renderizado de tacómetro con compuerta a 25 ms, fecha y estado térmico, eliminando propiedades y cachés intermedias huérfanas en `HomeActivity`.
-* **Refactored:** Controlador de tareas periódicas de ciclo de vida (`HomePeriodicTasksController`): unificación de corrutinas en segundo plano (reloj, calendario, modo noche, fallback de mapa a 30s, vigilancia térmica a 10s, y ticks de salpicadero Clásico/Performance a 1s) desacopladas de `HomeActivity` mediante el contrato `Port`, limpiando observadores redundantes en `repeatOnLifecycle`.
-* **Optimized:** Delegación reactiva de relevos de diagnósticos en `HomeActivity`: supresión de variables de estado mutables intermedias en la actividad, enlazando directamente con los flujos de `DiagnosticRecordingTransitions`.
-* **Optimized:** Deduplicación en tarjeta de llamadas (`HomePhoneCardController`): filtrado de redibujados e invalidaciones redundantes de la tarjeta de telefonía ante ráfagas de estados Bluetooth.
-* **Optimized:** Enrutado directo en inflado y tacómetro (`HomeCardDashboardController`), suprimiendo compuertas intermedias y reduciendo la sobrecarga de llamadas.
-* **Fixed:** Registro dinámico de cada dashboard inflado en el contexto de diagnóstico (`HomeDiagnosticContext`).
-* **Fixed:** Acentos cromáticos en reanudación (`HomeActivity`): secuencia ajustada para aplicar el tema base antes de restaurar la paleta de la carátula, evitando sobreescrituras.
-* **Removed:** Saneamiento del widget de navegación y supresión del estado obsoleto de carga.
+## 🗺️ Mapa, GPS y rendimiento gráfico
 
-### ⚙️ Ajustes, Poda de Recursos y Auditoría de Reducción
-* **Added:** Controles de cuenta de Spotify en Ajustes (`SettingsSpotifyController`, `SettingsSpotifyViewModel`, `tab_functions_music_playback.xml`): nueva tarjeta en la sección de Funciones ➔ Música con cabecera horizontal y logotipo de Spotify de 36dp (`imgSpotifyLogo`) sincronizado con el tema activo. Incorpora acciones táctiles ampliadas (64dp de altura) para *Conectar*, *Probar conexión* y *Desconectar*, protegidas mediante `DrivingActionGuard` para requerir detención completa del vehículo antes de lanzar el navegador externo.
-* **Fixed:** Blindaje del receptor de notificaciones ante conexiones tardías (`NotificationReceiver.onListenerConnected`): rechazo determinista de callbacks encolados (`if (destroying) return`) durante el proceso de apagado del servicio, impidiendo que referencias residuales de Binder nativo en Android 9 revivan estados inválidos o generen inconsistencias en memoria.
-* **Diagnostics:** Clasificación contextual de fugas de Binder nativo en Android 9 (`NotificationListenerLeakMatcher`), documentando retenciones locales de `NotificationListenerWrapper` tras `onDestroy()` como diagnóstico local de autorradio en lugar de falsos positivos de fuga en el launcher.
-* **Optimized:** Refresco selectivo de salud por subpestaña activa (`SettingsHealthStatusController`, `SettingsSystemSectionController`): la actualización periódica en segundo plano (`sample(1000L)`) ahora solo formatea y actualiza las filas que pertenecen a la pestaña visible (`page`: General, Diagnósticos, Logs o Salud), suprimiendo el cálculo y renderizado de más de 15 filas ocultas. Además, se aplica `setTextIfChanged` en todas las lecturas de telemetría, sistema y monitores de recursos, erradicando pasadas de layout redundantes.
-* **Refactored:** Poda masiva de recursos huérfanos (-56 recursos gráficos y strings no utilizados eliminados): saneamiento exhaustivo de `res/` suprimiendo drawables obsoletos, layouts residuales y claves huérfanas de traducción para reducir el tamaño final del APK y el consumo de RAM.
-* **Refactored:** Auditoría de código muerto (resoluciones F-002 a F-020): retirada metódica de wrappers redundantes, formateadores telemétricos obsoletos, adaptadores de velocidad sin uso (`MainSpeedController`, `AndroidSpeedLocationSource`) y métodos muertos en audio, navegación y ajustes.
-* **Improved:** Modernización del instalador OTA (`OtaUpdater`) usando `Intent.ACTION_VIEW` con MIME `application/vnd.android.package-archive` para compatibilidad sólida en Android 9+.
-* **Improved:** Compatibilidad de permisos en segundo plano (`SettingsPermissionsController`) actualizada a `unsafeCheckOpNoThrow`.
-* **Removed:** Supresión de cabeceras colapsables sin uso en vistas de salud del sistema, agilizando el diagnóstico.
+- **Added:** Conmutador del mapa en Card para realizar comparativas con y sin su superficie gráfica.
+- **Added:** Panel alternativo con velocidad e indicadores de estado cuando se desactiva el mapa en Card.
+- **Added:** Perfil de seguimiento con zoom fijo a nivel 17 y cámara plana (`tilt=0°`).
+- **Added:** Zoom dinámico opcional en fase beta.
+- **Optimized:** Mejor coordinación de las actualizaciones de cámara y marcador de posición.
+- **Fixed:** Suspensión de interpolaciones cuando el mapa está pausado o no es visible.
+- **Fixed:** Suspensión del pulso de radar cuando corresponde por pausa, marcha atrás o política térmica.
+- **Fixed:** Aplicación del presupuesto térmico activo al crear el mapa de forma diferida.
+- **Optimized:** Uso de coordenadas primitivas en el seguimiento de cámara, evitando retener objetos Location completos.
+- **Fixed:** Mejor limpieza de animadores y escuchadores al destruir la cámara.
+- **Refactored:** Separación de la política de consulta de caché de radares.
+- **Removed:** Retirada de mecanismos heredados de radares y búsqueda de destinos sin uso.
+- **Diagnostics:** Contadores de actualizaciones de cámara, marcador y animadores de pulso.
 
----
+Estas modificaciones reducen determinadas fuentes de trabajo innecesario. No constituyen una garantía de FPS: su efecto debe medirse en cada radio.
 
-### 🧪 Verificación, Pruebas y Cobertura
-* **2.119 pruebas unitarias superadas al 100% (0 fallos, 0 errores):** Suite completa verificada con éxito (`./gradlew testDebugUnitTest` y `assembleDebugAndroidTest`). Se incorporaron baterías dedicadas de tests:
-  - `SpotifyAccountRepositoryTest`: verificación de ciclo de vida de credenciales, invalidación de solicitudes obsoletas y refresco bajo demanda.
-  - `SpotifyLoopbackCallbackServerTest`: pruebas del servidor loopback local, captura de código de autorización PKCE, gestión de timeouts y rechazo de peticiones no autorizadas.
-  - `SpotifyTokenGatewayTest`: validación de intercambio de tokens, manejo de expiración y rechazo estricto de respuestas malformadas.
-  - `SpotifyIconResolverTest`: resolución exacta de recursos tematizados para los 9 temas visuales del launcher y filtrado de paquetes no soportados.
-  - `HomeMusicAppIconControllerTest`: verificación del repintado temático de Spotify en dock y cabecera ante cambios de tema sin recargas de paquetes ni interferencia con otras apps musicales.
-  - `MusicSessionHandoffTest`: validación del relevo automático de sesión desde radio a Spotify al detectar reproducción activa en segundo plano.
-  - `SettingsSpotifyConnectionTest`: prueba instrumentada de dimensiones (36dp), ausencia de filtros parásitos y coincidencia exacta de bitmaps (`sameAs`) para todos los temas.
-  - `HomeDockIconRenderingTest`: verificación instrumentada del renderizado y refresco temático del icono musical en los tres salpicaderos (Clásico, Tarjetas y Rendimiento).
-  - `NotificationReceiverDestroyedCallbackTest`: verificación de que una conexión tardía de Binder no puede revivir un servicio destruido.
-  - `SettingsHealthRenderingTest`: validación del filtrado de actualizaciones en Ajustes, confirmando que únicamente la subpestaña visible formatea y actualiza sus vistas de diagnóstico.
-  - `HomeThermalBudgetControllerTest` (ampliado): verificación de supresión de reconfiguraciones de movimiento repetidas ante ráfagas de telemetría CAN y refresco en vivo de temperatura en grados bajo sobrecalentamiento `HOT`.
-  - `ClassicLayoutPresentationTest`: validación exhaustiva de la distribución del Salpicadero Clásico con 3 tarjetas inferiores independientes, centrado de reloj y clima, áreas táctiles mínimas $\ge 48\text{dp}$, auto-sizing de textos y ausencia total de recortes verticales en resoluciones 1024×600 y 1280×720 en los 7 temas y con factores de escala de fuente 1.0x y 1.3x.
-  - `AppIconCacheMemoryTest`: verificación de contabilidad de memoria de la caché de iconos, peso mínimo estricto de 1 KB en drawables vectoriales, redondeo hacia arriba de fracciones, resistencia a desbordamientos por dimensiones masivas y cumplimiento del límite de desalojo de 8 MB.
-  - `HomeAlbumArtVisualEffectsControllerTest`: coalescencia síncrona de tareas de paleta, exclusión mutua de Jobs mediante arranque perezoso (`CoroutineStart.LAZY`), entrega inmediata a observadores reentrantes y rechazo garantizado de paletas revocadas tras pausas o cancelaciones.
-  - `HomeMusicBackdropRenderingTest`: verificación de invalidación de identidad de carátula y cancelación de corrutinas de desenfoque al alternar estilos de fondo dinámico a degradado.
-  - `HomeDashboardPresentationTest`: validación del contrato polimórfico unificado de salpicaderos, delegación de ciclo de vida e invalidaciones de caché telemétrica.
-  - `HomePerformanceDashboardRenderingTest`: verificación del inflado de vistas de Rendimiento, renderizado de tacómetro y comportamiento dirty-check sin mutaciones redundantes.
-  - `HomeArtworkPaletteControllerTest`: aislamiento de la extracción cromática de carátula, propagación de acentos visuales y cumplimiento estricto de accesibilidad WCAG AA.
-  - `HomeMusicProgressRuntimeTest`: verificación de renderizado exclusivo en la barra de progreso activa, detención inmediata sin duración o en radio y reutilización de jobs de avance.
-  - `MusicSourceProfileResolverTest` y `MusicManagerProfileCacheContractTest`: pruebas de caché de perfiles con invalidación garantizada, resolución desacoplada de RDS y resiliencia de metadatos.
-  - `InstantConsumptionSelectionTest`: arbitraje dinámico de consumo entre Torque OBD y Raise PSA, validación de estados de disponibilidad y filtrado estricto del centinela `-0.1`.
-  - `HomeCardMapSurfaceTest` y `HomeMapSurfacePolicyTest`: verificación del conmutador de superficie de mapa en Card, alternancia entre MapView real y panel placeholder con velocímetro digital.
-  - `MapWorkDiagnosticsTest`: contadores agregados de órdenes de trabajo de cámara (`moveCamera`), rotación/posición de marcador e instancias activas de animadores de pulso.
-  - `MapCameraPolicyTest` y `MapCameraProfileUpdateGateTest`: verificación del perfil de cámara fija cenital plana (zoom 17, `tilt=0°`) y detección forzada de cambios de perfil de cámara ante variaciones de configuración.
-  - `MapMarkerMotionControllerTest`: verificación del filtrado de callbacks en interpolaciones cortas, ráfagas continuas de paquetes GPS, adaptación dinámica de cadencia en modo calmado y aterrizaje exacto del frame final en coordenadas sub-umbral.
-  - `MapRadarOverlayPauseTest` y `MapRadarAttachedMapContractTest`: suspensión síncrona del pulso continuo al pausar el mapa y herencia inmediata de perfiles térmicos diferidos.
-  - `DiagnosticRecordingTransitionsTest` y `CombinedDiagnosticRecordingTest`: desacoplamiento de transiciones de registro fuera de actividades y correlación temporal bajo `diagnosticSessionId`.
-  - `WeatherCityPublicationTest`, `WeatherCityEnrichmentTest`, `WeatherApiClientTest` y `WeatherCityResolverTest`: publicación meteorológica en dos fases, retención espacial de ciudad por cuadrícula geográfica y resiliencia de transporte HTTP.
-  - `HomeCruiseWeatherRenderingTest`: repintado reactivo de distintivo de color en panel de crucero ante transiciones entre datos vivos y cacheados.
-  - `AutoResumeOverlayServiceTest` y `AutoResumeOverlayPresentationTest`: verificación de estados de cuenta atrás, coordinación de ciclo de vida y contraste temático WCAG AA.
-  - `MusicAutoResumeWaitControllerTest`: ciclo de espera de auto-reanudación desacoplado y cancelación determinista de corrutinas huérfanas.
+## 🚗 CAN, autonomía y consumo
+
+- **Refactored:** Lectura del consumo decodificado en L/100 km para el perfil Raise PSA compatible, sin la conversión experimental anterior por velocidad.
+- **Refactored:** Separación explícita de fuente, disponibilidad y estado de validación del consumo.
+- **Fixed:** Tratamiento de valores negativos y centinelas de dato no disponible.
+- **Fixed:** Descarte de muestras caducadas, inválidas o sin una unidad reconocida.
+- **Fixed:** Conservación de lecturas válidas constantes cuando siguen llegando tramas recientes con el mismo valor.
+- **Added:** Indicador `≈` para consumos pendientes de validación física y presentación de `—` cuando no existe una muestra válida.
+- **Diagnostics:** Registro de unidad, origen, antigüedad y continuidad de las muestras de combustible.
+
+> [!IMPORTANT]
+> La autonomía ha sido contrastada con el cuadro del vehículo utilizado en las pruebas.
+>
+> La exactitud física del consumo instantáneo todavía no se ha contrastado con una referencia externa. La identificación de la unidad no equivale a una validación de su precisión.
+
+## 📊 Diagnósticos y rendimiento
+
+- **Added:** Grabación combinada CAN + rendimiento bajo un identificador común de sesión.
+- **Refactored:** Gestión de inicio, parada y transiciones de grabación separada de las actividades.
+- **Added:** Controles en Ajustes para iniciar y detener sesiones combinadas.
+- **Diagnostics:** Muestreo de uso de CPU por hilo y registro de información térmica.
+- **Diagnostics:** Estimaciones de fases de renderizado para investigar cuellos de botella.
+- **Diagnostics:** Contadores de trabajo del mapa integrados en los registros de rendimiento y CAN.
+- **Diagnostics:** Medición de colas, eventos perdidos y tiempos de escritura del registrador.
+- **Diagnostics:** Registro del dashboard activo y de los ajustes gráficos relevantes para comparar sesiones.
+- **Diagnostics:** Identificación de la fuente utilizada para obtener la temperatura del sistema.
+
+## 🌤️ Meteorología y conectividad
+
+- **Improved:** Publicación meteorológica en dos fases: temperatura e icono disponibles antes de terminar la resolución de la ciudad.
+- **Fixed:** Conservación del nombre de la ciudad durante refrescos de la misma zona.
+- **Fixed:** Un fallo del geocoder no invalida una muestra meteorológica reciente.
+- **Fixed:** Protección frente a callbacks CAN retrasados que podrían sobrescribir el estado meteorológico actual.
+- **Fixed:** Actualización del distintivo de origen al cambiar entre datos vivos y cacheados.
+- **Refactored:** Separación del transporte HTTP, el análisis de respuestas y el mapeo de datos meteorológicos a la interfaz.
+- **Refactored:** Presentación meteorológica de Card gestionada desde su controlador de dashboard.
+
+## 💊 Auto-reanudación
+
+- **Refactored:** Separación del temporizador y sus estados respecto al servicio de ventana.
+- **Improved:** Presentación temática de la cuenta atrás, con estados y acciones más claros.
+- **Improved:** Diferenciación entre «Volviendo al inicio…» y «Retorno pausado».
+- **Added:** Acciones «Permanecer» y «Volver ahora», con descripciones de accesibilidad.
+- **Fixed:** Prioridad del modo manual frente al retorno general.
+- **Fixed:** Cancelación del overlay al volver a Home o destruir su actividad.
+- **Fixed:** Rechazo de callbacks pertenecientes a sesiones anteriores.
+- **Fixed:** Corrección de un cierre inesperado relacionado con el tema del overlay.
+
+## 🏠 Estabilidad y arquitectura
+
+- **Refactored:** Contrato común de presentación y ciclo de vida para los dashboards.
+- **Refactored:** Separación de tareas periódicas de reloj, calendario, vigilancia térmica y refresco de instrumentos respecto a HomeActivity.
+- **Refactored:** Mayor encapsulación del inflado y renderizado de cada dashboard.
+- **Optimized:** Reducción de actualizaciones redundantes de textos, colores, transparencias y estados visuales.
+- **Optimized:** Deduplicación de actualizaciones de la tarjeta de llamadas.
+- **Fixed:** Mejor cancelación de tareas y animaciones al pausar, ocultar o destruir sus consumidores.
+- **Fixed:** Mejor orden de aplicación del tema y de la paleta de la carátula al reanudar Home.
+- **Fixed:** Registro del dashboard inflado en el contexto de diagnóstico.
+
+## 🎨 Gráficos, memoria y recursos
+
+- **Fixed:** Mejor contabilidad de memoria de la caché de iconos, incluyendo pesos mínimos y protección frente a desbordamientos.
+- **Fixed:** Rechazo de cargas de fondos de pantalla que ya no corresponden a la solicitud vigente.
+- **Fixed:** Suspensión de animaciones de instrumentos ocultos o detenidos.
+- **Fixed:** Continuidad de fase en las ondas simuladas de radio.
+- **Optimized:** Omisión de regeneraciones de shaders cuando su estado visual no cambia.
+- **Refactored:** Limpieza de código y recursos sin uso.
+- **Removed:** Retirada de wrappers, adaptadores y mecanismos heredados que ya no participan en los flujos actuales.
+
+## ⚙️ Ajustes y notificaciones
+
+- **Added:** Tarjeta de cuenta Spotify en Ajustes → Funciones → Música, con acciones para conectar, probar la conexión y desconectar.
+- **Improved:** Controles de cuenta amplios y logotipo adaptado al tema.
+- **Fixed:** Protección de la conexión de cuenta para realizarla con el vehículo detenido.
+- **Optimized:** Actualización de información de salud únicamente en la subpestaña visible.
+- **Fixed:** Protección del receptor de notificaciones frente a conexiones tardías durante su destrucción.
+- **Diagnostics:** Clasificación de la retención de NotificationListenerWrapper observada en Android 9.
+
+La clasificación de LeakCanary ayuda a interpretar esa retención del sistema; no elimina por sí misma el leak.
+
+## 🧪 Validación realizada
+
+- **2167 pruebas unitarias:** 0 fallos y 0 errores en la última ejecución.
+- Compilación verificada de la aplicación debug y del APK de pruebas.
+- **18 ejecuciones instrumentadas del panel Spotify en Android 9**, cubriendo:
+  - Card y Classic.
+  - Nueve temas visuales.
+  - Resoluciones de 800×480, 1024×600 y 1280×720.
+  - Tipografía, contraste y dimensiones táctiles.
+  - Navegación entre playlists y cola.
+  - Consultas bajo demanda, pulsaciones repetidas y cierre del panel.
+
+Estas pruebas no sustituyen la validación completa en la radio ni representan un porcentaje de cobertura del proyecto.
+
+## ⚠️ Límites de esta versión preliminar
+
+- El consumo instantáneo continúa pendiente de validación física.
+- El zoom dinámico es experimental.
+- La cola permite consultar y pasar a la siguiente canción; no permite reordenar ni eliminar canciones.
+- La reproducción de playlists actúa sobre el dispositivo Spotify activo de la cuenta.
+- La información de playlists y cola se actualiza bajo demanda.
+- No se garantiza una cadencia concreta de FPS ni la ausencia de tirones en todos los dispositivos.
+
+## 🚘 Pruebas recomendadas en la radio
+
+1. Comparar Card y Classic con los mismos ajustes gráficos.
+2. Registrar una sesión CAN + rendimiento con el mapa activado y otra con el mapa desactivado.
+3. Comprobar el cambio VRadio → Spotify y la actualización de título, artista y portada.
+4. Probar playlists, cola y reconexión después de perder cobertura.
+5. Revisar el comportamiento tras pausas, cambios de perfil y sesiones prolongadas con temperatura elevada.
