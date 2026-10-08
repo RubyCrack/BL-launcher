@@ -43,22 +43,33 @@ class SettingsWifiController(
             updateButtonState(binding.btnWifiOff, !enabled)
         }
 
-        updateWifiButtons(wifiManager.isWifiEnabled)
-        binding.btnWifiOn.setOnClickListener {
-            wifiManager.isWifiEnabled = true
-            updateWifiButtons(true)
-            wifiManager.startScan()
+        fun refreshPowerState() {
+            val enabled = wifiManager.isWifiEnabled
+            updateWifiButtons(enabled)
+            if (!enabled) showEmptyState(emptyList(), recyclerView, emptyView)
         }
-        binding.btnWifiOff.setOnClickListener {
-            wifiManager.isWifiEnabled = false
-            updateWifiButtons(false)
+        fun changePowerState(enabled: Boolean) {
+            val accepted = runCatching { wifiManager.setWifiEnabled(enabled) }.getOrDefault(false)
+            // setWifiEnabled is asynchronous and may be rejected; never present the request as success.
+            refreshPowerState()
+            if (!accepted) com.ruben.launcherruby.ui.common.AlertUtils.show(activity, "No se pudo cambiar el estado del Wi-Fi")
         }
+        refreshPowerState()
+        binding.btnWifiOn.setOnClickListener { changePowerState(true) }
+        binding.btnWifiOff.setOnClickListener { changePowerState(false) }
 
         unregisterReceiver()
         wifiScanReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (activity.isDestroyed || activity.isFinishing) return
-                if (intent?.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false) == true) {
+                if (intent?.action == WifiManager.WIFI_STATE_CHANGED_ACTION) {
+                    sessionGeneration = updateGate.activate()
+                    refreshPowerState()
+                    if (wifiManager.isWifiEnabled) {
+                        updateNetworks(wifiManager, recyclerView, emptyView)
+                        wifiManager.startScan()
+                    }
+                } else if (intent?.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false) == true) {
                     updateNetworks(wifiManager, recyclerView, emptyView)
                 }
             }
@@ -66,7 +77,7 @@ class SettingsWifiController(
         ContextCompat.registerReceiver(
             activity,
             wifiScanReceiver,
-            IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION),
+            IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION).apply { addAction(WifiManager.WIFI_STATE_CHANGED_ACTION) },
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
@@ -122,6 +133,10 @@ class SettingsWifiController(
                 if (!updateGate.isActive(generation)) return@post
                 if (activity.isDestroyed) return@post
                 if (!recyclerView.isAttachedToWindow) return@post
+                if (!wifiManager.isWifiEnabled) {
+                    showEmptyState(emptyList(), recyclerView, emptyView)
+                    return@post
+                }
                 if (showEmptyState(networks, recyclerView, emptyView)) return@post
                 updateAdapter(networks, connectedSsid, recyclerView, emptyView)
             }
