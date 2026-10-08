@@ -7,8 +7,10 @@ import org.w3c.dom.Element
 import org.w3c.dom.Node
 import com.ruben.launcherruby.ui.home.HomeViews
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,40 +42,52 @@ class HomeMusicBackdropLayoutContractTest {
     }
 
     @Test
-    fun performanceDoesNotExposeBackdrop() {
-        assertTrue(!performanceLayout.contains("musicAlbumBackdrop"))
+    fun performanceBackdropAndGradientAreClippedChildrenOfTheCruiseStrip() {
+        val document = DocumentBuilderFactory.newInstance()
+            .apply { isNamespaceAware = false }
+            .newDocumentBuilder()
+            .parse(ByteArrayInputStream(performanceLayout.toByteArray(Charsets.UTF_8)))
+        val cruise = findElementById(document.documentElement, "cruiseMusicStripPerf")
+        val backdrop = findElementById(document.documentElement, "musicAlbumBackdropPerf")
+        val gradient = findElementById(document.documentElement, "musicAnimatedBackgroundPerf")
+        val albumCard = findElementById(document.documentElement, "cardAlbumCruise")
+        val album = findElementById(document.documentElement, "albumArtCruise")
+        assertNotNull(cruise)
+        assertNotNull(backdrop)
+        assertNotNull(gradient)
+        assertNotNull(albumCard)
+        assertNotNull(album)
+        assertSame(cruise, backdrop!!.parentNode)
+        assertSame(cruise, gradient!!.parentNode)
+        assertSame(cruise, albumCard!!.parentNode)
+        assertSame(albumCard, album!!.parentNode)
+        val children = (0 until cruise!!.childNodes.length)
+            .map { cruise.childNodes.item(it) }
+            .filter { it.nodeType == Node.ELEMENT_NODE }
+        assertTrue(children.indexOf(backdrop) < children.indexOf(gradient))
+        assertTrue(children.indexOf(gradient) < children.indexOf(albumCard))
+        val host = openingTag(performanceLayout, "cruiseMusicStripPerf")
+        assertTrue(host.contains("android:clipChildren=\"true\""))
+        assertTrue(host.contains("android:clipToOutline=\"true\""))
+        assertTrue(openingTag(performanceLayout, "musicAlbumBackdropPerf")
+            .contains("android:importantForAccessibility=\"no\""))
+        assertTrue(openingTag(performanceLayout, "musicAnimatedBackgroundPerf")
+            .contains("android:importantForAccessibility=\"no\""))
     }
 
     @Test
-    fun backdropIsNullableAndBoundOnlyByClassicAndCard() {
+    fun dashboardBindingsKeepPerformanceGlobalAndMusicGradientsDistinct() {
         assertNull(homeViews.musicAlbumBackdrop)
         assertTrue(classicController.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdrop"))
         assertTrue(cardController.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdrop"))
-        assertPerformanceBackdropIsCleared(performanceController)
+        assertTrue(performanceController.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdropPerf"))
+        assertTrue(performanceController.contains("views.musicBackdropHost = binding.cruiseMusicStripPerf"))
+        assertTrue(performanceController.contains("views.animatedBackground = binding.animatedBackground"))
+        assertTrue(performanceController.contains("views.musicAnimatedBackground = binding.musicAnimatedBackgroundPerf"))
     }
 
     @Test
     fun strengthenedGuardsRejectTheirMutations() {
-        assertThrows(AssertionError::class.java) {
-            assertPerformanceBackdropIsCleared(
-                "fun bindShell() {\n" +
-                    "    /* views.musicAlbumBackdrop = null */\n" +
-                    "    val fake = \"\"\"views.musicAlbumBackdrop = null\"\"\"\n" +
-                    "    views.musicAlbumBackdrop = binding.musicAlbumBackdrop\n" +
-                    "}"
-            )
-        }
-        assertThrows(AssertionError::class.java) {
-            assertPerformanceBackdropIsCleared(
-                "fun bindShell() {\n" +
-                    "    /* outer comment\n" +
-                    "        /* nested comment */\n" +
-                    "        views.musicAlbumBackdrop = null\n" +
-                    "    */\n" +
-                    "    views.musicAlbumBackdrop = binding.musicAlbumBackdrop\n" +
-                    "}"
-            )
-        }
         assertThrows(AssertionError::class.java) {
             assertBackdropIsImmediatelyFollowedByAnimatedBackground(
                 """
@@ -100,15 +114,6 @@ class HomeMusicBackdropLayoutContractTest {
                 """.trimIndent()
             )
         }
-    }
-
-    private fun assertPerformanceBackdropIsCleared(source: String) {
-        val performanceBody = extractKotlinBlock(
-            sanitizeKotlinSource(source),
-            "fun bindShell() {"
-        )
-        val assignment = Regex("(?m)^[ \\t]*views\\.musicAlbumBackdrop = null[ \\t]*$")
-        assertTrue(assignment.containsMatchIn(performanceBody))
     }
 
     private fun sanitizeKotlinSource(source: String): String {

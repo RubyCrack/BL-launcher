@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.TransitionDrawable
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -36,23 +37,63 @@ class HomeMusicBackdropController(
             onFallback()
             return
         }
-        val identity = ArtworkIdentity(
-            bitmapIdentity = System.identityHashCode(bitmap),
-            generationId = bitmap.generationId
-        )
-        val keepsDisplayedBackdrop = backdropState.hasCurrent(identity)
-        val token = backdropState.begin(identity)
-
-        if (keepsDisplayedBackdrop) {
-            backdropOperation?.cancel()
-            backdropOperation = null
+        val host = views.musicBackdropHost
+        if (host != null && !host.isShown) {
+            cancelBackdropWork()
+            backdropState.cancelPending()
             return
         }
+
+        val backdropView = views.musicAlbumBackdrop ?: return
+        val parent = backdropView.parent as? ViewGroup
+        val anchors = views.musicBackdropForegroundAnchors
+        val geometry = if (parent != null && anchors != null) {
+            HomeMusicBackdropGeometryResolver.resolve(
+                parent = parent,
+                profile = views.musicBackdropProfile,
+                anchors = anchors,
+                density = backdropView.resources.displayMetrics.density
+            )
+        } else null
+        if (geometry == null) {
+            // Do not keep an older mask when the current foreground layout is unmeasured.
+            cancelBackdropWork()
+            backdropState.clear()
+            showFallback()
+            return
+        }
+
+        val geometryChanged = backdropState.clearIfGeometryChanged(geometry)
+        if (geometryChanged) {
+            // A stale mask can expose newly moved text during the replacement render.
+            cancelBackdropWork()
+            showFallback()
+        }
+
+        val requestKey = HomeMusicBackdropRequestKey(
+            artwork = ArtworkIdentity(
+                bitmapIdentity = System.identityHashCode(bitmap),
+                generationId = bitmap.generationId
+            ),
+            geometry = geometry
+        )
+        if (backdropState.hasCurrent(requestKey)) {
+            cancelBackdropWork()
+            backdropState.cancelPending()
+            return
+        }
+        if (backdropState.isPending(requestKey)) return
+
+        val token = backdropState.begin(requestKey)
         if (token == null) return
 
         backdropOperation?.cancel()
         backdropOperation = BlurUtils.operationDispatcher.submit(onFailure = { throw it }) {
-            val processed = BlurUtils.createMusicBackdrop(appContext, bitmap)
+            val processed = BlurUtils.createMusicBackdrop(
+                appContext,
+                bitmap,
+                requestKey.geometry
+            )
             var published = false
             try {
                 ensureActive()
@@ -61,7 +102,8 @@ class HomeMusicBackdropController(
                         !isActive ||
                         !backdropState.isPending(token) ||
                         isActivityDestroyed() ||
-                        !isArtworkPresentationEnabled()
+                        !isArtworkPresentationEnabled() ||
+                        !isBackdropHostVisible()
                     ) {
                         return@withContext
                     }
@@ -71,7 +113,7 @@ class HomeMusicBackdropController(
                         return@withContext
                     }
                     if (backdropState.complete(token)) {
-                        showBackdrop(processed, allowCrossfade = true)
+                        showBackdrop(processed, allowCrossfade = !geometryChanged)
                         published = true
                     }
                 }
@@ -150,6 +192,8 @@ class HomeMusicBackdropController(
             hasBackdropView = views.musicAlbumBackdrop != null
         )
 
+    private fun isBackdropHostVisible(): Boolean = views.musicBackdropHost?.isShown != false
+
     private fun showBackdrop(backdrop: Bitmap, allowCrossfade: Boolean) {
         val backdropView = views.musicAlbumBackdrop ?: return
         cancelBackdropTransition()
@@ -182,7 +226,7 @@ class HomeMusicBackdropController(
         }
         displayedBackdrop = backdrop
         backdropView.visibility = View.VISIBLE
-        views.animatedBackground?.visibility = View.GONE
+        views.musicAnimatedBackground?.visibility = View.GONE
     }
 
     private fun setBackdropBitmapIfChanged(view: ImageView, bitmap: Bitmap) {
@@ -197,7 +241,7 @@ class HomeMusicBackdropController(
             if (drawable != null) setImageDrawable(null)
             visibility = View.GONE
         }
-        views.animatedBackground?.visibility =
+        views.musicAnimatedBackground?.visibility =
             if (animatedBackgroundMode() == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
     }
 

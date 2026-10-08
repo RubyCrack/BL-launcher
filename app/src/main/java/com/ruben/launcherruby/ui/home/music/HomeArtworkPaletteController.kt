@@ -34,7 +34,12 @@ internal class HomeArtworkPaletteController(
         if (isActivityDestroyed()) return
         val mode = animatedBackgroundMode()
 
-        views.animatedBackground?.visibility = if (mode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
+        val globalAnimatedBackground = views.animatedBackground
+        val musicAnimatedBackground = views.musicAnimatedBackground
+            ?.takeIf { it !== globalAnimatedBackground }
+        val gradientVisibility = if (mode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
+        globalAnimatedBackground?.visibility = gradientVisibility
+        musicAnimatedBackground?.visibility = gradientVisibility
 
         if (mode == Prefs.BG_MODE_MUSIC) {
             dynamicMusicPaletteApplied = true
@@ -43,7 +48,8 @@ internal class HomeArtworkPaletteController(
                 vibrantColor = result.vibrantSwatchColor.takeIf { acceptedRealArtwork }
             )
             onApplyCanvasMode()
-            views.animatedBackground?.setColores(result.vibrant, result.dimmed)
+            globalAnimatedBackground?.setColores(result.vibrant, result.dimmed)
+            musicAnimatedBackground?.setColores(result.vibrant, result.dimmed)
             // Con wallpaper activo, no tintamos backgroundGradient con el color del álbum: mantenemos
             // la foto + scrim. El gradiente animado del panel musical sí refleja el álbum.
             if (globalDynamicBackground() && !wallpaperActive()) {

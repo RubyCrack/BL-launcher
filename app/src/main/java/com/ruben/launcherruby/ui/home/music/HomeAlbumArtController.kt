@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.TransitionDrawable
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.views.BlurUtils
@@ -113,6 +114,89 @@ class HomeAlbumArtController(
         onVisualEffectsDestroy = visualEffectsController::onDestroy,
         requestBlurRelease = BlurUtils::releaseAsync
     )
+    private val backdropHostGlobalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+        refreshBackdropForHostPresentationChange()
+    }
+    private val backdropHostAttachStateListener = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) {
+            if (view === observedBackdropHost) {
+                lastBackdropHostShown = false
+                registerBackdropHostGlobalLayoutListener(view)
+                refreshBackdropForHostPresentationChange()
+            }
+        }
+
+        override fun onViewDetachedFromWindow(view: View) {
+            if (view === observedBackdropHost) {
+                removeBackdropHostGlobalLayoutListener()
+                lastBackdropHostShown = false
+            }
+        }
+    }
+    private var observedBackdropHost: View? = null
+    private var observedBackdropHostTree: ViewTreeObserver? = null
+    private var lastBackdropHostShown = false
+
+    init {
+        ensureBackdropHostListener()
+    }
+
+    private fun ensureBackdropHostListener() {
+        val host = views.musicBackdropHost ?: return
+        if (observedBackdropHost === host) {
+            if (host.isAttachedToWindow && observedBackdropHostTree == null) {
+                registerBackdropHostGlobalLayoutListener(host)
+                refreshBackdropForHostPresentationChange()
+            }
+            return
+        }
+        observedBackdropHost?.removeOnAttachStateChangeListener(backdropHostAttachStateListener)
+        removeBackdropHostGlobalLayoutListener()
+        observedBackdropHost = host
+        lastBackdropHostShown = false
+        host.addOnAttachStateChangeListener(backdropHostAttachStateListener)
+        if (host.isAttachedToWindow) {
+            registerBackdropHostGlobalLayoutListener(host)
+            refreshBackdropForHostPresentationChange()
+        }
+    }
+
+    private fun registerBackdropHostGlobalLayoutListener(host: View) {
+        removeBackdropHostGlobalLayoutListener()
+        val tree = host.viewTreeObserver
+        if (!tree.isAlive) return
+        observedBackdropHostTree = tree
+        tree.addOnGlobalLayoutListener(backdropHostGlobalLayoutListener)
+    }
+
+    private fun removeBackdropHostGlobalLayoutListener() {
+        observedBackdropHostTree?.takeIf { it.isAlive }
+            ?.removeOnGlobalLayoutListener(backdropHostGlobalLayoutListener)
+        observedBackdropHostTree = null
+    }
+
+    private fun refreshBackdropForHostPresentationChange() {
+        val host = observedBackdropHost ?: return
+        val isShown = host.isShown
+        val wasShown = lastBackdropHostShown
+        lastBackdropHostShown = isShown
+        if (!isShown) {
+            if (wasShown) currentRealArtwork()?.let(backdropController::onArtwork)
+            return
+        }
+        // Global-layout events include text/progress visibility and bounds changes at a fixed host
+        // size. The backdrop request key deduplicates unchanged geometry without new render work.
+        if (presentationLifecycle.allowsDecorativeWork) {
+            currentRealArtwork()?.let(backdropController::onArtwork)
+        }
+    }
+
+    private fun setMusicGradientVisibility(visibility: Int) {
+        val global = views.animatedBackground
+        val local = views.musicAnimatedBackground?.takeIf { it !== global }
+        global?.visibility = visibility
+        local?.visibility = visibility
+    }
 
     // ── Puntos de entrada públicos ────────────────────────────────────────
 
@@ -144,6 +228,7 @@ class HomeAlbumArtController(
     }
 
     fun onMusicPublication(publication: MusicArtworkPublication) {
+        ensureBackdropHostListener()
         val key = snapshotKeyFor(publication)
         val renderSignature = HomeAlbumArtRenderSignature(
             usesRadioIcon = publication.state.esRadio && publication.artwork == null,
@@ -329,6 +414,7 @@ class HomeAlbumArtController(
     }
 
     fun onResume() {
+        ensureBackdropHostListener()
         presentationLifecycle.resume()
         fallbackLifecycle.resume()
         backdropController.onResume()
@@ -356,12 +442,21 @@ class HomeAlbumArtController(
 
     fun onDestroy() {
         albumTransition.cancel()
+        observedBackdropHost?.removeOnAttachStateChangeListener(backdropHostAttachStateListener)
+        removeBackdropHostGlobalLayoutListener()
+        observedBackdropHost = null
         views.imgAlbum?.setImageDrawable(null)
         presentationLifecycle.pause()
         fallbackLifecycle.pause()
         asyncCoordinator.onDestroy()
         blurResourceOwner.onDestroy()
         backdropController.onDestroy()
+    }
+
+    /** Re-renders accepted artwork after a performance cruise strip becomes visible. */
+    fun onBackdropHostVisibilityChanged() {
+        ensureBackdropHostListener()
+        refreshBackdropForHostPresentationChange()
     }
 
     fun onTrimMemory() {
@@ -428,8 +523,9 @@ class HomeAlbumArtController(
             } else {
                 visualEffectsController.cancelPalette()
                 paletteController.resetDynamicPalette()
-                views.animatedBackground?.visibility =
+                setMusicGradientVisibility(
                     if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
+                )
                 onApplyTheme()
                 backdropController.reapplyPresentation()
             }
@@ -516,8 +612,9 @@ class HomeAlbumArtController(
         } else {
             views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
         }
-        views.animatedBackground?.visibility =
+        setMusicGradientVisibility(
             if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
+        )
         onApplyTheme()
         backdropController.onFallback()
         vinylController.onNewAlbumArt(hasBitmap = false)
@@ -562,7 +659,9 @@ class HomeAlbumArtController(
         visualEffectsController.cancelPalette()
         paletteController.resetDynamicPalette()
         views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
-        views.animatedBackground?.visibility = if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
+        setMusicGradientVisibility(
+            if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
+        )
         onApplyTheme()
         backdropController.onFallback()
     }
@@ -577,8 +676,9 @@ class HomeAlbumArtController(
         visualEffectsController.cancelPalette()
         paletteController.resetDynamicPalette()
         views.imgAlbum?.setImageDrawable(null)
-        views.animatedBackground?.visibility =
+        setMusicGradientVisibility(
             if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
+        )
         onApplyTheme()
         if (clearBackdrop) {
             backdropController.onFallback()

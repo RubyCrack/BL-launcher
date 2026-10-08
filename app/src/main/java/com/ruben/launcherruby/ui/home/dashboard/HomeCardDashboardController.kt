@@ -5,6 +5,8 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropProfile
+import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropForegroundAnchors
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.theme.HomeArtworkAccentPolicy
 
@@ -48,6 +50,24 @@ class HomeCardDashboardController(
         views.musicProgressRing = binding.musicProgressRing
         views.musicProgressTouch = binding.musicProgressTouch
         views.musicAlbumBackdrop = binding.musicAlbumBackdrop
+        views.musicBackdropHost = binding.musicWidget
+        views.musicBackdropProfile = HomeMusicBackdropProfile.CARD
+        views.musicBackdropForegroundAnchors = HomeMusicBackdropForegroundAnchors(
+            headerContent = listOf(binding.imgAppActual, binding.btnSelectorMusica),
+            lowerContent = listOf(
+                binding.txtSongName,
+                binding.txtArtistAndAlbum,
+                binding.txtNextTrack,
+                binding.progressContainer,
+                binding.musicProgressTouch,
+                binding.txtTimeCurrent,
+                binding.txtTimeTotal,
+                binding.controlsLayout,
+                binding.musicProgressRing,
+                binding.btnShuffle,
+                binding.btnRepeat
+            )
+        )
         views.btnHome = binding.bottomDock.btnHome
         views.btnPhone = binding.bottomDock.btnPhone
         views.btnApps = binding.bottomDock.btnApps
@@ -58,6 +78,10 @@ class HomeCardDashboardController(
         views.btnProfile = binding.bottomDock.btnProfile
         views.btnProfileTouchTarget = binding.bottomDock.profileCell
         views.animatedBackground = binding.musicAnimatedBackground
+        views.musicAnimatedBackground = binding.musicAnimatedBackground.apply {
+            setMusicPanelPresentation(true)
+            setMaxColorChannel(76)
+        }
         views.backgroundGradient = binding.backgroundGradient
         views.radioWaveView = binding.radioWaveView
         views.controlsLayout = binding.controlsLayout

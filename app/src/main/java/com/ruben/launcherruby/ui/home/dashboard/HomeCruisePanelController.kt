@@ -34,6 +34,11 @@ class HomeCruisePanelController(
     private var cacheText: String? = null
     private var cacheWeather: String? = null
     private var cacheExtras: String? = null
+    private var onMusicStripVisibilityChanged: (() -> Unit)? = null
+
+    fun setMusicStripVisibilityListener(listener: (() -> Unit)?) {
+        onMusicStripVisibilityChanged = listener
+    }
 
     /** Cablea los gestos del strip. Llamar una vez tras inflar el binding Performance. */
     fun bind() {
@@ -135,11 +140,13 @@ class HomeCruisePanelController(
     /** Música y tiempo comparten el gating de safety-mode con el SafeRouteView. */
     fun setSafetyMode(active: Boolean) {
         val visibility = if (active) View.VISIBLE else View.GONE
+        val musicVisibilityChanged = binding.cruiseMusicStripPerf.visibility != visibility
         binding.cruiseMusicStripPerf.visibility = visibility
         binding.cruiseWeatherStripPerf.visibility = visibility
         binding.cruiseFuelStripPerf.visibility = visibility
         binding.cruiseTripStripPerf.visibility = visibility
         binding.cruiseStatusStripPerf.visibility = visibility
+        if (musicVisibilityChanged) onMusicStripVisibilityChanged?.invoke()
         if (active) refreshStatusIcons()
     }
 

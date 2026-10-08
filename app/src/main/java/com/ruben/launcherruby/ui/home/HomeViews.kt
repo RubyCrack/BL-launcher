@@ -13,6 +13,8 @@ import com.ruben.launcherruby.ui.views.HorizontalFillProgressView
 import com.ruben.launcherruby.ui.views.PillProgressView
 import com.ruben.launcherruby.ui.views.RadioWaveView
 import com.ruben.launcherruby.ui.views.SafeRouteView
+import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropProfile
+import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropForegroundAnchors
 
 /**
  * HomeViews — contenedor de las vistas resueltas de HomeActivity.
@@ -77,6 +79,10 @@ class HomeViews {
     var musicProgressTouch: View? = null
     var musicProgressContainer: View? = null
     var musicAlbumBackdrop:  ImageView? = null
+    var musicBackdropHost: View? = null
+    internal var musicBackdropProfile: HomeMusicBackdropProfile = HomeMusicBackdropProfile.CLASSIC
+    internal var musicBackdropForegroundAnchors: HomeMusicBackdropForegroundAnchors? = null
+    var musicAnimatedBackground: AnimatedGradientView? = null
 
     // ── Phone card (sustituye al music widget durante una llamada BT) ──────
     var phoneWidget:             View? = null

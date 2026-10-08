@@ -18,8 +18,9 @@ class HomeMusicBlurResourceOwnerTest {
     fun foregroundLowMemory_cancelsVisualEffectsBeforeReleaseButKeepsTheDisplayedBackdrop() {
         val events = mutableListOf<String>()
         val backdrop = HomeMusicBackdropState()
-        backdrop.complete(backdrop.begin(ArtworkIdentity(1, 1))!!)
-        val pending = backdrop.begin(ArtworkIdentity(2, 1))!!
+        val shownArtwork = request(ArtworkIdentity(1, 1))
+        backdrop.complete(backdrop.begin(shownArtwork)!!)
+        val pending = backdrop.begin(request(ArtworkIdentity(2, 1)))!!
         val owner = HomeMusicBlurResourceOwner(
             cancelBackdropWork = {
                 events += "backdrop"
@@ -35,7 +36,7 @@ class HomeMusicBlurResourceOwnerTest {
 
         assertEquals(listOf("backdrop", "lowMemory", "release"), events)
         assertFalse(backdrop.isPending(pending))
-        assertTrue(backdrop.hasCurrent(ArtworkIdentity(1, 1)))
+        assertTrue(backdrop.hasCurrent(shownArtwork))
     }
 
     @Test
@@ -126,6 +127,19 @@ class HomeMusicBlurResourceOwnerTest {
         onVisualEffectsLowMemory = { events += "lowMemory" },
         onVisualEffectsDestroy = { events += "destroy" },
         requestBlurRelease = { events += "release" }
+    )
+
+    private fun request(artwork: ArtworkIdentity) = HomeMusicBackdropRequestKey(
+        artwork = artwork,
+        geometry = HomeMusicBackdropRenderingPolicy.classicGeometry(
+            width = 320,
+            height = 180,
+            earliestTextLeft = 160,
+            earliestControlTop = 120,
+            horizontalFadePx = 24,
+            verticalFadePx = 26,
+            safetyMarginPx = 2
+        )
     )
 
     private class QueuedDispatcher : CoroutineDispatcher() {

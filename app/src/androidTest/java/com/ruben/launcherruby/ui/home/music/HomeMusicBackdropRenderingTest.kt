@@ -19,6 +19,21 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class HomeMusicBackdropRenderingTest {
+    private companion object {
+        fun requestKey(artwork: ArtworkIdentity) = HomeMusicBackdropRequestKey(
+            artwork = artwork,
+            geometry = HomeMusicBackdropRenderingPolicy.classicGeometry(
+                width = 320,
+                height = 180,
+                earliestTextLeft = 160,
+                earliestControlTop = 120,
+                horizontalFadePx = 24,
+                verticalFadePx = 26,
+                safetyMarginPx = 2
+            )
+        )
+    }
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private class RecordingImageView(context: Context) : ImageView(context) {
         var bitmapWrites = 0
@@ -47,7 +62,7 @@ class HomeMusicBackdropRenderingTest {
             val field = HomeMusicBackdropController::class.java.getDeclaredField("backdropState").apply { isAccessible = true }
             val state = field.get(controller) as HomeMusicBackdropState
             state.resume()
-            state.complete(state.begin(ArtworkIdentity(System.identityHashCode(bitmap), bitmap.generationId))!!)
+            state.complete(state.begin(requestKey(ArtworkIdentity(System.identityHashCode(bitmap), bitmap.generationId)))!!)
             HomeMusicBackdropController::class.java.getDeclaredMethod("showBackdrop", Bitmap::class.java, Boolean::class.javaPrimitiveType)
                 .apply { isAccessible = true }.invoke(controller, bitmap, crossfade)
             return bitmap
@@ -103,19 +118,19 @@ class HomeMusicBackdropRenderingTest {
         val identity = ArtworkIdentity(System.identityHashCode(bitmap), bitmap.generationId)
         val field = HomeMusicBackdropController::class.java.getDeclaredField("backdropState").apply { isAccessible = true }
         val state = field.get(f.controller) as HomeMusicBackdropState
-        val pending = state.begin(ArtworkIdentity(123, 1))!!
+        val pending = state.begin(requestKey(ArtworkIdentity(123, 1)))!!
         val pendingJob = Job()
         HomeMusicBackdropController::class.java.getDeclaredField("backdropOperation")
             .apply { isAccessible = true }.set(f.controller, BlurOperationHandle(pendingJob))
         f.style = MusicBackgroundStylePolicy.GRADIENT
         f.controller.reapplyPresentation()
-        assertFalse(state.hasCurrent(identity))
+        assertFalse(state.hasCurrent(requestKey(identity)))
         assertFalse(state.isPending(pending))
         assertTrue(pendingJob.isCancelled)
         assertNull(f.image.drawable)
         // Returning to artwork must allow a new request for the same cover.
         f.style = MusicBackgroundStylePolicy.ARTWORK
-        val retried = state.begin(identity)
+        val retried = state.begin(requestKey(identity))
         assertNotNull(retried)
         assertTrue(state.complete(retried!!))
     }

@@ -12,18 +12,19 @@ class HomeMusicBackdropStateTest {
     @Test
     fun repeatedCurrentArtworkDoesNotCreateAnotherRequest() {
         val state = HomeMusicBackdropState()
-        val token = state.begin(ArtworkIdentity(1, 2))!!
+        val identity = request(ArtworkIdentity(1, 2))
+        val token = state.begin(identity)!!
 
         assertTrue(state.complete(token))
-        assertNull(state.begin(ArtworkIdentity(1, 2)))
+        assertNull(state.begin(identity))
     }
 
     @Test
     fun staleCompletionIsRejected() {
         val state = HomeMusicBackdropState()
-        val old = state.begin(ArtworkIdentity(1, 1))!!
+        val old = state.begin(request(ArtworkIdentity(1, 1)))!!
 
-        state.begin(ArtworkIdentity(2, 1))!!
+        state.begin(request(ArtworkIdentity(2, 1)))!!
 
         assertFalse(state.complete(old))
     }
@@ -31,37 +32,39 @@ class HomeMusicBackdropStateTest {
     @Test
     fun pauseCancelsPendingButKeepsDisplayedIdentity() {
         val state = HomeMusicBackdropState()
-        val shown = state.begin(ArtworkIdentity(1, 1))!!
+        val shownIdentity = request(ArtworkIdentity(1, 1))
+        val shown = state.begin(shownIdentity)!!
         state.complete(shown)
-        state.begin(ArtworkIdentity(2, 1))!!
+        state.begin(request(ArtworkIdentity(2, 1)))!!
 
         state.pause()
 
-        assertTrue(state.hasCurrent(ArtworkIdentity(1, 1)))
+        assertTrue(state.hasCurrent(shownIdentity))
         assertTrue(state.isShowing)
-        assertNull(state.begin(ArtworkIdentity(2, 1)))
+        assertNull(state.begin(request(ArtworkIdentity(2, 1))))
     }
 
     @Test
     fun explicitResumeReopensProcessingAfterPauseBarrier() {
         val state = HomeMusicBackdropState()
-        val shown = state.begin(ArtworkIdentity(1, 1))!!
+        val shownIdentity = request(ArtworkIdentity(1, 1))
+        val shown = state.begin(shownIdentity)!!
         state.complete(shown)
         state.pause()
 
         state.resume()
 
-        assertNotNull(state.begin(ArtworkIdentity(2, 1)))
-        assertTrue(state.hasCurrent(ArtworkIdentity(1, 1)))
+        assertNotNull(state.begin(request(ArtworkIdentity(2, 1))))
+        assertTrue(state.hasCurrent(shownIdentity))
     }
 
     @Test
     fun uiHiddenTrimCancelsPendingButKeepsDisplayedIdentityDeduplicated() {
         val state = HomeMusicBackdropState()
-        val artworkA = ArtworkIdentity(1, 1)
+        val artworkA = request(ArtworkIdentity(1, 1))
         val shown = state.begin(artworkA)!!
         state.complete(shown)
-        state.begin(ArtworkIdentity(2, 1))!!
+        state.begin(request(ArtworkIdentity(2, 1)))!!
 
         state.trimMemory()
 
@@ -73,8 +76,8 @@ class HomeMusicBackdropStateTest {
     @Test
     fun replacementRequestKeepsPreviousIdentityUntilCompletion() {
         val state = HomeMusicBackdropState()
-        val artworkA = ArtworkIdentity(1, 1)
-        val artworkB = ArtworkIdentity(2, 1)
+        val artworkA = request(ArtworkIdentity(1, 1))
+        val artworkB = request(ArtworkIdentity(2, 1))
         state.complete(state.begin(artworkA)!!)
 
         val replacement = state.begin(artworkB)!!
@@ -87,8 +90,8 @@ class HomeMusicBackdropStateTest {
     @Test
     fun returningToDisplayedArtworkInvalidatesPendingReplacement() {
         val state = HomeMusicBackdropState()
-        val artworkA = ArtworkIdentity(1, 1)
-        val artworkB = ArtworkIdentity(2, 1)
+        val artworkA = request(ArtworkIdentity(1, 1))
+        val artworkB = request(ArtworkIdentity(2, 1))
         state.complete(state.begin(artworkA)!!)
         val pendingB = state.begin(artworkB)!!
 
@@ -141,5 +144,40 @@ class HomeMusicBackdropStateTest {
         lifecycle.resume()
 
         assertTrue(lifecycle.allowsDecorativeWork)
+    }
+
+    @Test
+    fun geometryChangeForSameArtworkClearsDisplayedMaskBeforeRerender() {
+        val state = HomeMusicBackdropState()
+        val artwork = ArtworkIdentity(8, 3)
+        val original = request(artwork, width = 500, height = 180)
+        state.complete(state.begin(original)!!)
+        val movedForeground = request(artwork, width = 500, height = 180, earliestTextLeft = 310)
+
+        assertTrue(state.clearIfGeometryChanged(movedForeground.geometry))
+        assertFalse(state.isShowing)
+        assertFalse(state.hasCurrent(original))
+        assertNotNull(state.begin(movedForeground))
+    }
+
+    private fun request(
+        artwork: ArtworkIdentity,
+        width: Int = 100,
+        height: Int = 100,
+        profile: HomeMusicBackdropProfile = HomeMusicBackdropProfile.CLASSIC,
+        earliestTextLeft: Int = width / 2
+    ): HomeMusicBackdropRequestKey {
+        val geometry = when (profile) {
+            HomeMusicBackdropProfile.CLASSIC -> HomeMusicBackdropRenderingPolicy.classicGeometry(
+                width, height, earliestTextLeft, height * 2 / 3, 24, 26, 2
+            )
+            HomeMusicBackdropProfile.CARD -> HomeMusicBackdropRenderingPolicy.cardGeometry(
+                width, height, height / 6, height * 2 / 3, 8, 24, 2
+            )
+            HomeMusicBackdropProfile.PERFORMANCE -> HomeMusicBackdropRenderingPolicy.performanceGeometry(
+                width, height, earliestTextLeft, 24, 2
+            )
+        }
+        return HomeMusicBackdropRequestKey(artwork, geometry)
     }
 }

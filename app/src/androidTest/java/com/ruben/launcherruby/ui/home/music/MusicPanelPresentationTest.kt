@@ -3,7 +3,11 @@ package com.ruben.launcherruby.ui.home.music
 import android.content.Intent
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
+import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
+import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
+import com.ruben.launcherruby.ui.home.dashboard.HomeCardDashboardController
+import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardController
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
 import com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource
@@ -15,11 +19,14 @@ import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.home.theme.HomeGraphicsQualityStyler
+import com.ruben.launcherruby.ui.home.telemetry.TripComputer
 import com.ruben.launcherruby.ui.views.BlurUtils
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import java.io.File
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -64,17 +71,95 @@ class MusicPanelPresentationTest {
         }
     }
 
-    @Test fun processedArtworkKeepsMusicSurfaceWithinContrastBudget() {
-        for (color in listOf(Color.WHITE, Color.BLACK, Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW)) {
-            val source = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
-            val backdrop = BlurUtils.createMusicBackdrop(instrumentation.targetContext, source)
-            assertNotNull("Android 9 artwork processing failed", backdrop)
-            for (y in 0 until 64) for (x in 0 until 64) {
-                val pixel = backdrop!!.getPixel(x, y)
-                assertTrue("Artwork exceeded music contrast surface", maxOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel)) <= 76)
+    @Test fun processedArtworkProtectsMeasuredForegroundBoundsAndKeepsImageOnlyAreasDetailed() {
+        val density = instrumentation.targetContext.resources.displayMetrics.density
+        val source = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        try {
+            instrumentation.runOnMainSync {
+                val classicRoot = LayoutInflater.from(activity).inflate(R.layout.activity_home, null)
+                activity.setContentView(classicRoot)
+                val classicBinding = ActivityHomeBinding.bind(classicRoot)
+                val classicViews = HomeViews()
+                HomeClassicDashboardController(activity, activity.lifecycleScope, classicBinding, classicViews) {}.bindShell()
+                val classicUi = bindMusicUi(classicRoot, card = false)
+                setLongMusicMetadata(classicRoot)
+                for (height in listOf(600, 720)) for (style in listOf("line", "block", "ring")) {
+                    classicUi.updateControls(false, false, true, style, 180_000L, true, false)
+                    measureRoot(classicRoot, density, 1024, height)
+                    val output = assertBackdropProtectsAnchors(
+                        source, classicBinding.musicAlbumBackdrop, HomeMusicBackdropProfile.CLASSIC,
+                        requireNotNull(classicViews.musicBackdropForegroundAnchors), density
+                    )
+                    assertTrue("Classic album-side image detail remains visible", maxChannel(output, 0.08f, 0.24f) > 76)
+                    output.recycle()
+                }
+
+                val cardRoot = LayoutInflater.from(activity).inflate(R.layout.activity_home_card, null)
+                activity.setContentView(cardRoot)
+                val cardBinding = ActivityHomeCardBinding.bind(cardRoot)
+                val cardViews = HomeViews()
+                HomeCardDashboardController(cardBinding, cardViews, {}, {}, {}, {}, {}).bindShell()
+                val cardUi = bindMusicUi(cardRoot, card = true)
+                setLongMusicMetadata(cardRoot)
+                for (height in listOf(600, 720)) for (style in listOf("line", "block", "ring")) {
+                    cardUi.updateControls(false, false, true, style, 180_000L, true, false)
+                    measureRoot(cardRoot, density, 1024, height)
+                    val output = assertBackdropProtectsAnchors(
+                        source, cardBinding.musicAlbumBackdrop, HomeMusicBackdropProfile.CARD,
+                        requireNotNull(cardViews.musicBackdropForegroundAnchors), density
+                    )
+                    assertTrue("Card thumbnail area keeps visible artwork detail", maxChannel(output, 0.50f, 0.30f) > 76)
+                    output.recycle()
+                }
+
+                val performanceRoot = LayoutInflater.from(activity).inflate(R.layout.activity_home_performance, null)
+                activity.setContentView(performanceRoot)
+                val performanceBinding = ActivityHomePerformanceBinding.bind(performanceRoot)
+                val performanceViews = HomeViews()
+                HomePerformanceDashboardController(performanceBinding, performanceViews, TripComputer()).bindShell()
+                performanceBinding.cruiseMusicStripPerf.visibility = View.VISIBLE
+                performanceBinding.txtTitleCruise.text = "Título de canción excepcionalmente largo para comprobar protección"
+                performanceBinding.txtArtistCruise.text = "Artista largo · álbum largo · metadata"
+                for (height in listOf(600, 720)) {
+                    measureRoot(performanceRoot, density, 1024, height)
+                    val output = assertBackdropProtectsAnchors(
+                        source, performanceBinding.musicAlbumBackdropPerf, HomeMusicBackdropProfile.PERFORMANCE,
+                        requireNotNull(performanceViews.musicBackdropForegroundAnchors), density
+                    )
+                    assertTrue("Performance album-side detail remains visible", maxChannel(output, 0.06f, 0.5f) > 76)
+                    output.recycle()
+                }
             }
-            backdrop!!.recycle()
+        } finally {
             source.recycle()
+        }
+    }
+
+    @Test fun backdropViewportUsesCurrentParentWhenGoneChildKeepsOldBounds() {
+        val density = instrumentation.targetContext.resources.displayMetrics.density
+        instrumentation.runOnMainSync {
+            val root = LayoutInflater.from(activity).inflate(R.layout.activity_home_card, null)
+            activity.setContentView(root)
+            val binding = ActivityHomeCardBinding.bind(root)
+            val views = HomeViews()
+            HomeCardDashboardController(binding, views, {}, {}, {}, {}, {}).bindShell()
+            val ui = bindMusicUi(root, card = true)
+            setLongMusicMetadata(root)
+            ui.updateControls(false, false, true, "line", 180_000L, true, false)
+            binding.musicAlbumBackdrop.visibility = View.VISIBLE
+            measureRoot(root, density, 900, 600)
+            val oldChildWidth = binding.musicAlbumBackdrop.width
+            val parent = binding.musicAlbumBackdrop.parent as ViewGroup
+            binding.musicAlbumBackdrop.visibility = View.GONE
+            measureRoot(root, density, 1024, 600)
+            val currentViewportWidth = parent.width - parent.paddingLeft - parent.paddingRight
+            val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(
+                parent, HomeMusicBackdropProfile.CARD,
+                requireNotNull(views.musicBackdropForegroundAnchors), density
+            ))
+            assertTrue("The gone child retained its previous measured size", oldChildWidth > 0)
+            assertEquals(currentViewportWidth, geometry.viewportWidth)
+            assertTrue("The current parent changed size", currentViewportWidth != oldChildWidth)
         }
     }
 
@@ -253,6 +338,77 @@ class MusicPanelPresentationTest {
             }
         }
     }
+    private fun bindMusicUi(root: View, card: Boolean): HomeMusicUiController {
+        fun <T : View> find(id: Int): T? = root.findViewById(id)
+        val ui = HomeMusicUiController()
+        ui.bindViews(HomeMusicUiController.MusicViews(
+            find(R.id.musicProgress), find(R.id.musicProgressBlock), find(R.id.musicProgressRing),
+            find(R.id.progressContainer), find(R.id.cardAlbum), find(R.id.txtTimeCurrent),
+            find(R.id.txtTimeTotal), find(R.id.btnPlayPause), find(R.id.controlsLayout),
+            find(R.id.btnPrev), find(R.id.btnNext), find(R.id.btnSelectorMusica)
+        ), card)
+        return ui
+    }
+
+    private fun setLongMusicMetadata(root: View) {
+        root.findViewById<TextView>(R.id.txtSongName)?.text =
+            "Una canción con un título muy largo para proteger cada glifo visible"
+        root.findViewById<TextView>(R.id.txtArtistAndAlbum)?.text =
+            "Artista con nombre largo · álbum con nombre largo"
+        root.findViewById<TextView>(R.id.txtNextTrack)?.apply {
+            visibility = View.VISIBLE
+            text = "Siguiente · otro título largo"
+        }
+        root.findViewById<TextView>(R.id.txtTimeCurrent)?.text = "120:59"
+        root.findViewById<TextView>(R.id.txtTimeTotal)?.text = "180:00"
+        root.findViewById<View>(R.id.btnShuffle)?.visibility = View.VISIBLE
+        root.findViewById<View>(R.id.btnRepeat)?.visibility = View.VISIBLE
+        root.findViewById<View>(R.id.musicProgressTouch)?.visibility = View.VISIBLE
+    }
+
+    private fun measureRoot(root: View, density: Float, widthDp: Int, heightDp: Int) {
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec((widthDp * density + 0.5f).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((heightDp * density + 0.5f).toInt(), View.MeasureSpec.EXACTLY)
+        )
+        root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+    }
+
+    private fun assertBackdropProtectsAnchors(
+        source: Bitmap,
+        backdrop: ImageView,
+        profile: HomeMusicBackdropProfile,
+        anchors: HomeMusicBackdropForegroundAnchors,
+        density: Float
+    ): Bitmap {
+        val parent = backdrop.parent as? ViewGroup ?: error("Backdrop lacks its measured parent")
+        val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(parent, profile, anchors, density))
+        val output = requireNotNull(BlurUtils.createMusicBackdrop(instrumentation.targetContext, source, geometry))
+        val scaleX = output.width / geometry.viewportWidth.toFloat()
+        val scaleY = output.height / geometry.viewportHeight.toFloat()
+        val foreground = (anchors.horizontalContent + anchors.headerContent + anchors.lowerContent + anchors.bottomControls)
+            .distinct()
+        assertTrue("Expected at least one measured foreground anchor", foreground.isNotEmpty())
+        foreground.filter { it.isShown && it.width > 0 && it.height > 0 }.forEach { view ->
+            val bounds = Rect().also {
+                view.getDrawingRect(it)
+                parent.offsetDescendantRectToMyCoords(view, it)
+                it.offset(-parent.paddingLeft, -parent.paddingTop)
+            }
+            val left = (bounds.left * scaleX).toInt().coerceIn(0, output.width - 1)
+            val top = (bounds.top * scaleY).toInt().coerceIn(0, output.height - 1)
+            val right = kotlin.math.ceil(bounds.right * scaleX).toInt().coerceIn(left + 1, output.width)
+            val bottom = kotlin.math.ceil(bounds.bottom * scaleY).toInt().coerceIn(top + 1, output.height)
+            for (y in top until bottom) for (x in left until right) {
+                assertTrue(
+                    "${profile} foreground ${view.resources.getResourceEntryName(view.id)} exceeded 0x4c at $x,$y",
+                    maxChannel(output.getPixel(x, y)) <= 76
+                )
+            }
+        }
+        return output
+    }
+
     private val themes = listOf("Light", "Dark", "Sky Glass", "Rose Dusk", "Arctic Drive",
         "Emerald Night", "Midnight Drive", "Sport Red", "Cyber Purple")
 
@@ -260,4 +416,14 @@ class MusicPanelPresentationTest {
         view.getDrawingRect(it)
         (root as android.view.ViewGroup).offsetDescendantRectToMyCoords(view, it)
     }
+
+
+    private fun maxChannel(bitmap: Bitmap, x: Float, y: Float): Int = maxChannel(
+        bitmap.getPixel(
+            (bitmap.width * x).toInt().coerceIn(0, bitmap.width - 1),
+            (bitmap.height * y).toInt().coerceIn(0, bitmap.height - 1)
+        )
+    )
+
+    private fun maxChannel(color: Int): Int = maxOf(Color.red(color), Color.green(color), Color.blue(color))
 }

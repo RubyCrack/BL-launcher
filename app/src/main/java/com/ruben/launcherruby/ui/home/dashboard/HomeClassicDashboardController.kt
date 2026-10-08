@@ -9,6 +9,8 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.ui.home.music.MusicPanelContrastPolicy
+import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropProfile
+import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropForegroundAnchors
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.TelemetryUiState
@@ -100,6 +102,21 @@ class HomeClassicDashboardController(
         views.musicProgressTouch = binding.musicProgressTouch
         views.musicProgressContainer = binding.progressContainer
         views.musicAlbumBackdrop = binding.musicAlbumBackdrop
+        views.musicBackdropHost = binding.classicMusicCard
+        views.musicBackdropProfile = HomeMusicBackdropProfile.CLASSIC
+        views.musicBackdropForegroundAnchors = HomeMusicBackdropForegroundAnchors(
+            horizontalContent = listOf(binding.txtSongName, binding.txtArtistAndAlbum),
+            bottomControls = listOf(
+                binding.progressContainer,
+                binding.musicProgressTouch,
+                binding.txtTimeCurrent,
+                binding.txtTimeTotal,
+                binding.controlsLayout,
+                binding.musicProgressRing,
+                binding.btnShuffle,
+                binding.btnRepeat
+            )
+        )
         views.txtTimeCurrent = binding.txtTimeCurrent
         views.txtTimeTotal = binding.txtTimeTotal
         views.radioWaveView = binding.radioWaveView
@@ -109,6 +126,10 @@ class HomeClassicDashboardController(
         views.btnShuffle = binding.btnShuffle
         views.btnRepeat = binding.btnRepeat
         views.animatedBackground = binding.musicAnimatedBackground
+        views.musicAnimatedBackground = binding.musicAnimatedBackground.apply {
+            setMusicPanelPresentation(true)
+            setMaxColorChannel(76)
+        }
         views.backgroundGradient = null
         views.txtThermalWarningGlobal = binding.txtThermalWarningGlobal
         views.txtKmh = binding.txtKmh

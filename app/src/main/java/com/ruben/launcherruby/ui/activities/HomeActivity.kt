@@ -472,6 +472,9 @@ class HomeActivity : AppCompatActivity() {
                 vinylController.onMotionPolicyChanged()
                 albumArtController.reevaluateBackdropTransition()
                 views.animatedBackground?.pausarAnimador()
+                views.musicAnimatedBackground
+                    ?.takeIf { it !== views.animatedBackground }
+                    ?.pausarAnimador()
                 views.phoneAnimatedBackground?.pausarAnimador()
                 radioWaveController.ocultar()
                 // FIX-RIPPLE-HMI: el ripple INFINITE de radares también es motion decorativo.
@@ -1745,7 +1748,16 @@ class HomeActivity : AppCompatActivity() {
                     it.bindShell()
                     it.bindTripReset()
                 }
-                cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(b, musicManager, applicationContext).also { it.bind() }
+                cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(
+                    b,
+                    musicManager,
+                    applicationContext
+                ).also {
+                    it.bind()
+                    it.setMusicStripVisibilityListener {
+                        albumArtController.onBackdropHostVisibilityChanged()
+                    }
+                }
 
             }
         }
@@ -1892,6 +1904,9 @@ class HomeActivity : AppCompatActivity() {
         if (reverseActive) {
             phoneCardController.onMotionPolicyChanged()
             views.animatedBackground?.pausarAnimador()
+            views.musicAnimatedBackground
+                ?.takeIf { it !== views.animatedBackground }
+                ?.pausarAnimador()
             radioWaveController.ocultar()
             mapManager?.pausar()
         } else {

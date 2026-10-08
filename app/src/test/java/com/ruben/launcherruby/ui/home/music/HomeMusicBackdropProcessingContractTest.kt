@@ -16,7 +16,12 @@ class HomeMusicBackdropProcessingContractTest {
     @Test
     fun controllerProcessesOffMainAndChecksTokenAndLifecycleBeforePresenting() {
         assertTrue(controller.contains("BlurUtils.operationDispatcher.submit("))
-        assertTrue(controller.contains("BlurUtils.createMusicBackdrop(appContext, bitmap)"))
+        assertTrue(controller.contains("BlurUtils.createMusicBackdrop("))
+        assertTrue(controller.contains("val parent = backdropView.parent as? ViewGroup"))
+        assertTrue(controller.contains("HomeMusicBackdropGeometryResolver.resolve("))
+        assertTrue(controller.contains("geometry = geometry"))
+        assertTrue(controller.contains("requestKey.geometry"))
+        assertTrue(controller.contains("allowCrossfade = !geometryChanged"))
         assertTrue(controller.contains("withContext(DispatcherProvider.mainImmediate)"))
         assertTrue(controller.contains("!backdropState.isPending(token)"))
         assertTrue(controller.contains("isActivityDestroyed()"))
@@ -35,15 +40,18 @@ class HomeMusicBackdropProcessingContractTest {
     }
 
     @Test
-    fun musicBackdropIsCopiedAndDarkenedInsideTheBlurLock() {
+    fun musicBackdropIsViewportBoundAndCopiesAnOpaqueBaseBeforeProfileScrims() {
         val musicBackdrop = extractKotlinBlock(blurUtils, "fun createMusicBackdrop(")
 
         assertTrue(musicBackdrop.contains("synchronized(lock)"))
-        assertTrue(musicBackdrop.contains("Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)"))
+        assertTrue(musicBackdrop.contains("geometry.viewportWidth"))
+        assertTrue(musicBackdrop.contains("HomeMusicBackdropRenderingPolicy.outputSize("))
+        assertTrue(musicBackdrop.contains("HomeMusicBackdropRenderingPolicy.centerCrop("))
+        assertTrue(musicBackdrop.contains("canvas.drawColor(BACKDROP_BASE_COLOR)"))
+        assertTrue(musicBackdrop.contains("drawScrim(canvas, size.width, size.height, geometry)"))
         assertTrue(musicBackdrop.contains("ColorMatrixColorFilter"))
-        assertTrue(musicBackdrop.contains("setSaturation(0.85f)"))
-        assertTrue(musicBackdrop.contains("canvas.drawColor(0xB3000000.toInt())"))
         assertTrue(musicBackdrop.contains("copy(Bitmap.Config.ARGB_8888, false)"))
+        assertTrue(musicBackdrop.contains("renderingBitmap.recycle()"))
     }
 
     @Test
@@ -52,19 +60,8 @@ class HomeMusicBackdropProcessingContractTest {
 
         assertFalse(musicBackdrop.contains("outputBitmaps"))
         assertFalse(musicBackdrop.contains("currentOutput"))
-        assertTrue(musicBackdrop.contains("copyTo(blurredPrivate)"))
-    }
-
-    @Test
-    fun partialRenderScriptInitializationDestroysEveryLocalResource() {
-        assertTrue(blurUtils.contains("var newRenderScript: RenderScript? = null"))
-        assertTrue(blurUtils.contains("var newBlur: ScriptIntrinsicBlur? = null"))
-        assertTrue(blurUtils.contains("var newInput: Allocation? = null"))
-        assertTrue(blurUtils.contains("var newOutput: Allocation? = null"))
-        assertTrue(blurUtils.contains("runCatching { newOutput?.destroy() }"))
-        assertTrue(blurUtils.contains("runCatching { newInput?.destroy() }"))
-        assertTrue(blurUtils.contains("runCatching { newBlur?.destroy() }"))
-        assertTrue(blurUtils.contains("runCatching { newRenderScript?.destroy() }"))
+        assertFalse(blurUtils.contains("RenderScript"))
+        assertFalse(blurUtils.contains("ScriptIntrinsicBlur"))
     }
 
     @Test

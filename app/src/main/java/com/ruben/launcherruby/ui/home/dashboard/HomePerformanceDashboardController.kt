@@ -7,6 +7,8 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropProfile
+import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropForegroundAnchors
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
@@ -48,7 +50,18 @@ class HomePerformanceDashboardController(
         views.txtSongName = null; views.txtArtistAndAlbum = null; views.imgAppActual = null
         views.txtNextTrack = null
         views.btnPlayPause = null; views.imgAlbum = binding.albumArtCruise; views.albumCard = binding.cardAlbumCruise; views.musicWidget = null
-        views.musicAlbumBackdrop = null
+        views.musicAlbumBackdrop = binding.musicAlbumBackdropPerf
+        views.musicBackdropHost = binding.cruiseMusicStripPerf
+        views.musicBackdropProfile = HomeMusicBackdropProfile.PERFORMANCE
+        views.musicBackdropForegroundAnchors = HomeMusicBackdropForegroundAnchors(
+            horizontalContent = listOf(
+                binding.txtTitleCruise,
+                binding.txtArtistCruise,
+                binding.musicExtraControlsCruise,
+                binding.btnPrevCruise,
+                binding.btnNextCruise
+            )
+        )
         views.musicProgress = null; views.musicProgressBlock = null; views.musicProgressRing = null; views.btnSelectorMusica = null
         views.musicProgressTouch = null
 
@@ -61,6 +74,10 @@ class HomePerformanceDashboardController(
         views.btnProfile = binding.bottomDock.btnProfile
         views.btnProfileTouchTarget = binding.bottomDock.profileCell
         views.animatedBackground = binding.animatedBackground; views.radioWaveView = null
+        views.musicAnimatedBackground = binding.musicAnimatedBackgroundPerf.apply {
+            setMusicPanelPresentation(true)
+            setMaxColorChannel(76)
+        }
 
         views.safeRouteViewPerformance = binding.safeRouteViewPerformance
         views.txtKmh = binding.root.findViewById(R.id.txtKmh)

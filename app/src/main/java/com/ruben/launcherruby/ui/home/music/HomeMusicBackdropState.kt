@@ -5,23 +5,28 @@ data class ArtworkIdentity(
     val generationId: Int
 )
 
-class HomeMusicBackdropState(
+internal data class HomeMusicBackdropRequestKey(
+    val artwork: ArtworkIdentity,
+    val geometry: HomeMusicBackdropGeometry
+)
+
+internal class HomeMusicBackdropState(
     initiallyActive: Boolean = true
 ) {
     data class RequestToken(
         val requestId: Long,
-        val identity: ArtworkIdentity
+        val identity: HomeMusicBackdropRequestKey
     )
 
     private var nextRequestId = 0L
-    private var currentIdentity: ArtworkIdentity? = null
+    private var currentIdentity: HomeMusicBackdropRequestKey? = null
     private var pendingToken: RequestToken? = null
     private var active = initiallyActive
 
     val isShowing: Boolean
         get() = currentIdentity != null
 
-    fun begin(identity: ArtworkIdentity): RequestToken? {
+    fun begin(identity: HomeMusicBackdropRequestKey): RequestToken? {
         if (!active) return null
         if (currentIdentity == identity) {
             pendingToken = null
@@ -60,9 +65,19 @@ class HomeMusicBackdropState(
         currentIdentity = null
     }
 
-    fun hasCurrent(identity: ArtworkIdentity): Boolean = currentIdentity == identity
+    /** Removes a displayed mask before any foreground view can move into an unprotected area. */
+    fun clearIfGeometryChanged(nextGeometry: HomeMusicBackdropGeometry): Boolean {
+        val current = currentIdentity ?: return false
+        if (current.geometry == nextGeometry) return false
+        clear()
+        return true
+    }
+
+    fun hasCurrent(identity: HomeMusicBackdropRequestKey): Boolean = currentIdentity == identity
 
     fun isPending(token: RequestToken): Boolean = pendingToken == token
+
+    fun isPending(identity: HomeMusicBackdropRequestKey): Boolean = pendingToken?.identity == identity
 }
 
 internal data class HomeMusicBackdropPresentationKey(

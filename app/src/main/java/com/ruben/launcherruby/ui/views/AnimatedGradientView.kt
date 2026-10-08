@@ -72,6 +72,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         private const val NORMAL_THROTTLE_MS = 100L      // ~10 FPS: fondo decorativo, menor carga GPU
         private const val NORMAL_DURACION_MS = 30_000L
         private const val NORMAL_MID_STOP = 0.65f
+        private const val MUSIC_PANEL_MID_STOP = 0.34f
     }
 
     private val sinTable = FloatArray(TABLE_SIZE)
@@ -97,6 +98,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     private val gradientPositions = floatArrayOf(0f, 0.65f, 1f)
     private var animadorActivo  = false
     private var canvasMode = false
+    private var musicPanelPresentation = false
     private var canvasPulse = 0f
     private var canvasThrottleMs = 66L
     private var canvasDurationMs = 12_000L
@@ -172,6 +174,15 @@ class AnimatedGradientView @JvmOverloads constructor(
         updateEffectiveColors()
     }
 
+    /** Uses a broad, slowly turning linear wash for local music panels only. */
+    fun setMusicPanelPresentation(enabled: Boolean) {
+        if (musicPanelPresentation == enabled) return
+        musicPanelPresentation = enabled
+        updateMiddleStop()
+        buildShader()
+        postInvalidateOnAnimation()
+    }
+
     /** Caps only configured palette colors; no extra scrim draw or per-frame work. */
     fun setMaxColorChannel(maximum: Int) {
         val normalized = maximum.coerceIn(0, 255)
@@ -200,7 +211,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     fun setCanvasMode(enabled: Boolean) {
         if (canvasMode == enabled) return
         canvasMode = enabled
-        gradientPositions[1] = if (enabled) canvasMidStop else NORMAL_MID_STOP
+        updateMiddleStop()
         canvasPulse = 0f
         gradientColors[2] = ThemeManager.dimColor(colorFondo, if (enabled) canvasDimFactor else 0.2f)
         actualizarOscilacion()
@@ -248,7 +259,7 @@ class AnimatedGradientView @JvmOverloads constructor(
             }
         }
         if (!canvasMode) return
-        gradientPositions[1] = canvasMidStop
+        updateMiddleStop()
         gradientColors[2] = ThemeManager.dimColor(colorFondo, canvasDimFactor)
         actualizarOscilacion()
         buildShader()
@@ -321,9 +332,14 @@ class AnimatedGradientView @JvmOverloads constructor(
 
         if (matrizSucia) {
             val amp = if (canvasMode) canvasAmpBase + canvasPulse * canvasAmpRange else 1f
-            val cx = cx0 + cosTable[indiceTabla] * oscX * amp
-            val cy = cy0 + sinTable[indiceTabla] * oscY * amp
-            shaderMatrix.setTranslate(cx, cy)
+            if (musicPanelPresentation) {
+                val angle = sinTable[indiceTabla] * if (canvasMode) 4.5f * amp else 2.5f
+                shaderMatrix.setRotate(angle, cx0, cy0)
+            } else {
+                val cx = cx0 + cosTable[indiceTabla] * oscX * amp
+                val cy = cy0 + sinTable[indiceTabla] * oscY * amp
+                shaderMatrix.setTranslate(cx, cy)
+            }
             shader.setLocalMatrix(shaderMatrix)   // referencia directa, sin null-check inline
             matrizSucia = false
         }
@@ -359,13 +375,33 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     private fun buildShader() {
         if (radio <= 0f) return
-        val newShader = RadialGradient(
-            0f, 0f, radio,
-            gradientColors, gradientPositions,
-            Shader.TileMode.CLAMP
-        )
+        val newShader = if (musicPanelPresentation) {
+            LinearGradient(
+                0f,
+                altura * 0.46f,
+                anchura,
+                altura * 0.54f,
+                gradientColors,
+                gradientPositions,
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            RadialGradient(
+                0f, 0f, radio,
+                gradientColors, gradientPositions,
+                Shader.TileMode.CLAMP
+            )
+        }
         paint.shader = newShader
         matrizSucia  = true   // shader nuevo → matriz debe reaplicarse
+    }
+
+    private fun updateMiddleStop() {
+        gradientPositions[1] = when {
+            canvasMode -> canvasMidStop
+            musicPanelPresentation -> MUSIC_PANEL_MID_STOP
+            else -> NORMAL_MID_STOP
+        }
     }
 
     private fun actualizarOscilacion() {

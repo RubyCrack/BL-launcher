@@ -10,6 +10,7 @@ import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
+import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import kotlinx.coroutines.CoroutineScope
 
 internal interface HomeThemeMotionPort {
@@ -199,13 +200,16 @@ internal class AndroidHomeThemeMotionPort(
             )
         }
 
-        views.animatedBackground?.takeIf { it.id == R.id.musicAnimatedBackground }?.setMaxColorChannel(76)
+        views.musicAnimatedBackground?.setMaxColorChannel(76)
         ThemeManager.applyTheme(
             theme,
             views.animatedBackground,
             if (wallpaperVisible) null else views.backgroundGradient,
             accentViews()
         )
+        views.musicAnimatedBackground
+            ?.takeIf { it !== views.animatedBackground }
+            ?.let { ThemeManager.applyTheme(theme, it) }
         val colors = ThemeManager.getThemeColors(theme)
         classicDashboard()?.let { dashboard ->
             dashboard.applyThemeColors(colors.primary, colors.secondary, colors.accent)
@@ -213,20 +217,32 @@ internal class AndroidHomeThemeMotionPort(
         applyProgressColor(colors.accent)
         views.animatedBackground?.visibility =
             if (animatedBackgroundEnabled) View.VISIBLE else View.GONE
+        views.musicAnimatedBackground
+            ?.takeIf { it !== views.animatedBackground }
+            ?.visibility = if (animatedBackgroundEnabled) View.VISIBLE else View.GONE
         notifyMapThemeChanged()
     }
 
     override fun clearDynamicPalette() = clearDynamicPaletteAction()
     override fun reevaluateBackdropTransition() = reevaluateBackdropAction()
     override fun applyCanvas(intensity: String, active: Boolean) {
-        views.animatedBackground?.setCanvasIntensity(intensity)
-        views.animatedBackground?.setCanvasMode(active)
+        forEachDashboardGradient {
+            it.setCanvasIntensity(intensity)
+            it.setCanvasMode(active)
+        }
     }
     override fun resumeAnimatedBackground() {
-        views.animatedBackground?.reanudarAnimador()
+        forEachDashboardGradient(AnimatedGradientView::reanudarAnimador)
     }
     override fun pauseAnimatedBackground() {
-        views.animatedBackground?.pausarAnimador()
+        forEachDashboardGradient(AnimatedGradientView::pausarAnimador)
+    }
+
+    private inline fun forEachDashboardGradient(action: (AnimatedGradientView) -> Unit) {
+        views.animatedBackground?.let(action)
+        views.musicAnimatedBackground
+            ?.takeIf { it !== views.animatedBackground }
+            ?.let(action)
     }
     override fun notifyPhoneMotionPolicy() = phoneMotionAction()
     override fun manageRadioWave() = manageRadioWaveAction()

@@ -103,6 +103,22 @@ class HomeMusicBackdropIntegrationContractTest {
     }
 
     @Test
+    fun hiddenHostsCancelAndGlobalLayoutRestoresChangedForegroundGeometry() {
+        assertTrue(albumController.contains("ViewTreeObserver.OnGlobalLayoutListener"))
+        assertTrue(albumController.contains("View.OnAttachStateChangeListener"))
+        assertTrue(albumController.contains("val wasShown = lastBackdropHostShown"))
+        assertTrue(albumController.contains("if (presentationLifecycle.allowsDecorativeWork)"))
+        assertTrue(albumController.contains("currentRealArtwork()?.let(backdropController::onArtwork)"))
+        assertTrue(albumController.contains("removeOnGlobalLayoutListener(backdropHostGlobalLayoutListener)"))
+        assertTrue(albumController.contains("if (wasShown) currentRealArtwork()?.let(backdropController::onArtwork)"))
+        val cruise = File(
+            "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeCruisePanelController.kt"
+        ).readText()
+        assertTrue(cruise.contains("if (musicVisibilityChanged) onMusicStripVisibilityChanged?.invoke()"))
+        assertTrue(homeActivity.contains("albumArtController.onBackdropHostVisibilityChanged()"))
+    }
+
+    @Test
     fun canvasRequiresNormalizedGradientStyle() {
         val canvas = kotlinExpression(albumController, "fun isMusicCanvasActivo(): Boolean =")
 
@@ -119,10 +135,12 @@ class HomeMusicBackdropIntegrationContractTest {
 
         assertInOrder(
             palette,
-            "views.animatedBackground?.visibility",
-            "views.animatedBackground?.setColores",
+            "globalAnimatedBackground?.visibility",
+            "globalAnimatedBackground?.setColores",
             "reapplyBackdrop()"
         )
+        assertTrue(palette.contains("musicAnimatedBackground?.visibility = gradientVisibility"))
+        assertTrue(palette.contains("musicAnimatedBackground?.setColores(result.vibrant, result.dimmed)"))
         assertInOrder(
             resumePresentation,
             "val currentArtwork = currentRealArtwork()",
@@ -200,7 +218,7 @@ class HomeMusicBackdropIntegrationContractTest {
     }
 
     @Test
-    fun activityKeepsBackdropStateInsideAlbumControllerAndPerformanceNullable() {
+    fun activityKeepsBackdropStateInsideAlbumControllerAndPerformancePanelLocal() {
         val initViews = kotlinBlock(homeActivity, "private fun initViews()")
 
         assertFalse(Regex("private var .*Backdrop.*Bitmap").containsMatchIn(homeActivity))
@@ -209,8 +227,11 @@ class HomeMusicBackdropIntegrationContractTest {
             "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomePerformanceDashboardController.kt"
         ).readText()
         assertTrue(kotlinBlock(initViews, "is Binding.Performance ->").contains("it.bindShell()"))
-        assertTrue(kotlinBlock(performanceController, "fun bindShell()")
-            .contains("views.musicAlbumBackdrop = null"))
+        val performanceShell = kotlinBlock(performanceController, "fun bindShell()")
+        assertTrue(performanceShell.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdropPerf"))
+        assertTrue(performanceShell.contains("views.musicBackdropHost = binding.cruiseMusicStripPerf"))
+        assertTrue(performanceShell.contains("views.animatedBackground = binding.animatedBackground"))
+        assertTrue(performanceShell.contains("views.musicAnimatedBackground = binding.musicAnimatedBackgroundPerf"))
     }
 
     private fun assertInOrder(source: String, vararg markers: String) {
