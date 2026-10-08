@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -13,14 +14,16 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.view.isVisible
+import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.Lifecycle
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.safety.DrivingActionSignals
 import com.ruben.launcherruby.core.safety.DrivingState
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.databinding.PopupSpotifyPlaylistsBinding
+import com.ruben.launcherruby.databinding.ItemSpotifyPlaylistBinding
 import com.ruben.launcherruby.features.spotify.auth.SpotifyFailure
 import com.ruben.launcherruby.features.spotify.data.SpotifyPlaylist
 import com.ruben.launcherruby.ui.activities.SettingsActivity
@@ -83,33 +86,57 @@ internal class HomeSpotifyLibraryController(
             SpotifyPopupRect(frame.left,frame.top,frame.right,frame.bottom),direction,activity.resources.displayMetrics.density)
             ?: return toast(R.string.spotify_playlist_no_space)
         val ui=PopupSpotifyPlaylistsBinding.inflate(activity.layoutInflater)
+        if (bounds.compact) {
+            ui.spotifyPlaylistContext.layoutParams=ui.spotifyPlaylistContext.layoutParams.apply { height=dp(44) }
+            ui.spotifyPlaylistStatus.layoutParams=ui.spotifyPlaylistStatus.layoutParams.apply { height=dp(24) }
+            ui.spotifyPlaylistActions.layoutParams=ui.spotifyPlaylistActions.layoutParams.apply { height=dp(48) }
+        }
         val theme=themeName(); val colors=ThemeManager.getThemeColors(theme)
         val foreground=if(theme=="Light") Color.BLACK else Color.WHITE
         val background=GradientDrawable().apply { setColor(colors.primary); cornerRadius=dp(16).toFloat(); setStroke(dp(1),colors.accent) }
         ui.root.background=background
         ui.root.clipToOutline=true
-        listOf(ui.spotifyPlaylistContext,ui.spotifyPlaylistStatus,ui.spotifyPlaylistPrevious,ui.spotifyPlaylistNext,
-            ui.spotifyPlaylistRefresh,ui.spotifyPlaylistClose).forEach { it.setTextColor(foreground) }
-        val adapter=Rows(foreground) { id -> if (canInteract()) model?.select(id) }
-        ui.spotifyPlaylistRows.layoutManager=LinearLayoutManager(activity)
+        listOf(ui.spotifyPlaylistContext,ui.spotifyPlaylistStatus,ui.spotifyPlaylistRefresh,ui.spotifyPlaylistClose)
+            .forEach { it.setTextColor(foreground) }
+        val adapter=Rows(foreground,colors,bounds.compact) { id -> if (canInteract()) model?.select(id) }
+        val grid=GridLayoutManager(activity,2)
+        ui.spotifyPlaylistRows.layoutManager=grid
         ui.spotifyPlaylistRows.adapter=adapter
         ui.spotifyPlaylistRows.itemAnimator=null
+        ui.spotifyPlaylistRows.addItemDecoration(object : RecyclerView.ItemDecoration() {
+            override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+                val gap=dp(if(bounds.compact) 4 else 8); outRect.set(gap,gap,gap,gap)
+            }
+        })
         val owner=model ?: modelProvider().also { model=it }
+        ui.spotifyPlaylistRows.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            private var userScrolling=false
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState==RecyclerView.SCROLL_STATE_DRAGGING) userScrolling=true
+                if (newState==RecyclerView.SCROLL_STATE_IDLE) userScrolling=false
+            }
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (userScrolling && dy>0 && grid.findLastVisibleItemPosition()>=adapter.itemCount-1 && canInteract()) {
+                    owner.loadMore()
+                }
+            }
+        })
         binding=ui
         val windowPopup=PopupWindow(ui.root,bounds.width,bounds.height,true).apply {
             setBackgroundDrawable(background); isOutsideTouchable=true; elevation=0f; animationStyle=0
             setOnDismissListener { releaseWindow() }
         }
         popup=windowPopup
-        ui.spotifyPlaylistPrevious.setOnClickListener { if(canInteract()) owner.previous() }
-        ui.spotifyPlaylistNext.setOnClickListener { if(canInteract()) owner.next() }
         ui.spotifyPlaylistRefresh.setOnClickListener {
             if(canInteract()) {
                 if(owner.state.value.showAccountAction) {
                     close()
                     activity.startActivity(Intent(activity,SettingsActivity::class.java)
                         .putExtra("settings_section","functions").putExtra("settings_tab","music"))
-                } else owner.refresh()
+                } else {
+                    owner.refresh()
+                    ui.spotifyPlaylistRows.scrollToPosition(0)
+                }
             }
         }
         ui.spotifyPlaylistClose.setOnClickListener { close() }
@@ -131,12 +158,11 @@ internal class HomeSpotifyLibraryController(
             state.loading -> activity.getString(R.string.spotify_playlist_loading)
             state.failure != null -> activity.getString(failureString(state.failure))
             state.rows.isEmpty() -> activity.getString(R.string.spotify_playlist_empty)
-            else -> activity.getString(R.string.spotify_playlist_page,state.pageIndex+1,((state.total.toLong()+4)/5).coerceAtLeast(1).toInt())
+            state.nextOffset != null -> activity.getString(R.string.spotify_playlist_count,state.rows.size,state.total)
+            else -> activity.getString(R.string.spotify_playlist_count_complete,state.rows.size)
         }
         ui.spotifyPlaylistStatus.text=if(state.showPreviousData) activity.getString(R.string.spotify_playlist_old,message) else message
-        adapter.update(state.rows,state.canPlay && !state.loading && !state.sending)
-        enable(ui.spotifyPlaylistPrevious,!state.loading && !state.sending && state.pageIndex>0)
-        enable(ui.spotifyPlaylistNext,!state.loading && !state.sending && (state.pageIndex+1L)*5<state.total && (state.pageIndex+1L)*5<=100_000)
+        adapter.update(state.rows,state.currentPlaylistId,state.canPlay && !state.loading && !state.sending)
         enable(ui.spotifyPlaylistRefresh,!state.loading && !state.sending)
         ui.spotifyPlaylistRefresh.setText(if(state.showAccountAction) R.string.spotify_playlist_account else R.string.spotify_refresh)
         ui.spotifyPlaylistRefresh.textSize=if(state.showAccountAction) 14f else 16f
@@ -169,30 +195,60 @@ internal class HomeSpotifyLibraryController(
     }
     private fun releaseWindow() {
         popup=null; collector?.cancel(); collector=null; model?.close()
+        binding?.spotifyPlaylistRows?.clearOnScrollListeners()
         binding?.spotifyPlaylistRows?.adapter=null; binding=null
     }
     fun destroy() { destroyed=true; close(); views.btnSpotifyPlaylists?.setOnClickListener(null); model=null }
     private fun toast(id: Int) { Toast.makeText(activity.applicationContext,id,Toast.LENGTH_SHORT).show() }
     private fun dp(value: Int) = (value*activity.resources.displayMetrics.density+.5f).toInt()
-    private inner class Rows(private val color: Int,private val select: (String)->Unit) : RecyclerView.Adapter<Rows.Holder>() {
+    private inner class Rows(private val color: Int,private val colors: ThemeManager.ThemeColors,private val compact: Boolean,
+        private val select: (String)->Unit) : RecyclerView.Adapter<Rows.Holder>() {
         private var items: List<SpotifyPlaylist?> = emptyList()
         private var enabled=false
-        inner class Holder(val text: TextView): RecyclerView.ViewHolder(text)
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder = Holder(TextView(parent.context).apply {
-            layoutParams=RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(64)); gravity=Gravity.CENTER_VERTICAL
-            setPadding(dp(16),0,dp(16),0); textSize=18f; setTextColor(color); maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
-            val typed=android.util.TypedValue(); context.theme.resolveAttribute(android.R.attr.selectableItemBackground,typed,true)
-            setBackgroundResource(typed.resourceId)
-        })
+        private var currentId: String? = null
+        private val selectedSurface=ColorUtils.blendARGB(colors.secondary,colors.accent,.10f)
+        private val iconColor=colors.accent.takeIf { ColorUtils.calculateContrast(it,colors.secondary)>=3.0 &&
+            ColorUtils.calculateContrast(it,selectedSurface)>=3.0 } ?: color
+        inner class Holder(val ui: ItemSpotifyPlaylistBinding): RecyclerView.ViewHolder(ui.root) {
+            val ordinary=tileBackground(false)
+            val selected=tileBackground(true)
+        }
+        private fun tileBackground(selected: Boolean): RippleDrawable {
+            val surface=if(selected) selectedSurface else colors.secondary
+            val stroke=if(selected) iconColor else ColorUtils.blendARGB(colors.secondary,color,.18f)
+            val shape=GradientDrawable().apply {
+                setColor(surface); cornerRadius=dp(12).toFloat()
+                setStroke(dp(if(selected) 2 else 1),stroke)
+            }
+            return RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(color,24)),shape,null)
+        }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val ui=ItemSpotifyPlaylistBinding.inflate(activity.layoutInflater,parent,false)
+            if (compact) {
+                ui.root.layoutParams=ui.root.layoutParams.apply { height=dp(84) }
+                val iconRow=ui.spotifyFolderIcon.parent as View
+                iconRow.layoutParams=iconRow.layoutParams.apply { height=dp(20) }
+                ui.spotifyFolderIcon.layoutParams=ui.spotifyFolderIcon.layoutParams.apply { height=dp(20) }
+            }
+            ui.spotifyFolderName.setTextColor(color); ui.spotifyFolderCurrent.setTextColor(color)
+            ui.spotifyFolderIcon.imageTintList=ColorStateList.valueOf(iconColor)
+            return Holder(ui)
+        }
         override fun getItemCount() = items.size
         override fun onBindViewHolder(holder: Holder, position: Int) {
-            val item=items[position]; holder.text.text=item?.name ?: activity.getString(R.string.spotify_playlist_unavailable)
-            enable(holder.text,enabled && item!=null)
-            holder.text.setOnClickListener { if(enabled && item!=null) select(item.id) }
+            val item=items[position]; val current=item!=null && item.id==currentId
+            val name=item?.name ?: activity.getString(R.string.spotify_playlist_unavailable)
+            holder.ui.spotifyFolderName.text=name
+            holder.ui.spotifyFolderCurrent.visibility=if(current) View.VISIBLE else View.INVISIBLE
+            holder.ui.root.background=if(current) holder.selected else holder.ordinary
+            holder.ui.root.isSelected=current
+            holder.ui.root.contentDescription=if(current) activity.getString(R.string.spotify_playlist_current_accessibility,name) else name
+            enable(holder.ui.root,enabled && item!=null)
+            holder.ui.root.setOnClickListener { if(enabled && item!=null) select(item.id) }
         }
-        fun update(rows: List<SpotifyPlaylist?>, canSelect: Boolean) {
-            if (items === rows && enabled==canSelect) return
-            items=rows; enabled=canSelect; notifyDataSetChanged()
+        fun update(rows: List<SpotifyPlaylist?>, current: String?, canSelect: Boolean) {
+            if (items === rows && enabled==canSelect && currentId==current) return
+            items=rows; enabled=canSelect; currentId=current; notifyDataSetChanged()
         }
     }
 }

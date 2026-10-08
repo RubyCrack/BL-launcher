@@ -24,12 +24,14 @@ class HomeSpotifyLibraryRenderingTest {
     private val instrumentation=InstrumentationRegistry.getInstrumentation()
     private class Gateway : SpotifyLibraryGateway {
         var reads=0; var plays=0
+        val offsets=mutableListOf<Int>()
         override suspend fun playlists(accessToken:String,offset:Int):SpotifyPlaylistPage {
-            reads++; return SpotifyPlaylistPage(offset,7,(offset until 7).map {
+            reads++; offsets+=offset
+            return SpotifyPlaylistPage(offset,43,(offset until minOf(offset+20,43)).map {
                 if(it==1) null else SpotifyPlaylist(it.toString().padStart(22,'0'),"Playlist $it · Un nombre muy largo para comprobar la lectura y el ajuste")
-            },false)
+            },offset+20<43)
         }
-        override suspend fun playback(accessToken:String):SpotifyPlaybackContext { reads++; return SpotifyPlaybackContext(true,true,"1111111111111111111111") }
+        override suspend fun playback(accessToken:String):SpotifyPlaybackContext { reads++; return SpotifyPlaybackContext(true,true,"0000000000000000000000") }
         override suspend fun playlistName(accessToken:String,playlistId:String):String { reads++; return "Mi playlist actual" }
         override suspend fun play(accessToken:String,playlistId:String) { plays++ }
     }
@@ -69,6 +71,7 @@ class HomeSpotifyLibraryRenderingTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
         try {
             for(theme in listOf("Light","Dark")) {
+                val snapshotName="spotify-folders-${if(card)"card" else "classic"}-$theme.png"
                 val gateway=Gateway(); val accounts=accounts()
                 lateinit var controller:HomeSpotifyLibraryController
                 lateinit var model:HomeSpotifyLibraryModel
@@ -95,25 +98,62 @@ class HomeSpotifyLibraryRenderingTest {
                 }
                 instrumentation.waitForIdleSync()
                 androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyPlaylistContext))
-                    .check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.withText("Playlist actual: Mi playlist actual")))
+                    .check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.withText(
+                        "Playlist actual: Playlist 0 · Un nombre muy largo para comprobar la lectura y el ajuste")))
                 instrumentation.runOnMainSync {
-                    assertEquals(1,providers); assertEquals(3,gateway.reads); assertEquals(5,model.state.value.rows.size)
+                    assertEquals(1,providers); assertEquals(2,gateway.reads); assertEquals(20,model.state.value.rows.size)
                     val popupField=controller.javaClass.getDeclaredField("popup").apply { isAccessible=true }
                     val popup=popupField.get(controller) as android.widget.PopupWindow
                     val content=popup.contentView; val contentPos=IntArray(2); val anchorPos=IntArray(2)
                     content.getLocationOnScreen(contentPos); access.getLocationOnScreen(anchorPos)
                     if(card) assertTrue("Card opens left",contentPos[0]+content.width<=anchorPos[0])
                     else assertTrue("Classic opens below",contentPos[1]>=anchorPos[1]+access.height)
+                    val list=content.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows)
+                    assertEquals(2,(list.layoutManager as androidx.recyclerview.widget.GridLayoutManager).spanCount)
+                    val first=list.findViewHolderForAdapterPosition(0)!!.itemView
+                    assertTrue(first.width>=140*activity.resources.displayMetrics.density)
+                    assertTrue(first.height>=84*activity.resources.displayMetrics.density)
+                    assertTrue(first.isSelected)
+                    assertEquals(View.VISIBLE,first.findViewById<View>(R.id.spotifyFolderCurrent).visibility)
+                    val name=first.findViewById<android.widget.TextView>(R.id.spotifyFolderName)
+                    val shape=(first.background as android.graphics.drawable.RippleDrawable).getDrawable(0) as android.graphics.drawable.GradientDrawable
+                    assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(name.currentTextColor,shape.color!!.defaultColor)>=7)
+                    assertTrue(name.bottom<=first.height-first.paddingBottom)
+                    val badge=first.findViewById<android.widget.TextView>(R.id.spotifyFolderCurrent)
+                    assertTrue(badge.paint.measureText(badge.text.toString())<=badge.width)
+                    val unavailable=list.findViewHolderForAdapterPosition(1)!!.itemView
+                    assertFalse(unavailable.isEnabled)
+                    val image=android.graphics.Bitmap.createBitmap(content.width,content.height,android.graphics.Bitmap.Config.ARGB_8888)
+                    try {
+                        content.draw(android.graphics.Canvas(image))
+                        java.io.FileOutputStream(java.io.File(activity.externalCacheDir,snapshotName)).use {
+                            image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
+                        }
+                    } finally { image.recycle() }
                 }
-                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyPlaylistNext))
-                    .perform(androidx.test.espresso.action.ViewActions.click())
-                instrumentation.waitForIdleSync()
-                instrumentation.runOnMainSync { assertEquals(2,model.state.value.rows.size); assertEquals(3,gateway.reads) }
-                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyPlaylistPrevious))
-                    .perform(androidx.test.espresso.action.ViewActions.click())
-                instrumentation.waitForIdleSync()
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(
+                    "cp ${activity.externalCacheDir!!.absolutePath}/$snapshotName /sdcard/Download/$snapshotName")).use { it.readBytes() }
                 android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(
                     "screencap -p /sdcard/Download/BL-spotify-playlists-${if(card)"card" else "classic"}-$theme.png")).use { it.readBytes() }
+                val listMatcher=androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyPlaylistRows)
+                androidx.test.espresso.Espresso.onView(listMatcher).perform(androidx.test.espresso.action.ViewActions.swipeUp())
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync { assertEquals(listOf(0),gateway.offsets) }
+                // A programmatic jump must never fetch; only a user gesture reaching the end does.
+                instrumentation.runOnMainSync {
+                    val popup=controller.javaClass.getDeclaredField("popup").apply { isAccessible=true }.get(controller) as android.widget.PopupWindow
+                    popup.contentView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows).scrollToPosition(14)
+                }
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync { assertEquals(listOf(0),gateway.offsets) }
+                androidx.test.espresso.Espresso.onView(listMatcher).perform(androidx.test.espresso.action.ViewActions.swipeUp())
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync { assertEquals(listOf(0,20),gateway.offsets); assertEquals(40,model.state.value.rows.size) }
+                instrumentation.runOnMainSync {
+                    val popup=controller.javaClass.getDeclaredField("popup").apply { isAccessible=true }.get(controller) as android.widget.PopupWindow
+                    popup.contentView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows).scrollToPosition(0)
+                }
+                instrumentation.waitForIdleSync()
                 androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("Playlist 0 · Un nombre muy largo para comprobar la lectura y el ajuste"))
                     .perform(androidx.test.espresso.action.ViewActions.click())
                 instrumentation.waitForIdleSync()

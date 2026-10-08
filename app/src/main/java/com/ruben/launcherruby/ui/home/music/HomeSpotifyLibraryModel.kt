@@ -32,14 +32,14 @@ internal class HomeSpotifyLibraryModel(
         }
         load(0, false, readPlayback = true)
     }
-    fun next() {
+    fun loadMore() {
         val current = state.value
-        if ((current.pageIndex + 1L) * 5 < current.total && (current.pageIndex + 1L) * 5 <= 100_000) load(current.pageIndex + 1, false, false)
+        if (current.failure == null || current.failure == SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED ||
+            current.failure == SpotifyFailure.NO_ACTIVE_DEVICE) current.nextOffset?.let { load(it, false, false) }
     }
-    fun previous() { if (state.value.pageIndex > 0) load(state.value.pageIndex - 1, false, false) }
-    fun refresh() { load(state.value.pageIndex, true, true) }
+    fun refresh() { load(0, true, true) }
     private fun valid(request: Long, selected: String): Boolean = request == version && selected == profile && accounts.generation(selected) == identity
-    private fun load(index: Int, force: Boolean, readPlayback: Boolean) {
+    private fun load(offset: Int, force: Boolean, readPlayback: Boolean) {
         if (!state.value.visible || operation?.isActive == true) return
         val selected = profile ?: return
         val request = version
@@ -55,7 +55,7 @@ internal class HomeSpotifyLibraryModel(
                 }
                 val canControl = accounts.canControlPlayback(selected)
                 val (page, playback) = coroutineScope {
-                    val page = async { repository.page(selected, (index / 4) * 20, force) }
+                    val page = async { repository.page(selected, offset, force) }
                     val playback = if (readPlayback) async {
                         try { Result.success(repository.playback(selected, force)) }
                         catch (e: CancellationException) { throw e }
@@ -63,15 +63,19 @@ internal class HomeSpotifyLibraryModel(
                     } else null
                     page.await() to playback?.await()
                 }
-                val shownIndex = index.coerceAtMost(((page.total.toLong() + 4) / 5 - 1).coerceAtLeast(0).toInt())
-                val rowStart = (shownIndex * 5 - page.offset).coerceAtLeast(0)
-                availableState = previous.copy(pageIndex = shownIndex, total = page.total, rows = page.items.drop(rowStart).take(5))
+                if (page.offset != offset || (page.hasNext && page.items.size != 20)) {
+                    throw SpotifyRequestException(SpotifyFailure.INVALID_RESPONSE)
+                }
+                availableState = previous.copy(total = page.total,
+                    rows = (if (offset == 0) page.items else previous.rows.take(offset) + page.items).take(page.total),
+                    nextOffset = (offset + 20).takeIf { page.hasNext && it <= 100_000 })
                 val playbackValue = playback?.getOrThrow()
                 val label = if (playbackValue == null) previous.contextLabel else playbackValue.playlistId?.let {
                     repository.contextName(selected, it)?.let { name -> "Playlist actual: $name" } ?: "Playlist actual no disponible"
                 } ?: "Sin playlist activa"
                 if (!valid(request, selected)) return@launch
                 mutable.value = availableState.copy(loading = false, contextLabel = label,
+                    currentPlaylistId = if (readPlayback) playbackValue?.playlistId else previous.currentPlaylistId,
                     canPlay = canControl && (playbackValue?.controllable ?: previous.canPlay),
                     failure = if (!canControl) SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED else if (playbackValue != null && !playbackValue.controllable) SpotifyFailure.NO_ACTIVE_DEVICE else if (playbackValue == null) previous.failure else null,
                     showAccountAction = !canControl, showPreviousData = if (readPlayback) false else previous.showPreviousData)

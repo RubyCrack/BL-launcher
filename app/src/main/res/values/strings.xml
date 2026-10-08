@@ -100,8 +100,6 @@
     <string name="spotify_playlist_missing">Esta playlist ya no está disponible.</string>
     <string name="spotify_no_active_device">Activa Spotify en un dispositivo y pulsa Actualizar.</string>
     <string name="spotify_playlists_access">Playlists de Spotify</string>
-    <string name="spotify_previous">Anterior</string>
-    <string name="spotify_next">Siguiente</string>
     <string name="spotify_refresh">Actualizar</string>
     <string name="spotify_close">Cerrar</string>
     <string name="spotify_playlist_unavailable">Playlist no disponible</string>
@@ -109,7 +107,10 @@
     <string name="spotify_playlist_sending">Iniciando playlist…</string>
     <string name="spotify_playlist_accepted">Playlist enviada a Spotify</string>
     <string name="spotify_playlist_empty">No hay playlists disponibles</string>
-    <string name="spotify_playlist_page">Página %1$d de %2$d</string>
+    <string name="spotify_playlist_count">%1$d de %2$d · Desliza para ver más</string>
+    <string name="spotify_playlist_count_complete">%1$d playlists</string>
+    <string name="spotify_playlist_current">Actual</string>
+    <string name="spotify_playlist_current_accessibility">%1$s · Playlist actual</string>
     <string name="spotify_playlist_old">Datos anteriores · %1$s</string>
     <string name="spotify_playlist_account">Abrir ajustes de Spotify</string>
     <string name="spotify_playlist_no_space">No hay espacio para abrir las playlists</string>
