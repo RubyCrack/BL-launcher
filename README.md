@@ -26,7 +26,7 @@
 
 **BlackBird Launcher** es un entorno de inicio de alto rendimiento y bajo consumo diseñado específicamente para sistemas de infoentretenimiento (*Head Units*) basados en Android 9+. Construido bajo los principios de diseño de interfaces persona-máquina (**HMI automotriz**), prioriza la mínima distracción al volante, tiempos de respuesta instantáneos y un control directo de la capa de hardware del vehículo: **decodificación pasiva de bus CAN, control de sintonizador físico FM/AM y enlace Bluetooth nativo**.
 
-El sistema sustituye las interfaces genéricas de fábrica por un entorno unificado con gestión multiusuario, instrumentación animada continua a 60 FPS, cartografía vectorial estabilizada, avisos de cinemómetros sin mapa activo, telemetría del vehículo y actualizador OTA integrado.
+El sistema sustituye las interfaces genéricas de fábrica por un entorno unificado con gestión multiusuario, instrumentación animada continua y reactiva sin tirones, cartografía vectorial estabilizada, avisos de cinemómetros sin mapa activo, telemetría del vehículo y actualizador OTA integrado.
 
 ---
 
@@ -50,7 +50,7 @@ BlackBird incorpora tres interfaces de instrumentos alternables en caliente seg�
 | Salpicadero por Tarjetas (*Card Dashboard*) | Salpicadero Clásico (*Classic Dashboard*) |
 | :---: | :---: |
 | ![Modo Tarjetas](docs/images/dashboard_tarjetas.png) | ![Modo Clásico](docs/images/dashboard_clasico.png) |
-| *Cartografía vectorial en vivo, auto-zoom estabilizado (EMA), carátula dinámica y widget de seguridad en ruta* | *Instrumentación analógica deportiva con aguja continua a 60 FPS, lectura digital inmediata, brújula y dock rápido* |
+| *Cartografía vectorial en vivo, auto-zoom estabilizado (EMA), carátula dinámica y widget de seguridad en ruta* | *Instrumentación analógica deportiva con aguja cinemática continua amortiguada, lectura digital inmediata, brújula y dock rápido* |
 
 <p align="center">
   <b>Salpicadero de Rendimiento (<i>Performance Dashboard</i>)</b><br>
@@ -76,11 +76,14 @@ BlackBird incorpora tres interfaces de instrumentos alternables en caliente seg�
 
 ---
 
-### 5. Eficiencia Térmica y Ciclo de Vida en Segundo Plano
-* **Menos trabajo gráfico en pausa:** Suspensión síncrona de animadores continuos, ondas de radio, rotación de vinilo y fondos dinámicos al minimizar la aplicación.
-* **Filtrado Rápido de Notificaciones (<1 µs):** Descarte temprano de eventos del sistema ajenos a aplicaciones de navegación (Google Maps y Waze) para eliminar pausas del Garbage Collector.
+### 5. Eficiencia Térmica, Rendimiento Realista y Ciclo de Vida
+* **Realismo de Rendimiento en Automoción:** En plataformas con refrigeración pasiva y GPUs modestas (como la PowerVR Rogue GE8300 del SoC MediaTek AC8257 a 70–84 °C), la meta de ingeniería no es perseguir unos 60 FPS teóricos inalcanzables mientras corre Google Maps en paralelo, sino **garantizar una cadencia estable y predecible (30–40 FPS)**, erradicar las congelaciones catastróficas (>1 segundo) y proteger el hardware.
+* **Política "Zero Ghost Work":** Suspensión síncrona de animadores continuos en instrumentos ocultos (`AngularTachoView`, `ClassicSpeedometerView`), ondas de radio, rotación de vinilo y fondos dinámicos al minimizar la aplicación o quedar tapados por otros paneles.
+* **Presupuesto Térmico Activo:** Desaceleración o parada automática de animaciones decorativas (como el mini ecualizador con `MiniEqualizerMotionPolicy`) ante estados de sobrecalentamiento del SoC (`WARM` / `HOT`) para evitar el *thermal throttling* severo del procesador.
+* **Zero Allocations en Caliente:** Eliminación de instanciaciones efímeras en brújula y GPS (migración a tipos escalares primitivos), reduciendo las pausas del Garbage Collector (*jank*) de más de 100 por sesión a prácticamente cero en régimen constante.
+* **Filtrado Rápido de Notificaciones (<1 µs):** Descarte temprano de eventos del sistema ajenos a aplicaciones de navegación (Google Maps y Waze) para eliminar pausas en el recolector de memoria.
 * **Protección ante Desajustes Horarios (`ClockSanity`):** Detección y omisión de marcas temporales futuras tras arranques en frío o desconexiones de batería antes de sincronizar satélites GPS.
-* **Scroll Fluido sin Bloqueos de I/O:** Caché de paleta de temas en memoria (`WifiAdapter`) para garantizar desplazamientos a 60 FPS en listas sin lecturas a disco por celda.
+* **Scroll Continuo sin Bloqueos de I/O:** Caché de paleta de temas en memoria (`WifiAdapter`) para garantizar desplazamientos ágiles en listas sin lecturas a disco por celda.
 
 ---
 
@@ -147,7 +150,7 @@ BlackBird Launcher aplica políticas estrictas de privacidad por diseño en ento
 
 ## Entorno de Desarrollo y Verificación
 
-El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contract-Driven Development*), verificando la estabilidad de cada componente mediante pruebas unitarias y de integración que superan las **1.950 pruebas automatizadas** (1.957 tests en verde):
+El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contract-Driven Development*), verificando la estabilidad de cada componente mediante pruebas unitarias y de integración que superan las **2.095 pruebas automatizadas** (2.095 tests en verde más suites instrumentadas de ciclo de vida):
 
 ```bash
 # Compilación de la variante de desarrollo
@@ -166,6 +169,7 @@ El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contra
 
 Para información detallada sobre la arquitectura interna, modelos de memoria, protocolos de bus CAN y directrices de ingeniería:
 * [Arquitectura y Guías Técnicas](docs/README.md)
+* [Notas Técnicas de la Versión v3.7.6 "Jazz" (Pre-release)](docs/release_notes_v3_7_6.md)
 * [Notas Técnicas de la Versión v3.7.5 (Oficial)](docs/release_notes_v3_7_5.md)
 * [Notas Técnicas de la Versión v3.7.4](docs/release_notes_v3_7_4.md)
 
