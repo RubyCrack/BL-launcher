@@ -91,6 +91,7 @@ class HomeClassicDashboardController(
         views.txtArtistAndAlbum = binding.txtArtistAndAlbum
         views.txtNextTrack = binding.txtNextTrack
         views.imgAppActual = binding.imgAppActual
+        views.btnSpotifyPlaylists = binding.btnSpotifyPlaylists
         views.btnPlayPause = binding.btnPlayPause
         views.imgAlbum = binding.imgAlbum
         views.albumCard = binding.cardAlbum

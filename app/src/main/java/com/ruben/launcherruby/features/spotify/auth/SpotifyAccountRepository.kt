@@ -3,6 +3,9 @@ package com.ruben.launcherruby.features.spotify.auth
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -10,7 +13,8 @@ import kotlinx.coroutines.sync.withLock
 internal class SpotifyAccountRepository(
     private val store: SpotifyCredentialStore,
     private val gateway: SpotifyAccountGateway,
-    private val nowEpochMs: () -> Long = System::currentTimeMillis
+    private val nowEpochMs: () -> Long = System::currentTimeMillis,
+    private val onInvalidated: (String) -> Unit = {}
 ) {
     private class Account {
         val generation = AtomicLong()
@@ -19,12 +23,15 @@ internal class SpotifyAccountRepository(
         val retryAt = AtomicLong()
     }
     private val accounts = ConcurrentHashMap<String, Account>()
+    private val changes = MutableStateFlow(0L)
+    val identityChanges = changes.asStateFlow()
+    private fun invalidated(profile: String) { onInvalidated(profile); changes.update { it + 1 } }
     private fun account(profile: String): Account {
         SpotifyConfig.requireProfile(profile)
         return accounts.getOrPut(profile) { Account() }
     }
     fun generation(profileId: String) = account(profileId).generation.get()
-    fun invalidatePending(profileId: String) = account(profileId).generation.incrementAndGet()
+    fun invalidatePending(profileId: String): Long = account(profileId).generation.incrementAndGet().also { invalidated(profileId) }
     suspend fun localState(profileId: String): SpotifyConnectionState = account(profileId).writes.withLock {
         if (store.read(profileId) == null) SpotifyConnectionState.Disconnected else SpotifyConnectionState.Connected
     }
@@ -33,26 +40,38 @@ internal class SpotifyAccountRepository(
         checkGeneration(owner, callback.generation)
         try {
             checkCooldown(owner)
-            commit(callback.profileId, owner, callback.generation, gateway.exchange(callback))
+            commit(callback.profileId, owner, callback.generation, gateway.exchange(callback), replacing = true)
         } catch (failure: SpotifyRequestException) { rememberCooldown(owner, failure); throw failure }
     }
     suspend fun disconnect(profileId: String) {
         val owner = account(profileId)
         owner.generation.incrementAndGet()
+        invalidated(profileId)
         withContext(NonCancellable) { owner.writes.withLock { store.clear(profileId) } }
     }
-    suspend fun probe(profileId: String): SpotifyPlaybackProbe {
+    suspend fun canControlPlayback(profileId: String): Boolean = account(profileId).writes.withLock {
+        store.read(profileId)?.grantedScopes?.contains(SpotifyConfig.PLAYBACK_SCOPE) == true
+    }
+    suspend fun probe(profileId: String): SpotifyPlaybackProbe = withAccessToken(profileId, SpotifyConfig.READ_SCOPES.split(' ').toSet(), gateway::probe)
+
+    suspend fun <T> withAccessToken(profileId: String, requiredScopes: Set<String>, operation: suspend (String) -> T): T {
         val owner = account(profileId)
         val generation = owner.generation.get()
+        fun requireScopes(token: SpotifyCredentials) {
+            if (!token.grantedScopes.containsAll(requiredScopes)) throw SpotifyRequestException(SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED)
+        }
         try {
             checkCooldown(owner)
             var token = owner.writes.withLock { store.read(profileId) } ?: throw SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
             checkGeneration(owner, generation)
+            requireScopes(token)
             if (token.expiresAtEpochMs - nowEpochMs() <= 30_000) token = renewed(profileId, owner, generation, token, false)
-            val result = try { gateway.probe(token.accessToken) } catch (failure: SpotifyRequestException) {
+            requireScopes(token)
+            val result = try { operation(token.accessToken) } catch (failure: SpotifyRequestException) {
                 if (failure.failure != SpotifyFailure.RECONNECT_REQUIRED) throw failure
                 token = renewed(profileId, owner, generation, token, true)
-                gateway.probe(token.accessToken)
+                requireScopes(token)
+                operation(token.accessToken)
             }
             checkGeneration(owner, generation)
             currentCoroutineContext().ensureActive()
@@ -74,7 +93,7 @@ internal class SpotifyAccountRepository(
             next
         }
 
-    private suspend fun commit(profile: String, owner: Account, generation: Long, credentials: SpotifyCredentials) {
+    private suspend fun commit(profile: String, owner: Account, generation: Long, credentials: SpotifyCredentials, replacing: Boolean = false) {
         val caller = currentCoroutineContext()[Job]
         // A cancelled disk write cannot leave a newly authorized account behind.
         withContext(NonCancellable) {
@@ -87,6 +106,7 @@ internal class SpotifyAccountRepository(
                     if (previous == null) store.clear(profile) else store.write(profile, previous)
                     throw CancellationException()
                 }
+                if (replacing) { owner.generation.incrementAndGet(); invalidated(profile) }
             }
         }
     }

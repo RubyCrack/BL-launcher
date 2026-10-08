@@ -747,6 +747,18 @@
                         app:layout_constraintTop_toTopOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"/>
 
+                    <ImageView
+                        android:id="@+id/btnSpotifyPlaylists"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:padding="12dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:src="@drawable/ic_playlist"
+                        android:contentDescription="@string/spotify_playlists_access"
+                        android:visibility="gone"
+                        app:layout_constraintStart_toEndOf="@id/imgAppActual"
+                        app:layout_constraintTop_toTopOf="parent" />
+
                     <!-- Carátula equilibrada — tamaño ajustado al estilo de progreso, ratio 1:1 -->
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/cardAlbum"

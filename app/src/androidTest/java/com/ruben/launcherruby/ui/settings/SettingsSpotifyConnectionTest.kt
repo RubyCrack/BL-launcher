@@ -67,6 +67,19 @@ class SettingsSpotifyConnectionTest {
         }
     }
 
+    @Test fun accountShortcutOpensMusicTabDirectlyAndSurvivesRecreation() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val intent=android.content.Intent(context,SettingsActivity::class.java)
+            .putExtra("settings_section","functions").putExtra("settings_tab","music")
+        ActivityScenario.launch<SettingsActivity>(intent).use { scenario ->
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.btnSpotifyConnect))
+                .check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+            scenario.recreate()
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.btnSpotifyConnect))
+                .check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+        }
+    }
+
     private fun assertSettingsSpotifyIcon(activity: SettingsActivity, theme: String) {
         val logo = activity.findViewById<android.widget.ImageView>(R.id.imgSpotifyLogo)
         val expectedSize = (36 * activity.resources.displayMetrics.density).toInt()
@@ -141,7 +154,17 @@ class SettingsSpotifyConnectionTest {
         onMain { model.browserLaunchResult(awaiting.request.generation, false) }
         val result = withTimeout(2000) { model.state.first { it is SpotifyConnectionState.Failed } } as SpotifyConnectionState.Failed
         assertEquals(SpotifyFailure.NO_BROWSER, result.reason)
-        assertTrue(runCatching { java.net.Socket("127.0.0.1", listener!!.boundPort).close() }.isFailure)
+        val socket = listener!!.javaClass.getDeclaredField("listener").apply { isAccessible = true }
+            .get(listener) as java.net.ServerSocket
+        assertTrue("Cancellation closes the listener immediately", socket.isClosed)
+        // Android can briefly complete a loopback handshake while the blocked accept unwinds.
+        withTimeout(2000) {
+            while (withContext(Dispatchers.IO) {
+                runCatching {
+                    java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", listener!!.boundPort), 100) }
+                }.isSuccess
+            }) delay(10)
+        }
         onMain {
             model.loadLocal("RUBEN")
             assertEquals(SpotifyFailure.NO_BROWSER, (model.state.value as? SpotifyConnectionState.Failed)?.reason)
@@ -185,7 +208,17 @@ class SettingsSpotifyConnectionTest {
                 assertEquals(1, openings)
                 assertEquals(SpotifyConnectionState.Authorizing, model.state.value)
                 onMain { owner.clear() }
-                assertTrue(runCatching { java.net.Socket("127.0.0.1", listener!!.boundPort).close() }.isFailure)
+                val socket = listener!!.javaClass.getDeclaredField("listener").apply { isAccessible = true }
+            .get(listener) as java.net.ServerSocket
+        assertTrue("Cancellation closes the listener immediately", socket.isClosed)
+        // Android can briefly complete a loopback handshake while the blocked accept unwinds.
+        withTimeout(2000) {
+            while (withContext(Dispatchers.IO) {
+                runCatching {
+                    java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", listener!!.boundPort), 100) }
+                }.isSuccess
+            }) delay(10)
+        }
             } finally { scenario.onActivity { controller?.close(); guard?.close() }; onMain { owner.clear() } }
         }
     }

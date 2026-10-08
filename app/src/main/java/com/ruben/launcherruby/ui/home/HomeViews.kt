@@ -68,6 +68,7 @@ class HomeViews {
     var txtArtistAndAlbum:  TextView? = null
     var txtNextTrack:       TextView? = null
     var imgAppActual:       ImageView? = null
+    var btnSpotifyPlaylists: ImageView? = null
     var btnPlayPause:       View? = null
     var imgAlbum:           ImageView? = null
     var albumCard:          View? = null

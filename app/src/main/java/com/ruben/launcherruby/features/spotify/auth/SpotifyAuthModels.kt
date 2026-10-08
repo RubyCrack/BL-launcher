@@ -3,7 +3,9 @@ package com.ruben.launcherruby.features.spotify.auth
 internal object SpotifyConfig {
     const val CLIENT_ID = "REDACTED_SPOTIFY_CLIENT_ID"
     const val REDIRECT = "http://127.0.0.1:8888/callback"
-    const val SCOPES = "user-read-currently-playing user-read-playback-state playlist-read-private"
+    const val READ_SCOPES = "user-read-currently-playing user-read-playback-state playlist-read-private"
+    const val PLAYBACK_SCOPE = "user-modify-playback-state"
+    const val SCOPES = "$READ_SCOPES $PLAYBACK_SCOPE"
     fun requireProfile(profileId: String) { require(profileId == "PAPA" || profileId == "RUBEN") }
 }
 
@@ -29,7 +31,7 @@ internal sealed interface SpotifyCallbackResult {
 
 internal enum class SpotifyFailure {
     NETWORK, INVALID_RESPONSE, RECONNECT_REQUIRED, FORBIDDEN, RATE_LIMITED,
-    PORT_IN_USE, NO_BROWSER, STORAGE, EXPIRED
+    PORT_IN_USE, NO_BROWSER, STORAGE, EXPIRED, PLAYBACK_PERMISSION_REQUIRED, NOT_FOUND, NO_ACTIVE_DEVICE
 }
 internal class SpotifyRequestException(val failure: SpotifyFailure, val retryAfterSeconds: Long? = null) :
     Exception(failure.name)

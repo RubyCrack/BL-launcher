@@ -203,6 +203,19 @@ class HomeActivity : AppCompatActivity() {
     // ── Vistas resueltas (paso 1 del troceado: migrándose a HomeViews por grupos) ──
     // Grupos ya migrados: Performance gauges.
     private val views = HomeViews()
+    private val spotifyLibraryModelDelegate = lazy {
+        val services = com.ruben.launcherruby.features.spotify.SpotifyServices.get(applicationContext)
+        com.ruben.launcherruby.ui.home.music.HomeSpotifyLibraryModel(lifecycleScope, services.library, services.accounts)
+    }
+    private val spotifyLibraryControllerDelegate = lazy {
+        com.ruben.launcherruby.ui.home.music.HomeSpotifyLibraryController(
+            this, lifecycleScope, views, { profilePrefs.activeProfile },
+            if (dashboardActual == "card") com.ruben.launcherruby.ui.home.music.SpotifyPopupDirection.LEFT
+            else com.ruben.launcherruby.ui.home.music.SpotifyPopupDirection.BELOW,
+            { spotifyLibraryModelDelegate.value },
+            { profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) }
+        )
+    }
     private var graphicsQualityAtLastResume: String? = null
     private var hasResumedGraphicsPresentation = false
     private var artworkDominantColor: Int? = null
@@ -527,6 +540,7 @@ class HomeActivity : AppCompatActivity() {
             },
             updateMapPosition = { loc ->
                 mapFusionController.onGpsLocation(loc)
+                if (spotifyLibraryControllerDelegate.isInitialized()) spotifyLibraryControllerDelegate.value.onDrivingStateChanged()
                 if (loc.hasBearing()) {
                     classicDashboard?.renderBearing(loc.bearing)
                 }
@@ -1595,6 +1609,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        if (spotifyLibraryControllerDelegate.isInitialized()) spotifyLibraryControllerDelegate.value.onPause()
         miniEqualizerHostResumed = false
         updateMiniEqualizerMotion()
         DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
@@ -1630,6 +1645,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (spotifyLibraryControllerDelegate.isInitialized()) spotifyLibraryControllerDelegate.value.destroy()
         DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
         if (!::ui.isInitialized) {
             // La redirección al selector ocurre antes de inflar Home. No crear
@@ -1932,6 +1948,7 @@ class HomeActivity : AppCompatActivity() {
                 speed.speedKmh, speed.sampledAtMs
             )
         }
+        if (spotifyLibraryControllerDelegate.isInitialized()) spotifyLibraryControllerDelegate.value.onDrivingStateChanged()
         perfDashboard?.onStatus(state.status)
         performanceSafetyController.onRange(state.rangeKm)
 
@@ -2018,6 +2035,9 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun onMusicStateChanged(state: MusicManager.MusicState) {
+        if (spotifyLibraryControllerDelegate.isInitialized()) {
+            spotifyLibraryControllerDelegate.value.onEnvironmentChanged(profilePrefs.activeProfile, state.paqueteApp)
+        }
         musicStateCoordinator.onMusicStateChanged(
             state = state,
             timestampMs = SystemClock.elapsedRealtime(),
@@ -2237,6 +2257,10 @@ class HomeActivity : AppCompatActivity() {
         views.btnSettings.setBounceClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         views.btnProfile?.let { profileBtn ->
             profileSwitchController.bind(profileBtn, views.btnProfileTouchTarget ?: profileBtn)
+        }
+        if (views.btnSpotifyPlaylists != null) {
+            spotifyLibraryControllerDelegate.value.bind()
+            spotifyLibraryControllerDelegate.value.onEnvironmentChanged(profilePrefs.activeProfile, musicManager.state.value.paqueteApp)
         }
         views.btnSelectorMusica?.setOnClickListener { musicAppSelectorController.showSelector(it) }
         views.btnPlayPause?.setOnClickListener { musicManager.togglePlayPause() }

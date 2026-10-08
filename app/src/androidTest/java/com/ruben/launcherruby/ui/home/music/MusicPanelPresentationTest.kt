@@ -260,11 +260,15 @@ class MusicPanelPresentationTest {
         }
     }
 
-    private fun checkPanel(card: Boolean) {
+    @Test fun cardPlaylistHeaderKeepsTimelineClear() = checkPanel(true, playlistVisible = true)
+    @Test fun classicPlaylistHeaderKeepsTimelineClearAt720() = checkPanel(false, playlistVisible = true, heightDp = 720)
+
+    private fun checkPanel(card: Boolean, playlistVisible: Boolean = false, heightDp: Int = 600) {
         instrumentation.runOnMainSync {
             for (theme in themes) for (quality in listOf("standard", "enhanced")) for (style in listOf("line", "block", "ring")) {
                 val root = LayoutInflater.from(activity).inflate(if (card) R.layout.activity_home_card else R.layout.activity_home, null)
                 activity.setContentView(root)
+                root.findViewById<View>(R.id.btnSpotifyPlaylists)?.visibility = if (playlistVisible) View.VISIBLE else View.GONE
                 val gradient = root.findViewById<AnimatedGradientView>(R.id.musicAnimatedBackground)
                 gradient.setMaxColorChannel(76)
                 ThemeManager.applyTheme(theme, gradient)
@@ -293,7 +297,7 @@ class MusicPanelPresentationTest {
                 find<View>(R.id.musicProgressTouch)?.visibility = View.VISIBLE
                 val density = root.resources.displayMetrics.density
                 root.measure(View.MeasureSpec.makeMeasureSpec((1024 * density).toInt(), View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec((600 * density).toInt(), View.MeasureSpec.EXACTLY))
+                    View.MeasureSpec.makeMeasureSpec((heightDp * density).toInt(), View.MeasureSpec.EXACTLY))
                 root.layout(0, 0, root.measuredWidth, root.measuredHeight)
                 val buttons = listOf(R.id.btnShuffle, R.id.btnPrev, R.id.btnPlayPause, R.id.btnNext, R.id.btnRepeat)
                 for (i in buttons.indices) for (j in i + 1 until buttons.size) {
