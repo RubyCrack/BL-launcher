@@ -2,4 +2,5 @@
 <resources>
     <item name="tag_settings_surface_kind" type="id" />
     <item name="tag_settings_press_feedback" type="id" />
+    <item name="settings_image_request" type="id" />
 </resources>

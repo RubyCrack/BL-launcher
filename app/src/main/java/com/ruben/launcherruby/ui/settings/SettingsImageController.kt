@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.ImageView
+import com.ruben.launcherruby.R
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.storage.FileUtils
@@ -46,9 +47,13 @@ class SettingsImageController(
     }
 
     fun loadImageAsync(path: String, imageView: ImageView?) {
+        imageView ?: return
+        val request = Any()
+        imageView.setTag(R.id.settings_image_request, request)
         lifecycleScope.launch {
             val bitmap = decodeSampledBitmap(path)
-            if (!isActivityDestroyed() && imageView != null && imageView.isAttachedToWindow) {
+            if (!isActivityDestroyed() && imageView.isAttachedToWindow &&
+                imageView.getTag(R.id.settings_image_request) === request) {
                 imageView.setImageBitmap(bitmap)
             } else {
                 bitmap?.recycle()
@@ -57,35 +62,42 @@ class SettingsImageController(
     }
 
     private fun applyWallpaper(path: String) {
-        lifecycleScope.launch {
-            val bitmap = decodeSampledBitmap(path)
-            if (bitmap != null && !isActivityDestroyed()) {
-                try {
-                    WallpaperManager.getInstance(context).setBitmap(bitmap)
-                } catch (e: Exception) {
-                    android.util.Log.e("Settings", "Error aplicando wallpaper: ${e.message}")
-                } finally {
-                    bitmap.recycle()
+        lifecycleScope.launch(ioDispatcher) {
+            val bitmap = decodeSampledBitmap(path) ?: return@launch
+            try {
+                if (!isActivityDestroyed()) {
+                    WallpaperManager.getInstance(context.applicationContext).setBitmap(bitmap)
                 }
+            } catch (e: Exception) {
+                android.util.Log.e("Settings", "Error aplicando wallpaper: ${e.message}")
+            } finally {
+                bitmap.recycle()
             }
         }
     }
 
-    private suspend fun decodeSampledBitmap(path: String): Bitmap? =
-        withContext(ioDispatcher) {
-            runCatching {
-                val options = BitmapFactory.Options().apply {
-                    inJustDecodeBounds = true
-                    BitmapFactory.decodeFile(path, this)
-                    inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / BITMAP_MAX_DIM)
-                    inJustDecodeBounds = false
-                    inPreferredConfig = Bitmap.Config.RGB_565
-                }
-                ImageDecode.aplicarOrientacionExif(path, BitmapFactory.decodeFile(path, options))
-            }.onFailure { e ->
-                android.util.Log.e("Settings", "Error decodificando imagen: ${e.message}")
-            }.getOrNull()
+    private suspend fun decodeSampledBitmap(path: String): Bitmap? {
+        var decoded: Bitmap? = null
+        try {
+            withContext(ioDispatcher) {
+                decoded = runCatching {
+                    val options = BitmapFactory.Options().apply {
+                        inJustDecodeBounds = true
+                        BitmapFactory.decodeFile(path, this)
+                        inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / BITMAP_MAX_DIM)
+                        inJustDecodeBounds = false
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    ImageDecode.aplicarOrientacionExif(path, BitmapFactory.decodeFile(path, options))
+                }.onFailure { e ->
+                    android.util.Log.e("Settings", "Error decodificando imagen: ${e.message}")
+                }.getOrNull()
+            }
+            return decoded.also { decoded = null }
+        } finally {
+            decoded?.recycle()
         }
+    }
 
     private companion object {
         private const val BITMAP_MAX_DIM = 1024
