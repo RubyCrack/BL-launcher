@@ -16,6 +16,7 @@ class CardMusicPanelLayout @JvmOverloads constructor(
     private lateinit var artist: TextView
     private lateinit var next: TextView
     private lateinit var nextSlot: View
+    private lateinit var album: View
     private lateinit var play: View
 
     override fun onFinishInflate() {
@@ -25,6 +26,7 @@ class CardMusicPanelLayout @JvmOverloads constructor(
         artist = findViewById(R.id.txtArtistAndAlbum)
         next = findViewById(R.id.txtNextTrack)
         nextSlot = findViewById(R.id.cardNextTrackSlot)
+        album = findViewById(R.id.cardAlbum)
         play = findViewById(R.id.btnPlayPause)
     }
 
@@ -35,15 +37,23 @@ class CardMusicPanelLayout @JvmOverloads constructor(
         val hasNext = next.visibility == View.VISIBLE
         val nextHeight = if (hasNext) next.lineHeight + dp(10) else 0
         val base = artist.lineHeight + dp(6)
-        // Keep the artwork/current track dominant on short screens; the full queue remains accessible.
-        val showNext = hasNext && content.measuredHeight >= maxOf(dp(96), title.lineHeight * 2 + base) + nextHeight
-        val rowHeight = content.measuredHeight - if (showNext) nextHeight else 0
-        val artistVisibility = if (rowHeight >= title.lineHeight + base) View.VISIBLE else View.GONE
+        val gap = dp(4)
+        val available = content.measuredHeight
+        val showNext = hasNext && available >= dp(64) + title.lineHeight + base + gap + nextHeight
+        val remaining = available - if (showNext) nextHeight else 0
+        val showArtist = remaining >= dp(24) + title.lineHeight + base + gap
+        val lines = 1
+        val artistVisibility = if (showArtist) View.VISIBLE else View.GONE
         if (artist.visibility != artistVisibility) { artist.visibility = artistVisibility; changed = true }
-        val lines = if (rowHeight >= title.lineHeight * 2 + (if (artistVisibility == View.VISIBLE) base else 0)) 2 else 1
         if (title.maxLines != lines) { title.maxLines = lines; changed = true }
         val visibility = if (showNext) View.VISIBLE else View.GONE
         if (nextSlot.visibility != visibility) { nextSlot.visibility = visibility; changed = true }
+        val coverSpace = (remaining - title.lineHeight * lines - (if (showArtist) base else 0) - gap).coerceAtLeast(1)
+        val coverSize = minOf((content.measuredWidth * .46f).toInt(), coverSpace)
+        if (album.layoutParams.width != coverSize || album.layoutParams.height != coverSize) {
+            album.layoutParams = album.layoutParams.apply { width = coverSize; height = coverSize }
+            changed = true
+        }
         val target = dp(if (measuredWidth - paddingLeft - paddingRight < dp(264)) 48 else 56)
         if (play.layoutParams.width != target || play.layoutParams.height != target) {
             play.layoutParams = play.layoutParams.apply { width = target; height = target }

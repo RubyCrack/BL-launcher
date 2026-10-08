@@ -88,7 +88,7 @@ class CardMusicPresentationTest {
                             if (!text.isShown) continue
                             assertTrue("Metadata exceeds viewport $width/$height/$scale/$style: ${bounds(root,text)} / ${bounds(root,content)}",bounds(root,content).contains(bounds(root,text)))
                             assertTrue("Text layout clipped ${root.resources.getResourceEntryName(id)} at $width/$height/$scale/$style: h=${text.height} layout=${text.layout.height} body=${content.height} lines=${find<TextView>(R.id.txtSongName).maxLines} slot=${find<View>(R.id.cardNextTrackSlot).visibility}",text.layout.getLineBottom(text.layout.lineCount-1)<=text.height-text.compoundPaddingTop-text.compoundPaddingBottom)
-                            assertFalse(Rect.intersects(bounds(root,album),bounds(root,text)))
+                            assertTrue("Metadata stays below artwork", bounds(root,album).bottom <= bounds(root,text).top)
                         }
                         val next=find<TextView>(R.id.txtNextTrack)
                         if(next.isShown) {

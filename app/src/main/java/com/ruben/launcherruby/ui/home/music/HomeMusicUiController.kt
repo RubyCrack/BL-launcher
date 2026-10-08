@@ -115,14 +115,8 @@ class HomeMusicUiController {
 
     private fun adjustCardAlbumForRing(showRing: Boolean) {
         if (!isCardLayout) return
-        val body = albumCard?.parent as? android.view.ViewGroup
-        val boundary = body?.findViewById<View>(com.ruben.launcherruby.R.id.cardAlbumBoundary)
-        if (boundary != null) {
-            val params = boundary.layoutParams as? androidx.constraintlayout.widget.ConstraintLayout.LayoutParams ?: return
-            val percent = if (showRing) 0.44f else 0.40f
-            if (params.guidePercent != percent) { params.guidePercent = percent; boundary.layoutParams = params }
-            return
-        }
+        // The stacked Card panel sizes artwork from the remaining vertical space.
+        if (albumCard?.parent?.parent is CardMusicPanelLayout) return
         val params = albumCard?.layoutParams as? androidx.constraintlayout.widget.ConstraintLayout.LayoutParams ?: return
         val targetPercent =
             if (showRing) CARD_ALBUM_RING_WIDTH_PERCENT else CARD_ALBUM_DEFAULT_WIDTH_PERCENT
