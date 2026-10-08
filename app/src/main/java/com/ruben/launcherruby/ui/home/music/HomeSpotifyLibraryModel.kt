@@ -21,23 +21,25 @@ internal class HomeSpotifyLibraryModel(
     private var identity = 0L
     private var operation: Job? = null
     private var identityWatcher: Job? = null
-    fun open(profileId: String) {
-        if (state.value.visible && profile == profileId) return
-        close(); SpotifyConfig.requireProfile(profileId)
+    fun open(profileId: String, tab: SpotifyLibraryTab = SpotifyLibraryTab.PLAYLISTS) {
+        if (state.value.visible && profile == profileId && state.value.tab == tab) return
+        stopWork(); SpotifyConfig.requireProfile(profileId)
         profile = profileId; identity = accounts.generation(profileId)
-        mutable.value = SpotifyLibraryUiState(visible = true)
+        mutable.value = SpotifyLibraryUiState(visible = true, tab = tab)
         identityWatcher = scope.launch {
             accounts.identityChanges.first { accounts.generation(profileId) != identity }
             if (profile == profileId) close()
         }
-        load(0, false, readPlayback = true)
+        if(tab==SpotifyLibraryTab.QUEUE) loadQueue(false) else load(0, false, readPlayback = true)
     }
+    fun switchTab(tab: SpotifyLibraryTab) { if(state.value.visible) profile?.let { open(it,tab) } }
     fun loadMore() {
         val current = state.value
+        if(current.tab!=SpotifyLibraryTab.PLAYLISTS) return
         if (current.failure == null || current.failure == SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED ||
             current.failure == SpotifyFailure.NO_ACTIVE_DEVICE) current.nextOffset?.let { load(it, false, false) }
     }
-    fun refresh() { load(0, true, true) }
+    fun refresh() { if(state.value.tab==SpotifyLibraryTab.QUEUE) loadQueue(true) else load(0, true, true) }
     private fun valid(request: Long, selected: String): Boolean = request == version && selected == profile && accounts.generation(selected) == identity
     private fun load(offset: Int, force: Boolean, readPlayback: Boolean) {
         if (!state.value.visible || operation?.isActive == true) return
@@ -85,7 +87,7 @@ internal class HomeSpotifyLibraryModel(
     }
     fun select(playlistId: String) {
         val current = state.value
-        if (!current.visible || current.loading || current.sending || !current.canPlay || operation?.isActive == true || current.rows.none { it?.id == playlistId }) return
+        if (current.tab!=SpotifyLibraryTab.PLAYLISTS || !current.visible || current.loading || current.sending || !current.canPlay || operation?.isActive == true || current.rows.none { it?.id == playlistId }) return
         val selected = profile ?: return; val request = version
         mutable.value = current.copy(sending = true, failure = null)
         operation = scope.launch {
@@ -96,17 +98,62 @@ internal class HomeSpotifyLibraryModel(
             catch (e: SpotifyRequestException) { publishFailure(request, selected, e.failure, current) }
         }
     }
+    private fun loadQueue(force: Boolean) {
+        if(!state.value.visible || operation?.isActive==true) return
+        val selected=profile ?: return; val request=version; val previous=state.value
+        mutable.value=previous.copy(loading=true,failure=null,skipAccepted=false)
+        operation=scope.launch {
+            try { readQueue(request,selected,force,previous.copy(skipAccepted=false)) }
+            catch(e: CancellationException) { throw e }
+            catch(e: SpotifyRequestException) { publishFailure(request,selected,e.failure,previous.copy(skipAccepted=false)) }
+        }
+    }
+    private suspend fun readQueue(request: Long, selected: String, force: Boolean, previous: SpotifyLibraryUiState) {
+        if(accounts.localState(selected)==SpotifyConnectionState.Disconnected) {
+            if(valid(request,selected)) mutable.value=previous.copy(loading=false,sending=false,canPlay=false,
+                failure=SpotifyFailure.RECONNECT_REQUIRED,showAccountAction=true,showPreviousData=previous.queue!=null)
+            return
+        }
+        val queue=repository.queue(selected,force)
+        val canControl=accounts.canControlPlayback(selected)
+        if(valid(request,selected)) mutable.value=previous.copy(queue=queue,loading=false,sending=false,
+            canPlay=canControl && queue.current!=null && queue.upcoming.isNotEmpty(),
+            failure=if(canControl) null else SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED,
+            showAccountAction=!canControl,showPreviousData=false)
+    }
+    fun skipNext() {
+        val current=state.value
+        if(current.tab!=SpotifyLibraryTab.QUEUE || !current.visible || current.loading || current.sending ||
+            !current.canPlay || current.failure!=null || operation?.isActive==true) return
+        val selected=profile ?: return; val request=version
+        mutable.value=current.copy(sending=true,failure=null,skipAccepted=false)
+        operation=scope.launch {
+            var previous=current.copy(skipAccepted=false)
+            try {
+                repository.skipNext(selected)
+                if(!valid(request,selected)) return@launch
+                previous=current.copy(skipAccepted=true,showPreviousData=true)
+                mutable.value=previous.copy(loading=true,sending=false,canPlay=false)
+                // One read after an accepted command; a failed read never replays the command.
+                readQueue(request,selected,true,previous)
+            } catch(e: CancellationException) { throw e }
+            catch(e: SpotifyRequestException) { publishFailure(request,selected,e.failure,previous) }
+        }
+    }
     private suspend fun publishFailure(request: Long, selected: String, failure: SpotifyFailure, previous: SpotifyLibraryUiState) {
         val disconnectedHere = failure == SpotifyFailure.RECONNECT_REQUIRED && accounts.generation(selected) == identity + 1 && accounts.localState(selected) == SpotifyConnectionState.Disconnected
         if (request != version || selected != profile || (!disconnectedHere && !valid(request, selected))) return
         if (disconnectedHere) identity = accounts.generation(selected)
         mutable.value = previous.copy(loading = false, sending = false, canPlay = false, failure = failure,
             showAccountAction = failure in setOf(SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED, SpotifyFailure.RECONNECT_REQUIRED),
-            showPreviousData = previous.rows.isNotEmpty())
+            showPreviousData = previous.rows.isNotEmpty() || previous.queue!=null)
     }
     fun close() {
+        stopWork()
+        mutable.value = SpotifyLibraryUiState()
+    }
+    private fun stopWork() {
         version++; identityWatcher?.cancel(); identityWatcher = null
         operation?.cancel(); operation = null; profile = null
-        mutable.value = SpotifyLibraryUiState()
     }
 }

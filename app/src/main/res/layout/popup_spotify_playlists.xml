@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
-    <TextView android:id="@+id/spotifyPlaylistContext" android:layout_width="match_parent" android:layout_height="56dp"
-        android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="16dp"
-        android:maxLines="2" android:ellipsize="end" android:textSize="18sp" android:textStyle="bold" />
+    <LinearLayout android:id="@+id/spotifyBrowserHeader" android:layout_width="match_parent" android:layout_height="56dp" android:orientation="vertical">
+        <TextView android:id="@+id/spotifyPlaylistContext" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="16dp"
+            android:maxLines="2" android:ellipsize="end" android:textSize="18sp" android:textStyle="bold" />
+        <TextView android:id="@+id/spotifyQueueArtist" android:layout_width="match_parent" android:layout_height="20dp"
+            android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="16dp"
+            android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:visibility="gone" />
+    </LinearLayout>
     <TextView android:id="@+id/spotifyPlaylistStatus" android:layout_width="match_parent" android:layout_height="32dp"
         android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="16dp"
         android:maxLines="1" android:ellipsize="end" android:textSize="14sp" />
@@ -11,9 +16,18 @@
         android:layout_height="0dp" android:layout_weight="1" android:paddingStart="8dp" android:paddingEnd="8dp"
         android:scrollbars="vertical" android:overScrollMode="never" />
     <LinearLayout android:id="@+id/spotifyPlaylistActions" android:layout_width="match_parent" android:layout_height="56dp" android:orientation="horizontal">
-        <TextView android:id="@+id/spotifyPlaylistRefresh" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
-            android:gravity="center" android:text="@string/spotify_refresh" android:textSize="16sp" android:background="?attr/selectableItemBackground" />
-        <TextView android:id="@+id/spotifyPlaylistClose" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
-            android:gravity="center" android:text="@string/spotify_close" android:textSize="16sp" android:background="?attr/selectableItemBackground" />
+        <TextView android:id="@+id/spotifyLibraryTab" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:text="@string/spotify_library_tab" android:textSize="16sp" />
+        <TextView android:id="@+id/spotifyQueueTab" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:text="@string/spotify_queue_tab" android:textSize="16sp" />
+        <ImageButton android:id="@+id/spotifyQueueNext" android:layout_width="48dp" android:layout_height="match_parent"
+            android:padding="12dp" android:src="@drawable/ic_radio_next" android:contentDescription="@string/spotify_queue_next"
+            android:background="?attr/selectableItemBackground" android:visibility="gone" />
+        <ImageButton android:id="@+id/spotifyPlaylistRefresh" android:layout_width="48dp" android:layout_height="match_parent"
+            android:padding="12dp" android:src="@drawable/ic_spotify_refresh" android:contentDescription="@string/spotify_refresh"
+            android:background="?attr/selectableItemBackground" />
+        <ImageButton android:id="@+id/spotifyPlaylistClose" android:layout_width="48dp" android:layout_height="match_parent"
+            android:padding="12dp" android:src="@drawable/ic_close" android:contentDescription="@string/spotify_close"
+            android:background="?attr/selectableItemBackground" />
     </LinearLayout>
 </LinearLayout>

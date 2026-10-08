@@ -55,6 +55,145 @@ class HomeSpotifyLibraryRenderingTest {
     })
     @Test fun classicDropdownRendersAndCancelsAcrossLightAndDark() = check(false)
     @Test fun cardDropdownRendersAndCancelsAcrossLightAndDark() = check(true)
+    @Test fun queueTabIsAvailableInTheExistingPanel() {
+        val activity=instrumentation.startActivitySync(Intent(instrumentation.targetContext,DiagnosticTestActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
+        lateinit var controller:HomeSpotifyLibraryController
+        try {
+            instrumentation.runOnMainSync {
+                val root=LayoutInflater.from(activity).inflate(R.layout.activity_home_card,null)
+                activity.setContentView(root)
+                val views=HomeViews().apply { btnSpotifyPlaylists=root.findViewById(R.id.btnSpotifyPlaylists) }
+                val accounts=accounts()
+                val model=HomeSpotifyLibraryModel(activity.lifecycleScope,SpotifyLibraryRepository(accounts,Gateway()),accounts)
+                controller=HomeSpotifyLibraryController(activity,activity.lifecycleScope,views,{"PAPA"},SpotifyPopupDirection.LEFT,{model},{"Dark"})
+                controller.bind(); controller.onEnvironmentChanged("PAPA","com.spotify.music")
+                DrivingActionSignals.updateVehicle(0,SystemClock.elapsedRealtime()); DrivingActionSignals.updateGps(0,SystemClock.elapsedRealtime())
+            }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync { activity.findViewById<View>(R.id.btnSpotifyPlaylists).performClick() }
+            instrumentation.waitForIdleSync()
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("Cola"))
+                .check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+        } finally { instrumentation.runOnMainSync { controller.destroy(); activity.finish() } }
+    }
+    @Test fun classicQueueRendersRefreshesSkipsAndCloses() = checkQueue(false)
+    @Test fun cardQueueRendersRefreshesSkipsAndCloses() = checkQueue(true)
+    private fun checkQueue(card:Boolean) {
+        val activity=instrumentation.startActivitySync(Intent(instrumentation.targetContext,DiagnosticTestActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
+        try {
+            for(theme in listOf("Light","Dark","Sky Glass")) {
+                val gateway=Gateway(); val accounts=accounts()
+                lateinit var controller:HomeSpotifyLibraryController
+                lateinit var model:HomeSpotifyLibraryModel
+                lateinit var access:View
+                instrumentation.runOnMainSync {
+                    val root=LayoutInflater.from(activity).inflate(if(card) R.layout.activity_home_card else R.layout.activity_home,null)
+                    activity.setContentView(root)
+                    val views=HomeViews().apply { btnSpotifyPlaylists=root.findViewById(R.id.btnSpotifyPlaylists) }
+                    access=views.btnSpotifyPlaylists!!
+                    model=HomeSpotifyLibraryModel(activity.lifecycleScope,SpotifyLibraryRepository(accounts,gateway),accounts)
+                    controller=HomeSpotifyLibraryController(activity,activity.lifecycleScope,views,{"PAPA"},
+                        if(card) SpotifyPopupDirection.LEFT else SpotifyPopupDirection.BELOW,{model},{theme})
+                    controller.bind(); controller.onEnvironmentChanged("PAPA","com.spotify.music")
+                    DrivingActionSignals.updateVehicle(0,SystemClock.elapsedRealtime()); DrivingActionSignals.updateGps(0,SystemClock.elapsedRealtime())
+                }
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync { access.performClick() }
+                instrumentation.waitForIdleSync()
+                var folderWidth=0; var folderHeight=0
+                fun popup()=controller.javaClass.getDeclaredField("popup").apply { isAccessible=true }.get(controller) as android.widget.PopupWindow
+                instrumentation.runOnMainSync {
+                    assertEquals(0,gateway.queueCalls); folderWidth=popup().contentView.width; folderHeight=popup().contentView.height
+                }
+                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyQueueTab))
+                    .perform(androidx.test.espresso.action.ViewActions.click())
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync {
+                    assertEquals(1,gateway.queueCalls); assertEquals(SpotifyLibraryTab.QUEUE,model.state.value.tab)
+                    val content=popup().contentView
+                    assertTrue(content.width<folderWidth); assertTrue(content.height<folderHeight)
+                    assertEquals("Sonando: Suena ahora",content.findViewById<android.widget.TextView>(R.id.spotifyPlaylistContext).text.toString())
+                    assertEquals("Artista actual",content.findViewById<android.widget.TextView>(R.id.spotifyQueueArtist).text.toString())
+                    val list=content.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows)
+                    assertTrue(list.layoutManager is androidx.recyclerview.widget.LinearLayoutManager)
+                    val item=list.findViewHolderForAdapterPosition(0)!!.itemView
+                    val title=item.findViewById<android.widget.TextView>(R.id.spotifyQueueTitle)
+                    val artist=item.findViewById<android.widget.TextView>(R.id.spotifyQueueSubtitle)
+                    val surface=com.ruben.launcherruby.core.theme.ThemeManager.getThemeColors(theme).primary
+                    assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(title.currentTextColor,surface)>=7)
+                    assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(artist.currentTextColor,surface)>=4.5)
+                    assertTrue(artist.bottom<=item.height); assertTrue(content.findViewById<View>(R.id.spotifyQueueTab).isSelected)
+                    for(id in listOf(R.id.spotifyLibraryTab,R.id.spotifyQueueTab,R.id.spotifyPlaylistRefresh,R.id.spotifyPlaylistClose,R.id.spotifyQueueNext)) {
+                        val target=content.findViewById<View>(id)
+                        assertTrue(target.width>=48*activity.resources.displayMetrics.density)
+                        assertTrue(target.height>=48*activity.resources.displayMetrics.density)
+                    }
+                    val name="spotify-queue-${if(card)"card" else "classic"}-${theme.replace(' ','_')}.png"
+                    val image=android.graphics.Bitmap.createBitmap(content.width,content.height,android.graphics.Bitmap.Config.ARGB_8888)
+                    try {
+                        content.draw(android.graphics.Canvas(image))
+                        java.io.FileOutputStream(java.io.File(activity.externalCacheDir,name)).use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+                    } finally { image.recycle() }
+                }
+                val snapshot="spotify-queue-${if(card)"card" else "classic"}-${theme.replace(' ','_')}.png"
+                // UiAutomation executes argv directly; these fixture paths have no spaces.
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(
+                    "cp ${activity.externalCacheDir!!.absolutePath}/$snapshot /sdcard/Download/$snapshot")).use { it.readBytes() }
+                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyPlaylistRows))
+                    .perform(androidx.test.espresso.action.ViewActions.swipeUp())
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync { assertEquals(1,gateway.queueCalls) }
+                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyPlaylistRefresh))
+                    .perform(androidx.test.espresso.action.ViewActions.click())
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync {
+                    assertEquals(2,gateway.queueCalls); gateway.skipGate=kotlinx.coroutines.CompletableDeferred()
+                    val next=popup().contentView.findViewById<View>(R.id.spotifyQueueNext)
+                    next.performClick(); next.performClick()
+                }
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync { assertEquals(1,gateway.skips); gateway.skipGate!!.complete(Unit) }
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync { assertEquals(3,gateway.queueCalls); assertTrue(model.state.value.skipAccepted) }
+                instrumentation.runOnMainSync { gateway.queueFailure=SpotifyRequestException(SpotifyFailure.NETWORK) }
+                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyPlaylistRefresh))
+                    .perform(androidx.test.espresso.action.ViewActions.click())
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync {
+                    assertEquals(4,gateway.queueCalls); assertEquals(1,gateway.skips)
+                    val content=popup().contentView
+                    assertTrue(content.findViewById<android.widget.TextView>(R.id.spotifyPlaylistContext).text.toString().startsWith("Última lectura:"))
+                    assertFalse(content.findViewById<View>(R.id.spotifyQueueNext).isEnabled)
+                    gateway.queueFailure=null
+                }
+                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyPlaylistRefresh))
+                    .perform(androidx.test.espresso.action.ViewActions.click())
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync { assertEquals(5,gateway.queueCalls); assertEquals(1,gateway.skips); assertFalse(model.state.value.showPreviousData) }
+                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyLibraryTab))
+                    .perform(androidx.test.espresso.action.ViewActions.click())
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync {
+                    assertEquals(5,gateway.queueCalls); assertEquals(SpotifyLibraryTab.PLAYLISTS,model.state.value.tab)
+                    assertEquals(folderWidth,popup().contentView.width); assertEquals(folderHeight,popup().contentView.height)
+                }
+                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyQueueTab))
+                    .perform(androidx.test.espresso.action.ViewActions.click())
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync { controller.onPause(); assertFalse(model.state.value.visible) }
+                instrumentation.runOnMainSync { access.performClick() }
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync {
+                    DrivingActionSignals.updateVehicle(30,SystemClock.elapsedRealtime()); controller.onDrivingStateChanged()
+                    assertFalse(model.state.value.visible); DrivingActionSignals.updateVehicle(0,SystemClock.elapsedRealtime())
+                    controller.onEnvironmentChanged("PAPA","com.vradio.app"); assertEquals(View.GONE,access.visibility)
+                    controller.destroy()
+                }
+            }
+        } finally { instrumentation.runOnMainSync { activity.finish() } }
+    }
     @Test fun playlistAccessDoesNotOverlapArtworkInNarrowCard() {
         val activity=instrumentation.startActivitySync(Intent(instrumentation.targetContext,DiagnosticTestActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity

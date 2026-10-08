@@ -7,19 +7,22 @@ internal enum class SpotifyPopupDirection { LEFT, BELOW }
 internal data class SpotifyPopupBounds(val x: Int, val y: Int, val width: Int, val height: Int, val visibleRowCount: Int,
     val compact: Boolean = false)
 internal object SpotifyPopupGeometry {
-    fun calculate(anchor: SpotifyPopupRect, viewport: SpotifyPopupRect, direction: SpotifyPopupDirection, density: Float): SpotifyPopupBounds? {
+    fun calculate(anchor: SpotifyPopupRect, viewport: SpotifyPopupRect, direction: SpotifyPopupDirection, density: Float,
+        tab: SpotifyLibraryTab = SpotifyLibraryTab.PLAYLISTS): SpotifyPopupBounds? {
         if (!density.isFinite() || density <= 0) return null
         fun dp(value: Int) = (value * density).roundToInt()
         val margin=dp(16); val gap=dp(8)
         val left=viewport.left+margin; val right=viewport.right-margin
         val top=viewport.top+margin; val bottom=viewport.bottom-margin
         val availableWidth=if(direction==SpotifyPopupDirection.LEFT) minOf(anchor.left-gap,right)-left else right-left
-        val width=minOf(dp(440),availableWidth)
+        val queue=tab==SpotifyLibraryTab.QUEUE
+        val width=minOf(dp(if(queue) 400 else 440),availableWidth)
         // Below never silently flips above, and left never silently becomes below.
         val availableHeight=if(direction==SpotifyPopupDirection.BELOW) bottom-maxOf(anchor.bottom+gap,top) else bottom-top
-        val compact=availableHeight<dp(368)
-        val row=dp(if(compact) 92 else 112); val fixed=dp(if(compact) 116 else 144)
-        val rows=((availableHeight-fixed)/row).coerceAtMost(3)
+        val compact=availableHeight<dp(if(queue) 312 else 368)
+        val row=dp(if(queue) 56 else if(compact) 92 else 112); val fixed=dp(if(compact) 116 else 144)
+        val maxRows=if(queue && availableHeight>=dp(480)) 4 else 3
+        val rows=((availableHeight-fixed)/row).coerceAtMost(maxRows)
         if (width < dp(312) || rows<2) return null
         val height=fixed+rows*row
         val x=if(direction==SpotifyPopupDirection.LEFT) minOf(anchor.left-gap,right)-width else (anchor.right-width).coerceIn(left,right-width)
