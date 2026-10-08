@@ -65,4 +65,42 @@ class SpotifyApiClientTest {
         t.code=404
         try { client.play("fake","1111111111111111111111"); fail() } catch(e:SpotifyRequestException) { assertEquals(SpotifyFailure.NO_ACTIVE_DEVICE,e.failure) }
     }
+    @Test fun queuePreservesDuplicatesMissingSlotsAndPodcastMetadata() = runBlocking {
+        val t=Transport(body="""{"currently_playing":{"type":"track","name":"Actual","artists":[{"name":"Uno"},{"name":"Dos"}]},
+            "queue":[{"type":"track","name":"Repetida","artists":[{"name":"Artista"}]},
+            {"type":"track","name":"Repetida","artists":[{"name":"Artista"}]},
+            {"type":"episode","name":"Episodio","show":{"name":"Mi podcast"}},null,{"type":"future"},
+            {"type":"track","name":"Sin artista","artists":[{"name":null}]}]}""")
+        val queue=SpotifyApiClient(SpotifyHttpClient(t)).queue("fake")
+        assertEquals("Actual",queue.current!!.title); assertEquals("Uno, Dos",queue.current!!.subtitle)
+        assertEquals(6,queue.upcoming.size); assertEquals("Repetida",queue.upcoming[0]!!.title)
+        assertEquals("Repetida",queue.upcoming[1]!!.title); assertEquals("Mi podcast",queue.upcoming[2]!!.subtitle)
+        assertNull(queue.upcoming[3]); assertNull(queue.upcoming[4])
+        assertEquals("Artista no disponible",queue.upcoming[5]!!.subtitle)
+        assertEquals("GET",t.requests.single().method); assertEquals("/v1/me/player/queue",t.requests.single().url.encodedPath)
+        assertNull(t.requests.single().url.query)
+    }
+    @Test fun emptyQueueRemainsSuccessfulAndMalformedQueueRemainsAnError() = runBlocking {
+        val t=Transport(body="""{"currently_playing":null,"queue":[]}"""); val client=SpotifyApiClient(SpotifyHttpClient(t))
+        val queue=client.queue("fake"); assertNull(queue.current); assertTrue(queue.upcoming.isEmpty())
+        for(payload in listOf("{}","""{"currently_playing":null,"queue":{}}""",
+            """{"currently_playing":{"type":"track"},"queue":[]}""",
+            """{"currently_playing":{"type":"track","name":null},"queue":[]}""")) {
+            t.body=payload
+            try { client.queue("fake"); fail("malformed queue accepted") }
+            catch(e:SpotifyRequestException) { assertEquals(SpotifyFailure.INVALID_RESPONSE,e.failure) }
+        }
+    }
+    @Test fun skipNextTargetsActiveDeviceAndDoesNotRetryFailedCommand() = runBlocking {
+        val t=Transport(204); val client=SpotifyApiClient(SpotifyHttpClient(t)); client.skipNext("fake")
+        val request=t.requests.single(); assertEquals("POST",request.method)
+        assertEquals("/v1/me/player/next",request.url.encodedPath); assertNull(request.url.query)
+        assertEquals(0,request.body!!.contentLength())
+        t.code=503
+        try { client.skipNext("fake"); fail() } catch(e:SpotifyRequestException) { assertEquals(SpotifyFailure.NETWORK,e.failure) }
+        assertEquals(2,t.requests.size)
+        t.code=404
+        try { client.skipNext("fake"); fail() } catch(e:SpotifyRequestException) { assertEquals(SpotifyFailure.NO_ACTIVE_DEVICE,e.failure) }
+        assertEquals(3,t.requests.size)
+    }
 }

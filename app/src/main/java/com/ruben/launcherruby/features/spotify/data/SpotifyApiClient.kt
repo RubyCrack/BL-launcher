@@ -51,6 +51,31 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
         val response = http.execute(builder(accessToken, "/me/player/play").put(payload.toRequestBody("application/json".toMediaType())).build())
         if (response.status != 204) throw failure(response, playing = true)
     }
+    override suspend fun queue(accessToken: String): SpotifyQueue = withContext(Dispatchers.IO) {
+        parse {
+            val json=JSONObject(body(request(accessToken,"/me/player/queue")))
+            require(json.has("currently_playing"))
+            val items=json.getJSONArray("queue")
+            SpotifyQueue(if(json.isNull("currently_playing")) null else queueItem(json.getJSONObject("currently_playing")),
+                (0 until items.length()).map { if(items.isNull(it)) null else queueItem(items.getJSONObject(it)) })
+        }
+    }
+    override suspend fun skipNext(accessToken: String) = withContext(Dispatchers.IO) {
+        val response=http.execute(builder(accessToken,"/me/player/next").post("".toRequestBody(null)).build())
+        if(response.status!=204) throw failure(response,playing=true)
+    }
+    private fun queueItem(item: JSONObject): SpotifyQueueItem? {
+        val type=item.getString("type")
+        if(type!="track" && type!="episode") return null
+        val rawTitle=item.get("name"); require(rawTitle is String)
+        val title=cleanText(rawTitle).ifBlank { "Sin título" }
+        val subtitle=if(type=="episode") cleanText((item.optJSONObject("show")?.opt("name") as? String).orEmpty()).ifBlank { "Podcast" }
+            else item.optJSONArray("artists")?.let { artists ->
+                cleanText((0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.opt("name") as? String }
+                    .filter { it.isNotBlank() }.joinToString(", "))
+            }.orEmpty().ifBlank { "Artista no disponible" }
+        return SpotifyQueueItem(title,subtitle)
+    }
     private fun builder(token: String, path: String) = Request.Builder().url("https://api.spotify.com/v1$path")
         .header("Authorization", "Bearer $token").header("Accept", "application/json")
     private suspend fun request(token: String, path: String) = http.execute(builder(token, path).build())
@@ -66,7 +91,8 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
         else -> SpotifyFailure.NETWORK
     }, response.retryAfterSeconds)
     private fun id(value: String): String = value.also { require(it.matches(Regex("[A-Za-z0-9]{22}"))) }
-    private fun name(value: String) = value.take(300).replace(Regex("[\\p{Cntrl}]"), " ").ifBlank { "Playlist" }
+    private fun cleanText(value: String) = value.take(300).replace(Regex("[\\p{Cntrl}]"), " ")
+    private fun name(value: String) = cleanText(value).ifBlank { "Playlist" }
     private fun integer(json: JSONObject, key: String): Int {
         val raw = json.get(key) as? Number ?: error("integer expected")
         return raw.toInt().also { require(it >= 0 && raw.toDouble() == it.toDouble()) }

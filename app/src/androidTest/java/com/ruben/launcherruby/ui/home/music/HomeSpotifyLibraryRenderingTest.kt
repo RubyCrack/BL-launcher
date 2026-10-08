@@ -25,6 +25,11 @@ class HomeSpotifyLibraryRenderingTest {
     private class Gateway : SpotifyLibraryGateway {
         var reads=0; var plays=0
         val offsets=mutableListOf<Int>()
+        var queueCalls=0; var skips=0
+        var skipGate:kotlinx.coroutines.CompletableDeferred<Unit>?=null
+        var queueFailure:SpotifyRequestException?=null
+        var queueValue=SpotifyQueue(SpotifyQueueItem("Suena ahora","Artista actual"),
+            (1..12).map { SpotifyQueueItem("Canción $it · Título muy largo para comprobar el ajuste","Artista $it") })
         override suspend fun playlists(accessToken:String,offset:Int):SpotifyPlaylistPage {
             reads++; offsets+=offset
             return SpotifyPlaylistPage(offset,43,(offset until minOf(offset+20,43)).map {
@@ -34,6 +39,10 @@ class HomeSpotifyLibraryRenderingTest {
         override suspend fun playback(accessToken:String):SpotifyPlaybackContext { reads++; return SpotifyPlaybackContext(true,true,"0000000000000000000000") }
         override suspend fun playlistName(accessToken:String,playlistId:String):String { reads++; return "Mi playlist actual" }
         override suspend fun play(accessToken:String,playlistId:String) { plays++ }
+        override suspend fun queue(accessToken:String):SpotifyQueue { queueCalls++; queueFailure?.let { throw it }; return queueValue }
+        override suspend fun skipNext(accessToken:String) {
+            skips++; skipGate?.await(); queueValue=SpotifyQueue(queueValue.upcoming.firstOrNull(),queueValue.upcoming.drop(1))
+        }
     }
     private fun accounts() = SpotifyAccountRepository(object : SpotifyCredentialStore {
         override suspend fun read(profileId:String)=SpotifyCredentials("fake","refresh",SpotifyConfig.SCOPES.split(' ').toSet(),Long.MAX_VALUE)

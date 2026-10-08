@@ -14,6 +14,10 @@ class SpotifyLibraryRepositoryTest {
         var playbackFailure: SpotifyRequestException? = null
         var nameFailure: SpotifyRequestException? = null
         var playGate: CompletableDeferred<Unit>? = null
+        var queueCalls=0; var skips=0
+        var queueValue=SpotifyQueue(SpotifyQueueItem("Actual","Artista"),listOf(SpotifyQueueItem("Siguiente","Artista")))
+        var queueGate: CompletableDeferred<Unit>? = null; var skipGate: CompletableDeferred<Unit>? = null
+        var queueFailure: SpotifyRequestException? = null; var skipFailure: SpotifyRequestException? = null
         override suspend fun playlists(accessToken: String, offset: Int): SpotifyPlaylistPage {
             offsets += offset; gate?.await(); failure?.let { throw it }
             return SpotifyPlaylistPage(offset, 100, (offset until offset + 20).map { SpotifyPlaylist(it.toString().padStart(22, '0'), "Playlist $it") }, offset < 80)
@@ -21,6 +25,10 @@ class SpotifyLibraryRepositoryTest {
         override suspend fun playback(accessToken: String): SpotifyPlaybackContext { playbackCalls++; playbackFailure?.let { throw it }; return context }
         override suspend fun playlistName(accessToken: String, playlistId: String): String { names++; nameFailure?.let { throw it }; return "Outside page" }
         override suspend fun play(accessToken: String, playlistId: String) { plays++; playGate?.await() }
+        override suspend fun queue(accessToken: String): SpotifyQueue {
+            queueCalls++; queueGate?.await(); queueFailure?.let { throw it }; return queueValue
+        }
+        override suspend fun skipNext(accessToken: String) { skips++; skipGate?.await(); skipFailure?.let { throw it } }
     }
     internal fun accounts(scopes: String = SpotifyConfig.SCOPES, connected: Boolean = true): SpotifyAccountRepository = SpotifyAccountRepository(object : SpotifyCredentialStore {
         override suspend fun read(profileId: String) = if (connected) SpotifyCredentials("fake", "refresh", scopes.split(' ').toSet(), Long.MAX_VALUE) else null
@@ -57,5 +65,24 @@ class SpotifyLibraryRepositoryTest {
         val read = async { repo.page("PAPA", 0) }; yield(); account.invalidatePending("PAPA"); gateway.gate!!.complete(Unit)
         try { read.await(); fail("old data accepted") } catch (_: CancellationException) { }
         repo.page("PAPA", 0); assertEquals(listOf(0,0), gateway.offsets)
+    }
+    @Test fun queueCacheIsShortLivedProfileScopedAndRefreshable() = runBlocking {
+        var now=0L; val gateway=Gateway(); val repo=SpotifyLibraryRepository(accounts(),gateway) { now }
+        repo.queue("PAPA"); repo.queue("PAPA"); assertEquals(1,gateway.queueCalls)
+        repo.queue("RUBEN"); assertEquals(2,gateway.queueCalls)
+        now=2000; repo.queue("PAPA"); repo.queue("PAPA",true); assertEquals(4,gateway.queueCalls)
+    }
+    @Test fun playbackCommandsInvalidateCachedQueueAndPlayback() = runBlocking {
+        val gateway=Gateway(); val repo=SpotifyLibraryRepository(accounts(),gateway)
+        repo.queue("PAPA"); repo.playback("PAPA"); repo.skipNext("PAPA")
+        repo.queue("PAPA"); repo.playback("PAPA"); assertEquals(2,gateway.queueCalls); assertEquals(2,gateway.playbackCalls)
+        repo.play("PAPA","1111111111111111111111"); repo.queue("PAPA"); assertEquals(3,gateway.queueCalls)
+    }
+    @Test fun lateQueueCannotEnterTheCacheAfterCredentialChange() = runBlocking {
+        val account=accounts(); val gateway=Gateway().apply { queueGate=CompletableDeferred() }
+        val repo=SpotifyLibraryRepository(account,gateway)
+        val read=async { repo.queue("PAPA") }; yield(); account.invalidatePending("PAPA"); gateway.queueGate!!.complete(Unit)
+        try { read.await(); fail("stale queue cached") } catch(_: CancellationException) { }
+        repo.queue("PAPA"); assertEquals(2,gateway.queueCalls)
     }
 }
