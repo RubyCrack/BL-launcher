@@ -11,6 +11,7 @@ versionCode: 56
 
 - Spotify integrado: conexión de cuenta, selección de playlists y consulta de la cola desde el launcher.
 - Clásico renovado: reloj centrado y ampliado, tarjeta meteorológica independiente y panel de autonomía y consumo.
+- Rediseño multimedia en Card y Classic: metadatos situados bajo la carátula en Card, carátula y tipografías ampliadas en Classic, y fondo con paleta estática.
 - Menos trabajo gráfico innecesario: suspensión de animaciones y actualizaciones en superficies ocultas o inactivas.
 - Mapa configurable: opción para desactivar el mapa en Card y comparar su impacto en el rendimiento.
 - Zoom dinámico beta: elección entre zoom adaptativo y seguimiento con zoom fijo y cámara plana.
@@ -37,6 +38,12 @@ versionCode: 56
 
 ### Reproducción y presentación
 
+- **Added:** Opción de fondo con paleta estática de carátula en Ajustes → Funciones → Música, permitiendo proyectar los acentos cromáticos del álbum sin animaciones ni sobrecoste de GPU.
+- **Improved:** Reorganización ergonómica del panel musical en Card (`CardMusicPanelLayout`), situando el título, artista y pista siguiente limpiamente debajo de la carátula.
+- **Improved:** Escalado ergonómico de la tarjeta musical en Classic: carátula ampliada a 84 dp, título a 27 sp, artista a 18 sp, pista siguiente a 16 sp, selector de app a 54 dp y ondas de radio a 52 dp.
+- **Fixed:** Suavizado del fondo de carátula (`MusicBackdropSoftBlur`) sin bandas de contraste ni halo parásito, sustituyendo el procesado complejo por un filtro ligero y eficiente.
+- **Fixed:** Las ondas del sintonizador de radio respetan la política de movimiento ambiental y las compuertas térmicas del SoC.
+- **Fixed:** Separación ergonómica entre la pista siguiente y la barra de progreso en Classic para prevenir pulsaciones accidentales al buscar en la canción.
 - **Fixed:** Mejoras del relevo entre sesiones multimedia, especialmente al pasar de VRadio a Spotify.
 - **Added:** Reconocimiento de VRadio como fuente de radio online.
 - **Improved:** Controles de emisora más grandes y ecualizador mejor colocado en Card y Classic.
@@ -56,6 +63,7 @@ versionCode: 56
 - **Added:** Tarjeta meteorológica independiente.
 - **Improved:** Franja inferior organizada en tarjetas de conectividad/vehículo, meteorología y ruta segura.
 - **Improved:** Temperatura e icono meteorológico ampliados, acompañados de ciudad, estado atmosférico y origen de los datos.
+- **Improved:** Escalado de la tarjeta musical integrada, con carátula, controles, ondas y textos agrandados para lectura cómoda y sin distracciones.
 - **Added:** Panel de autonomía y consumo instantáneo junto a los indicadores de conectividad.
 - **Added:** Información contextual sobre el origen y la disponibilidad del consumo.
 - **Fixed:** El mini ecualizador respeta la configuración de movimiento y el presupuesto térmico.
@@ -143,6 +151,7 @@ Estas modificaciones reducen determinadas fuentes de trabajo innecesario. No con
 
 ## 🎨 Gráficos, memoria y recursos
 
+- **Fixed:** Eliminación del halo luminoso en la punta de la aguja del tacómetro angular (`AngularTachoView`) cuando los efectos de neón están desactivados.
 - **Fixed:** Mejor contabilidad de memoria de la caché de iconos, incluyendo pesos mínimos y protección frente a desbordamientos.
 - **Fixed:** Rechazo de cargas de fondos de pantalla que ya no corresponden a la solicitud vigente.
 - **Fixed:** Suspensión de animaciones de instrumentos ocultos o detenidos.
@@ -154,6 +163,7 @@ Estas modificaciones reducen determinadas fuentes de trabajo innecesario. No con
 ## ⚙️ Ajustes y notificaciones
 
 - **Added:** Tarjeta de cuenta Spotify en Ajustes → Funciones → Música, con acciones para conectar, probar la conexión y desconectar.
+- **Improved:** Reorganización y clarificación de los efectos visuales del salpicadero en Ajustes → Pantalla y Ajustes → Salpicadero, acotando qué efectos aplican a Card, Classic y Performance.
 - **Improved:** Controles de cuenta amplios y logotipo adaptado al tema.
 - **Fixed:** Protección de la conexión de cuenta para realizarla con el vehículo detenido.
 - **Optimized:** Actualización de información de salud únicamente en la subpestaña visible.
@@ -164,7 +174,7 @@ La clasificación de LeakCanary ayuda a interpretar esa retención del sistema; 
 
 ## 🧪 Validación realizada
 
-- **2167 pruebas unitarias:** 0 fallos y 0 errores en la última ejecución.
+- **2173 pruebas unitarias:** 0 fallos y 0 errores en la última ejecución.
 - Compilación verificada de la aplicación debug y del APK de pruebas.
 - **18 ejecuciones instrumentadas del panel Spotify en Android 9**, cubriendo:
   - Card y Classic.
