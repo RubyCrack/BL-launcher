@@ -85,7 +85,7 @@ class HomeClassicDashboardControllerContractTest {
         assertTrue(activity.contains("musicManager.nextTrack.collectLatest"))
         assertTrue(activity.contains("view.visibility = if (text != null) View.VISIBLE else View.GONE"))
         assertTrue(cardLayout.contains("android:id=\"@+id/txtNextTrack\""))
-        assertTrue(cardLayout.contains("app:layout_constraintTop_toBottomOf=\"@id/txtArtistAndAlbum\""))
+        assertTrue(cardLayout.contains("app:layout_constraintBottom_toTopOf=\"@id/cardNextTrackSlot\""))
         assertFalse(cardLayout.contains("PLAYING FROM PLAYLIST"))
         assertFalse(cardLayout.contains("Car Music"))
     }

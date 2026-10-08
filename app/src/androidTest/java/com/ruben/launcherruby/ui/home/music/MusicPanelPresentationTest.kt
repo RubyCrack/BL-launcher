@@ -108,7 +108,11 @@ class MusicPanelPresentationTest {
                         source, cardBinding.musicAlbumBackdrop, HomeMusicBackdropProfile.CARD,
                         requireNotNull(cardViews.musicBackdropForegroundAnchors), density
                     )
-                    assertTrue("Card thumbnail area keeps visible artwork detail", maxChannel(output, 0.50f, 0.30f) > 76)
+                    val parent = cardBinding.musicAlbumBackdrop.parent as android.view.ViewGroup
+                    val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(parent, HomeMusicBackdropProfile.CARD,
+                        requireNotNull(cardViews.musicBackdropForegroundAnchors), density))
+                    val detailY = (requireNotNull(geometry.headerFade).endPx + requireNotNull(geometry.lowerFade).startPx) / 2f / geometry.viewportHeight
+                    assertTrue("Card's measured free band keeps artwork detail", maxChannel(output, 0.50f, detailY) > 76)
                     output.recycle()
                 }
 
