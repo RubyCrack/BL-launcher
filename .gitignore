@@ -58,8 +58,21 @@ local.properties
 /docs/reverse_engineering/
 /PAQUETE_PLAN_OTA_CLAUDE.md
 /docs/GUIA_SOLUCION_CANBUS_Y_MODO_SLEEP.docx
+/docs/performance/
+/docs/investigacion_consumo_*.md
+/docs/telemetria_*.md
+/docs/QA_ANDROID9_RADIO.md
+
+# Release notes and templates (managed on GitHub Releases / distribution repo)
+/docs/release_notes_*.md
+/docs/releases/
+/docs/releases-repo/
+
+# Redundant assets
+/docs/images/BlackBird Design.png
 
 # Ephemeral audit and analysis scripts
 /*.py
 /delete_unused_files.sh
+
 
