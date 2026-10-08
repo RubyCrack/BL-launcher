@@ -60,6 +60,7 @@ class HomeRadioWaveController(
     data class Environment(
         val hostAvailable: Boolean = true,
         val startupMotionAllowed: Boolean = true,
+        val ambientMotionEnabled: Boolean = true,
         val suppressedBySpeed: Boolean = false,
         val reverseActive: Boolean = false
     )
@@ -134,7 +135,7 @@ class HomeRadioWaveController(
     private fun allowsWave(): Boolean {
         if (!resumed) return false
         val current = environment()
-        return current.hostAvailable && current.startupMotionAllowed &&
+        return current.hostAvailable && current.startupMotionAllowed && current.ambientMotionEnabled &&
             !current.reverseActive && !current.suppressedBySpeed &&
             thermalLevel != ThermalLevel.HOT
     }

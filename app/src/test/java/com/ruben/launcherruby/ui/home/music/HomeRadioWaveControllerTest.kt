@@ -9,6 +9,36 @@ import org.junit.Test
 
 class HomeRadioWaveControllerTest {
     @Test
+    fun disabledAmbientMotionDoesNotStartOrRequestAudioPermission() {
+        val port = FakePort().apply {
+            currentState = playingState()
+            waveMode = "reactive"
+            environment = environment.copy(ambientMotionEnabled = false)
+        }
+        HomeRadioWaveController(port) { port.environment }.onResume()
+        assertEquals(listOf("stop", "hide"), port.events)
+        assertFalse(port.started)
+        assertEquals(0, port.permissionChecks)
+        assertEquals(0, port.permissionRequests)
+    }
+
+    @Test
+    fun disablingAmbientMotionStopsRunningCaptureAndLateEventsCannotRestartIt() {
+        val port = FakePort().apply { currentState = playingState() }
+        val controller = HomeRadioWaveController(port) { port.environment }
+        controller.onResume()
+        port.events.clear()
+        port.environment = port.environment.copy(ambientMotionEnabled = false)
+        controller.gestionar(playingState())
+        controller.gestionar(playingState())
+        assertFalse(port.started)
+        assertEquals(listOf("stop", "hide", "stop", "hide"), port.events)
+        port.environment = port.environment.copy(ambientMotionEnabled = true)
+        controller.gestionar(playingState())
+        assertTrue(port.started)
+    }
+
+    @Test
     fun initialManagingAttemptIsDeniedUntilResume() {
         val port = FakePort()
         HomeRadioWaveController(port) { port.environment }

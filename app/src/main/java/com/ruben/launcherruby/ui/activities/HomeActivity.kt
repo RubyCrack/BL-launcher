@@ -637,6 +637,7 @@ class HomeActivity : AppCompatActivity() {
     private fun radioWaveEnvironment(): HomeRadioWaveController.Environment = HomeRadioWaveController.Environment(
         hostAvailable = !isFinishing && !isDestroyed,
         startupMotionAllowed = isStartupMotionAllowed(),
+        ambientMotionEnabled = prefsCache.motion.ambient,
         suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
         reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
     )
