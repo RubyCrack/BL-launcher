@@ -117,6 +117,7 @@ class MusicPanelPresentationTest {
                 val performanceBinding = ActivityHomePerformanceBinding.bind(performanceRoot)
                 val performanceViews = HomeViews()
                 HomePerformanceDashboardController(performanceBinding, performanceViews, TripComputer()).bindShell()
+                performanceBinding.safeRouteViewPerformance.visibility = View.VISIBLE
                 performanceBinding.cruiseMusicStripPerf.visibility = View.VISIBLE
                 performanceBinding.txtTitleCruise.text = "Título de canción excepcionalmente largo para comprobar protección"
                 performanceBinding.txtArtistCruise.text = "Artista largo · álbum largo · metadata"
