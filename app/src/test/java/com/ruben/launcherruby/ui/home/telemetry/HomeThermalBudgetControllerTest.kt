@@ -206,6 +206,26 @@ class HomeThermalBudgetControllerTest {
         assertEquals(0, recorder.refreshCount)
     }
 
+    @Test fun disablingDrivingReductionWithoutSpeedClearsSuppression() {
+        val recorder = Recorder(reduceMotion = true)
+        val controller = recorder.controller()
+        controller.onSpeedChanged(50)
+        recorder.reduceMotion = false
+        controller.onSpeedChanged(null)
+        assertFalse(controller.motionSuppressedBySpeed)
+        assertEquals(1, recorder.restoreCount)
+    }
+
+    @Test fun resumeAfterPreferenceChangeClearsSuppressionWithoutAFreshFix() {
+        val recorder = Recorder(reduceMotion = true)
+        val controller = recorder.controller()
+        controller.onSpeedChanged(50)
+        recorder.reduceMotion = false
+        controller.reaplicar()
+        assertFalse(controller.motionSuppressedBySpeed)
+        assertEquals(1, recorder.restoreCount)
+    }
+
     private class Recorder(
         var thermalLevel: ThermalLevel = ThermalLevel.NORMAL,
         var reverse: Boolean = false,

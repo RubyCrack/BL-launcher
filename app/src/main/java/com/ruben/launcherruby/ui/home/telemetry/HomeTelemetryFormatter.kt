@@ -17,8 +17,11 @@ object HomeTelemetryFormatter {
         if (isKnownTelemetry(rangeKm) && rangeKm >= 0) "$rangeKm km" else "--"
 
     /** Velocidad CAN/OBD. Cero es detenido; null o negativo significa sin muestra válida. */
-    fun formatSpeed(speedKmh: Int?): String =
-        if (speedKmh != null && speedKmh >= 0) speedKmh.toString() else "--"
+    fun formatSpeed(speedKmh: Int?, inKm: Boolean = true): String =
+        if (speedKmh == null || speedKmh < 0) "--"
+        else (if (inKm) speedKmh else kotlin.math.round(speedKmh / 1.609344).toInt()).toString()
+
+    fun speedUnit(inKm: Boolean): String = if (inKm) "km/h" else "mph"
 
     /** Distancia del ordenador de viaje (TripComputer), en km con 1 decimal. */
     fun formatTripDistance(km: Double): String =

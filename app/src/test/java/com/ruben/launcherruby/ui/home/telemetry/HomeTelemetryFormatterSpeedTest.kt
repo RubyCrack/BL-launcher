@@ -20,4 +20,12 @@ class HomeTelemetryFormatterSpeedTest {
     fun movingSpeedRendersValue() {
         assertEquals("72", HomeTelemetryFormatter.formatSpeed(72))
     }
+
+    @Test
+    fun mphConversionRoundsMathematically() {
+        assertEquals("31", HomeTelemetryFormatter.formatSpeed(50, false))
+        assertEquals("56", HomeTelemetryFormatter.formatSpeed(90, false))
+        assertEquals("75", HomeTelemetryFormatter.formatSpeed(120, false))
+        assertEquals("112", HomeTelemetryFormatter.formatSpeed(180, false))
+    }
 }

@@ -7,7 +7,14 @@ import com.ruben.launcherruby.core.thermal.ThermalLevel
 data class GpsSpeedSnapshot(
     val lastFixAtMs: Long,
     val speedKmh: Int
-)
+) {
+    companion object {
+        fun from(speedMps: Float?, sampledAtMs: Long): GpsSpeedSnapshot =
+            if (speedMps != null && speedMps.isFinite() && speedMps >= 0 && sampledAtMs > 0L) {
+                GpsSpeedSnapshot(sampledAtMs, (speedMps * 3.6f).toInt())
+            } else GpsSpeedSnapshot(0L, -1)
+    }
+}
 
 /**
  * Presupuesto térmico y de movimiento de Home, extraído de HomeActivity (refactor
@@ -69,6 +76,10 @@ class HomeThermalBudgetController(
     /** Reaplica el presupuesto con el nivel actual del bus (onResume de Home). */
     fun reaplicar() {
         level = currentThermalLevel()
+        if (!reduceMotionWhileDriving()) {
+            motionSuppressedBySpeed = false
+            lastSpeedMotionSuppression = false
+        }
         aplicarPresupuesto(level)
     }
 
@@ -82,10 +93,10 @@ class HomeThermalBudgetController(
         // Cero telemétrico es una muestra válida de vehículo detenido. Solo se consulta GPS
         // cuando la fuente CAN/OBD está ausente; si tampoco hay fix reciente, se conserva la
         // decisión anterior para no reactivar decoraciones tras una pérdida de señal.
-        val speedForHmi = telemetrySpeedKmh?.takeIf { it >= 0 } ?: run {
+        val speedForHmi = if (!reduceMotionWhileDriving()) 0 else telemetrySpeedKmh?.takeIf { it >= 0 } ?: run {
             val gps = currentGpsSpeed()
             val gpsFresca = gps.lastFixAtMs > 0L &&
-                elapsedRealtimeMs() - gps.lastFixAtMs < GPS_SPEED_TTL_MS
+                elapsedRealtimeMs() - gps.lastFixAtMs in 0 until GPS_SPEED_TTL_MS
             gps.speedKmh.takeIf { gpsFresca && it >= 0 }
         }
         if (speedForHmi == null) return
@@ -96,7 +107,7 @@ class HomeThermalBudgetController(
         // when its speed decision changes; explicit thermal/resume reapply stays independent.
         if (motionSuppressedBySpeed == lastSpeedMotionSuppression) return
         lastSpeedMotionSuppression = motionSuppressedBySpeed
-        if (motionSuppressedBySpeed) {
+        if (motionSuppressedBySpeed || level == ThermalLevel.HOT || isReverseActive()) {
             calmarDecoraciones()
         } else {
             restaurarPreferenciaMovimiento()
