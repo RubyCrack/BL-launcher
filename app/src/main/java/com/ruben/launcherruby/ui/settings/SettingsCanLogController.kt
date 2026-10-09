@@ -15,11 +15,17 @@ import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.diagnostics.crash.LeakTraceStore
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.system.JancarSystemClient
+import com.ruben.launcherruby.hardware.jancar.system.captureOemLogcatFor
+import com.ruben.launcherruby.hardware.jancar.system.OemCaptureResult
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -40,6 +46,7 @@ class SettingsCanLogController(
     private val requestExportDiagnosticsWithPermission: () -> Unit,
     private val requestOemLogcatWithPermission: () -> Unit
 ) {
+    private var destinationJob: Job? = null
 
     fun bind(tabBinding: TabGeneralHealthBinding) {
         // Toggle de 3 estados (claude_proposal 2026-06-26): Ninguno → CAN → FPS → Ninguno.
@@ -71,24 +78,29 @@ class SettingsCanLogController(
             chooseFolder()
         }
         tabBinding.btnDefaultCanLogFolder.setOnClickListener {
-            CanBusDiagnosticLogger.useDefaultExportFolder(context)
+            DiagnosticLogStorage.useDefaultExportFolder(context)
+            refreshExportDestination(tabBinding)
             updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
         }
         tabBinding.btnCaptureOemLogcat.setOnClickListener {
-            if (CanBusDiagnosticLogger.requiresLegacyWritePermission(context)) {
-                requestOemLogcatWithPermission()
-            } else {
-                captureOemLogcat()
+            lifecycleScope.launch {
+                if (DiagnosticLogStorage.requiresLegacyWritePermission(context)) {
+                    requestOemLogcatWithPermission()
+                } else {
+                    captureOemLogcat()
+                }
             }
         }
         tabBinding.btnExportDiagnostics.setOnClickListener {
-            // FIX-EXPORT-PERMISSION: en API 28 sin carpeta SAF, exportLegacy exige
-            // WRITE_EXTERNAL_STORAGE. El botón de parar CAN ya pedía el permiso; este
-            // exportaba directo y fallaba siempre con "Falta permiso de escritura".
-            if (CanBusDiagnosticLogger.requiresLegacyWritePermission(context)) {
-                requestExportDiagnosticsWithPermission()
-            } else {
-                exportDiagnostics()
+            lifecycleScope.launch {
+                // FIX-EXPORT-PERMISSION: en API 28 sin carpeta SAF, exportLegacy exige
+                // WRITE_EXTERNAL_STORAGE. El botón de parar CAN ya pedía el permiso; este
+                // exportaba directo y fallaba siempre con "Falta permiso de escritura".
+                if (DiagnosticLogStorage.requiresLegacyWritePermission(context)) {
+                    requestExportDiagnosticsWithPermission()
+                } else {
+                    exportDiagnostics()
+                }
             }
         }
         // Debug: simula una llamada para previsualizar la phone card en Home sin que llame nadie.
@@ -107,6 +119,7 @@ class SettingsCanLogController(
             prefs.edit().putBoolean(Prefs.Key.AUTO_START_CAN_LOG, isChecked).apply()
         }
 
+        refreshExportDestination(tabBinding)
         updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
     }
 
@@ -117,11 +130,23 @@ class SettingsCanLogController(
      * en ese caso se delega en la parada con permiso y el FPS se arranca con otro toque.
      */
     private fun handoffCanToFps() {
-        if (CanBusDiagnosticLogger.requiresLegacyWritePermission(context)) {
-            requestStopWithPermission()
-            return
+        lifecycleScope.launch {
+            if (DiagnosticRecordingTransitions.request(context, RecordingTransitionCoordinator.Target.FPS) ==
+                RecordingTransitionCoordinator.Result.REQUEST_PERMISSION) {
+                DiagnosticRecordingTransitions.cancel()
+                requestStopWithPermission()
+            }
         }
-        DiagnosticRecordingTransitions.request(context, RecordingTransitionCoordinator.Target.FPS)
+    }
+
+    private fun refreshExportDestination(tabBinding: TabGeneralHealthBinding) {
+        destinationJob?.cancel()
+        tabBinding.rowCanLogDestination.text = "Destino: comprobando carpeta…"
+        val application = context.applicationContext
+        destinationJob = lifecycleScope.launch {
+            val label = withContext(DispatcherProvider.io) { DiagnosticLogStorage.exportDestinationLabel(application) }
+            tabBinding.rowCanLogDestination.text = "Destino: $label"
+        }
     }
 
     fun updateCanLogState(
@@ -152,8 +177,6 @@ class SettingsCanLogController(
         tabBinding.btnStartCombinedLog.alpha = if (tabBinding.btnStartCombinedLog.isEnabled) ENABLED_ALPHA else DISABLED_ALPHA
         tabBinding.btnStopCanLog.alpha = if (running) ENABLED_ALPHA else DISABLED_ALPHA
         tabBinding.btnStopCanLog.isEnabled = running && combined.phase != CombinedRecordingCoordinator.Phase.STOPPING
-        tabBinding.rowCanLogDestination.text =
-            "Destino: ${CanBusDiagnosticLogger.exportDestinationLabel(context)}"
     }
 
     /** Público: SettingsActivity lo relanza tras conceder el permiso de escritura. */
@@ -180,15 +203,19 @@ class SettingsCanLogController(
             val status = runCatching {
                 val file = withContext(DispatcherProvider.io) { createOemLogcatFile() }
                 AlertUtils.show(context, "Capturando logcat OEM…")
-                val started = startOemLogcat(file.absolutePath)
-                if (!started) return@runCatching "JancarSystem no aceptó la captura logcat"
-                delay(OEM_LOGCAT_CAPTURE_MS)
-                val stopped = stopOemLogcat()
-                delay(OEM_LOGCAT_FLUSH_WAIT_MS)
-                withContext(DispatcherProvider.io) {
-                    exportOemLogcat(file, stopped)
+                when (val result = captureOemLogcatFor(
+                    OEM_LOGCAT_CAPTURE_MS,
+                    start = { startOemLogcat(file.absolutePath) },
+                    stop = { stopOemLogcat() }
+                )) {
+                    OemCaptureResult.REJECTED -> "JancarSystem no aceptó la captura logcat"
+                    OemCaptureResult.STOPPED, OemCaptureResult.STOP_FAILED -> {
+                        delay(OEM_LOGCAT_FLUSH_WAIT_MS)
+                        withContext(DispatcherProvider.io) { exportOemLogcat(file, result) }
+                    }
                 }
             }.getOrElse { error ->
+                if (error is CancellationException) throw error
                 "Error logcat OEM: ${error.message ?: error.javaClass.simpleName}"
             }
             AlertUtils.show(context, status)
@@ -201,7 +228,7 @@ class SettingsCanLogController(
             append(LauncherDiagnostics.buildReport(snapshot, profilePrefs))
             appendLine()
             appendLine("[export]")
-            appendLine("destination=${CanBusDiagnosticLogger.exportDestinationLabel(context)}")
+            appendLine("destination=${DiagnosticLogStorage.exportDestinationLabel(context)}")
         }
     }
 
@@ -214,13 +241,13 @@ class SettingsCanLogController(
         JancarSystemClient.startLogcat(path) { ok -> continuation.resume(ok) }
     }
 
-    private suspend fun stopOemLogcat(): Boolean = suspendCoroutine { continuation ->
-        JancarSystemClient.stopLogcat { ok -> continuation.resume(ok) }
+    private suspend fun stopOemLogcat(): Boolean = suspendCancellableCoroutine { continuation ->
+        JancarSystemClient.stopLogcat { ok -> if (continuation.isActive) continuation.resume(ok) }
     }
 
-    private fun exportOemLogcat(file: File, stopped: Boolean): String {
+    private fun exportOemLogcat(file: File, result: OemCaptureResult): String {
         if (!file.isFile || file.length() <= 0L) {
-            return "Logcat OEM vacío (${if (stopped) "captura detenida" else "stop no aceptado"})"
+            return "Logcat OEM vacío (${if (result == OemCaptureResult.STOPPED) "captura detenida" else "stop no aceptado"})"
         }
         val status = CanBusDiagnosticLogger.exportFileToDestination(context, file)
         return "Logcat OEM: $status"

@@ -4,17 +4,19 @@ import android.content.Context
 import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
 import com.ruben.launcherruby.ui.common.AlertUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CancellationException
 
 /** Application-owned transitions survive Activity recreation without retaining its views. */
 internal object DiagnosticRecordingTransitions {
-    private var appContext: Context? = null
+    private var coordinator: RecordingTransitionCoordinator? = null
     private val mutableState = MutableStateFlow(RecordingTransitionCoordinator.State())
     val state = mutableState.asStateFlow()
     val isBusy: Boolean get() = state.value.busy
-    private val coordinator = RecordingTransitionCoordinator(object : RecordingTransitionCoordinator.Port {
+    private fun createCoordinator(application: Context) = RecordingTransitionCoordinator(object : RecordingTransitionCoordinator.Port {
         override fun snapshot() = RecordingTransitionCoordinator.Snapshot(
             canAccepting = CanBusDiagnosticLogger.isAcceptingEvents,
             canClosing = CanBusDiagnosticLogger.state.value.active && !CanBusDiagnosticLogger.isAcceptingEvents,
@@ -35,17 +37,16 @@ internal object DiagnosticRecordingTransitions {
         }
 
         override fun start(target: RecordingTransitionCoordinator.Target): Boolean {
-            val context = requireNotNull(appContext)
             return when (target) {
-                RecordingTransitionCoordinator.Target.PERFORMANCE -> PerfProbe.start(context)
-                RecordingTransitionCoordinator.Target.FPS -> { FrameMetricsLogger.start(context); FrameMetricsLogger.isActive }
+                RecordingTransitionCoordinator.Target.PERFORMANCE -> PerfProbe.start(application)
+                RecordingTransitionCoordinator.Target.FPS -> { FrameMetricsLogger.start(application); FrameMetricsLogger.isActive }
                 RecordingTransitionCoordinator.Target.STOP_COMBINED -> false
             }
         }
 
         override fun stopCombined() { CombinedDiagnosticRecording.stop() }
         override fun permissionDenied(target: RecordingTransitionCoordinator.Target) {
-            AlertUtils.show(appContext, if (target == RecordingTransitionCoordinator.Target.STOP_COMBINED)
+            AlertUtils.show(application, if (target == RecordingTransitionCoordinator.Target.STOP_COMBINED)
                 "Registro activo: concede permiso o elige una carpeta para guardar"
             else "No se pudo guardar el registro. Usa Elegir carpeta para guardar.")
         }
@@ -56,17 +57,40 @@ internal object DiagnosticRecordingTransitions {
                 target == RecordingTransitionCoordinator.Target.PERFORMANCE -> if (saved) "CAN guardado — registro Performance iniciado" else "CAN con error al guardar — registro Performance iniciado"
                 else -> if (saved) "CAN guardado — midiendo FPS por apartado" else "CAN con error al guardar — midiendo FPS"
             }
-            AlertUtils.show(appContext, message)
+            AlertUtils.show(application, message)
         }
-    }, onState = { mutableState.value = it })
+    }, onState = { next ->
+        if (!next.busy) coordinator = null
+        mutableState.value = next
+    })
 
-    fun request(context: Context, target: RecordingTransitionCoordinator.Target): RecordingTransitionCoordinator.Result {
-        appContext = context.applicationContext
-        return coordinator.request(target, CanBusDiagnosticLogger.requiresLegacyWritePermission(requireNotNull(appContext)))
+    suspend fun request(context: Context, target: RecordingTransitionCoordinator.Target): RecordingTransitionCoordinator.Result {
+        if (isBusy) return RecordingTransitionCoordinator.Result.IGNORED
+        val application = context.applicationContext
+        val operation = createCoordinator(application)
+        coordinator = operation
+        // Reserve the current recording before suspending, so repeated taps cannot change its owner.
+        val result = operation.request(target, needsPermission = true)
+        if (result == RecordingTransitionCoordinator.Result.IGNORED) {
+            coordinator = null
+            return result
+        }
+        try {
+            val needsPermission = DiagnosticLogStorage.requiresLegacyWritePermission(application)
+            if (coordinator !== operation || operation.state.phase != RecordingTransitionCoordinator.Phase.AWAITING_PERMISSION) {
+                return RecordingTransitionCoordinator.Result.IGNORED
+            }
+            if (needsPermission) return RecordingTransitionCoordinator.Result.REQUEST_PERMISSION
+            operation.permissionResult(true)
+            return RecordingTransitionCoordinator.Result.STARTED
+        } catch (cancelled: CancellationException) {
+            if (coordinator === operation) cancel()
+            throw cancelled
+        }
     }
 
-    fun permissionResult(granted: Boolean) = coordinator.permissionResult(granted)
-    fun cancel() = coordinator.cancel()
+    fun permissionResult(granted: Boolean) { coordinator?.permissionResult(granted) }
+    fun cancel() { coordinator?.cancel() }
 
     fun stopPerformance(context: Context) {
         val application = context.applicationContext

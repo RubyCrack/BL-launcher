@@ -16,6 +16,12 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.testing.DiagnosticTestActivity
 import org.junit.After
 import org.junit.Assert.*
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import org.junit.Assume.assumeTrue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -66,13 +72,17 @@ class DiagnosticRecordingTransitionsTest {
 
     @Test fun permissionPendingOperationSurvivesHostRecreationAndStartsPerformanceAfterCanCloses() {
         denyWritePermission = true
+        var result: RecordingTransitionCoordinator.Result? = null
         instrumentation.runOnMainSync {
-            assertEquals(RecordingTransitionCoordinator.Result.REQUEST_PERMISSION,
-                DiagnosticRecordingTransitions.request(context, RecordingTransitionCoordinator.Target.PERFORMANCE))
+            activity.lifecycleScope.launch {
+                result = DiagnosticRecordingTransitions.request(context, RecordingTransitionCoordinator.Target.PERFORMANCE)
+            }
             assertTrue(CanBusDiagnosticLogger.isAcceptingEvents)
             assertFalse(PerfProbe.isActive)
             assertFalse(CombinedDiagnosticRecording.start(context))
         }
+        await { result != null }
+        assertEquals(RecordingTransitionCoordinator.Result.REQUEST_PERMISSION, result)
         recreateHost()
         assertEquals(RecordingTransitionCoordinator.Phase.AWAITING_PERMISSION, DiagnosticRecordingTransitions.state.value.phase)
         denyWritePermission = false
@@ -83,18 +93,70 @@ class DiagnosticRecordingTransitionsTest {
     }
 
     @Test fun fpsHandoffRejectsRepeatedTapAndKeepsOnlyApplicationContext() {
+        var first: RecordingTransitionCoordinator.Result? = null
+        var second: RecordingTransitionCoordinator.Result? = null
         instrumentation.runOnMainSync {
-            assertEquals(RecordingTransitionCoordinator.Result.STARTED,
-                DiagnosticRecordingTransitions.request(activity, RecordingTransitionCoordinator.Target.FPS))
-            assertEquals(RecordingTransitionCoordinator.Result.IGNORED,
-                DiagnosticRecordingTransitions.request(activity, RecordingTransitionCoordinator.Target.FPS))
+            activity.lifecycleScope.launch {
+                first = DiagnosticRecordingTransitions.request(activity, RecordingTransitionCoordinator.Target.FPS)
+            }
+            activity.lifecycleScope.launch {
+                second = DiagnosticRecordingTransitions.request(activity, RecordingTransitionCoordinator.Target.FPS)
+            }
             assertFalse(CombinedDiagnosticRecording.start(context))
-            val field = DiagnosticRecordingTransitions::class.java.getDeclaredField("appContext").apply { isAccessible = true }
-            assertSame(activity.applicationContext, field.get(DiagnosticRecordingTransitions))
+            val operation = DiagnosticRecordingTransitions::class.java.getDeclaredField("coordinator")
+                .apply { isAccessible = true }.get(DiagnosticRecordingTransitions)!!
+            val port = operation.javaClass.getDeclaredField("port").apply { isAccessible = true }.get(operation)
+            val captured = port.javaClass.declaredFields.map { it.apply { isAccessible = true }.get(port) }
+            assertTrue(captured.any { it === activity.applicationContext })
+            assertFalse(captured.any { it === activity })
         }
+        await { first != null && second != null }
+        assertEquals(RecordingTransitionCoordinator.Result.STARTED, first)
+        assertEquals(RecordingTransitionCoordinator.Result.IGNORED, second)
         await { !DiagnosticRecordingTransitions.isBusy && FrameMetricsLogger.isActive }
         assertFalse(CanBusDiagnosticLogger.state.value.active)
         assertFalse(PerfProbe.isActive)
+    }
+
+    @Test fun cancelledOldValidationCannotCancelTheReplacementOperation() {
+        assumeTrue(android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.P)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blockedContext = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun checkPermission(permission: String, pid: Int, uid: Int): Int {
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                return super.checkPermission(permission, pid, uid)
+            }
+        }
+        lateinit var oldRequest: Job
+        var replacement: RecordingTransitionCoordinator.Result? = null
+        denyWritePermission = true
+        try {
+            instrumentation.runOnMainSync {
+                oldRequest = activity.lifecycleScope.launch {
+                    DiagnosticRecordingTransitions.request(blockedContext, RecordingTransitionCoordinator.Target.PERFORMANCE)
+                }
+            }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            instrumentation.runOnMainSync {
+                DiagnosticRecordingTransitions.cancel()
+                activity.lifecycleScope.launch {
+                    replacement = DiagnosticRecordingTransitions.request(context, RecordingTransitionCoordinator.Target.FPS)
+                }
+            }
+            await { replacement != null }
+            assertEquals(RecordingTransitionCoordinator.Result.REQUEST_PERMISSION, replacement)
+            instrumentation.runOnMainSync { oldRequest.cancel() }
+            release.countDown()
+            await { oldRequest.isCompleted }
+            assertEquals(RecordingTransitionCoordinator.Target.FPS, DiagnosticRecordingTransitions.state.value.target)
+            assertTrue(DiagnosticRecordingTransitions.isBusy)
+            assertTrue(CanBusDiagnosticLogger.isAcceptingEvents)
+        } finally {
+            release.countDown()
+        }
     }
 
     private fun recreateHost() {

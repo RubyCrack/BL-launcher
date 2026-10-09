@@ -2353,11 +2353,13 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun requestRecordingTransition(target: RecordingTransitionCoordinator.Target) {
-        if (DiagnosticRecordingTransitions.request(applicationContext, target) ==
-            RecordingTransitionCoordinator.Result.REQUEST_PERMISSION) {
-            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_CAN_LOG_WRITE_STORAGE)
+        lifecycleScope.launch {
+            if (DiagnosticRecordingTransitions.request(applicationContext, target) ==
+                RecordingTransitionCoordinator.Result.REQUEST_PERMISSION) {
+                requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_CAN_LOG_WRITE_STORAGE)
+            }
+            performanceSafetyController.refresh()
         }
-        performanceSafetyController.refresh()
     }
 
     private fun sincronizarLedsFisicos(c: Int?) {

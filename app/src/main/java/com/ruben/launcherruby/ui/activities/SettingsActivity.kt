@@ -22,12 +22,14 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
 import com.ruben.launcherruby.databinding.TabUserProfileBinding
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.features.maps.MapManager
@@ -325,7 +327,7 @@ class SettingsActivity : AppCompatActivity() {
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
-            CanBusDiagnosticLogger.setExportFolder(applicationContext, uri)
+            DiagnosticLogStorage.setExportFolder(applicationContext, uri)
             tabHostController.invalidate("advanced_logs")
             mostrarSeccionAdvanced("logs")
         }.onFailure {
@@ -613,12 +615,13 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun detenerRegistroCanConPermiso() {
-        if (!CanBusDiagnosticLogger.requiresLegacyWritePermission(applicationContext)) {
-            detenerRegistrosCanYPerf()
-            return
+        lifecycleScope.launch {
+            if (DiagnosticLogStorage.requiresLegacyWritePermission(applicationContext)) {
+                solicitarPermisoEscritura(SettingsPermissionAction.STOP_LOGS)
+            } else {
+                detenerRegistrosCanYPerf()
+            }
         }
-
-        solicitarPermisoEscritura(SettingsPermissionAction.STOP_LOGS)
     }
 
     private fun solicitarPermisoEscritura(action: SettingsPermissionAction) {
