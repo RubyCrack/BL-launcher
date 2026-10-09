@@ -475,13 +475,13 @@ class CarTelemetryManager(
         val now = android.os.SystemClock.elapsedRealtime()
         nativeCanRecoveryPolicy.observeConnection(nativeState.connected, now)
         if (!nativeState.connected) return
-        if (nativeState.lastDashboardAtMs <= 0L) return
+        if (!CarTelemetryStateReducer.isFreshSample(nativeState.lastDashboardAtMs, now, SOURCE_TIMEOUT_MS)) return
 
         updateState { old ->
             val reduction = NativeCanTelemetryReducer.reduce(old, nativeState) ?: return@updateState old
-            nativeCanRecoveryPolicy.observeUsefulData(now)
-            lastCanEventMs = now
-            if (reduction.hasDriveData) lastCanDriveEventMs = now
+            nativeCanRecoveryPolicy.observeUsefulData(nativeState.lastDashboardAtMs)
+            lastCanEventMs = maxOf(lastCanEventMs, nativeState.lastDashboardAtMs)
+            if (reduction.hasDriveData) lastCanDriveEventMs = maxOf(lastCanDriveEventMs, nativeState.lastDashboardAtMs)
             if (nativeState.lastSpeedAtMs > lastCanSpeedEventMs) lastCanSpeedEventMs = nativeState.lastSpeedAtMs
             applyTelemetryTimeouts(reduction.state, now)
         }
@@ -493,12 +493,13 @@ class CarTelemetryManager(
 
     private fun procesarJancarCarService(carServiceState: JancarCarServiceClient.CarServiceState) {
         if (!allowsIcar()) return
-        if (carServiceState.lastSampleAtMs <= 0L) return
         val now = android.os.SystemClock.elapsedRealtime()
+        if (!carServiceState.connected ||
+            !CarTelemetryStateReducer.isFreshSample(carServiceState.lastSampleAtMs, now, SOURCE_TIMEOUT_MS)) return
         updateState { old ->
             val reduction = IcarTelemetryReducer.reduce(old, carServiceState) ?: return@updateState old
-            if (reduction.refreshesCanHealth) lastCanEventMs = now
-            if (reduction.hasDriveData) lastCanDriveEventMs = now
+            if (reduction.refreshesCanHealth) lastCanEventMs = maxOf(lastCanEventMs, carServiceState.lastSampleAtMs)
+            if (reduction.hasDriveData) lastCanDriveEventMs = maxOf(lastCanDriveEventMs, carServiceState.lastSampleAtMs)
             if (carServiceState.lastSpeedAtMs > lastCanSpeedEventMs) lastCanSpeedEventMs = carServiceState.lastSpeedAtMs
             applyTelemetryTimeouts(reduction.state, now)
         }

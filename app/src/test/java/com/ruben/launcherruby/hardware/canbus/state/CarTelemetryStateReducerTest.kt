@@ -8,6 +8,15 @@ import org.junit.Test
 
 class CarTelemetryStateReducerTest {
     @Test
+    fun replayFreshnessUsesTheSampleTimeAndRejectsExpiredOrInvalidTimes() {
+        assertFalse(CarTelemetryStateReducer.isFreshSample(1_000L, 60_000L, 10_000L))
+        assertFalse(CarTelemetryStateReducer.isFreshSample(50_000L, 60_000L, 10_000L))
+        assertTrue(CarTelemetryStateReducer.isFreshSample(50_001L, 60_000L, 10_000L))
+        assertFalse(CarTelemetryStateReducer.isFreshSample(0L, 60_000L, 10_000L))
+        assertFalse(CarTelemetryStateReducer.isFreshSample(60_001L, 60_000L, 10_000L))
+    }
+
+    @Test
     fun canSpeedExpiresWithoutExpiringLiveRpmOrOtherCanData() {
         val expired = CarTelemetryStateReducer.applyTimeouts(
             state = populatedState(), source = CarTelemetryManager.SOURCE_AUTOAI,
@@ -202,7 +211,7 @@ class CarTelemetryStateReducerTest {
 
     @Test
     fun obdTimeoutClearsObdMetricsAndReevaluatesPriority() {
-        val state = populatedState()
+        val state = populatedState().copy(throttlePosition = 37f, mapPressure = 112f)
         val expired = CarTelemetryStateReducer.applyTimeouts(
             state, CarTelemetryManager.SOURCE_AUTO, 10_000L, 10_000L, 10_000L, 0L, 10_000L, 10_000L
         )
@@ -211,6 +220,8 @@ class CarTelemetryStateReducerTest {
         assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.obdSpeed)
         assertTrue(expired.turboBoost.isNaN())
         assertTrue(expired.engineLoad.isNaN())
+        assertTrue(expired.throttlePosition.isNaN())
+        assertTrue(expired.mapPressure.isNaN())
         assertTrue(expired.batteryVoltage.isNaN())
         assertTrue(expired.instantConsumption.isNaN())
         assertEquals(1_500, expired.rpm)

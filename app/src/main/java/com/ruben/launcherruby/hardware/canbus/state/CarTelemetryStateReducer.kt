@@ -4,6 +4,8 @@ import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.CarState
 
 internal object CarTelemetryStateReducer {
+    fun isFreshSample(sampledAtMs: Long, nowMs: Long, timeoutMs: Long): Boolean =
+        sampledAtMs in 1..nowMs && nowMs - sampledAtMs < timeoutMs
     fun resolveSpeedSnapshot(
         state: CarState,
         source: String,
@@ -136,6 +138,8 @@ internal object CarTelemetryStateReducer {
             current = current.copy(
                 turboBoost = CarTelemetryManager.UNKNOWN_FLOAT,
                 engineLoad = CarTelemetryManager.UNKNOWN_FLOAT,
+                throttlePosition = CarTelemetryManager.UNKNOWN_FLOAT,
+                mapPressure = CarTelemetryManager.UNKNOWN_FLOAT,
                 coolantTemp = CarTelemetryManager.UNKNOWN_INT,
                 batteryVoltage = CarTelemetryManager.UNKNOWN_FLOAT,
                 intakeTemp = CarTelemetryManager.UNKNOWN_INT,
