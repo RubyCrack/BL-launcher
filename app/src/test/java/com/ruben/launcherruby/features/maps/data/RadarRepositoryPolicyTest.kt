@@ -12,6 +12,24 @@ import org.junit.Test
 class RadarRepositoryPolicyTest {
 
     @Test
+    fun `runtime remarks reject empty and partial results in any root field order`() {
+        val node = """{"type":"node","id":1,"lat":40.0,"lon":-3.0,"tags":{}}"""
+        val remark = """"remark":"runtime error: Query timed out""""
+        for (elements in listOf("[]", "[$node]")) {
+            for (json in listOf("{$remark,\"elements\":$elements}", "{\"elements\":$elements,$remark}")) {
+                val result = runCatching { RadarRepository().parseRadarResponse(json) }
+                assertTrue("Failed response must not replace cache: $json", result.isFailure)
+                assertNull(result.getOrNull())
+            }
+        }
+    }
+
+    @Test
+    fun `successful response with no cameras is still valid`() {
+        assertTrue(RadarRepository().parseRadarResponse("""{"elements":[]}""").isEmpty())
+    }
+
+    @Test
     fun `Overpass query requests only physical speed camera nodes`() {
         val query = buildRadarOverpassQuery(40.4168, -3.7038)
 

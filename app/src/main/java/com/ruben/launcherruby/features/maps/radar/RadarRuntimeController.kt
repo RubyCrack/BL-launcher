@@ -5,6 +5,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.maps.GeoCoordinate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -98,18 +99,16 @@ internal class RadarRuntimeController(
             cacheProbePolicy.shouldProbe(sample.latitude, sample.longitude)
         val shouldRefreshNetwork = shouldRefreshNetwork(sample)
         if (!shouldProbeCache && !shouldRefreshNetwork) return
-        if (cacheLookupJob?.isActive == true) return
+        // A completed IO job still owns its queued Main delivery.
+        if (cacheLookupJob != null) return
 
         val generation = ++requestGeneration
         latestRequestGeneration = generation
-        if (shouldRefreshNetwork) {
-            queryAnchor = Anchor(sample.latitude, sample.longitude)
-        }
         if (!shouldProbeCache) {
             startNetwork(sample, generation)
             return
         }
-        cacheLookupJob = scope.launch {
+        cacheLookupJob = scope.launch(start = CoroutineStart.LAZY) {
             val preparedHit = runCatching {
                 cacheStore.findNearest(
                     latitude = sample.latitude,
@@ -138,6 +137,7 @@ internal class RadarRuntimeController(
                 if (shouldRefreshNetwork) startNetwork(sample, generation)
             }
         }
+        cacheLookupJob?.start()
     }
 
     fun release() {
@@ -166,6 +166,7 @@ internal class RadarRuntimeController(
         }
         networkRetryPending = false
         networkRequestInFlight = true
+        queryAnchor = Anchor(sample.latitude, sample.longitude)
 
         repository.consultar(
             latitude = sample.latitude,
@@ -229,7 +230,7 @@ internal class RadarRuntimeController(
                 nowElapsedMs = elapsedClockMs()
             )
         )
-        publishSelection(sample, canonical)
+        publishSelection(latestLocation ?: sample, canonical)
     }
 
     private fun publishSelectionIfData(sample: LocationSample) {

@@ -4,6 +4,8 @@ import android.location.Location
 import com.ruben.launcherruby.ui.home.map.HomeRadarRecordDeliveryGate
 import java.util.ArrayDeque
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlin.coroutines.CoroutineContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -18,6 +20,58 @@ class RadarRuntimeControllerTest {
         longitude = -3.7038,
         title = "Radar 50 km/h"
     )
+
+    @Test
+    fun gpsBetweenCacheReadAndMainDeliveryDoesNotLoseNetworkRequest() {
+        val harness = Harness()
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(location(40.0, -3.0), null, 0f)
+            harness.controller.onLocation(location(40.00001, -3.0), null, 0f)
+            harness.drainMain()
+            repeat(10) {
+                harness.controller.onLocation(location(40.00001, -3.0), null, 0f)
+                harness.drainMain()
+            }
+            assertEquals(1, harness.cache.lookups.size)
+            assertEquals(1, harness.repository.queries.size)
+            harness.repository.deliverResult(listOf(record))
+            harness.drainMain()
+            assertEquals(RadarRuntimeStatus.READY, harness.controller.state.value.status)
+        } finally { harness.controller.release() }
+    }
+
+    @Test
+    fun synchronousMainDeliveryDoesNotLeaveCompletedCacheJobBlockingRefresh() {
+        val harness = Harness(immediateMain = true)
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(location(40.0, -3.0), null, 0f)
+            harness.repository.deliverResult(listOf(record))
+            harness.controller.onLocation(location(40.3, -3.0), null, 0f)
+            assertEquals(2, harness.repository.queries.size)
+        } finally { harness.controller.release() }
+    }
+
+    @Test
+    fun slowCacheDeliverySelectsUsingLatestGpsInsteadOfLookupOrigin() {
+        val io = ArrayDeque<Runnable>()
+        val dispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) { io.addLast(block) }
+        }
+        val harness = Harness(ioDispatcher = dispatcher)
+        harness.cache.nextHit = cacheHit(listOf(record))
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+            harness.controller.onLocation(location(record.latitude + 0.1, record.longitude), null, 0f)
+            io.removeFirst().run()
+            harness.drainMain()
+            assertEquals(listOf(record), harness.controller.state.value.records)
+            assertNull(harness.controller.state.value.selection)
+            assertEquals(1, harness.repository.queries.size)
+        } finally { harness.controller.release() }
+    }
 
     @Test
     fun firstLocationStartsQueryWithoutAttachedMap() {
@@ -368,7 +422,10 @@ class RadarRuntimeControllerTest {
         override fun getLongitude(): Double = longitudeValue
     }
 
-    private class Harness {
+    private class Harness(
+        ioDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        immediateMain: Boolean = false
+    ) {
         val repository = FakeRepository()
         val cache = FakeCache()
         private val mainQueue = ArrayDeque<() -> Unit>()
@@ -377,8 +434,8 @@ class RadarRuntimeControllerTest {
             repository = repository,
             canonicalizer = RadarCanonicalizer(),
             relevancePolicy = RadarRelevancePolicy(),
-            ioDispatcher = Dispatchers.Unconfined,
-            postToMain = { mainQueue.addLast(it) },
+            ioDispatcher = ioDispatcher,
+            postToMain = { if (immediateMain) it() else mainQueue.addLast(it) },
             wallClockMs = { 2_000L },
             elapsedClockMs = { 3_000L }
         )

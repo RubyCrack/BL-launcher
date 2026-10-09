@@ -18,6 +18,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
+import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
 import com.ruben.launcherruby.ui.common.FrameIntervalGate
 import kotlinx.coroutines.*
 import java.lang.ref.WeakReference
@@ -249,13 +250,12 @@ class RadarOverlayManager(private val context: Context) {
         updateJob = null
         attachedMap = null
         latestRecords = emptyList()
-        cancelarPendientes()
-        for (info in marcadores.values) info.marker.remove()
+        val markersToRemove = marcadores.values.toList()
         marcadores.clear()
         activeRadarRecords.clear()
-
-        clearRadarRipple()
-
+        val steps: List<() -> Unit> = listOf(::cancelarPendientes, ::clearRadarRipple) +
+            markersToRemove.map { info -> { info.marker.remove() } }
+        BestEffortCleanupRunner.run(*steps.toTypedArray())?.let { throw it }
     }
     /**
      * FIX-D: el Runnable se elimina de pendientes al ejecutarse.
@@ -367,13 +367,21 @@ class RadarOverlayManager(private val context: Context) {
     }
 
     private fun clearRadarRipple() {
-        workDiagnostics?.update(rippleActive = false)
-        rippleAnimator?.cancel()
+        val animator = rippleAnimator
+        val circle = rippleCircle
         rippleAnimator = null
-        rippleFrameGate.reset()
-        rippleCircle?.remove()
         rippleCircle = null
         currentRippleRadarId = -1L
+        BestEffortCleanupRunner.run(
+            { workDiagnostics?.update(rippleActive = false) },
+            {
+                animator?.removeAllUpdateListeners()
+                animator?.removeAllListeners()
+                animator?.cancel()
+            },
+            { rippleFrameGate.reset() },
+            { circle?.remove() }
+        )?.let { throw it }
     }
 
     private fun createRippleCircle(map: GoogleMap, position: LatLng): Circle =

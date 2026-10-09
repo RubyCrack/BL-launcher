@@ -45,7 +45,8 @@ internal object NearbyRadarDisplayPolicy {
 }
 
 internal class MapRadarOverlayState {
-    private var latestRecords: List<RadarRecord> = emptyList()
+    var latestRecords: List<RadarRecord> = emptyList()
+        private set
     private var attached = false
     private var released = false
     private var resumed = false
@@ -90,6 +91,7 @@ internal class MapRadarOverlayState {
         if (released) return false
         released = true
         attached = false
+        latestRecords = emptyList()
         return true
     }
 }
@@ -109,7 +111,6 @@ internal class MapRadarOverlayCoordinator(
     private var latestLocation: Location? = null
     private var lastDisplayCell: RadarMapLocationCell? = null
     private var visibleRecords: List<RadarRecord> = emptyList()
-    private var latestRecordsSnapshot: List<RadarRecord> = emptyList()
 
     fun attachMap(map: GoogleMap) {
         if (attachedMap?.get() === map) return
@@ -128,8 +129,6 @@ internal class MapRadarOverlayCoordinator(
     }
 
     fun updateRecords(records: List<RadarRecord>) {
-        if (!state.acceptsUpdates) return
-        latestRecordsSnapshot = records.toList()
         val latestRecords = state.updateRecords(records) ?: return
         refreshVisibleRecords(latestRecords, force = false)
     }
@@ -143,7 +142,7 @@ internal class MapRadarOverlayCoordinator(
         if (cell == lastDisplayCell) return
         lastDisplayCell = cell
         latestLocation = Location(location)
-        refreshVisibleRecords(stateRecords(), force = false)
+        refreshVisibleRecords(state.latestRecords, force = false)
     }
 
     fun animateNearby(location: Location) {
@@ -182,10 +181,7 @@ internal class MapRadarOverlayCoordinator(
         overlayManager.liberar()
     }
 
-    private fun stateRecords(): List<RadarRecord> = latestRecordsSnapshot
-
     private fun refreshVisibleRecords(records: List<RadarRecord>, force: Boolean) {
-        latestRecordsSnapshot = records
         val location = latestLocation
         val selected = if (location == null) {
             emptyList()

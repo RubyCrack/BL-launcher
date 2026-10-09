@@ -4,6 +4,7 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,6 +46,22 @@ class MapRadarAttachedMapContractTest {
         assertTrue(source.contains("overlayManager.actualizar(map, selected)"))
         assertTrue(source.contains("overlayManager.limpiar()"))
         assertTrue(source.contains("overlayManager.liberar()"))
+    }
+
+    @Test
+    fun oneRetainedSnapshotSurvivesDetachAndIsClearedOnRelease() {
+        val state = MapRadarOverlayState()
+        val incoming = mutableListOf(radar(1L))
+        state.updateRecords(incoming)
+        incoming.clear()
+        val snapshot = state.latestRecords
+        assertEquals(listOf(radar(1L)), snapshot)
+        assertSame(snapshot, state.attach())
+        state.detach()
+        assertSame(snapshot, state.latestRecords)
+        assertSame(snapshot, state.attach())
+        state.release()
+        assertTrue(state.latestRecords.isEmpty())
     }
 
     @Test

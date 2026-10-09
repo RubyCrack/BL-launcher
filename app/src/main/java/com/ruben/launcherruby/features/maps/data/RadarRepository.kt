@@ -429,6 +429,10 @@ private class RadarResponseParser(reader: Reader) {
                     expect(':')
                     parseElements(emit)
                 }
+                "remark" -> {
+                    expect(':')
+                    check(readStringOrEmpty().isBlank()) { "Overpass returned an incomplete response" }
+                }
                 else -> {
                     expect(':')
                     skipValue()
