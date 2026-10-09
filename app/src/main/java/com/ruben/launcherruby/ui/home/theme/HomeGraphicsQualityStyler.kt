@@ -286,12 +286,7 @@ internal object HomeGraphicsQualityStyler {
 
     private fun applyEntryFeedback(root: View, dashboardType: String, enabled: Boolean) {
         if (!enabled) return
-        val ids = when (dashboardType) {
-            "classic" -> CLASSIC_SECONDARY_CARDS
-            "card" -> CARD_SECONDARY_CARDS
-            "performance" -> PERFORMANCE_SECONDARY_CARDS
-            else -> return
-        }
+        val ids = secondaryCards(dashboardType)
         for (id in ids) {
             val view = root.findViewById<View>(id) ?: continue
             if (view.visibility == View.VISIBLE) {
@@ -302,6 +297,22 @@ internal object HomeGraphicsQualityStyler {
                     .start()
             }
         }
+    }
+
+    fun cancelEntryFeedback(root: View, dashboardType: String) {
+        for (id in secondaryCards(dashboardType)) {
+            root.findViewById<View>(id)?.let {
+                it.animate().cancel()
+                it.alpha = 1f
+            }
+        }
+    }
+
+    private fun secondaryCards(dashboardType: String): IntArray = when (dashboardType) {
+        "classic" -> CLASSIC_SECONDARY_CARDS
+        "card" -> CARD_SECONDARY_CARDS
+        "performance" -> PERFORMANCE_SECONDARY_CARDS
+        else -> intArrayOf()
     }
 
     private fun withAlpha(color: Int, alpha: Int): Int =
