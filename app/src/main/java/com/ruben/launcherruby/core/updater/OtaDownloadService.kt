@@ -42,9 +42,16 @@ internal class OtaDownloadService : Service() {
     }
 
     private fun launchDownload(digest: String) {
-        createChannel()
-        lastNotified = -1
-        startForeground(NOTIFICATION_ID, notification(0))
+        try {
+            createChannel()
+            lastNotified = -1
+            startForeground(NOTIFICATION_ID, notification(0))
+        } catch (failure: Exception) {
+            OtaUpdater.reportDownloadFailure(digest, failure.message ?: "No se pudo iniciar la descarga")
+            downloadJob = null
+            stopSelf(latestStartId)
+            return
+        }
         downloadJob = scope.launch {
             try {
                 OtaUpdater.download(applicationContext, digest) { percent ->
