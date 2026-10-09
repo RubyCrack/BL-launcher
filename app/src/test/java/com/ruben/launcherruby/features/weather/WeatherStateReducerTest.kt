@@ -8,6 +8,26 @@ import org.junit.Test
 
 class WeatherStateReducerTest {
     @Test
+    fun staleApiRemainsStaleAcrossUnitsCanAndCityUntilNewApiArrives() {
+        val api = reduce(WeatherStateReducer.State(),
+            WeatherStateReducer.Event.ApiUpdate(20, apiState(20, "Madrid")))
+        val stale = reduce(api, WeatherStateReducer.Event.MarkStale)
+        val can = reduce(stale, WeatherStateReducer.Event.CanbusUpdate(30))
+        val units = reduce(can, WeatherStateReducer.Event.UnitChanged(true))
+        val city = reduce(units, WeatherStateReducer.Event.CityResolved(api.apiGeneration, "León"))
+        assertEquals(86, city.visibleState.temperatura)
+        assertTrue(city.visibleState.stale)
+        assertTrue(city.visibleState.fromCache)
+        val fallback = reduce(city, WeatherStateReducer.Event.CanbusUpdate(null))
+        assertEquals(68, fallback.visibleState.temperatura)
+        assertTrue(fallback.visibleState.stale)
+        assertTrue(fallback.visibleState.fromCache)
+        val fresh = reduce(fallback, WeatherStateReducer.Event.ApiUpdate(21, apiState(21, "León")))
+        assertFalse(fresh.visibleState.stale)
+        assertFalse(fresh.visibleState.fromCache)
+    }
+
+    @Test
     fun apiWithoutCanbusBecomesTheVisibleState() {
         val reduced = WeatherStateReducer.reduce(
             WeatherStateReducer.State(),

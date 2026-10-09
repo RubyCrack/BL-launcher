@@ -64,13 +64,4 @@ internal object WeatherStateFactory {
         )
     }
 
-    fun mergeApiIntoCanbus(canbus: WeatherState, api: WeatherState): WeatherState =
-        canbus.copy(
-            emoji = api.emoji,
-            weathercode = api.weathercode,
-            cityName = api.cityName,
-            updatedAtMs = api.updatedAtMs,
-            stale = api.stale,
-            fromCache = api.fromCache
-        )
 }

@@ -31,6 +31,8 @@ internal object WeatherStateReducer {
 
         data class UnitChanged(val fahrenheit: Boolean) : Event()
 
+        data object MarkStale : Event()
+
         /** Initial disk state. It fills an empty API baseline without replacing live data. */
         data class InitialCacheRestored(
             val temperatureCelsius: Int,
@@ -46,6 +48,10 @@ internal object WeatherStateReducer {
         is Event.CanbusUpdate -> reduceCanbus(previous, event.temperatureCelsius)
         is Event.CityResolved -> reduceCity(previous, event)
         is Event.UnitChanged -> reduceUnit(previous, event.fahrenheit)
+        Event.MarkStale -> previous.copy(
+            visibleState = previous.visibleState.copy(stale = true, fromCache = true),
+            apiState = previous.apiState?.copy(stale = true, fromCache = true)
+        )
         is Event.InitialCacheRestored -> reduceInitialCache(previous, event)
         is Event.OfflineCacheRestored -> reduceOfflineCache(previous, event.state)
     }

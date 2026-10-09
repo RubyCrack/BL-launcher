@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * FIX-STALE-CONDITION: restaurada la condición `||` original en
  *   marcarEstadoActualComoCacheSiViejo(). La versión anterior (&&) no hacía
  *   early-return cuando current.stale==true e isTimestampStale==true, relanzando
- *   scope.launch + publicarEstadoSiCambia en cada fallo de red aunque el estado
+ *   scope.launch + publicarEstadoActual en cada fallo de red aunque el estado
  *   no cambiara. Redundante: coroutines innecesarias en hot-path de error de red.
  *
  * FIX-OFFLINE-PARSE: el rescate de caché offline reemplaza el parsing regex de
@@ -195,9 +195,7 @@ class WeatherManager internal constructor(
         scope.launch(mainDispatcher) {
             // Main can be delayed while CAN/API/unit/city events advance the reducer.
             // Read and publish atomically so this queued task cannot restore its old snapshot.
-            synchronized(weatherReducerLock) {
-                publicarEstadoSiCambia(weatherReducerState.visibleState)
-            }
+            publicarEstadoActual()
         }
     }
 
@@ -223,35 +221,25 @@ class WeatherManager internal constructor(
     }
 
     private fun marcarEstadoActualComoCacheSiViejo() {
-        val current = _state.value
-
-        // Si arrancamos sin conexión (estado vacío), intentamos rescatar de disco.
-        // Leemos directamente KEY_CACHE_TEMP_C (valor Celsius raw guardado por guardarEnCache())
-        // en lugar de parsear el texto formateado: evita ambigüedad Fahrenheit/Celsius y es O(1).
-        if (current == WeatherState()) {
-            cacheStore.load()?.let { record ->
-                val rescued = WeatherStateFactory.fromCache(record, usarFahrenheit, stale = true)
-                val next = reducirEstado(WeatherStateReducer.Event.OfflineCacheRestored(rescued))
-                scope.launch(mainDispatcher) {
-                    publicarEstadoSiCambia(next.visibleState)
-                }
-            }
-            // Con o sin caché en disco, no hay nada más que marcar como stale.
-            return
-        }
-
-        // FIX-CONDITION: restaurar || original.
-        // Con &&, si current.stale==true e isTimestampStale==true, la condición
-        // no hace early-return y relanza scope.launch + publicarEstadoSiCambia
-        // en cada fallo de red, aunque publicarEstadoSiCambia tenga su propio
-        // guardia de igualdad — se lanzan coroutines redundantes innecesariamente.
-        // La condición original || es correcta: sale si no hay datos, si los datos
-        // son recientes, O si ya están marcados como stale (nada nuevo que hacer).
-        if (!isTimestampStale(ultimaConsultaOkMs) || current.stale) return
-
-        val staleState = current.copy(stale = true, fromCache = true)
+        val current = weatherReducerState
+        if (current.visibleState != WeatherState() &&
+            (current.visibleState.stale || !isTimestampStale(current.apiState?.updatedAtMs ?: ultimaConsultaOkMs))) return
+        val cached = if (current.visibleState == WeatherState()) cacheStore.load() else null
         scope.launch(mainDispatcher) {
-            publicarEstadoSiCambia(staleState)
+            synchronized(weatherReducerLock) {
+                val current = weatherReducerState
+                if (current.visibleState == WeatherState()) {
+                    cached?.let {
+                        reducirEstado(WeatherStateReducer.Event.OfflineCacheRestored(
+                            WeatherStateFactory.fromCache(it, usarFahrenheit, stale = true)
+                        ))
+                    }
+                } else if (!current.visibleState.stale &&
+                    isTimestampStale(current.apiState?.updatedAtMs ?: ultimaConsultaOkMs)) {
+                    reducirEstado(WeatherStateReducer.Event.MarkStale)
+                }
+                publicarEstadoActual()
+            }
         }
     }
 
@@ -325,8 +313,8 @@ class WeatherManager internal constructor(
         if (nuevaUnidadFahrenheit == usarFahrenheit) return
 
         withContext(mainDispatcher) {
-            val next = reducirEstado(WeatherStateReducer.Event.UnitChanged(nuevaUnidadFahrenheit))
-            publicarEstadoSiCambia(next.visibleState)
+            reducirEstado(WeatherStateReducer.Event.UnitChanged(nuevaUnidadFahrenheit))
+            publicarEstadoActual()
         }
     }
 
@@ -359,7 +347,7 @@ class WeatherManager internal constructor(
         val accepted = withContext(mainDispatcher) {
             val previous = weatherReducerState
             val next = reducirEstado(WeatherStateReducer.Event.CityResolved(generation, city))
-            publicarEstadoSiCambia(next.visibleState)
+            publicarEstadoActual()
             next != previous && next.apiGeneration == generation
         }
         currentCoroutineContext().ensureActive()
@@ -368,7 +356,7 @@ class WeatherManager internal constructor(
 
     private fun aplicarNuevoEstadoApi(tempCelsius: Int, newState: WeatherState): Long {
         val next = reducirEstado(WeatherStateReducer.Event.ApiUpdate(tempCelsius, newState))
-        publicarEstadoSiCambia(next.visibleState)
+        publicarEstadoActual()
         return next.apiGeneration
     }
 
@@ -413,7 +401,7 @@ class WeatherManager internal constructor(
                     )
                 )
             }
-            publicarEstadoSiCambia(weatherReducerState.visibleState)
+            publicarEstadoActual()
         }
     }
 
@@ -437,8 +425,8 @@ class WeatherManager internal constructor(
     private fun isTimestampStale(timestampMs: Long): Boolean =
         isWeatherTimestampStale(timestampMs)
 
-    private fun publicarEstadoSiCambia(newState: WeatherState?) {
-        if (newState == null || _state.value == newState) return
-        _state.value = newState
+    private fun publicarEstadoActual() = synchronized(weatherReducerLock) {
+        val current = weatherReducerState.visibleState
+        if (_state.value != current) _state.value = current
     }
 }
