@@ -39,7 +39,7 @@ internal object WeatherStateReducer {
             val state: WeatherState
         ) : Event()
 
-        /** Offline rescue intentionally remains display-only, matching the previous behavior. */
+        /** Offline cache is a retained API baseline, independent of the display unit. */
         data class OfflineCacheRestored(val state: WeatherState) : Event()
     }
 
@@ -85,13 +85,14 @@ internal object WeatherStateReducer {
 
     private fun reduceCanbus(previous: State, temperatureCelsius: Int?): State {
         val visible = if (temperatureCelsius == null) {
-            // If no API baseline exists, preserve the current display. This is the old
-            // offline-cache/CAN behavior: losing CAN cannot invent an API fallback.
-            previous.apiState ?: previous.visibleState
+            previous.apiState ?: previous.visibleState.let {
+                // Retaining a CAN value must not claim the source is still live.
+                if (it.tempCelsius == null) it else it.copy(stale = true, fromCache = true)
+            }
         } else {
             WeatherStateFactory.fromCanbus(
                 tempCelsius = temperatureCelsius,
-                base = previous.apiState ?: previous.visibleState,
+                base = previous.apiState ?: WeatherState(),
                 fahrenheit = previous.fahrenheit
             )
         }
@@ -118,7 +119,9 @@ internal object WeatherStateReducer {
                 fahrenheit = fahrenheit
             )
             apiState != null -> apiState
-            else -> previous.visibleState
+            else -> previous.visibleState.tempCelsius?.let {
+                WeatherStateFactory.redisplay(previous.visibleState, it, fahrenheit)
+            } ?: previous.visibleState
         }
 
         return previous.copy(
@@ -136,25 +139,26 @@ internal object WeatherStateReducer {
         // overwrite a live response or its active CAN projection.
         if (previous.apiState != null) return previous
 
-        val visible = when {
-            previous.canbusTemperatureCelsius != null -> WeatherStateFactory.fromCanbus(
-                tempCelsius = previous.canbusTemperatureCelsius,
-                base = event.state,
+        val cache = WeatherStateFactory.redisplay(event.state, event.temperatureCelsius, previous.fahrenheit)
+        val visible = previous.canbusTemperatureCelsius?.let {
+            WeatherStateFactory.fromCanbus(
+                tempCelsius = it,
+                base = cache,
                 fahrenheit = previous.fahrenheit
             )
-            previous.visibleState == WeatherState() -> event.state
-            else -> previous.visibleState
-        }
+        } ?: cache
 
         return previous.copy(
             visibleState = visible,
-            apiState = event.state,
+            apiState = cache,
             apiTemperatureCelsius = event.temperatureCelsius
         )
     }
 
     private fun reduceOfflineCache(previous: State, state: WeatherState): State {
-        if (previous.visibleState != WeatherState()) return previous
-        return previous.copy(visibleState = state.copy(textoCorto = "Offline"))
+        if (previous.visibleState.tempCelsius != null) return previous
+        return reduceInitialCache(previous, Event.InitialCacheRestored(
+            state.tempCelsius ?: return previous, state
+        ))
     }
 }

@@ -2,11 +2,35 @@ package com.ruben.launcherruby.ui.home
 
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.features.weather.WeatherManager.WeatherState
+import com.ruben.launcherruby.features.weather.WeatherStateFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class HomeWeatherUiMapperTest {
+    @Test fun emptyWeatherIsNotAZeroDegreeSunnyApiReading() {
+        val empty = HomeWeatherUiMapper.map(WeatherState())
+        assertEquals("--°", empty.tempStr)
+        assertEquals("--", empty.textoCorto)
+        assertEquals("Sin datos", empty.weatherDesc)
+        assertEquals("--", empty.sourceLabel)
+        assertEquals(R.drawable.ic_weather_cloudy, empty.iconRes)
+        assertEquals(0xCC121212.toInt(), empty.backgroundColor)
+    }
+
+    @Test fun zeroDegreeCanIsValidWithoutInventingAWeatherCondition() {
+        val can = HomeWeatherUiMapper.map(WeatherStateFactory.fromCanbus(0, WeatherState(), false))
+        assertEquals("0°", can.tempStr)
+        assertEquals("0°C", can.textoCorto)
+        assertEquals("CAN", can.sourceLabel)
+        assertEquals("Tiempo", can.weatherDesc)
+        assertEquals(R.drawable.ic_weather_cloudy, can.iconRes)
+        val api = HomeWeatherUiMapper.map(WeatherStateFactory.fromApi(0, "☀️", 0, "Madrid", false, 123L))
+        assertEquals("0°", api.tempStr)
+        assertEquals("API", api.sourceLabel)
+        assertEquals("Soleado", api.weatherDesc)
+    }
+
     @Test
     fun preservesAllPresentationFieldsWithoutRebuildingDisplayTextOrEmoji() {
         val state = WeatherState(
@@ -41,7 +65,7 @@ class HomeWeatherUiMapperTest {
         cases.forEach { case ->
             val ui = HomeWeatherUiMapper.map(WeatherState(
                 fuenteCanbus = case.can, stale = case.stale, fromCache = case.cache,
-                weathercode = 0
+                weathercode = 0, tempCelsius = 0
             ))
             assertEquals(case.toString(), case.label, ui.sourceLabel)
             assertEquals(case.toString(), case.color, ui.sourceColor)
@@ -87,7 +111,7 @@ class HomeWeatherUiMapperTest {
         )
         conditions.forEach { (codes, description, icon) ->
             codes.forEach { code ->
-                val ui = HomeWeatherUiMapper.map(WeatherState(weathercode = code))
+                val ui = HomeWeatherUiMapper.map(WeatherState(weathercode = code, tempCelsius = 0))
                 assertEquals(description, ui.weatherDesc)
                 assertEquals(icon, ui.iconRes)
             }
@@ -96,7 +120,7 @@ class HomeWeatherUiMapperTest {
 
     @Test
     fun aSourceColorOnlyChangeProducesADistinctStateWithoutRetainingPreviousInput() {
-        val live = WeatherState(fuenteCanbus = true, fromCache = false)
+        val live = WeatherState(fuenteCanbus = true, fromCache = false, tempCelsius = 0)
         val first = HomeWeatherUiMapper.map(live)
         val cached = HomeWeatherUiMapper.map(live.copy(fromCache = true))
 

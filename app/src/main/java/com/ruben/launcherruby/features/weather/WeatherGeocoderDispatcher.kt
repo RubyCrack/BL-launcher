@@ -2,8 +2,9 @@ package com.ruben.launcherruby.features.weather
 
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -12,7 +13,7 @@ import kotlin.coroutines.resumeWithException
  * que esa llamada consuma workers de Dispatchers.IO usados por red, preferencias o la interfaz.
  */
 internal class WeatherBlockingCallExecutor(threadName: String) : AutoCloseable {
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+    private val executor = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue()) { runnable ->
         Thread(runnable, threadName).apply { isDaemon = true }
     }
 
@@ -29,7 +30,10 @@ internal class WeatherBlockingCallExecutor(threadName: String) : AutoCloseable {
                         }
                     )
                 }
-                continuation.invokeOnCancellation { future.cancel(true) }
+                continuation.invokeOnCancellation {
+                    future.cancel(true)
+                    executor.purge()
+                }
             }
         }
 

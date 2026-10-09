@@ -87,17 +87,18 @@ class WeatherManager internal constructor(
         val temperatura: Int     = 0,
         val emoji: String        = "☁️",
         val textoCorto: String   = "--",
-        val weathercode: Int     = 0,
+        val weathercode: Int     = -1,
         val unidad: String       = "°C",
         val fuenteCanbus: Boolean = false,
         val updatedAtMs: Long     = 0L,
         val stale: Boolean        = false,
         val fromCache: Boolean    = false,
         val cityName: String      = "--",
+        // Null means no reading; a measured zero remains valid.
         // Temperatura canónica en Celsius, independiente de la unidad de display. La UI debe
         // usar ESTO (no `temperatura`) para lógica por umbrales: `temperatura` puede venir en °F
         // y romper comparaciones pensadas en °C (p.ej. el color de fondo del widget).
-        val tempCelsius: Int      = 0
+        val tempCelsius: Int?     = null
     )
 
     private val appContext: Context        = context.applicationContext
@@ -222,13 +223,13 @@ class WeatherManager internal constructor(
 
     private fun marcarEstadoActualComoCacheSiViejo() {
         val current = weatherReducerState
-        if (current.visibleState != WeatherState() &&
+        if (current.visibleState.tempCelsius != null &&
             (current.visibleState.stale || !isTimestampStale(current.apiState?.updatedAtMs ?: ultimaConsultaOkMs))) return
-        val cached = if (current.visibleState == WeatherState()) cacheStore.load() else null
+        val cached = if (current.visibleState.tempCelsius == null) cacheStore.load() else null
         scope.launch(mainDispatcher) {
             synchronized(weatherReducerLock) {
                 val current = weatherReducerState
-                if (current.visibleState == WeatherState()) {
+                if (current.visibleState.tempCelsius == null) {
                     cached?.let {
                         reducirEstado(WeatherStateReducer.Event.OfflineCacheRestored(
                             WeatherStateFactory.fromCache(it, usarFahrenheit, stale = true)

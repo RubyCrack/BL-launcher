@@ -7,16 +7,18 @@ import com.ruben.launcherruby.features.weather.WeatherManager
 /** Projects weather data for all dashboards; owns no context, jobs or mutable state. */
 object HomeWeatherUiMapper {
     fun map(state: WeatherManager.WeatherState): WeatherUiState {
+        val celsius = state.tempCelsius
+        val hasReading = celsius != null
         return WeatherUiState(
-            tempStr = "${state.temperatura}°",
+            tempStr = if (hasReading) "${state.temperatura}°" else "--°",
             emoji = state.emoji,
-            iconRes = WeatherIconResolver.iconResDeWeathercode(state.weathercode),
+            iconRes = WeatherIconResolver.iconResDeWeathercode(if (hasReading) state.weathercode else -1),
             staleAlpha = if (state.stale) 0.62f else 1f,
             textoCorto = state.textoCorto,
-            weatherDesc = resolveWeatherDesc(state.weathercode, state.stale),
-            sourceLabel = resolveSourceLabel(state),
+            weatherDesc = if (hasReading) resolveWeatherDesc(state.weathercode, state.stale) else "Sin datos",
+            sourceLabel = if (hasReading) resolveSourceLabel(state) else "--",
             sourceColor = resolveSourceColor(state),
-            backgroundColor = resolveBackgroundColor(state.tempCelsius),
+            backgroundColor = celsius?.let(::resolveBackgroundColor) ?: COLOR_WEATHER_BG_NORMAL,
             cityName = state.cityName
         )
     }

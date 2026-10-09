@@ -7,6 +7,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeatherCacheDecoderTest {
+    @Test fun zeroDegreeCacheWithoutAConditionRemainsValidAndDoesNotInventSunshine() {
+        val record = WeatherCacheDecoder.decode(FakeCacheValues(WeatherCacheKeys.TEMP_CELSIUS to 0))!!
+        val state = WeatherStateFactory.fromCache(record, fahrenheit = false, stale = true)
+        val ui = com.ruben.launcherruby.ui.home.HomeWeatherUiMapper.map(state)
+        assertEquals("0°", ui.tempStr)
+        assertEquals("CACHE", ui.sourceLabel)
+        assertEquals("Tiempo · cache", ui.weatherDesc)
+    }
+
     @Test
     fun returnsNullWithoutAnyStoredTemperature() {
         assertNull(WeatherCacheDecoder.decode(FakeCacheValues()))

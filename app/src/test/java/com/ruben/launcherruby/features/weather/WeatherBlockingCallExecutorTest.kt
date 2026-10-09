@@ -1,11 +1,50 @@
 package com.ruben.launcherruby.features.weather
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 class WeatherBlockingCallExecutorTest {
+    @Test fun nonCooperativeWorkerDoesNotRetainTimedOutRequests() = runBlocking {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val exited = CountDownLatch(1)
+        val executor = WeatherBlockingCallExecutor("WeatherNonCooperativeTest")
+        try {
+            val blocked = async(Dispatchers.Default) {
+                executor.run(500L) {
+                    entered.countDown()
+                    try {
+                        while (release.count > 0) {
+                            try { release.await() } catch (_: InterruptedException) { }
+                        }
+                        "late"
+                    } finally { exited.countDown() }
+                }
+            }
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            assertNull(blocked.await())
+            // Inspect the real queue; a canceled Future must not wait behind stuck Binder.
+            val poolField = WeatherBlockingCallExecutor::class.java.getDeclaredField("executor")
+                .apply { isAccessible = true }
+            repeat(3) {
+                assertNull(executor.run(30L) { error("Canceled queued work must not execute") })
+                assertEquals(0, (poolField.get(executor) as ThreadPoolExecutor).queue.size)
+            }
+        } finally {
+            release.countDown()
+            executor.close()
+            assertTrue(exited.await(2, TimeUnit.SECONDS))
+        }
+    }
+
     @Test
     fun timeoutReturnsWithoutWaitingForBlockingCallToFinish() = runBlocking {
         val executor = WeatherBlockingCallExecutor("WeatherBlockingTest")

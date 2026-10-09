@@ -29,11 +29,11 @@ data class TelemetryUiState(
 data class WeatherUiState(
     val tempStr: String = "--°",
     val emoji: String = "❓",
-    @get:androidx.annotation.DrawableRes val iconRes: Int = com.ruben.launcherruby.R.drawable.ic_weather_sunny,
+    @get:androidx.annotation.DrawableRes val iconRes: Int = com.ruben.launcherruby.R.drawable.ic_weather_cloudy,
     val staleAlpha: Float = 1f,
     val textoCorto: String = "--",
-    val weatherDesc: String = "Tiempo",
-    val sourceLabel: String = "API",
+    val weatherDesc: String = "Sin datos",
+    val sourceLabel: String = "--",
     val sourceColor: Int = android.graphics.Color.parseColor("#66FFFFFF"),
     val backgroundColor: Int = android.graphics.Color.parseColor("#CC121212"),
     val cityName: String = "--"

@@ -7,6 +7,67 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeatherStateReducerTest {
+    @Test fun lostCanWithoutApiRetainsOnlyAStaleReadingAndConvertsItsUnit() {
+        val can = reduce(WeatherStateReducer.State(), WeatherStateReducer.Event.CanbusUpdate(25))
+        val lost = reduce(can, WeatherStateReducer.Event.CanbusUpdate(null))
+        assertTrue(lost.visibleState.stale)
+        assertTrue(lost.visibleState.fromCache)
+        assertEquals(null, lost.apiState)
+        assertEquals(null, lost.canbusTemperatureCelsius)
+        val units = reduce(lost, WeatherStateReducer.Event.UnitChanged(true))
+        assertEquals("77°F", units.visibleState.textoCorto)
+        assertTrue(units.visibleState.stale)
+        val fresh = reduce(units, WeatherStateReducer.Event.CanbusUpdate(26))
+        assertEquals("78°F", fresh.visibleState.textoCorto)
+        assertFalse(fresh.visibleState.stale)
+        assertFalse(fresh.visibleState.fromCache)
+    }
+
+    @Test fun missingCanWithoutAnyReadingDoesNotCreateACache() {
+        val empty = WeatherStateReducer.State()
+        assertEquals(empty, reduce(empty, WeatherStateReducer.Event.CanbusUpdate(null)))
+    }
+
+    @Test fun offlineCacheRemainsTheApiFallbackAcrossCanLossAndUnitChange() {
+        val cached = apiState(20, "Madrid").copy(stale = true, fromCache = true)
+        val offline = reduce(WeatherStateReducer.State(), WeatherStateReducer.Event.OfflineCacheRestored(cached))
+        val can = reduce(offline, WeatherStateReducer.Event.CanbusUpdate(25))
+        assertEquals("Madrid", can.visibleState.cityName)
+        assertTrue(can.visibleState.stale)
+        val lost = reduce(can, WeatherStateReducer.Event.CanbusUpdate(null))
+        val units = reduce(lost, WeatherStateReducer.Event.UnitChanged(true))
+        assertFalse(units.visibleState.fuenteCanbus)
+        assertEquals("68°F", units.visibleState.textoCorto)
+        assertTrue(units.visibleState.fromCache)
+    }
+
+    @Test fun cachePreparedBeforeAUnitChangeUsesTheCurrentUnit() {
+        val fahrenheit = reduce(WeatherStateReducer.State(), WeatherStateReducer.Event.UnitChanged(true))
+        val cache = apiState(20, "Madrid").copy(stale = true, fromCache = true)
+        for (event in listOf(
+            WeatherStateReducer.Event.InitialCacheRestored(20, cache),
+            WeatherStateReducer.Event.OfflineCacheRestored(cache)
+        )) {
+            val restored = reduce(fahrenheit, event)
+            assertEquals("68°F", restored.visibleState.textoCorto)
+            assertEquals(20, restored.visibleState.tempCelsius)
+            assertTrue(restored.visibleState.stale)
+        }
+    }
+
+    @Test fun lateInitialCacheReplacesLostCanWithoutReplacingActiveCan() {
+        val can = reduce(WeatherStateReducer.State(), WeatherStateReducer.Event.CanbusUpdate(25))
+        val lost = reduce(can, WeatherStateReducer.Event.CanbusUpdate(null))
+        val cache = apiState(18, "Madrid").copy(fromCache = true)
+        val event = WeatherStateReducer.Event.InitialCacheRestored(18, cache)
+        val fallback = reduce(lost, event)
+        assertEquals(cache, fallback.visibleState)
+        val active = reduce(can, event)
+        assertEquals(25, active.visibleState.tempCelsius)
+        assertTrue(active.visibleState.fuenteCanbus)
+        assertEquals("Madrid", active.visibleState.cityName)
+    }
+
     @Test
     fun staleApiRemainsStaleAcrossUnitsCanAndCityUntilNewApiArrives() {
         val api = reduce(WeatherStateReducer.State(),

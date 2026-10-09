@@ -21,7 +21,6 @@ internal class WeatherCacheStore(private val prefs: SharedPreferences?) {
             putInt(WeatherCacheKeys.TEMP_DISPLAY, state.temperatura)
             putInt(WeatherCacheKeys.TEMP_CELSIUS, tempCelsius)
             putString(WeatherCacheKeys.EMOJI, state.emoji)
-            putString(WeatherCacheKeys.TEXT, state.textoCorto)
             putInt(WeatherCacheKeys.CODE, state.weathercode)
             putString(WeatherCacheKeys.UNIT, state.unidad)
             putString(WeatherCacheKeys.CITY, state.cityName)

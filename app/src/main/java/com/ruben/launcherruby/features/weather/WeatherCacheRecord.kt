@@ -6,7 +6,6 @@ internal object WeatherCacheKeys {
     const val TEMP_DISPLAY = "weather_cache_temp"
     const val TEMP_CELSIUS = "weather_cache_temp_celsius"
     const val EMOJI = "weather_cache_emoji"
-    const val TEXT = "weather_cache_texto"
     const val CODE = "weather_cache_code"
     const val UNIT = "weather_cache_unit"
     const val CITY = "weather_cache_city"
@@ -55,7 +54,7 @@ internal object WeatherCacheDecoder {
             savedDisplayUnit = displayUnit,
             hasCanonicalCelsius = hasCanonical,
             emoji = values.getString(WeatherCacheKeys.EMOJI, "☁️"),
-            weathercode = values.getInt(WeatherCacheKeys.CODE, 0),
+            weathercode = values.getInt(WeatherCacheKeys.CODE, -1),
             cityName = values.getString(WeatherCacheKeys.CITY, "--"),
             lastFetchMs = values.getLong(WeatherCacheKeys.LAST_FETCH, 0L),
             lastAttemptMs = values.getLong(WeatherCacheKeys.LAST_ATTEMPT, 0L)
