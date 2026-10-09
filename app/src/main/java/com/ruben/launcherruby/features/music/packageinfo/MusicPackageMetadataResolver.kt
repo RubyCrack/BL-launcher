@@ -23,9 +23,9 @@ internal class MusicPackageMetadataResolver(
     private val isCurrentGeneration: (Long) -> Boolean,
     cacheSize: Int = DEFAULT_CACHE_SIZE
 ) {
-    private val labelCache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+    private val labelCache = object : LinkedHashMap<String, String?>(16, 0.75f, true) {
         override fun removeEldestEntry(
-            eldest: MutableMap.MutableEntry<String, String>
+            eldest: MutableMap.MutableEntry<String, String?>
         ): Boolean = size > cacheSize
     }
     private val preloadGate = InFlightKeyGate<String>()
@@ -39,7 +39,7 @@ internal class MusicPackageMetadataResolver(
         if (packageName.isBlank() || hasCachedLabel(packageName)) return
         val lease = preloadGate.acquire(packageName) ?: return
         taskRunner.background {
-            val label = backend.loadLabel(packageName) ?: packageName
+            val label = backend.loadLabel(packageName)
             if (!isCurrentGeneration(generation) || !preloadGate.isCurrent(lease)) {
                 preloadGate.release(lease)
                 return@background
@@ -64,7 +64,8 @@ internal class MusicPackageMetadataResolver(
             val presentation = requestedPackage
                 .takeIf { it.isNotBlank() }
                 ?.let { packageName ->
-                    backend.loadLabel(packageName)?.let { label ->
+                    val cachedLabel = synchronized(labelCache) { labelCache[packageName] }
+                    (cachedLabel ?: backend.loadLabel(packageName))?.let { label ->
                         MusicPackagePresentation(packageName, label)
                     }
                 }

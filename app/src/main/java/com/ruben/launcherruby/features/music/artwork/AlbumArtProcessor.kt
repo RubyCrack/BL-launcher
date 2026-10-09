@@ -9,8 +9,8 @@ import android.graphics.RectF
  * AlbumArtProcessor — escalado y caché de la carátula recibida de MediaMetadata.
  *
  * Extraído de MusicManager (God-manager) como una unidad cohesiva y pura: sin Context,
- * sin sesión, sin estado de radio. Solo recibe un Bitmap + claves de canción y devuelve
- * un Bitmap procesado, cacheado en dos capas (clave por título y por identidad).
+ * sin sesión, sin estado de radio. Solo recibe un Bitmap y devuelve
+ * un Bitmap procesado, cacheado por identidad y generación del bitmap.
  *
  * Thread-safety: no es thread-safe por sí mismo — replica el contrato previo, donde
  * scaleBitmapIfNeeded() se invocaba siempre desde MusicManager bajo publicationLock en
@@ -50,26 +50,12 @@ class AlbumArtProcessor {
     private var ultimaCaratulaWidth = -1
     private var ultimaCaratulaHeight = -1
 
-    private var lastMetaTitle: String? = null
-    private var lastMetaArtist: String? = null
-    private var lastMetaAlbum: String? = null
-
     /**
      * Devuelve la carátula escalada a MAX_CARATULA_PX en RGB_565, cacheada.
      * Equivalente a la antigua MusicManager.scaleBitmapIfNeeded().
      */
-    fun scale(src: Bitmap?, titulo: String, artista: String, album: String): Bitmap? {
+    fun scale(src: Bitmap?): Bitmap? {
         src ?: return null
-
-        // FIX-GC-CHURN: misma canción y carátula ya procesada → salir antes de que Android
-        // compruebe el generationId del Bitmap IPC fantasma.
-        if (titulo.isNotEmpty() && titulo == lastMetaTitle &&
-            artista == lastMetaArtist &&
-            album == lastMetaAlbum &&
-            ultimaCaratulaProcesada != null
-        ) {
-            return ultimaCaratulaProcesada
-        }
 
         val max = MAX_CARATULA_PX
         val generation = src.generationId
@@ -102,10 +88,6 @@ class AlbumArtProcessor {
         ultimaCaratulaWidth = src.width
         ultimaCaratulaHeight = src.height
 
-        lastMetaTitle = titulo
-        lastMetaArtist = artista
-        lastMetaAlbum = album
-
         return processed
     }
 
@@ -116,18 +98,5 @@ class AlbumArtProcessor {
         ultimaCaratulaGeneration = -1
         ultimaCaratulaWidth = -1
         ultimaCaratulaHeight = -1
-        lastMetaTitle = null
-        lastMetaArtist = null
-        lastMetaAlbum = null
-    }
-
-    /**
-     * Invalida solo la clave por título (capa rápida), manteniendo el ancla de identidad.
-     * Equivale al reset parcial que conectarSesion() hacía al cambiar de sesión.
-     */
-    fun invalidateTitleKey() {
-        lastMetaTitle = null
-        lastMetaArtist = null
-        lastMetaAlbum = null
     }
 }

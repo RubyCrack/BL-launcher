@@ -99,6 +99,54 @@ class MusicPackageMetadataResolverTest {
         assertEquals(listOf(MusicPackagePresentation()), delivered)
     }
 
+    @Test
+    fun `repeated fallbacks reuse loaded label`() {
+        backend.labels["player"] = "Player"
+        val delivered = mutableListOf<MusicPackagePresentation>()
+        repeat(2) {
+            resolver.resolveFallback("player", generation, delivered::add)
+            runner.runAll()
+        }
+        assertEquals(listOf("player"), backend.requests)
+        assertEquals(List(2) { MusicPackagePresentation("player", "Player") }, delivered)
+    }
+
+    @Test
+    fun `fallback reuses preloaded label`() {
+        backend.labels["player"] = "Player"
+        resolver.preload("player", generation) {}
+        runner.runAll()
+        val delivered = mutableListOf<MusicPackagePresentation>()
+        resolver.resolveFallback("player", generation, delivered::add)
+        runner.runAll()
+        assertEquals(listOf("player"), backend.requests)
+        assertEquals(listOf(MusicPackagePresentation("player", "Player")), delivered)
+    }
+
+    @Test
+    fun `clear forces fallback to reload changed label`() {
+        backend.labels["player"] = "Old name"
+        resolver.resolveFallback("player", generation) {}
+        runner.runAll()
+        backend.labels["player"] = "New name"
+        resolver.clear()
+        val delivered = mutableListOf<MusicPackagePresentation>()
+        resolver.resolveFallback("player", generation, delivered::add)
+        runner.runAll()
+        assertEquals(listOf("player", "player"), backend.requests)
+        assertEquals(listOf(MusicPackagePresentation("player", "New name")), delivered)
+    }
+
+    @Test
+    fun `failed preload does not make missing package appear installed`() {
+        resolver.preload("missing", generation) {}
+        runner.runAll()
+        val delivered = mutableListOf<MusicPackagePresentation>()
+        resolver.resolveFallback("missing", generation, delivered::add)
+        runner.runAll()
+        assertEquals(listOf(MusicPackagePresentation()), delivered)
+    }
+
     private class FakeBackend : MusicPackageBackend {
         val labels = mutableMapOf<String, String>()
         val requests = mutableListOf<String>()

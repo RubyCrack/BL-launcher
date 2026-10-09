@@ -604,7 +604,9 @@ class MusicManager(
      *   app de música: son apps MediaSession corrientes y cambian de emisora/pista con el skip
      *   estándar. Aquí NUNCA se toca el FmService de la china.
      */
-    private fun esRadioFmNativaOem(): Boolean = perfilActual()?.esRadioNativa == true
+    private fun esRadioFmNativaOem(): Boolean =
+        if (controladorActivo == null) JancarMediaSourceClient.isRadioActive
+        else perfilActual()?.esRadioNativa == true
 
     fun siguiente() {
         transportController.next(
@@ -695,7 +697,7 @@ class MusicManager(
             return preferred
         }
         // Radio nativa surfaceada por un proxy OEM: el tile/dock debe resolver a la app de radio.
-        if (fuenteEsRadioNativa(active)) {
+        if (esRadioFmNativaOem()) {
             return preferred?.takeIf { JancarAppCatalog.isNativeRadioPackage(it) }
                 ?: JancarAppCatalog.preferredNativeRadioPackage(context)
                 ?: active ?: preferred
@@ -717,13 +719,12 @@ class MusicManager(
         ) {
             return true
         }
-        if (fuenteEsRadioNativa(controladorActivo?.packageName)) return true
+        if (esRadioFmNativaOem()) return true
         controladorActivo ?: return false
         return perfilActual()?.esRadio == true
     }
 
     private fun radioUsaSkip(): Boolean {
-        controladorActivo ?: return false
         return esRadioFmNativaOem() || perfilActual()?.usaSkipParaEmisora == true
     }
 
@@ -778,13 +779,15 @@ class MusicManager(
     private fun requestUpdate() { updateSignal.tryEmit(Unit) }
 
     private fun onSessionControllerChanged(nuevo: MediaController?) {
+        synchronized(publicationLock) {
+            optimisticPlayPause.reset()
+        }
         nextTrackPublicationCache.clear()
         _nextTrack.value = null
         invalidatePerfilCache()
         stateBuilder.reset()
         playbackSnapshotResolver.reset()
         radioDetector.reset()
-        albumArt.invalidateTitleKey()
 
         // FIX-PKG-PREF: si la nueva sesión activa es de una app distinta al paquete
         // preferido Y está reproduciendo/buffering activamente, actualizamos el preferido.
@@ -1015,11 +1018,15 @@ class MusicManager(
         }
         playbackSnapshotResolver.reset()
         val requestedPackage = paquetePreferido.orEmpty()
+        val requestedSource = JancarMediaSourceClient.source.value
         packageMetadataResolver.resolveFallback(
             requestedPackage = requestedPackage,
             generation = generation
         ) { presentation ->
-            val nativeRadioActive = fuenteEsRadioNativa(presentation.packageName)
+            if (controladorActivo != null || requestedPackage != paquetePreferido.orEmpty() ||
+                requestedSource != JancarMediaSourceClient.source.value
+            ) return@resolveFallback
+            val nativeRadioActive = esRadioFmNativaOem()
             statePublisher.publishNoControllerFallback(
                 generation = generation,
                 state = MusicState(
@@ -1041,7 +1048,7 @@ class MusicManager(
     ) {
         // Datos dependientes de Android/OEM resueltos aquí; la combinación pura la hace stateBuilder.
         val track = snapshot.metadata
-        val caratulaProcesada = albumArt.scale(caratulaRaw, track.title, snapshot.artist, track.album)
+        val caratulaProcesada = albumArt.scale(caratulaRaw)
         val pkg = ctrl.packageName
         val nativeRadio = JancarRadioClient.snapshot.value.takeIf { fuenteEsRadioNativa(pkg) }
 
