@@ -14,6 +14,10 @@ import com.ruben.launcherruby.core.startup.BootSessionPolicy
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import java.io.File
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsUserController(
     private val context: Context,
@@ -21,8 +25,11 @@ class SettingsUserController(
     private val profilePrefs: ProfilePrefsManager,
     private val loadImage: (String, ImageView) -> Unit,
     private val dp: (Int) -> Int,
+    private val scope: CoroutineScope,
     private val onOpenProfileAdmin: () -> Unit
 ) {
+
+    private var switchInProgress = false
 
     fun bind(tabBinding: TabUserProfileBinding) {
         val currentProfile = profilePrefs.activeProfile
@@ -79,26 +86,33 @@ class SettingsUserController(
         imageView.setImageResource(R.drawable.ic_sidebar_user)
     }
 
-    private fun switchProfile(profileId: String) {
-        profilePrefs.setActiveProfile(profileId)
-        prefs.edit(commit = true) {
-            putString(Prefs.Key.SESION_ACTIVA, profileId)
-            putBoolean(Prefs.Key.SESION_CONFIRMADA, true)
-            // FIX-BOOT-SESSION: sin este sello, MainActivity descartaría la sesión
-            // recién escrita (boot id ausente → inválida) y mostraría el selector.
-            putString(Prefs.Key.SESION_BOOT_ID, BootSessionPolicy.leerBootIdActual())
+    private fun switchProfile(profileId: String?) {
+        if (switchInProgress) return
+        switchInProgress = true
+        scope.launch(DispatcherProvider.main) {
+            try {
+                withContext(DispatcherProvider.io) {
+                    if (profileId != null) profilePrefs.setActiveProfile(profileId)
+                    prefs.edit(commit = true) {
+                        if (profileId != null) {
+                            putString(Prefs.Key.SESION_ACTIVA, profileId)
+                            putBoolean(Prefs.Key.SESION_CONFIRMADA, true)
+                            putString(Prefs.Key.SESION_BOOT_ID, BootSessionPolicy.leerBootIdActual())
+                        } else {
+                            remove(Prefs.Key.SESION_ACTIVA)
+                            remove(Prefs.Key.SESION_CONFIRMADA)
+                            remove(Prefs.Key.SESION_BOOT_ID)
+                        }
+                    }
+                }
+                openProfileSelection()
+            } finally {
+                switchInProgress = false
+            }
         }
-        openProfileSelection()
     }
 
-    private fun returnToProfileSelection() {
-        prefs.edit(commit = true) {
-            remove(Prefs.Key.SESION_ACTIVA)
-            remove(Prefs.Key.SESION_CONFIRMADA)
-            remove(Prefs.Key.SESION_BOOT_ID)
-        }
-        openProfileSelection()
-    }
+    private fun returnToProfileSelection() = switchProfile(null)
 
     private fun openProfileSelection() {
         context.startActivity(MainActivity.profileSelectorIntent(context).apply {

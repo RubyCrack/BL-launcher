@@ -914,12 +914,12 @@ class HomeActivity : AppCompatActivity() {
                 return true
             }
             is ProfileSessionCoordinator.StartupAction.LaunchProfile -> {
-                profilePrefs.setActiveProfile(action.profile)
                 val configuredPackage = prefs.getString(
                     MainProfileLaunchPolicy.packagePreferenceKey(action.profile),
                     null
                 )
                 if (
+                    action.profile != profilePrefs.activeProfile ||
                     MainProfileLaunchPolicy.resolveTarget(configuredPackage, packageName) is
                     MainProfileLaunchTarget.ExternalApp
                 ) {

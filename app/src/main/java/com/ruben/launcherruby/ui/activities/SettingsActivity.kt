@@ -158,6 +158,7 @@ class SettingsActivity : AppCompatActivity() {
             profilePrefs,
             settingsImageController::loadImageAsync,
             settingsUiStyler::dp,
+            scope = lifecycleScope,
             onOpenProfileAdmin = {
                 drivingActionGuard.runWhenStationary("cambiar perfiles") {
                     profileAdminLauncher.launch(Intent(this, AdminActivity::class.java))

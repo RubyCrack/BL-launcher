@@ -6,6 +6,7 @@ import com.ruben.launcherruby.core.prefs.putCoordinate
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.GuardedBy
+import androidx.annotation.WorkerThread
 import androidx.core.content.edit
 
 class ProfilePrefsManager(context: Context) {
@@ -14,6 +15,7 @@ class ProfilePrefsManager(context: Context) {
     private val globalPrefs: SharedPreferences =
         appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
     private val lock = Any()
+    private val profileWriteLock = Any()
 
     private var currentProfile: String =
         normalizeProfile(globalPrefs.getString(Prefs.Key.PERFIL_ACTIVO, null))
@@ -28,17 +30,19 @@ class ProfilePrefsManager(context: Context) {
             currentProfile
         }
 
+    @WorkerThread
     fun setActiveProfile(profileId: String) {
         val normalized = normalizeProfile(profileId)
-        synchronized(lock) {
-            if (normalized != currentProfile) {
-                currentProfile = normalized
-                activeProfilePrefs = appContext.getSharedPreferences(profilePrefsFile(normalized), Context.MODE_PRIVATE)
-                com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics.invalidateStaticCache()
+        synchronized(profileWriteLock) {
+            val targetPrefs = appContext.getSharedPreferences(profilePrefsFile(normalized), Context.MODE_PRIVATE)
+            globalPrefs.edit(commit = true) {
+                putString(Prefs.Key.PERFIL_ACTIVO, normalized)
             }
-        }
-        globalPrefs.edit(commit = true) {
-            putString(Prefs.Key.PERFIL_ACTIVO, normalized)
+            synchronized(lock) {
+                currentProfile = normalized
+                activeProfilePrefs = targetPrefs
+            }
+            com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics.invalidateStaticCache()
         }
     }
 

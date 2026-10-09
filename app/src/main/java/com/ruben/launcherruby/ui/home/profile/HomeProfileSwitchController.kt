@@ -26,6 +26,7 @@ internal class HomeProfileSwitchController(
     private val sessionCoordinator: ProfileSessionCoordinator,
     private val scope: CoroutineScope
 ) {
+    private var switchInProgress = false
     private val drivingActionGuard = DrivingActionGuard(activity)
 
     fun bind(button: ImageView, tapTarget: View = button) {
@@ -78,29 +79,40 @@ internal class HomeProfileSwitchController(
     fun close() = drivingActionGuard.close()
 
     private fun switchProfile() {
-        val currentProfile = profilePrefs.activeProfile
-        val nextProfile = HomeProfileSwitchPolicy.nextProfile(currentProfile)
+        if (switchInProgress) return
+        switchInProgress = true
+        scope.launch(DispatcherProvider.main) {
+            try {
+                val currentProfile = profilePrefs.activeProfile
+                val nextProfile = HomeProfileSwitchPolicy.nextProfile(currentProfile)
 
-        val papaName = profilePrefs.getNullableString(Prefs.Key.NOMBRE_PAPA)
-        val rubenName = profilePrefs.getNullableString(Prefs.Key.NOMBRE_RUBEN)
-        val defaultPapaName = activity.getString(R.string.nombre_papa_default)
-        val defaultRubenName = activity.getString(R.string.nombre_ruben_default)
-        val name = HomeProfileSwitchPolicy.profileName(
-            nextProfile,
-            papaName,
-            rubenName,
-            defaultPapaName,
-            defaultRubenName
-        )
+                val papaName = profilePrefs.getNullableString(Prefs.Key.NOMBRE_PAPA)
+                val rubenName = profilePrefs.getNullableString(Prefs.Key.NOMBRE_RUBEN)
+                val defaultPapaName = activity.getString(R.string.nombre_papa_default)
+                val defaultRubenName = activity.getString(R.string.nombre_ruben_default)
+                val name = HomeProfileSwitchPolicy.profileName(
+                    nextProfile,
+                    papaName,
+                    rubenName,
+                    defaultPapaName,
+                    defaultRubenName
+                )
 
-        profilePrefs.setActiveProfile(nextProfile)
-        sessionCoordinator.activate(nextProfile)
+                withContext(DispatcherProvider.io) {
+                    profilePrefs.setActiveProfile(nextProfile)
+                    sessionCoordinator.activate(nextProfile)
+                }
+                if (activity.isFinishing || activity.isDestroyed) return@launch
 
-        AlertUtils.show(
-            activity,
-            activity.getString(R.string.perfil_cambiado, name)
-        )
+                AlertUtils.show(
+                    activity,
+                    activity.getString(R.string.perfil_cambiado, name)
+                )
 
-        activity.recreate()
+                activity.recreate()
+            } finally {
+                switchInProgress = false
+            }
+        }
     }
 }

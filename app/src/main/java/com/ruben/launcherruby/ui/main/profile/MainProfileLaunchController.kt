@@ -5,6 +5,10 @@ import android.content.Intent
 import android.content.SharedPreferences
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
+import androidx.lifecycle.lifecycleScope
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
@@ -17,10 +21,13 @@ internal class MainProfileLaunchController(
     private val profilePrefs: ProfilePrefsManager,
     private val sessionCoordinator: ProfileSessionCoordinator
 ) {
+    private var launchInProgress = false
     private val recoveryExecutor = MainProfileLaunchRecoveryExecutor(
         persistInternalPackage = { preferenceKey ->
-            prefs.edit(commit = true) {
-                putString(preferenceKey, activity.packageName)
+            withContext(DispatcherProvider.io) {
+                prefs.edit(commit = true) {
+                    putString(preferenceKey, activity.packageName)
+                }
             }
         },
         showMissingPackageWarning = { missingPackage ->
@@ -38,27 +45,28 @@ internal class MainProfileLaunchController(
         activateSession: Boolean = false
     ): Boolean {
         if (!MainProfileLaunchPolicy.isSupportedProfile(profile)) return false
-        profilePrefs.setActiveProfile(profile)
-        if (activateSession) sessionCoordinator.activate(profile)
-
-        val preferenceKey = MainProfileLaunchPolicy.packagePreferenceKey(profile)
-        val configuredPackage = prefs.getString(preferenceKey, null)
-        when (
-            val target = MainProfileLaunchPolicy.resolveTarget(
-                configuredPackage,
-                activity.packageName
-            )
-        ) {
-            MainProfileLaunchTarget.InternalHome -> launchHome(reuseHome)
-            is MainProfileLaunchTarget.ExternalApp -> launchExternalOrRecover(
-                preferenceKey,
-                target.packageName
-            )
+        if (launchInProgress) return true
+        launchInProgress = true
+        activity.lifecycleScope.launch(DispatcherProvider.main) {
+            try {
+                val preferenceKey = MainProfileLaunchPolicy.packagePreferenceKey(profile)
+                val configuredPackage = withContext(DispatcherProvider.io) {
+                    profilePrefs.setActiveProfile(profile)
+                    if (activateSession) sessionCoordinator.activate(profile)
+                    prefs.getString(preferenceKey, null)
+                }
+                when (val target = MainProfileLaunchPolicy.resolveTarget(configuredPackage, activity.packageName)) {
+                    MainProfileLaunchTarget.InternalHome -> launchHome(reuseHome)
+                    is MainProfileLaunchTarget.ExternalApp -> launchExternalOrRecover(preferenceKey, target.packageName)
+                }
+            } finally {
+                launchInProgress = false
+            }
         }
         return true
     }
 
-    private fun launchExternalOrRecover(preferenceKey: String, packageName: String) {
+    private suspend fun launchExternalOrRecover(preferenceKey: String, packageName: String) {
         val launchIntent = activity.packageManager.getLaunchIntentForPackage(packageName)
         when (
             MainProfileLaunchRecoveryPolicy.resolve(launchIntentAvailable = launchIntent != null)
