@@ -40,6 +40,30 @@ class AutoResumeOverlayReturnControllerTest {
         assertEquals(1, f.returned)
     }
 
+    @Test fun newReadinessCannotRestartManualOverlay() {
+        val f = Fixture()
+        f.controller.start()
+        f.send(AutoResumeOverlayReturnController.Event.MANUAL)
+        f.controller.start()
+        assertEquals(1, f.events.size)
+        assertEquals(0, f.stopped)
+        f.send(AutoResumeOverlayReturnController.Event.RETURN)
+        assertEquals(1, f.returned)
+    }
+
+    @Test fun lostManualOverlaySuppressesReadinessUntilHomeCancels() {
+        val f = Fixture()
+        f.controller.start()
+        f.send(AutoResumeOverlayReturnController.Event.MANUAL)
+        f.send(AutoResumeOverlayReturnController.Event.UNAVAILABLE)
+        f.controller.start()
+        assertEquals(1, f.events.size)
+        assertEquals(0, f.fallback)
+        f.controller.cancel()
+        f.controller.start()
+        assertEquals(2, f.events.size)
+    }
+
     @Test fun overlayCannotReturnWhileUserIsInSettings() {
         val f = Fixture()
         f.controller.start()

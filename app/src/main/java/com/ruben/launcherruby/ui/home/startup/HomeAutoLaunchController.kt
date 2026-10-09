@@ -13,6 +13,7 @@ import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.startup.AutoLaunchBootGuard
 import com.ruben.launcherruby.core.startup.BootSessionPolicy
 import com.ruben.launcherruby.features.music.policy.AutoResumeReturnPolicy
@@ -20,6 +21,9 @@ import com.ruben.launcherruby.features.music.policy.BackgroundMusicResumePolicy
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 class HomeAutoLaunchController(
     private val appContext: Context,
@@ -155,10 +159,19 @@ class HomeAutoLaunchController(
     )
 
     private fun marcarLanzadoEnEsteArranque(activeProfile: String) {
-        val persisted = bootIdActual?.let {
-            profilePrefs.putStringSync(Prefs.Key.AUTO_LAUNCH_BOOT_ID, it)
-        } ?: true
-        if (persisted) autoLaunchExecutedProfiles.add(activeProfile)
+        if (!autoLaunchExecutedProfiles.add(activeProfile)) return
+        val bootId = bootIdActual ?: return
+        // Enter the protected write before Home can cancel its lifecycle scope.
+        lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable + DispatcherProvider.io) {
+                val persisted = runCatching {
+                    profilePrefs.putStringSync(Prefs.Key.AUTO_LAUNCH_BOOT_ID, bootId, activeProfile)
+                }.getOrDefault(false)
+                if (!persisted) {
+                    CanBusDiagnosticLogger.log("AUTO_LAUNCH_BOOT_MARK_FAILURE profile=$activeProfile")
+                }
+            }
+        }
     }
 
     fun destroy() {
@@ -169,6 +182,7 @@ class HomeAutoLaunchController(
     }
 
     fun scheduleReturnAfterAutoResume(packageName: String) {
+        if (overlayReturnController.isManual) return
         if (!AutoResumeReturnPolicy.shouldReturnHome(autoResumeTriggered = true, packageName = packageName)) return
         val reason = if (JancarAppCatalog.isNativeRadioPackage(packageName)) {
             "native_radio_ready"
@@ -200,11 +214,11 @@ class HomeAutoLaunchController(
         firstPackage: String?,
         secondPackage: String?,
         returnMode: String,
-        onAnyPackageLaunched: () -> Unit
+        onAnyPackageCompleted: () -> Unit
     ) {
-        val firstLaunched = launchPackage(firstPackage, returnMode, onAnyPackageLaunched)
+        val firstLaunched = launchPackage(firstPackage, returnMode, onAnyPackageCompleted)
         if (AutoLaunchBootGuard.debeMarcarComoEjecutado(firstLaunched, false)) {
-            onAnyPackageLaunched()
+            onAnyPackageCompleted()
         }
 
         cancelPendingSecondLaunch()
@@ -215,9 +229,9 @@ class HomeAutoLaunchController(
                 CanBusDiagnosticLogger.log("AUTO_LAUNCH_DEFERRED reason=user_in_settings app=second")
                 return@Runnable
             }
-            val secondLaunched = launchPackage(secondPackage, returnMode, onAnyPackageLaunched)
+            val secondLaunched = launchPackage(secondPackage, returnMode, onAnyPackageCompleted)
             if (AutoLaunchBootGuard.debeMarcarComoEjecutado(false, secondLaunched)) {
-                onAnyPackageLaunched()
+                onAnyPackageCompleted()
             }
             if (firstLaunched || secondLaunched) {
                 scheduleAutoReturn(returnMode)
@@ -230,16 +244,19 @@ class HomeAutoLaunchController(
     private fun launchPackage(
         packageName: String?,
         returnMode: String,
-        onAnyPackageLaunched: () -> Unit
+        onAnyPackageCompleted: () -> Unit
     ): Boolean {
         val clean = packageName?.takeIf { it.isNotBlank() } ?: return false
         // Capa 1: Ya suena esa app → no la relances (devolver false = "no lanzada", así no se
         // programa auto-retorno por ella). Evita que abrir Spotify al arrancar corte/
         // robe el foco de una canción que ya está reproduciéndose.
-        if (isAlreadyPlaying(clean)) return false
+        if (isAlreadyPlaying(clean)) {
+            onAnyPackageCompleted()
+            return false
+        }
         // Capa 2: play() es asíncrono. Confirmar reproducción antes de darlo por resuelto.
         if (tryResumeInBackground(clean)) {
-            verifyBackgroundResume(clean, returnMode, onAnyPackageLaunched)
+            verifyBackgroundResume(clean, returnMode, onAnyPackageCompleted)
             return false
         }
         // Capa 3: Proceso cerrado / frío → levantar app visualmente
@@ -255,7 +272,7 @@ class HomeAutoLaunchController(
     private fun verifyBackgroundResume(
         packageName: String,
         returnMode: String,
-        onAnyPackageLaunched: () -> Unit
+        onAnyPackageCompleted: () -> Unit
     ) {
         val check = object : Runnable {
             override fun run() {
@@ -272,10 +289,10 @@ class HomeAutoLaunchController(
                     playbackActive = playbackActive
                 )) {
                     BackgroundMusicResumePolicy.Decision.SKIP -> Unit
-                    BackgroundMusicResumePolicy.Decision.CONFIRMED -> onAnyPackageLaunched()
+                    BackgroundMusicResumePolicy.Decision.CONFIRMED -> onAnyPackageCompleted()
                     BackgroundMusicResumePolicy.Decision.OPEN_APP -> {
                         if (launchVisualPackage(packageName)) {
-                            onAnyPackageLaunched()
+                            onAnyPackageCompleted()
                             scheduleAutoReturn(returnMode)
                         }
                     }
@@ -305,6 +322,7 @@ class HomeAutoLaunchController(
         priority: AutoResumeReturnPolicy.Priority,
         reason: String
     ) {
+        if (overlayReturnController.isManual) return
         if (!AutoResumeReturnPolicy.shouldReplace(autoReturnPriority, priority)) {
             CanBusDiagnosticLogger.log(
                 "AUTO_RETURN_SCHEDULE reason=$reason delayMs=$delayMs priority=${priority.name} " +

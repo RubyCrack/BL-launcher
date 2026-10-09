@@ -13,13 +13,14 @@ internal class AutoResumeOverlayReturnController(
     var isActive = false
         private set
     private var generation = 0L
-    private var manual = false
+    var isManual = false
+        private set
 
     fun start() {
+        if (isManual) return
         cancel()
         val session = ++generation
         isActive = true
-        manual = false
         val started = runCatching {
             showOverlay { event ->
                 if (session == generation && isActive) handle(event)
@@ -30,25 +31,27 @@ internal class AutoResumeOverlayReturnController(
 
     fun cancel() {
         generation++
+        isManual = false
         if (!isActive) return
         isActive = false
-        manual = false
         stopOverlay()
         onFinished()
     }
 
     private fun handle(event: Event) {
         when (event) {
-            Event.MANUAL -> manual = true // Keep ownership so a GENERAL timer cannot replace it.
+            Event.MANUAL -> isManual = true
             Event.CANCELLED -> cancel()
             Event.RETURN -> {
                 cancel()
                 if (canReturnHome()) returnHome()
             }
             Event.UNAVAILABLE -> {
-                val useFallback = !manual
+                val wasManual = isManual
                 cancel()
-                if (useFallback && canReturnHome()) fallback()
+                // Losing the window must not undo the user's choice to stay.
+                isManual = wasManual
+                if (!wasManual && canReturnHome()) fallback()
             }
         }
     }
