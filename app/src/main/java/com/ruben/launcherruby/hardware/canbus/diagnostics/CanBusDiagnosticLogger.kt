@@ -13,23 +13,12 @@ import com.ruben.launcherruby.core.diagnostics.recording.MapWorkDiagnostics
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkSnapshot
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsSnapshot
 import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
-import android.Manifest
-import android.content.ContentResolver
-import android.content.ContentValues
 import android.content.Context
-import android.content.pm.PackageManager
-import android.database.Cursor
-import android.net.Uri
-import android.os.Build
-import android.os.Environment
 import android.os.SystemClock
+import android.os.Build
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.time.ClockSanity
-import android.provider.DocumentsContract
-import android.provider.MediaStore
-import androidx.annotation.RequiresApi
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,13 +38,6 @@ object CanBusDiagnosticLogger {
         val active: Boolean = false,
         val fileName: String? = null,
         val exportStatus: String? = null
-    )
-
-    private data class TreeDestinationStatus(
-        val uri: Uri,
-        val available: Boolean,
-        val label: String,
-        val reason: String? = null
     )
 
     private val executor = Executors.newSingleThreadExecutor { runnable ->
@@ -194,7 +176,7 @@ object CanBusDiagnosticLogger {
         check((logDir.isDirectory || logDir.mkdirs()) && logDir.isDirectory) {
             "No se pudo crear el directorio interno de registros CAN"
         }
-        pruneOldLogs(logDir, protectInterrupted = true)
+        DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true)
         val file = DiagnosticFileAllocator.createNewFile(
             directory = logDir,
             prefix = "canbus_${recording.id}"
@@ -323,7 +305,7 @@ object CanBusDiagnosticLogger {
             }
         }
         if (source != null && context != null && result.success && result.verified) {
-            deleteCheckpointCopies(context, autosaveNameFor(source.name), result)
+            DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(source.name), result)
         }
     }
 
@@ -331,40 +313,6 @@ object CanBusDiagnosticLogger {
         locallyFinalized: Boolean,
         result: DiagnosticExportResult
     ): String = if (locallyFinalized) result.message else "Cierre local incompleto; ${result.message}"
-
-    fun setExportFolder(context: Context, treeUri: Uri) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_EXPORT_TREE_URI, treeUri.toString())
-            .apply()
-    }
-
-    fun useDefaultExportFolder(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .remove(KEY_EXPORT_TREE_URI)
-            .apply()
-    }
-
-    fun exportDestinationLabel(context: Context): String {
-        val status = preferredTreeStatus(context) ?: return DEFAULT_DESTINATION_LABEL
-        return if (status.available) {
-            "Carpeta elegida: ${status.label}"
-        } else {
-            "Carpeta elegida no accesible: ${status.label} (${status.reason ?: "sin detalle"})"
-        }
-    }
-
-    fun requiresLegacyWritePermission(context: Context): Boolean =
-        Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-            // Real availability, not just a saved URI: a removed/inaccessible SAF
-            // folder must fall back to the legacy Downloads path, which needs the
-            // permission. Checking only preferredTreeUri != null skipped that.
-            preferredTreeStatus(context)?.available != true &&
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ) != PackageManager.PERMISSION_GRANTED
 
     fun log(event: String) {
         sessionAdmission.log(event) { token, admittedEvent, droppedEvents ->
@@ -420,7 +368,7 @@ object CanBusDiagnosticLogger {
         runCatching {
             val contextApp = context.applicationContext
             val logDir = File(contextApp.filesDir, LOG_DIR).apply { mkdirs() }
-            pruneOldLogs(logDir, protectInterrupted = true)
+            DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true)
             val file = DiagnosticFileAllocator.createNewFile(
                 directory = logDir,
                 prefix = "diagnostic_${LocalDateTime.now().format(FILE_DATE_FORMAT)}"
@@ -542,7 +490,7 @@ object CanBusDiagnosticLogger {
         )
         writeLine(
             token,
-            "SESSION_DESTINATION value=${exportDestinationLabel(context).replace(' ', '_')}"
+            "SESSION_DESTINATION value=${DiagnosticLogStorage.exportDestinationLabel(context).replace(' ', '_')}"
         )
     }
 
@@ -593,7 +541,7 @@ object CanBusDiagnosticLogger {
         }
         if (!isCurrentGeneration) return
 
-        val message = "Error de escritura CAN: ${errorMessage(error)}"
+        val message = "Error de escritura CAN: ${error.message ?: error.javaClass.simpleName}"
         val shouldNotify = acceptedFailure || stateOwnerToken == token
         if (acceptedFailure || stateOwnerToken == token) {
             stateOwnerToken = null
@@ -622,11 +570,10 @@ object CanBusDiagnosticLogger {
             cancelPeriodicBackupsLocked()
             scheduleHealthSummariesLocked(token)
             scheduleDashboardGapChecksLocked(token)
-            // scheduleWithFixedDelay keeps scheduler callbacks from piling up; the actual export
-            // remains serialized by the logger executor.
+            // Admission coalesces pending backups while the writer is busy with storage.
             backupFuture = backupScheduler.scheduleWithFixedDelay(
                 {
-                    sessionAdmission.enqueueIfAccepting(token) { sessionToken ->
+                    sessionAdmission.enqueueIfAccepting(token, DiagnosticSessionAdmission.PeriodicWork.BACKUP) { sessionToken ->
                         exportActiveSnapshot(sessionToken, "AUTO_BACKUP")
                     }
                 },
@@ -656,7 +603,7 @@ object CanBusDiagnosticLogger {
         cancelHealthSummariesLocked()
         healthFuture = backupScheduler.scheduleWithFixedDelay(
             {
-                sessionAdmission.enqueueIfAccepting(token) { sessionToken ->
+                sessionAdmission.enqueueIfAccepting(token, DiagnosticSessionAdmission.PeriodicWork.HEALTH) { sessionToken ->
                     writeHealthSummary(sessionToken)
                 }
             },
@@ -774,7 +721,7 @@ object CanBusDiagnosticLogger {
                 verified = false,
                 destination = DiagnosticExportDestination.DOWNLOADS,
                 usedFallback = false,
-                preferredConfigured = preferredTreeUri(context) != null,
+                preferredConfigured = DiagnosticLogStorage.preferredTreeUri(context) != null,
                 message = "Error en copia automática: ${error.message ?: error.javaClass.simpleName}"
             )
         }
@@ -822,11 +769,11 @@ object CanBusDiagnosticLogger {
                     generalRetryAvailable = false
                     retryFinalExport(context, file, disposition.pendingExportAttempt ?: 0)
                 }
-                disposition.needsPreferredRetry && preferredTreeStatus(context)?.available == true ->
+                disposition.needsPreferredRetry && DiagnosticLogStorage.preferredTreeStatus(context)?.available == true ->
                     retryPreferredExport(context, file)
             }
         }
-        pruneOldLogs(logDir, protectInterrupted = true)
+        DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true)
     }
 
     private fun recoverInterruptedFile(context: Context, file: File) {
@@ -838,7 +785,7 @@ object CanBusDiagnosticLogger {
                 "${DiagnosticSessionMarkers.RECOVERY_EXPORTED} destination=${result.destination}"
             )
             appendExportRoutingMarker(file, result)
-            deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
+            DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
         }
     }
 
@@ -846,7 +793,7 @@ object CanBusDiagnosticLogger {
         val result = exportToDestination(context, file)
         appendExportRoutingMarker(file, result)
         if (result.syncedToPreferred) {
-            deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
+            DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
         }
     }
 
@@ -855,7 +802,7 @@ object CanBusDiagnosticLogger {
         if (result.success && result.verified) {
             appendRecoveryEvent(file, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)
             appendExportRoutingMarker(file, result)
-            deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
+            DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
         } else {
             appendRecoveryEvent(
                 file,
@@ -868,29 +815,6 @@ object CanBusDiagnosticLogger {
         file.appendText("${LocalDateTime.now().format(LINE_DATE_FORMAT)} +recovery $event\n")
         true
     }.getOrDefault(false)
-
-    private fun pruneOldLogs(logDir: File, protectInterrupted: Boolean = false) {
-        val logs = logDir.listFiles { file ->
-            file.isFile && file.name.startsWith("canbus_") && file.name.endsWith(".txt")
-        } ?: return
-        val byName = logs.associateBy { it.name }
-        selectDiagnosticFilesToDelete(
-            files = logs.map { file ->
-                val protectFromPruning = if (!protectInterrupted || file.name.endsWith("_autosave.txt")) {
-                    false
-                } else {
-                    runCatching {
-                        file.useLines { lines ->
-                            classifyDiagnosticSession(lines).protectsLocalCopy
-                        }
-                    }.getOrDefault(false)
-                }
-                DiagnosticLogFile(file.name, file.lastModified(), protectFromPruning)
-            },
-            completedLimit = MAX_LOG_FILES,
-            autosaveLimit = MAX_AUTOSAVE_FILES
-        ).forEach { candidate -> runCatching { byName[candidate.name]?.delete() } }
-    }
 
     private fun writeExportRoutingMarker(token: Long, result: DiagnosticExportResult) {
         when {
@@ -908,341 +832,18 @@ object CanBusDiagnosticLogger {
         appendRecoveryEvent(source, marker)
     }
 
-    private fun deleteCheckpointCopies(
-        context: Context,
-        checkpointName: String,
-        finalExport: DiagnosticExportResult
-    ) {
-        if (finalExport.destination == DiagnosticExportDestination.PREFERRED && !finalExport.usedFallback) {
-            preferredTreeStatus(context)?.takeIf { it.available }?.let { tree ->
-                findTreeChild(context, tree.uri, checkpointName)?.let { uri ->
-                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-                }
-            }
+    private fun exportToDestination(context: Context, source: File, sessionToken: Long? = null): DiagnosticExportResult {
+        val preferred = DiagnosticLogStorage.preferredTreeStatus(context)
+        if (preferred != null && !preferred.available) {
+            val reason = preferred.reason ?: "destino no accesible"
+            val event = "EXPORT_DESTINATION_INVALID label=${preferred.label} reason=${reason.replace(' ', '_')} fallback=downloads"
+            if (sessionToken != null) writeLine(sessionToken, event) else log(event)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching { MediaStoreExporter.deleteByName(context, checkpointName) }
-        } else if (ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
-            deleteLegacyCheckpoint(checkpointName)
-        }
-    }
-
-    @Suppress("DEPRECATION", "kotlin:S5324")
-    private fun deleteLegacyCheckpoint(checkpointName: String) {
-        val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        runCatching {
-            val checkpoint = File(downloadDir, "BlackBird/CanBusLogs/$checkpointName")
-            if (!checkpoint.delete() && checkpoint.exists()) {
-                android.util.Log.w("CanBusDiagnosticLogger", "No se pudo borrar $checkpointName")
-            }
-        }
-    }
-
-    private fun exportToDestination(
-        context: Context,
-        source: File,
-        sessionToken: Long? = null
-    ): DiagnosticExportResult {
-        val preferredTree = preferredTreeStatus(context)
-        val preferredConfigured = preferredTree != null
-        var preferredFailure: String? = null
-
-        if (preferredTree?.available == true) {
-            val preferredResult = runCatching {
-                exportToTree(context, preferredTree.uri, source)
-                DiagnosticExportResult(
-                    success = true,
-                    verified = true,
-                    destination = DiagnosticExportDestination.PREFERRED,
-                    usedFallback = false,
-                    preferredConfigured = true,
-                    message = "Guardado y verificado en carpeta elegida"
-                )
-            }
-            preferredResult.getOrNull()?.let { return it }
-            preferredFailure = preferredResult.exceptionOrNull()?.let(::errorMessage)
-        } else if (preferredTree != null) {
-            preferredFailure = preferredTree.reason ?: "destino no accesible"
-            val diagnostic = "EXPORT_DESTINATION_INVALID label=${preferredTree.label} " +
-                "reason=${preferredFailure.replace(' ', '_')} fallback=downloads"
-            if (sessionToken != null) {
-                writeLine(sessionToken, diagnostic)
-            } else {
-                sessionAdmission.log(diagnostic) { token, event -> writeLine(token, event) }
-            }
-        }
-
-        return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStoreExporter.exportWithMediaStore(context, source)
-            } else {
-                exportLegacy(context, source)
-            }
-            val message = if (preferredConfigured) {
-                "USB no disponible (${preferredFailure ?: "error de escritura"}); " +
-                    "guardado y verificado en Descargas/BlackBird/CanBusLogs"
-            } else {
-                "Guardado y verificado en Descargas/BlackBird/CanBusLogs"
-            }
-            DiagnosticExportResult(
-                success = true,
-                verified = true,
-                destination = DiagnosticExportDestination.DOWNLOADS,
-                usedFallback = preferredConfigured,
-                preferredConfigured = preferredConfigured,
-                message = message
-            )
-        }.getOrElse { error ->
-            DiagnosticExportResult(
-                success = false,
-                verified = false,
-                destination = DiagnosticExportDestination.DOWNLOADS,
-                usedFallback = preferredConfigured,
-                preferredConfigured = preferredConfigured,
-                message = "Error al exportar: ${errorMessage(error)}"
-            )
-        }
-    }
-
-    private fun errorMessage(error: Throwable): String =
-        error.message ?: error.javaClass.simpleName
-
-    private fun preferredTreeUri(context: Context): Uri? =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_EXPORT_TREE_URI, null)
-            ?.let(Uri::parse)
-
-    private fun preferredTreeStatus(context: Context): TreeDestinationStatus? {
-        val uri = preferredTreeUri(context) ?: return null
-        val fallbackLabel = uri.lastPathSegment ?: uri.toString()
-        return runCatching {
-            resolvePreferredTreeStatus(context.contentResolver, uri, fallbackLabel)
-        }.getOrElse { error ->
-            TreeDestinationStatus(
-                uri = uri,
-                available = false,
-                label = fallbackLabel,
-                reason = error.message ?: error.javaClass.simpleName
-            )
-        }
-    }
-
-    private fun resolvePreferredTreeStatus(
-        resolver: ContentResolver,
-        uri: Uri,
-        fallbackLabel: String
-    ): TreeDestinationStatus {
-        if (!resolver.hasPersistedWritePermission(uri)) {
-            return TreeDestinationStatus(
-                uri = uri,
-                available = false,
-                label = fallbackLabel,
-                reason = "sin permiso persistente"
-            )
-        }
-
-        val treeDocumentId = DocumentsContract.getTreeDocumentId(uri)
-        val documentUri = DocumentsContract.buildDocumentUriUsingTree(uri, treeDocumentId)
-        val projection = arrayOf(
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE
-        )
-        return resolver.query(documentUri, projection, null, null, null)?.use { cursor ->
-            statusFromTreeCursor(cursor, uri, fallbackLabel)
-        } ?: TreeDestinationStatus(
-            uri = uri,
-            available = false,
-            label = fallbackLabel,
-            reason = "sin respuesta del proveedor de archivos"
-        )
-    }
-
-    private fun ContentResolver.hasPersistedWritePermission(uri: Uri): Boolean =
-        persistedUriPermissions.any { permission ->
-            permission.uri == uri && permission.isWritePermission
-        }
-
-    private fun statusFromTreeCursor(
-        cursor: Cursor,
-        uri: Uri,
-        fallbackLabel: String
-    ): TreeDestinationStatus {
-        if (!cursor.moveToFirst()) {
-            return TreeDestinationStatus(
-                uri = uri,
-                available = false,
-                label = fallbackLabel,
-                reason = "carpeta no encontrada"
-            )
-        }
-
-        val nameIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-        val mimeIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-        val label = if (nameIndex >= 0) cursor.getString(nameIndex) ?: fallbackLabel else fallbackLabel
-        val mimeType = if (mimeIndex >= 0) cursor.getString(mimeIndex) else null
-        return if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
-            TreeDestinationStatus(uri = uri, available = true, label = label)
-        } else {
-            TreeDestinationStatus(
-                uri = uri,
-                available = false,
-                label = label,
-                reason = "el destino no es una carpeta"
-            )
-        }
-    }
-
-    private fun exportToTree(context: Context, treeUri: Uri, source: File) {
-        val resolver = context.contentResolver
-        val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
-        val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocumentId)
-        val destination = findTreeChild(context, treeUri, source.name) ?: checkNotNull(
-            DocumentsContract.createDocument(resolver, parentUri, "text/plain", source.name)
-        ) { "No se pudo crear el archivo en la carpeta elegida" }
-        checkNotNull(resolver.openOutputStream(destination, "wt")) { "No se pudo abrir el destino" }.use { output ->
-            source.inputStream().use { input -> input.copyTo(output) }
-        }
-        val destinationBytes = queryDocumentSize(resolver, destination)
-        check(hasVerifiedByteCount(source.length(), destinationBytes)) {
-            "Verificación SAF fallida: origen=${source.length()} destino=${destinationBytes ?: "desconocido"}"
-        }
-        // Prune only files sharing this file's prefix (canbus_, performance_, …) so each
-        // category keeps its own quota. Perf keeps the agreed 10; CAN keeps MAX_LOG_FILES.
-        if (source.name.startsWith("performance_")) {
-            pruneTreeLogs(context, treeUri, "performance_", PERF_TREE_LOG_FILES)
-        } else if (source.name.startsWith("canbus_")) {
-            pruneCanTreeLogs(context, treeUri)
-        }
-    }
-
-    private fun findTreeChild(context: Context, treeUri: Uri, name: String): Uri? {
-        val resolver = context.contentResolver
-        val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocumentId)
-        val projection = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME
-        )
-        return resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-            val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            var match: Uri? = null
-            while (match == null && cursor.moveToNext()) {
-                if (cursor.getString(nameColumn) == name) {
-                    match = DocumentsContract.buildDocumentUriUsingTree(
-                        treeUri,
-                        cursor.getString(idColumn)
-                    )
-                }
-            }
-            match
-        }
-    }
-
-    private fun queryDocumentSize(resolver: ContentResolver, uri: Uri): Long? =
-        resolver.query(
-            uri,
-            arrayOf(DocumentsContract.Document.COLUMN_SIZE),
-            null,
-            null,
-            null
-        )?.use { cursor ->
-            if (!cursor.moveToFirst() || cursor.isNull(0)) null else cursor.getLong(0)
-        }
-
-    private fun pruneTreeLogs(context: Context, treeUri: Uri, prefix: String, keep: Int) {
-        val resolver = context.contentResolver
-        val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocumentId)
-        val projection = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_LAST_MODIFIED
-        )
-        val logs = mutableListOf<Triple<String, String, Long>>()
-        resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-            val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            val modifiedColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-            while (cursor.moveToNext()) {
-                val name = cursor.getString(nameColumn)
-                if (name.startsWith(prefix) && name.endsWith(".txt")) {
-                    logs += Triple(cursor.getString(idColumn), name, cursor.getLong(modifiedColumn))
-                }
-            }
-        }
-        logs.sortedByDescending { it.third }
-            .drop(keep)
-            .forEach { (documentId, _, _) ->
-                val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
-                runCatching { DocumentsContract.deleteDocument(resolver, documentUri) }
-            }
-    }
-
-    private fun pruneCanTreeLogs(context: Context, treeUri: Uri) {
-        val resolver = context.contentResolver
-        val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocumentId)
-        val projection = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_LAST_MODIFIED
-        )
-        val documents = mutableListOf<Triple<String, String, Long>>()
-        resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-            val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            val modifiedColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-            while (cursor.moveToNext()) {
-                val name = cursor.getString(nameColumn)
-                if (name.startsWith("canbus_") && name.endsWith(".txt")) {
-                    documents += Triple(cursor.getString(idColumn), name, cursor.getLong(modifiedColumn))
-                }
-            }
-        }
-        val idsByName = documents.associate { it.second to it.first }
-        selectDiagnosticFilesToDelete(
-            files = documents.map { DiagnosticLogFile(it.second, it.third) },
-            completedLimit = MAX_LOG_FILES,
-            autosaveLimit = MAX_AUTOSAVE_FILES
-        ).forEach { candidate ->
-            idsByName[candidate.name]?.let { documentId ->
-                val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
-                runCatching { DocumentsContract.deleteDocument(resolver, documentUri) }
-            }
-        }
-    }
-
-    @Suppress("DEPRECATION", "kotlin:S5324")
-    private fun exportLegacy(context: Context, source: File) {
-        check(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-        ) { "Falta permiso de escritura para exportar a Descargas" }
-
-        // API 28 no ofrece MediaStore.Downloads ni scoped storage. El acceso se
-        // limita a la carpeta pública de Descargas tras comprobar el permiso.
-        val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val destinationDir = File(downloadDir, "BlackBird/CanBusLogs").apply { mkdirs() }
-        check(destinationDir.isDirectory) { "No se pudo crear la carpeta de Descargas" }
-        val destination = source.copyTo(File(destinationDir, source.name), overwrite = true)
-        check(hasVerifiedByteCount(source.length(), destination.length())) {
-            "Verificación de Descargas fallida: origen=${source.length()} destino=${destination.length()}"
-        }
-        pruneOldLogs(destinationDir)
+        return DiagnosticLogStorage.export(context, source, preferred)
     }
 
     private const val LOG_DIR = "CanBusLogs"
     private const val BACKUP_CACHE_DIR = "CanBusLogBackups"
-    private const val MAX_LOG_FILES = 96
-    private const val MAX_AUTOSAVE_FILES = 12
-    private const val PERF_TREE_LOG_FILES = 10   // agreed retention for performance_* on USB
     private const val MAX_EVENT_LENGTH = 1_000
     // Flush por lotes para no hacer I/O por línea en la eMMC. NO hay temporizador: el intervalo se
     // comprueba al llegar la SIGUIENTE línea, así que una línea suelta seguida de silencio puede
@@ -1254,121 +855,10 @@ object CanBusDiagnosticLogger {
     private const val AUTO_BACKUP_INTERVAL_MINUTES = 15L
     private const val HEALTH_SUMMARY_INTERVAL_SECONDS = 60L
     private const val DASHBOARD_GAP_CHECK_INTERVAL_SECONDS = 1L
-    private const val PREFS_NAME = "canbus_diagnostic_logger"
-    private const val KEY_EXPORT_TREE_URI = "export_tree_uri"
-    private const val DEFAULT_DESTINATION_LABEL = "Descargas/BlackBird/CanBusLogs"
     // DateTimeFormatter (no SimpleDateFormat): inmutable y thread-safe. FILE_DATE_FORMAT lo
     // tocan a la vez el hilo del executor (startSession/auto-backup) y el hilo que llama a
     // exportDiagnosticSnapshot; SimpleDateFormat compartido ahí podía corromper el nombre o
     // lanzar excepción (no es thread-safe).
     private val FILE_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss", Locale.US)
     private val LINE_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.US)
-}
-
-@RequiresApi(Build.VERSION_CODES.Q)
-private object MediaStoreExporter {
-    private const val MIME_TYPE_TEXT = "text/plain"
-    private const val DOWNLOAD_RELATIVE_PATH = "Download/BlackBird/CanBusLogs"
-    private const val MAX_LOG_FILES = 96
-
-    fun exportWithMediaStore(context: Context, source: File) {
-        val resolver = context.contentResolver
-        deleteByName(context, source.name)
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, source.name)
-            put(MediaStore.Downloads.MIME_TYPE, MIME_TYPE_TEXT)
-            put(MediaStore.Downloads.RELATIVE_PATH, DOWNLOAD_RELATIVE_PATH)
-            put(MediaStore.Downloads.IS_PENDING, 1)
-        }
-        val uri = checkNotNull(
-            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-        ) { "MediaStore no pudo crear el archivo" }
-
-        try {
-            checkNotNull(resolver.openOutputStream(uri)) { "No se pudo abrir el destino" }.use { output ->
-                source.inputStream().use { input -> input.copyTo(output) }
-            }
-            resolver.update(uri, ContentValues().apply {
-                put(MediaStore.Downloads.IS_PENDING, 0)
-            }, null, null)
-            val destinationBytes = resolver.query(
-                uri,
-                arrayOf(MediaStore.Downloads.SIZE),
-                null,
-                null,
-                null
-            )?.use { cursor ->
-                if (!cursor.moveToFirst() || cursor.isNull(0)) null else cursor.getLong(0)
-            }
-            check(hasVerifiedByteCount(source.length(), destinationBytes)) {
-                "Verificación MediaStore fallida: origen=${source.length()} " +
-                    "destino=${destinationBytes ?: "desconocido"}"
-            }
-            pruneMediaStoreLogs(context)
-        } catch (error: Exception) {
-            resolver.delete(uri, null, null)
-            throw error
-        }
-    }
-
-    fun deleteByName(context: Context, name: String) {
-        val resolver = context.contentResolver
-        val selection = "${MediaStore.Downloads.RELATIVE_PATH}=? AND " +
-            "${MediaStore.Downloads.DISPLAY_NAME}=?"
-        val selectionArgs = arrayOf("$DOWNLOAD_RELATIVE_PATH/", name)
-        resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, selection, selectionArgs)
-    }
-
-    private fun pruneMediaStoreLogs(context: Context) {
-        val resolver = context.contentResolver
-        val projection = arrayOf(
-            MediaStore.Downloads._ID,
-            MediaStore.Downloads.DISPLAY_NAME,
-            MediaStore.Downloads.DATE_ADDED
-        )
-        val selection = "${MediaStore.Downloads.RELATIVE_PATH}=?"
-        val selectionArgs = arrayOf("$DOWNLOAD_RELATIVE_PATH/")
-        val documents = mutableListOf<Triple<Long, String, Long>>()
-        resolver.query(
-            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-            projection,
-            selection,
-            selectionArgs,
-            "${MediaStore.Downloads.DATE_ADDED} DESC"
-        )?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
-            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)
-            val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DATE_ADDED)
-            while (cursor.moveToNext()) {
-                documents += Triple(
-                    cursor.getLong(idColumn),
-                    cursor.getString(nameColumn),
-                    cursor.getLong(dateColumn)
-                )
-            }
-        }
-        val idsByName = documents.associate { it.second to it.first }
-        val canDeletes = selectDiagnosticFilesToDelete(
-            files = documents.filter { it.second.startsWith("canbus_") }
-                .map { DiagnosticLogFile(it.second, it.third) },
-            completedLimit = MAX_LOG_FILES,
-            autosaveLimit = MAX_AUTOSAVE_FILES
-        )
-        val perfDeletes = documents.filter { it.second.startsWith("performance_") }
-            .sortedByDescending { it.third }
-            .drop(MAX_PERFORMANCE_FILES)
-            .map { DiagnosticLogFile(it.second, it.third) }
-        (canDeletes + perfDeletes).forEach { candidate ->
-            idsByName[candidate.name]?.let { id ->
-                val uri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-                    .buildUpon()
-                    .appendPath(id.toString())
-                    .build()
-                resolver.delete(uri, null, null)
-            }
-        }
-    }
-
-    private const val MAX_AUTOSAVE_FILES = 12
-    private const val MAX_PERFORMANCE_FILES = 10
 }

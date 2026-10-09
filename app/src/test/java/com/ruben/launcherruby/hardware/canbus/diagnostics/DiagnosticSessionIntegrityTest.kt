@@ -18,6 +18,56 @@ import java.util.concurrent.atomic.AtomicReference
 class DiagnosticSessionIntegrityTest {
 
     @Test
+    fun failedPeriodicEnqueueReleasesItsSlot() {
+        var failEnqueue = false
+        val admission = DiagnosticSessionAdmission { if (failEnqueue) error("executor unavailable") }
+        val token = admission.start {}!!
+        val kind = DiagnosticSessionAdmission.PeriodicWork.BACKUP
+        failEnqueue = true
+        assertThrows(IllegalStateException::class.java) { admission.enqueueIfAccepting(token, kind) {} }
+        failEnqueue = false
+        assertTrue(admission.enqueueIfAccepting(token, kind) {})
+    }
+
+    @Test
+    fun periodicCommandsCoalesceWhileQueuedOrRunningAndReleaseTheirSlots() {
+        val queue = ArrayDeque<Runnable>()
+        val admission = DiagnosticSessionAdmission(maxPendingEvents = 1) { queue.addLast(it) }
+        val token = admission.start {}!!
+        val backup = DiagnosticSessionAdmission.PeriodicWork.BACKUP
+        val health = DiagnosticSessionAdmission.PeriodicWork.HEALTH
+        var backups = 0
+        assertTrue(admission.enqueueIfAccepting(token, backup) {
+            backups++
+            assertFalse(admission.enqueueIfAccepting(token, backup) {})
+        })
+        repeat(500) { assertFalse(admission.enqueueIfAccepting(token, backup) {}) }
+        assertTrue(admission.enqueueIfAccepting(token, health) {})
+        assertEquals(3, queue.size)
+        while (queue.isNotEmpty()) queue.removeFirst().run()
+        assertEquals(1, backups)
+        assertTrue(admission.enqueueIfAccepting(token, backup) {})
+    }
+
+    @Test
+    fun periodicFailureDoesNotBlockLaterWorkOrTheNextGeneration() {
+        val queue = ArrayDeque<Runnable>()
+        val admission = DiagnosticSessionAdmission { queue.addLast(it) }
+        val kind = DiagnosticSessionAdmission.PeriodicWork.HEALTH
+        val first = admission.start {}!!
+        queue.removeFirst().run()
+        assertTrue(admission.enqueueIfAccepting(first, kind) { error("writer failed") })
+        assertThrows(IllegalStateException::class.java) { queue.removeFirst().run() }
+        assertTrue(admission.enqueueIfAccepting(first, kind) {})
+        admission.stop {}
+        val second = admission.start {}!!
+        assertFalse(admission.enqueueIfAccepting(first, kind) {})
+        assertTrue(admission.enqueueIfAccepting(second, kind) {})
+        while (queue.isNotEmpty()) queue.removeFirst().run()
+        assertTrue(admission.enqueueIfAccepting(second, kind) {})
+    }
+
+    @Test
     fun acceptedCommandsDrainFifoAndKeepTheirGeneration() {
         val queue = ArrayDeque<Runnable>()
         val admission = DiagnosticSessionAdmission { command -> queue.addLast(command) }
@@ -146,8 +196,8 @@ class DiagnosticSessionIntegrityTest {
         val secondToken = admission.start({})!!
         val callbacks = mutableListOf<Long>()
 
-        assertFalse(admission.enqueueIfAccepting(firstToken) { callbacks += it })
-        assertTrue(admission.enqueueIfAccepting(secondToken) { callbacks += it })
+        assertFalse(admission.enqueueIfAccepting(firstToken, DiagnosticSessionAdmission.PeriodicWork.BACKUP) { callbacks += it })
+        assertTrue(admission.enqueueIfAccepting(secondToken, DiagnosticSessionAdmission.PeriodicWork.BACKUP) { callbacks += it })
         assertFalse(admission.fail(firstToken))
         assertTrue(admission.isAccepting)
         assertEquals(secondToken, admission.activeToken)
@@ -174,7 +224,7 @@ class DiagnosticSessionIntegrityTest {
         })
         assertFalse(admission.log("third") { _, _, _ -> error("dropped event ran") })
         assertTrue(admission.flush { token -> seen += "flush:$token" })
-        assertTrue(admission.enqueueIfAccepting(1L) { token -> seen += "periodic:$token" })
+        assertTrue(admission.enqueueIfAccepting(1L, DiagnosticSessionAdmission.PeriodicWork.BACKUP) { token -> seen += "periodic:$token" })
         assertEquals(1L, admission.stop { token, dropped -> seen += "stop:$token:$dropped" })
 
         while (queue.isNotEmpty()) queue.removeFirst().run()

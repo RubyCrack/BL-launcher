@@ -11,6 +11,7 @@ internal class DiagnosticSessionAdmission(
     private val maxPendingEvents: Int = DEFAULT_MAX_PENDING_EVENTS,
     private val enqueue: (Runnable) -> Unit
 ) {
+    enum class PeriodicWork { BACKUP, HEALTH }
     data class Stats(val admitted: Long, val dropped: Long, val highWater: Int)
 
     fun stats(token: Long): Stats? = synchronized(lock) {
@@ -33,6 +34,7 @@ internal class DiagnosticSessionAdmission(
     private val lock = Any()
     private val generationStates = mutableMapOf<Long, GenerationState>()
     private var pendingEventsTotal = 0
+    private val pendingPeriodic = mutableSetOf<Pair<Long, PeriodicWork>>()
 
     @Volatile
     private var accepting = false
@@ -156,11 +158,23 @@ internal class DiagnosticSessionAdmission(
      * Enqueues work from a periodic callback only while its captured generation still accepts
      * events. The queued command is still responsible for validating its writer ownership.
      */
-    fun enqueueIfAccepting(token: Long, command: (Long) -> Unit): Boolean = synchronized(lock) {
+    fun enqueueIfAccepting(token: Long, kind: PeriodicWork, command: (Long) -> Unit): Boolean = synchronized(lock) {
         if (!accepting || generation != token) return@synchronized false
-
-        enqueue(Runnable { command(token) })
-        true
+        val key = token to kind
+        if (!pendingPeriodic.add(key)) return@synchronized false
+        try {
+            enqueue(Runnable {
+                try {
+                    command(token)
+                } finally {
+                    synchronized(lock) { pendingPeriodic.remove(key) }
+                }
+            })
+            true
+        } catch (error: Throwable) {
+            pendingPeriodic.remove(key)
+            throw error
+        }
     }
 
     /** Marks a writer failure only when it belongs to the currently accepted generation. */
