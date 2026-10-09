@@ -37,7 +37,7 @@ import kotlinx.coroutines.flow.asStateFlow
  *         fuentes de verdad para el mismo timestamp. El watchdog leía los
  *         campos @Volatile mientras procesarCarinfo escribía también en
  *         state.lastCanEventMs: podían divergir durante el delay de
- *         emitCoalesced (hasta 40ms). Solución: los campos @Volatile son
+ *         updateState (hasta 40ms). Solución: los campos @Volatile son
  *         la ÚNICA fuente de verdad para el watchdog. CarState.lastCanEventMs
  *         y CarState.lastObdEventMs se mantienen para observabilidad externa
  *         (UI, dump) pero el watchdog solo lee los campos @Volatile.
@@ -59,7 +59,7 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  *  Gestión de múltiples fuentes: CANbus nativo (Jancar/SYU) y OBD-II
  *  vía Torque Pro (Broadcast API).
- *  emitCoalesced: coalescencia a 40ms para evitar flood de StateFlow.
+ *  updateState: coalescencia a 40ms para evitar flood de StateFlow.
  *  La prioridad CAN/OBD y los timeouts se delegan en CarTelemetryStateReducer.
  *  RECEIVER_EXPORTED en API 33+ (Android 13).
  */
@@ -160,20 +160,21 @@ class CarTelemetryManager(
         private set
     @Volatile private var lastObdSpeedEventMs: Long = 0L
 
-    fun resolvedSpeedSnapshot(): VehicleSpeedSnapshot? =
-        resolvedSpeedSnapshot(currentState())
+    fun resolvedSpeedSnapshot(): VehicleSpeedSnapshot? = synchronized(stateLock) {
+        resolvedSpeedSnapshot(pendingState ?: _state.value)
+    }
 
     /** Resolves the supplied emission without observing a newer pending manager state. */
     fun resolvedSpeedSnapshot(state: CarState): VehicleSpeedSnapshot? =
         CarTelemetryStateReducer.resolveSpeedSnapshot(
             state = state,
             source = telemetrySource,
-            lastCanDriveEventMs = lastCanDriveEventMs,
+            lastCanSpeedEventMs = lastCanSpeedEventMs,
             lastObdSpeedEventMs = lastObdSpeedEventMs
         )
 
     /** Muestra para integración de viaje, fechada por un dato de velocidad efectivo. */
-    fun resolvedTripSpeedSnapshot(nowMs: Long): VehicleSpeedSnapshot? =
+    fun resolvedTripSpeedSnapshot(nowMs: Long): VehicleSpeedSnapshot? = synchronized(stateLock) {
         CarTelemetryStateReducer.resolveTripSpeedSnapshot(
             state = currentState(),
             source = telemetrySource,
@@ -181,6 +182,7 @@ class CarTelemetryManager(
             lastObdSpeedEventMs = lastObdSpeedEventMs,
             nowMs = nowMs
         )
+    }
 
     @Volatile private var instantConsumptionSample: TorqueTelemetryParser.ConsumptionSample? = null
 
@@ -242,21 +244,24 @@ class CarTelemetryManager(
         cachedTelemetrySource = refreshed
         cachedTelemetrySourceTimeMs = android.os.SystemClock.elapsedRealtime()
 
-        val current = currentState()
-        val resolved = CarTelemetryStateReducer.resolvePriorities(current, refreshed)
-        if (resolved != current) emitCoalesced(resolved)
+        updateState { CarTelemetryStateReducer.resolvePriorities(it, refreshed) }
     }
 
     private fun currentState(): CarState =
         synchronized(stateLock) { pendingState ?: _state.value }
 
-    private fun emitCoalesced(newState: CarState) {
+    private fun updateState(reduce: (CarState) -> CarState) {
         synchronized(stateLock) {
-            pendingState = newState
+            val current = pendingState ?: _state.value
+            val next = reduce(current)
+            if (next == current) return
+            pendingState = next
             if (emitJob?.isActive == true) return
             emitJob = scope.launch {
                 delay(EMIT_FRAME_MS)
                 synchronized(stateLock) {
+                    if (emitJob !== coroutineContext[Job]) return@launch
+                    emitJob = null
                     pendingState?.let { next ->
                         pendingState = null
                         if (_state.value != next) _state.value = next
@@ -339,61 +344,47 @@ class CarTelemetryManager(
 
     private fun procesarCarinfo(intent: Intent) {
         if (telemetrySource != SOURCE_AUTO) return
-        val old = currentState()
         val now = android.os.SystemClock.elapsedRealtime()
-        // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile (fuente del watchdog).
-        lastCanEventMs = now
-        lastCanDriveEventMs = now
         val extras = IntentCanTelemetryExtras(intent)
-        if (CanBroadcastTelemetryReducer.hasSpeedSample(extras)) lastCanSpeedEventMs = now
-        val parsed = CanBroadcastTelemetryReducer.reduceCarInfo(
-            old,
-            extras
-        )
-        val new = CarTelemetryStateReducer.resolvePriorities(parsed, telemetrySource)
-        if (new != old) emitCoalesced(new)
+        updateState { old ->
+            lastCanEventMs = now
+            lastCanDriveEventMs = now
+            if (CanBroadcastTelemetryReducer.hasSpeedSample(extras)) lastCanSpeedEventMs = now
+            CarTelemetryStateReducer.resolvePriorities(
+                CanBroadcastTelemetryReducer.reduceCarInfo(old, extras), telemetrySource
+            )
+        }
     }
 
     private fun procesarHvac(intent: Intent) {
         if (telemetrySource != SOURCE_AUTO) return
-        val old = currentState()
         val now = android.os.SystemClock.elapsedRealtime()
-        // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile.
-        lastCanEventMs = now
-        val parsed = CanBroadcastTelemetryReducer.reduceHvac(
-            old,
-            IntentCanTelemetryExtras(intent)
-        )
-        val new = CarTelemetryStateReducer.resolvePriorities(parsed, telemetrySource)
-        if (new != old) emitCoalesced(new)
+        val extras = IntentCanTelemetryExtras(intent)
+        updateState { old ->
+            lastCanEventMs = now
+            CarTelemetryStateReducer.resolvePriorities(
+                CanBroadcastTelemetryReducer.reduceHvac(old, extras), telemetrySource
+            )
+        }
     }
 
     private fun procesarTorque(intent: Intent) {
         if (!allowsTorque()) return
-        val keys   = intent.getStringArrayExtra("keys")   ?: return
-        val values = intent.getFloatArrayExtra("values")  ?: return
-        val count  = minOf(keys.size, values.size)
+        val keys = intent.getStringArrayExtra("keys") ?: return
+        val values = intent.getFloatArrayExtra("values") ?: return
+        val count = minOf(keys.size, values.size)
         if (count == 0) return
-        // Descubrimiento de PIDs. Dos vías:
-        //  1) logcat (requiere adb): adb shell setprop log.tag.BBird_Sniffer D
-        //  2) archivo de sesión CAN (sin adb): con un registro CAN activo, volcamos
-        //     los pares clave=valor al .txt que se exporta al USB. Es la vía válida
-        //     en radios sin root/adb: basta iniciar el registro desde Ajustes.
         if (MODO_BUSQUEDA) snifferDumpTorque(keys, values, count)
         logTorquePidsToSession(keys, values, count)
-        val old = currentState()
         val now = android.os.SystemClock.elapsedRealtime()
-        // FIX-TIMESTAMP-DUAL: escribir el campo @Volatile UNA sola vez,
-        // antes del bucle. La asignación duplicada al final del bucle que
-        // existía en v4.0 era redundante y se elimina.
-        lastObdEventMs = now
-        if (TorqueTelemetryParser.hasSpeedSample(keys, values)) {
-            lastObdSpeedEventMs = now
+        updateState { old ->
+            lastObdEventMs = now
+            if (TorqueTelemetryParser.hasSpeedSample(keys, values)) lastObdSpeedEventMs = now
+            TorqueTelemetryParser.consumptionSample(keys, values, now)?.let { instantConsumptionSample = it }
+            CarTelemetryStateReducer.resolvePriorities(
+                TorqueTelemetryParser.apply(old, keys, values), telemetrySource
+            )
         }
-        TorqueTelemetryParser.consumptionSample(keys, values, now)?.let { instantConsumptionSample = it }
-        val new = TorqueTelemetryParser.apply(old, keys, values)
-        val resolved = CarTelemetryStateReducer.resolvePriorities(new, telemetrySource)
-        if (resolved != old) emitCoalesced(resolved)
     }
 
     fun registrar() {
@@ -409,9 +400,8 @@ class CarTelemetryManager(
                 throw e
             }
             receptorRegistrado = true
-            val old = currentState()
-            val initial = old.copy(torqueInstalled = isTorqueInstalled())
-            if (initial != old) emitCoalesced(initial)
+            val torqueInstalled = isTorqueInstalled()
+            updateState { it.copy(torqueInstalled = torqueInstalled) }
         }
     }
 
@@ -442,6 +432,7 @@ class CarTelemetryManager(
             nowMs = nowMs,
             lastCanEventMs = lastCanEventMs,
             lastCanDriveEventMs = lastCanDriveEventMs,
+            lastCanSpeedEventMs = lastCanSpeedEventMs,
             lastObdEventMs = lastObdEventMs,
             timeoutMs = SOURCE_TIMEOUT_MS,
             lastObdSpeedEventMs = lastObdSpeedEventMs
@@ -486,19 +477,14 @@ class CarTelemetryManager(
         if (!nativeState.connected) return
         if (nativeState.lastDashboardAtMs <= 0L) return
 
-        val old = currentState()
-        val reduction = NativeCanTelemetryReducer.reduce(old, nativeState) ?: return
-        nativeCanRecoveryPolicy.observeUsefulData(now)
-
-        lastCanEventMs = now
-        if (reduction.hasDriveData) lastCanDriveEventMs = now
-        if (nativeState.lastSpeedAtMs > lastCanSpeedEventMs) {
-            lastCanSpeedEventMs = nativeState.lastSpeedAtMs
+        updateState { old ->
+            val reduction = NativeCanTelemetryReducer.reduce(old, nativeState) ?: return@updateState old
+            nativeCanRecoveryPolicy.observeUsefulData(now)
+            lastCanEventMs = now
+            if (reduction.hasDriveData) lastCanDriveEventMs = now
+            if (nativeState.lastSpeedAtMs > lastCanSpeedEventMs) lastCanSpeedEventMs = nativeState.lastSpeedAtMs
+            applyTelemetryTimeouts(reduction.state, now)
         }
-
-        val new = CarTelemetryStateReducer.resolvePriorities(reduction.state, telemetrySource)
-
-        if (new != old) emitCoalesced(new)
     }
 
     override fun onCarServiceState(state: JancarCarServiceClient.CarServiceState) {
@@ -508,27 +494,19 @@ class CarTelemetryManager(
     private fun procesarJancarCarService(carServiceState: JancarCarServiceClient.CarServiceState) {
         if (!allowsIcar()) return
         if (carServiceState.lastSampleAtMs <= 0L) return
-
-        val old = currentState()
         val now = android.os.SystemClock.elapsedRealtime()
-        val reduction = IcarTelemetryReducer.reduce(old, carServiceState) ?: return
-
-        if (reduction.refreshesCanHealth) lastCanEventMs = now
-        if (reduction.hasDriveData) lastCanDriveEventMs = now
-        if (carServiceState.lastSpeedAtMs > lastCanSpeedEventMs) {
-            lastCanSpeedEventMs = carServiceState.lastSpeedAtMs
+        updateState { old ->
+            val reduction = IcarTelemetryReducer.reduce(old, carServiceState) ?: return@updateState old
+            if (reduction.refreshesCanHealth) lastCanEventMs = now
+            if (reduction.hasDriveData) lastCanDriveEventMs = now
+            if (carServiceState.lastSpeedAtMs > lastCanSpeedEventMs) lastCanSpeedEventMs = carServiceState.lastSpeedAtMs
+            applyTelemetryTimeouts(reduction.state, now)
         }
-
-        val new = CarTelemetryStateReducer.resolvePriorities(reduction.state, telemetrySource)
-
-        if (new != old) emitCoalesced(new)
     }
 
     override fun onWatchdogTick(nowMs: Long) {
-        val old = currentState()
         checkNativeCanHealth(nowMs)
-        val new = applyTelemetryTimeouts(old, nowMs)
-        if (new != old) emitCoalesced(new)
+        updateState { applyTelemetryTimeouts(it, nowMs) }
     }
 
     private fun checkNativeCanHealth(nowMs: Long) {

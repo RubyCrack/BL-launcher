@@ -7,7 +7,7 @@ internal object CarTelemetryStateReducer {
     fun resolveSpeedSnapshot(
         state: CarState,
         source: String,
-        lastCanDriveEventMs: Long,
+        lastCanSpeedEventMs: Long,
         lastObdSpeedEventMs: Long
     ): CarTelemetryManager.VehicleSpeedSnapshot? {
         val canEnabled = source != CarTelemetryManager.SOURCE_TORQUE
@@ -21,7 +21,7 @@ internal object CarTelemetryStateReducer {
             canEnabled &&
                 !state.canTimedOut &&
                 state.canSpeed != CarTelemetryManager.UNKNOWN_INT ->
-                CarTelemetryManager.VehicleSpeedSnapshot(state.canSpeed, lastCanDriveEventMs)
+                CarTelemetryManager.VehicleSpeedSnapshot(state.canSpeed, lastCanSpeedEventMs)
             else -> null
         }
         return snapshot?.takeIf { it.speedKmh >= 0 && it.sampledAtMs > 0L }
@@ -91,6 +91,7 @@ internal object CarTelemetryStateReducer {
         lastCanDriveEventMs: Long,
         lastObdEventMs: Long,
         timeoutMs: Long,
+        lastCanSpeedEventMs: Long,
         lastObdSpeedEventMs: Long = lastObdEventMs
     ): CarState {
         var current = state
@@ -120,6 +121,9 @@ internal object CarTelemetryStateReducer {
                 canRpm = CarTelemetryManager.UNKNOWN_INT,
                 canSpeed = CarTelemetryManager.UNKNOWN_INT
             )
+        }
+        if (!state.canTimedOut && nowMs - lastCanSpeedEventMs >= timeoutMs) {
+            current = current.copy(canSpeed = CarTelemetryManager.UNKNOWN_INT)
         }
         if (
             !state.obdTimedOut &&
