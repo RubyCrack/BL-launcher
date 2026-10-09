@@ -869,6 +869,17 @@
         app:layout_constraintVertical_bias="0.36"
         app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
 
+    <TextView
+        android:id="@+id/txtKmh"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="km/h"
+        android:textColor="#B3FFFFFF"
+        android:textSize="12sp"
+        android:includeFontPadding="false"
+        app:layout_constraintTop_toBottomOf="@id/txtVelocidadPerf"
+        app:layout_constraintEnd_toEndOf="@id/txtVelocidadPerf" />
+
     <!--
         FIX-2: Grid de instrumentación 2×3.
         El ConstraintLayout anidado original se elimina. Las 6 CircularGaugeView

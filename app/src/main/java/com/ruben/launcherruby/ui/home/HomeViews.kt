@@ -100,7 +100,7 @@ class HomeViews {
     var txtThermalWarningGlobal: TextView? = null
     var txtTimeCurrent:         TextView? = null
     var txtTimeTotal:           TextView? = null
-    var txtKmh:                 View? = null
+    var txtKmh:                 TextView? = null
 
     // ── Fondos / visualizador / tacho / controles ─────────────────────────
     var radioWaveView:      RadioWaveView? = null

@@ -74,15 +74,15 @@ class HomePerformanceDashboardRenderingTest {
         f.controller.renderSweep(3200, null)
         assertEquals("3200", f.binding.txtRpmPerf.text.toString())
         assertEquals("--", f.binding.txtVelocidadPerf.text.toString())
-        f.controller.invalidateSpeedCache()
-        f.controller.onTelemetry(TelemetryUiState(rpmText = "1500", speedText = "42"))
+        f.controller.invalidateTelemetryCache()
+        f.controller.onTelemetry(TelemetryUiState(rpmText = "1500", speed = 42))
         assertEquals("1500", f.binding.txtRpmPerf.text.toString())
         assertEquals("42", f.binding.txtVelocidadPerf.text.toString())
     }
 
     @Test fun repeatedTelemetryAndThermalTextDoNotWriteAgainButExternalChangesAreRestored() = instrumentation.runOnMainSync {
         val f = fixture()
-        val state = TelemetryUiState(rpmText = "1800", speedText = "42")
+        val state = TelemetryUiState(rpmText = "1800", speed = 42)
         f.controller.onTelemetry(state)
         f.controller.renderThermalStatus("NORMAL", false)
         f.controller.renderDate("lunes, 5 octubre")

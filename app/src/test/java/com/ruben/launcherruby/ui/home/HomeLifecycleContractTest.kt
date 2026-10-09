@@ -107,6 +107,15 @@ class HomeLifecycleContractTest {
         )
     }
 
+    @Test fun musicTransitionsUseTheSharedMotionDecisionAndPauseCancelsThem() {
+        assertTrue(homeMethod(
+            "private final void onMusicUiStateChanged(com.ruben.launcherruby.ui.home.MusicUiState);"
+        ).contains("isTransitionMotionAllowed:"))
+        assertTrue(homeMethod("protected void onPause();").contains("cancelDecorativeTransitions:"))
+        assertTrue(homeMethod("private final void applyGraphicsQualityPresentationNow(boolean);")
+            .contains("isTransitionMotionAllowed:"))
+    }
+
     @Test
     fun performanceSafetyInputsDelegateToController() {
         JavapBytecode.assertInOrder(

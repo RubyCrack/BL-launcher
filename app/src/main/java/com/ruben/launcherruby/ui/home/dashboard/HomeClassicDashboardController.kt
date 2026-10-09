@@ -17,6 +17,7 @@ import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
 import com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource
 import com.ruben.launcherruby.hardware.canbus.state.ConsumptionValidation
+import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 
 class HomeClassicDashboardController(
     context: Context,
@@ -26,16 +27,25 @@ class HomeClassicDashboardController(
     private val onWeatherRefresh: () -> Unit
 ) : HomeDashboardPresentation {
     override val root: View get() = binding.root
-    private val speedSource = ClassicSpeedSourceCoordinator()
+    private val speedSource = HomeSpeedSourceCoordinator()
 
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
         val update = speedSource.onTelemetry(state.speed)
         if (update.shouldRender) renderSpeed(update.speedKmh)
     }
 
-    fun onGpsSpeed(speedText: String) {
-        val update = speedSource.onGps(speedText)
+    override fun onGpsSpeed(speedKmh: Int?) {
+        val update = speedSource.onGps(speedKmh)
         if (update.shouldRender) renderSpeed(update.speedKmh)
+    }
+
+    override fun setSpeedUnit(inKm: Boolean) {
+        binding.classicSpeedometer.setSpeedUnit(inKm)
+        views.txtKmh?.setTextIfChanged(HomeTelemetryFormatter.speedUnit(inKm))
+    }
+
+    override fun invalidateTelemetryCache() {
+        renderSpeed(speedSource.speedKmh)
     }
 
     override fun renderSweep(rpm: Int, speed: Int?) { renderSpeed(speed) }

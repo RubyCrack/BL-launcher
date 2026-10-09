@@ -99,7 +99,7 @@ class HomeMusicBackdropIntegrationContractTest {
         assertTrue(motion.contains("port.reevaluateBackdropTransition()"))
         assertTrue(calmDecorations.contains("albumArtController.reevaluateBackdropTransition()"))
         assertTrue(reverse.contains("albumArtController.reevaluateBackdropTransition()"))
-        assertTrue(homeActivity.contains("HomeMusicBackdropTransitionPolicy.allowsCrossfade("))
+        assertTrue(homeActivity.contains("HomeTransitionMotionPolicy.allowsTransition("))
     }
 
     @Test

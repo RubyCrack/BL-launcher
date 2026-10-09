@@ -63,10 +63,10 @@ class HomeDashboardPresentationTest {
         try {
             controller.bindShell()
             assertSame(binding.root, presentation.root)
-            controller.onGpsSpeed("20")
+            controller.onGpsSpeed(20)
             assertEquals("20", speed(binding.classicSpeedometer))
             presentation.renderTelemetry(TelemetryUiState(speed = 0), 100L)
-            controller.onGpsSpeed("40")
+            controller.onGpsSpeed(40)
             assertEquals("0", speed(binding.classicSpeedometer))
             presentation.renderTelemetry(TelemetryUiState(speed = null), 200L)
             assertEquals("40", speed(binding.classicSpeedometer))
@@ -74,6 +74,15 @@ class HomeDashboardPresentationTest {
             assertEquals("90", speed(binding.classicSpeedometer))
             presentation.renderTelemetry(TelemetryUiState(speed = 42), 300L)
             assertEquals("42", speed(binding.classicSpeedometer))
+            presentation.setSpeedUnit(false)
+            assertEquals("26", speed(binding.classicSpeedometer))
+            assertTrue(binding.classicSpeedometer.contentDescription.toString().contains("millas"))
+            presentation.onGpsSpeed(50)
+            assertEquals("26", speed(binding.classicSpeedometer))
+            presentation.renderTelemetry(TelemetryUiState(speed = null), 400L)
+            assertEquals("31", speed(binding.classicSpeedometer))
+            presentation.onGpsSpeed(null)
+            assertEquals("--", speed(binding.classicSpeedometer))
         } finally {
             presentation.destroy()
             owner.lifecycleScope.cancel()
@@ -131,6 +140,8 @@ class HomeDashboardPresentationTest {
         var lastTelemetry: TelemetryUiState? = null
         var lastWeather: WeatherUiState? = null
         var lastSweep: Pair<Int, Int?>? = null
+        override fun onGpsSpeed(speedKmh: Int?) {}
+        override fun setSpeedUnit(inKm: Boolean) {}
         override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) { telemetryCalls++; lastTelemetry = state }
         override fun renderWeather(state: WeatherUiState) { weatherCalls++; lastWeather = state }
         override fun renderSweep(rpm: Int, speed: Int?) { lastSweep = rpm to speed }

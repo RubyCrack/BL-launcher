@@ -9,7 +9,6 @@ data class TelemetryUiState(
     val rpm: Int = 0,
     val rpmText: String = "--",
     val rpmBorderColor: Int = android.graphics.Color.parseColor("#33FFFFFF"),
-    val speedText: String = "--",
     val boostText: String = "-- bar",
     val coolantText: String = "--",
     val loadText: String = "--",

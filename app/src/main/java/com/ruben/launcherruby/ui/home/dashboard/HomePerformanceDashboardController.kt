@@ -21,6 +21,23 @@ class HomePerformanceDashboardController(
     private val renderCruiseWeather: (WeatherUiState) -> Unit = {}
 ) : HomeDashboardPresentation {
     override val root: View get() = binding.root
+    private val speedSource = HomeSpeedSourceCoordinator()
+    private var speedInKm = true
+
+    override fun onGpsSpeed(speedKmh: Int?) {
+        val update = speedSource.onGps(speedKmh)
+        if (update.shouldRender) renderSpeed(update.speedKmh)
+    }
+
+    override fun setSpeedUnit(inKm: Boolean) {
+        speedInKm = inKm
+        views.txtKmh?.setTextIfChanged(HomeTelemetryFormatter.speedUnit(inKm))
+        renderSpeed(speedSource.speedKmh)
+    }
+
+    private fun renderSpeed(speedKmh: Int?) {
+        views.txtVelocidad?.setTextIfChanged(HomeTelemetryFormatter.formatSpeed(speedKmh, speedInKm))
+    }
 
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
         renderTacho(state.rpm, nowMs)
@@ -28,12 +45,24 @@ class HomePerformanceDashboardController(
     }
 
     override fun renderWeather(state: WeatherUiState) = renderCruiseWeather(state)
-    override fun invalidateTelemetryCache() = invalidateSpeedCache()
+
+    override fun invalidateTelemetryCache() {
+        cacheBoost = null
+        cacheTelemetry = null
+        cacheInstCons = null
+        cacheAvgCons = null
+        cacheRange = null
+        cacheTripDist = null
+        cacheTripAvg = null
+        cacheTripTime = null
+        cacheDoorStatus = null
+        cacheLightsStatus = null
+        renderSpeed(speedSource.speedKmh)
+    }
 
     private var lastTachoUpdateMs = 0L
 
     // Dirty-check caches: evitan relayout por tick cuando el texto no cambia.
-    private var cacheSpeed: String? = null
     private var cacheBoost: String? = null
     private var cacheTelemetry: String? = null
     private var cacheInstCons: String? = null
@@ -93,7 +122,7 @@ class HomePerformanceDashboardController(
     override fun renderSweep(rpm: Int, speed: Int?) {
         binding.tachoViewPerformance.setRpm(rpm)
         binding.txtRpmPerf.text = rpm.toString()
-        binding.txtVelocidadPerf.text = speed?.toString() ?: "--"
+        renderSpeed(speed)
     }
 
     fun renderDate(date: String) { binding.txtWeatherDateCruise.setTextIfChanged(date) }
@@ -147,18 +176,11 @@ class HomePerformanceDashboardController(
         views.gaugeMap?.isMetalGlowEnabled = metal
     }
 
-    /** Fuerza el repintado de velocidad tras el barrido de agujas (invalida el cache). */
-    fun invalidateSpeedCache() {
-        cacheSpeed = null
-    }
-
     fun onTelemetry(state: TelemetryUiState) {
         binding.txtRpmPerf.setTextIfChanged(state.rpmText)
 
-        if (state.speedText != cacheSpeed) {
-            binding.txtVelocidadPerf.text = state.speedText
-            cacheSpeed = state.speedText
-        }
+        val update = speedSource.onTelemetry(state.speed)
+        if (update.shouldRender) renderSpeed(update.speedKmh)
 
         if (state.boostText != cacheBoost) {
             binding.txtBoostPerf.text = state.boostText

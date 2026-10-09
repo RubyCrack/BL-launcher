@@ -9,6 +9,8 @@ interface HomeDashboardPresentation {
     val root: View
     fun renderTelemetry(state: TelemetryUiState, nowMs: Long)
     fun renderWeather(state: WeatherUiState)
+    fun onGpsSpeed(speedKmh: Int?)
+    fun setSpeedUnit(inKm: Boolean)
     fun renderSweep(rpm: Int, speed: Int?)
     fun invalidateTelemetryCache() {}
     fun start() {}

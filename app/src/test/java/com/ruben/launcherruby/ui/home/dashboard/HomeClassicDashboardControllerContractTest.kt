@@ -27,7 +27,7 @@ class HomeClassicDashboardControllerContractTest {
     fun activityDelegatesClassicOwnership() {
         assertTrue(activity.contains("HomeClassicDashboardController("))
         assertTrue(activity.contains("activeDashboard?.renderTelemetry("))
-        assertTrue(activity.contains("classicDashboard?.onGpsSpeed("))
+        assertTrue(activity.contains("activeDashboard?.onGpsSpeed("))
         assertTrue(activity.contains("activeDashboard?.renderWeather("))
         listOf("start()", "resume()", "pause()", "destroy()").forEach {
             assertTrue("Missing Classic lifecycle $it", activity.contains("activeDashboard?.$it"))
@@ -50,6 +50,7 @@ class HomeClassicDashboardControllerContractTest {
             "views.phoneWidget =",
             "views.btnShuffle =",
             "views.btnRepeat =",
+            "views.txtKmh?.setTextIfChanged("
         ).forEach { assertTrue("Missing controller ownership $it", controller.contains(it)) }
         assertFalse(controller.contains("views.iconGps ="))
         assertFalse(controller.contains("views.iconBluetooth ="))

@@ -16,23 +16,23 @@ class HomeLocationStatusControllerContractTest {
             .substringBefore("private fun inyectarAyudaAGpsSiArranqueFrio")
 
         assertTrue(start.contains("if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true))"))
-        assertTrue(start.contains("updateSpeedText(\"--\")"))
+        assertTrue(start.contains("publishGpsSpeed(null)"))
         assertTrue(start.contains("publishHomeGpsStatus(HomeGpsStatus.DISABLED)"))
-        assertTrue(start.indexOf("updateSpeedText(\"--\")") < start.indexOf("registerProviderChangeReceiver()"))
+        assertTrue(start.indexOf("publishGpsSpeed(null)") < start.indexOf("registerProviderChangeReceiver()"))
     }
 
     @Test
-    fun visibleSpeedConvertsLocationMetersPerSecondAndHiddenSpeedDoesNotPublish() {
+    fun gpsPublishesCanonicalSpeedRegardlessOfDisplayPreferences() {
         val source = File(
             "src/main/java/com/ruben/launcherruby/ui/home/map/HomeLocationStatusController.kt"
         ).readText()
         val callback = source.substringAfter("override fun onLocationChanged(location: Location)")
             .substringBefore("private fun registrarFrecuenciaGps(")
-
-        assertTrue(callback.contains("location.speed * KMH_MULTIPLIER"))
-        assertTrue(source.contains("private const val KMH_MULTIPLIER = 3.6f"))
-        assertTrue(callback.contains("if (speedVisible && speedText != controller.lastSpeedText)"))
-        assertTrue(callback.contains("controller.updateSpeedText(speedText)"))
+        assertTrue(callback.contains("GpsSpeedSnapshot.from("))
+        assertTrue(callback.contains("location.hasSpeed()"))
+        assertTrue(callback.contains("controller.publishGpsSpeed("))
+        assertFalse(callback.contains("speedVisible"))
+        assertFalse(callback.contains("MPH_MULTIPLIER"))
     }
 
     @Test
@@ -48,7 +48,7 @@ class HomeLocationStatusControllerContractTest {
         assertTrue(stop.contains("locationManager?.removeUpdates(it)"))
         assertTrue(stop.indexOf("locationListener?.active = false") < stop.indexOf("locationManager?.removeUpdates(it)"))
         assertTrue(stop.contains("locationListener = null"))
-        assertTrue(stop.contains("lastSpeedText = null"))
+        assertTrue(stop.contains("publishGpsSpeed(null)"))
     }
 
     @Test
@@ -75,6 +75,7 @@ class HomeLocationStatusControllerContractTest {
             .substringBefore("fun updateStatusIcons()")
 
         assertTrue(expiry.contains("onFixExpired()"))
+        assertTrue(expiry.contains("publishGpsSpeed(null)"))
         assertTrue(stop.contains("onFixExpired()"))
     }
 

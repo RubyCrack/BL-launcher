@@ -34,4 +34,11 @@ class ClassicSpeedometerStateTest {
     fun negativeSpeedUsesNeutralState() {
         assertEquals(ClassicSpeedometerState("--", 0, 0f), ClassicSpeedometerState.from(-1))
     }
+    @Test fun mphChangesTheDigitalReadingWithoutChangingThePhysicalScale() {
+        val km = ClassicSpeedometerState.from(50)
+        val miles = ClassicSpeedometerState.from(50, inKm = false)
+        assertEquals("31", miles.displayText)
+        assertEquals(km.needleFraction, miles.needleFraction, 0f)
+        assertEquals("--", ClassicSpeedometerState.from(null, false).displayText)
+    }
 }

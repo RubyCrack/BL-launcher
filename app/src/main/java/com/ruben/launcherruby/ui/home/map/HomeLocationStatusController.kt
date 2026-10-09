@@ -36,6 +36,7 @@ import com.ruben.launcherruby.features.maps.location.GpsIndicatorPolicy
 import com.ruben.launcherruby.features.maps.location.GpsIndicatorState
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import java.util.Locale
+import com.ruben.launcherruby.ui.home.telemetry.GpsSpeedSnapshot
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -85,7 +86,7 @@ class HomeLocationStatusController(
     private val prefs: SharedPreferences,
     private val lifecycleScope: LifecycleCoroutineScope,
     private val isActivityDestroyed: () -> Boolean,
-    private val updateSpeedText: (String) -> Unit,
+    private val updateGpsSpeed: (Int?) -> Unit,
     private val updateMapPosition: (Location) -> Unit,
     private val updateWeatherPosition: (Location) -> Unit,
     private val updateGnssQuality: (GnssFixQuality?) -> Unit,
@@ -99,12 +100,11 @@ class HomeLocationStatusController(
     private var providersChangedReceiver: BroadcastReceiver? = null
     private var providerSessionGeneration = 0L
     private var gpsSessionActive = false
-    private var sessionSpeedInKm = true
-    private var sessionSpeedVisible = true
     private var iconGps: ImageView? = null
     private var iconBluetooth: ImageView? = null
     private var lastStatusIconUpdate = 0L
-    private var lastSpeedText: String? = null
+    var speedSnapshot = GpsSpeedSnapshot(0L, -1)
+        private set
     private var gnssCallback: SafeGnssStatusCallback? = null
     private val statusHandler = Handler(Looper.getMainLooper())
     private var gpsFixExpiryRunnable: Runnable? = null
@@ -120,13 +120,10 @@ class HomeLocationStatusController(
     }
 
     @SuppressLint("MissingPermission")
-    fun startGps(speedInKm: Boolean, speedVisible: Boolean) {
+    fun startGps() {
         cleanupGpsResources()
-        sessionSpeedInKm = speedInKm
-        sessionSpeedVisible = speedVisible
         if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)) {
-            updateSpeedText("--")
-            lastSpeedText = null
+            publishGpsSpeed(null)
             publishHomeGpsStatus(HomeGpsStatus.DISABLED)
             return
         }
@@ -173,8 +170,7 @@ class HomeLocationStatusController(
         ) {
             val hadSelectedProvider = selectedProvider != null
             removeSelectedLocationProvider(manager)
-            updateSpeedText("--")
-            lastSpeedText = null
+            publishGpsSpeed(null)
             publishHomeGpsStatus(HomeGpsStatus.DISABLED)
             return hadSelectedProvider
         }
@@ -192,8 +188,7 @@ class HomeLocationStatusController(
         )
         if (!transition.shouldReselect) {
             if (transition.preferredProvider == null) {
-                updateSpeedText("--")
-                lastSpeedText = null
+                publishGpsSpeed(null)
                 publishHomeGpsStatus(HomeGpsStatus.DISABLED)
             }
             return false
@@ -202,8 +197,7 @@ class HomeLocationStatusController(
         removeSelectedLocationProvider(manager)
         val nextProvider = transition.preferredProvider
         if (nextProvider == null) {
-            updateSpeedText("--")
-            lastSpeedText = null
+            publishGpsSpeed(null)
             publishHomeGpsStatus(HomeGpsStatus.DISABLED)
             return true
         }
@@ -215,8 +209,7 @@ class HomeLocationStatusController(
             register = { provider -> registerLocationProvider(manager, provider) }
         )
         if (registeredProvider == null) {
-            updateSpeedText("--")
-            lastSpeedText = null
+            publishGpsSpeed(null)
             publishHomeGpsStatus(HomeGpsStatus.DISABLED)
         }
         return true
@@ -228,7 +221,7 @@ class HomeLocationStatusController(
             HomeLocationProvider.GPS -> LocationManager.GPS_PROVIDER
             HomeLocationProvider.NETWORK -> LocationManager.NETWORK_PROVIDER
         }
-        val listener = SafeLocationListener(this, sessionSpeedInKm, sessionSpeedVisible)
+        val listener = SafeLocationListener(this)
         locationListener = listener
         selectedProvider = provider
         return try {
@@ -261,8 +254,7 @@ class HomeLocationStatusController(
         selectedProvider = null
         if (listener != null) {
             cancelGpsFixExpiry()
-            lastSpeedText = null
-            updateSpeedText("--")
+            publishGpsSpeed(null)
             onFixExpired()
         }
     }
@@ -351,7 +343,6 @@ class HomeLocationStatusController(
         // listeners activos si removeUpdates lanzó excepción silenciosa.
         locationListener = null
         selectedProvider = null
-        lastSpeedText = null
 
         // WIN3: desregistrar el callback GNSS en el MISMO teardown que removeUpdates. Se
         // registró sobre el LocationManager del applicationContext (singleton de proceso);
@@ -365,6 +356,7 @@ class HomeLocationStatusController(
         }
         gnssCallback = null
         lastFixQuality = null
+        publishGpsSpeed(null)
         updateGnssQuality(null)
         lastGnssSignal = GnssSignalSnapshot()
         updateGnssSignal(GnssSignalSnapshot())
@@ -422,6 +414,11 @@ class HomeLocationStatusController(
         }
     }
 
+    private fun publishGpsSpeed(speedKmh: Int?, sampledAtMs: Long = 0L) {
+        speedSnapshot = GpsSpeedSnapshot(sampledAtMs, speedKmh ?: -1)
+        updateGpsSpeed(speedKmh)
+    }
+
     private fun onFreshLocationFix() {
         publishHomeGpsStatus(HomeGpsStatus.FRESH)
         updateStatusIconsIfNeeded()
@@ -429,6 +426,7 @@ class HomeLocationStatusController(
 
         val runnable = Runnable {
             gpsFixExpiryRunnable = null
+            publishGpsSpeed(null)
             onFixExpired()
             if (locationListener?.active == true && lastHomeGpsStatus == HomeGpsStatus.FRESH) {
                 publishHomeGpsStatus(HomeGpsStatus.STALE)
@@ -454,9 +452,7 @@ class HomeLocationStatusController(
         }.getOrDefault(false)
 
     private class SafeLocationListener(
-        controller: HomeLocationStatusController,
-        private val speedInKm: Boolean,
-        private val speedVisible: Boolean
+        controller: HomeLocationStatusController
     ) : LocationListener {
         private val controllerRef = java.lang.ref.WeakReference(controller)
 
@@ -484,13 +480,11 @@ class HomeLocationStatusController(
             LauncherEventBus.updateGps(location)
             controller.onFreshLocationFix()
 
-            val speed = if (speedInKm) (location.speed * KMH_MULTIPLIER).toInt() else (location.speed * MPH_MULTIPLIER).toInt()
-            val speedText = speed.toString()
-
-            if (speedVisible && speedText != controller.lastSpeedText) {
-                controller.updateSpeedText(speedText)
-                controller.lastSpeedText = speedText
-            }
+            val snapshot = GpsSpeedSnapshot.from(
+                speedMps = location.speed.takeIf { location.hasSpeed() },
+                sampledAtMs = location.elapsedRealtimeNanos / 1_000_000L
+            )
+            controller.publishGpsSpeed(snapshot.speedKmh.takeIf { it >= 0 }, snapshot.lastFixAtMs)
             controller.updateMapPosition(location)
             controller.updateWeatherPosition(location)
         }
@@ -602,8 +596,6 @@ class HomeLocationStatusController(
     }
 
     private companion object {
-        private const val KMH_MULTIPLIER = 3.6f
-        private const val MPH_MULTIPLIER = 2.237f
         // Suelo bajado de 2000→1000 ms (1 Hz). Si se mantuviera en 2000, coerceIn volvería a
         // clampar el nuevo default de 1000 ms a 2000.
         private const val GPS_INTERVAL_MIN_MS = 1_000L

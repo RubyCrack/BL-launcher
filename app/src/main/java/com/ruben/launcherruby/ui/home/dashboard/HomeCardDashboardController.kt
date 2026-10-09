@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import android.view.View
+import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
 import com.ruben.launcherruby.ui.home.TelemetryUiState
@@ -21,6 +22,23 @@ class HomeCardDashboardController(
     private val onMapCenter: () -> Unit
 ) : HomeDashboardPresentation {
     override val root: View get() = binding.root
+    private val speedSource = HomeSpeedSourceCoordinator()
+    private var speedInKm = true
+
+    override fun onGpsSpeed(speedKmh: Int?) {
+        val update = speedSource.onGps(speedKmh)
+        if (update.shouldRender) renderSpeed(update.speedKmh)
+    }
+
+    override fun setSpeedUnit(inKm: Boolean) {
+        speedInKm = inKm
+        views.txtKmh?.setTextIfChanged(HomeTelemetryFormatter.speedUnit(inKm))
+        renderSpeed(speedSource.speedKmh)
+    }
+
+    private fun renderSpeed(speedKmh: Int?) {
+        views.txtVelocidad?.setTextIfChanged(HomeTelemetryFormatter.formatSpeed(speedKmh, speedInKm))
+    }
     private var mapContentInflated = false
     private var mapSurfaceEnabled = true
     private var cachedRpmText: String? = null
@@ -174,6 +192,8 @@ class HomeCardDashboardController(
     }
 
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
+        val update = speedSource.onTelemetry(state.speed)
+        if (update.shouldRender) renderSpeed(update.speedKmh)
         if (state.rpmText != cachedRpmText) {
             binding.txtRpmCard.text = state.rpmText
             cachedRpmText = state.rpmText
@@ -191,7 +211,7 @@ class HomeCardDashboardController(
     override fun renderSweep(rpm: Int, speed: Int?) {
         binding.txtRpmCard.text = rpm.toString()
         binding.tachoViewCard.setRpm(rpm)
-        views.txtVelocidad?.text = speed?.toString() ?: "--"
+        renderSpeed(speed)
     }
 
     fun setSafetyMode(active: Boolean) {
@@ -204,6 +224,7 @@ class HomeCardDashboardController(
         cachedRpmText = null
         cachedRpmBorderColor = null
         lastTachoUpdateMs = 0L
+        renderSpeed(speedSource.speedKmh)
     }
 
     private companion object {

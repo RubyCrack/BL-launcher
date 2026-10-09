@@ -94,7 +94,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             rpm = state.rpm,
             rpmText = rpmText,
             rpmBorderColor = resolveRpmBorderColor(state.rpm),
-            speedText = HomeTelemetryFormatter.formatSpeed(speedKmh),
             boostText = lastBoostText,
             coolantText = coolantText,
             loadText = loadText,

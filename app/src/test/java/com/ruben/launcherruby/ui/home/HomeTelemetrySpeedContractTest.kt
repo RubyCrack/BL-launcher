@@ -19,16 +19,16 @@ class HomeTelemetrySpeedContractTest {
         val source = File("src/main/java/com/ruben/launcherruby/ui/home/HomeViewModel.kt").readText()
 
         assertTrue(source.contains("carManager.resolvedSpeedSnapshot(state)?.speedKmh"))
-        assertTrue(source.contains("speedText = HomeTelemetryFormatter.formatSpeed(speedKmh)"))
+        assertTrue(source.contains("speed = speedKmh"))
     }
 
     @Test
-    fun gpsKeepsUpdatingTheExistingSpeedReadout() {
-        val source = File(
-            "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
-        ).readText()
-
-        assertTrue(source.contains("views.txtVelocidad?.text = it"))
-        assertFalse(source.contains("if (ui !is Binding.Performance) views.txtVelocidad?.text = it"))
+    fun gpsFeedsTheSelectedDashboardAndRefreshesDrivingMotion() {
+        val callback = JavapBytecode.methodContainingInvocation(
+            "com.ruben.launcherruby.ui.activities.HomeActivity", "",
+            JavapBytecode.invocation("HomeDashboardPresentation.onGpsSpeed:")
+        )
+        assertTrue(callback.contains("refreshDrivingMotion:"))
+        assertFalse(callback.contains("TextView.setText:"))
     }
 }

@@ -15,6 +15,7 @@ import android.view.animation.DecelerateInterpolator
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.home.dashboard.ClassicCompassTapeResolver
 import com.ruben.launcherruby.ui.home.dashboard.ClassicNeedleMotionPolicy
+import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedometerState
 import kotlin.math.abs
 import kotlin.math.cos
@@ -95,6 +96,8 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private val speedLabelPoints = FloatArray(SCALE_LABELS_COUNT * POINTS_PER_LABEL)
     private val scaleLabels = arrayOf("0", "90", "180")
 
+    private var speedInKm = true
+    private var speedKmh: Int? = null
     private var state = ClassicSpeedometerState.from(null)
     private var renderedNeedleFraction = state.needleFraction
     private var speedAnimator: ValueAnimator? = null
@@ -166,7 +169,8 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     }
 
     fun setSpeed(speedKmh: Int?) {
-        val next = ClassicSpeedometerState.from(speedKmh)
+        this.speedKmh = speedKmh
+        val next = ClassicSpeedometerState.from(speedKmh, speedInKm)
         if (next == state) return
 
         state = next
@@ -185,6 +189,16 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             )
         }
         if (canAnimate()) invalidate()
+    }
+
+    fun setSpeedUnit(inKm: Boolean) {
+        if (speedInKm == inKm) return
+        speedInKm = inKm
+        scaleLabels[1] = HomeTelemetryFormatter.formatSpeed(90, inKm)
+        scaleLabels[2] = HomeTelemetryFormatter.formatSpeed(180, inKm)
+        setSpeed(speedKmh)
+        updateAccessibilityDescription(state)
+        invalidate()
     }
 
     private fun animateNeedleTo(targetFraction: Float, hasData: Boolean) {
@@ -259,7 +273,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         contentDescription = if (state.displayText == "--") {
             resources.getString(R.string.classic_speedometer_no_data)
         } else {
-            resources.getString(R.string.classic_speedometer_value, state.displayText)
+            resources.getString(if (speedInKm) R.string.classic_speedometer_value else R.string.classic_speedometer_value_mph, state.displayText)
         }
     }
 
@@ -326,7 +340,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         // 6. Hub, Digital Speed ("0") and Unit ("km/h") comfortably below scale labels
         canvas.drawCircle(centerX, centerY, hubRadius, hubPaint)
         canvas.drawText(displayText, centerX, valueBaseline, valueTextPaint)
-        canvas.drawText(UNIT_LABEL, centerX, unitBaseline, unitTextPaint)
+        canvas.drawText(HomeTelemetryFormatter.speedUnit(speedInKm), centerX, unitBaseline, unitTextPaint)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -502,7 +516,6 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
     private companion object {
         private const val PREVIEW_SPEED_KMH = 56
-        private const val UNIT_LABEL = "km/h"
         private const val FONT_CONDENSED = "sans-serif-condensed"
 
         private const val ARC_START_DEGREES = 180f

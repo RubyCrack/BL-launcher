@@ -82,7 +82,7 @@ import com.ruben.launcherruby.ui.home.theme.HomeArtworkAccentPolicy
 import com.ruben.launcherruby.ui.home.theme.AndroidHomeThemeMotionPort
 import com.ruben.launcherruby.ui.home.theme.HomeThemeMotionController
 import com.ruben.launcherruby.ui.home.music.HomeVinylController
-import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropTransitionPolicy
+import com.ruben.launcherruby.ui.home.theme.HomeTransitionMotionPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeSecondaryReleaseReason
 import com.ruben.launcherruby.ui.home.startup.HomeStagedStartupController
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPhasePolicy
@@ -226,7 +226,7 @@ class HomeActivity : AppCompatActivity() {
     private var resumeCoordinatorInProgress = false
     private var prefsRefreshedDuringResume = false
     private var graphicsPresentationInProgress = false
-    private var classicDashboard: HomeClassicDashboardController? = null
+    private val classicDashboard get() = activeDashboard as? HomeClassicDashboardController
     private var activeDashboard: HomeDashboardPresentation? = null
 
     // ── Variables Globales ──────────────────────────────────────────────────
@@ -385,8 +385,8 @@ class HomeActivity : AppCompatActivity() {
     private var cacheUltimoReloj:     String? = null
     // Rendering del dashboard "performance" (gauges + textos de estado). Null salvo
     // cuando el binding activo es Performance. Ver HomePerformanceDashboardController.
-    private var perfDashboard: HomePerformanceDashboardController? = null
-    private var cardDashboard: HomeCardDashboardController? = null
+    private val perfDashboard get() = activeDashboard as? HomePerformanceDashboardController
+    private val cardDashboard get() = activeDashboard as? HomeCardDashboardController
     private val tripComputer = com.ruben.launcherruby.ui.home.telemetry.TripComputer()
     // Cruise panel (mini-player de música del modo safety en Performance). Null salvo
     // cuando el binding activo es Performance. Ver HomeCruisePanelController.
@@ -481,6 +481,7 @@ class HomeActivity : AppCompatActivity() {
                 phoneCardController.onMotionPolicyChanged()
             },
             calmarDecoraciones = {
+                cancelDecorativeTransitions()
                 updateMiniEqualizerMotion()
                 vinylController.onMotionPolicyChanged()
                 albumArtController.reevaluateBackdropTransition()
@@ -498,7 +499,8 @@ class HomeActivity : AppCompatActivity() {
                 vinylController.onPreferenceChanged()
             },
             isReverseActive = { ultimoReverseActive == true },
-            reduceMotionWhileDriving = { prefsCache.reduceMotionWhileDriving }
+            reduceMotionWhileDriving = { prefsCache.reduceMotionWhileDriving },
+            currentGpsSpeed = { locationStatusController.speedSnapshot }
         )
     }
     // Fusión GPS+velocidad del mapa (P1 fix-time + P2 ticker de dead-reckoning).
@@ -534,9 +536,9 @@ class HomeActivity : AppCompatActivity() {
             prefs,
             lifecycleScope,
             isActivityDestroyed = { isDestroyed || isFinishing },
-            updateSpeedText = {
-                classicDashboard?.onGpsSpeed(it)
-                views.txtVelocidad?.text = it
+            updateGpsSpeed = { speedKmh ->
+                activeDashboard?.onGpsSpeed(speedKmh)
+                refreshDrivingMotion()
             },
             updateMapPosition = { loc ->
                 mapFusionController.onGpsLocation(loc)
@@ -756,15 +758,7 @@ class HomeActivity : AppCompatActivity() {
             accentColor         = ::colorAcentoActual,
             onArtworkThemeColorsChanged = ::onArtworkThemeColorsChanged,
             decorativeEffectsAllowed = ::isStartupMotionAllowed,
-            backdropTransitionAllowed = {
-                HomeMusicBackdropTransitionPolicy.allowsCrossfade(
-                    startupMotionAllowed = isStartupMotionAllowed(),
-                    transitionsEnabled = prefsCache.motion.transitions,
-                    thermalHot = thermalBudgetController.level == ThermalLevel.HOT,
-                    suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
-                    reverseActive = ultimoReverseActive == true
-                )
-            }
+            backdropTransitionAllowed = ::isTransitionMotionAllowed
         )
     }
     private val themeMotionController: HomeThemeMotionController by lazy(LazyThreadSafetyMode.NONE) {
@@ -1462,8 +1456,7 @@ class HomeActivity : AppCompatActivity() {
             allowEntryFeedback = allowEntryFeedback &&
                 normalizedQuality == "enhanced" &&
                 (!hasResumedGraphicsPresentation || graphicsQualityAtLastResume != normalizedQuality) &&
-                transitionsAllowed &&
-                !reduceMotionWhileDriving
+                isTransitionMotionAllowed()
         )
         cardDashboard?.updateWeatherSurfaceAccent(weatherSurfaceAccent)
         val isDynamicArtworkAccent = artworkColor != null
@@ -1541,6 +1534,7 @@ class HomeActivity : AppCompatActivity() {
         }
         applyRadarPreference()
         applyStaticProfileState()
+        refreshDrivingMotion()
     }
 
     private fun applyStaticProfileState() {
@@ -1552,6 +1546,7 @@ class HomeActivity : AppCompatActivity() {
         )
         val showSpeed = prefsCache.velocimetroVisible &&
             !(performanceUi != null && performanceSafetyController.isActive)
+        activeDashboard?.setSpeedUnit(prefsCache.velocidadEsKm)
         classicDashboard?.setSpeedVisible(showSpeed)
         views.txtVelocidad?.visibility = if (showSpeed) View.VISIBLE else View.GONE
         views.txtKmh?.visibility = if (showSpeed) View.VISIBLE else View.GONE
@@ -1612,6 +1607,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onPause() {
         if (spotifyLibraryControllerDelegate.isInitialized()) spotifyLibraryControllerDelegate.value.onPause()
         miniEqualizerHostResumed = false
+        cancelDecorativeTransitions()
         updateMiniEqualizerMotion()
         DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
         if (::ui.isInitialized) views.tachoViewCard?.setMotionActive(false)
@@ -1676,7 +1672,6 @@ class HomeActivity : AppCompatActivity() {
         nightModeController.clear()
         activeDashboard?.destroy()
         activeDashboard = null
-        classicDashboard = null
         super.onDestroy()
         // FIX-A4+M1: Cancelar animators INFINITE para liberar referencias a views.
         vinylController.onDestroy()
@@ -1718,26 +1713,26 @@ class HomeActivity : AppCompatActivity() {
 
     private fun initViews() {
         cruisePanel = null   // solo se construye en el binding Performance (abajo)
-        when (val u = ui) {
+        activeDashboard = when (val u = ui) {
             is Binding.Classic -> {
-                cardDashboard = null
                 val b = u.b
-                classicDashboard = HomeClassicDashboardController(
+                HomeClassicDashboardController(
                     context = this,
                     lifecycleScope = lifecycleScope,
                     binding = b,
                     views = views,
                     onWeatherRefresh = { viewModel.weatherManager.pedirConPrefs(true) }
-                ).also { it.bindShell() }
-                views.txtVelocidad = null
-                views.txtTiempoDock = null
-                views.stubMapView = null
-                views.btnModoNoche = null
+                ).also {
+                    it.bindShell()
+                    views.txtVelocidad = null
+                    views.txtTiempoDock = null
+                    views.stubMapView = null
+                    views.btnModoNoche = null
+                }
             }
             is Binding.Card -> {
-                classicDashboard = null
                 val b = u.b
-                cardDashboard = HomeCardDashboardController(
+                HomeCardDashboardController(
                     binding = b,
                     views = views,
                     onWeatherRefresh = { viewModel.weatherManager.pedirConPrefs(true) },
@@ -1757,31 +1752,23 @@ class HomeActivity : AppCompatActivity() {
                 }
             }
             is Binding.Performance -> {
-                classicDashboard = null
-                cardDashboard = null
                 val b = u.b
-                perfDashboard = HomePerformanceDashboardController(b, views, tripComputer,
+                HomePerformanceDashboardController(b, views, tripComputer,
                     renderCruiseWeather = { cruisePanel?.onWeatherUi(it) }).also {
                     it.bindShell()
                     it.bindTripReset()
-                }
-                cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(
-                    b,
-                    musicManager,
-                    applicationContext
-                ).also {
-                    it.bind()
-                    it.setMusicStripVisibilityListener {
-                        albumArtController.onBackdropHostVisibilityChanged()
+                    cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(
+                        b,
+                        musicManager,
+                        applicationContext
+                    ).also { panel ->
+                        panel.bind()
+                        panel.setMusicStripVisibilityListener {
+                            albumArtController.onBackdropHostVisibilityChanged()
+                        }
                     }
                 }
-
             }
-        }
-        activeDashboard = when (ui) {
-            is Binding.Classic -> classicDashboard
-            is Binding.Card -> cardDashboard
-            is Binding.Performance -> perfDashboard
         }
     }
 
@@ -1840,8 +1827,8 @@ class HomeActivity : AppCompatActivity() {
             views.txtKmh?.let { add(it) }
         } else {
             // HMI Safety: Restore default highly visible color (white) for speed in Sport Red
-            (views.txtVelocidad as? android.widget.TextView)?.setTextColor(android.graphics.Color.WHITE)
-            (views.txtKmh as? android.widget.TextView)?.setTextColor(android.graphics.Color.WHITE)
+            views.txtVelocidad?.setTextColor(android.graphics.Color.WHITE)
+            views.txtKmh?.setTextColor(android.graphics.Color.WHITE)
         }
     }
 
@@ -1919,6 +1906,7 @@ class HomeActivity : AppCompatActivity() {
         vinylController.onMotionPolicyChanged()
         albumArtController.reevaluateBackdropTransition()
         if (reverseActive) {
+            cancelDecorativeTransitions()
             phoneCardController.onMotionPolicyChanged()
             views.animatedBackground?.pausarAnimador()
             views.musicAnimatedBackground
@@ -1969,7 +1957,7 @@ class HomeActivity : AppCompatActivity() {
             HomeTelemetryFormatter.telemetryBooleanOrNull(state.rawState.lucesEncendidas)
         )
         actualizarIconosEstadoSiProcede()
-        thermalBudgetController.onSpeedChanged(state.speed)
+        refreshDrivingMotion()
     }
 
     private fun actualizarRpmVisual(state: TelemetryUiState) {
@@ -2128,12 +2116,33 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshDrivingMotion() {
+        thermalBudgetController.onSpeedChanged(viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh)
+        if (!isTransitionMotionAllowed()) cancelDecorativeTransitions()
+    }
+
+    private fun isTransitionMotionAllowed(): Boolean = miniEqualizerHostResumed &&
+        HomeTransitionMotionPolicy.allowsTransition(
+            startupMotionAllowed = isStartupMotionAllowed(),
+            transitionsEnabled = prefsCache.motion.transitions,
+            thermalHot = thermalBudgetController.level == ThermalLevel.HOT,
+            suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
+            reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
+        )
+
+    private fun cancelDecorativeTransitions() {
+        musicTextController.onStop()
+        activeDashboard?.root?.let {
+            HomeGraphicsQualityStyler.cancelEntryFeedback(it, dashboardActual ?: Prefs.Default.DASHBOARD_TIPO)
+        }
+    }
+
     private fun onMusicUiStateChanged(uiState: MusicUiState) {
         cruisePanel?.onMusicUi(uiState)   // mini-player del cruise panel (Performance)
         musicTextController.render(
             title = uiState.tituloMostrable,
             subtitle = uiState.subtituloMostrable,
-            motionAllowed = isStartupMotionAllowed(),
+            motionAllowed = isTransitionMotionAllowed(),
             isPlaying = uiState.isPlaying
         )
     }
@@ -2176,7 +2185,7 @@ class HomeActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun iniciarGPS() {
-        locationStatusController.startGps(prefsCache.velocidadEsKm, prefsCache.velocimetroVisible)
+        locationStatusController.startGps()
     }
 
     private fun detenerGPS() {
