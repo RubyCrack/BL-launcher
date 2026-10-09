@@ -33,7 +33,7 @@ internal enum class SpotifyFailure {
     NETWORK, INVALID_RESPONSE, RECONNECT_REQUIRED, FORBIDDEN, RATE_LIMITED,
     PORT_IN_USE, NO_BROWSER, STORAGE, EXPIRED, PLAYBACK_PERMISSION_REQUIRED, NOT_FOUND, NO_ACTIVE_DEVICE
 }
-internal class SpotifyRequestException(val failure: SpotifyFailure, val retryAfterSeconds: Long? = null) :
+internal open class SpotifyRequestException(val failure: SpotifyFailure, val retryAfterSeconds: Long? = null) :
     Exception(failure.name)
 
 internal data class SpotifyPlaybackProbe(val deviceName: String?, val contextType: String?, val isPlaying: Boolean, val available: Boolean)

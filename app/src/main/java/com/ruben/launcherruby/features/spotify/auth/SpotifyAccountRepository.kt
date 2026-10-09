@@ -14,13 +14,14 @@ internal class SpotifyAccountRepository(
     private val store: SpotifyCredentialStore,
     private val gateway: SpotifyAccountGateway,
     private val nowEpochMs: () -> Long = System::currentTimeMillis,
+    private val nowElapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
     private val onInvalidated: (String) -> Unit = {}
 ) {
     private class Account {
         val generation = AtomicLong()
         val writes = Mutex()
         val refresh = Mutex()
-        val retryAt = AtomicLong()
+        val retryAt = AtomicLong(Long.MIN_VALUE)
     }
     private val accounts = ConcurrentHashMap<String, Account>()
     private val changes = MutableStateFlow(0L)
@@ -38,8 +39,8 @@ internal class SpotifyAccountRepository(
     suspend fun accept(callback: SpotifyCallbackResult.Accepted) {
         val owner = account(callback.profileId)
         checkGeneration(owner, callback.generation)
+        checkCooldown(owner)
         try {
-            checkCooldown(owner)
             commit(callback.profileId, owner, callback.generation, gateway.exchange(callback), replacing = true)
         } catch (failure: SpotifyRequestException) { rememberCooldown(owner, failure); throw failure }
     }
@@ -60,8 +61,8 @@ internal class SpotifyAccountRepository(
         fun requireScopes(token: SpotifyCredentials) {
             if (!token.grantedScopes.containsAll(requiredScopes)) throw SpotifyRequestException(SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED)
         }
+        checkCooldown(owner)
         try {
-            checkCooldown(owner)
             var token = owner.writes.withLock { store.read(profileId) } ?: throw SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
             checkGeneration(owner, generation)
             requireScopes(token)
@@ -100,7 +101,11 @@ internal class SpotifyAccountRepository(
             owner.writes.withLock {
                 checkGeneration(owner, generation)
                 if (caller?.isActive == false) throw CancellationException()
-                val previous = store.read(profile)
+                val previous = try { store.read(profile) } catch (failure: SpotifyCredentialCorruptionException) {
+                    if (!replacing) throw failure
+                    store.clear(profile)
+                    null
+                }
                 store.write(profile, credentials)
                 if (owner.generation.get() != generation || caller?.isActive == false) {
                     if (previous == null) store.clear(profile) else store.write(profile, previous)
@@ -114,10 +119,14 @@ internal class SpotifyAccountRepository(
         if (owner.generation.get() != expected) throw CancellationException("Spotify operation superseded")
     }
     private fun checkCooldown(owner: Account) {
-        val left = owner.retryAt.get() - nowEpochMs()
-        if (left > 0) throw SpotifyRequestException(SpotifyFailure.RATE_LIMITED, (left + 999) / 1000)
+        val deadline = owner.retryAt.get()
+        val now = nowElapsedMs()
+        if (deadline > now) throw SpotifyRequestException(SpotifyFailure.RATE_LIMITED, (deadline - now + 999) / 1000)
     }
     private fun rememberCooldown(owner: Account, failure: SpotifyRequestException) {
-        if (failure.failure == SpotifyFailure.RATE_LIMITED) owner.retryAt.set(nowEpochMs() + (failure.retryAfterSeconds ?: 30).coerceIn(1, 86400) * 1000)
+        if (failure.failure == SpotifyFailure.RATE_LIMITED) {
+            val deadline = nowElapsedMs() + (failure.retryAfterSeconds ?: 30).coerceIn(1, 86400) * 1000
+            owner.retryAt.updateAndGet { maxOf(it, deadline) }
+        }
     }
 }

@@ -1,13 +1,14 @@
 package com.ruben.launcherruby.features.spotify
 
 import android.content.Context
+import android.os.SystemClock
 import com.ruben.launcherruby.features.spotify.data.*
 import com.ruben.launcherruby.features.spotify.auth.*
 
 /** Lazy application-only composition. Construction starts no work. */
 internal class SpotifyServices private constructor(context: Context) {
     private val libraryDelegate: Lazy<SpotifyLibraryRepository> = lazy { SpotifyLibraryRepository(accounts, SpotifyApiClient()) }
-    val accounts: SpotifyAccountRepository = SpotifyAccountRepository(AndroidSpotifyCredentialStore(context), SpotifyTokenGateway(), onInvalidated = { profile ->
+    val accounts: SpotifyAccountRepository = SpotifyAccountRepository(AndroidSpotifyCredentialStore(context), SpotifyTokenGateway(), nowElapsedMs = SystemClock::elapsedRealtime, onInvalidated = { profile ->
         if (libraryDelegate.isInitialized()) libraryDelegate.value.invalidate(profile)
     })
     val library: SpotifyLibraryRepository get() = libraryDelegate.value

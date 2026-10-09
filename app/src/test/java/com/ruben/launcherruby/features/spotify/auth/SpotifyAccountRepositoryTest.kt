@@ -7,9 +7,15 @@ import org.junit.Test
 class SpotifyAccountRepositoryTest {
     private class Store : SpotifyCredentialStore {
         val values = mutableMapOf<String, SpotifyCredentials>()
-        override suspend fun read(profileId: String) = values[profileId]
-        override suspend fun write(profileId: String, credentials: SpotifyCredentials) { values[profileId] = credentials }
-        override suspend fun clear(profileId: String) { values.remove(profileId) }
+        var readFailure: SpotifyRequestException? = null
+        var onWrite: (() -> Unit)? = null
+        var clears = 0
+        override suspend fun read(profileId: String): SpotifyCredentials? {
+            readFailure?.let { throw it }
+            return values[profileId]
+        }
+        override suspend fun write(profileId: String, credentials: SpotifyCredentials) { values[profileId] = credentials; onWrite?.invoke() }
+        override suspend fun clear(profileId: String) { clears++; values.remove(profileId); readFailure = null }
     }
     private fun credentials(access: String = "old", expires: Long = 0) = SpotifyCredentials(access, "refresh", SpotifyConfig.SCOPES.split(' ').toSet(), expires)
     private class Gateway : SpotifyAccountGateway {
@@ -65,7 +71,7 @@ class SpotifyAccountRepositoryTest {
     @Test fun cooldownDoesNotScheduleRetryAndForbiddenDoesNotRefresh() = runBlocking {
         val store = Store().apply { values["PAPA"] = credentials(expires = 1_000_000) }
         val gateway = Gateway().apply { error = SpotifyRequestException(SpotifyFailure.RATE_LIMITED, 60) }
-        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 }, nowElapsedMs = { 0 })
         repeat(2) { try { repo.probe("PAPA"); fail() } catch (_: SpotifyRequestException) {} }
         assertEquals(1, gateway.probes); assertEquals(0, gateway.refreshes)
         val other = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
@@ -104,6 +110,105 @@ class SpotifyAccountRepositoryTest {
         repo.accept(SpotifyCallbackResult.Accepted("fake", "verifier", "PAPA", repo.generation("PAPA")))
         barrier.complete(Unit)
         try { read.await(); fail("stale read accepted") } catch (_: CancellationException) { }
+    }
+
+    @Test fun wallClockRollbackDoesNotExtendCooldown() = runBlocking {
+        var wall = 1_000_000L
+        var elapsed = 0L
+        val store = Store().apply { values["PAPA"] = credentials(expires = Long.MAX_VALUE) }
+        val gateway = Gateway().apply { error = SpotifyRequestException(SpotifyFailure.RATE_LIMITED, 60) }
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { wall }, nowElapsedMs = { elapsed })
+        assertEquals(60L, requestFailure { repo.probe("PAPA") }.retryAfterSeconds)
+        wall -= 8L * 365 * 24 * 60 * 60 * 1000
+        assertEquals(60L, requestFailure { repo.probe("PAPA") }.retryAfterSeconds)
+        wall = 1_000_000L + 8L * 365 * 24 * 60 * 60 * 1000
+        elapsed = 59_999
+        assertEquals(1L, requestFailure { repo.probe("PAPA") }.retryAfterSeconds)
+        assertEquals(1, gateway.probes)
+        elapsed = 60_000
+        gateway.error = null
+        assertEquals("phone", repo.probe("PAPA").deviceName)
+        assertEquals(2, gateway.probes)
+    }
+
+    @Test fun concurrentRateLimitsKeepLongestDeadline() = runBlocking {
+        var elapsed = 0L
+        val store = Store().apply { values["PAPA"] = credentials(expires = 1_000_000); values["RUBEN"] = credentials(expires = 1_000_000) }
+        val gateway = Gateway()
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 }, nowElapsedMs = { elapsed })
+        val longWait = CompletableDeferred<Unit>(); val shortWait = CompletableDeferred<Unit>()
+        val first = async { requestFailure { repo.withAccessToken("PAPA", emptySet()) {
+            longWait.await(); throw SpotifyRequestException(SpotifyFailure.RATE_LIMITED, 120)
+        } } }
+        val second = async { requestFailure { repo.withAccessToken("PAPA", emptySet()) {
+            shortWait.await(); throw SpotifyRequestException(SpotifyFailure.RATE_LIMITED, 10)
+        } } }
+        yield(); longWait.complete(Unit); first.await()
+        elapsed = 5_000; shortWait.complete(Unit); second.await()
+        assertEquals(115L, requestFailure { repo.probe("PAPA") }.retryAfterSeconds)
+        assertEquals(0, gateway.probes)
+        assertEquals("phone", repo.probe("RUBEN").deviceName)
+        elapsed = 120_000
+        assertEquals("phone", repo.probe("PAPA").deviceName)
+    }
+
+    @Test fun newAuthorizationReplacesUnreadableCredentials() = runBlocking {
+        val store = Store().apply {
+            readFailure = SpotifyCredentialCorruptionException()
+            values["RUBEN"] = credentials("other")
+        }
+        val repo = SpotifyAccountRepository(store, Gateway())
+        repo.accept(SpotifyCallbackResult.Accepted("fake", "verifier", "PAPA", repo.generation("PAPA")))
+        assertEquals("new", store.values["PAPA"]?.accessToken)
+        assertEquals("other", store.values["RUBEN"]?.accessToken)
+        assertEquals(1, store.clears)
+        assertEquals(1L, repo.generation("PAPA"))
+    }
+
+    @Test fun temporaryStorageFailureDoesNotEraseCredentialsDuringAuthorization() = runBlocking {
+        val store = Store().apply {
+            values["PAPA"] = credentials()
+            readFailure = SpotifyRequestException(SpotifyFailure.STORAGE)
+        }
+        val repo = SpotifyAccountRepository(store, Gateway())
+        assertEquals(SpotifyFailure.STORAGE, requestFailure {
+            repo.accept(SpotifyCallbackResult.Accepted("fake", "verifier", "PAPA", repo.generation("PAPA")))
+        }.failure)
+        assertEquals("old", store.values["PAPA"]?.accessToken)
+        assertEquals(0, store.clears)
+        assertEquals(0L, repo.generation("PAPA"))
+    }
+
+    @Test fun corruptionOutsideNewAuthorizationDoesNotEraseCredentials() = runBlocking {
+        val store = Store().apply { readFailure = SpotifyCredentialCorruptionException() }
+        val gateway = Gateway()
+        val repo = SpotifyAccountRepository(store, gateway)
+        assertEquals(SpotifyFailure.STORAGE, requestFailure { repo.localState("PAPA") }.failure)
+        assertEquals(SpotifyFailure.STORAGE, requestFailure { repo.probe("PAPA") }.failure)
+        assertEquals(0, store.clears)
+        assertEquals(0, gateway.exchanges + gateway.refreshes + gateway.probes)
+    }
+
+    @Test fun invalidationDuringReplacementRestoresReadableAccountOrClearsNewAccount() = runBlocking {
+        for (corrupt in listOf(false, true)) {
+            val store = Store().apply {
+                values["PAPA"] = credentials()
+                if (corrupt) readFailure = SpotifyCredentialCorruptionException()
+            }
+            val repo = SpotifyAccountRepository(store, Gateway())
+            store.onWrite = { store.onWrite = null; repo.invalidatePending("PAPA") }
+            try {
+                repo.accept(SpotifyCallbackResult.Accepted("fake", "verifier", "PAPA", repo.generation("PAPA")))
+                fail("superseded authorization committed")
+            } catch (_: CancellationException) { }
+            if (corrupt) assertNull(store.values["PAPA"]) else assertEquals("old", store.values["PAPA"]?.accessToken)
+        }
+    }
+
+    private suspend fun requestFailure(operation: suspend () -> Any?): SpotifyRequestException {
+        try { operation(); fail("request should fail") }
+        catch (failure: SpotifyRequestException) { return failure }
+        error("request succeeded")
     }
 
 }

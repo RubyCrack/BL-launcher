@@ -120,8 +120,15 @@ class ProfilePrefsManager(context: Context) {
     }
 
     /** Persiste una marca cuyo valor debe sobrevivir a la muerte inmediata del proceso. */
-    fun putStringSync(key: String, value: String): Boolean =
-        prefsForKey(key).edit().putString(key, value).commit()
+    @WorkerThread
+    fun putStringSync(key: String, value: String, profileId: String? = null): Boolean {
+        val targetPrefs = if (profileId != null && isProfileKey(key)) {
+            appContext.getSharedPreferences(profilePrefsFile(normalizeProfile(profileId)), Context.MODE_PRIVATE)
+        } else {
+            prefsForKey(key)
+        }
+        return targetPrefs.edit().putString(key, value).commit()
+    }
 
     fun putBoolean(key: String, value: Boolean) {
         prefsForKey(key).edit { putBoolean(key, value) }

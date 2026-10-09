@@ -3,13 +3,16 @@ package com.ruben.launcherruby.features.spotify.auth
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.util.AtomicFile
 import kotlinx.coroutines.*
 import org.json.JSONObject
+import org.json.JSONException
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.KeyStore
 import javax.crypto.Cipher
+import javax.crypto.BadPaddingException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -32,23 +35,28 @@ internal class AndroidSpotifyCredentialStore(
                 while (true) {
                     val size = input.read(buffer)
                     if (size == -1) break
-                    require(data.size() + size <= 65_536)
+                    if (data.size() + size > 65_536) throw SpotifyCredentialCorruptionException()
                     data.write(buffer, 0, size)
                 }
                 data.toByteArray()
             }
+            if (bytes.size < 2) throw SpotifyCredentialCorruptionException()
             val data = ByteBuffer.wrap(bytes)
-            require(data.get().toInt() == 1)
+            if (data.get().toInt() != 1) throw SpotifyCredentialCorruptionException()
             val ivSize = data.get().toInt()
-            require(ivSize == 12 && data.remaining() > ivSize + 16)
+            if (ivSize != 12 || data.remaining() <= ivSize + 16) throw SpotifyCredentialCorruptionException()
             val iv = ByteArray(ivSize).also(data::get)
             val encrypted = ByteArray(data.remaining()).also(data::get)
-            val key = keyStore().getKey(alias(profileId), null) as? SecretKey ?: error("missing key")
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
-            val json = JSONObject(cipher.doFinal(encrypted).toString(Charsets.UTF_8))
-            SpotifyCredentials(json.getString("access"), json.getString("refresh"),
-                json.getString("scopes").split(' ').toSet(), json.getLong("expires"))
+            try {
+                val key = keyStore().getKey(alias(profileId), null) as? SecretKey ?: throw SpotifyCredentialCorruptionException()
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+                val json = JSONObject(cipher.doFinal(encrypted).toString(Charsets.UTF_8))
+                SpotifyCredentials(json.getString("access"), json.getString("refresh"),
+                    json.getString("scopes").split(' ').toSet(), json.getLong("expires"))
+            } catch (_: BadPaddingException) { throw SpotifyCredentialCorruptionException() }
+            catch (_: KeyPermanentlyInvalidatedException) { throw SpotifyCredentialCorruptionException() }
+            catch (_: JSONException) { throw SpotifyCredentialCorruptionException() }
         }
     }
     override suspend fun write(profileId: String, credentials: SpotifyCredentials): Unit = withContext(dispatcher) {
@@ -89,6 +97,7 @@ internal class AndroidSpotifyCredentialStore(
     private inline fun <T> guarded(profileId: String, action: () -> T): T {
         SpotifyConfig.requireProfile(profileId)
         return try { action() } catch (cancel: CancellationException) { throw cancel }
+        catch (failure: SpotifyRequestException) { throw failure }
         catch (_: Exception) { throw SpotifyRequestException(SpotifyFailure.STORAGE) }
     }
 }
