@@ -13,6 +13,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -31,6 +39,12 @@ internal data class OtaState(
     val release: OtaRelease? = null
 ) {
     enum class Phase { IDLE, CHECKING, CURRENT, AVAILABLE, DOWNLOADING, PAUSED, READY, ERROR }
+
+    fun checkFailed(error: String): OtaState = when (phase) {
+        Phase.READY -> copy(message = "No se pudo comprobar la versión. APK verificado disponible.")
+        Phase.PAUSED -> copy(message = error)
+        else -> copy(phase = Phase.ERROR, message = error)
+    }
 }
 
 internal object OtaUpdater {
@@ -134,12 +148,14 @@ internal object OtaUpdater {
                 // establish that they are already behind this installation without trusting an APK.
                 val remoteTag = JSONObject(json).optString("tag_name")
                 if (OtaReleaseParser.isOlderStableTag(remoteTag, installed.versionName.orEmpty())) {
+                    currentCoroutineContext().ensureActive()
                     mutableState.value = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
                     return@withContext
                 }
                 OtaReleaseParser.parse(json)
             }
             val installedVersion = installed.longVersionCode
+            currentCoroutineContext().ensureActive()
             if (release.versionCode <= installedVersion) {
                 mutableState.value = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
                 return@withContext
@@ -148,6 +164,7 @@ internal object OtaUpdater {
             val ready = readyFile(context, release)
             val phase = if (ready.exists() && verifyFile(ready, release)) OtaState.Phase.READY
                 else OtaState.Phase.AVAILABLE
+            currentCoroutineContext().ensureActive()
             mutableState.value = OtaState(
                 phase,
                 if (phase == OtaState.Phase.READY) "APK verificado. Listo para instalar."
@@ -160,11 +177,7 @@ internal object OtaUpdater {
                 mutableState.value = previous
                 throw failure
             }
-            mutableState.value = if (previous.phase == OtaState.Phase.READY) {
-                previous.copy(message = "Sin conexión. APK verificado disponible.")
-            } else {
-                OtaState(OtaState.Phase.ERROR, failure.message ?: "No se pudo consultar GitHub")
-            }
+            mutableState.value = previous.checkFailed(failure.message ?: "No se pudo consultar GitHub")
         } finally {
             synchronized(channelLock) { checkInFlight = false }
         }
@@ -386,9 +399,10 @@ internal object OtaUpdater {
     private fun readyFile(context: Context, release: OtaRelease) =
         File(updateDirectory(context), "${release.sha256}.apk")
 
-    private fun selectBetaRelease(): OtaRelease {
+    private suspend fun selectBetaRelease(): OtaRelease {
         var best: OtaRelease? = null
         for (page in 1..MAX_CATALOG_PAGES + 1) {
+            currentCoroutineContext().ensureActive()
             val json = fetchReleaseJson("$BETA_RELEASES_URL$page", 512 * 1024)
             val count = JSONArray(json).length()
             if (page > MAX_CATALOG_PAGES) {
@@ -406,26 +420,44 @@ internal object OtaUpdater {
         error("No se pudo consultar el catálogo beta")
     }
 
-    private fun fetchReleaseJson(url: String, maxResponseBytes: Int): String {
+    internal suspend fun fetchReleaseJson(
+        url: String,
+        maxResponseBytes: Int,
+        callFactory: Call.Factory = client
+    ): String = suspendCancellableCoroutine { continuation ->
         val request = Request.Builder().url(url)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "BL-LAUNCHER-Updater")
             .build()
-        return client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("GitHub respondió ${response.code}")
-            val input = response.body?.byteStream() ?: error("Respuesta vacía")
-            input.use {
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(4096)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    require(output.size() + count <= maxResponseBytes) { "Respuesta de GitHub demasiado grande" }
-                    output.write(buffer, 0, count)
-                }
-                output.toString(Charsets.UTF_8.name())
+        val call = callFactory.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (continuation.isActive) continuation.resumeWithException(e)
             }
-        }
+
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    val json = response.use {
+                        if (!it.isSuccessful) error("GitHub respondió ${it.code}")
+                        val input = it.body?.byteStream() ?: error("Respuesta vacía")
+                        val output = ByteArrayOutputStream()
+                        val buffer = ByteArray(4096)
+                        while (true) {
+                            if (!continuation.isActive) throw CancellationException()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            require(output.size() + count <= maxResponseBytes) { "Respuesta de GitHub demasiado grande" }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toString(Charsets.UTF_8.name())
+                    }
+                    if (continuation.isActive) continuation.resume(json)
+                } catch (failure: Exception) {
+                    if (continuation.isActive) continuation.resumeWithException(failure)
+                }
+            }
+        })
     }
 
     private fun checkPrompt(channel: OtaChannel): String =
