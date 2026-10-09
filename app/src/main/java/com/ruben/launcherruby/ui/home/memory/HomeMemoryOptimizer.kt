@@ -3,16 +3,18 @@ package com.ruben.launcherruby.ui.home.memory
 import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
 import android.util.Log
+import com.ruben.launcherruby.core.time.ClockSanity
 import com.ruben.launcherruby.core.notifications.NotificationReceiver
 import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 
 internal enum class HomeMemoryOptimizationStatus {
@@ -95,10 +97,12 @@ internal class HomeMemoryOptimizer(
         protectedPackages: () -> Set<String>,
         inactivityOptionId: String
     ): HomeMemoryOptimizationResult {
+        currentCoroutineContext().ensureActive()
         val memoryBefore = readAvailableMemory()
         val state = when (val prep = prepareDiscovery(inactivityOptionId)) {
             is DiscoveryState.Failed -> {
                 val res = stopped(prep.status, prep.mode, memoryBefore)
+                currentCoroutineContext().ensureActive()
                 lastResult = res
                 return res
             }
@@ -126,6 +130,7 @@ internal class HomeMemoryOptimizer(
             memoryAfter = memoryAfter,
             reclaimedBytes = reclaimedBytes
         )
+        currentCoroutineContext().ensureActive()
         lastResult = result
         return result
     }
@@ -134,37 +139,38 @@ internal class HomeMemoryOptimizer(
         optimize({ protectedPackages }, HomeMemoryInactivityPolicy.DEFAULT_ID)
 
     private fun prepareDiscovery(inactivityOptionId: String): DiscoveryState {
-        if (!runCatching(backend::hasUsageAccess).getOrDefault(false)) {
+        if (!memoryOperation(backend::hasUsageAccess).getOrDefault(false)) {
             return DiscoveryState.Failed(HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED)
         }
 
-        val processes = runCatching(backend::runningProcesses).getOrDefault(emptyList())
+        val processes = memoryOperation(backend::runningProcesses).getOrDefault(emptyList())
         val mode = if (hasForeignProcess(processes)) {
             MemoryDiscoveryMode.STRICT_PROCESS
         } else {
             MemoryDiscoveryMode.LIMITED_COMPATIBILITY
         }
-        val notificationAccess = runCatching(backend::hasNotificationAccess).getOrElse {
+        val notificationAccess = memoryOperation(backend::hasNotificationAccess).getOrElse {
             return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
         }
         if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY && !notificationAccess) {
             return DiscoveryState.Failed(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, mode)
         }
 
-        val now = runCatching(backend::nowEpochMs).getOrElse {
+        val now = memoryOperation(backend::nowEpochMs).getOrElse {
             return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
         }
+        if (ClockSanity.isImplausible(now)) return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
         val threshold = HomeMemoryInactivityPolicy.durationMs(inactivityOptionId)
         val applications = loadApplications(mode, processes) ?: run {
             return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
         }
-        val lastUsed = runCatching {
+        val lastUsed = memoryOperation {
             backend.lastUsedByPackage(now - threshold, now)
-        }.getOrNull() ?: run {
-            return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
-        }
+        }.getOrNull()
+        usageSafetyFailure()?.let { return DiscoveryState.Failed(it, mode) }
+        if (lastUsed.isNullOrEmpty()) return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
         val notifying = if (notificationAccess) {
-            runCatching(backend::activeNotificationPackages).getOrElse {
+            memoryOperation(backend::activeNotificationPackages).getOrElse {
                 return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
             }
         } else {
@@ -189,10 +195,10 @@ internal class HomeMemoryOptimizer(
         MemoryDiscoveryMode.STRICT_PROCESS -> processes
             .flatMapTo(linkedSetOf()) { it.packageNames }
             .mapNotNull { packageName ->
-                runCatching { backend.application(packageName.trim()) }.getOrNull()
+                memoryOperation { backend.application(packageName.trim()) }.getOrNull()
             }
             .associateBy(ApplicationSnapshot::packageName)
-        MemoryDiscoveryMode.LIMITED_COMPATIBILITY -> runCatching {
+        MemoryDiscoveryMode.LIMITED_COMPATIBILITY -> memoryOperation {
             backend.installedApplications().associateBy(ApplicationSnapshot::packageName)
         }.getOrNull()
     }
@@ -230,7 +236,7 @@ internal class HomeMemoryOptimizer(
         )
     }
 
-    private fun executeCleanupRequests(
+    private suspend fun executeCleanupRequests(
         candidates: Set<String>,
         state: DiscoveryState.Ready,
         protectedPackages: () -> Set<String>
@@ -240,6 +246,7 @@ internal class HomeMemoryOptimizer(
         var status = HomeMemoryOptimizationStatus.COMPLETED
 
         for (packageName in candidates) {
+            currentCoroutineContext().ensureActive()
             val eligible = checkCandidateEligibility(packageName, state, protectedPackages)
             when (eligible) {
                 EligibilityResult.INELIGIBLE -> continue
@@ -250,7 +257,13 @@ internal class HomeMemoryOptimizer(
                 EligibilityResult.ELIGIBLE -> {
                     val ageMs = state.lastUsed[packageName]?.let { state.now - it }
                     backend.logDecision("request=$packageName age=${ageBucket(ageMs, state.threshold)} mode=${state.mode}")
-                    if (runCatching { backend.requestCleanup(packageName) }.isSuccess) {
+                    val unsafe = usageSafetyFailure()
+                    if (unsafe != null) {
+                        status = unsafe
+                        break
+                    }
+                    currentCoroutineContext().ensureActive()
+                    if (memoryOperation { backend.requestCleanup(packageName) }.isSuccess) {
                         accepted += 1
                     } else {
                         failed += 1
@@ -272,27 +285,34 @@ internal class HomeMemoryOptimizer(
         state: DiscoveryState.Ready,
         protectedPackages: () -> Set<String>
     ): EligibilityResult {
-        val currentNow = runCatching(backend::nowEpochMs).getOrNull()
-        val currentUsage = currentNow?.let { timestamp ->
-            runCatching { backend.lastUsedByPackage(timestamp - state.threshold, timestamp) }.getOrNull()
-        } ?: return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
+        if (!memoryOperation(backend::hasUsageAccess).getOrDefault(false)) {
+            return EligibilityResult.Error(HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED)
+        }
+        val currentNow = memoryOperation(backend::nowEpochMs).getOrNull()
+            ?: return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
+        if (ClockSanity.isImplausible(currentNow)) return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
+        val currentUsage = memoryOperation { backend.lastUsedByPackage(currentNow - state.threshold, currentNow) }.getOrNull()
+        usageSafetyFailure()?.let { return EligibilityResult.Error(it) }
+        if (currentUsage.isNullOrEmpty()) return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
 
-        val notificationAccess = runCatching(backend::hasNotificationAccess).getOrNull()
+        val notificationAccess = memoryOperation(backend::hasNotificationAccess).getOrNull()
             ?: return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
 
         if (!notificationAccess && state.mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY) {
             return EligibilityResult.Error(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED)
         }
         val notifications = if (notificationAccess) {
-            runCatching(backend::activeNotificationPackages).getOrNull()
+            memoryOperation(backend::activeNotificationPackages).getOrNull()
                 ?: return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
         } else {
             emptySet()
         }
-        val processes = if (state.mode == MemoryDiscoveryMode.STRICT_PROCESS) {
-            runCatching(backend::runningProcesses).getOrNull() ?: return EligibilityResult.INELIGIBLE
+        val processes = memoryOperation(backend::runningProcesses).getOrNull()
+            ?: return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
+        val currentMode = if (state.mode == MemoryDiscoveryMode.STRICT_PROCESS || hasForeignProcess(processes)) {
+            MemoryDiscoveryMode.STRICT_PROCESS
         } else {
-            emptyList()
+            MemoryDiscoveryMode.LIMITED_COMPATIBILITY
         }
 
         val stillEligible = HomeMemoryOptimizationPolicy.selectCandidates(
@@ -305,11 +325,17 @@ internal class HomeMemoryOptimizer(
                 cachedImportanceThreshold = backend.cachedImportanceThreshold,
                 nowEpochMs = currentNow,
                 inactivityThresholdMs = state.threshold,
-                mode = state.mode
+                mode = currentMode
             )
         ).contains(packageName)
 
         return if (stillEligible) EligibilityResult.ELIGIBLE else EligibilityResult.INELIGIBLE
+    }
+
+    private fun usageSafetyFailure(): HomeMemoryOptimizationStatus? {
+        if (!memoryOperation(backend::hasUsageAccess).getOrDefault(false)) return HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED
+        val now = memoryOperation(backend::nowEpochMs).getOrNull()
+        return if (now == null || ClockSanity.isImplausible(now)) HomeMemoryOptimizationStatus.UNSUPPORTED else null
     }
 
     private fun computeReclaimedBytes(before: Long, after: Long): Long =
@@ -358,7 +384,7 @@ internal class HomeMemoryOptimizer(
         }
 
     private fun readAvailableMemory(): Long =
-        runCatching(backend::availableMemoryBytes).getOrDefault(0L)
+        memoryOperation(backend::availableMemoryBytes).getOrDefault(0L)
 
     private fun mapOfNotNull(
         packageName: String,
@@ -396,22 +422,13 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
             ProcessSnapshot(process.pkgList?.toList().orEmpty(), process.importance)
         }
 
+    @Suppress("DEPRECATION")
     override fun application(packageName: String): ApplicationSnapshot? =
-        runCatching { packageManager.getPackageInfo(packageName, PackageManager.GET_SERVICES) }
-            .getOrNull()
-            ?.let { packageInfo ->
-                packageInfo.applicationInfo?.toSnapshot(
-                    hasDeclaredServices = !packageInfo.services.isNullOrEmpty()
-                )
-            }
+        memoryOperation { packageManager.getApplicationInfo(packageName, 0).toSnapshot() }.getOrNull()
 
     @Suppress("DEPRECATION")
     override fun installedApplications(): List<ApplicationSnapshot> =
-        packageManager.getInstalledPackages(PackageManager.GET_SERVICES).mapNotNull { packageInfo ->
-            packageInfo.applicationInfo?.toSnapshot(
-                hasDeclaredServices = !packageInfo.services.isNullOrEmpty()
-            )
-        }
+        packageManager.getInstalledApplications(0).map { it.toSnapshot() }
 
     override fun lastUsedByPackage(startEpochMs: Long, endEpochMs: Long): Map<String, Long>? =
         usageStatsManager.queryUsageStats(
@@ -466,12 +483,11 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
         Log.i(TAG, message)
     }
 
-    private fun ApplicationInfo.toSnapshot(hasDeclaredServices: Boolean) = ApplicationSnapshot(
+    private fun ApplicationInfo.toSnapshot() = ApplicationSnapshot(
         packageName = packageName,
         isSystemApp = flags and ApplicationInfo.FLAG_SYSTEM != 0,
         isUpdatedSystemApp = flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0,
-        enabled = enabled,
-        hasDeclaredServices = hasDeclaredServices
+        enabled = enabled
     )
 
     private companion object {
@@ -479,3 +495,6 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
         const val RECLAIM_SETTLE_MS = 350L
     }
 }
+
+private inline fun <T> memoryOperation(block: () -> T): Result<T> =
+    runCatching(block).onFailure { if (it is CancellationException) throw it }

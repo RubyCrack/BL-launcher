@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -144,6 +145,26 @@ class HomeMemoryOptimizerControllerTest {
         )
         controller.optimize()
         assertEquals(emptyList<String>(), feedback)
+    }
+
+    @Test fun ownerCancellationAfterSynchronousWorkProducesNoSuccessOrErrorFeedback() {
+        for (throwError in listOf(false, true)) {
+            val owner = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val feedback = mutableListOf<String>()
+            val controller = HomeMemoryOptimizerController(
+                scope = owner,
+                dispatcher = Dispatchers.Unconfined,
+                optimizeAction = { _, _ ->
+                    owner.cancel()
+                    if (throwError) error("operation failed after destruction")
+                    HomeMemoryOptimizationResult(0, 0L)
+                },
+                protectedPackages = { emptySet() },
+                feedback = feedback::add
+            )
+            controller.optimize()
+            assertEquals(emptyList<String>(), feedback)
+        }
     }
 
     @Test

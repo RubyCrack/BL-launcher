@@ -78,26 +78,6 @@ class HomeMemoryOptimizationPolicyTest {
         assertEquals(linkedSetOf("com.example.old"), result)
     }
 
-    @Test fun limitedModeAllowsStaleUserAppsWithDeclaredServices() {
-        val application = application(PACKAGE, hasDeclaredServices = true)
-
-        val result = HomeMemoryOptimizationPolicy.selectCandidates(
-            MemoryEvaluationContext(
-                processes = emptyList(),
-                applications = mapOf(PACKAGE to application),
-                lastUsedByPackage = mapOf(PACKAGE to 1_000L),
-                protectedPackages = emptySet(),
-                activeNotificationPackages = emptySet(),
-                cachedImportanceThreshold = 400,
-                nowEpochMs = NOW,
-                inactivityThresholdMs = THRESHOLD,
-                mode = MemoryDiscoveryMode.LIMITED_COMPATIBILITY
-            )
-        )
-
-        assertEquals(linkedSetOf(PACKAGE), result)
-    }
-
     @Test fun evaluateReturnsDetailedExclusions() {
         val applications = linkedMapOf(
             "com.example.old" to application("com.example.old"),
@@ -132,16 +112,6 @@ class HomeMemoryOptimizationPolicyTest {
         assertEquals(MemoryExclusionReason.ACTIVE_NOTIFICATION, evaluation.exclusions["com.example.notifying"])
         assertEquals(MemoryExclusionReason.VENDOR_OR_SYSTEM, evaluation.exclusions["com.example.system"])
         assertEquals(MemoryExclusionReason.RECENTLY_USED, evaluation.exclusions["com.example.recent"])
-    }
-
-    @Test fun strictModeAllowsExclusivelyCachedAppsWithDeclaredServices() {
-        assertEquals(
-            linkedSetOf(PACKAGE),
-            select(
-                processes = listOf(ProcessSnapshot(listOf(PACKAGE), 400)),
-                applications = mapOf(PACKAGE to application(PACKAGE, hasDeclaredServices = true))
-            )
-        )
     }
 
     private fun selectSingleUserPackage(
@@ -187,9 +157,8 @@ class HomeMemoryOptimizationPolicyTest {
         packageName: String,
         system: Boolean = false,
         updatedSystem: Boolean = false,
-        enabled: Boolean = true,
-        hasDeclaredServices: Boolean = false
-    ) = ApplicationSnapshot(packageName, system, updatedSystem, enabled, hasDeclaredServices)
+        enabled: Boolean = true
+    ) = ApplicationSnapshot(packageName, system, updatedSystem, enabled)
 
     private companion object {
         const val PACKAGE = "com.example.old"

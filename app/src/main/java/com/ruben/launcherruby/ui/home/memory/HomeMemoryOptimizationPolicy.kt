@@ -23,8 +23,7 @@ internal data class ApplicationSnapshot(
     val packageName: String,
     val isSystemApp: Boolean,
     val isUpdatedSystemApp: Boolean,
-    val enabled: Boolean,
-    val hasDeclaredServices: Boolean = false
+    val enabled: Boolean
 )
 
 internal data class MemoryEvaluationContext(

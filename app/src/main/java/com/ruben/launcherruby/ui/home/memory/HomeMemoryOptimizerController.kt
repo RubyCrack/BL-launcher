@@ -6,6 +6,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 internal class HomeMemoryOptimizerController(
     private val scope: CoroutineScope,
@@ -24,10 +26,12 @@ internal class HomeMemoryOptimizerController(
             try {
                 beforeOptimize()
                 val result = optimizeAction(protectedPackages, inactivityOption())
+                currentCoroutineContext().ensureActive()
                 feedback(HomeMemoryOptimizationFeedback.message(result))
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
                 feedback(HomeMemoryOptimizationFeedback.ERROR_MESSAGE)
             } finally {
                 running.set(false)

@@ -1,7 +1,8 @@
 package com.ruben.launcherruby.ui.home.memory
 
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Test
 
 class HomeMemoryOptimizerTest {
@@ -150,30 +151,6 @@ class HomeMemoryOptimizerTest {
         assertEquals(160L, result.memoryAfterBytes)
     }
 
-    @Test fun limitedModeRequestsCleanupForStaleAppsWithDeclaredServices() = runBlocking {
-        val packageName = "com.example.withservice"
-        val backend = FakeMemoryOptimizationBackend(
-            processReads = mutableListOf(
-                listOf(ProcessSnapshot(listOf(LAUNCHER_PACKAGE), 100))
-            ),
-            applications = mapOf(
-                packageName to ApplicationSnapshot(
-                    packageName = packageName,
-                    isSystemApp = false,
-                    isUpdatedSystemApp = false,
-                    enabled = true,
-                    hasDeclaredServices = true
-                )
-            ),
-            lastUsed = mapOf(packageName to 1_000L),
-            hasNotificationAccess = true
-        )
-        val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
-        assertEquals(listOf(packageName), backend.requestedPackages)
-        assertEquals(1, result.requestedPackageCount)
-        assertEquals(1, result.candidateCount)
-    }
-
     @Test fun exclusionBreakdownRecordsCorrectReasons() = runBlocking {
         val protectedPkg = "com.example.protected"
         val notifyingPkg = "com.example.notifying"
@@ -196,7 +173,7 @@ class HomeMemoryOptimizerTest {
                 protectedPkg to 1_000L,
                 notifyingPkg to 1_000L,
                 vendorPkg to 1_000L,
-                recentPkg to 3_900_000L, // Used recently (< 1h threshold from 4_000_000L)
+                recentPkg to NOW - 100_000L, // Used recently (< 1h threshold)
                 candidatePkg to 1_000L
             ),
             hasNotificationAccess = true
@@ -217,6 +194,120 @@ class HomeMemoryOptimizerTest {
         assertEquals("ACTIVE_NOTIFICATION", result.exclusionBreakdown[notifyingPkg])
         assertEquals("VENDOR_OR_SYSTEM", result.exclusionBreakdown[vendorPkg])
         assertEquals("RECENTLY_USED", result.exclusionBreakdown[recentPkg])
+    }
+
+    @Test fun cancellationAfterFirstRequestPreventsTheSecondRequest() = runBlocking {
+        val backend = staleLimitedBackend("com.example.first", "com.example.second")
+        lateinit var job: Deferred<HomeMemoryOptimizationResult>
+        backend.afterRequest = { job.cancel() }
+        job = async(start = CoroutineStart.LAZY) { HomeMemoryOptimizer(backend).optimize(emptySet()) }
+        job.start()
+        try { job.await(); fail("cancelled optimizer returned") } catch (_: CancellationException) { }
+        assertEquals(listOf("com.example.first"), backend.requestedPackages)
+    }
+
+    @Test fun cancellationDuringUsageQueryPreventsAllCleanupRequests() = runBlocking {
+        val backend = staleLimitedBackend("com.example.first")
+        lateinit var job: Deferred<HomeMemoryOptimizationResult>
+        backend.afterUsageRead = { job.cancel() }
+        job = async(start = CoroutineStart.LAZY) { HomeMemoryOptimizer(backend).optimize(emptySet()) }
+        job.start()
+        try { job.await(); fail("cancelled optimizer returned") } catch (_: CancellationException) { }
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun revokedUsageAccessDuringQueryStopsBeforeCleanup() = runBlocking {
+        val backend = staleLimitedBackend("com.example.first")
+        backend.afterUsageRead = { backend.hasUsageAccess = false }
+        val result = HomeMemoryOptimizer(backend).optimize(emptySet())
+        assertEquals(HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED, result.status)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun revokedUsageAccessBetweenRequestsStopsRemainingCleanup() = runBlocking {
+        val backend = staleLimitedBackend("com.example.first", "com.example.second")
+        backend.afterRequest = { backend.hasUsageAccess = false; backend.lastUsed = emptyMap() }
+        val result = HomeMemoryOptimizer(backend).optimize(emptySet())
+        assertEquals(HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED, result.status)
+        assertEquals(listOf("com.example.first"), backend.requestedPackages)
+    }
+
+    @Test fun emptyUsageHistoryInitiallyOrBetweenRequestsStopsCleanup() = runBlocking {
+        for (initially in listOf(true, false)) {
+            val backend = staleLimitedBackend("com.example.first", "com.example.second")
+            if (initially) backend.lastUsed = emptyMap() else backend.afterRequest = { backend.lastUsed = emptyMap() }
+            val result = HomeMemoryOptimizer(backend).optimize(emptySet())
+            assertEquals(HomeMemoryOptimizationStatus.UNSUPPORTED, result.status)
+            assertEquals(if (initially) emptyList<String>() else listOf("com.example.first"), backend.requestedPackages)
+        }
+    }
+
+    @Test fun invalidClockInitiallyOrBetweenRequestsStopsCleanup() = runBlocking {
+        for (initially in listOf(true, false)) {
+            val backend = staleLimitedBackend("com.example.first", "com.example.second")
+            if (initially) backend.now = 1_528_012_800_000L else backend.afterRequest = { backend.now = 1_528_012_800_000L }
+            val result = HomeMemoryOptimizer(backend).optimize(emptySet())
+            assertEquals(HomeMemoryOptimizationStatus.UNSUPPORTED, result.status)
+            assertEquals(if (initially) emptyList<String>() else listOf("com.example.first"), backend.requestedPackages)
+        }
+    }
+
+    @Test fun limitedModeUsesNewlyVisibleProcessesToProtectActiveServices() = runBlocking {
+        val pkg = "com.example.old"
+        val backend = FakeMemoryOptimizationBackend(
+            processReads = mutableListOf(listOf(ProcessSnapshot(listOf(LAUNCHER_PACKAGE), 100)), listOf(ProcessSnapshot(listOf(pkg), 300))),
+            applications = mapOf(pkg to application(pkg)), lastUsed = mapOf(pkg to 1_000L)
+        )
+        HomeMemoryOptimizer(backend).optimize(emptySet())
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun unknownIndividualUsageRemainsEligibleWhenGlobalHistoryIsReadable() = runBlocking {
+        val backend = staleLimitedBackend("com.example.unrecorded")
+        backend.lastUsed = mapOf(LAUNCHER_PACKAGE to NOW)
+        val result = HomeMemoryOptimizer(backend).optimize(emptySet())
+        assertEquals(HomeMemoryOptimizationStatus.COMPLETED, result.status)
+        assertEquals(listOf("com.example.unrecorded"), backend.requestedPackages)
+    }
+
+    @Test fun lateProcessVisibilityStillAllowsCachedPackagesAndRejectsSharedProcesses() = runBlocking {
+        val pkg = "com.example.old"
+        for (shared in listOf(false, true)) {
+            val backend = FakeMemoryOptimizationBackend(
+                processReads = mutableListOf(
+                    listOf(ProcessSnapshot(listOf(LAUNCHER_PACKAGE), 100)),
+                    listOf(ProcessSnapshot(if (shared) listOf(pkg, "com.example.host") else listOf(pkg), 400))
+                ),
+                applications = mapOf(pkg to application(pkg)), lastUsed = mapOf(pkg to 1_000L)
+            )
+            HomeMemoryOptimizer(backend).optimize(emptySet())
+            assertEquals(if (shared) emptyList<String>() else listOf(pkg), backend.requestedPackages)
+        }
+    }
+
+    @Test fun cancellationExceptionFromBackendIsPropagated() = runBlocking {
+        val backend = staleLimitedBackend("com.example.first")
+        backend.afterUsageRead = { throw CancellationException("query cancelled") }
+        try {
+            HomeMemoryOptimizer(backend).optimize(emptySet())
+            fail("cancellation swallowed")
+        } catch (_: CancellationException) { }
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun clockOrPermissionChangedByFinalProtectionReadStopsCleanup() = runBlocking {
+        for (badClock in listOf(false, true)) {
+            val backend = staleLimitedBackend("com.example.first")
+            var reads = 0
+            val result = HomeMemoryOptimizer(backend).optimize({
+                if (++reads == 2) {
+                    if (badClock) backend.now = 1_528_012_800_000L else backend.hasUsageAccess = false
+                }
+                emptySet()
+            }, "5m")
+            assertEquals(if (badClock) HomeMemoryOptimizationStatus.UNSUPPORTED else HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED, result.status)
+            assertEquals(emptyList<String>(), backend.requestedPackages)
+        }
     }
 
     private fun staleLimitedBackend(
@@ -243,8 +334,8 @@ class HomeMemoryOptimizerTest {
     private class FakeMemoryOptimizationBackend(
         private val processReads: MutableList<List<ProcessSnapshot>> = mutableListOf(),
         private val applications: Map<String, ApplicationSnapshot> = emptyMap(),
-        private val lastUsed: Map<String, Long> = emptyMap(),
-        private val hasUsageAccess: Boolean = true,
+        var lastUsed: Map<String, Long> = emptyMap(),
+        var hasUsageAccess: Boolean = true,
         private val hasNotificationAccess: Boolean = true
     ) : HomeMemoryOptimizationBackend {
         val requestedPackages = mutableListOf<String>()
@@ -255,6 +346,8 @@ class HomeMemoryOptimizerTest {
         var usageReadable = true
         var memoryReadings: List<Long> = listOf(0L, 0L)
         var afterRequest: () -> Unit = {}
+        var afterUsageRead: () -> Unit = {}
+        var now: Long = NOW
         private var processIndex = 0
         private var notificationAccessReadCount = 0
         private var notificationReadCount = 0
@@ -270,8 +363,11 @@ class HomeMemoryOptimizerTest {
 
         override fun application(packageName: String) = applications[packageName]
         override fun installedApplications() = applications.values.toList()
-        override fun lastUsedByPackage(startEpochMs: Long, endEpochMs: Long) =
-            lastUsed.takeIf { usageReadable }
+        override fun lastUsedByPackage(startEpochMs: Long, endEpochMs: Long): Map<String, Long>? {
+            val result = lastUsed.takeIf { usageReadable }
+            afterUsageRead()
+            return result
+        }
         override fun hasUsageAccess() = hasUsageAccess
         override fun hasNotificationAccess(): Boolean {
             notificationAccessReadCount += 1
@@ -287,7 +383,7 @@ class HomeMemoryOptimizerTest {
             }
             return notificationPackages
         }
-        override fun nowEpochMs() = NOW
+        override fun nowEpochMs() = now
         override fun availableMemoryBytes() =
             memoryReadings.getOrElse(memoryIndex++) { memoryReadings.lastOrNull() ?: 0L }
 
@@ -302,7 +398,7 @@ class HomeMemoryOptimizerTest {
 
     private companion object {
         const val LAUNCHER_PACKAGE = "com.ruben.launcherruby"
-        const val NOW = 4_000_000L
+        const val NOW = 1_791_547_200_000L
 
         fun application(packageName: String) =
             ApplicationSnapshot(packageName, false, false, true)
