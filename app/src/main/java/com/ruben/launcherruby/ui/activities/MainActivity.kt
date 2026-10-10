@@ -100,7 +100,7 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     ProfileSessionCoordinator.StartupAction.ShowSelector -> inflarUI()
                     is ProfileSessionCoordinator.StartupAction.LaunchProfile -> {
-                        profileLaunchController.launchProfile(action.profile, action.reuseHome)
+                        if (!profileLaunchController.launchProfile(action.profile, action.reuseHome)) inflarUI()
                     }
                 }
             }
@@ -140,8 +140,8 @@ class MainActivity : AppCompatActivity() {
             esPrimerInicio = false
         } else {
             restaurarEstadoVisual()
-            iniciarRespiracion()
         }
+        iniciarRespiracion()
 
         cargarDatos()
         actualizarFecha()
@@ -296,7 +296,7 @@ class MainActivity : AppCompatActivity() {
         autoLaunchJob = lifecycleScope.launch {
             for (i in AUTO_LAUNCH_SECONDS downTo 1) {
                 if (!isActive || isFinishing || isDestroyed || animando) return@launch
-                binding.txtAutoLaunchCountdown.text = "Iniciando perfil de $perfilPredeterminado en $i..."
+                binding.txtAutoLaunchCountdown.text = getString(R.string.profile_auto_launch_countdown, perfilPredeterminado, i)
                 binding.txtAutoLaunchCountdown.visibility = View.VISIBLE
                 delay(1000L)
             }
@@ -320,10 +320,14 @@ class MainActivity : AppCompatActivity() {
         profileLaunchGate.cancelSelection()
         animando = false
         if (::binding.isInitialized) {
+            pararRespiracion()
+            binding.animatedBgMain.pausarAnimador()
             binding.btnPapa.animate().cancel()
             binding.btnRuben.animate().cancel()
             binding.glowPapa.animate().cancel()
             binding.glowRuben.animate().cancel()
+            binding.bloqueInfo.animate().cancel()
+            binding.contenedorAcciones.animate().cancel()
         }
     }
 
