@@ -17,13 +17,13 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProcess
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class AppsActivity : AppCompatActivity() {
 
@@ -33,6 +33,7 @@ class AppsActivity : AppCompatActivity() {
 
     private var appsAdapter: AppsAdapter? = null
     private var appsMostradas: List<AppInfo>? = null
+    private var launchInProgress = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,12 +64,30 @@ class AppsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        launchInProgress = false
         window.ocultarBarrasSistema()
         val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         if (temaActual != temaAplicado) {
             ThemeManager.applyTheme(temaActual, binding.animatedBackground)
             temaAplicado = temaActual
         }
+        if (MotionSettingsManager.config(profilePrefs).ambient) {
+            binding.animatedBackground.reanudarAnimador()
+        } else {
+            binding.animatedBackground.pausarAnimador()
+        }
+    }
+
+    override fun onPause() {
+        binding.animatedBackground.pausarAnimador()
+        for (index in 0 until binding.rvApps.childCount) {
+            binding.rvApps.getChildAt(index).apply {
+                animate().cancel()
+                scaleX = 1f
+                scaleY = 1f
+            }
+        }
+        super.onPause()
     }
 
     // FIX-C: liberar la caché de iconos cuando el sistema notifica presión de memoria.
@@ -83,8 +102,7 @@ class AppsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        // Limpiar referencia al adapter para no retener el LruCache de iconos
-        // si la Activity se destruye pero el proceso sigue vivo
+        binding.rvApps.adapter = null
         appsAdapter = null
         super.onDestroy()
     }
@@ -140,8 +158,6 @@ class AppsActivity : AppCompatActivity() {
             // Primera vez: crear adapter.
             appsMostradas = apps
             val adapter = AppsAdapter(apps, lifecycleScope) { app -> lanzarApp(app) }
-            // FIX-A: activar IDs estables en el adapter
-            adapter.setHasStableIds(true)
             appsAdapter = adapter
             binding.rvApps.adapter = adapter
         }
@@ -154,6 +170,10 @@ class AppsActivity : AppCompatActivity() {
      * catálogo); 2) fallback al launch intent genérico del paquete; 3) si ambos fallan, log + toast.
      */
     private fun lanzarApp(app: AppInfo) {
+        if (launchInProgress || isFinishing || isDestroyed ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        ) return
+        launchInProgress = true
         val explicito = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
             component = ComponentName(app.packageName, app.activityName)
@@ -173,6 +193,7 @@ class AppsActivity : AppCompatActivity() {
             route = "app_drawer"
         )
         if (!abierta) {
+            launchInProgress = false
             android.util.Log.w("AppsActivity", "No se pudo abrir ${app.packageName}/${app.activityName}")
             AlertUtils.show(this, "No se pudo abrir ${app.label}")
         }
