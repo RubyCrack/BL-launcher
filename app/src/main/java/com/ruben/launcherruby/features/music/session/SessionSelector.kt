@@ -48,15 +48,14 @@ internal object SessionSelector {
         candidates: List<Candidate<T>>,
         preferredPackage: String?,
         preferredIsNativeRadio: Boolean,
-        radioActiveNative: Boolean
+        radioActiveNative: Boolean,
+        bluetoothActiveNative: Boolean = false
     ): T? {
-        // Proteger "preferido=radio pero suena BT": si el preferido es radio nativa y la fuente real
-        // NO es la radio, descartamos las sesiones de fuente BT para no mostrar Bluetooth como radio.
-        // Si la radio SÍ es la fuente real, su sesión la publica un proxy OEM (que puede ser el de
-        // Bluetooth): NO la filtramos —la queremos seleccionar y reetiquetar como "Radio".
-        val protegerRadioNativa = preferredIsNativeRadio && !radioActiveNative
+        // Without source confirmation keep the legacy Radio fallback; confirmed BT retires stale FM sessions.
+        val protegerRadioNativa = preferredIsNativeRadio && !radioActiveNative && !bluetoothActiveNative
         val selectables = candidates.filterNot {
-            protegerRadioNativa && it.isNativeBluetoothSource
+            (protegerRadioNativa && it.isNativeBluetoothSource) ||
+                (bluetoothActiveNative && !radioActiveNative && it.isNativeRadioSource)
         }
 
         val chosen = selectables.firstOrNull { it.packageName == preferredPackage && it.isActive }

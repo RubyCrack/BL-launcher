@@ -13,7 +13,7 @@ internal class MusicTransportController(
         val repeatMode: Int?
         val supportsSeek: Boolean?
 
-        fun togglePlayPause(beforeDispatch: () -> Unit): Boolean
+        fun togglePlayPause(targetPlaying: () -> Boolean): Boolean
         fun skipToNext()
         fun skipToPrevious()
         fun setShuffleMode(mode: Int)
@@ -25,8 +25,8 @@ internal class MusicTransportController(
 
     private val actionGate = ActionThrottleGate(actionMinIntervalMs)
 
-    fun togglePlayPause(beforeDispatch: () -> Unit): Boolean {
-        return backend.togglePlayPause(beforeDispatch)
+    fun togglePlayPause(targetPlaying: () -> Boolean): Boolean {
+        return backend.togglePlayPause(targetPlaying)
     }
 
     fun toggleShuffle() {

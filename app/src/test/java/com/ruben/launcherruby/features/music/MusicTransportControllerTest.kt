@@ -7,6 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MusicTransportControllerTest {
+    @Test fun rapidTogglesDispatchPauseThenPlay() {
+        val backend = FakeBackend()
+        val controller = controller(backend)
+        var displayed = true
+        repeat(2) { controller.togglePlayPause { displayed = !displayed; displayed } }
+        assertEquals(listOf(false, true), backend.playbackTargets)
+        assertTrue(displayed)
+    }
 
     @Test
     fun nativeRadioNext_usesOemSeekAndThrottlesRepeatedTap() {
@@ -91,9 +99,10 @@ class MusicTransportControllerTest {
         val nativeRadioSeeks = mutableListOf<Boolean>()
         val seekPositions = mutableListOf<Long>()
         val repeatChanges = mutableListOf<Int>()
+        val playbackTargets = mutableListOf<Boolean>()
 
-        override fun togglePlayPause(beforeDispatch: () -> Unit): Boolean {
-            beforeDispatch()
+        override fun togglePlayPause(targetPlaying: () -> Boolean): Boolean {
+            playbackTargets += targetPlaying()
             return true
         }
         override fun skipToNext() { nextCalls++ }

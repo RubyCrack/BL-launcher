@@ -11,6 +11,25 @@ import org.junit.Test
  */
 class SessionSelectorTest {
 
+    @Test fun confirmedBluetoothSurvivesRadioPreference() {
+        val candidates = listOf(cand("com.jancar.bluetooth", active = true, bt = true, proxy = true))
+        val selected = SessionSelector.select(candidates, "com.jancar.radio", true, false, true)
+        assertEquals("com.jancar.bluetooth", selected)
+    }
+
+    @Test fun confirmedBluetoothWinsOverStillActivePreferredRadio() {
+        val candidates = listOf(
+            cand("com.jancar.radio", active = true, nativeRadio = true),
+            cand("com.jancar.bluetooth", active = true, bt = true, proxy = true)
+        )
+        assertEquals("com.jancar.bluetooth", SessionSelector.select(candidates, "com.jancar.radio", true, false, true))
+    }
+
+    @Test fun confirmedBluetoothRetiresRadioWhenNoBluetoothSessionExists() {
+        val candidates = listOf(cand("com.jancar.radio", active = true, nativeRadio = true))
+        assertNull(SessionSelector.select(candidates, "com.jancar.radio", true, false, true))
+    }
+
     private fun cand(
         id: String,
         pkg: String? = id,

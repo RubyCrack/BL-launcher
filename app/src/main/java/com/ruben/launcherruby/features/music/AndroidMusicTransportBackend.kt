@@ -3,7 +3,6 @@ package com.ruben.launcherruby.features.music
 import android.content.Context
 import android.content.Intent
 import android.media.session.MediaController
-import android.media.session.PlaybackState
 import android.os.Handler
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -34,13 +33,12 @@ internal class AndroidMusicTransportBackend(
             actions and PlaybackStateCompat.ACTION_SEEK_TO != 0L
         }
 
-    override fun togglePlayPause(beforeDispatch: () -> Unit): Boolean {
+    override fun togglePlayPause(targetPlaying: () -> Boolean): Boolean {
         val controller = activeController() ?: return false
-        beforeDispatch()
-        if (controller.playbackState?.state == PlaybackState.STATE_PLAYING) {
-            controller.transportControls.pause()
-        } else {
+        if (targetPlaying()) {
             controller.transportControls.play()
+        } else {
+            controller.transportControls.pause()
         }
         return true
     }

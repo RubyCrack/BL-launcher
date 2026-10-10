@@ -2,12 +2,25 @@ package com.ruben.launcherruby.features.music
 
 import android.media.session.MediaController
 import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.media.MediaMetadata
+import android.graphics.Bitmap
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.music.packageinfo.*
 import com.ruben.launcherruby.features.music.policy.OptimisticPlayPausePolicy
+import com.ruben.launcherruby.features.music.policy.MetadataOrigin
+import com.ruben.launcherruby.features.music.policy.TrackMetadata
+import com.ruben.launcherruby.features.music.policy.playbackIdentity
+import com.ruben.launcherruby.features.music.session.MediaSourceResolver
+import com.ruben.launcherruby.features.music.session.MusicNativeSourceCoordinator
+import com.ruben.launcherruby.features.music.queue.NextTrack
+import com.ruben.launcherruby.features.music.artwork.AlbumArtProcessor
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,6 +97,72 @@ class MusicManagerSourceTransitionsTest {
         assertEquals("Current preference", manager.state.value.titulo)
     }
 
+    @Test fun profileSwitchWithSamePreferredPackageRetiresPendingContext() = onMain {
+        manager.liberar()
+        val prefix = "music_context_${System.nanoTime()}_"
+        val isolated = object : ContextWrapper(instrumentation.targetContext) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int) = super.getSharedPreferences(prefix + name, mode)
+        }
+        val prefs = ProfilePrefsManager(isolated)
+        manager = MusicManager(isolated, prefs)
+        setField(manager, "paquetePreferidoCache", MusicPreferredPackageCache({ "player" }, {}))
+        try {
+            val runner = queueFallback()
+            val previous = field(manager, "playbackContextRevision") as Long
+            prefs.setActiveProfile("RUBEN")
+            manager.synchronizeActiveProfile()
+            assertTrue((field(manager, "playbackContextRevision") as Long) > previous)
+            publishTrack("Current profile")
+            runner.drain()
+            assertEquals("Current profile", manager.state.value.titulo)
+        } finally {
+            manager.liberar()
+            for (name in listOf(Prefs.FILE, "${Prefs.FILE}_profile_papa", "${Prefs.FILE}_profile_ruben"))
+                isolated.deleteSharedPreferences(prefix + name)
+        }
+    }
+
+    @Test fun seekRejectsContextChangeBeforeStatePublication() = onMain {
+        val expected = MusicManager.MusicState(duracion = 300_000, soportaSeek = true)
+        val backend = RecordingTransport()
+        setField(manager, "transportController", MusicTransportController(backend, 600L) { 1_000L })
+        publishTrack("Old source")
+        source.value = MediaSourceCatalog.SOURCE_BT_MUSIC
+        assertFalse(manager.seekTo(200_000L, expected))
+        assertTrue(backend.positions.isEmpty())
+    }
+
+    @Test fun oemPublicationDoesNotBorrowControllerMediaId() = onMain {
+        val session = MediaSession(instrumentation.targetContext, "mixed-metadata-origin")
+        try {
+            session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "late-controller-id").build())
+            val controller = MediaController(instrumentation.targetContext, session.sessionToken)
+            val resolver = MusicPlaybackSnapshotResolver(3_000L)
+            fun snapshot(title: String) = resolver.resolve(MusicPlaybackSnapshotResolver.Input(
+                sourceInput = MediaSourceResolver.Input(false, true, false, true, true),
+                hasController = true, playbackState = PlaybackState.STATE_PLAYING, bluetoothConnected = true,
+                mediaSessionMetadata = TrackMetadata(), oemBluetoothMetadata = TrackMetadata(title = title, durationMs = 30_000),
+                originalArtistRaw = null, fallbackArtist = "", position = 0L, playbackSpeed = 1f,
+                positionUpdatedAtMs = 0L, transportActions = 256L, shuffleMode = null, repeatMode = null, nowMs = 1_000L
+            ))
+            val publish = manager.javaClass.getDeclaredMethod("publicarEstadoControlador", Long::class.javaPrimitiveType,
+                MediaController::class.java, MusicAppProfile::class.java, MusicPlaybackSnapshotResolver.Snapshot::class.java,
+                Bitmap::class.java, String::class.java).apply { isAccessible = true }
+            val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
+            val firstSnapshot = snapshot("A")
+            assertEquals(MetadataOrigin.OEM_BLUETOOTH, firstSnapshot.metadataOrigin)
+            publish.invoke(manager, generation, controller, null, firstSnapshot, null, "stale-controller-id")
+            val first = manager.state.value
+            assertEquals("", first.mediaId)
+            publish.invoke(manager, generation, controller, null, snapshot("B"), null, "stale-controller-id")
+            assertNotEquals(first.playbackIdentity(), manager.state.value.playbackIdentity())
+            publish.invoke(manager, generation, controller, null, firstSnapshot.copy(metadataOrigin = MetadataOrigin.MEDIA_SESSION),
+                null, "captured-track-id")
+            assertEquals("captured-track-id", manager.state.value.mediaId)
+        } finally { session.release() }
+    }
+
     @Test fun sessionChangeDiscardsPendingPauseExpectation() = onMain {
         val policy = field(manager, "optimisticPlayPause") as OptimisticPlayPausePolicy
         val nowMs = SystemClock.elapsedRealtime()
@@ -91,6 +170,59 @@ class MusicManagerSourceTransitionsTest {
         MusicManager::class.java.getDeclaredMethod("onSessionControllerChanged", MediaController::class.java)
             .apply { isAccessible = true }.invoke(manager, null)
         assertTrue(policy.resolveDisplayedPlaying(realPlaying = true, nowMs = nowMs + 1L))
+    }
+
+    @Test fun confirmedBluetoothWithoutControllerUsesBluetoothPackage() = onMain {
+        manager.paquetePreferido = "com.jancar.radio"
+        source.value = MediaSourceCatalog.SOURCE_BT_MUSIC
+        val generation = field(manager, "lifecycleGeneration") as AtomicLong
+        MusicManager::class.java.getDeclaredMethod("publicarEstadoSinControlador", Long::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(manager, generation.get())
+        assertEquals("com.jancar.bluetooth", manager.state.value.paqueteApp)
+        assertEquals("com.jancar.bluetooth", manager.getPaqueteActivo())
+        assertFalse(manager.esRadioActiva())
+        assertFalse(manager.state.value.esRadio)
+    }
+
+    @Test fun sessionRetirementAndNoControllerReleaseArtworkCache() = onMain {
+        val processor = field(manager, "albumArt") as AlbumArtProcessor
+        val raw = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        try {
+            val processed = processor.scale(raw)!!
+            MusicManager::class.java.getDeclaredMethod("onSessionControllerChanged", MediaController::class.java)
+                .apply { isAccessible = true }.invoke(manager, null)
+            assertNull(field(processor, "ultimaCaratulaRaw"))
+            assertNull(field(processor, "ultimaCaratulaProcesada"))
+            assertFalse(processed.isRecycled)
+            processor.scale(raw)
+            queueFallback()
+            assertNull(field(processor, "ultimaCaratulaRaw"))
+            assertFalse(raw.isRecycled)
+        } finally { processor.reset(); raw.recycle() }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test fun sameTokenSourceChangeRefreshesNextTrack() = onMain {
+        val session = MediaSession(instrumentation.targetContext, "same-token-source")
+        try {
+            val controller = MediaController(instrumentation.targetContext, session.sessionToken)
+            val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
+            setField(connection, "activeController", controller)
+            setField(connection, "candidates", listOf(controller))
+            setField(connection, "isStarted", true)
+            setField(manager, "activeProfileLookup", {
+                MusicAppProfile(esRadio = source.value == MediaSourceCatalog.SOURCE_RADIO,
+                    esRadioNativa = source.value == MediaSourceCatalog.SOURCE_RADIO,
+                    estadosReproduciendo = emptySet())
+            })
+            (field(manager, "_nextTrack") as MutableStateFlow<NextTrack?>).value = NextTrack("Old queue", "Artist")
+            source.value = MediaSourceCatalog.SOURCE_RADIO
+            val generation = field(manager, "lifecycleGeneration") as AtomicLong
+            (field(manager, "nativeSourceCoordinator") as MusicNativeSourceCoordinator)
+                .onMediaSourceChanged(generation.get(), source.value)
+            assertSame(controller, field(connection, "activeController"))
+            assertNull(manager.nextTrack.value)
+        } finally { session.release() }
     }
 
     private fun queueFallback(): ManualRunner {
@@ -124,15 +256,16 @@ class MusicManagerSourceTransitionsTest {
     private class RecordingTransport : MusicTransportController.Backend {
         override val shuffleMode: Int? = null
         override val repeatMode: Int? = null
-        override val supportsSeek: Boolean? = false
+        override val supportsSeek: Boolean? = true
         val seeks = mutableListOf<Boolean>()
+        val positions = mutableListOf<Long>()
         var skips = 0
-        override fun togglePlayPause(beforeDispatch: () -> Unit) = false
+        override fun togglePlayPause(targetPlaying: () -> Boolean) = false
         override fun skipToNext() { skips++ }
         override fun skipToPrevious() { skips++ }
         override fun setShuffleMode(mode: Int) {}
         override fun setRepeatMode(mode: Int) {}
-        override fun seekTo(positionMs: Long) {}
+        override fun seekTo(positionMs: Long) { positions += positionMs }
         override fun seekNativeRadio(forward: Boolean) { seeks += forward }
         override fun requestRefresh() {}
     }

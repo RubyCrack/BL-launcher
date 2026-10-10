@@ -6,6 +6,16 @@ import org.junit.Test
 
 class OptimisticPlayPausePolicyTest {
 
+    @Test fun delayedConfirmationIsBoundedByRollback() {
+        policy.onToggleRequested(displayedPlaying = true, nowMs = 0L)
+        assertFalse(policy.resolveDisplayedPlaying(realPlaying = true, nowMs = 100L))
+        policy.onToggleRequested(displayedPlaying = false, nowMs = 100L)
+        assertTrue(policy.resolveDisplayedPlaying(realPlaying = false, nowMs = 200L))
+        assertTrue(policy.resolveDisplayedPlaying(realPlaying = false, nowMs = 1_599L))
+        assertFalse(policy.resolveDisplayedPlaying(realPlaying = false, nowMs = 1_600L))
+        assertFalse(policy.resolveDisplayedPlaying(realPlaying = false, nowMs = 1_601L))
+    }
+
     private val policy = OptimisticPlayPausePolicy()
 
     @Test

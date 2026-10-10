@@ -10,6 +10,25 @@ import org.junit.Test
 
 class MusicNativeSourceCoordinatorTest {
 
+    @Test fun repeatedSourceValueDoesNotRefreshAgain() {
+        val callbacks = RecordingCallbacks()
+        val coordinator = coordinator(callbacks)
+        coordinator.onMediaSourceChanged(1L, RADIO_SOURCE)
+        coordinator.onMediaSourceChanged(1L, RADIO_SOURCE)
+        assertEquals(1, callbacks.refreshRequests)
+        assertEquals(listOf(RADIO_SOURCE), callbacks.sources)
+    }
+
+    @Test fun sourceTransitionReselectsButMetadataDoesNot() {
+        val callbacks = RecordingCallbacks()
+        val coordinator = coordinator(callbacks, source = BLUETOOTH_SOURCE)
+        coordinator.onMediaSourceChanged(1L, BLUETOOTH_SOURCE)
+        coordinator.onBluetoothSnapshotChanged(1L)
+        coordinator.onMediaSourceChanged(1L, RADIO_SOURCE)
+        coordinator.onRadioSnapshotChanged(1L, JancarRadioClient.RadioSnapshot(), 1_000L)
+        assertEquals(listOf(BLUETOOTH_SOURCE, RADIO_SOURCE), callbacks.sources)
+    }
+
     @Test
     fun bluetoothEvent_refreshesOnlyWhenBluetoothSourceIsActive() {
         val callbacks = RecordingCallbacks()
@@ -29,6 +48,7 @@ class MusicNativeSourceCoordinatorTest {
 
         assertEquals(0, callbacks.refreshRequests)
         assertEquals(0, callbacks.continuityRequests)
+        assertEquals(emptyList<Int>(), callbacks.sources)
     }
 
     @Test
@@ -64,12 +84,15 @@ class MusicNativeSourceCoordinatorTest {
         onStateRefreshRequested = { callbacks.refreshRequests++ },
         onNativeRadioReady = { callbacks.readyPackages += it },
         onNativeRadioContinuityRequired = { _, _ -> callbacks.continuityRequests++; false },
-        onDiagnostic = {}
+        onDiagnostic = {},
+        onSourceChanged = { callbacks.sources += it },
+        nowMs = { 1_000L }
     )
 
     private class RecordingCallbacks {
         var refreshRequests = 0
         var continuityRequests = 0
+        val sources = mutableListOf<Int>()
         val readyPackages = mutableListOf<String>()
     }
 

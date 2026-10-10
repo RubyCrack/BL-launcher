@@ -26,13 +26,16 @@ internal class MusicNativeSourceCoordinator(
     private val onStateRefreshRequested: () -> Unit,
     private val onNativeRadioReady: (String) -> Unit,
     private val onNativeRadioContinuityRequired: suspend (String, Int) -> Boolean,
-    private val onDiagnostic: (String) -> Unit
+    private val onDiagnostic: (String) -> Unit,
+    private val onSourceChanged: (Int) -> Unit = {},
+    private val nowMs: () -> Long = android.os.SystemClock::elapsedRealtime
 ) {
     private val autoReturnGate = NativeRadioAutoReturnGate(AUTO_RETURN_WINDOW_MS)
     private var sourceJob: Job? = null
     private var radioJob: Job? = null
     private var bluetoothJob: Job? = null
     private var homeForeground = false
+    private var lastSource: Int? = null
 
     fun start(generation: Long) {
         stopCollectors()
@@ -95,7 +98,9 @@ internal class MusicNativeSourceCoordinator(
     }
 
     internal fun onMediaSourceChanged(generation: Long, source: Int) {
-        if (!isCurrentGeneration(generation)) return
+        if (!isCurrentGeneration(generation) || lastSource == source) return
+        lastSource = source
+        onSourceChanged(source)
         evaluateContinuity(source)
         onStateRefreshRequested()
     }
@@ -103,7 +108,7 @@ internal class MusicNativeSourceCoordinator(
     internal fun onRadioSnapshotChanged(
         generation: Long,
         snapshot: JancarRadioClient.RadioSnapshot,
-        nowMs: Long = android.os.SystemClock.elapsedRealtime()
+        nowMs: Long = this.nowMs()
     ) = onRadioSnapshotChanged(generation, mediaSource.value, snapshot, nowMs)
 
     internal fun onBluetoothSnapshotChanged(generation: Long) {
@@ -116,7 +121,7 @@ internal class MusicNativeSourceCoordinator(
         generation: Long?,
         source: Int,
         snapshot: JancarRadioClient.RadioSnapshot,
-        nowMs: Long = android.os.SystemClock.elapsedRealtime()
+        nowMs: Long = this.nowMs()
     ) {
         if (generation != null && !isCurrentGeneration(generation)) return
         consumeNativeRadioAutoReturn(source, snapshot, nowMs)
@@ -143,7 +148,7 @@ internal class MusicNativeSourceCoordinator(
     }
 
     private fun evaluateContinuity(source: Int) {
-        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val nowMs = nowMs()
         val recovery = NativeRadioContinuityProcess.evaluate(
             homeForeground = homeForeground,
             radioActive = isRadioSource(source),
@@ -165,6 +170,7 @@ internal class MusicNativeSourceCoordinator(
     }
 
     private fun stopCollectors() {
+        lastSource = null
         sourceJob?.cancel()
         sourceJob = null
         radioJob?.cancel()
