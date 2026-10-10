@@ -36,6 +36,34 @@ class AlbumArtProcessorTest {
         assertNull(processor.scale(null))
     }
 
+    @Test fun nullArtworkDropsBothCacheReferences() {
+        val raw = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+        val processed = processor.scale(raw)!!
+        assertNull(processor.scale(null))
+        for (name in listOf("ultimaCaratulaRaw", "ultimaCaratulaProcesada")) {
+            assertNull(processor.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(processor))
+        }
+        assertFalse(raw.isRecycled)
+        assertFalse(processed.isRecycled)
+        raw.recycle()
+        processed.recycle()
+    }
+
+    @Test fun unchangedBitmapIsReusedUntilReset() {
+        val raw = bitmap(Color.RED)
+        val processed = processor.scale(raw)!!
+        assertSame(processed, processor.scale(raw))
+        processor.reset()
+        val fresh = processor.scale(raw)!!
+        assertNotSame(processed, fresh)
+        assertFalse(raw.isRecycled)
+        assertFalse(processed.isRecycled)
+        processor.reset()
+        raw.recycle()
+        processed.recycle()
+        fresh.recycle()
+    }
+
     private fun bitmap(color: Int) = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
         .apply { eraseColor(color) }
 }

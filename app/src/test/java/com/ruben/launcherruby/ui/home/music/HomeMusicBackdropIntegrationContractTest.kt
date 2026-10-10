@@ -1,11 +1,23 @@
 package com.ruben.launcherruby.ui.home.music
 
 import java.io.File
+import com.ruben.launcherruby.ui.home.JavapBytecode
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeMusicBackdropIntegrationContractTest {
+    @Test fun thumbnailStartAndSettlementReadTheCompleteTransitionPermission() {
+        val className = "com.ruben.launcherruby.ui.home.music.HomeAlbumArtController"
+        val start = JavapBytecode.methodContainingInvocation(
+            className, "renderRealArtwork(", JavapBytecode.invocation("Function0.invoke")
+        )
+        val settle = JavapBytecode.method(className, "public final void reevaluateBackdropTransition();")
+        assertTrue(start.contains("Field backdropTransitionAllowed:"))
+        assertTrue(settle.contains("Field backdropTransitionAllowed:"))
+        assertTrue(settle.contains("HomeAlbumArtTransitionCompletion.settle:"))
+    }
+
     private val albumController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
     ).readText()

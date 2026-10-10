@@ -25,7 +25,6 @@ class HomeMusicAppSelectorController(
     private val musicManager: MusicManager,
     private val profilePrefs: ProfilePrefsManager
 ) {
-    private var musicAppsCache: List<Pair<String, String>>? = null
     private var selectorDialog: AlertDialog? = null
     private var selectorRequestId = 0
 
@@ -41,7 +40,8 @@ class HomeMusicAppSelectorController(
         selectorDialog?.dismiss()
         val requestId = ++selectorRequestId
         lifecycleScope.launch {
-            val apps = withContext(DispatcherProvider.io) { getMusicApps() }
+            val activePackage = musicManager.getPaqueteActivo()
+            val apps = withContext(DispatcherProvider.io) { getMusicApps(activePackage) }
             if (activity.isFinishing || activity.isDestroyed || requestId != selectorRequestId) return@launch
             showDialog(apps)
         }
@@ -71,12 +71,7 @@ class HomeMusicAppSelectorController(
         AppSelectionDialogStyler.prepareWindow(dialog.window)
     }
 
-    private fun getMusicApps(): List<Pair<String, String>> {
-        val activePackage = musicManager.getPaqueteActivo()
-        musicAppsCache?.takeIf { activePackage == null || it.any { app -> app.second == activePackage } }?.let {
-            return it
-        }
-
+    private fun getMusicApps(activePackage: String?): List<Pair<String, String>> {
         val packages = mutableSetOf<String>()
         activity.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC), 0)
             .forEach { packages.add(it.activityInfo.packageName) }
@@ -101,7 +96,6 @@ class HomeMusicAppSelectorController(
             }
             .sortedBy { it.first.lowercase(Locale.getDefault()) }
             .toList()
-            .also { musicAppsCache = it }
     }
 
     private companion object {

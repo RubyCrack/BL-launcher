@@ -55,7 +55,7 @@ class HomeAlbumArtController(
     accentColor: () -> Int,
     onArtworkThemeColorsChanged: (dominantColor: Int?, vibrantColor: Int?) -> Unit = { _, _ -> },
     private val decorativeEffectsAllowed: () -> Boolean = { true },
-    backdropTransitionAllowed: () -> Boolean = { true }
+    private val backdropTransitionAllowed: () -> Boolean = { true }
 ) {
     private val appContext = context.applicationContext
     private val asyncCoordinator = HomeAlbumArtAsyncCoordinator.create(
@@ -349,7 +349,7 @@ class HomeAlbumArtController(
             source = publication.source,
             acceptedRealArtwork = true
         )
-        val doCrossfade = decorativeEffectsAllowed() &&
+        val doCrossfade = backdropTransitionAllowed() &&
             presentationLifecycle.allowsDecorativeWork &&
             isNewSong &&
             publication.state.reproduciendo &&
@@ -475,7 +475,7 @@ class HomeAlbumArtController(
     }
 
     fun reevaluateBackdropTransition() {
-        if (!decorativeEffectsAllowed()) albumTransition.settle()
+        if (!backdropTransitionAllowed()) albumTransition.settle()
         backdropController.onTransitionPolicyChanged()
     }
 

@@ -55,7 +55,10 @@ class AlbumArtProcessor {
      * Equivalente a la antigua MusicManager.scaleBitmapIfNeeded().
      */
     fun scale(src: Bitmap?): Bitmap? {
-        src ?: return null
+        if (src == null) {
+            reset()
+            return null
+        }
 
         val max = MAX_CARATULA_PX
         val generation = src.generationId
