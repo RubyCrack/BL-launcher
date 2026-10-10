@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.music
 
 import com.ruben.launcherruby.features.music.MusicManager.MusicState
+import com.ruben.launcherruby.features.music.policy.playbackIdentity
 
 internal class HomeMusicStateCoordinator(
     private val output: Output
@@ -31,8 +32,12 @@ internal class HomeMusicStateCoordinator(
         timestampMs: Long,
         allowRadioWave: Boolean
     ) {
+        val previous = currentState
+        if (previous == null || previous.playbackIdentity() != state.playbackIdentity() ||
+            previous.posicion != state.posicion || previous.playbackStatus != state.playbackStatus ||
+            previous.playbackSpeed != state.playbackSpeed || previous.positionUpdatedAtMs != state.positionUpdatedAtMs
+        ) lastTimestampMs = timestampMs
         currentState = state
-        lastTimestampMs = timestampMs
 
         output.updateControls(state)
         output.updateNativeRadio(state)

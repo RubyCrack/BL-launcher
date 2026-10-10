@@ -14,7 +14,7 @@ class HomeMusicProgressAccessibilityContractTest {
         assertTrue(source.contains("AccessibilityNodeInfoCompat.RangeInfoCompat.obtain("))
         assertTrue(source.contains("ACTION_SCROLL_FORWARD"))
         assertTrue(source.contains("ACTION_SCROLL_BACKWARD"))
-        assertTrue(source.contains("musicManager.seekTo(targetMs)"))
+        assertTrue(source.contains("musicManager.seekTo(targetMs, state)"))
     }
 
     @Test

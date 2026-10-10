@@ -1,24 +1,37 @@
 package com.ruben.launcherruby.ui.home.music
 
 import android.os.SystemClock
+import android.content.Context
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.support.v4.media.session.MediaControllerCompat
+import android.support.v4.media.session.MediaSessionCompat
 import android.view.MotionEvent
 import android.view.View
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.lifecycleScope
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.features.music.MusicTransportController
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
+import com.ruben.launcherruby.features.music.policy.PendingSeekTracker
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.views.HorizontalFillProgressView
 import com.ruben.launcherruby.ui.views.PillProgressView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -27,6 +40,83 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class HomeMusicProgressRuntimeTest {
+    @Test fun newTrackClearsPendingSeekAndBoundsDisplay() = onMain {
+        publish(track(duration = 300_000L).copy(titulo = "A"))
+        val pending = controller.javaClass.getDeclaredField("pendingSeek").apply { isAccessible = true }
+            .get(controller) as PendingSeekTracker
+        pending.start(200_000L, SystemClock.elapsedRealtime())
+        publish(current)
+        assertEquals("3:20", views.txtTimeCurrent!!.text.toString())
+        publish(track(duration = 30_000L).copy(titulo = "B", posicion = 0L, playbackStatus = PlaybackStatus.PAUSED))
+        assertEquals("0:00", views.txtTimeCurrent!!.text.toString())
+        assertNull(pending.displayOverride(0L, SystemClock.elapsedRealtime()))
+    }
+
+    @Test fun contextChangeDuringDragCancelsDispatchAndIntercept() = onMain {
+        controller.configurarSeekProgreso()
+        val backend = SeekRecorder()
+        manager.javaClass.getDeclaredField("transportController").apply { isAccessible = true }
+            .set(manager, MusicTransportController(backend, 600L) { 1_000L })
+        @Suppress("UNCHECKED_CAST")
+        val sink = manager.javaClass.getDeclaredField("_state").apply { isAccessible = true }
+            .get(manager) as MutableStateFlow<MusicManager.MusicState>
+        for (replacement in listOf(track().copy(titulo = "B"), track().copy(playbackContextRevision = 1L),
+            track().copy(soportaSeek = false), track().copy(esRadio = true))) {
+            publish(track())
+            sink.value = current
+            touch(MotionEvent.ACTION_DOWN, 800f)
+            assertTrue(touchParent.blocked)
+            publish(replacement)
+            sink.value = current
+            assertFalse(touchParent.blocked)
+            touch(MotionEvent.ACTION_UP, 800f)
+            val seeking = controller.javaClass.getDeclaredField("progressSeekingByUser")
+                .apply { isAccessible = true }.getBoolean(controller)
+            assertFalse(seeking)
+            val pending = controller.javaClass.getDeclaredField("pendingSeek").apply { isAccessible = true }
+                .get(controller) as PendingSeekTracker
+            assertNull(pending.displayOverride(0L, SystemClock.elapsedRealtime()))
+            assertTrue(backend.positions.isEmpty())
+        }
+    }
+
+    @Test fun accessibleSeekDoesNotCarryPendingTargetIntoNextTrack() = onMain {
+        val context = instrumentation.targetContext
+        val session = MediaSession(context, "accessible-seek-identity")
+        try {
+            fun metadata(id: String) = MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, id)
+                .putString(MediaMetadata.METADATA_KEY_TITLE, id)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, 300_000L).build()
+            session.setMetadata(metadata("A"))
+            session.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_SEEK_TO)
+                .setState(PlaybackState.STATE_PLAYING, 0L, 1f).build())
+            val connection = (manager.javaClass.getDeclaredField("sessionConnectionController\$delegate")
+                .apply { isAccessible = true }.get(manager) as Lazy<*>).value!!
+            connection.javaClass.getDeclaredField("activeController").apply { isAccessible = true }
+                .set(connection, MediaController(context, session.sessionToken))
+            connection.javaClass.getDeclaredField("compatController").apply { isAccessible = true }
+                .set(connection, MediaControllerCompat(context, MediaSessionCompat.Token.fromToken(session.sessionToken)))
+            val backend = SeekRecorder()
+            manager.javaClass.getDeclaredField("transportController").apply { isAccessible = true }
+                .set(manager, MusicTransportController(backend, 600L) { 1_000L })
+            val update = manager.javaClass.getDeclaredMethod("publicarEstado", Long::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+            update.invoke(manager, 0L)
+            publish(manager.state.value)
+            controller.configurarSeekProgreso()
+            assertTrue(ViewCompat.performAccessibilityAction(views.musicProgressTouch!!,
+                AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+            assertEquals(listOf(15_000L), backend.positions)
+            val pending = controller.javaClass.getDeclaredField("pendingSeek").apply { isAccessible = true }
+                .get(controller) as PendingSeekTracker
+            assertEquals(15_000L, pending.displayOverride(0L, SystemClock.elapsedRealtime()))
+            session.setMetadata(metadata("B"))
+            update.invoke(manager, 0L)
+            publish(manager.state.value)
+            assertNull(pending.displayOverride(0L, SystemClock.elapsedRealtime()))
+        } finally { session.release() }
+    }
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private lateinit var owner: TestOwner
     private lateinit var manager: MusicManager
@@ -36,6 +126,7 @@ class HomeMusicProgressRuntimeTest {
     private var gone = false
     private var style = "line"
     private var timestamp = 0L
+    private lateinit var touchParent: InterceptParent
 
     @Before fun setUp() = onMain {
         val context = instrumentation.targetContext
@@ -49,6 +140,7 @@ class HomeMusicProgressRuntimeTest {
             txtTimeCurrent = TextView(context)
             txtTimeTotal = TextView(context)
         }
+        touchParent = InterceptParent(context).apply { addView(views.musicProgressTouch) }
         controller = HomeMusicProgressController(views, owner.lifecycleScope, manager,
             { style }, { current }, { timestamp }, { gone })
     }
@@ -194,5 +286,28 @@ class HomeMusicProgressRuntimeTest {
 
     private class TestOwner : LifecycleOwner {
         override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+    }
+
+    private class InterceptParent(context: Context) : FrameLayout(context) {
+        var blocked = false
+        override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+            blocked = disallowIntercept
+            super.requestDisallowInterceptTouchEvent(disallowIntercept)
+        }
+    }
+
+    private class SeekRecorder : MusicTransportController.Backend {
+        val positions = mutableListOf<Long>()
+        override val supportsSeek = true
+        override val shuffleMode: Int? = null
+        override val repeatMode: Int? = null
+        override fun togglePlayPause(targetPlaying: () -> Boolean) = false
+        override fun skipToNext() {}
+        override fun skipToPrevious() {}
+        override fun setShuffleMode(mode: Int) {}
+        override fun setRepeatMode(mode: Int) {}
+        override fun seekTo(positionMs: Long) { positions += positionMs }
+        override fun seekNativeRadio(forward: Boolean) {}
+        override fun requestRefresh() {}
     }
 }

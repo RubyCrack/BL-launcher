@@ -16,6 +16,8 @@ import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.policy.PendingSeekTracker
 import com.ruben.launcherruby.features.music.policy.PlaybackPositionEstimator
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
+import com.ruben.launcherruby.features.music.policy.MusicPlaybackIdentity
+import com.ruben.launcherruby.features.music.policy.playbackIdentity
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.views.PillProgressView
 import kotlinx.coroutines.Job
@@ -49,6 +51,9 @@ class HomeMusicProgressController(
 ) {
     private var progressJob: Job? = null
     private var progressSeekingByUser = false
+    private var playbackIdentity: MusicPlaybackIdentity? = null
+    private var gestureIdentity: MusicPlaybackIdentity? = null
+    private var gestureView: View? = null
     private val pendingSeek = PendingSeekTracker(SEEK_CONFIRM_TIMEOUT_MS, SEEK_CONFIRM_TOLERANCE_MS)
 
     fun actualizarProgreso(state: MusicManager.MusicState) {
@@ -79,6 +84,7 @@ class HomeMusicProgressController(
     }
 
     private fun actualizarBarrasProgreso(s: MusicManager.MusicState) {
+        synchronizePlaybackIdentity(s)
         if (progressSeekingByUser) return
         if (s.esRadio || s.duracion <= 0L) {
             clearTimeline()
@@ -95,7 +101,7 @@ class HomeMusicProgressController(
             fallbackUpdatedAtMs = lastTimestamp(),
             nowMs = nowMs
         )
-        val actual = pendingSeek.displayOverride(s.posicion, nowMs) ?: estimated
+        val actual = (pendingSeek.displayOverride(s.posicion, nowMs) ?: estimated).coerceIn(0L, s.duracion)
         renderProgressSurface(s.duracion.toInt(), actual.toInt())
         setTimelineText(views.txtTimeCurrent, formatearTiempo(actual))
         setTimelineText(views.txtTimeTotal, formatearTiempo(s.duracion))
@@ -111,11 +117,15 @@ class HomeMusicProgressController(
     }
 
     fun actualizarSeekProgreso(state: MusicManager.MusicState) {
+        synchronizePlaybackIdentity(state)
         val soportado = isSeekProgresoActivo(state)
         views.musicProgressTouch?.visibility = if (soportado) View.VISIBLE else View.GONE
         views.musicProgressTouch?.isEnabled = soportado
         views.musicProgressRing?.isEnabled = soportado
-        if (!soportado) progressSeekingByUser = false
+        if (!soportado) {
+            cancelGesture()
+            pendingSeek.reset()
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -185,7 +195,8 @@ class HomeMusicProgressController(
                     else -> return false
                 }.coerceIn(0L, state.duracion)
 
-                if (!musicManager.seekTo(targetMs)) return false
+                synchronizePlaybackIdentity(state)
+                if (!musicManager.seekTo(targetMs, state)) return false
                 pendingSeek.start(targetMs, SystemClock.elapsedRealtime())
                 mostrarPreviewSeek(targetMs, state.duracion)
                 host.performClick()
@@ -195,13 +206,23 @@ class HomeMusicProgressController(
     }
 
     private fun manejarTouchSeekProgreso(view: View, event: MotionEvent): Boolean {
-        val state = currentState() ?: return false
-        if (!isSeekProgresoActivo(state)) return false
+        val state = currentState()
+        if (state == null || !isSeekProgresoActivo(state)) {
+            cancelGesture()
+            pendingSeek.reset()
+            return false
+        }
+        synchronizePlaybackIdentity(state)
+        if (event.actionMasked != MotionEvent.ACTION_DOWN &&
+            (!progressSeekingByUser || gestureView !== view || gestureIdentity != playbackIdentity)) return false
         val targetMs = calcularSeekDesdeTouch(event.x, view.width, state.duracion)
 
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                cancelGesture()
                 progressSeekingByUser = true
+                gestureIdentity = playbackIdentity
+                gestureView = view
                 view.parent?.requestDisallowInterceptTouchEvent(true)
                 mostrarPreviewSeek(targetMs, state.duracion)
                 true
@@ -212,19 +233,17 @@ class HomeMusicProgressController(
             }
             MotionEvent.ACTION_UP -> {
                 mostrarPreviewSeek(targetMs, state.duracion)
-                progressSeekingByUser = false
-                view.parent?.requestDisallowInterceptTouchEvent(false)
+                cancelGesture()
                 view.performClick()
-                if (musicManager.seekTo(targetMs)) {
+                if (musicManager.seekTo(targetMs, state)) {
                     val now = SystemClock.elapsedRealtime()
                     pendingSeek.start(targetMs, now)
                     mostrarPreviewSeek(targetMs, state.duracion)
-                }
+                } else actualizarBarrasProgreso(currentState() ?: state)
                 true
             }
             MotionEvent.ACTION_CANCEL -> {
-                progressSeekingByUser = false
-                view.parent?.requestDisallowInterceptTouchEvent(false)
+                cancelGesture()
                 actualizarBarrasProgreso(state)
                 true
             }
@@ -288,8 +307,24 @@ class HomeMusicProgressController(
     fun detener() {
         progressJob?.cancel()
         progressJob = null
-        progressSeekingByUser = false
+        cancelGesture()
+        playbackIdentity = null
         pendingSeek.reset()
+    }
+
+    private fun synchronizePlaybackIdentity(state: MusicManager.MusicState) {
+        val identity = state.playbackIdentity()
+        if (identity == playbackIdentity) return
+        playbackIdentity = identity
+        cancelGesture()
+        pendingSeek.reset()
+    }
+
+    private fun cancelGesture() {
+        gestureView?.parent?.requestDisallowInterceptTouchEvent(false)
+        gestureView = null
+        gestureIdentity = null
+        progressSeekingByUser = false
     }
 
     private companion object {
