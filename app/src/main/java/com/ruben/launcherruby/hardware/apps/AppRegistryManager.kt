@@ -98,9 +98,7 @@ object AppRegistryManager {
                 PACKAGE_ACTIONS.forEach { addAction(it) }
                 addDataScheme("package")
             }
-            // Usamos ContextCompat para manejar la compatibilidad hacia atrás de forma segura.
-            // Al ser un broadcast del sistema (protegido), RECEIVER_NOT_EXPORTED es el flag correcto
-            // y resuelve el aviso de seguridad de SonarQube (S5322).
+            // Package broadcasts originate from system UID, which can reach unexported receivers.
             ContextCompat.registerReceiver(
                 context,
                 packageReceiver,

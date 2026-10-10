@@ -37,7 +37,8 @@ class AppIconCacheContractTest {
             "src/main/java/com/ruben/launcherruby/ui/adapters/AppsAdapter.kt"
         ).readText()
 
-        assertTrue(appsAdapterSource.contains("AppIconCache[app.packageName]"))
-        assertTrue(appsAdapterSource.contains("AppIconCache.load(appContext, app.packageName)"))
+        assertTrue(appsAdapterSource.contains("ComponentName(app.packageName, app.activityName)"))
+        assertTrue(appsAdapterSource.contains("AppIconCache[component]"))
+        assertTrue(appsAdapterSource.contains("AppIconCache.load(appContext, component)"))
     }
 }

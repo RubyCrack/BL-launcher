@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.hardware.apps
 
 import android.content.Context
+import android.content.ComponentName
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
 import android.util.LruCache
@@ -57,6 +58,8 @@ object AppIconCache {
      */
     operator fun get(packageName: String): Drawable? = peek(packageName)?.let(::copia)
 
+    operator fun get(component: ComponentName): Drawable? = peek(component.flattenToString())?.let(::copia)
+
     /**
      * Devuelve el icono de [packageName] (copia independiente), cargándolo y cacheándolo si hace
      * falta. Hace IO (PackageManager + recursos de la otra app), así que llamar desde un dispatcher
@@ -66,6 +69,26 @@ object AppIconCache {
         peek(packageName)?.let { return copia(it) }
         val drawable = decodeIcon(context.applicationContext, packageName) ?: return null
         synchronized(lock) { cache.put(packageName, drawable) }
+        return copia(drawable)
+    }
+
+    /** Launcher activities and aliases may override their application's icon. */
+    fun load(context: Context, component: ComponentName): Drawable? {
+        val key = component.flattenToString()
+        peek(key)?.let { return copia(it) }
+        val appContext = context.applicationContext
+        val pm = appContext.packageManager
+        val drawable = runCatching {
+            val activity = pm.getActivityInfo(component, 0)
+            val targetDensity = maxOf(appContext.resources.displayMetrics.densityDpi, DisplayMetrics.DENSITY_XHIGH)
+            if (activity.icon != 0) {
+                pm.getResourcesForApplication(activity.applicationInfo)
+                    .getDrawableForDensity(activity.icon, targetDensity, null) ?: pm.getActivityIcon(component)
+            } else {
+                decodeIcon(appContext, component.packageName)
+            }
+        }.getOrElse { decodeIcon(appContext, component.packageName) } ?: return null
+        synchronized(lock) { cache.put(key, drawable) }
         return copia(drawable)
     }
 

@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.adapters
 
+import android.content.ComponentName
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -61,6 +62,8 @@ class AppsAdapter(
                 val pos = adapterPosition
                 if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
                 val app = apps.getOrNull(pos) ?: return@setOnClickListener
+                // Launch now; navigation must not depend on an animation completion callback.
+                onAppClick(app)
                 itemView.animate().cancel()
                 itemView.alpha = 1f
                 itemView.animate()
@@ -70,7 +73,6 @@ class AppsAdapter(
                     .setInterpolator(touchInterpolator)
                     .withLayer()
                     .withEndAction {
-                        onAppClick(app)
                         itemView.animate()
                             .scaleX(1f)
                             .scaleY(1f)
@@ -94,6 +96,7 @@ class AppsAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val app = apps[position]
+        val component = ComponentName(app.packageName, app.activityName)
         holder.loadJob?.cancel()
         holder.loadJob = null
         holder.itemView.animate().cancel()
@@ -103,7 +106,7 @@ class AppsAdapter(
         holder.name.text = app.label
 
         // Camino rápido: caché de proceso caliente → icono nítido al instante, sin IO ni corrutina.
-        val cached = AppIconCache[app.packageName]
+        val cached = AppIconCache[component]
         if (cached != null) {
             holder.icon.setImageDrawable(cached)
             return
@@ -113,7 +116,7 @@ class AppsAdapter(
 
         val appContext = holder.itemView.context.applicationContext
         holder.loadJob = scope.launch(DispatcherProvider.io) {
-            val drawable = AppIconCache.load(appContext, app.packageName)
+            val drawable = AppIconCache.load(appContext, component)
 
             if (!isActive) return@launch
             withContext(DispatcherProvider.main) {

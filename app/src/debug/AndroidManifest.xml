@@ -1,11 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity android:name=".testing.MotionTestActivity"
+            android:icon="@android:drawable/ic_menu_compass"
             android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <activity android:name=".testing.DiagnosticTestActivity"
             android:exported="false" android:screenOrientation="landscape"
             android:theme="@style/Theme.LauncherRuby" />
         <activity android:name=".testing.MapSettingsTestActivity"
+            android:icon="@android:drawable/ic_menu_mapmode"
             android:exported="false" android:screenOrientation="landscape"
             android:theme="@style/Theme.LauncherRuby" />
     </application>
