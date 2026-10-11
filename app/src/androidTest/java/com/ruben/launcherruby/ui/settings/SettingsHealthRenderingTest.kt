@@ -14,23 +14,35 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
 import com.ruben.launcherruby.ui.activities.SettingsActivity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SettingsHealthRenderingTest {
-    private fun withController(test: (SettingsActivity, SettingsHealthStatusController) -> Unit) {
+    private fun withController(test: suspend (SettingsActivity, SettingsHealthStatusController) -> Unit) {
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val profiles = ProfilePrefsManager(activity)
-                val actions = SettingsHealthActionsController(activity, profiles)
-                try {
-                    test(activity, SettingsHealthStatusController(activity,
-                        activity.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE), profiles, actions))
-                } finally {
-                    actions.dismissDialogs()
+            lateinit var activity: SettingsActivity
+            lateinit var controller: SettingsHealthStatusController
+            lateinit var actions: SettingsHealthActionsController
+            scenario.onActivity { current ->
+                activity = current
+                val profiles = ProfilePrefsManager(current)
+                actions = SettingsHealthActionsController(current, profiles)
+                controller = SettingsHealthStatusController(current,
+                    current.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE), profiles, actions)
+            }
+            runBlocking {
+                withContext(Dispatchers.Main) {
+                    try {
+                        test(activity, controller)
+                    } finally {
+                        actions.dismissDialogs()
+                    }
                 }
             }
         }

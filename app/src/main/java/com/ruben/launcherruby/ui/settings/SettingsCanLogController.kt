@@ -15,10 +15,9 @@ import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.diagnostics.crash.LeakTraceStore
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticFileAllocator
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
 import com.ruben.launcherruby.core.events.DispatcherProvider
-import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
-import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.system.JancarSystemClient
 import com.ruben.launcherruby.hardware.jancar.system.captureOemLogcatFor
@@ -61,8 +60,6 @@ class SettingsCanLogController(
                 FrameMetricsLogger.isActive -> requestStopWithPermission()              // FPS → Ninguno
                 else -> {                                                               // Ninguno → CAN
                     CanBusDiagnosticLogger.startSession(context)
-                    JancarCanBusClient.captureSnapshot()
-                    JancarCarServiceClient.captureSnapshot()
                 }
             }
             updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
@@ -201,18 +198,24 @@ class SettingsCanLogController(
     fun captureOemLogcat() {
         lifecycleScope.launch {
             val status = runCatching {
-                val file = withContext(DispatcherProvider.io) { createOemLogcatFile() }
-                AlertUtils.show(context, "Capturando logcat OEM…")
-                when (val result = captureOemLogcatFor(
+                lateinit var file: File
+                lateinit var exportStatus: String
+                when (captureOemLogcatFor(
                     OEM_LOGCAT_CAPTURE_MS,
-                    start = { startOemLogcat(file.absolutePath) },
-                    stop = { stopOemLogcat() }
-                )) {
-                    OemCaptureResult.REJECTED -> "JancarSystem no aceptó la captura logcat"
-                    OemCaptureResult.STOPPED, OemCaptureResult.STOP_FAILED -> {
+                    start = {
+                        file = withContext(DispatcherProvider.io) { createOemLogcatFile() }
+                        AlertUtils.show(context, "Capturando logcat OEM…")
+                        startOemLogcat(file.absolutePath)
+                    },
+                    stop = { stopOemLogcat() },
+                    afterStop = { stopped ->
                         delay(OEM_LOGCAT_FLUSH_WAIT_MS)
-                        withContext(DispatcherProvider.io) { exportOemLogcat(file, result) }
+                        exportStatus = withContext(DispatcherProvider.io) { exportOemLogcat(file, stopped) }
                     }
+                )) {
+                    OemCaptureResult.BUSY -> "Captura logcat OEM ya en curso"
+                    OemCaptureResult.REJECTED -> "JancarSystem no aceptó la captura logcat"
+                    OemCaptureResult.STOPPED, OemCaptureResult.STOP_FAILED -> exportStatus
                 }
             }.getOrElse { error ->
                 if (error is CancellationException) throw error
@@ -233,8 +236,10 @@ class SettingsCanLogController(
     }
 
     private fun createOemLogcatFile(): File {
-        val dir = File(context.filesDir, OEM_LOGCAT_DIR).apply { mkdirs() }
-        return File(dir, "oem_logcat_${LocalDateTime.now().format(FILE_DATE_FORMAT)}.txt")
+        return DiagnosticFileAllocator.createNewFile(
+            directory = File(context.filesDir, OEM_LOGCAT_DIR),
+            prefix = "oem_logcat_${LocalDateTime.now().format(FILE_DATE_FORMAT)}"
+        )
     }
 
     private suspend fun startOemLogcat(path: String): Boolean = suspendCoroutine { continuation ->

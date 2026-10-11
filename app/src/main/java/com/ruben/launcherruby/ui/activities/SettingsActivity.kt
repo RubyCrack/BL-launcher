@@ -615,11 +615,14 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun detenerRegistroCanConPermiso() {
+        if (permissionCoordinator.pendingAction() != null) return
         lifecycleScope.launch {
-            if (DiagnosticLogStorage.requiresLegacyWritePermission(applicationContext)) {
-                solicitarPermisoEscritura(SettingsPermissionAction.STOP_LOGS)
-            } else {
-                detenerRegistrosCanYPerf()
+            when (com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions.request(
+                applicationContext, com.ruben.launcherruby.core.diagnostics.recording.RecordingTransitionCoordinator.Target.STOP_ALL
+            )) {
+                com.ruben.launcherruby.core.diagnostics.recording.RecordingTransitionCoordinator.Result.REQUEST_PERMISSION ->
+                    solicitarPermisoEscritura(SettingsPermissionAction.STOP_LOGS)
+                else -> Unit
             }
         }
     }
@@ -630,25 +633,6 @@ class SettingsActivity : AppCompatActivity() {
             arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
             REQ_CAN_LOG_WRITE_STORAGE
         )
-    }
-
-    /**
-     * Parada coordinada CAN + PerfProbe. Si PERF sigue activo y solo se parara el CAN, el archivo
-     * de rendimiento no se exportaría hasta volver a Ruta Segura, quedando "grabando solo"
-     * (PROPUESTA_CODEX §2). Ambos comparten destino y la misma permission legacy, así que se
-     * detienen en el mismo punto. flushNow/stop son no-op si no estaban activos.
-     */
-    private fun detenerRegistrosCanYPerf() {
-        com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions.cancel()
-        if (com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.ownsSession) {
-            com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.stop()
-            return
-        }
-        com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.stop(this)
-        // FrameMetricsLogger (claude_proposal 2026-06-26): el registro FPS comparte destino y permiso
-        // legacy con el CAN, así que se detiene/exporta en el mismo punto. No-op si no estaba activo.
-        com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger.stop(this)
-        CanBusDiagnosticLogger.stopSession(reason = "user_stop")
     }
 
     // ── SECCIÓN: CONNECTIONS ──────────────────────────────────────────────
@@ -761,12 +745,16 @@ class SettingsActivity : AppCompatActivity() {
         if (rc == REQ_CAN_LOG_WRITE_STORAGE) {
             val granted = gr.firstOrNull() == PackageManager.PERMISSION_GRANTED
             val completion = permissionCoordinator.complete(granted) ?: return
+            if (completion.action == SettingsPermissionAction.STOP_LOGS) {
+                com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions.permissionResult(completion.granted)
+                return
+            }
             if (!completion.granted) {
                 AlertUtils.show(this, "Permiso denegado. Usa Elegir carpeta para guardar el log.")
                 return
             }
             when (completion.action) {
-                SettingsPermissionAction.STOP_LOGS -> detenerRegistrosCanYPerf()
+                SettingsPermissionAction.STOP_LOGS -> Unit
                 SettingsPermissionAction.EXPORT_DIAGNOSTICS -> settingsCanLogController.exportDiagnostics()
                 SettingsPermissionAction.CAPTURE_OEM_LOGCAT -> settingsCanLogController.captureOemLogcat()
             }

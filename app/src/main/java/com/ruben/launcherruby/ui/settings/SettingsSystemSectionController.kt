@@ -5,7 +5,6 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
-import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.databinding.SectionAdvancedBinding
 import com.ruben.launcherruby.databinding.SectionSystemBinding
 import com.ruben.launcherruby.databinding.TabAdvancedAndroidTweaksBinding
@@ -156,7 +155,6 @@ internal class SettingsSystemSectionController(
             onShow = { view ->
                 val binding = TabGeneralHealthBinding.bind(view)
                 LauncherDiagnostics.invalidateStaticCache()
-                healthController.bind(binding, LauncherEventBus.health.value, page)
                 if (page == SettingsHealthStatusController.AdvancedPage.LOGS ||
                     page == SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS
                 ) {

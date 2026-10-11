@@ -17,6 +17,7 @@ import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.FlowPreview
@@ -34,6 +35,7 @@ import kotlinx.coroutines.withContext
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.weather.WeatherManager
@@ -52,15 +54,17 @@ class SettingsHealthStatusController internal constructor(
         DIAGNOSTICS
     }
 
-    fun bind(
+    suspend fun bind(
         binding: TabGeneralHealthBinding,
         health: LauncherEventBus.HealthState,
         page: AdvancedPage? = null
     ) {
         // Logs have their own state flow; CAN/RPM ticks must not scan or repaint Health.
         if (page == AdvancedPage.LOGS) return
+        val diagnostics = withContext(DispatcherProvider.io) {
+            LauncherDiagnostics.collect(activity, prefs, profilePrefs, health)
+        }
         val nowElapsedMs = SystemClock.elapsedRealtime()
-        val diagnostics = LauncherDiagnostics.collect(activity, prefs, profilePrefs, health)
         if (page == null || page == AdvancedPage.STATUS) {
             binding.rowProfileValue.setTextIfChanged(diagnostics.profile)
             binding.rowAppValue.setTextIfChanged(diagnostics.appSummary)
@@ -256,7 +260,7 @@ class SettingsHealthStatusController internal constructor(
     /**
      * Refresco en vivo de la pestaña Health mientras está visible: re-bind de salud
      * (throttle a 1×/s para coalescer ráfagas de telemetría) y estado del log CAN, vía
-     * [onCanLogState]. El bind inicial lo hace [bind]; esto solo cubre emisiones posteriores.
+     * [onCanLogState]. El bind inicial pertenece al mismo Job cancelable que las actualizaciones.
      * Devuelve el Job para que el caller lo cancele al salir de la sección.
      */
     @OptIn(FlowPreview::class)
@@ -266,14 +270,13 @@ class SettingsHealthStatusController internal constructor(
         page: AdvancedPage? = null,
         onCanLogState: (CanBusDiagnosticLogger.SessionState) -> Unit
     ): Job = activity.lifecycleScope.launch {
-        // flowWithLifecycle suspende la colección al pasar a STOPPED y la retoma al volver
-        // a STARTED — equivalente a repeatOnLifecycle pero aprobado por Lint (no necesita
-        // ejecutarse desde onCreate/onCreateView).
         if (page != AdvancedPage.LOGS) launch {
-            LauncherEventBus.health
-                .sample(HEALTH_BIND_THROTTLE_MS)
-                .flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)
-                .collect { health -> bind(binding, health, page) }
+            activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                bind(binding, LauncherEventBus.health.value, page)
+                LauncherEventBus.health
+                    .sample(HEALTH_BIND_THROTTLE_MS)
+                    .collect { health -> bind(binding, health, page) }
+            }
         }
         if (page == null || page == AdvancedPage.LOGS || page == AdvancedPage.DIAGNOSTICS) {
             launch {
