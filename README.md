@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="../../releases/latest">
-    <img src="https://img.shields.io/badge/Release-v3.7.5-007ACC?style=flat-square&logo=android&logoColor=white" alt="Versión 3.7.5" />
+    <img src="https://img.shields.io/badge/Release-v3.7.6-007ACC?style=flat-square&logo=android&logoColor=white" alt="Versión 3.7.6" />
   </a>
   <img src="https://img.shields.io/badge/Platform-Android%209.0%2B%20(API%2028)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 9.0+" />
   <img src="https://img.shields.io/badge/Target_Hardware-AC8257%20%2F%20Jancar-C23B22?style=flat-square" alt="Hardware Objetivo" />
@@ -24,9 +24,9 @@
 
 ## Visión General
 
-**BlackBird Launcher** es un entorno de inicio de alto rendimiento y bajo consumo diseñado específicamente para sistemas de infoentretenimiento (*Head Units*) basados en Android 9+. Construido bajo los principios de diseño de interfaces persona-máquina (**HMI automotriz**), prioriza la mínima distracción al volante, tiempos de respuesta instantáneos y un control directo de la capa de hardware del vehículo: **decodificación pasiva de bus CAN, control de sintonizador físico FM/AM y enlace Bluetooth nativo**.
+**BlackBird Launcher** es un entorno de inicio optimizado y de bajo consumo diseñado específicamente para sistemas de infoentretenimiento (*Head Units*) basados en Android 9+. Construido bajo los principios de diseño de interfaces persona-máquina (**HMI automotriz**), prioriza la mínima distracción al volante, baja latencia en la interacción táctil sin bloqueos en el hilo principal y un control directo de la capa de hardware del vehículo: **decodificación pasiva de bus CAN, control de sintonizador físico FM/AM y enlace Bluetooth nativo**.
 
-El sistema sustituye las interfaces genéricas de fábrica por un entorno unificado con gestión multiusuario, instrumentación animada continua y reactiva sin tirones, cartografía vectorial estabilizada, avisos de cinemómetros sin mapa activo, telemetría del vehículo y actualizador OTA integrado.
+El sistema sustituye las interfaces genéricas de fábrica por un entorno unificado con gestión multiusuario, instrumentación reactiva con cadencia visual acotada (30 FPS), cartografía vectorial estabilizada, avisos de cinemómetros sin mapa activo, telemetría del vehículo y actualizador OTA integrado.
 
 ---
 
@@ -50,7 +50,7 @@ BlackBird incorpora tres interfaces de instrumentos alternables en caliente seg�
 | Salpicadero por Tarjetas (*Card Dashboard*) | Salpicadero Clásico (*Classic Dashboard*) |
 | :---: | :---: |
 | ![Modo Tarjetas](docs/images/dashboard_tarjetas.png) | ![Modo Clásico](docs/images/dashboard_clasico.png) |
-| *Cartografía vectorial en vivo, auto-zoom estabilizado (EMA), carátula dinámica y widget de seguridad en ruta* | *Instrumentación analógica deportiva con aguja cinemática continua amortiguada, lectura digital inmediata, brújula y dock rápido* |
+| *Cartografía vectorial en vivo, auto-zoom estabilizado (EMA), carátula dinámica y widget de seguridad en ruta* | *Instrumentación analógica deportiva con aguja amortiguada por delta de tiempo, lectura digital directa, brújula y dock rápido* |
 
 <p align="center">
   <b>Salpicadero de Rendimiento (<i>Performance Dashboard</i>)</b><br>
@@ -76,14 +76,38 @@ BlackBird incorpora tres interfaces de instrumentos alternables en caliente seg�
 
 ---
 
-### 5. Eficiencia Térmica, Rendimiento Realista y Ciclo de Vida
-* **Realismo de Rendimiento en Automoción:** En plataformas con refrigeración pasiva y GPUs modestas (como la PowerVR Rogue GE8300 del SoC MediaTek AC8257 a 70–84 °C), la meta de ingeniería no es perseguir unos 60 FPS teóricos inalcanzables mientras corre Google Maps en paralelo, sino **garantizar una cadencia estable y predecible (30–40 FPS)**, erradicar las congelaciones catastróficas (>1 segundo) y proteger el hardware.
-* **Política "Zero Ghost Work":** Suspensión síncrona de animadores continuos en instrumentos ocultos (`AngularTachoView`, `ClassicSpeedometerView`), ondas de radio, rotación de vinilo y fondos dinámicos al minimizar la aplicación o quedar tapados por otros paneles.
-* **Presupuesto Térmico Activo:** Desaceleración o parada automática de animaciones decorativas (como el mini ecualizador con `MiniEqualizerMotionPolicy`) ante estados de sobrecalentamiento del SoC (`WARM` / `HOT`) para evitar el *thermal throttling* severo del procesador.
-* **Zero Allocations en Caliente:** Eliminación de instanciaciones efímeras en brújula y GPS (migración a tipos escalares primitivos), reduciendo las pausas del Garbage Collector (*jank*) de más de 100 por sesión a prácticamente cero en régimen constante.
-* **Filtrado Rápido de Notificaciones (<1 µs):** Descarte temprano de eventos del sistema ajenos a aplicaciones de navegación (Google Maps y Waze) para eliminar pausas en el recolector de memoria.
-* **Protección ante Desajustes Horarios (`ClockSanity`):** Detección y omisión de marcas temporales futuras tras arranques en frío o desconexiones de batería antes de sincronizar satélites GPS.
-* **Scroll Continuo sin Bloqueos de I/O:** Caché de paleta de temas en memoria (`WifiAdapter`) para garantizar desplazamientos ágiles en listas sin lecturas a disco por celda.
+### 5. Ingeniería de Rendimiento Realista y Presupuesto Térmico
+
+En el desarrollo de software para automoción, prometer «60 FPS constantes» en hardware embebido comercial no solo es poco realista, sino contraproducente para la estabilidad del vehículo. Las radios de coche (*Head Units*) basadas en plataformas como **MediaTek AC8257** operan en condiciones especialmente exigentes:
+* **Entorno térmico pasivo:** Chasis metálico empotrado en el salpicadero sin ventilación activa, donde el silicio opera habitualmente entre **70 °C y 84 °C**.
+* **Limitaciones de silicio y memoria:** Cuatro núcleos Cortex-A53 a 2.0 GHz, GPU **PowerVR Rogue GE8300** de fillrate modesto y **2 GB de memoria RAM** compartida.
+* **Concurrencia de servicios críticos:** El launcher coexiste con aplicaciones de navegación intensivas (Google Maps o Waze consumiendo 400–600 MB y rasterizado 3D continuo), streaming de audio (Spotify), servicios de telefonía Bluetooth y daemons de bus CAN.
+
+Bajo este escenario, forzar un refresco continuo de 60 FPS en efectos visuales satura el bus gráfico y acelera el *thermal throttling* del kernel (que reduce la frecuencia de la CPU a 800 MHz o menos), provocando congelaciones reales de 1 a 2 segundos en la interfaz y riesgo de cierre de aplicaciones por memoria (*Low Memory Killer*).
+
+Por ello, la ingeniería de BlackBird Launcher prioriza la **estabilidad operativa, la predictibilidad y la seguridad térmica** mediante las siguientes decisiones de diseño:
+
+* **Presupuesto Objetivo de 30 FPS en Instrumentación y Efectos:**
+  Tanto la instrumentación analógica (`ClassicSpeedometerView`, `AngularTachoView`) como las animaciones continuas (rotación de vinilo en `HomeVinylController` y shaders en `AnimatedGradientView`) limitan deliberadamente su tasa de refresco a **30 fotogramas por segundo (~33 ms/frame)**. Este límite reduce a la mitad el consumo de GPU y la generación de calor respecto a un objetivo de 60 FPS, reservando ancho de banda suficiente para que Google Maps y la cámara de marcha atrás operen con total solvencia.
+* **Interpolación Cinemática por Delta de Tiempo (`Time-Delta LERP`):**
+  Las agujas e indicadores calculan su posición en función del tiempo real transcurrido (`deltaTime`) y no del número de frames renderizados. Ante picos transitorios de carga en el sistema (por ejemplo, recálculos de ruta o carga de texturas de mapa donde el framerate pueda fluctuar a 20–25 FPS), la aguja mantiene su calibración física y su movimiento amortiguado sin dar saltos bruscos ni perder sincronía con la telemetría del vehículo.
+* **Mitigación Térmica Dinámica en Tres Fases (`ThermalLevel`):**
+  El sistema monitoriza activamente la temperatura del SoC y ajusta la carga gráfica en tiempo real:
+  * **NORMAL (<75 °C):** Salpicaderos y efectos operan a su cadencia estándar de 30 FPS.
+  * **WARM (75 °C – 82 °C):** Reducción de la cadencia de efectos decorativos a 20 FPS (50 ms) y simplificación de elementos secundarios como el mini ecualizador (`MiniEqualizerMotionPolicy`).
+  * **HOT (>82 °C):** Suspensión completa de rotaciones decorativas y fondos de shader; los instrumentos pasan a refresco estático bajo demanda (exclusivamente ante variación de lectura), protegiendo la radio contra el apagado térmico de emergencia.
+* **Aislamiento de Capas Gráficas y Fondo Estático:**
+  El fondo del escritorio principal utiliza un tapiz estático optimizado en lugar de un gradiente animado a pantalla completa. El shader dinámico de color se aísla únicamente al contenedor del reproductor musical cuando hay reproducción activa. Asimismo, la carátula de vinilo gira sobre una capa de hardware dedicada (`LAYER_TYPE_HARDWARE`), evitando invalidaciones y pasadas de layout completas de la ventana (`requestLayout`).
+* **Política Estricta "Zero Ghost Work":**
+  Ningún bucle de animación ni hilo de renderizado se ejecuta fuera de pantalla. Si el launcher pasa a segundo plano, si se abre el cajón de aplicaciones o si un panel cubre a otro, las animaciones se pausan de forma síncrona.
+* **Prioridad Incondicional de Marcha Atrás:**
+  Al engranar la marcha atrás, el monitor del microcontrolador (`JancarMcuEventMonitor`) suspende de inmediato el redibujado de la interfaz para ceder el 100% de los recursos de GPU y bus de memoria al flujo de vídeo de la cámara trasera.
+* **Zero Allocations en Bucles Calientes (Prevención de GC Jank):**
+  Se han erradicado las instanciaciones efímeras de objetos en los bucles de telemetría, brújula y satélites GPS, operando con tipos escalares primitivos para minimizar las pausas del recolector de basura (*Garbage Collector*).
+* **Gestión de Memoria y Resguardo del Navegador:**
+  Consumo en reposo contenido (<80–90 MB) mediante reutilización de bitmaps (`inBitmap`) y decodificación acotada (`inSampleSize`), evitando que el *Low Memory Killer* (LMK) de Android cierre la aplicación de navegación en ruta.
+* **Scroll Ágil sin Bloqueos de I/O:**
+  Caché de paleta de temas y recursos en memoria para garantizar desplazamientos ágiles en listas y ajustes sin lecturas a disco bloqueantes en el hilo principal.
 
 ---
 
@@ -150,7 +174,7 @@ BlackBird Launcher aplica políticas estrictas de privacidad por diseño en ento
 
 ## Entorno de Desarrollo y Verificación
 
-El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contract-Driven Development*), verificando la estabilidad de cada componente mediante pruebas unitarias y de integración que superan las **2.095 pruebas automatizadas** (2.095 tests en verde más suites instrumentadas de ciclo de vida):
+El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contract-Driven Development*), verificando la estabilidad de cada componente mediante pruebas unitarias y de integración que superan las **2.290 pruebas automatizadas** más suites instrumentadas de ciclo de vida:
 
 ```bash
 # Compilación de la variante de desarrollo
@@ -169,8 +193,8 @@ El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contra
 
 Para información detallada sobre la arquitectura interna, modelos de memoria, protocolos de bus CAN y directrices de ingeniería:
 * [Arquitectura y Guías Técnicas](docs/README.md)
-* [Notas Técnicas de la Versión v3.7.6 "Jazz" (Pre-release)](docs/release_notes_v3_7_6.md)
-* [Notas Técnicas de la Versión v3.7.5 (Oficial)](docs/release_notes_v3_7_5.md)
+* [Notas Técnicas de la Versión v3.7.6 "Jazz" (Oficial)](docs/release_notes_v3_7_6.md)
+* [Notas Técnicas de la Versión v3.7.5](docs/release_notes_v3_7_5.md)
 * [Notas Técnicas de la Versión v3.7.4](docs/release_notes_v3_7_4.md)
 
 ---
