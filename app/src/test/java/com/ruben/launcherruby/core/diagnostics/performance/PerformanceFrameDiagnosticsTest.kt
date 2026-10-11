@@ -5,6 +5,34 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PerformanceFrameDiagnosticsTest {
+    @Test fun delayedOldSessionCannotMutateNewSessionTotalsOrSections() {
+        val old = PerformanceFrameDiagnostics(16_666_667L)
+        old.record("Home", "classic", 10, 20_000_000L, 0, 0, 0)
+        val frozen = old.finish()
+        val next = PerformanceFrameDiagnostics(16_666_667L)
+        old.record("Settings", "settings", 20, 200_000_000L, 2, 0, 0)
+        next.record("Settings", "settings", 30, 60_000_000L, 0, 0, 0)
+        assertEquals(frozen, old.snapshot())
+        val snapshot = next.finish()
+        assertEquals(1L, snapshot.counts.total)
+        assertEquals(1L, snapshot.counts.over50)
+        assertEquals(0L, snapshot.counts.over100)
+        assertEquals(snapshot.counts.total, snapshot.total!!.frameCount)
+        assertEquals(snapshot.total!!.frameCount, snapshot.sections.sumOf { it.frameCount })
+        assertEquals("Settings:settings", snapshot.sections.single().section)
+    }
+
+    @Test fun reportUsesFrozenTotalsAndKeepsWindowAndUnavailableStageLabels() {
+        val capture = PerformanceFrameDiagnostics(16_666_667L)
+        capture.record("Settings", "settings", 10, 80_000_000L, 3, -1, 0)
+        val snapshot = capture.finish()
+        val report = PerformanceFrameReport.lines(snapshot, snapshot.counts, 100, 16_666_667L, true).joinToString("\n")
+        org.junit.Assert.assertTrue(report.contains("MEASUREMENT_WINDOW durationMs=100 total=1"))
+        org.junit.Assert.assertTrue(report.contains("WINDOW_STATS budgetMs=16.67 frames=1"))
+        org.junit.Assert.assertTrue(report.contains("section=Settings:settings frames=1"))
+        org.junit.Assert.assertTrue(report.contains("commandIssueMs=n/a"))
+    }
+
     @Test fun stoppingFreezesTheExportAndLateCallbacksCannotChangeIt() {
         val capture = PerformanceFrameDiagnostics(16_666_667L)
         capture.record("Home", "classic", 10L, 20_000_000L, 0, 0L, 0L)

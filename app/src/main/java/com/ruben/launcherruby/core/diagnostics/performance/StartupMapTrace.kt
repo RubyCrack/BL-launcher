@@ -350,11 +350,10 @@ internal object StartupMapTraceReport {
         if (samples.size < 3) return false
         val first = samples.first()
         val last = samples.last()
-        val tail = samples.takeLast(3)
         val javaGrowth = last.javaUsedKb - first.javaUsedKb >= GROWTH_THRESHOLD_KB &&
-            tail.zipWithNext().all { (before, after) -> after.javaUsedKb >= before.javaUsedKb }
+            samples.zipWithNext().all { (before, after) -> after.javaUsedKb >= before.javaUsedKb }
         val nativeGrowth = last.nativeAllocatedKb - first.nativeAllocatedKb >= GROWTH_THRESHOLD_KB &&
-            tail.zipWithNext().all { (before, after) ->
+            samples.zipWithNext().all { (before, after) ->
                 after.nativeAllocatedKb >= before.nativeAllocatedKb
             }
         return javaGrowth || nativeGrowth

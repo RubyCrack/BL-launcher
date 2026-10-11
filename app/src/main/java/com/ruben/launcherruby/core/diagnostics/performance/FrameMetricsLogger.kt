@@ -5,8 +5,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.FrameMetrics
 import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticFileAllocator
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import java.io.File
 import java.time.LocalDateTime
@@ -42,7 +42,8 @@ object FrameMetricsLogger {
     private val FILE_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
     private val HUMAN_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
-    private val accumulator = FrameStatsAccumulator()
+    @Volatile internal var activeFrames: PerformanceFrameDiagnostics? = null
+        private set
 
     @Volatile private var active = false
     @Volatile private var currentSection = SECTION_DASHBOARD
@@ -57,6 +58,7 @@ object FrameMetricsLogger {
     internal val isExporting: Boolean get() = exporting.value
     val isActive: Boolean get() = active
     val section: String get() = currentSection
+    internal val activeRecordingId: String? get() = sessionId.takeIf { active }
 
     /** Fija el apartado al que se atribuyen los siguientes frames. */
     fun setSection(section: String) {
@@ -64,28 +66,12 @@ object FrameMetricsLogger {
         currentSection = section
     }
 
-    /**
-     * Llamado por PerfProbe en el hilo de frames para CADA frame. Sólo agrega si hay sesión FPS
-     * activa, así el coste con la sesión parada es una lectura volátil por frame (despreciable).
-     */
-    fun onFrame(metrics: FrameMetrics) {
-        if (!ENABLED || !active || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
-        val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
-        val layoutMeasure = metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION)
-        val draw = metrics.getMetric(FrameMetrics.DRAW_DURATION)
-        // GPU_DURATION es API 31; en API 28 aproximamos el coste GPU con el envío de comandos
-        // + swap de buffers (RenderThread → GPU).
-        val gpuApprox = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) +
-            metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)
-        accumulator.record(currentSection, total, layoutMeasure, draw, gpuApprox)
-    }
-
     /** Inicia una sesión FPS. No-op si ya hay una. La exclusión con CAN la garantiza quien llama. */
     fun start(context: Context) {
         if (!ENABLED || active || isExporting) return
         com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
-        accumulator.reset()
-        sessionId = LocalDateTime.now().format(FILE_DATE)
+        activeFrames = PerformanceFrameDiagnostics(16_666_667L, SystemClock.elapsedRealtimeNanos())
+        sessionId = "${LocalDateTime.now().format(FILE_DATE)}_${java.util.UUID.randomUUID().toString().take(8)}"
         lastSessionId = sessionId
         lastExportStatus = null
         currentSection = SECTION_DASHBOARD
@@ -105,15 +91,17 @@ object FrameMetricsLogger {
         active = false
         val id = sessionId
         val durationMs = SystemClock.elapsedRealtime() - sessionStartMs
-        val sections = accumulator.snapshot()
+        val sections = requireNotNull(activeFrames).finish().sections
+        activeFrames = null
         val app = context.applicationContext
         exporting.value = true
         Thread({
             val report = runCatching { buildReport(id, durationMs, sections) }
                 .getOrElse { "FrameMetricsLogger build error: ${it.javaClass.simpleName}: ${it.message}" }
-            val status = runCatching { writeAndExport(app, id, report) }
-                .getOrElse { "Error: ${it.javaClass.simpleName}" }
-            val saved = !status.startsWith("Error", ignoreCase = true)
+            val result = runCatching { writeAndExport(app, id, report) }
+            val export = result.getOrNull()
+            val status = export?.message ?: "Error: ${result.exceptionOrNull()?.javaClass?.simpleName}"
+            val saved = export?.let { it.success && it.verified } == true
             lastSessionId = id
             lastExportStatus = status
             exporting.value = false
@@ -134,12 +122,12 @@ object FrameMetricsLogger {
 
     fun status(): Status = Status(ENABLED, active, currentSection, lastSessionId, lastExportStatus)
 
-    private fun writeAndExport(context: Context, id: String?, content: String): String {
+    private fun writeAndExport(context: Context, id: String?, content: String): com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportResult {
         val dir = File(context.filesDir, FRAME_DIR).apply { mkdirs() }
-        val file = File(dir, "frames_${id ?: LocalDateTime.now().format(FILE_DATE)}.txt")
+        val file = DiagnosticFileAllocator.createNewFile(dir, "frames_${id ?: LocalDateTime.now().format(FILE_DATE)}")
         file.writeText(content)
         prune(dir)
-        return CanBusDiagnosticLogger.exportFileToDestination(context, file)
+        return CanBusDiagnosticLogger.exportFileToDestinationResult(context, file)
     }
 
     private fun prune(dir: File) {

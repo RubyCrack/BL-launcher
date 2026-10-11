@@ -25,14 +25,16 @@ internal object DiagnosticRecordingTransitions {
             fpsActive = FrameMetricsLogger.isActive,
             exporting = PerfProbe.isExporting || FrameMetricsLogger.isExporting,
             combinedId = CombinedDiagnosticRecording.state.value.takeIf { it.owned }?.session?.id,
-            combinedStopping = CombinedDiagnosticRecording.state.value.phase == CombinedRecordingCoordinator.Phase.STOPPING
+            combinedStopping = CombinedDiagnosticRecording.state.value.phase == CombinedRecordingCoordinator.Phase.STOPPING,
+            performanceId = PerfProbe.activeRecordingContext?.id,
+            fpsId = FrameMetricsLogger.activeRecordingId
         )
 
         override fun stopCan(target: RecordingTransitionCoordinator.Target, complete: (Boolean) -> Unit) {
             when (target) {
                 RecordingTransitionCoordinator.Target.PERFORMANCE -> CanBusDiagnosticLogger.stopSession(silent = true, reason = "performance_handoff", onExport = complete)
                 RecordingTransitionCoordinator.Target.FPS -> CanBusDiagnosticLogger.stopSession(silent = true, reason = "fps_handoff", onExport = complete)
-                RecordingTransitionCoordinator.Target.STOP_COMBINED -> error("Combined stop has its own coordinator")
+                RecordingTransitionCoordinator.Target.STOP_COMBINED, RecordingTransitionCoordinator.Target.STOP_ALL -> error("Combined stop has its own coordinator")
             }
         }
 
@@ -40,13 +42,22 @@ internal object DiagnosticRecordingTransitions {
             return when (target) {
                 RecordingTransitionCoordinator.Target.PERFORMANCE -> PerfProbe.start(application)
                 RecordingTransitionCoordinator.Target.FPS -> { FrameMetricsLogger.start(application); FrameMetricsLogger.isActive }
-                RecordingTransitionCoordinator.Target.STOP_COMBINED -> false
+                RecordingTransitionCoordinator.Target.STOP_COMBINED, RecordingTransitionCoordinator.Target.STOP_ALL -> false
             }
         }
 
         override fun stopCombined() { CombinedDiagnosticRecording.stop() }
+        override fun stopAll() {
+            if (CombinedDiagnosticRecording.ownsSession) {
+                CombinedDiagnosticRecording.stop()
+            } else {
+                PerfProbe.stop(application)
+                FrameMetricsLogger.stop(application)
+                CanBusDiagnosticLogger.stopSession(reason = "user_stop")
+            }
+        }
         override fun permissionDenied(target: RecordingTransitionCoordinator.Target) {
-            AlertUtils.show(application, if (target == RecordingTransitionCoordinator.Target.STOP_COMBINED)
+            AlertUtils.show(application, if (target == RecordingTransitionCoordinator.Target.STOP_COMBINED || target == RecordingTransitionCoordinator.Target.STOP_ALL)
                 "Registro activo: concede permiso o elige una carpeta para guardar"
             else "No se pudo guardar el registro. Usa Elegir carpeta para guardar.")
         }

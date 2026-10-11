@@ -51,10 +51,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * differently on the real head unit (AC8257 / PowerVR GE8300 / Android 9) than on
  * the emulator. NOT a permanent subsystem.
  *
- * Interaction: Home keeps CAN and performance recording mutually exclusive. The
- * CAN session is stopped and exported before this probe starts, so file I/O from
- * CAN cannot contaminate the performance measurement. Nothing is written unless
- * a performance session is explicitly started.
+ * Manual recordings may run alone or share a COMBINED context with CAN.
+ * Nothing is written unless a performance session is explicitly started.
  *
  * Always-on (cheap, RAM only): startup marks and bounded Home startup frames.
  * Manual FrameMetrics counters remain active only during Performance/FPS sessions.
@@ -78,7 +76,6 @@ object PerfProbe {
     private const val MAX_SAMPLES = 120          // primera muestra + ~10 min recientes a 5 s
     private const val MAX_FILES = 10
     private const val PERF_DIR = "perf_logs"
-    private const val PERFORMANCE_SECTION = "measurement"
     private const val VERBOSE_LOG_TAG = "BBird_PerfVerbose"
 
     /** Drawables most likely to fail to rasterize on old PowerVR/Skia (vectors). */
@@ -119,14 +116,7 @@ object PerfProbe {
     private class Decode(val label: String, val w: Int, val h: Int, val fmt: String, val ms: Long)
     private val decodes = ArrayList<Decode>(16)
 
-    // Frame counters: written only on the single frame thread, read approximately.
-    @Volatile private var frameTotal = 0L
-    @Volatile private var frameOver16 = 0L
-    @Volatile private var frameOver33 = 0L
-    @Volatile private var frameOver50 = 0L
-    @Volatile private var frameOver100 = 0L
-    @Volatile private var frameWorstNs = 0L
-    @Volatile private var sessionWorstNs = 0L
+    @Volatile private var completedFrameCounts = PerformanceFrameDiagnostics.Counts()
     @Volatile private var startupMapFrameOver33 = 0L
     @Volatile private var startupMapFrameOver100 = 0L
     private val startupFrameCaptureState = StartupFrameCaptureState()
@@ -139,14 +129,12 @@ object PerfProbe {
     @Volatile private var active = false
     private var sessionId: String? = null
     private var sessionStartNanos = 0L
-    private var sessionFrameBase = LongArray(5)   // total,16,33,50,100 at session start
     private var gcCountBase = 0L
     private var cpuJiffiesBase = 0L
     private var sampler: ScheduledExecutorService? = null
     private var sessionRefreshRateHz = 60f
     private var sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(60f)
-    private var sessionFrameStats = FrameStatsAccumulator(sessionFrameBudgetNanos)
-    @Volatile private var sessionFrameDiagnostics = PerformanceFrameDiagnostics(sessionFrameBudgetNanos)
+    @Volatile private var sessionFrameDiagnostics: PerformanceFrameDiagnostics? = null
     private val settingsFrameLoadMonitor = SettingsFrameLoadMonitor()
 
     private class Sample(
@@ -211,11 +199,8 @@ object PerfProbe {
         val startupTimeline: StartupTimelineSnapshot,
         val startupMapTrace: StartupMapTraceSnapshot,
         val marks: List<Mark>, val samples: List<Sample>, val dropped: Int, val cpuBase: Long, val decodes: List<Decode>,
-        val lifeTotal: Long, val life16: Long, val life33: Long, val life50: Long, val life100: Long,
-        val lifeWorstNs: Long, val sesTotal: Long, val ses16: Long, val ses33: Long,
-        val ses50: Long, val ses100: Long, val sesWorstNs: Long,
+        val lifeFrames: PerformanceFrameDiagnostics.Counts,
         val durationMs: Long, val refreshRateHz: Float, val frameBudgetNanos: Long,
-        val frameStats: SectionStats?,
         val frameDiagnostics: PerformanceFrameDiagnostics.Snapshot
     )
 
@@ -224,14 +209,15 @@ object PerfProbe {
     fun mark(name: String) {
         if (!ENABLED) return
         val startupFrames = startupFrameCaptureState.snapshot()
+        val lifetimeFrames = completedFrameCounts + (sessionFrameDiagnostics?.counts() ?: PerformanceFrameDiagnostics.Counts())
         synchronized(marks) {
             if (marks.size >= MAX_MARKS) marks.removeAt(0)
             marks.add(
                 Mark(
                     name,
                     SystemClock.elapsedRealtimeNanos(),
-                    frameOver16,
-                    frameOver33,
+                    lifetimeFrames.over16,
+                    lifetimeFrames.over33,
                     startupFrames.markFrameOver16,
                     startupFrames.markFrameOver33
                 )
@@ -389,14 +375,15 @@ object PerfProbe {
 
     private fun recordFrame(metrics: FrameMetrics, activityLabel: String, droppedReports: Int) {
         val isHomeFrame = activityLabel == HOME_ACTIVITY_LABEL
-        // Capture collector + clock origin together before inspecting the active flag.
-        // A stop/start while this callback runs cannot rebase it into the new session.
+        // Capture ownership before reading metrics; finished sessions reject late callbacks.
         val diagnostics = sessionFrameDiagnostics
+        val fpsDiagnostics = FrameMetricsLogger.activeFrames
+        val section = if (isHomeFrame) FrameMetricsLogger.section else if (activityLabel == "Settings") "settings" else "other"
         val startupFrameNanos = startupFrameCaptureState.recordFrame(isHomeFrame) {
             metrics.getMetric(FrameMetrics.TOTAL_DURATION)
         }
-        val perfActive = active
-        val fpsActive = FrameMetricsLogger.isActive
+        val perfActive = diagnostics != null
+        val fpsActive = fpsDiagnostics != null
         val startupMapActive = startupMapTrace.isCapturing()
         val startupStageActive = startupFrameNanos != null
         val settingsResourceActive = settingsFrameLoadMonitor.isActive
@@ -417,16 +404,11 @@ object PerfProbe {
             if (ns > 33_300_000L) startupMapFrameOver33++
             if (ns > 100_000_000L) startupMapFrameOver100++
         }
-        if (perfActive) {
-            diagnostics.record(
+        fun record(collector: PerformanceFrameDiagnostics) {
+            collector.record(
                 activity = activityLabel,
-                section = when {
-                    isHomeFrame -> FrameMetricsLogger.section
-                    activityLabel == "Settings" -> "settings"
-                    else -> "other"
-                },
-                observedAtMs = ((SystemClock.elapsedRealtimeNanos() - diagnostics.startedAtNanos) / 1_000_000L)
-                    .coerceAtLeast(0L),
+                section = section,
+                observedAtMs = ((SystemClock.elapsedRealtimeNanos() - collector.startedAtNanos) / 1_000_000L).coerceAtLeast(0L),
                 durationNanos = ns,
                 droppedReports = droppedReports,
                 commandIssueNanos = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION),
@@ -434,22 +416,9 @@ object PerfProbe {
                 layoutMeasureNanos = metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION),
                 drawNanos = metrics.getMetric(FrameMetrics.DRAW_DURATION)
             )
-            frameTotal++
-            if (ns > 16_700_000L) frameOver16++
-            if (ns > 33_300_000L) frameOver33++
-            if (ns > 50_000_000L) frameOver50++
-            if (ns > 100_000_000L) frameOver100++
-            if (ns > frameWorstNs) frameWorstNs = ns
-            if (ns > sessionWorstNs) sessionWorstNs = ns
-            sessionFrameStats.record(
-                section = PERFORMANCE_SECTION,
-                frameDurationNanos = ns,
-                layoutMeasureNanos = metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION),
-                drawNanos = metrics.getMetric(FrameMetrics.DRAW_DURATION),
-                gpuNanos = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) +
-                    metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)
-            )
         }
+        diagnostics?.let(::record)
+        fpsDiagnostics?.let(::record)
         if (settingsResourceActive) {
             settingsFrameLoadMonitor.record(
                 frameDurationNanos = ns,
@@ -457,9 +426,7 @@ object PerfProbe {
                     metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)
             )
         }
-        // Reusar este único listener para alimentar la sesión FPS activa: un segundo listener
-        // añadiría coste por frame y falsearía la medida.
-        if (fpsActive) FrameMetricsLogger.onFrame(metrics)
+
     }
 
     private fun observeLifecycle(
@@ -529,10 +496,7 @@ object PerfProbe {
         sessionStartNanos = session.startedAtElapsedMs * 1_000_000L
         sessionRefreshRateHz = readDisplayRefreshRate(context)
         sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(sessionRefreshRateHz)
-        sessionFrameStats = FrameStatsAccumulator(sessionFrameBudgetNanos)
         sessionFrameDiagnostics = PerformanceFrameDiagnostics(sessionFrameBudgetNanos, sessionStartNanos)
-        sessionFrameBase = longArrayOf(frameTotal, frameOver16, frameOver33, frameOver50, frameOver100)
-        sessionWorstNs = 0L
         gcCountBase = readGcCount()
         cpuJiffiesBase = readProcCpuJiffies()
         val sampling = SamplingSession(session, sessionStartNanos, gcCountBase)
@@ -565,7 +529,9 @@ object PerfProbe {
             active = false
             samplingSession = null
         }
-        val frameDiagnostics = sessionFrameDiagnostics.finish()
+        val frameDiagnostics = requireNotNull(sessionFrameDiagnostics).finish()
+        sessionFrameDiagnostics = null
+        completedFrameCounts += frameDiagnostics.counts
         sampler?.shutdownNow()
         sampler = null
         synchronized(frameLock) { maybeQuitFrameThreadLocked() }
@@ -586,15 +552,10 @@ object PerfProbe {
             dropped = synchronized(samples) { droppedSamples },
             cpuBase = cpuJiffiesBase,
             decodes = synchronized(decodes) { decodes.toList() },
-            lifeTotal = frameTotal, life16 = frameOver16, life33 = frameOver33,
-            life50 = frameOver50, life100 = frameOver100, lifeWorstNs = frameWorstNs,
-            sesTotal = frameTotal - sessionFrameBase[0], ses16 = frameOver16 - sessionFrameBase[1],
-            ses33 = frameOver33 - sessionFrameBase[2], ses50 = frameOver50 - sessionFrameBase[3],
-            ses100 = frameOver100 - sessionFrameBase[4], sesWorstNs = sessionWorstNs,
+            lifeFrames = completedFrameCounts,
             durationMs = durationMs,
             refreshRateHz = sessionRefreshRateHz,
             frameBudgetNanos = sessionFrameBudgetNanos,
-            frameStats = sessionFrameStats.sectionStats(PERFORMANCE_SECTION),
             frameDiagnostics = frameDiagnostics
         )
 
@@ -976,48 +937,11 @@ object PerfProbe {
     }
 
     private fun StringBuilder.appendFrames(s: Snapshot) {
-        appendLine(); appendLine("=== FRAMES ===")
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) { appendLine("FrameMetrics unavailable (API < 24)"); return }
-        appendLine("SINCE_PROCESS_START total=${s.lifeTotal} >16.7=${s.life16} >33.3=${s.life33} " +
-            ">50=${s.life50} >100=${s.life100} worst=${ms(s.lifeWorstNs)}")
-        appendLine("MEASUREMENT_WINDOW durationMs=${s.durationMs} total=${s.sesTotal} >16.7=${s.ses16} " +
-            ">33.3=${s.ses33} >50=${s.ses50} >100=${s.ses100} worst=${ms(s.sesWorstNs)}")
-        val stats = s.frameStats
-        if (stats == null) {
-            appendLine("WINDOW_STATS none")
-        } else {
-            appendLine("WINDOW_STATS budgetMs=${format(s.frameBudgetNanos / 1_000_000.0)} " +
-                "frames=${stats.frameCount} jank=${stats.jankFrames} (${format(stats.jankPercent)}%) " +
-                "dropped=${stats.droppedFrames}")
-            appendLine("WINDOW_PERCENTILES p50=${format(stats.p50Ms)}ms p90=${format(stats.p90Ms)}ms " +
-                "p99=${format(stats.p99Ms)}ms worst=${format(stats.worstMs)}ms")
-            appendLine("WINDOW_STAGES avgLayout=${format(stats.avgLayoutMeasureMs)}ms " +
-                "avgDraw=${format(stats.avgDrawMs)}ms avgGpuApprox=${format(stats.avgGpuMs)}ms")
-        }
-        val diagnostic = s.frameDiagnostics
-        appendLine("FRAME_CALLBACK_REPORTS_DROPPED count=${diagnostic.callbackReportsDropped} " +
-            "note=missing_metric_reports_not_display_frames")
-        appendLine("RENDER_STAGES avgCommandIssueMs=${format(diagnostic.avgCommandIssueMs)} " +
-            "avgSwapBuffersMs=${format(diagnostic.avgSwapBuffersMs)} note=not_direct_gpu_execution_time")
-        diagnostic.worst?.let { worst ->
-            appendLine("WORST_FRAME observedAtMs=${worst.observedAtMs} " +
-                "activity=${worst.activity} section=${worst.section} " +
-                "durationMs=${format(worst.durationNanos / 1_000_000.0)} " +
-                "commandIssueMs=${measuredStageMs(worst.commandIssueNanos)} " +
-                "swapBuffersMs=${measuredStageMs(worst.swapBuffersNanos)} " +
-                "timestamp=callback_receipt_relative_to_session")
-        }
-        appendLine("dropped in WINDOW_STATS = estimated exceeded frame budgets, not observed compositor drops")
-        appendLine("=== FRAMES BY WINDOW / HOME SECTION ===")
-        diagnostic.sections.forEach { section ->
-            appendLine("section=${section.section} frames=${section.frameCount} " +
-                "jankPct=${format(section.jankPercent)} p50Ms=${format(section.p50Ms)} " +
-                "p90Ms=${format(section.p90Ms)} p99Ms=${format(section.p99Ms)} " +
-                "worstMs=${format(section.worstMs)}")
-        }
+        PerformanceFrameReport.lines(
+            s.frameDiagnostics, s.lifeFrames, s.durationMs, s.frameBudgetNanos,
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+        ).forEach(::appendLine)
     }
-
-    private fun ms(ns: Long) = "%.1fms".format(ns / 1_000_000.0)
 
     private fun StringBuilder.appendSamples(s: Snapshot) {
         appendLine(); appendLine("=== RUNTIME SAMPLES (${SAMPLE_PERIOD_MS / 1000}s; heap KB) ===")
@@ -1073,9 +997,6 @@ object PerfProbe {
 
     private fun format(value: Double): String =
         if (value.isFinite()) String.format(Locale.US, "%.2f", value) else "n/a"
-
-    private fun measuredStageMs(nanos: Long): String =
-        if (nanos < 0L) "n/a" else format(nanos / 1_000_000.0)
 
     private fun StringBuilder.appendDecodes(s: Snapshot) {
         appendLine(); appendLine("=== DECODES ===")

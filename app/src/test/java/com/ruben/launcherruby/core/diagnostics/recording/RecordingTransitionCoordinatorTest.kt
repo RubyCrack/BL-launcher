@@ -22,6 +22,7 @@ class RecordingTransitionCoordinatorTest {
             return startSucceeds
         }
         override fun stopCombined() { events += "stopCombined" }
+        override fun stopAll() { events += "stopAll" }
         override fun permissionDenied(target: Target) { events += "denied:$target" }
         override fun completed(target: Target, saved: Boolean, started: Boolean) {
             events += "complete:$target:$saved:$started"
@@ -30,6 +31,36 @@ class RecordingTransitionCoordinatorTest {
             current = current.copy(canClosing = false)
             callbacks.last()(saved)
         }
+    }
+
+    @Test fun stopAllPermissionCannotCloseAReplacementRecorder() {
+        for (before in listOf(
+            Snapshot(canAccepting = true, canToken = 41),
+            Snapshot(performanceActive = true, performanceId = "perf-1"),
+            Snapshot(fpsActive = true, fpsId = "fps-1"),
+            Snapshot(combinedId = "combined-1")
+        )) {
+            val port = FakePort().apply { current = before }
+            val coordinator = RecordingTransitionCoordinator(port)
+            assertEquals(Result.REQUEST_PERMISSION, coordinator.request(Target.STOP_ALL, true))
+            port.current = before.copy(canToken = 42, performanceId = "perf-2", fpsId = "fps-2", combinedId = "combined-2")
+            coordinator.permissionResult(true)
+            assertTrue(port.events.isEmpty())
+            assertFalse(coordinator.state.busy)
+        }
+    }
+
+    @Test fun stopAllStopsExactlyOnceAndDeniedPermissionPreservesCapture() {
+        val port = FakePort()
+        val coordinator = RecordingTransitionCoordinator(port)
+        coordinator.request(Target.STOP_ALL, true)
+        coordinator.permissionResult(false)
+        assertEquals(listOf("denied:STOP_ALL"), port.events)
+        assertTrue(port.current.canAccepting)
+        coordinator.request(Target.STOP_ALL, true)
+        coordinator.permissionResult(true)
+        coordinator.permissionResult(true)
+        assertEquals(listOf("denied:STOP_ALL", "stopAll"), port.events)
     }
 
     @Test fun bothDestinationsStartOnlyAfterExportAndIgnoreRepeatedTaps() {

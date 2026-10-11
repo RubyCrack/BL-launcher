@@ -103,6 +103,45 @@ class StartupMapTraceReportTest {
     }
 
     @Test
+    fun javaDropBeforeGrowingTailIsAllocationChurnInsteadOfMonotonicGrowth() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordPhase(StartupMapPhase.MAP_LOADED, 2_000L)
+        listOf(1_000L, 10_000L, 1_200L, 2_000L, 2_100L).forEachIndexed { index, java ->
+            trace.recordSample(raw(2_000L + index * 1_000L, java = java, gc = index.toLong()))
+        }
+        trace.advanceTime(17_000L)
+
+        assertTrue(StartupMapTraceReport.lines(trace.snapshot()).contains("result=allocation_churn"))
+    }
+
+    @Test
+    fun nativeDropBeforeGrowingTailIsNotMonotonicGrowth() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordPhase(StartupMapPhase.MAP_LOADED, 2_000L)
+        listOf(1_000L, 10_000L, 1_200L, 2_000L, 2_100L).forEachIndexed { index, native ->
+            trace.recordSample(raw(2_000L + index * 1_000L, native = native))
+        }
+        trace.advanceTime(17_000L)
+
+        assertTrue(StartupMapTraceReport.lines(trace.snapshot()).contains("result=stable"))
+    }
+
+    @Test
+    fun monotonicNativeGrowthDoesNotRequireJavaHeapToAlsoGrow() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordPhase(StartupMapPhase.MAP_LOADED, 2_000L)
+        trace.recordSample(raw(2_000L, java = 2_500L, native = 500L))
+        trace.recordSample(raw(3_000L, java = 1_800L, native = 1_100L))
+        trace.recordSample(raw(4_000L, java = 1_000L, native = 1_700L))
+        trace.advanceTime(17_000L)
+
+        assertTrue(StartupMapTraceReport.lines(trace.snapshot()).contains("result=monotonic_growth"))
+    }
+
+    @Test
     fun reportDistinguishesTerminalStatesAndMissingMetrics() {
         val unavailable = StartupMapTrace().apply {
             recordPhase(StartupMapPhase.UNAVAILABLE, 500L)
