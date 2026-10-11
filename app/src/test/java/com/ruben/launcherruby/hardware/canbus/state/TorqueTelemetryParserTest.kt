@@ -10,7 +10,7 @@ class TorqueTelemetryParserTest {
     @Test fun unrelatedPidsCannotRefreshConsumptionAndInvalidSampleClearsIt() {
         val fuel = TorqueTelemetryParser.consumptionSample(arrayOf("ff125a"), floatArrayOf(6f), 1_000L)!!
         assertEquals(null, TorqueTelemetryParser.consumptionSample(arrayOf("ff100c"), floatArrayOf(1500f), 7_000L))
-        assertEquals(null, InstantConsumptionPolicy.freshValue(fuel.value, fuel.sampledAtMs, 7_000L))
+        assertEquals(null, InstantConsumptionPolicy.resolve(7_000L, true, false, fuel, false, com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState()).reading)
         for (bad in listOf(-0.1f, Float.NaN, Float.POSITIVE_INFINITY)) {
             val invalid = TorqueTelemetryParser.consumptionSample(arrayOf("ff125a"), floatArrayOf(bad), 2_000L)!!
             assertTrue(invalid.value.isNaN())

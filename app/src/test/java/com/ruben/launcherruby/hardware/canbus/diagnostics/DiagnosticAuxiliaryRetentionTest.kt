@@ -1,0 +1,108 @@
+package com.ruben.launcherruby.hardware.canbus.diagnostics
+
+import java.io.File
+import java.io.RandomAccessFile
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class DiagnosticAuxiliaryRetentionTest {
+    @get:Rule val temporaryFolder = TemporaryFolder()
+
+    @Test fun `count retention preserves newest and touches only matching ordinary logs`() {
+        val logs = (0 until 97).map { index -> createLog("diagnostic_$index.txt", index.toLong()) }
+        val otherCategory = createLog("oem_logcat_other.txt", 0L)
+        val otherExtension = createLog("diagnostic_other.bin", 0L)
+        val directory = temporaryFolder.newFolder("diagnostic_directory.txt")
+
+        DiagnosticLogStorage.pruneAuxiliaryLogs(temporaryFolder.root, "diagnostic_")
+
+        assertFalse(logs.first().exists())
+        assertTrue(logs.last().exists())
+        assertEquals(96, logs.count { it.exists() })
+        assertTrue(otherCategory.exists())
+        assertTrue(otherExtension.exists())
+        assertTrue(directory.exists())
+    }
+
+    @Test fun `byte retention removes older files while keeping newest`() {
+        val older = createLog("oem_logcat_old.txt", 1L, 40L * MIB)
+        val newest = createLog("oem_logcat_new.txt", 2L, 30L * MIB)
+
+        DiagnosticLogStorage.pruneAuxiliaryLogs(temporaryFolder.root, "oem_logcat_")
+
+        assertFalse(older.exists())
+        assertTrue(newest.exists())
+    }
+
+    @Test fun `oversized newest file is preserved`() {
+        val older = createLog("diagnostic_old.txt", 1L, MIB)
+        val newest = createLog("diagnostic_new.txt", 2L, 65L * MIB)
+
+        DiagnosticLogStorage.pruneAuxiliaryLogs(temporaryFolder.root, "diagnostic_")
+
+        assertFalse(older.exists())
+        assertTrue(newest.exists())
+    }
+
+    @Test fun `explicit preserved file survives an older modification time`() {
+        val preserved = createLog("frames_preserved.txt", 0L)
+        val logs = (1 until 97).map { index -> createLog("frames_$index.txt", index.toLong()) }
+
+        DiagnosticLogStorage.pruneAuxiliaryLogs(temporaryFolder.root, "frames_", preserved.name)
+
+        assertTrue(preserved.exists())
+        assertTrue(logs.last().exists())
+        assertFalse(logs.first().exists())
+        assertEquals(96, temporaryFolder.root.listFiles()!!.size)
+    }
+
+    @Test fun `protected CAN saturation rejects new recording without deleting pending files`() {
+        val pending = (0 until 96).map { index ->
+            createLog("canbus_$index.txt", index.toLong()).apply {
+                writeText("SESSION_START\nEXPORT_RETRY_PENDING attempt=0\nSESSION_STOP_MANUAL\n")
+            }
+        }
+
+        val error = assertThrows(IllegalStateException::class.java) {
+            DiagnosticLogStorage.ensureCanCapacity(capacityDirectory(64L * MIB))
+        }
+
+        assertTrue(error.message.orEmpty().contains("96 registros CAN pendientes"))
+        assertTrue(pending.all { it.exists() })
+    }
+
+    @Test fun `completed logs and autosaves do not consume pending capacity`() {
+        repeat(95) { index ->
+            createLog("canbus_pending_$index.txt", index.toLong()).writeText("SESSION_START\n")
+        }
+        createLog("canbus_completed.txt", 100L).writeText("SESSION_START\nSESSION_STOP_MANUAL\n")
+        createLog("canbus_latest_autosave.txt", 100L).writeText("SESSION_START\n")
+
+        DiagnosticLogStorage.ensureCanCapacity(capacityDirectory(16L * MIB))
+    }
+
+    @Test fun `low free space rejects CAN recording`() {
+        val error = assertThrows(IllegalStateException::class.java) {
+            DiagnosticLogStorage.ensureCanCapacity(capacityDirectory(16L * MIB - 1L))
+        }
+
+        assertTrue(error.message.orEmpty().contains("16 MiB libres"))
+    }
+
+    private fun createLog(name: String, modifiedAt: Long, bytes: Long = 0L): File =
+        temporaryFolder.newFile(name).apply {
+            RandomAccessFile(this, "rw").use { it.setLength(bytes) }
+            check(setLastModified(modifiedAt))
+        }
+
+    private fun capacityDirectory(bytes: Long) = object : File(temporaryFolder.root.path) {
+        override fun getUsableSpace(): Long = bytes
+    }
+
+    private companion object { const val MIB = 1024L * 1024L }
+}

@@ -109,8 +109,7 @@ private fun selectOldestForDeletion(
     limit: Int
 ): List<DiagnosticLogFile> {
     val deleteCount = (files.size - limit.coerceAtLeast(0)).coerceAtLeast(0)
-    return files.sortedWith(
-        compareBy<DiagnosticLogFile> { it.protectFromPruning }
-            .thenBy { it.modifiedAt }
-    ).take(deleteCount)
+    return files.filterNot { it.protectFromPruning }
+        .sortedBy { it.modifiedAt }
+        .take(deleteCount)
 }

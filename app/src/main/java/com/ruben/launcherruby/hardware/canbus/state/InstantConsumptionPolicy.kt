@@ -40,13 +40,6 @@ internal object InstantConsumptionPolicy {
         config.protocol == "睿志诚_标致雪铁龙车系_串口通信协议_拆V2.08.016.pdf"
     ) LITERS_PER_100_KM else UNKNOWN_UNIT
 
-    fun freshValue(value: Float, sampledAtMs: Long, nowMs: Long): Float? =
-        value.takeIf { sampleStatus(value, sampledAtMs, nowMs) == ConsumptionAvailability.AVAILABLE }
-
-    fun direct(decodedFuel: Float, unit: String, deliveredAtMs: Long, nowMs: Long): Float? =
-        if (unit == LITERS_PER_100_KM && decodedFuel <= 6553.4f)
-            freshValue(decodedFuel, deliveredAtMs, nowMs) else null
-
     fun resolve(
         nowMs: Long,
         torqueEnabled: Boolean,

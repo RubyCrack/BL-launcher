@@ -18,6 +18,8 @@ import java.io.File
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import kotlinx.coroutines.withContext
 
+private val AUXILIARY_LOG_PREFIXES = listOf("diagnostic_", "oem_logcat_", "frames_")
+
 /** Owns destination validation, verified exports and retention; never the session writer. */
 internal object DiagnosticLogStorage {
     data class TreeDestinationStatus(
@@ -80,6 +82,42 @@ internal object DiagnosticLogStorage {
             completedLimit = MAX_LOG_FILES,
             autosaveLimit = MAX_AUTOSAVE_FILES
         ).forEach { candidate -> runCatching { byName[candidate.name]?.delete() } }
+    }
+
+    @WorkerThread
+    fun pruneAuxiliaryLogs(logDir: File, prefix: String, preserveFileName: String? = null) {
+        require(prefix in AUXILIARY_LOG_PREFIXES) { "Categoría de diagnóstico auxiliar desconocida" }
+        val logs = logDir.listFiles { file ->
+            file.isFile && file.name.startsWith(prefix) && file.name.endsWith(".txt")
+        }?.sortedByDescending { it.lastModified() }.orEmpty()
+        val preserved = (logs.take(1) + logs.filter { it.name == preserveFileName }).toSet()
+        var remainingFiles = MAX_LOG_FILES - preserved.size
+        var remainingBytes = MAX_AUXILIARY_BYTES - preserved.sumOf { it.length() }
+        logs.filterNot { it in preserved }.forEach { file ->
+            val bytes = file.length()
+            if (remainingFiles > 0 && bytes <= remainingBytes) {
+                remainingFiles--
+                remainingBytes -= bytes
+            } else {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    @WorkerThread
+    fun ensureCanCapacity(logDir: File) {
+        val protectedCount = logDir.listFiles { file ->
+            file.isFile && file.name.startsWith("canbus_") && file.name.endsWith(".txt") &&
+                !file.name.endsWith("_autosave.txt")
+        }?.count { file ->
+            runCatching { file.useLines { classifyDiagnosticSession(it).protectsLocalCopy } }.getOrDefault(true)
+        } ?: 0
+        check(protectedCount < MAX_LOG_FILES) {
+            "Hay $protectedCount registros CAN pendientes de guardar; libera o exporta los registros antes de grabar"
+        }
+        check(logDir.usableSpace >= MIN_CAN_FREE_BYTES) {
+            "Espacio interno insuficiente para grabar CAN; se necesitan al menos 16 MiB libres"
+        }
     }
 
     fun deleteCheckpointCopies(
@@ -283,6 +321,10 @@ internal object DiagnosticLogStorage {
             pruneTreeLogs(context, treeUri, "performance_", PERF_TREE_LOG_FILES)
         } else if (source.name.startsWith("canbus_")) {
             pruneCanTreeLogs(context, treeUri)
+        } else {
+            AUXILIARY_LOG_PREFIXES.firstOrNull { source.name.startsWith(it) }?.let { prefix ->
+                pruneTreeLogs(context, treeUri, prefix, MAX_LOG_FILES)
+            }
         }
     }
 
@@ -387,9 +429,14 @@ internal object DiagnosticLogStorage {
             "Verificación de Descargas fallida: origen=${source.length()} destino=${destination.length()}"
         }
         pruneOldLogs(destinationDir)
+        AUXILIARY_LOG_PREFIXES.firstOrNull { source.name.startsWith(it) }?.let { prefix ->
+            pruneAuxiliaryLogs(destinationDir, prefix, source.name)
+        }
     }
 
     private const val MAX_LOG_FILES = 96
+    private const val MAX_AUXILIARY_BYTES = 64L * 1024L * 1024L
+    private const val MIN_CAN_FREE_BYTES = 16L * 1024L * 1024L
     private const val MAX_AUTOSAVE_FILES = 12
     private const val PERF_TREE_LOG_FILES = 10   // agreed retention for performance_* on USB
     private const val PREFS_NAME = "canbus_diagnostic_logger"
@@ -490,7 +537,13 @@ private object MediaStoreExporter {
             .sortedByDescending { it.third }
             .drop(MAX_PERFORMANCE_FILES)
             .map { DiagnosticLogFile(it.second, it.third) }
-        (canDeletes + perfDeletes).forEach { candidate ->
+        val auxiliaryDeletes = AUXILIARY_LOG_PREFIXES.flatMap { prefix ->
+            documents.filter { it.second.startsWith(prefix) && it.second.endsWith(".txt") }
+                .sortedByDescending { it.third }
+                .drop(MAX_LOG_FILES)
+                .map { DiagnosticLogFile(it.second, it.third) }
+        }
+        (canDeletes + perfDeletes + auxiliaryDeletes).forEach { candidate ->
             idsByName[candidate.name]?.let { id ->
                 val uri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
                     .buildUpon()

@@ -67,6 +67,32 @@ class DiagnosticAutosavePolicyTest {
     }
 
     @Test
+    fun `clean stop retains export intent until the destination is verified`() {
+        val disposition = classifyDiagnosticSession(sequenceOf(
+            "SESSION_START", "EXPORT_RETRY_PENDING attempt=0", "SESSION_STOP_MANUAL"
+        ))
+
+        assertFalse(disposition.needsInterruptionRecovery)
+        assertEquals(0, disposition.pendingExportAttempt)
+        assertTrue(disposition.needsExportRetry)
+        assertTrue(disposition.protectsLocalCopy)
+    }
+
+    @Test
+    fun `verified stopped or recovered export resolves the pending intent`() {
+        for (completion in listOf("SESSION_STOP_MANUAL", "SESSION_RECOVERY_EXPORTED destination=downloads")) {
+            val disposition = classifyDiagnosticSession(sequenceOf(
+                "SESSION_START", "EXPORT_RETRY_PENDING attempt=0", completion, "EXPORT_RETRY_SUCCEEDED"
+            ))
+
+            assertFalse(disposition.needsInterruptionRecovery)
+            assertEquals(null, disposition.pendingExportAttempt)
+            assertFalse(disposition.needsExportRetry)
+            assertFalse(disposition.protectsLocalCopy)
+        }
+    }
+
+    @Test
     fun `retry attempt parser normalizes malformed and negative values`() {
         assertEquals(0, classifyDiagnosticSession(sequenceOf("SESSION_START", "EXPORT_RETRY_PENDING")).pendingExportAttempt)
         assertEquals(0, classifyDiagnosticSession(sequenceOf("SESSION_START", "EXPORT_RETRY_PENDING attempt=nope")).pendingExportAttempt)
@@ -180,6 +206,41 @@ class DiagnosticAutosavePolicyTest {
             completedLimit = 1,
             autosaveLimit = 1
         )
+
+        assertEquals(listOf("canbus_complete.txt"), deleted.map { it.name })
+    }
+
+    @Test
+    fun `protected journeys are never pruned when they exceed the quota`() {
+        val files = (0 until 97).map { index ->
+            DiagnosticLogFile("canbus_$index.txt", modifiedAt = index.toLong(), protectFromPruning = true)
+        }
+
+        assertTrue(selectDiagnosticFilesToDelete(files, completedLimit = 96, autosaveLimit = 12).isEmpty())
+    }
+
+    @Test
+    fun `ordinary journeys are pruned to the quota without deleting protected journeys`() {
+        val files = listOf(
+            DiagnosticLogFile("canbus_pending_old.txt", modifiedAt = 0L, protectFromPruning = true),
+            DiagnosticLogFile("canbus_complete_old.txt", modifiedAt = 1L),
+            DiagnosticLogFile("canbus_pending_new.txt", modifiedAt = 2L, protectFromPruning = true),
+            DiagnosticLogFile("canbus_complete_middle.txt", modifiedAt = 3L),
+            DiagnosticLogFile("canbus_complete_new.txt", modifiedAt = 4L)
+        )
+
+        val deleted = selectDiagnosticFilesToDelete(files, completedLimit = 3, autosaveLimit = 12)
+
+        assertEquals(listOf("canbus_complete_old.txt", "canbus_complete_middle.txt"), deleted.map { it.name })
+    }
+
+    @Test
+    fun `ordinary journeys cannot accumulate behind a saturated protected quota`() {
+        val files = (0 until 97).map { index ->
+            DiagnosticLogFile("canbus_pending_$index.txt", modifiedAt = index.toLong(), protectFromPruning = true)
+        } + DiagnosticLogFile("canbus_complete.txt", modifiedAt = 100L)
+
+        val deleted = selectDiagnosticFilesToDelete(files, completedLimit = 96, autosaveLimit = 12)
 
         assertEquals(listOf("canbus_complete.txt"), deleted.map { it.name })
     }

@@ -249,6 +249,7 @@ object CanBusDiagnosticLogger {
             val backpressureWritten = droppedEvents == 0L ||
                 writeLine(token, "LOGGER_BACKPRESSURE dropped=$droppedEvents")
             val reasonWritten = writeLine(token, "SESSION_STOP_REASON value=${sanitizeReason(reason)}")
+            val exportIntentWritten = writeLine(token, "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0")
             val stopWritten = writeLine(token, "SESSION_STOP_MANUAL")
             val summaryWritten = writeLine(token, buildSessionSummary(token))
             val queue = sessionAdmission.stats(token)
@@ -257,7 +258,7 @@ object CanBusDiagnosticLogger {
             val queueWritten = writeLine(token, "LOGGER_QUEUE admitted=${queue?.admitted ?: -1} dropped=${queue?.dropped ?: -1} highWater=${queue?.highWater ?: -1} limit=256")
             val costWritten = writeLine(token, cost)
             val closed = closeWriter(token)
-            backpressureWritten && reasonWritten && stopWritten && summaryWritten && flushed && queueWritten && costWritten && closed
+            backpressureWritten && reasonWritten && exportIntentWritten && stopWritten && summaryWritten && flushed && queueWritten && costWritten && closed
         } else {
             false
         }
@@ -299,6 +300,7 @@ object CanBusDiagnosticLogger {
     ) {
         source?.let {
             if (result.success && result.verified) {
+                appendRecoveryEvent(it, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)
                 appendExportRoutingMarker(it, result)
             } else {
                 appendRecoveryEvent(it, "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0")
@@ -784,6 +786,7 @@ object CanBusDiagnosticLogger {
                 file,
                 "${DiagnosticSessionMarkers.RECOVERY_EXPORTED} destination=${result.destination}"
             )
+            appendRecoveryEvent(file, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)
             appendExportRoutingMarker(file, result)
             DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
         }
@@ -791,6 +794,9 @@ object CanBusDiagnosticLogger {
 
     private fun retryPreferredExport(context: Context, file: File) {
         val result = exportToDestination(context, file)
+        if (result.success && result.verified) {
+            appendRecoveryEvent(file, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)
+        }
         appendExportRoutingMarker(file, result)
         if (result.syncedToPreferred) {
             DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)

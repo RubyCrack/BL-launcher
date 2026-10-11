@@ -12,8 +12,8 @@ class InstantConsumptionPolicyTest {
     private fun resolve(torque: TorqueTelemetryParser.ConsumptionSample? = null,
                         native: JancarCanBusClient.NativeCanState = can(),
                         torqueEnabled: Boolean = true, canEnabled: Boolean = true,
-                        torqueTimedOut: Boolean = false) =
-        InstantConsumptionPolicy.resolve(10_000L, torqueEnabled, torqueTimedOut, torque, canEnabled, native)
+                        torqueTimedOut: Boolean = false, nowMs: Long = 10_000L) =
+        InstantConsumptionPolicy.resolve(nowMs, torqueEnabled, torqueTimedOut, torque, canEnabled, native)
 
     @Test fun freshTorqueWinsWithoutClaimingPhysicalValidation() {
         val result = resolve(TorqueTelemetryParser.ConsumptionSample(6f, 10_000L))
@@ -56,14 +56,13 @@ class InstantConsumptionPolicyTest {
         assertEquals(7f, result.reading!!.litersPer100Km, 0f)
         assertEquals(ConsumptionValidation.UNVALIDATED, result.reading.validation)
     }
-    private fun direct(fuel: Float = 6f, fuelAt: Long = 10_000L, now: Long = 10_000L,
-                       unit: String = "L/100km") =
-        InstantConsumptionPolicy.direct(fuel, unit, fuelAt, now)
-
-    @Test fun directReadingPreservesDecoderValueAndMeasuredZeroWithoutSpeed() {
-        assertEquals(6f, direct()!!, 0f)
-        assertEquals(16.6f, direct(fuel = 16.6f)!!, 0f)
-        assertEquals(0f, direct(fuel = 0f)!!, 0f)
+    @Test fun canReadingPreservesDecoderValueAndMeasuredZeroWithoutSpeed() {
+        for (fuel in listOf(6f, 16.6f, 0f, 6553.4f)) {
+            val result = resolve(native = can(fuel), torqueEnabled = false)
+            assertEquals(fuel, result.reading!!.litersPer100Km, 0f)
+            assertEquals(ConsumptionSource.RAISE_PSA, result.reading.source)
+            assertEquals(ConsumptionAvailability.AVAILABLE, result.canStatus)
+        }
     }
     @Test fun onlyTheIdentifiedRaiseProfileGetsKnownUnits() {
         val profile = JancarCanBoxConfig(brand = "Citroen", model = "C4L", year = "2010~2012",
@@ -74,16 +73,33 @@ class InstantConsumptionPolicyTest {
             profile.copy(brand = "Ford"), profile.copy(protocol = ""))) {
             assertEquals("unknown", InstantConsumptionPolicy.unitFor(config))
         }
-        assertNull(direct(unit = "unknown"))
-        assertNull(direct(unit = "L/h"))
+        for (unit in listOf("unknown", "L/h")) {
+            val result = resolve(native = can().copy(fuelUnit = unit), torqueEnabled = false)
+            assertNull(result.reading)
+            assertEquals(ConsumptionAvailability.UNKNOWN_UNIT, result.canStatus)
+        }
     }
     @Test fun invalidFuelNeverReusesAnEarlierValueOrBecomesZero() {
-        for (fuel in listOf(-0.1f, Float.NaN, Float.POSITIVE_INFINITY, Float.MAX_VALUE)) assertNull(direct(fuel = fuel))
+        for (fuel in listOf(-0.1f, Float.NaN, Float.POSITIVE_INFINITY, 6553.5f, Float.MAX_VALUE)) {
+            val result = resolve(native = can(fuel), torqueEnabled = false)
+            assertNull(result.reading)
+            assertEquals(ConsumptionAvailability.INVALID_SAMPLE, result.canStatus)
+        }
     }
     @Test fun samplesNeedFreshMonotonicDeliveryClocks() {
-        assertNull(direct(fuelAt = 0))
-        assertNull(direct(fuelAt = 10_001))
-        assertNull(direct(now = 15_001))
-        assertEquals(6f, direct(now = 15_000)!!, 0f)
+        for ((at, expected) in listOf(
+            0L to ConsumptionAvailability.NO_SAMPLE,
+            -1L to ConsumptionAvailability.INVALID_TIMESTAMP,
+            10_001L to ConsumptionAvailability.INVALID_TIMESTAMP
+        )) {
+            val result = resolve(native = can(6f, at), torqueEnabled = false)
+            assertNull(result.reading)
+            assertEquals(expected, result.canStatus)
+        }
+        val stale = resolve(native = can(6f), torqueEnabled = false, nowMs = 15_001L)
+        assertNull(stale.reading)
+        assertEquals(ConsumptionAvailability.STALE, stale.canStatus)
+        assertEquals(6f, resolve(native = can(6f), torqueEnabled = false, nowMs = 15_000L)
+            .reading!!.litersPer100Km, 0f)
     }
 }
