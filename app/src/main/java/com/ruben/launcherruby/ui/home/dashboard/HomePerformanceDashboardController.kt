@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import android.view.View
+import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import androidx.core.graphics.toColorInt
 import com.ruben.launcherruby.R
@@ -18,7 +19,8 @@ class HomePerformanceDashboardController(
     private val binding: ActivityHomePerformanceBinding,
     private val views: HomeViews,
     private val tripComputer: TripComputer,
-    private val renderCruiseWeather: (WeatherUiState) -> Unit = {}
+    private val renderCruiseWeather: (WeatherUiState) -> Unit = {},
+    private val resolveConsumption: (Long) -> InstantConsumptionReading? = { null }
 ) : HomeDashboardPresentation {
     override val root: View get() = binding.root
     private val speedSource = HomeSpeedSourceCoordinator()
@@ -42,6 +44,7 @@ class HomePerformanceDashboardController(
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
         renderTacho(state.rpm, nowMs)
         onTelemetry(state)
+        renderInstantConsumption(nowMs)
     }
 
     override fun renderWeather(state: WeatherUiState) = renderCruiseWeather(state)
@@ -145,6 +148,7 @@ class HomePerformanceDashboardController(
 
     /** Integra la última muestra mientras Performance está visible. */
     fun onTripTick(speedKmh: Int?, sampledAtMs: Long?, nowMillis: Long) {
+        renderInstantConsumption(nowMillis)
         tripComputer.tick(speedKmh, sampledAtMs, nowMillis)
         renderTrip()
     }
@@ -174,6 +178,14 @@ class HomePerformanceDashboardController(
         views.gaugeOil?.isMetalGlowEnabled = metal
         views.gaugeThrottle?.isMetalGlowEnabled = metal
         views.gaugeMap?.isMetalGlowEnabled = metal
+    }
+
+    private fun renderInstantConsumption(nowMs: Long) {
+        val text = formatConsumption(resolveConsumption(nowMs)?.litersPer100Km ?: Float.NaN)
+        if (text != cacheInstCons) {
+            binding.txtInstConsPerf.text = text
+            cacheInstCons = text
+        }
     }
 
     fun onTelemetry(state: TelemetryUiState) {
@@ -224,13 +236,7 @@ class HomePerformanceDashboardController(
             cacheRange = rangeText
         }
 
-        // Consumo instantáneo / medio (L/100km). ÚNICA fuente: Torque OBD. Muestra "--"
-        // mientras el PID no esté confirmado o el vehículo no lo reporte (NaN).
-        val instText = formatConsumption(s.instantConsumption)
-        if (instText != cacheInstCons) {
-            binding.txtInstConsPerf.text = instText
-            cacheInstCons = instText
-        }
+        // El consumo medio sigue su contrato Torque independiente.
         val avgText = formatConsumption(s.avgConsumption)
         if (avgText != cacheAvgCons) {
             binding.txtAvgConsPerf.text = avgText

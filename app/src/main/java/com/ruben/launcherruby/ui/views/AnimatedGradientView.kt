@@ -7,41 +7,14 @@ import android.view.View
 import com.ruben.launcherruby.core.theme.ThemeManager
 
 /**
- * AnimatedGradientView v5.2 — No-Shader-OnDraw + Low-GPU Edition
+ * AnimatedGradientView v5.5 — Low-GPU & Zero-Allocation Edition
  *
- * Correcciones v5.1 sobre v5.0:
- *
- *  FIX-J  (BUG-AGV-3) gradientCache!! en onDraw() podía lanzar NPE si
- *         buildShader() retornaba antes de asignar gradientCache (por guard
- *         `if (radio <= 0f) return`). Aunque onDraw() tiene guard propio
- *         `if (anchura == 0f || altura == 0f) return`, es teóricamente posible
- *         llegar al bloque matrizSucia con radio==0 si onSizeChanged recibió
- *         dimensiones válidas pero radio no se recalculó correctamente, o si
- *         un segundo onSizeChanged(0,0,...) no fue seguido de onDraw inmediato.
- *         Un NPE en el render thread de una HU con Android 9 puede reiniciar
- *         la aplicación sin mensaje de error visible.
- *         Fix: sustituir el !! por una comprobación explícita. Si gradientCache
- *         es null tras buildShader() (radio inválido), el bloque matrizSucia
- *         se salta completamente. No se introduce ninguna allocation ni branch
- *         en el path caliente cuando gradientCache es válido.
- *
- *         Análisis de efecto secundario: si matrizSucia==true y buildShader()
- *         falla, matrizSucia se mantiene en true para el siguiente frame, en
- *         el que si las dimensiones ya son válidas buildShader() tendrá éxito
- *         y setLocalMatrix se aplicará correctamente. Sin regresión.
- *
- *  FIX-L  (v5.2) Eliminada la transición de color que reconstruía shaders
- *         durante 600 ms. Los cambios de tema se aplican directamente para
- *         evitar trabajo GPU innecesario en la GE8300.
- *
- *  FIX-M  (v5.3) ValueAnimator eliminado. Animaba de 0 a 1 en 30s pero estaba
- *         estrangulado (throttled) a 10 FPS manualmente. Esto causaba que el
- *         Choreographer de Android despertase la CPU 60 veces por segundo solo
- *         para que el UpdateListener retornase sin hacer nada. Ahora se usa un
- *         Runnable puro con postDelayed, lo que permite a la CPU dormir entre
- *         frames y ahorra batería/ciclos en el AC8257.
- *
- * Mantenidas todas las correcciones de v5.0 (FIX-A..I).
+ * Optimizaciones de rendimiento:
+ * - Modo estático (0 FPS): cuando staticPresentation está activo, cancela el Runnable,
+ *   compila un LinearGradient inmutable y no realiza repintados en GPU.
+ * - Modo música (30 FPS): throttled a 33 ms para suavidad sin sobrecargar el Choreographer.
+ * - Tablas trigonométricas precalculadas en init (0 alocaciones en onDraw).
+ * - Cero alocaciones de arrays en buildShader() gracias a arrays pre-alocados.
  */
 class AnimatedGradientView @JvmOverloads constructor(
     context: Context,
@@ -73,6 +46,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         private const val NORMAL_DURACION_MS = 30_000L
         private const val NORMAL_MID_STOP = 0.65f
         private const val MUSIC_PANEL_MID_STOP = 0.34f
+        private const val MUSIC_PANEL_THROTTLE_MS = 33L  // ~30 FPS: rotación suave de tarjeta de música
     }
 
     private val sinTable = FloatArray(TABLE_SIZE)
@@ -95,6 +69,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     private val shaderMatrix = Matrix()
 
     private lateinit var gradientColors: IntArray
+    private val staticGradientColors = IntArray(2)
     private val gradientPositions = floatArrayOf(0f, 0.65f, 1f)
     private var animadorActivo  = false
     private var canvasMode = false
@@ -132,7 +107,14 @@ class AnimatedGradientView @JvmOverloads constructor(
             invalidate()
         }
 
-        postDelayed(animRunnable, if (canvasMode) canvasThrottleMs else NORMAL_THROTTLE_MS)
+        if (animadorActivo && !staticPresentation) {
+            val throttle = when {
+                musicPanelPresentation -> MUSIC_PANEL_THROTTLE_MS
+                canvasMode -> canvasThrottleMs
+                else -> NORMAL_THROTTLE_MS
+            }
+            postDelayed(animRunnable, throttle)
+        }
     }
 
     init {
@@ -150,6 +132,8 @@ class AnimatedGradientView @JvmOverloads constructor(
             colorFondo,
             ThemeManager.dimColor(colorFondo, 0.2f)
         )
+        staticGradientColors[0] = colorPrincipal
+        staticGradientColors[1] = colorFondo
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -212,6 +196,8 @@ class AnimatedGradientView @JvmOverloads constructor(
     private fun updateEffectiveColors() {
         colorPrincipal = effectiveColor(sourcePrincipal)
         colorFondo = effectiveColor(sourceFondo)
+        staticGradientColors[0] = colorPrincipal
+        staticGradientColors[1] = colorFondo
         gradientColors[0] = colorPrincipal
         gradientColors[1] = colorFondo
         gradientColors[2] = ThemeManager.dimColor(colorFondo, if (canvasMode) canvasDimFactor else 0.2f)
@@ -235,9 +221,9 @@ class AnimatedGradientView @JvmOverloads constructor(
     }
 
     fun setCanvasIntensity(mode: String) {
-        val normalized = when (mode.lowercase()) {
-            "soft" -> "soft"
-            "high" -> "high"
+        val normalized = when {
+            mode.equals("soft", ignoreCase = true) -> "soft"
+            mode.equals("high", ignoreCase = true) -> "high"
             else -> "medium"
         }
         if (normalized == canvasIntensity) return
@@ -342,16 +328,18 @@ class AnimatedGradientView @JvmOverloads constructor(
         }
 
         if (matrizSucia) {
-            val amp = if (canvasMode) canvasAmpBase + canvasPulse * canvasAmpRange else 1f
             if (staticPresentation) {
                 shaderMatrix.reset()
-            } else if (musicPanelPresentation) {
-                val angle = sinTable[indiceTabla] * if (canvasMode) 4.5f * amp else 2.5f
-                shaderMatrix.setRotate(angle, cx0, cy0)
             } else {
-                val cx = cx0 + cosTable[indiceTabla] * oscX * amp
-                val cy = cy0 + sinTable[indiceTabla] * oscY * amp
-                shaderMatrix.setTranslate(cx, cy)
+                val amp = if (canvasMode) canvasAmpBase + canvasPulse * canvasAmpRange else 1f
+                if (musicPanelPresentation) {
+                    val angle = sinTable[indiceTabla] * if (canvasMode) 4.5f * amp else 2.5f
+                    shaderMatrix.setRotate(angle, cx0, cy0)
+                } else {
+                    val cx = cx0 + cosTable[indiceTabla] * oscX * amp
+                    val cy = cy0 + sinTable[indiceTabla] * oscY * amp
+                    shaderMatrix.setTranslate(cx, cy)
+                }
             }
             shader.setLocalMatrix(shaderMatrix)   // referencia directa, sin null-check inline
             matrizSucia = false
@@ -389,7 +377,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     private fun buildShader() {
         if (radio <= 0f) return
         val newShader = if (staticPresentation) {
-            LinearGradient(0f, 0f, anchura, altura, intArrayOf(colorPrincipal, colorFondo), null, Shader.TileMode.CLAMP)
+            LinearGradient(0f, 0f, anchura, altura, staticGradientColors, null, Shader.TileMode.CLAMP)
         } else if (musicPanelPresentation) {
             LinearGradient(
                 0f,

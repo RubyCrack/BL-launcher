@@ -23,7 +23,8 @@ class HomePerformanceDashboardRenderingTest {
     private class Fixture(val binding: ActivityHomePerformanceBinding) {
         val views = HomeViews()
         val trip = TripComputer()
-        val controller = HomePerformanceDashboardController(binding, views, trip)
+        var consumption: com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading? = null
+        val controller = HomePerformanceDashboardController(binding, views, trip, resolveConsumption = { consumption })
         init { controller.bindShell(); controller.bindTripReset() }
     }
     private fun fixture(): Fixture {
@@ -107,6 +108,20 @@ class HomePerformanceDashboardRenderingTest {
         f.controller.renderThermalStatus("NORMAL", false)
         assertEquals("NORMAL", f.binding.txtThermalStatusPerf.text.toString())
         assertEquals(Color.parseColor("#66FFFFFF"), f.binding.txtThermalStatusPerf.currentTextColor)
+    }
+
+    @Test fun canonicalConsumptionExpiresOnTripTickEvenWithAnOldRawFuelValue() = instrumentation.runOnMainSync {
+        val f = fixture()
+        f.consumption = com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading(
+            6f, com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource.TORQUE
+        )
+        val state = TelemetryUiState(rawState = com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.CarState(instantConsumption = 99f))
+        f.controller.renderTelemetry(state, 1_000L)
+        assertTrue(f.binding.txtInstConsPerf.text.toString().contains("6"))
+        assertFalse(f.binding.txtInstConsPerf.text.toString().contains("99"))
+        f.consumption = null
+        f.controller.onTripTick(null, null, 7_000L)
+        assertEquals("--", f.binding.txtInstConsPerf.text.toString())
     }
 
     private class TextWrites(view: TextView) : TextWatcher {

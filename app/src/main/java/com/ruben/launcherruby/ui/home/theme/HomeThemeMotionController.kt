@@ -206,6 +206,9 @@ internal class AndroidHomeThemeMotionPort(
             profilePrefs.getString(Prefs.Key.MUSIC_BACKGROUND_STYLE, Prefs.Default.MUSIC_BACKGROUND_STYLE)
         ))
         views.musicAnimatedBackground?.setMaxColorChannel(76)
+        views.animatedBackground
+            ?.takeIf { it !== views.musicAnimatedBackground }
+            ?.setStaticPresentation(true)
         ThemeManager.applyTheme(
             theme,
             views.animatedBackground,

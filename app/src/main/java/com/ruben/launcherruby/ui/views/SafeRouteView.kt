@@ -103,6 +103,13 @@ class SafeRouteView @JvmOverloads constructor(
         isFocusable = true
     }
 
+    override fun performClick(): Boolean {
+        val handled = super.performClick()
+        if (!badgeScopedLogToggle) return handled
+        onLogBadgeClick?.invoke()
+        return true
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val bounds = SafeRouteBadgeBounds.resolve(
             width.toFloat(), height.toFloat(), density, compact,
@@ -123,7 +130,6 @@ class SafeRouteView @JvmOverloads constructor(
                     val wasDown = downInBadge
                     downInBadge = false
                     if (wasDown && hit) {
-                        onLogBadgeClick?.invoke()
                         performClick()
                         return true
                     }

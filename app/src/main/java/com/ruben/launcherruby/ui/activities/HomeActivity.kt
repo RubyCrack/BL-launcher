@@ -1754,7 +1754,8 @@ class HomeActivity : AppCompatActivity() {
             is Binding.Performance -> {
                 val b = u.b
                 HomePerformanceDashboardController(b, views, tripComputer,
-                    renderCruiseWeather = { cruisePanel?.onWeatherUi(it) }).also {
+                    renderCruiseWeather = { cruisePanel?.onWeatherUi(it) },
+                    resolveConsumption = { viewModel.carManager.resolvedInstantConsumption(it).reading }).also {
                     it.bindShell()
                     it.bindTripReset()
                     cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(
