@@ -294,6 +294,7 @@ class MusicManager(
     // crear un CoroutineScope huérfano por cada callback de metadatos.
     private var metaDebounceJob: Job? = null
     private var debounceJob: Job?     = null
+    private var optimisticRollbackJob: Job? = null
 
     // FIX-C2: profilePrefs ahora es parámetro del constructor (ver firma de clase).
     private val publicationLock = Any()
@@ -506,6 +507,8 @@ class MusicManager(
         metaDebounceJob = null
         debounceJob?.cancel()
         debounceJob = null
+        optimisticRollbackJob?.cancel()
+        optimisticRollbackJob = null
         autoResumeWaitController.clear()
         packageMetadataResolver.clear()
         nativeSourceCoordinator.stop()
@@ -573,6 +576,10 @@ class MusicManager(
         val mostrado = optimisticPlayPause.resolveDisplayedPlaying(
             state.reproduciendo, SystemClock.elapsedRealtime()
         )
+        if (mostrado == state.reproduciendo) {
+            optimisticRollbackJob?.cancel()
+            optimisticRollbackJob = null
+        }
         return if (mostrado == state.reproduciendo) state else state.copy(reproduciendo = mostrado)
     }
 
@@ -589,8 +596,9 @@ class MusicManager(
      * quedaría mintiendo. Pasada la ventana se re-resuelve (la política ya habrá vencido).
      */
     private fun programarRollbackOptimista() {
+        optimisticRollbackJob?.cancel()
         val generation = lifecycleGeneration.get()
-        scope.launch {
+        optimisticRollbackJob = scope.launch {
             kotlinx.coroutines.delay(OptimisticPlayPausePolicy.WINDOW_MS + ROLLBACK_SLACK_MS)
             synchronized(publicationLock) {
                 if (generation != lifecycleGeneration.get()) return@launch
@@ -815,6 +823,8 @@ class MusicManager(
         synchronized(publicationLock) {
             playbackContextRevision++
             optimisticPlayPause.reset()
+            optimisticRollbackJob?.cancel()
+            optimisticRollbackJob = null
             albumArt.reset()
         }
         nextTrackPublicationCache.clear()
@@ -967,7 +977,7 @@ class MusicManager(
         val albumArtistRaw = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
         val btSnapshot = JancarBluetoothClient.snapshot.value
         val c = compatController
-        val actions = c?.playbackState?.actions ?: 0L
+        val actions = c?.playbackState?.actions ?: playbackState?.actions ?: 0L
         val snapshot = playbackSnapshotResolver.resolve(
             MusicPlaybackSnapshotResolver.Input(
                 sourceInput = sourceInput(ctrl.packageName),
@@ -994,8 +1004,10 @@ class MusicManager(
                 nowMs = SystemClock.elapsedRealtime()
             )
         )
-        val caratulaRaw = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val caratulaRaw = runCatching {
+            meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        }.getOrNull()
         synchronized(publicationLock) {
             if (generation != lifecycleGeneration.get()) return
             publicarEstadoControlador(generation, ctrl, perfil, snapshot, caratulaRaw,
