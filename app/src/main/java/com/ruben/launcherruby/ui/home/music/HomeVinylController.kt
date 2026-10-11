@@ -297,7 +297,7 @@ class HomeVinylController(
 
     private fun exponentialCurve(progress: Double): Double {
         val t = progress.coerceIn(0.0, 1.0)
-        return (1.0 - exp(-EXPONENTIAL_STRENGTH * t)) / (1.0 - exp(-EXPONENTIAL_STRENGTH))
+        return (1.0 - exp(-EXPONENTIAL_STRENGTH * t)) * EXP_FACTOR
     }
 
     private fun setTargetSpeed(speed: Float) { vinylTargetSpeed = speed.coerceIn(NORMAL_SPEED, MAX_SPEED) }
@@ -310,6 +310,7 @@ class HomeVinylController(
         const val SMOOTHING_60_FPS = 0.18f
         const val BASE_FRAME_MS = 16.6667f
         const val EXPONENTIAL_STRENGTH = 2.4
+        private val EXP_FACTOR = 1.0 / (1.0 - exp(-EXPONENTIAL_STRENGTH))
         const val SPIN_UP_WINDOW_MS = 10_000L
         const val HANDOFF_HOLD_MS = 3_000L
         const val HANDOFF_RECENT_MS = 7_000L
@@ -324,7 +325,17 @@ internal class AndroidHomeVinylPort(
     private val scope: LifecycleCoroutineScope,
     private val cardProvider: () -> MaterialCardView?
 ) : HomeVinylPort {
-    override fun card(): HomeVinylCard? = cardProvider()?.let(::AndroidHomeVinylCard)
+    private var cachedCard: AndroidHomeVinylCard? = null
+    private var lastCardView: MaterialCardView? = null
+
+    override fun card(): HomeVinylCard? {
+        val view = cardProvider() ?: return null
+        if (view !== lastCardView || cachedCard == null) {
+            lastCardView = view
+            cachedCard = AndroidHomeVinylCard(view)
+        }
+        return cachedCard
+    }
 
     override fun observeRenderingVisibility(onChanged: (Boolean) -> Unit): HomeVinylWork {
         val card = cardProvider() ?: return object : HomeVinylWork { override fun cancel() = Unit }
@@ -364,7 +375,7 @@ private class VinylVisibilityWork(
     private val card: View,
     private val onChanged: (Boolean) -> Unit
 ) : HomeVinylWork, View.OnAttachStateChangeListener,
-    ViewTreeObserver.OnGlobalLayoutListener, ViewTreeObserver.OnPreDrawListener {
+    ViewTreeObserver.OnGlobalLayoutListener {
     private var canceled = false
     private var observer: ViewTreeObserver? = null
     private var lastVisible = renderingVisible()
@@ -384,13 +395,11 @@ private class VinylVisibilityWork(
         detachObserver()
         observer = current
         current.addOnGlobalLayoutListener(this)
-        current.addOnPreDrawListener(this)
     }
 
     private fun detachObserver() {
         observer?.takeIf { it.isAlive }?.let {
             it.removeOnGlobalLayoutListener(this)
-            it.removeOnPreDrawListener(this)
         }
         observer = null
     }
@@ -403,7 +412,6 @@ private class VinylVisibilityWork(
     }
 
     override fun onGlobalLayout() = updateVisibility()
-    override fun onPreDraw(): Boolean { updateVisibility(); return true }
     override fun onViewAttachedToWindow(view: View) { attachObserver(); updateVisibility() }
     override fun onViewDetachedFromWindow(view: View) { detachObserver(); updateVisibility(false) }
 
