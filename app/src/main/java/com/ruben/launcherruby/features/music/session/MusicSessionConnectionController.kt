@@ -79,7 +79,7 @@ internal class MusicSessionConnectionController(
 
         try {
             manager.addOnActiveSessionsChangedListener(listener, notificationListenerComponent, mainHandler)
-            connect(manager.getActiveSessions(notificationListenerComponent))
+            connect(manager.getActiveSessions(notificationListenerComponent).orEmpty())
             isStarted = true
         } catch (e: SecurityException) {
             stop()
@@ -149,10 +149,10 @@ internal class MusicSessionConnectionController(
         next?.let { controller ->
             val lease = callbackLeaseGate.claim(controller.sessionToken)
             mediaCallback = mediaCallback(controller, lease).also { callback ->
-                controller.registerCallback(callback, mainHandler)
+                runCatching { controller.registerCallback(callback, mainHandler) }
             }
             compatCallback = compatCallback(controller, lease).also { callback ->
-                compatController?.registerCallback(callback, mainHandler)
+                runCatching { compatController?.registerCallback(callback, mainHandler) }
             }
         }
         onControllerChanged(next)
@@ -173,8 +173,13 @@ internal class MusicSessionConnectionController(
         candidates.forEach { controller ->
             if (controller.sessionToken != selectedToken && controller.sessionToken !in candidateCallbacks) {
                 val observed = CandidateCallback(controller)
-                candidateCallbacks[controller.sessionToken] = observed
-                controller.registerCallback(observed, mainHandler)
+                val registered = runCatching {
+                    controller.registerCallback(observed, mainHandler)
+                    true
+                }.getOrDefault(false)
+                if (registered) {
+                    candidateCallbacks[controller.sessionToken] = observed
+                }
             }
         }
     }

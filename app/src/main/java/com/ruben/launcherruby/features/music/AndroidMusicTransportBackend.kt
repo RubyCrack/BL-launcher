@@ -28,35 +28,52 @@ internal class AndroidMusicTransportBackend(
         get() = compatController()?.repeatMode
 
     override val supportsSeek: Boolean?
-        get() = compatController()?.let { controller ->
-            val actions = controller.playbackState?.actions ?: 0L
-            actions and PlaybackStateCompat.ACTION_SEEK_TO != 0L
+        get() {
+            val actions = compatController()?.playbackState?.actions
+                ?: activeController()?.playbackState?.actions
+                ?: return null
+            return actions and PlaybackStateCompat.ACTION_SEEK_TO != 0L
         }
 
     override fun togglePlayPause(targetPlaying: () -> Boolean): Boolean {
         val controller = activeController() ?: return false
-        if (targetPlaying()) {
-            controller.transportControls.play()
-        } else {
-            controller.transportControls.pause()
-        }
-        return true
+        return runCatching {
+            if (targetPlaying()) {
+                controller.transportControls.play()
+            } else {
+                controller.transportControls.pause()
+            }
+            true
+        }.getOrDefault(false)
     }
 
-    override fun skipToNext() { activeController()?.transportControls?.skipToNext() }
+    override fun skipToNext() {
+        runCatching {
+            activeController()?.transportControls?.skipToNext()
+                ?: compatController()?.transportControls?.skipToNext()
+        }
+    }
 
-    override fun skipToPrevious() { activeController()?.transportControls?.skipToPrevious() }
+    override fun skipToPrevious() {
+        runCatching {
+            activeController()?.transportControls?.skipToPrevious()
+                ?: compatController()?.transportControls?.skipToPrevious()
+        }
+    }
 
     override fun setShuffleMode(mode: Int) {
-        compatController()?.transportControls?.setShuffleMode(mode)
+        runCatching { compatController()?.transportControls?.setShuffleMode(mode) }
     }
 
     override fun setRepeatMode(mode: Int) {
-        compatController()?.transportControls?.setRepeatMode(mode)
+        runCatching { compatController()?.transportControls?.setRepeatMode(mode) }
     }
 
     override fun seekTo(positionMs: Long) {
-        compatController()?.transportControls?.seekTo(positionMs)
+        runCatching {
+            compatController()?.transportControls?.seekTo(positionMs)
+                ?: activeController()?.transportControls?.seekTo(positionMs)
+        }
     }
 
     override fun seekNativeRadio(forward: Boolean) {
