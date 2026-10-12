@@ -3,6 +3,7 @@ package com.ruben.launcherruby.features.maps.location
 import com.ruben.launcherruby.features.maps.location.LocationFusionEngine.Source
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -23,7 +24,7 @@ class LocationFusionEngineTest {
         bearing: Float? = 0f
     ): LocationFusionEngine {
         val e = LocationFusionEngine(cfg)
-        e.onVehicleSpeed(13.89f, valid = true, nowMs = nowMs) // ~50 km/h, "moving"
+        e.onVehicleSpeed(13.89f, valid = true) // ~50 km/h, "moving"
         val fix = e.onGpsFix(baseLat, baseLng, 5f, bearing, bearing != null, nowMs)
         assertNotNull(fix)
         assertEquals(Source.GPS_RAW, fix!!.source)
@@ -35,7 +36,7 @@ class LocationFusionEngineTest {
     fun t1_straightLineDeadReckoning() {
         val e = engineWithFirstFix()
         val speed = 13.89f // 50 km/h
-        val fix = e.predict(speed, null, 0L, reverse = false, nowMs = 3_000L)!!
+        val fix = e.predict(SpeedSample(speed, SpeedSource.CAN, sampledAtMs = 3_000L), null, 0L, reverse = false, nowMs = 3_000L)!!
         assertEquals(Source.DEAD_RECKONED, fix.source)
         val expectedDLat = (speed * 2.0) / 111_320.0 // hacia el Norte: todo a lat
         assertEquals(baseLat + expectedDLat, fix.lat, 1e-6)
@@ -46,7 +47,7 @@ class LocationFusionEngineTest {
     @Test
     fun t2_impossibleJumpIsVetoed() {
         val e = engineWithFirstFix()
-        e.onVehicleSpeed(11.1f, valid = true, nowMs = 1_500L) // 40 km/h
+        e.onVehicleSpeed(11.1f, valid = true) // 40 km/h
         // 300 m al Norte ≈ 0.002695° lat, 1 s después. Plausible ≈ 11.1*1.5 + 5 + 8 ≈ 30 m.
         val jumpLat = baseLat + 300.0 / 111_320.0
         val fix = e.onGpsFix(jumpLat, baseLng, 5f, null, false, 2_000L)!!
@@ -78,7 +79,7 @@ class LocationFusionEngineTest {
         var last: LocationFusionEngine.Fix? = null
         repeat(32) { // 8 s a 4 Hz
             now += 250L
-            last = e.predict(13.89f, null, 0L, reverse = false, nowMs = now)
+            last = e.predict(SpeedSample(13.89f, SpeedSource.CAN, sampledAtMs = now), null, 0L, reverse = false, nowMs = now)
         }
         assertEquals(Source.DEAD_RECKONED, last!!.source)
         val relock = e.onGpsFix(last!!.lat, last!!.lng, 5f, 0f, true, now + 250L)!!
@@ -89,7 +90,7 @@ class LocationFusionEngineTest {
     @Test
     fun t5_boundedWindowHold() {
         val e = engineWithFirstFix()
-        val fix = e.predict(13.89f, null, 0L, reverse = false, nowMs = 1_000L + 12_001L)!!
+        val fix = e.predict(SpeedSample(13.89f, SpeedSource.CAN, sampledAtMs = 1_000L + 12_001L), null, 0L, reverse = false, nowMs = 1_000L + 12_001L)!!
         assertEquals(Source.HOLD, fix.source)
         assertEquals(baseLat, fix.lat, 1e-9)
         assertEquals(baseLng, fix.lng, 1e-9)
@@ -99,7 +100,7 @@ class LocationFusionEngineTest {
     @Test
     fun t6_reverseIsHold() {
         val e = engineWithFirstFix()
-        val fix = e.predict(5f, 30f, 0L, reverse = true, nowMs = 2_000L)!!
+        val fix = e.predict(SpeedSample(5f, SpeedSource.CAN, sampledAtMs = 2_000L), 30f, 0L, reverse = true, nowMs = 2_000L)!!
         assertEquals(Source.HOLD, fix.source)
         assertEquals(baseLat, fix.lat, 1e-9)
         assertEquals(baseLng, fix.lng, 1e-9)
@@ -112,7 +113,7 @@ class LocationFusionEngineTest {
         var now = 1_000L
         repeat(10) {
             now += 250L
-            val fix = e.predict(0f, null, 0L, reverse = false, nowMs = now)!!
+            val fix = e.predict(SpeedSample(0f, SpeedSource.CAN, sampledAtMs = now), null, 0L, reverse = false, nowMs = now)!!
             assertEquals(Source.HOLD, fix.source)
             assertEquals(baseLat, fix.lat, 1e-9)
             assertEquals(baseLng, fix.lng, 1e-9)
@@ -136,7 +137,7 @@ class LocationFusionEngineTest {
         var headingR = 0f
         repeat(8) { // 2 s
             now += 250L
-            headingR = right.predict(speed, steering, 0L, false, now)!!.headingDeg
+            headingR = right.predict(SpeedSample(speed, SpeedSource.CAN, sampledAtMs = now), steering, 0L, false, now)!!.headingDeg
         }
         val expectedTotal = expectedPerTick * 8
         assertEquals(expectedTotal, headingR.toDouble(), expectedTotal * 0.05 + 0.1)
@@ -146,7 +147,7 @@ class LocationFusionEngineTest {
         var headingL = 0f
         repeat(8) {
             now += 250L
-            headingL = left.predict(speed, -steering, 0L, false, now)!!.headingDeg
+            headingL = left.predict(SpeedSample(speed, SpeedSource.CAN, sampledAtMs = now), -steering, 0L, false, now)!!.headingDeg
         }
         // headingL envuelto a [0,360): el giro a izquierda acaba cerca de 360 - expectedTotal
         val deltaL = if (headingL > 180f) headingL - 360f else headingL
@@ -157,7 +158,7 @@ class LocationFusionEngineTest {
     @Test
     fun t9_nullSteeringHoldsHeading() {
         val e = engineWithFirstFix(bearing = 45f)
-        val fix = e.predict(13.89f, null, 0L, reverse = false, nowMs = 2_000L)!!
+        val fix = e.predict(SpeedSample(13.89f, SpeedSource.CAN, sampledAtMs = 2_000L), null, 0L, reverse = false, nowMs = 2_000L)!!
         assertEquals(45f, fix.headingDeg, 1e-4f)
     }
 
@@ -166,11 +167,11 @@ class LocationFusionEngineTest {
     fun t10_clockJumpZeroDisplacement() {
         val e = engineWithFirstFix()
         // Salto hacia atrás
-        val back = e.predict(13.89f, null, 0L, reverse = false, nowMs = 500L)!!
+        val back = e.predict(SpeedSample(13.89f, SpeedSource.CAN, sampledAtMs = 500L), null, 0L, reverse = false, nowMs = 500L)!!
         assertEquals(Source.HOLD, back.source)
         assertEquals(baseLat, back.lat, 1e-9)
         // Tick duplicado (dt = 0)
-        val dup = e.predict(13.89f, null, 0L, reverse = false, nowMs = 500L)!!
+        val dup = e.predict(SpeedSample(13.89f, SpeedSource.CAN, sampledAtMs = 500L), null, 0L, reverse = false, nowMs = 500L)!!
         assertEquals(baseLat, dup.lat, 1e-9)
         assertEquals(baseLng, dup.lng, 1e-9)
     }
@@ -179,7 +180,7 @@ class LocationFusionEngineTest {
     @Test
     fun t11_staleSteeringNotIntegrated() {
         val e = engineWithFirstFix(bearing = 90f)
-        val fix = e.predict(13.89f, 200f, steeringSampleAgeMs = 800L, reverse = false, nowMs = 2_000L)!!
+        val fix = e.predict(SpeedSample(13.89f, SpeedSource.CAN, sampledAtMs = 2_000L), 200f, steeringSampleAgeMs = 800L, reverse = false, nowMs = 2_000L)!!
         assertEquals(90f, fix.headingDeg, 1e-4f)
     }
 
@@ -191,7 +192,7 @@ class LocationFusionEngineTest {
         val e = engineWithFirstFix(cfg)
         val speed = 33.3f // 120 km/h
         val dt = 0.5
-        val fix = e.predict(speed, 200f, 0L, reverse = false, nowMs = 1_500L)!!
+        val fix = e.predict(SpeedSample(speed, SpeedSource.CAN, sampledAtMs = 1_500L), 200f, 0L, reverse = false, nowMs = 1_500L)!!
         val yawRateMax = (cfg.maxLateralAccelG * 9.81) / speed
         val maxDeltaDeg = Math.toDegrees(yawRateMax.toDouble() * dt)
         val delta = abs(fix.headingDeg.toDouble())
@@ -210,18 +211,18 @@ class LocationFusionEngineTest {
     fun t13_badFirstFixIsNotAnchored() {
         val cfg = LocationFusionEngine.Config()
         val e = LocationFusionEngine(cfg)
-        e.onVehicleSpeed(13.89f, valid = true, nowMs = 1_000L)
+        e.onVehicleSpeed(13.89f, valid = true)
 
         // accuracy 80 m > techo 50 m → rechazado, sin estado.
         val bad = e.onGpsFix(baseLat, baseLng, 80f, 0f, true, 1_000L)
         org.junit.Assert.assertNull(bad)
-        org.junit.Assert.assertNull(e.predict(13.89f, null, 0L, reverse = false, nowMs = 1_250L))
+        org.junit.Assert.assertNull(e.predict(SpeedSample(13.89f, SpeedSource.CAN, sampledAtMs = 1_250L), null, 0L, reverse = false, nowMs = 1_250L))
 
         // Llega un fix bueno → ahora sí ancla (GPS_RAW) y predict empieza a moverse.
         val good = e.onGpsFix(baseLat, baseLng, 5f, 0f, true, 1_500L)
         assertNotNull(good)
         assertEquals(Source.GPS_RAW, good!!.source)
-        assertEquals(Source.DEAD_RECKONED, e.predict(13.89f, null, 0L, reverse = false, nowMs = 1_750L)!!.source)
+        assertEquals(Source.DEAD_RECKONED, e.predict(SpeedSample(13.89f, SpeedSource.CAN, sampledAtMs = 1_750L), null, 0L, reverse = false, nowMs = 1_750L)!!.source)
     }
 
     // T14 (Fase P2, fuente GPS). Simula el escenario real de esta head unit: fixes GPS a
@@ -236,14 +237,14 @@ class LocationFusionEngineTest {
         val e = LocationFusionEngine()
 
         // Fix 1 en t=1000 ms, rumbo Norte. La velocidad se inyecta como si viniera del GPS.
-        e.onVehicleSpeed(speed, valid = true, nowMs = 1_000L)
+        e.onVehicleSpeed(speed, valid = true)
         assertNotNull(e.onGpsFix(baseLat, baseLng, 5f, 0f, true, 1_000L))
 
         // Ticker P2 a 10 Hz durante el hueco de 1 s (t=1100..1900).
         var lastLat = baseLat
         var moves = 0
         for (t in 1_100L..1_900L step 100L) {
-            val p = e.predict(speed, null, 0L, reverse = false, nowMs = t)!!
+            val p = e.predict(SpeedSample(speed, SpeedSource.GPS, sampledAtMs = 1_000L), null, 0L, reverse = false, nowMs = t)!!
             assertEquals(Source.DEAD_RECKONED, p.source)
             if (p.lat > lastLat) moves++          // (a) avanza hacia el Norte en cada tick
             lastLat = p.lat
@@ -251,7 +252,7 @@ class LocationFusionEngineTest {
         assertEquals("cada tick debe avanzar el punto", 9, moves)
 
         // Posición predicha justo antes del fix 2.
-        val predicted = e.predict(speed, null, 0L, reverse = false, nowMs = 2_000L)!!
+        val predicted = e.predict(SpeedSample(speed, SpeedSource.GPS, sampledAtMs = 1_000L), null, 0L, reverse = false, nowMs = 2_000L)!!
 
         // Fix 2 real ~1 s al Norte (donde el coche realmente está).
         val fix2Lat = baseLat + (speed * 1.0) / 111_320.0
@@ -270,13 +271,13 @@ class LocationFusionEngineTest {
         val speed = 13.89f
         val fix2Lat = baseLat + (speed * 1.0) / 111_320.0 // ~14 m al Norte, fix plausible
         val e = LocationFusionEngine()
-        e.onVehicleSpeed(speed, valid = true, nowMs = 1_000L)
+        e.onVehicleSpeed(speed, valid = true)
 
         // Fix 1: Norte.
         assertNotNull(e.onGpsFix(baseLat, baseLng, 5f, 0f, true, 1_000L))
         // Ticker P2 a 10 Hz durante el hueco de 1 s (pisa lastNowMs en cada tick).
         for (t in 1_100L..1_900L step 100L) {
-            e.predict(speed, null, 0L, reverse = false, nowMs = t)
+            e.predict(SpeedSample(speed, SpeedSource.GPS, sampledAtMs = 1_000L), null, 0L, reverse = false, nowMs = t)
         }
         // Fix 2: 1 s después, rumbo girado a 10° (giro derecha de 10°/s real).
         val turn = e.onGpsFix(fix2Lat, baseLng, 5f, 10f, true, 2_000L)!!
@@ -284,7 +285,7 @@ class LocationFusionEngineTest {
 
         // Predicción a 100 ms del fix. yaw correcto ≈ 10°/s, EMA(0.4) → 4°/s → Δ ≈ 0.4° por 0.1 s.
         // Con el bug (dt 100 ms → 100°/s, EMA 40°/s, saturado al clamp ~16°/s) el Δ sería ~1.6°.
-        val p = e.predict(speed, null, 0L, reverse = false, nowMs = 2_100L)!!
+        val p = e.predict(SpeedSample(speed, SpeedSource.GPS, sampledAtMs = 2_000L), null, 0L, reverse = false, nowMs = 2_100L)!!
         assertEquals(Source.DEAD_RECKONED, p.source)
         val delta = p.headingDeg - 10f
         assertTrue("delta=$delta debería ser ~0.4° (no saturado por dt erróneo)", delta in 0.1f..0.8f)
@@ -296,13 +297,13 @@ class LocationFusionEngineTest {
         val speed = 13.89f
         val fix2Lat = baseLat + (speed * 1.0) / 111_320.0
         val e = LocationFusionEngine()
-        e.onVehicleSpeed(speed, valid = true, nowMs = 1_000L)
+        e.onVehicleSpeed(speed, valid = true)
         assertNotNull(e.onGpsFix(baseLat, baseLng, 5f, 0f, true, 1_000L))
         for (t in 1_100L..1_900L step 100L) {
-            e.predict(speed, null, 0L, reverse = false, nowMs = t)
+            e.predict(SpeedSample(speed, SpeedSource.GPS, sampledAtMs = 1_000L), null, 0L, reverse = false, nowMs = t)
         }
         e.onGpsFix(fix2Lat, baseLng, 5f, 350f, true, 2_000L) // −10° en 1 s
-        val p = e.predict(speed, null, 0L, reverse = false, nowMs = 2_100L)!!
+        val p = e.predict(SpeedSample(speed, SpeedSource.GPS, sampledAtMs = 2_000L), null, 0L, reverse = false, nowMs = 2_100L)!!
         val deltaL = if (p.headingDeg > 180f) p.headingDeg - 360f else p.headingDeg
         // 350° de bearing + arco izq → algo por debajo de 350 (≈ −10.4° respecto a Norte).
         assertTrue("deltaL=$deltaL debería ser < −10° (arco izquierda)", deltaL < -10f && deltaL > -10.8f)
@@ -313,7 +314,7 @@ class LocationFusionEngineTest {
     @Test
     fun t16_noTurnHistoryKeepsStraight() {
         val e = engineWithFirstFix(bearing = 30f)
-        val fix = e.predict(13.89f, null, 0L, reverse = false, nowMs = 2_000L)!!
+        val fix = e.predict(SpeedSample(13.89f, SpeedSource.CAN, sampledAtMs = 2_000L), null, 0L, reverse = false, nowMs = 2_000L)!!
         assertEquals(30f, fix.headingDeg, 1e-4f)
     }
 
@@ -559,5 +560,84 @@ class LocationFusionEngineTest {
 
         assertEquals(Source.HOLD, prediction.source)
         assertEquals(FusionState.NO_POSITION, prediction.state)
+    }
+
+    @Test
+    fun oldFirstFixCannotAnchorPositionButNewMeasurementCan() {
+        val e = LocationFusionEngine()
+        assertNull(e.onGpsFix(baseLat, baseLng, 5f, 0f, true, 50_000L, sampledAtMs = 1_000L))
+        assertNull(e.predict(SpeedSample(10f, SpeedSource.CAN, 50_100L), null, 0L, false, 50_100L))
+
+        val fresh = e.onGpsFix(baseLat, baseLng, 5f, 0f, true, 50_200L)!!
+        assertEquals(Source.GPS_RAW, fresh.source)
+    }
+
+    @Test
+    fun newerButExpiredMeasurementNeitherMovesNorRenewsReliableWindow() {
+        val e = engineWithFirstFix()
+        val rejected = e.onGpsFix(baseLat + 0.001, baseLng, 5f, 180f, true,
+            nowMs = 50_000L, sampledAtMs = 2_000L)!!
+        assertEquals(Source.HOLD, rejected.source)
+        assertEquals(baseLat, rejected.lat, 0.0)
+        assertEquals(0f, rejected.headingDeg, 0f)
+
+        val prediction = e.predict(SpeedSample(10f, SpeedSource.CAN, 50_100L), null, 0L, false, 50_100L)!!
+        assertEquals(Source.HOLD, prediction.source)
+    }
+
+    @Test
+    fun rejectedDuplicateDoesNotConsumePredictionTime() {
+        val e = engineWithFirstFix()
+        val rejected = e.onGpsFix(baseLat + 0.001, baseLng, 5f, 180f, true,
+            nowMs = 1_500L, sampledAtMs = 1_000L)!!
+        assertEquals(Source.HOLD, rejected.source)
+
+        val prediction = e.predict(SpeedSample(10f, SpeedSource.CAN, 2_000L), null, 0L, false, 2_000L)!!
+        assertEquals(baseLat + 10.0 / 111_320.0, prediction.lat, 1e-9)
+    }
+
+    @Test
+    fun validZeroSpeedDoesNotTurnHeadingWithGpsJitter() {
+        val e = engineWithFirstFix(bearing = 90f)
+        e.onVehicleSpeed(0f, valid = true)
+        e.predict(SpeedSample(0f, SpeedSource.GPS, 1_000L), null, 0L, false, 1_900L)
+
+        val jitter = e.onGpsFix(baseLat + 1.0 / 111_320.0, baseLng, 5f, 180f, true, 2_000L)!!
+
+        assertEquals(90f, jitter.headingDeg, 0f)
+    }
+
+    @Test
+    fun missingSpeedInfersMovementFromGpsIntervalInsteadOfPredictionTick() {
+        val e = engineWithFirstFix(bearing = 90f)
+        e.onVehicleSpeed(null, valid = false)
+        e.predict(null, null, 0L, false, 1_900L)
+
+        val jitter = e.onGpsFix(baseLat + 0.2 / 111_320.0, baseLng, 5f, 180f, true, 2_000L)!!
+        assertEquals(90f, jitter.headingDeg, 0f)
+        val moving = e.onGpsFix(baseLat + 2.0 / 111_320.0, baseLng, 5f, 180f, true, 3_000L)!!
+        assertEquals(180f, moving.headingDeg, 0f)
+    }
+
+    @Test
+    fun resetDropsGpsAdmissionHistory() {
+        val e = engineWithFirstFix(nowMs = 10_000L)
+        e.reset()
+
+        val first = e.onGpsFix(baseLat, baseLng, 5f, 0f, true, 11_000L, sampledAtMs = 9_000L)!!
+
+        assertEquals(Source.GPS_RAW, first.source)
+    }
+
+    @Test
+    fun delayedDeliveryUsesMeasurementIntervalForGpsYaw() {
+        val e = engineWithFirstFix()
+        val fix = e.onGpsFix(baseLat + 14.0 / 111_320.0, baseLng, 5f, 10f, true,
+            nowMs = 3_000L, sampledAtMs = 2_000L)!!
+
+        val predicted = e.predict(SpeedSample(13.89f, SpeedSource.GPS, 2_000L), null, 0L, false, 3_100L)!!
+
+        assertEquals(10f, fix.headingDeg, 0f)
+        assertEquals(10.4f, predicted.headingDeg, 0.01f)
     }
 }

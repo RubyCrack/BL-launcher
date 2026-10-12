@@ -69,7 +69,7 @@ class HomeLocationStatusControllerContractTest {
         val source = File(
             "src/main/java/com/ruben/launcherruby/ui/home/map/HomeLocationStatusController.kt"
         ).readText()
-        val expiry = source.substringAfter("private fun onFreshLocationFix()")
+        val expiry = source.substringAfter("private fun onFreshLocationFix(sampledAtMs: Long)")
             .substringBefore("private fun cancelGpsFixExpiry()")
         val stop = source.substringAfter("fun stopGps()")
             .substringBefore("fun updateStatusIcons()")

@@ -32,6 +32,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.maps.location.GnssFixQuality
 import com.ruben.launcherruby.features.maps.location.GnssFixQualityResolver
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
+import com.ruben.launcherruby.features.maps.location.GpsFixAdmissionGate
 import com.ruben.launcherruby.features.maps.location.GpsIndicatorPolicy
 import com.ruben.launcherruby.features.maps.location.GpsIndicatorState
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -92,7 +93,15 @@ class HomeLocationStatusController(
     private val updateGnssQuality: (GnssFixQuality?) -> Unit,
     private val onFixExpired: () -> Unit,
     private val updateGnssSignal: (GnssSignalSnapshot) -> Unit = {},
-    private val updateHomeGpsStatus: (HomeGpsStatus) -> Unit = {}
+    private val updateHomeGpsStatus: (HomeGpsStatus) -> Unit = {},
+    private val registerGnss: (LocationManager, GnssStatus.Callback, Handler) -> Boolean =
+        { manager, callback, handler ->
+            try {
+                manager.registerGnssStatusCallback(callback, handler)
+            } catch (_: SecurityException) {
+                false
+            }
+        }
 ) {
     private var locationManager: LocationManager? = null
     private var locationListener: SafeLocationListener? = null
@@ -106,6 +115,7 @@ class HomeLocationStatusController(
     var speedSnapshot = GpsSpeedSnapshot(0L, -1)
         private set
     private var gnssCallback: SafeGnssStatusCallback? = null
+    private var gnssRegistrationAttempts = 0
     private val statusHandler = Handler(Looper.getMainLooper())
     private var gpsFixExpiryRunnable: Runnable? = null
     // Calidad de fix derivada del callback GNSS (WIN3). Escrita en el hilo del callback,
@@ -304,11 +314,14 @@ class HomeLocationStatusController(
      */
     @SuppressLint("MissingPermission")
     private fun registrarEstadoGnss(manager: LocationManager) {
-        if (gnssCallback != null) return
+        if (gnssCallback != null || gnssRegistrationAttempts >= 4) return
+        gnssRegistrationAttempts++
         val callback = SafeGnssStatusCallback(this)
-        gnssCallback = callback
-        runCatching {
-            manager.registerGnssStatusCallback(callback, statusHandler)
+        if (runCatching { registerGnss(manager, callback, statusHandler) }.getOrDefault(false)) {
+            gnssCallback = callback
+        } else {
+            callback.active = false
+            runCatching { manager.unregisterGnssStatusCallback(callback) }
         }
     }
 
@@ -325,6 +338,7 @@ class HomeLocationStatusController(
 
     private fun cleanupGpsResources() {
         gpsSessionActive = false
+        gnssRegistrationAttempts = 0
         providerSessionGeneration++
         unregisterProviderChangeReceiver()
         cancelGpsFixExpiry()
@@ -419,7 +433,7 @@ class HomeLocationStatusController(
         updateGpsSpeed(speedKmh)
     }
 
-    private fun onFreshLocationFix() {
+    private fun onFreshLocationFix(sampledAtMs: Long) {
         publishHomeGpsStatus(HomeGpsStatus.FRESH)
         updateStatusIconsIfNeeded()
         cancelGpsFixExpiry()
@@ -434,7 +448,8 @@ class HomeLocationStatusController(
             updateStatusIcons()
         }
         gpsFixExpiryRunnable = runnable
-        statusHandler.postDelayed(runnable, GPS_FIX_RECENT_MS + 1L)
+        val remainingMs = (GPS_FIX_RECENT_MS - (SystemClock.elapsedRealtime() - sampledAtMs)).coerceAtLeast(0L)
+        statusHandler.postDelayed(runnable, remainingMs + 1L)
     }
 
     private fun cancelGpsFixExpiry() {
@@ -455,6 +470,7 @@ class HomeLocationStatusController(
         controller: HomeLocationStatusController
     ) : LocationListener {
         private val controllerRef = java.lang.ref.WeakReference(controller)
+        private val fixAdmission = GpsFixAdmissionGate()
 
         // AUDIT Codex mapas #4: flag de inercia. stopGps() lo pone a false antes
         // de removeUpdates(); aunque la ROM no desregistre, este listener no actúa.
@@ -477,8 +493,11 @@ class HomeLocationStatusController(
             // las entregas. Gateado por la captura CAN: coste cero en operación normal.
             registrarFrecuenciaGps(location)
 
+            val sampledAtMs = location.elapsedRealtimeNanos / 1_000_000L
+            if (!fixAdmission.accepts(sampledAtMs, SystemClock.elapsedRealtime())) return
+            controller.locationManager?.let(controller::registrarEstadoGnss)
             LauncherEventBus.updateGps(location)
-            controller.onFreshLocationFix()
+            controller.onFreshLocationFix(sampledAtMs)
 
             val snapshot = GpsSpeedSnapshot.from(
                 speedMps = location.speed.takeIf { location.hasSpeed() },
@@ -602,7 +621,7 @@ class HomeLocationStatusController(
         private const val GPS_INTERVAL_MAX_MS = 10_000L
         private const val GPS_DISTANCE_MIN_M = 0f
         private const val GPS_DISTANCE_MAX_M = 50f
-        private const val GPS_FIX_RECENT_MS = 15_000L
+        private const val GPS_FIX_RECENT_MS = GpsFixAdmissionGate.MAX_FIX_AGE_MS
         private const val STATUS_ICONS_REFRESH_MS = 3_000L
         private val STATUS_DISABLED_COLOR = "#555555".toColorInt()
         private val BLUETOOTH_CONNECTED_COLOR = "#2196F3".toColorInt()

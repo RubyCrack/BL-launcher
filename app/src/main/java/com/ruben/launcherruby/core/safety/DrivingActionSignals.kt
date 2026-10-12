@@ -15,6 +15,7 @@ object DrivingActionSignals {
 
     fun updateGps(speedKmh: Int, sampledAtMs: Long) {
         if (speedKmh < 0 || sampledAtMs <= 0L) return
+        if (sampledAtMs <= (gps?.sampledAtMs ?: 0L)) return
         gps = SpeedSample(speedKmh, sampledAtMs)
     }
 

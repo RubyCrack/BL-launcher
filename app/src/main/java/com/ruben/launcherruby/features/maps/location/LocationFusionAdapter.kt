@@ -30,10 +30,11 @@ class LocationFusionAdapter(
     /** Velocidad CAN/OBD resuelta con el timestamp real de su última muestra. */
     private val vehicleSpeedSample: () -> SpeedSample?,
     /** True si el coche está en marcha atrás; el motor congela (HOLD) en vez de dead-reckon. */
-    private val isReverse: () -> Boolean = { false }
+    private val isReverse: () -> Boolean = { false },
+    private val elapsedRealtimeMs: () -> Long = SystemClock::elapsedRealtime
 ) {
     // Plantilla de metadatos (provider/time/accuracy) del último fix real, para
-    // construir los Location predichos entre fixes. Solo la posición se sobrescribe.
+    // construir las predicciones sin renovar la antigüedad de la muestra GPS.
     private var lastRealLocation: Location? = null
     // Última velocidad GPS conocida (m/s), usada como fuente del dead-reckoning
     // cuando el CAN no la entrega.
@@ -49,20 +50,19 @@ class LocationFusionAdapter(
      * mueva con un primer fix de mala precisión cuando la fusión está activa.
      */
     fun fuse(location: Location): Location? {
-        val nowMs = SystemClock.elapsedRealtime()
+        val nowMs = elapsedRealtimeMs()
         val gpsSampledAtMs = LocationFusionSpeedResolver.gpsSampledAtMs(
             location.elapsedRealtimeNanos,
             nowMs
         )
 
-        if (location.hasSpeed() && gpsSampledAtMs > 0L) {
-            lastGpsSpeed = SpeedSample(location.speed, SpeedSource.GPS, gpsSampledAtMs)
-        }
-        val speedSample = resolveSpeedSample(nowMs)
+        val incomingSpeed = if (location.hasSpeed() && gpsSampledAtMs > 0L) {
+            SpeedSample(location.speed, SpeedSource.GPS, gpsSampledAtMs)
+        } else null
+        val speedSample = LocationFusionSpeedResolver.resolve(vehicleSpeedSample(), incomingSpeed ?: lastGpsSpeed, nowMs)
         engine.onVehicleSpeed(
             speedSample?.speedMps,
-            valid = speedSample != null,
-            nowMs = nowMs
+            valid = speedSample != null
         )
 
         val fix = engine.onGpsFix(
@@ -77,14 +77,14 @@ class LocationFusionAdapter(
         ) ?: return null
         lastFix = fix
 
-        if (fix.source != LocationFusionEngine.Source.HOLD) {
-            lastRealLocation = location
-        }
-        // Copia del original (provider/time/accuracy/speed/bearing intactos);
-        // solo la posición es fusionada. MapManager sigue siendo el sink sin cambios.
+        if (fix.source == LocationFusionEngine.Source.HOLD) return null
+        if (incomingSpeed != null) lastGpsSpeed = incomingSpeed
+        lastRealLocation = Location(location)
         return Location(location).apply {
             latitude = fix.lat
             longitude = fix.lng
+            if (location.hasBearing()) bearing = fix.headingDeg
+            speed = fix.speedMps
         }
     }
 
@@ -99,7 +99,7 @@ class LocationFusionAdapter(
      */
     fun predict(): Location? {
         val base = lastRealLocation ?: return null
-        val nowMs = SystemClock.elapsedRealtime()
+        val nowMs = elapsedRealtimeMs()
 
         val speedSample = resolveSpeedSample(nowMs)
         val fix = engine.predict(
@@ -119,6 +119,8 @@ class LocationFusionAdapter(
         return Location(base).apply {
             latitude = fix.lat
             longitude = fix.lng
+            if (base.hasBearing()) bearing = fix.headingDeg
+            speed = fix.speedMps
         }
     }
 

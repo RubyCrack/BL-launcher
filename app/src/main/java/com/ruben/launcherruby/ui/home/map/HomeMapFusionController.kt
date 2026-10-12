@@ -55,15 +55,19 @@ class HomeMapFusionController internal constructor(
     isReverse: () -> Boolean = { false },
     private val applyRealLocation: (Location) -> Unit,
     private val applyPredictedLocation: (Location) -> Unit,
-    private val ticker: FusionTickerScheduler = MainLooperFusionTickerScheduler()
+    private val ticker: FusionTickerScheduler = MainLooperFusionTickerScheduler(),
+    private val elapsedRealtimeMs: () -> Long = SystemClock::elapsedRealtime
 ) {
     private val adapter = LocationFusionAdapter(
         vehicleSpeedSample = vehicleSpeedSample,
-        isReverse = isReverse
+        isReverse = isReverse,
+        elapsedRealtimeMs = elapsedRealtimeMs
     )
 
+    private var started = false
     private val transitionGate = FusionStateTransitionGate()
     private val tickRunnable: Runnable = Runnable {
+        if (!started) return@Runnable
         if (!isFusionEnabled()) {
             adapter.reset()
             transitionGate.reset()
@@ -71,7 +75,7 @@ class HomeMapFusionController internal constructor(
         }
         adapter.predict()?.let(applyPredictedLocation)
         recordFusionTransition()
-        ticker.postDelayed(tickRunnable, TICK_MS)
+        scheduleNextTick()
     }
 
     /** Fix GPS crudo. Con fusión ON aplica el fusionado (o nada si se veta el primer fix). */
@@ -84,20 +88,37 @@ class HomeMapFusionController internal constructor(
             transitionGate.reset()
             applyRealLocation(location)
         }
+        scheduleNextTick()
     }
 
     fun onGnssQualityChanged(quality: GnssFixQuality?) {
         adapter.updateGnssQuality(quality)
     }
 
-    /** Arranca el ticker de predicción si la fusión está activa (idempotente). */
+    /** Permite predecir cuando haya una posición en movimiento (idempotente). */
     fun start() {
-        ticker.removeCallbacks(tickRunnable)
-        if (isFusionEnabled()) ticker.postDelayed(tickRunnable, TICK_MS)
+        started = true
+        if (!isFusionEnabled()) {
+            adapter.reset()
+            transitionGate.reset()
+        }
+        scheduleNextTick()
     }
 
     /** Detiene el ticker (onPause/onDestroy). */
-    fun stop() = ticker.removeCallbacks(tickRunnable)
+    fun stop() {
+        started = false
+        ticker.removeCallbacks(tickRunnable)
+        adapter.reset()
+        transitionGate.reset()
+    }
+
+    private fun scheduleNextTick() {
+        ticker.removeCallbacks(tickRunnable)
+        if (started && isFusionEnabled() && (adapter.lastFix?.speedMps ?: 0f) > 0f) {
+            ticker.postDelayed(tickRunnable, TICK_MS)
+        }
+    }
 
     private fun recordFusionTransition() {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) {
@@ -105,7 +126,7 @@ class HomeMapFusionController internal constructor(
             return
         }
         val fix = adapter.lastFix ?: return
-        if (!transitionGate.shouldReport(fix.state, SystemClock.elapsedRealtime())) return
+        if (!transitionGate.shouldReport(fix.state, elapsedRealtimeMs())) return
         CanBusDiagnosticLogger.log(
             "MAP_FUSION_STATE state=${fix.state} source=${fix.source}"
         )

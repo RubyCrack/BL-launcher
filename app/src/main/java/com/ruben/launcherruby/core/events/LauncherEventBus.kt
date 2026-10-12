@@ -70,30 +70,20 @@ object LauncherEventBus {
     }
 
     fun updateGps(location: Location) {
+        val now = SystemClock.elapsedRealtime()
+        val sampledAtMs = location.elapsedRealtimeNanos / 1_000_000L
+        if (sampledAtMs !in 1..now || sampledAtMs <= _health.value.lastGpsFixAtMs) return
         if (location.hasSpeed()) {
-            val sampledAtMs = location.elapsedRealtimeNanos / 1_000_000L
             DrivingActionSignals.updateGps((location.speed * 3.6f).toInt(), sampledAtMs)
         }
         _health.update { previous ->
-            val now = SystemClock.elapsedRealtime()
-            // FIX: throttle GPS en el bus. GPS a 1Hz en Dispatchers.IO puede emitir aunque
-            // ningún dato útil haya cambiado para la UI. Si el último fix fue hace menos de
-            // GPS_THROTTLE_MS y accuracy+provider no cambiaron, se descarta la actualización.
-            // Evita copies de HealthState y emissions de StateFlow en el Main Thread
-            // por cada fix GPS aunque la cabeza del usuario no se haya movido.
+            if (sampledAtMs <= previous.lastGpsFixAtMs) return@update previous
             val newAccuracy = location.takeIf { it.hasAccuracy() }?.accuracy
             val newProvider = location.provider
             val newSpeedKmh = if (location.hasSpeed()) (location.speed * 3.6f).toInt() else previous.lastGpsSpeedKmh
-            val elapsed = now - previous.lastGpsFixAtMs
-
-            if (elapsed < GPS_THROTTLE_MS &&
-                newAccuracy == previous.lastGpsAccuracyM &&
-                newProvider == previous.lastGpsProvider &&
-                newSpeedKmh == previous.lastGpsSpeedKmh
-            ) return@update previous
 
             previous.copy(
-                lastGpsFixAtMs = now,
+                lastGpsFixAtMs = sampledAtMs,
                 lastGpsAccuracyM = newAccuracy,
                 lastGpsProvider = newProvider,
                 lastGpsSpeedKmh = newSpeedKmh
@@ -103,7 +93,4 @@ object LauncherEventBus {
 
     private const val TELEMETRY_TIMESTAMP_THROTTLE_MS = 1_000L
 
-    // Throttle GPS: descarta updates si vienen en <500ms y no cambia accuracy/provider.
-    // Ajustable según el intervalo real configurado en Prefs.Default.GPS_INTERVALO (2000ms).
-    private const val GPS_THROTTLE_MS = 500L
 }
