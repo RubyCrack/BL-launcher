@@ -120,7 +120,7 @@ class RadarOverlayManager(private val context: Context) {
     // Wow Factor: Radar Ripple
     private var rippleCircle: Circle? = null
     private var rippleAnimator: android.animation.ValueAnimator? = null
-    private val rippleFrameGate = FrameIntervalGate(ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS)
+    private val rippleFrameGate = FrameIntervalGate(RIPPLE_FRAME_INTERVAL_MIN_MS)
     private var currentRippleRadarId: Long = -1L
 
     // FIX-RIPPLE-HMI: default seguro (off). El ripple solo se enciende cuando
@@ -133,6 +133,7 @@ class RadarOverlayManager(private val context: Context) {
         private const val MS_ENTRE_MARCADORES  = 16L
         private const val MARCADORES_POR_TICK  = 5
         private const val RADAR_RIPPLE_MAX_DISTANCE_DEG = 0.009
+        private const val RIPPLE_FRAME_INTERVAL_MIN_MS = 100L
         private const val TAG                  = "RadarOverlayManager"
     }
 
@@ -404,9 +405,10 @@ class RadarOverlayManager(private val context: Context) {
             duration = 1500L
             repeatCount = android.animation.ValueAnimator.INFINITE
             addUpdateListener { anim ->
-                val intervalMs = ThermalRenderBudget.intervalMs(
+                val budgetMs = ThermalRenderBudget.intervalMs(
                     LauncherEventBus.health.value.thermalLevel
                 ) ?: return@addUpdateListener
+                val intervalMs = budgetMs.coerceAtLeast(RIPPLE_FRAME_INTERVAL_MIN_MS)
                 rippleFrameGate.updateInterval(intervalMs)
                 if (!rippleFrameGate.shouldRun(SystemClock.uptimeMillis())) return@addUpdateListener
                 val fraction = anim.animatedFraction
