@@ -39,7 +39,12 @@ android {
                 "proguard-rules.pro"
             )
         }
+        create("benchmark") {
+            initWith(getByName("debug"))
+            matchingFallbacks += "release"
+        }
     }
+    sourceSets.getByName("benchmark").kotlin.directories += "src/release/java"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
