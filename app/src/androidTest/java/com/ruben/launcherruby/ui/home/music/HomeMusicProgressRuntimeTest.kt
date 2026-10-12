@@ -105,11 +105,19 @@ class HomeMusicProgressRuntimeTest {
             update.invoke(manager, 0L)
             publish(manager.state.value)
             controller.configurarSeekProgreso()
+            backend.acceptSeek = false
+            val pending = controller.javaClass.getDeclaredField("pendingSeek").apply { isAccessible = true }
+                .get(controller) as PendingSeekTracker
+            assertFalse(ViewCompat.performAccessibilityAction(views.musicProgressTouch!!,
+                AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+            assertEquals(listOf(15_000L), backend.positions)
+            assertNull(pending.displayOverride(0L, SystemClock.elapsedRealtime()))
+            assertEquals("0:00", views.txtTimeCurrent!!.text.toString())
+            backend.positions.clear()
+            backend.acceptSeek = true
             assertTrue(ViewCompat.performAccessibilityAction(views.musicProgressTouch!!,
                 AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
             assertEquals(listOf(15_000L), backend.positions)
-            val pending = controller.javaClass.getDeclaredField("pendingSeek").apply { isAccessible = true }
-                .get(controller) as PendingSeekTracker
             assertEquals(15_000L, pending.displayOverride(0L, SystemClock.elapsedRealtime()))
             session.setMetadata(metadata("B"))
             update.invoke(manager, 0L)
@@ -298,6 +306,7 @@ class HomeMusicProgressRuntimeTest {
 
     private class SeekRecorder : MusicTransportController.Backend {
         val positions = mutableListOf<Long>()
+        var acceptSeek = true
         override val supportsSeek = true
         override val shuffleMode: Int? = null
         override val repeatMode: Int? = null
@@ -306,7 +315,7 @@ class HomeMusicProgressRuntimeTest {
         override fun skipToPrevious() {}
         override fun setShuffleMode(mode: Int) {}
         override fun setRepeatMode(mode: Int) {}
-        override fun seekTo(positionMs: Long) { positions += positionMs }
+        override fun seekTo(positionMs: Long): Boolean { positions += positionMs; return acceptSeek }
         override fun seekNativeRadio(forward: Boolean) {}
         override fun requestRefresh() {}
     }

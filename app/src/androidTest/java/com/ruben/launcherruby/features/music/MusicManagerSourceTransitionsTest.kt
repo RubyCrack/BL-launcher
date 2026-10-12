@@ -265,7 +265,7 @@ class MusicManagerSourceTransitionsTest {
         override fun skipToPrevious() { skips++ }
         override fun setShuffleMode(mode: Int) {}
         override fun setRepeatMode(mode: Int) {}
-        override fun seekTo(positionMs: Long) { positions += positionMs }
+        override fun seekTo(positionMs: Long): Boolean { positions += positionMs; return true }
         override fun seekNativeRadio(forward: Boolean) { seeks += forward }
         override fun requestRefresh() {}
     }

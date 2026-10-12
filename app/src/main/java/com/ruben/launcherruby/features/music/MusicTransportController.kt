@@ -18,7 +18,7 @@ internal class MusicTransportController(
         fun skipToPrevious()
         fun setShuffleMode(mode: Int)
         fun setRepeatMode(mode: Int)
-        fun seekTo(positionMs: Long)
+        fun seekTo(positionMs: Long): Boolean
         fun seekNativeRadio(forward: Boolean)
         fun requestRefresh()
     }
@@ -52,7 +52,7 @@ internal class MusicTransportController(
 
     fun seekTo(positionMs: Long, durationMs: Long, ignoreDuration: Boolean): Boolean {
         if (backend.supportsSeek != true || durationMs <= 0L || ignoreDuration) return false
-        backend.seekTo(positionMs.coerceIn(0L, durationMs))
+        if (!backend.seekTo(positionMs.coerceIn(0L, durationMs))) return false
         backend.requestRefresh()
         return true
     }

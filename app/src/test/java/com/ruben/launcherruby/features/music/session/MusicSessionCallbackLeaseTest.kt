@@ -1,10 +1,23 @@
 package com.ruben.launcherruby.features.music.session
 
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MusicSessionCallbackLeaseTest {
+
+    @Test
+    fun retryKeepsSuccessfulCallbacksInTheSameLease() {
+        val gate = MusicSessionCallbackLeaseGate<String>()
+        val original = gate.claim("token")
+        assertEquals(original, gate.leaseFor("token"))
+        assertTrue(gate.isCurrent(original, "token"))
+        assertNull(gate.leaseFor("other"))
+        gate.release()
+        assertNull(gate.leaseFor("token"))
+    }
 
     @Test
     fun callbackFromReplacedControllerIsRejected() {

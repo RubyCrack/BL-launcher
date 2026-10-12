@@ -12,6 +12,9 @@ internal class MusicSessionCallbackLeaseGate<T> {
         return Lease(generation = ++generation, owner = owner)
     }
 
+    fun leaseFor(owner: T): Lease<T>? =
+        if (activeOwner == owner) Lease(generation, owner) else null
+
     fun release() {
         ++generation
         activeOwner = null

@@ -8,6 +8,7 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.support.v4.media.session.MediaControllerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.notifications.NotificationReceiver
@@ -80,11 +81,104 @@ class MusicSessionHandoffTest {
         onMain { assertEquals(count, selections) }
     }
 
+    @Test fun failedNativeRegistrationRetriesWithoutRepublishingSelection() {
+        var attempts = 0
+        lateinit var failedCallback: MediaController.Callback
+        var selectedToken: MediaSession.Token? = null
+        withSessions(beforeRegisterNative = { controller, callback ->
+            if (controller.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) == "Radio station" || controller.sessionToken == selectedToken) {
+                selectedToken = controller.sessionToken
+                attempts++
+                if (attempts == 1) {
+                    failedCallback = callback
+                    // Reproduce OEM failure after partial registration, requiring cleanup.
+                    controller.registerCallback(callback, Handler(Looper.getMainLooper()))
+                    throw IllegalStateException("registration failed")
+                }
+            }
+        }) { radio, _, connection, publications ->
+            onMain {
+                assertEquals(1, publications.size)
+                radio.setMetadata(metadata("Changed during registration gap"))
+            }
+            await { attempts == 2 }
+            onMain {
+                assertEquals(2, publications.size)
+                failedCallback.onMetadataChanged(metadata("Stale failed callback"))
+                assertEquals(2, publications.size)
+                assertEquals(radio.sessionToken, connection.activeController?.sessionToken)
+                radio.setMetadata(metadata("Recovered song"))
+            }
+            await { publications.size == 3 }
+            onMain { assertEquals(2, attempts) }
+        }
+    }
+
+    @Test fun compatRetryKeepsTheWorkingNativeSubscription() {
+        var compatAttempts = 0
+        var nativeAttempts = 0
+        withSessions(beforeRegisterNative = { controller, _ ->
+            if (controller.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) == "Radio station") nativeAttempts++
+        }, beforeRegisterCompat = { _, _ ->
+            compatAttempts++
+            if (compatAttempts == 1) throw IllegalStateException("compat registration failed")
+        }) { radio, _, _, publications ->
+            await { compatAttempts == 2 }
+            onMain {
+                assertEquals(1, nativeAttempts)
+                assertEquals(1, publications.size)
+                radio.setMetadata(metadata("Native callback survived"))
+            }
+            await { publications.size == 2 }
+        }
+    }
+
+    @Test fun persistentFailureHasBoundedRetriesAndStopCancelsPendingRetry() {
+        var attempts = 0
+        withSessions(beforeRegisterCompat = { _, _ ->
+            attempts++
+            throw IllegalStateException("persistent failure")
+        }) { _, _, connection, publications ->
+            onMain {
+                val refresh = connection.javaClass.getDeclaredField("selectionRefresh")
+                    .apply { isAccessible = true }.get(connection) as Runnable
+                repeat(3) { refresh.run() }
+                assertEquals(4, attempts)
+                assertEquals(1, publications.size)
+                assertNull(connection.javaClass.getDeclaredField("compatCallback").apply { isAccessible = true }.get(connection))
+            }
+            SystemClock.sleep(1200)
+            onMain { assertEquals(4, attempts) }
+        }
+    }
+
+    @Test fun stopCancelsTheFirstScheduledRecovery() {
+        var attempts = 0
+        withSessions(beforeRegisterCompat = { _, _ ->
+            attempts++
+            throw IllegalStateException("registration failed")
+        }) { _, _, connection, _ ->
+            onMain {
+                val refresh = connection.javaClass.getDeclaredField("selectionRefresh")
+                    .apply { isAccessible = true }.get(connection) as Runnable
+                assertEquals(1, attempts)
+                connection.stop()
+                assertNull(connection.javaClass.getDeclaredField("compatCallback").apply { isAccessible = true }.get(connection))
+                refresh.run()
+                assertEquals(1, attempts)
+            }
+            SystemClock.sleep(1200)
+            onMain { assertEquals(1, attempts) }
+        }
+    }
+
     private var preferredToken: MediaSession.Token? = null
     private var selections = 0
 
     private fun withSessions(
         bothPlaying: Boolean = false,
+        beforeRegisterNative: (MediaController, MediaController.Callback) -> Unit = { _, _ -> },
+        beforeRegisterCompat: (MediaControllerCompat, MediaControllerCompat.Callback) -> Unit = { _, _ -> },
         test: (MediaSession, MediaSession, MusicSessionConnectionController, MutableList<MediaSession.Token?>) -> Unit
     ) {
         lateinit var radio: MediaSession
@@ -112,7 +206,15 @@ class MusicSessionHandoffTest {
                 },
                 onControllerChanged = { publications += it?.sessionToken },
                 onMetadataChanged = { publications += it?.sessionToken },
-                onPlaybackChanged = {}, onQueueChanged = {}, onShuffleChanged = {}, onRepeatChanged = {}
+                onPlaybackChanged = {}, onQueueChanged = {}, onShuffleChanged = {}, onRepeatChanged = {},
+                registerNative = { controller, callback ->
+                    beforeRegisterNative(controller, callback)
+                    controller.registerCallback(callback, Handler(Looper.getMainLooper()))
+                },
+                registerCompat = { controller, callback ->
+                    beforeRegisterCompat(controller, callback)
+                    controller.registerCallback(callback, Handler(Looper.getMainLooper()))
+                }
             )
             // Supply one fixed list without relying on permission grants or unrelated OEM sessions.
             connection.javaClass.getDeclaredField("isStarted").apply { isAccessible = true }.setBoolean(connection, true)
@@ -135,6 +237,6 @@ class MusicSessionHandoffTest {
             if (matched) return
             SystemClock.sleep(20)
         }
-        fail("The existing Spotify session never replaced the radio session")
+        fail("Session callback or selection did not arrive before the deadline")
     }
 }

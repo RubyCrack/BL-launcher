@@ -62,6 +62,13 @@ class MusicTransportControllerTest {
         assertFalse(ignored.seekTo(5_000L, 60_000L, ignoreDuration = true))
     }
 
+    @Test fun rejectedSendCannotStartSeekFeedbackOrRequestRefresh() {
+        val backend = FakeBackend(supportsSeek = true).apply { seekAccepted = false }
+        assertFalse(controller(backend).seekTo(5_000L, 60_000L, false))
+        assertEquals(listOf(5_000L), backend.seekPositions)
+        assertEquals(0, backend.refreshCalls)
+    }
+
     @Test
     fun cycleRepeat_preservesNoneAllOneSequence() {
         val backend = FakeBackend(repeatMode = PlaybackStateCompat.REPEAT_MODE_NONE)
@@ -96,6 +103,7 @@ class MusicTransportControllerTest {
         var nextCalls = 0
         var previousCalls = 0
         var refreshCalls = 0
+        var seekAccepted = true
         val nativeRadioSeeks = mutableListOf<Boolean>()
         val seekPositions = mutableListOf<Long>()
         val repeatChanges = mutableListOf<Int>()
@@ -109,7 +117,7 @@ class MusicTransportControllerTest {
         override fun skipToPrevious() { previousCalls++ }
         override fun setShuffleMode(mode: Int) { shuffleMode = mode }
         override fun setRepeatMode(mode: Int) { repeatChanges += mode }
-        override fun seekTo(positionMs: Long) { seekPositions += positionMs }
+        override fun seekTo(positionMs: Long): Boolean { seekPositions += positionMs; return seekAccepted }
         override fun seekNativeRadio(forward: Boolean) { nativeRadioSeeks += forward }
         override fun requestRefresh() { refreshCalls++ }
     }
