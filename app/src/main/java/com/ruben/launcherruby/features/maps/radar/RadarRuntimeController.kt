@@ -52,12 +52,15 @@ internal class RadarRuntimeController(
     private var networkRetryPending = false
     private var networkRequestInFlight = false
     private var latestLocation: LocationSample? = null
+    private var lastSelectionSample: LocationSample? = null
+    private var lastSelectionAtMs = 0L
 
     val state: StateFlow<RadarRuntimeSnapshot> = _state.asStateFlow()
 
     fun setEnabled(enabled: Boolean) {
         if (released || this.enabled == enabled) return
         this.enabled = enabled
+        lastSelectionSample = null
         if (!enabled) {
             requestGeneration++
             latestRequestGeneration = requestGeneration
@@ -214,6 +217,7 @@ internal class RadarRuntimeController(
                             nowElapsedMs = elapsedClockMs()
                         )
                     )
+                    latestLocation?.let { publishSelectionIfData(it, force = true) }
                 }
             }
         )
@@ -233,10 +237,36 @@ internal class RadarRuntimeController(
         publishSelection(latestLocation ?: sample, canonical)
     }
 
-    private fun publishSelectionIfData(sample: LocationSample) {
+    private fun publishSelectionIfData(sample: LocationSample, force: Boolean = false) {
         val records = _state.value.records
-        if (records.isNotEmpty()) publishSelection(sample, records)
+        if (records.isEmpty()) return
+        val previous = lastSelectionSample
+        if (!force && previous != null) {
+            if (sample == previous) return
+            val elapsedMs = elapsedClockMs() - lastSelectionAtMs
+            if (elapsedMs in 0 until SELECTION_INTERVAL_MS &&
+                !selectionMotionChanged(previous, sample)
+            ) return
+        }
+        publishSelection(sample, records)
     }
+
+    private fun selectionMotionChanged(previous: LocationSample, current: LocationSample): Boolean {
+        if ((previous.speedKmh > 0f) != (current.speedKmh > 0f) ||
+            (previous.speedKmh >= 10f) != (current.speedKmh >= 10f) ||
+            (previous.speedKmh <= 50f) != (current.speedKmh <= 50f)
+        ) return true
+        val previousHeading = selectionHeading(previous)
+        val currentHeading = selectionHeading(current)
+        if (previousHeading == null || currentHeading == null) return previousHeading != currentHeading
+        val difference = kotlin.math.abs(previousHeading - currentHeading)
+        return minOf(difference, 360f - difference) >= 5f
+    }
+
+    private fun selectionHeading(sample: LocationSample): Float? =
+        sample.bearingDegrees?.takeIf {
+            it.isFinite() && sample.speedKmh.isFinite() && sample.speedKmh >= 10f
+        }?.let { ((it % 360f) + 360f) % 360f }
 
     private fun publishSelection(sample: LocationSample, records: List<RadarRecord>) {
         val selection = relevancePolicy.select(
@@ -245,10 +275,13 @@ internal class RadarRuntimeController(
             speedKmh = sample.speedKmh,
             records = records
         )
+        val nowMs = elapsedClockMs()
+        lastSelectionSample = sample
+        lastSelectionAtMs = nowMs
         publish(
             RadarRuntimeEvent.SelectionChanged(
                 selection = selection,
-                nowElapsedMs = elapsedClockMs()
+                nowElapsedMs = nowMs
             )
         )
     }
@@ -282,5 +315,6 @@ internal class RadarRuntimeController(
 
     private companion object {
         const val NETWORK_REFRESH_DISTANCE_M = 8_000.0
+        const val SELECTION_INTERVAL_MS = 200L
     }
 }

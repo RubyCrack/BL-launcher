@@ -20,7 +20,7 @@ class RadarOverlayPolicyTest {
     fun `identical persistent records produce no overlay work`() {
         val record = radar(10, 40.0, -3.0, "Radar")
 
-        val diff = RadarOverlayDiffPolicy.resolve(listOf(record), listOf(record))
+        val diff = diff(listOf(record), listOf(record))
 
         assertTrue(diff.isEmpty)
     }
@@ -33,9 +33,10 @@ class RadarOverlayPolicyTest {
             cancelPending = { events += "cancel" },
             currentRecords = {
                 events += "diff"
-                emptyList()
+                emptyMap<Long, RadarRecord>()
             },
-            incoming = emptyList()
+            incoming = emptyList(),
+            recordOf = { it }
         )
 
         assertEquals(listOf("cancel", "diff"), events)
@@ -46,7 +47,7 @@ class RadarOverlayPolicyTest {
     fun `empty replacement clears ripple owned by removed radar`() {
         val current = radar(10, 40.0, -3.0, "Radar")
 
-        val diff = RadarOverlayDiffPolicy.resolve(
+        val diff = diff(
             current = listOf(current),
             incoming = emptyList()
         )
@@ -67,9 +68,10 @@ class RadarOverlayPolicyTest {
             cancelPending = { events += "cancel" },
             currentRecords = {
                 events += "diff"
-                listOf(record)
+                mapOf(record.id to record)
             },
-            incoming = listOf(record)
+            incoming = listOf(record),
+            recordOf = { it }
         )
 
         assertEquals(listOf("cancel", "diff"), events)
@@ -81,7 +83,7 @@ class RadarOverlayPolicyTest {
         val current = radar(10, 40.0, -3.0, "Radar")
         val incoming = current.copy(title = "Radar · 50 km/h")
 
-        val diff = RadarOverlayDiffPolicy.resolve(listOf(current), listOf(incoming))
+        val diff = diff(listOf(current), listOf(incoming))
 
         assertEquals(emptyList<Long>(), diff.idsToRemove)
         assertEquals(emptyList<RadarRecord>(), diff.recordsToAdd)
@@ -102,7 +104,7 @@ class RadarOverlayPolicyTest {
         val current = radar(10, 40.0, -3.0, "Radar")
         val incoming = current.copy(latitude = 40.000_1, longitude = -3.000_1)
 
-        val diff = RadarOverlayDiffPolicy.resolve(listOf(current), listOf(incoming))
+        val diff = diff(listOf(current), listOf(incoming))
 
         assertEquals(emptyList<Long>(), diff.idsToRemove)
         assertEquals(emptyList<RadarRecord>(), diff.recordsToAdd)
@@ -127,7 +129,7 @@ class RadarOverlayPolicyTest {
         val updated = radar(30, 3.0, 3.0, "Radar · 80 km/h")
         val added = radar(20, 2.0, 2.0, "Radar")
 
-        val diff = RadarOverlayDiffPolicy.resolve(
+        val diff = diff(
             current = current,
             incoming = listOf(updated, added)
         )
@@ -135,6 +137,25 @@ class RadarOverlayPolicyTest {
         assertEquals(listOf(10L), diff.idsToRemove)
         assertEquals(listOf(added), diff.recordsToAdd)
         assertEquals(listOf(updated), diff.recordsToUpdate.map { it.record })
+    }
+
+    @Test
+    fun `live marker map is read after cancelling pending publications`() {
+        data class MarkerEntry(val record: RadarRecord)
+        val current = radar(10, 40.0, -3.0, "Radar")
+        val changed = current.copy(title = "Changed")
+        val markers = mutableMapOf(10L to MarkerEntry(current), 20L to MarkerEntry(current.copy(id = 20)))
+
+        val diff = RadarOverlayDeliveryPolicy.resolve(
+            cancelPending = { markers.remove(20L) },
+            currentRecords = { markers },
+            incoming = listOf(changed),
+            recordOf = { it.record }
+        )
+
+        assertEquals(emptyList<Long>(), diff.idsToRemove)
+        assertEquals(emptyList<RadarRecord>(), diff.recordsToAdd)
+        assertEquals(listOf(changed), diff.recordsToUpdate.map { it.record })
     }
 
     @Test
@@ -165,6 +186,9 @@ class RadarOverlayPolicyTest {
 
         assertEquals(listOf(acrossDateLine, sameSideButFarther), visible)
     }
+
+    private fun diff(current: List<RadarRecord>, incoming: List<RadarRecord>) =
+        RadarOverlayDiffPolicy.resolve(current.associateBy(RadarRecord::id), incoming) { it }
 
     private fun radar(
         id: Long,

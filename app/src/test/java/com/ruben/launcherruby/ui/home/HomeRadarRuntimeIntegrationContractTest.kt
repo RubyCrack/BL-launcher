@@ -34,16 +34,16 @@ class HomeRadarRuntimeIntegrationContractTest {
     @Test
     fun fusedRealAndPredictedLocationsReachRuntimeBeforeOptionalMapRendering() {
         val fusion = sourceProperty("private val mapFusionController by lazy")
-        assertEquals(2, Regex("forwardRadarLocation\\(loc\\)").findAll(fusion).count())
+        assertEquals(2, Regex("forwardRadarLocation\\(loc, isPrediction = (true|false)\\)").findAll(fusion).count())
 
         val real = fusion.substringAfter("applyRealLocation = { loc ->")
             .substringBefore("applyPredictedLocation")
         val predicted = fusion.substringAfter("applyPredictedLocation = { loc ->")
-        assertTrue(real.indexOf("forwardRadarLocation(loc)") < real.indexOf("mapManager?.actualizarPosicion(loc)"))
-        assertTrue(predicted.indexOf("forwardRadarLocation(loc)") < predicted.indexOf("mapManager?.actualizarPosicion(loc)"))
+        assertTrue(real.indexOf("forwardRadarLocation(loc, isPrediction = false)") < real.indexOf("mapManager?.actualizarPosicion(loc)"))
+        assertTrue(predicted.indexOf("forwardRadarLocation(loc, isPrediction = true)") < predicted.indexOf("mapManager?.actualizarPosicion(loc)"))
 
         val forwarding = sourceMethod("private fun forwardRadarLocation")
-        assertTrue(forwarding.contains("radarRuntimeController?.onLocation("))
+        assertTrue(forwarding.contains("runtime?.onLocation("))
         assertTrue(forwarding.contains("mapManager?.animateNearbyRadar(location)"))
         assertFalse(forwarding.contains("mapManager ?: return"))
     }
@@ -133,9 +133,13 @@ class HomeRadarRuntimeIntegrationContractTest {
         assertTrue(source.contains("onFixExpired = { MapSafetyState.setRadarPositionFresh(false) }"))
         val forwarding = sourceMethod("private fun forwardRadarLocation")
         val freshness = forwarding.indexOf("MapSafetyState.setRadarPositionFresh(true)")
-        val selection = forwarding.indexOf("radarRuntimeController?.onLocation(")
+        val selection = forwarding.indexOf("runtime?.onLocation(")
         assertTrue(freshness >= 0)
         assertTrue("The next position must be marked fresh before radar selection", freshness < selection)
+        assertTrue(forwarding.contains("val recoveredGps = !isPrediction && !MapSafetyState.state.value.radarPositionFresh"))
+        val recovery = forwarding.indexOf("if (recoveredGps && runtime != null)")
+        assertTrue("Recovery must replay the selection after the runtime accepts the position", recovery > selection)
+        assertTrue(forwarding.substring(recovery).contains("MapSafetyState.updateRadar(snapshot.selection, snapshot.status)"))
     }
 
     @Test
@@ -148,18 +152,18 @@ class HomeRadarRuntimeIntegrationContractTest {
     }
 
     @Test
-    fun safetyStateRetainsRuntimeRecordsSelectionAndStatus() {
+    fun safetyStatePublishesOnlyVisibleRadarStatusAndFreshness() {
         val safety = File(
             "src/main/java/com/ruben/launcherruby/features/maps/MapSafetyState.kt"
         ).readText()
 
-        assertTrue(safety.contains("val radarRecords: List<RadarRecord>"))
-        assertTrue(safety.contains("val radarSelection: RadarSelection?"))
+        assertFalse(safety.contains("val radarRecords:"))
+        assertFalse(safety.contains("val radarSelection:"))
         assertTrue(safety.contains("val radarStatus: RadarRuntimeStatus"))
         assertTrue(safety.contains("val radarPositionFresh: Boolean"))
-        assertTrue(safety.contains("radarRecords = records"))
+        assertFalse(safety.contains("radarRecords = records"))
         assertTrue(safety.contains("selection.takeIf { previous.radarPositionFresh }"))
-        assertTrue(safety.contains("radarSelection = visibleSelection"))
+        assertFalse(safety.contains("radarSelection = visibleSelection"))
         assertTrue(safety.contains("radarStatus = status"))
     }
 

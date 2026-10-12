@@ -19,23 +19,24 @@ internal data class RadarOverlayDiff(
 
 internal object RadarOverlayDeliveryPolicy {
 
-    inline fun resolve(
+    inline fun <T> resolve(
         cancelPending: () -> Unit,
-        currentRecords: () -> Collection<RadarRecord>,
-        incoming: List<RadarRecord>
+        currentRecords: () -> Map<Long, T>,
+        incoming: List<RadarRecord>,
+        recordOf: (T) -> RadarRecord
     ): RadarOverlayDiff {
         cancelPending()
-        return RadarOverlayDiffPolicy.resolve(currentRecords(), incoming)
+        return RadarOverlayDiffPolicy.resolve(currentRecords(), incoming, recordOf)
     }
 }
 
 internal object RadarOverlayDiffPolicy {
 
-    fun resolve(
-        current: Collection<RadarRecord>,
-        incoming: List<RadarRecord>
+    inline fun <T> resolve(
+        currentById: Map<Long, T>,
+        incoming: List<RadarRecord>,
+        recordOf: (T) -> RadarRecord
     ): RadarOverlayDiff {
-        val currentById = current.associateBy(RadarRecord::id)
         val incomingIds = incoming.asSequence().map(RadarRecord::id).toHashSet()
 
         val idsToRemove = currentById.keys
@@ -43,7 +44,7 @@ internal object RadarOverlayDiffPolicy {
             .sorted()
         val recordsToAdd = incoming.filter { it.id !in currentById }
         val recordsToUpdate = incoming.mapNotNull { record ->
-            val previous = currentById[record.id] ?: return@mapNotNull null
+            val previous = recordOf(currentById[record.id] ?: return@mapNotNull null)
             if (previous == record) return@mapNotNull null
             RadarOverlayRecordUpdate(
                 record = record,

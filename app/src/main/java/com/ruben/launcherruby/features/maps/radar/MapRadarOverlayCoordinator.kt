@@ -52,14 +52,14 @@ internal class MapRadarOverlayState {
     private var resumed = false
     private var decorativeAnimationsRequested = false
 
-    val canAnimate: Boolean
-        get() = attached && !released
+    val canPublish: Boolean
+        get() = attached && resumed && !released
 
     val acceptsUpdates: Boolean
         get() = !released
 
     val canRunDecorativeMotion: Boolean
-        get() = canAnimate && resumed && decorativeAnimationsRequested
+        get() = canPublish && decorativeAnimationsRequested
 
     fun setResumed(value: Boolean) {
         if (!released) resumed = value
@@ -84,7 +84,7 @@ internal class MapRadarOverlayState {
     fun updateRecords(records: List<RadarRecord>): List<RadarRecord>? {
         if (released) return null
         latestRecords = records.toList()
-        return latestRecords.takeIf { attached }
+        return latestRecords.takeIf { canPublish }
     }
 
     fun release(): Boolean {
@@ -160,12 +160,15 @@ internal class MapRadarOverlayCoordinator(
 
     fun pause() {
         state.setResumed(false)
+        overlayManager.pausePublications()
         applyDecorativeMotion()
     }
 
     fun resume() {
+        if (state.canPublish) return
         state.setResumed(true)
         applyDecorativeMotion()
+        refreshVisibleRecords(state.latestRecords, force = true)
     }
 
     private fun applyDecorativeMotion() {
@@ -182,6 +185,7 @@ internal class MapRadarOverlayCoordinator(
     }
 
     private fun refreshVisibleRecords(records: List<RadarRecord>, force: Boolean) {
+        if (!state.canPublish) return
         val location = latestLocation
         val selected = if (location == null) {
             emptyList()

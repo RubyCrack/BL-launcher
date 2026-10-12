@@ -350,14 +350,6 @@ class RadarRepository : RadarQuerySource {
         title = radar.titulo
     )
 
-    fun consultar(
-        lat: Double,
-        lng: Double,
-        onResultado: (List<RadarRecord>) -> Unit
-    ) {
-        consultar(lat, lng, onResultado, onError = {})
-    }
-
     private fun buildStableId(type: String, id: Long): Long = when (type) {
         "way" -> id + WAY_ID_OFFSET
         "relation" -> id + RELATION_ID_OFFSET
@@ -421,15 +413,18 @@ private class RadarResponseParser(reader: Reader) {
     }
 
     private fun parseRoot(emit: (ParsedRadarElement) -> Unit) {
+        var elementsFound = false
         expect('{')
-        if (consume('}')) return
+        check(!consume('}')) { "Missing Overpass elements array" }
         while (true) {
             when (readString()) {
                 "elements" -> {
+                    check(!elementsFound) { "Duplicate Overpass elements array" }
+                    elementsFound = true
                     expect(':')
                     parseElements(emit)
                 }
-                "remark" -> {
+                "remark", "error" -> {
                     expect(':')
                     check(readStringOrEmpty().isBlank()) { "Overpass returned an incomplete response" }
                 }
@@ -438,9 +433,10 @@ private class RadarResponseParser(reader: Reader) {
                     skipValue()
                 }
             }
-            if (consume('}')) return
+            if (consume('}')) break
             expect(',')
         }
+        check(elementsFound) { "Missing Overpass elements array" }
     }
 
     private fun parseElements(emit: (ParsedRadarElement) -> Unit) {

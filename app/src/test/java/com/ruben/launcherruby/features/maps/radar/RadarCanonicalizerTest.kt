@@ -68,6 +68,48 @@ class RadarCanonicalizerTest {
     }
 
     @Test
+    fun `nearby cameras with different speed limits retain their own positions and titles`() {
+        val records = listOf(
+            radar(1, 40.0, -3.0, "Radar · 80 km/h"),
+            radar(2, 40.000_10, -3.0, "Radar · 50 km/h")
+        )
+
+        assertEquals(records, canonicalizer.canonicalize(records))
+        assertEquals(records, canonicalizer.canonicalize(records.reversed()))
+    }
+
+    @Test
+    fun `nearby cameras with equivalent speed limits still collapse`() {
+        val first = radar(1, 40.0, -3.0, "Radar · 50 km/h")
+        for (title in listOf("Radar · 50 km/h", "Radar · 50.0 KM/H")) {
+            val result = canonicalizer.canonicalize(
+                listOf(first, radar(2, 40.000_10, -3.0, title))
+            )
+
+            assertEquals(1, result.size)
+            assertEquals(first.id, result.single().id)
+            assertEquals(first.latitude, result.single().latitude, 0.0)
+            assertEquals(first.longitude, result.single().longitude, 0.0)
+        }
+    }
+
+    @Test
+    fun `generic nearby record cannot bridge conflicting speed limits`() {
+        val records = listOf(
+            radar(1, 40.0, -3.0),
+            radar(2, 40.000_05, -3.0, "Radar · 80 km/h"),
+            radar(3, 40.000_10, -3.0, "Radar · 50 km/h")
+        )
+
+        val result = canonicalizer.canonicalize(records)
+
+        assertEquals(
+            listOf(records[0].copy(title = records[1].title), records[2]),
+            result
+        )
+    }
+
+    @Test
     fun `output is deterministic regardless of input order`() {
         val records = listOf(
             radar(30, 2.0, 2.0, "Radar"),

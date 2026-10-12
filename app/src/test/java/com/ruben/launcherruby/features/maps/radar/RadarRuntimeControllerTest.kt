@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.features.maps.radar
 
 import android.location.Location
+import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.ui.home.map.HomeRadarRecordDeliveryGate
 import java.util.ArrayDeque
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,219 @@ class RadarRuntimeControllerTest {
         longitude = -3.7038,
         title = "Radar 50 km/h"
     )
+
+    @Test
+    fun recoveredIdenticalGpsRestoresWarningFromCurrentSnapshotWithoutRepublishing() {
+        val harness = Harness()
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+            harness.drainMain()
+            harness.repository.deliverResult(listOf(record))
+            harness.drainMain()
+            val selected = harness.controller.state.value
+            MapSafetyState.setRadarPositionFresh(true)
+            MapSafetyState.updateRadar(selected.selection, selected.status)
+            assertEquals(record.title, MapSafetyState.state.value.radar?.title)
+
+            MapSafetyState.setRadarPositionFresh(false)
+            assertNull(MapSafetyState.state.value.radar)
+            harness.elapsedMs += 16_000L
+            MapSafetyState.setRadarPositionFresh(true)
+            harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+            assertSame(selected, harness.controller.state.value)
+            val recovered = harness.controller.state.value
+            MapSafetyState.updateRadar(recovered.selection, recovered.status)
+            assertEquals(record.title, MapSafetyState.state.value.radar?.title)
+        } finally {
+            MapSafetyState.setRadarPositionFresh(false)
+            harness.controller.release()
+        }
+    }
+
+    @Test
+    fun identicalSamplesDoNotRepublishSelectionButStillRunWatchdog() {
+        val harness = Harness()
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+            harness.drainMain()
+            harness.repository.deliverResult(listOf(record))
+            harness.drainMain()
+            val selected = harness.controller.state.value
+            repeat(10) {
+                harness.elapsedMs += 100L
+                harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+                assertSame(selected, harness.controller.state.value)
+            }
+            assertEquals(11, harness.repository.releaseCalls)
+        } finally { harness.controller.release() }
+    }
+
+    @Test
+    fun positionSelectionUsesLatestSampleAtTwoHundredMilliseconds() {
+        val harness = Harness()
+        val originLatitude = record.latitude - 0.01
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(location(originLatitude, record.longitude), 0f, 40f)
+            harness.drainMain()
+            harness.repository.deliverResult(listOf(record))
+            harness.drainMain()
+            val first = harness.controller.state.value
+
+            harness.elapsedMs += 100L
+            harness.controller.onLocation(location(originLatitude + 0.000_01, record.longitude), 0f, 40f)
+            assertSame(first, harness.controller.state.value)
+
+            harness.elapsedMs += 100L
+            harness.controller.onLocation(location(originLatitude + 0.000_02, record.longitude), 0f, 40f)
+            val selected = requireNotNull(harness.controller.state.value.selection)
+            assertEquals(
+                radarDistanceMeters(originLatitude + 0.000_02, record.longitude, record.latitude, record.longitude).toFloat(),
+                selected.distanceMeters,
+                0.01f
+            )
+            assertEquals(harness.elapsedMs, harness.controller.state.value.updatedAtElapsedMs)
+        } finally { harness.controller.release() }
+    }
+
+    @Test
+    fun meaningfulHeadingChangesBypassIntervalWhileNorthWrapDoesNot() {
+        val harness = Harness()
+        val origin = location(record.latitude - 0.01, record.longitude)
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(origin, 359f, 40f)
+            harness.drainMain()
+            harness.repository.deliverResult(listOf(record))
+            harness.drainMain()
+            val selected = harness.controller.state.value
+
+            harness.elapsedMs += 50L
+            harness.controller.onLocation(origin, 1f, 40f)
+            assertSame(selected, harness.controller.state.value)
+
+            harness.elapsedMs += 10L
+            harness.controller.onLocation(origin, 185f, 40f)
+            assertNull(harness.controller.state.value.selection)
+            assertEquals(harness.elapsedMs, harness.controller.state.value.updatedAtElapsedMs)
+        } finally { harness.controller.release() }
+    }
+
+    @Test
+    fun directionalSpeedThresholdBypassesInterval() {
+        val harness = Harness()
+        val origin = location(record.latitude - 0.01, record.longitude)
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(origin, 180f, 9f)
+            harness.drainMain()
+            harness.repository.deliverResult(listOf(record))
+            harness.drainMain()
+            assertEquals(record, harness.controller.state.value.selection?.record)
+
+            harness.elapsedMs += 50L
+            harness.controller.onLocation(origin, 180f, 10f)
+            assertNull(harness.controller.state.value.selection)
+        } finally { harness.controller.release() }
+    }
+
+    @Test
+    fun stoppingAndStartingBypassInterval() {
+        val harness = Harness()
+        val origin = location(record.latitude - 0.01, record.longitude)
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(origin, 0f, 0f)
+            harness.drainMain()
+            harness.repository.deliverResult(listOf(record))
+            harness.drainMain()
+            assertEquals(false, harness.controller.state.value.selection?.ahead)
+
+            harness.elapsedMs += 50L
+            harness.controller.onLocation(origin, 0f, 40f)
+            assertEquals(true, harness.controller.state.value.selection?.ahead)
+
+            harness.elapsedMs += 50L
+            harness.controller.onLocation(origin, 0f, 0f)
+            assertEquals(false, harness.controller.state.value.selection?.ahead)
+        } finally { harness.controller.release() }
+    }
+
+    @Test
+    fun highwaySpeedThresholdImmediatelyNarrowsForwardCone() {
+        val harness = Harness()
+        val diagonalRadar = record.copy(latitude = 40.0036, longitude = -2.9953)
+        val origin = location(40.0, -3.0)
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(origin, 0f, 50f)
+            harness.drainMain()
+            harness.repository.deliverResult(listOf(diagonalRadar))
+            harness.drainMain()
+            assertEquals(diagonalRadar, harness.controller.state.value.selection?.record)
+
+            harness.elapsedMs += 50L
+            harness.controller.onLocation(origin, 0f, 51f)
+            assertNull(harness.controller.state.value.selection)
+        } finally { harness.controller.release() }
+    }
+
+    @Test
+    fun identicalSampleStillRestartsTimedOutRequest() {
+        val harness = Harness()
+        harness.cache.nextHit = cacheHit(listOf(record))
+        try {
+            harness.controller.setEnabled(true)
+            val origin = location(record.latitude, record.longitude)
+            harness.controller.onLocation(origin, null, 0f)
+            harness.drainMain()
+            val selected = harness.controller.state.value
+
+            harness.repository.releaseNextRequest = true
+            harness.controller.onLocation(origin, null, 0f)
+            harness.drainMain()
+
+            assertSame(selected, harness.controller.state.value)
+            assertEquals(2, harness.repository.queries.size)
+            assertEquals(2, harness.repository.releaseCalls)
+        } finally { harness.controller.release() }
+    }
+
+    @Test
+    fun networkDatasetAndFailureSelectImmediatelyUsingLatestSample() {
+        val harness = Harness()
+        val originLatitude = record.latitude - 0.01
+        harness.cache.nextHit = cacheHit(listOf(record))
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(location(originLatitude, record.longitude), 0f, 40f)
+            harness.drainMain()
+            val cached = harness.controller.state.value
+            harness.elapsedMs += 100L
+            val latestLatitude = originLatitude + 0.000_01
+            harness.controller.onLocation(location(latestLatitude, record.longitude), 0f, 40f)
+            assertSame(cached, harness.controller.state.value)
+
+            harness.repository.deliverError("offline")
+            harness.drainMain()
+            assertEquals(RadarRuntimeStatus.STALE_CACHE, harness.controller.state.value.status)
+            assertEquals(
+                radarDistanceMeters(latestLatitude, record.longitude, record.latitude, record.longitude).toFloat(),
+                requireNotNull(harness.controller.state.value.selection).distanceMeters,
+                0.01f
+            )
+
+            harness.elapsedMs += 10L
+            harness.controller.onLocation(location(latestLatitude, record.longitude), 0f, 40f)
+            harness.drainMain()
+            val replacement = record.copy(id = 8L)
+            harness.repository.deliverResult(listOf(replacement))
+            harness.drainMain()
+            assertEquals(replacement, harness.controller.state.value.selection?.record)
+        } finally { harness.controller.release() }
+    }
 
     @Test
     fun gpsBetweenCacheReadAndMainDeliveryDoesNotLoseNetworkRequest() {
@@ -428,6 +642,7 @@ class RadarRuntimeControllerTest {
     ) {
         val repository = FakeRepository()
         val cache = FakeCache()
+        var elapsedMs = 3_000L
         private val mainQueue = ArrayDeque<() -> Unit>()
         val controller = RadarRuntimeController(
             cacheStore = cache,
@@ -437,7 +652,7 @@ class RadarRuntimeControllerTest {
             ioDispatcher = ioDispatcher,
             postToMain = { if (immediateMain) it() else mainQueue.addLast(it) },
             wallClockMs = { 2_000L },
-            elapsedClockMs = { 3_000L }
+            elapsedClockMs = { elapsedMs }
         )
 
         fun drainMain() {

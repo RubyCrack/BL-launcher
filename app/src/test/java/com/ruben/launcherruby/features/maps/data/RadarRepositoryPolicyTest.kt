@@ -12,14 +12,16 @@ import org.junit.Test
 class RadarRepositoryPolicyTest {
 
     @Test
-    fun `runtime remarks reject empty and partial results in any root field order`() {
+    fun `runtime error fields reject empty and partial results in any root field order`() {
         val node = """{"type":"node","id":1,"lat":40.0,"lon":-3.0,"tags":{}}"""
-        val remark = """"remark":"runtime error: Query timed out""""
-        for (elements in listOf("[]", "[$node]")) {
-            for (json in listOf("{$remark,\"elements\":$elements}", "{\"elements\":$elements,$remark}")) {
-                val result = runCatching { RadarRepository().parseRadarResponse(json) }
-                assertTrue("Failed response must not replace cache: $json", result.isFailure)
-                assertNull(result.getOrNull())
+        for (field in listOf("remark", "error")) {
+            val error = """"$field":"runtime error: Query timed out""""
+            for (elements in listOf("[]", "[$node]")) {
+                for (json in listOf("{$error,\"elements\":$elements}", "{\"elements\":$elements,$error}")) {
+                    val result = runCatching { RadarRepository().parseRadarResponse(json) }
+                    assertTrue("Failed response must not replace cache: $json", result.isFailure)
+                    assertNull(result.getOrNull())
+                }
             }
         }
     }
@@ -27,6 +29,30 @@ class RadarRepositoryPolicyTest {
     @Test
     fun `successful response with no cameras is still valid`() {
         assertTrue(RadarRepository().parseRadarResponse("""{"elements":[]}""").isEmpty())
+    }
+
+    @Test
+    fun `responses without an elements array cannot replace cached cameras`() {
+        for (json in listOf("{}", """{"version":0.6}""", """{"error":"Query failed"}""")) {
+            val result = runCatching { RadarRepository().parseRadarResponse(json) }
+            assertTrue("Missing elements must fail: $json", result.isFailure)
+            assertNull(result.getOrNull())
+        }
+    }
+
+    @Test
+    fun `duplicate or non array elements reject the entire response`() {
+        val node = """{"type":"node","id":1,"lat":40.0,"lon":-3.0,"tags":{}}"""
+        for (json in listOf(
+            """{"elements":[],"elements":[]}""",
+            """{"elements":[$node],"elements":[]}""",
+            """{"elements":null}""",
+            """{"elements":{}}""",
+        )) {
+            val result = runCatching { RadarRepository().parseRadarResponse(json) }
+            assertTrue("Ambiguous elements must fail: $json", result.isFailure)
+            assertNull(result.getOrNull())
+        }
     }
 
     @Test

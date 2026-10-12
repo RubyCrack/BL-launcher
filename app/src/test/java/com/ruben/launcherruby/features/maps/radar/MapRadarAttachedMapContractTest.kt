@@ -74,7 +74,9 @@ class MapRadarAttachedMapContractTest {
         mutableRecords[0] = radar(2L)
 
         assertEquals(listOf(first), state.attach())
-        assertTrue(state.canAnimate)
+        assertFalse(state.canPublish)
+        state.setResumed(true)
+        assertTrue(state.canPublish)
     }
 
     @Test
@@ -97,6 +99,7 @@ class MapRadarAttachedMapContractTest {
     fun recordReplacementRendersOnlyTheNewestSnapshot() {
         val state = MapRadarOverlayState()
         assertEquals(emptyList<RadarRecord>(), state.attach())
+        state.setResumed(true)
 
         assertEquals(listOf(radar(1L)), state.updateRecords(listOf(radar(1L))))
         assertEquals(listOf(radar(2L)), state.updateRecords(listOf(radar(2L))))
@@ -109,7 +112,7 @@ class MapRadarAttachedMapContractTest {
         state.attach()
 
         assertTrue(state.detach())
-        assertFalse(state.canAnimate)
+        assertFalse(state.canPublish)
         assertNull(state.updateRecords(listOf(radar(2L))))
         assertEquals(listOf(radar(2L)), state.attach())
     }
@@ -120,12 +123,26 @@ class MapRadarAttachedMapContractTest {
         state.attach()
 
         assertTrue(state.release())
-        assertFalse(state.canAnimate)
+        assertFalse(state.canPublish)
         assertFalse(state.acceptsUpdates)
         assertFalse(state.release())
         assertFalse(state.detach())
         assertNull(state.updateRecords(listOf(radar(1L))))
         assertNull(state.attach())
+    }
+
+    @Test fun pausedReplacementIsRetainedWithoutPublicationUntilResume() {
+        val state = MapRadarOverlayState()
+        state.attach()
+        state.setResumed(true)
+        assertEquals(listOf(radar(1L)), state.updateRecords(listOf(radar(1L))))
+        state.setResumed(false)
+        assertNull(state.updateRecords(listOf(radar(2L))))
+        assertFalse(state.canPublish)
+        assertEquals(listOf(radar(2L)), state.latestRecords)
+        state.setResumed(true)
+        assertTrue(state.canPublish)
+        assertEquals(listOf(radar(2L)), state.latestRecords)
     }
 
     private fun radar(id: Long) = RadarRecord(id, 40.0 + id, -3.0, "Radar $id")

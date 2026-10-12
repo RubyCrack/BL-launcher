@@ -50,6 +50,7 @@ internal class RadarCanonicalizer {
             val matchIndex = findNearbyRepresentative(
                 point,
                 cell,
+                record.title,
                 canonical,
                 canonicalPoints,
                 buckets
@@ -70,11 +71,13 @@ internal class RadarCanonicalizer {
     private fun findNearbyRepresentative(
         point: EarthPoint,
         cell: SpatialCell,
+        title: String,
         canonical: List<RadarRecord>,
         canonicalPoints: List<EarthPoint>,
         buckets: Map<SpatialCell, List<Int>>
     ): Int? {
         var bestIndex: Int? = null
+        val speedLimit = speedLimitKmh(title)
         for (xOffset in -1..1) {
             for (yOffset in -1..1) {
                 for (zOffset in -1..1) {
@@ -85,6 +88,8 @@ internal class RadarCanonicalizer {
                     )
                     for (index in buckets[neighbor].orEmpty()) {
                         if (!point.isWithinCollapseDistance(canonicalPoints[index])) continue
+                        val existingLimit = speedLimitKmh(canonical[index].title)
+                        if (speedLimit != null && existingLimit != null && speedLimit != existingLimit) continue
                         if (bestIndex == null || canonical[index].id < canonical[bestIndex].id) {
                             bestIndex = index
                         }
@@ -116,6 +121,9 @@ internal class RadarCanonicalizer {
         !title.equals(GENERIC_TITLE, ignoreCase = true) -> 1
         else -> 0
     }
+
+    private fun speedLimitKmh(title: String): Double? =
+        SPEED_LIMIT_PATTERN.find(title)?.groupValues?.get(1)?.toDoubleOrNull()
 
     private fun normalizedTitle(title: String): String =
         title.trim().ifEmpty { GENERIC_TITLE }
@@ -165,6 +173,7 @@ internal class RadarCanonicalizer {
         const val MIN_LONGITUDE = -180.0
         const val MAX_LONGITUDE = 180.0
         const val GENERIC_TITLE = "Radar"
+        val SPEED_LIMIT_PATTERN = Regex("""(?:^|\s)(\d+(?:\.\d+)?)\s*km/h\b""", RegexOption.IGNORE_CASE)
         val MAX_CHORD_DISTANCE_SQUARED =
             4.0 * EARTH_RADIUS_M * EARTH_RADIUS_M *
                 sin(COLLAPSE_DISTANCE_M / (2.0 * EARTH_RADIUS_M)).let { it * it }

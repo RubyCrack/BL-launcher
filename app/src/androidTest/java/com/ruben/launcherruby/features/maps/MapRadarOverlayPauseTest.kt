@@ -1,8 +1,16 @@
 package com.ruben.launcherruby.features.maps
 
 import android.animation.ValueAnimator
+import android.location.Location
+import android.os.Handler
+import android.os.Looper
+import com.google.android.gms.dynamic.ObjectWrapper
+import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.internal.IGoogleMapDelegate
+import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.MarkerOptions
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import java.lang.reflect.Proxy
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -13,10 +21,123 @@ import com.ruben.launcherruby.features.maps.render.RadarOverlayManager
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 /** Uses the real Android animator; no network or map renderer is needed to prove cancellation. */
 @RunWith(AndroidJUnit4::class)
 class MapRadarOverlayPauseTest {
+    @Test fun pausedAttachmentKeepsLatestRecordsAndResumesOnlyOnce() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val fixture = PublicationFixture()
+            try {
+                fixture.coordinator.updateLocation(fixture.location)
+                fixture.coordinator.updateRecords(listOf(fixture.record(1)))
+                fixture.coordinator.attachMap(fixture.map)
+                fixture.coordinator.updateRecords(listOf(fixture.record(2)))
+                assertEquals(0, fixture.sdkWrites)
+                assertTrue(fixture.pending.isEmpty())
+                fixture.coordinator.resume()
+                fixture.drainBatches()
+                assertEquals(listOf("Radar 2"), fixture.addedTitles)
+                val writes = fixture.sdkWrites
+                fixture.coordinator.resume()
+                fixture.drainBatches()
+                assertEquals(writes, fixture.sdkWrites)
+            } finally { fixture.close() }
+        }
+    }
+
+    @Test fun pauseCancelsRemainingBatchesAndResumePublishesThePausedReplacement() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        var fixture: PublicationFixture? = null
+        try {
+            instrumentation.runOnMainSync {
+                val active = PublicationFixture()
+                fixture = active
+                active.coordinator.updateLocation(active.location)
+                active.coordinator.updateRecords((1L..15L).map(active::record))
+                active.coordinator.attachMap(active.map)
+                active.coordinator.resume()
+                assertEquals(3, active.pending.size)
+                active.runBatch(active.pending.first())
+                assertEquals(5, active.addedTitles.size)
+                assertEquals(2, active.pending.size)
+                active.coordinator.pause()
+                assertTrue(active.pending.isEmpty())
+                active.coordinator.updateRecords(listOf(active.record(99)))
+                assertEquals(5, active.sdkWrites)
+            }
+            val queuePassed = CountDownLatch(1)
+            Handler(Looper.getMainLooper()).postDelayed({ queuePassed.countDown() }, 80L)
+            assertTrue(queuePassed.await(3, TimeUnit.SECONDS))
+            instrumentation.runOnMainSync {
+                val active = requireNotNull(fixture)
+                assertEquals(5, active.sdkWrites)
+                active.coordinator.resume()
+                active.drainBatches()
+                assertEquals(listOf("Radar 1", "Radar 2", "Radar 3", "Radar 4", "Radar 5", "Radar 99"), active.addedTitles)
+                val writes = active.sdkWrites
+                active.coordinator.resume()
+                active.drainBatches()
+                assertEquals(writes, active.sdkWrites)
+            }
+        } finally { instrumentation.runOnMainSync { fixture?.close() } }
+    }
+
+    /** Only SDK delegates and dispatch timing are replaced; diff, queues and pause are real. */
+    private class PublicationFixture {
+        val overlay = RadarOverlayManager(InstrumentationRegistry.getInstrumentation().targetContext)
+        val coordinator = MapRadarOverlayCoordinator(overlay)
+        val location = Location("overlay-test").apply { latitude = 40.0; longitude = -3.0 }
+        val addedTitles = mutableListOf<String?>()
+        var sdkWrites = 0
+        private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val handler = overlay.javaClass.getDeclaredField("handler").apply { isAccessible = true }
+            .get(overlay) as Handler
+        @Suppress("UNCHECKED_CAST")
+        val pending = overlay.javaClass.getDeclaredField("pendientes").apply { isAccessible = true }
+            .get(overlay) as MutableList<Runnable>
+        val map = GoogleMap(Proxy.newProxyInstance(
+            IGoogleMapDelegate::class.java.classLoader, arrayOf(IGoogleMapDelegate::class.java)
+        ) { _, method, args ->
+            if (method.name == "addMarker") {
+                sdkWrites++
+                addedTitles += (args!![0] as MarkerOptions).title
+                val markerDelegate = Marker::class.java.constructors.single().parameterTypes.single()
+                Proxy.newProxyInstance(markerDelegate.classLoader, arrayOf(markerDelegate)) { _, _, _ ->
+                    sdkWrites++
+                    null
+                }
+            } else null
+        } as IGoogleMapDelegate)
+
+        init {
+            val scopeField = overlay.javaClass.getDeclaredField("scope").apply { isAccessible = true }
+            (scopeField.get(overlay) as CoroutineScope).cancel()
+            scopeField.set(overlay, mainScope)
+            overlay.javaClass.getDeclaredField("icono").apply { isAccessible = true }
+                .set(overlay, BitmapDescriptor(ObjectWrapper.wrap(Any())))
+        }
+
+        fun record(id: Long) = RadarRecord(id, 40.0, -3.0, "Radar $id")
+
+        fun runBatch(task: Runnable) {
+            handler.removeCallbacks(task)
+            task.run()
+        }
+
+        fun drainBatches() {
+            while (pending.isNotEmpty()) runBatch(pending.first())
+        }
+
+        fun close() = coordinator.release()
+    }
+
     @Test fun failedMarkerRemovalStillStopsRippleAndRemovesRemainingMarkers() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
@@ -39,8 +160,6 @@ class MapRadarOverlayPauseTest {
             @Suppress("UNCHECKED_CAST")
             val markers = overlay.javaClass.getDeclaredField("marcadores").apply { isAccessible = true }
                 .get(overlay) as MutableMap<Long, Any>
-            val active = overlay.javaClass.getDeclaredField("activeRadarRecords").apply { isAccessible = true }
-                .get(overlay) as MutableMap<*, *>
             for (id in 1L..2L) {
                 val record = RadarRecord(id, 0.0, 0.0, "Radar")
                 markers[id] = infoConstructor.newInstance(marker(id == 1L), record, LatLng(0.0, 0.0))
@@ -53,7 +172,6 @@ class MapRadarOverlayPauseTest {
                 assertSame(failure, runCatching { overlay.liberar() }.exceptionOrNull())
                 assertEquals(2, removalAttempts)
                 assertTrue(markers.isEmpty())
-                assertTrue(active.isEmpty())
                 assertFalse(animator.isStarted)
                 assertNull(animatorField.get(overlay))
             } finally {

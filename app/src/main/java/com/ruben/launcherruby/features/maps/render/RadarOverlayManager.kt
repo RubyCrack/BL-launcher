@@ -109,7 +109,6 @@ class RadarOverlayManager(private val context: Context) {
         var pos: LatLng
     )
     private val marcadores = mutableMapOf<Long, InfoMarcador>()
-    private val activeRadarRecords = mutableMapOf<Long, RadarRecord>()
     private var updateJob: Job? = null
     private var iconLoading = false
     private var attachedMap: WeakReference<GoogleMap>? = null
@@ -179,8 +178,9 @@ class RadarOverlayManager(private val context: Context) {
     ) {
         val diff = RadarOverlayDeliveryPolicy.resolve(
             cancelPending = ::cancelarPendientes,
-            currentRecords = { activeRadarRecords.values },
-            incoming = nuevos
+            currentRecords = { marcadores },
+            incoming = nuevos,
+            recordOf = { it.record }
         )
         if (diff.isEmpty) return
 
@@ -224,7 +224,6 @@ class RadarOverlayManager(private val context: Context) {
             }
             if (update.titleChanged) markerInfo.marker.title = record.title
             markerInfo.record = record
-            activeRadarRecords[record.id] = record
         }
     }
 
@@ -232,13 +231,20 @@ class RadarOverlayManager(private val context: Context) {
         clearRadarRippleIfRemoved(currentRippleRadarId, idsToRemove, ::clearRadarRipple)
         for (id in idsToRemove) {
             marcadores.remove(id)?.marker?.remove()
-            activeRadarRecords.remove(id)
         }
     }
 
     private fun cancelarPendientes() {
         for (task in pendientes) handler.removeCallbacks(task)
         pendientes.clear()
+    }
+
+    fun pausePublications() {
+        updateJob?.cancel()
+        updateJob = null
+        cancelarPendientes()
+        attachedMap = null
+        latestRecords = emptyList()
     }
 
     /** Elimina marcadores, callbacks y animaciones sin destruir el manager. */
@@ -252,7 +258,6 @@ class RadarOverlayManager(private val context: Context) {
         latestRecords = emptyList()
         val markersToRemove = marcadores.values.toList()
         marcadores.clear()
-        activeRadarRecords.clear()
         val steps: List<() -> Unit> = listOf(::cancelarPendientes, ::clearRadarRipple) +
             markersToRemove.map { info -> { info.marker.remove() } }
         BestEffortCleanupRunner.run(*steps.toTypedArray())?.let { throw it }
@@ -286,7 +291,6 @@ class RadarOverlayManager(private val context: Context) {
                         .flat(false)
                 )?.let { marker ->
                     marcadores[info.id] = InfoMarcador(marker, info, position)
-                    activeRadarRecords[info.id] = info
                 }
             }
         }
