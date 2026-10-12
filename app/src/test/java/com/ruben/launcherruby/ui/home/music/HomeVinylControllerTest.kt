@@ -369,6 +369,31 @@ class HomeVinylControllerTest {
         assertEquals(0f, fake.card.rotation)
     }
 
+    @Test
+    fun steadyPlaybackAdvancesLinearly() {
+        val fake = FakeVinylPort().apply { state = playingState(duration = 60_000L) }
+        val controller = controller(fake)
+        controller.onResume()
+        repeat(5) {
+            fake.nowMs += 50L
+            fake.spinCallbacks.last().invoke()
+        }
+        assertEquals(5f, fake.card.rotation, 0.001f)
+    }
+
+    @Test
+    fun androidHomeVinylCardRotatesLeafArtworkViewDirectly() {
+        val source = java.io.File("src/main/java/com/ruben/launcherruby/ui/home/music/HomeVinylController.kt").readText()
+        assertTrue(
+            "AndroidHomeVinylCard must resolve leaf artworkView (imgAlbum/albumArtCruise)",
+            source.contains("card.findViewById(R.id.imgAlbum)")
+        )
+        assertTrue(
+            "AndroidHomeVinylCard rotation must rotate artworkView rather than MaterialCardView",
+            source.contains("artworkView.rotation = value")
+        )
+    }
+
     private fun controller(fake: FakeVinylPort) = HomeVinylController(
         port = fake,
         vinylEnabled = { fake.vinylEnabled },

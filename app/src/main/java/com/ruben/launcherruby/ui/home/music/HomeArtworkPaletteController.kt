@@ -38,9 +38,9 @@ internal class HomeArtworkPaletteController(
         val globalAnimatedBackground = views.animatedBackground
         val musicAnimatedBackground = views.musicAnimatedBackground
             ?.takeIf { it !== globalAnimatedBackground }
-        views.musicAnimatedBackground?.setStaticPresentation(
-            MusicBackgroundStylePolicy.isStaticPaletteEnabled(mode, backgroundStyle())
-        )
+        val isStaticPalette = MusicBackgroundStylePolicy.isStaticPaletteEnabled(mode, backgroundStyle())
+        views.musicAnimatedBackground?.setStaticPresentation(isStaticPalette)
+        globalAnimatedBackground?.setStaticPresentation(isStaticPalette)
         val gradientVisibility = if (mode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         globalAnimatedBackground?.visibility = gradientVisibility
         musicAnimatedBackground?.visibility = gradientVisibility
