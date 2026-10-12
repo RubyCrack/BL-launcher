@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.ui.common.ViewFrameScheduler
 import com.ruben.launcherruby.testing.MotionTestActivity
 import org.junit.After
 import org.junit.Assert.*
@@ -172,6 +173,41 @@ class InstrumentMotionVisibilityTest {
         }
     }
 
+    @Test fun frameRequestsShareThirtyFpsBudgetAndCancelHiddenOrDetachedDeliveries() {
+        for (factory in listOf<() -> View>(
+            { AngularTachoView(activity) },
+            { CircularGaugeView(activity).apply { configure(0f, 100f, "Test", "", android.graphics.Color.CYAN) } }
+        )) {
+            val view = attach(factory)
+            val scheduler = field<ViewFrameScheduler>(view, "frameScheduler")
+            val gate = field<Any>(scheduler, "gate")
+            val lastFrame = gate.javaClass.getDeclaredField("lastFrameMs").apply { isAccessible = true }
+            instrumentation.runOnMainSync {
+                scheduler.cancel()
+                scheduler.request()
+                val admittedAt = lastFrame.get(gate) as Long
+                repeat(20) { scheduler.request() }
+                assertEquals("Repeated requests must retain one frame deadline", admittedAt, lastFrame.get(gate))
+                assertEquals(admittedAt + 33L, field<Long>(scheduler, "nextFrameAtMs"))
+                parent.visibility = View.GONE
+                assertNull(lastFrame.get(gate))
+            }
+            SystemClock.sleep(80L)
+            instrumentation.runOnMainSync {
+                assertNull("Hidden queued delivery must stay cancelled", lastFrame.get(gate))
+                parent.visibility = View.VISIBLE
+                scheduler.request()
+                assertNotNull(lastFrame.get(gate))
+                parent.removeView(view)
+                assertNull(lastFrame.get(gate))
+            }
+            SystemClock.sleep(80L)
+            instrumentation.runOnMainSync {
+                assertNull("Detached view must not rearm its frame callback", lastFrame.get(gate))
+            }
+        }
+    }
+
     private fun <T : View> attach(factory: () -> T): T {
         lateinit var view: T
         instrumentation.runOnMainSync {
@@ -205,6 +241,6 @@ class InstrumentMotionVisibilityTest {
         view.javaClass.getDeclaredMethod(method).apply { isAccessible = true }.invoke(view)
 
     @Suppress("UNCHECKED_CAST")
-    private fun <T> field(view: View, name: String): T =
+    private fun <T> field(view: Any, name: String): T =
         view.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(view) as T
 }

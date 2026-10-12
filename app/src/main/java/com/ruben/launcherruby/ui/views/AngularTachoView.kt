@@ -8,6 +8,7 @@ import android.graphics.*
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
+import com.ruben.launcherruby.ui.common.ViewFrameScheduler
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -57,6 +58,7 @@ class AngularTachoView @JvmOverloads constructor(
     // FIX-I (v14.2): movidas a companion object. Son constantes del motor,
     // no estado de la vista. Se inicializan una sola vez a nivel de clase.
     companion object {
+        private const val FRAME_INTERVAL_MS = 33L
         private const val MAX_RPM     = 5000f
         private const val REDLINE_RPM = 4000f
         private const val YELLOW_RPM  = 3000f
@@ -85,6 +87,7 @@ class AngularTachoView @JvmOverloads constructor(
     private var rpmDisplay = 0f
     private var rpmPeak    = 0f
     private var lastFrameTimeNs = 0L
+    private val frameScheduler = ViewFrameScheduler(this, FRAME_INTERVAL_MS, ::canAnimate)
 
     // FIX-E: alpha del peak precomputado, sólo se recalcula en setRpm.
     private var peakAlpha  = 0
@@ -225,7 +228,7 @@ class AngularTachoView @JvmOverloads constructor(
             rpmDisplay = newRpm
             // FIX-J (v14.2): ídem para calibración.
             fillPathDirty = true
-            invalidate()
+            frameScheduler.request()
         }
     }
 
@@ -284,7 +287,7 @@ class AngularTachoView @JvmOverloads constructor(
         }
 
         if (canAnimate()) {
-            postInvalidateOnAnimation()
+            frameScheduler.request()
         } else {
             rpmDisplay = target
             fillPathDirty = true
@@ -303,10 +306,12 @@ class AngularTachoView @JvmOverloads constructor(
     private fun canAnimate(): Boolean =
         motionActive && isAttachedToWindow && isShown && windowVisibility == VISIBLE
 
+
     private fun syncMotionVisibility() {
         val visible = canAnimate()
         if (visible == motionVisible) return
         motionVisible = visible
+        frameScheduler.cancel()
         removeCallbacks(demoStartRunnable)
         removeCallbacks(demoModeRunnable)
         stopDemoMode()
@@ -315,7 +320,7 @@ class AngularTachoView @JvmOverloads constructor(
         fillPathDirty = true
         lastFrameTimeNs = 0L
         if (visible) {
-            invalidate()
+            frameScheduler.request()
             if (demoAllowed && rpmTarget == 0f) {
                 // Run the entrance calibration once; never replay a cancelled sweep.
                 if (calibrationStarted) postDelayed(demoModeRunnable, 2_000L)
@@ -341,6 +346,7 @@ class AngularTachoView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        frameScheduler.cancel()
         motionVisible = false
         removeCallbacks(demoStartRunnable)
         removeCallbacks(demoModeRunnable)
@@ -540,7 +546,7 @@ class AngularTachoView @JvmOverloads constructor(
                 val alpha = (RPM_LERP_BASE_ALPHA * dtMs / 16f).coerceIn(RPM_LERP_MIN_ALPHA, RPM_LERP_MAX_ALPHA)
                 rpmDisplay += diff * alpha
                 fillPathDirty = true
-                postInvalidateOnAnimation()
+                frameScheduler.request()
             } else {
                 if (rpmDisplay != rpmTarget) {
                     rpmDisplay = rpmTarget
@@ -696,7 +702,7 @@ class AngularTachoView @JvmOverloads constructor(
                 if (!canAnimate()) return@addUpdateListener
                 rpmDisplay = it.animatedValue as Float
                 fillPathDirty = true   // FIX-J (v14.2)
-                invalidate()
+                frameScheduler.request()
             }
             start()
         }

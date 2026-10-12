@@ -8,6 +8,7 @@ import android.graphics.*
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import com.ruben.launcherruby.ui.common.ViewFrameScheduler
 import kotlin.math.abs
 
 /**
@@ -90,6 +91,9 @@ class CircularGaugeView @JvmOverloads constructor(
 
     // FIX-C (v11): timestamp del último frame para lerp frame-rate independent.
     private var lastFrameTimeNs = 0L
+    private val frameScheduler = ViewFrameScheduler(this, FRAME_INTERVAL_MS) {
+        isAttachedToWindow && isShown && windowVisibility == VISIBLE
+    }
 
     // ── PINTURAS INMUTABLES ────────────────────────────────────────────────
     //
@@ -182,6 +186,7 @@ class CircularGaugeView @JvmOverloads constructor(
     private var lastValueInt     = -1
 
     companion object {
+        private const val FRAME_INTERVAL_MS = 33L
         private const val FONT_CONDENSED = "sans-serif-condensed"
         private const val UNKNOWN_VALUE_TEXT = "--"
 
@@ -206,7 +211,7 @@ class CircularGaugeView @JvmOverloads constructor(
             interpolator = calibrationInterpolator
             addUpdateListener {
                 needleValue = it.animatedValue as Float
-                invalidate()
+                frameScheduler.request()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
@@ -221,7 +226,7 @@ class CircularGaugeView @JvmOverloads constructor(
                     }
                     isCalibrating   = false
                     lastFrameTimeNs = 0L
-                    invalidate()
+                    frameScheduler.request()
                 }
             })
         }
@@ -231,6 +236,7 @@ class CircularGaugeView @JvmOverloads constructor(
     // ─────────────────────────────────────────────────────────────────────
     // Ciclo de vida
     // ─────────────────────────────────────────────────────────────────────
+
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -242,13 +248,20 @@ class CircularGaugeView @JvmOverloads constructor(
         if (visibility == VISIBLE) {
             calibrationAnimator.resume()
         } else {
+            frameScheduler.cancel()
             calibrationAnimator.pause()
         }
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (isAttachedToWindow && !isShown) frameScheduler.cancel()
     }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(calibrationStartRunnable)
         calibrationAnimator.cancel()
+        frameScheduler.cancel()
         // FIX-K (v12.0): resetear isCalibrating para que updateValue() pueda invalidar
         // correctamente al re-attach antes de que arranque la siguiente calibración.
         isCalibrating = false
@@ -289,14 +302,14 @@ class CircularGaugeView @JvmOverloads constructor(
     fun updateValue(value: Float) {
         if (value.isNaN()) {
             // Sin dato: aguja al mínimo y "--". Solo invalida en la transición a desconocido.
-            if (!isUnknown) { isUnknown = true; targetValue = minValue; if (!isCalibrating) invalidate() }
+            if (!isUnknown) { isUnknown = true; targetValue = minValue; if (!isCalibrating) frameScheduler.request() }
             return
         }
-        if (isUnknown) { isUnknown = false; if (!isCalibrating) invalidate() }
+        if (isUnknown) { isUnknown = false; if (!isCalibrating) frameScheduler.request() }
         val clamped = value.coerceIn(minValue, maxValue)
         if (abs(clamped - targetValue) < 0.5f) return
         targetValue = clamped
-        if (!isCalibrating) invalidate()
+        if (!isCalibrating) frameScheduler.request()
     }
 
     /** Compatibilidad con código existente. */
@@ -309,7 +322,7 @@ class CircularGaugeView @JvmOverloads constructor(
     fun setValueColor(color: Int) {
         if (paintValue.color == color) return
         paintValue.color = color
-        invalidate()
+        frameScheduler.request()
     }
 
     fun setData(value: Float, min: Float, max: Float, label: String, unit: String, color: Int) {
@@ -495,8 +508,8 @@ class CircularGaugeView @JvmOverloads constructor(
         // ── Lerp de aguja frame-rate independent ──────────────────────────
         //
         // Lerp ease-out escalado con dt, sin Math.pow() ni JNI.
-        // postInvalidateOnAnimation() sincroniza la aguja con Choreographer solo
-        // mientras hay movimiento; en reposo no se programa ningún redibujado.
+        // La aguja comparte el límite de frames con las entradas CAN y la calibración.
+        // En reposo no se programa ningún redibujado.
         if (!isCalibrating) {
             val now   = android.os.SystemClock.elapsedRealtimeNanos()
             val dtNs  = if (lastFrameTimeNs == 0L) 16_000_000L
@@ -510,7 +523,7 @@ class CircularGaugeView @JvmOverloads constructor(
                 val dtMs  = dtNs / 1_000_000f
                 val alpha = (LERP_BASE_ALPHA * dtMs / 16f).coerceIn(LERP_MIN_ALPHA, LERP_MAX_ALPHA)
                 needleValue += diff * alpha
-                postInvalidateOnAnimation()
+                frameScheduler.request()
             } else {
                 needleValue     = targetValue
                 lastFrameTimeNs = 0L
