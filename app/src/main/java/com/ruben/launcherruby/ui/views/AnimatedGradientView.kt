@@ -42,11 +42,9 @@ class AnimatedGradientView @JvmOverloads constructor(
     // FIX-D (v5.0): TABLE_SIZE como const val en companion → inlineado por el compilador.
     companion object {
         private const val TABLE_SIZE   = 360
-        private const val NORMAL_THROTTLE_MS = 100L      // ~10 FPS: fondo decorativo, menor carga GPU
         private const val NORMAL_DURACION_MS = 30_000L
         private const val NORMAL_MID_STOP = 0.65f
         private const val MUSIC_PANEL_MID_STOP = 0.34f
-        private const val MUSIC_PANEL_THROTTLE_MS = 33L  // ~30 FPS: rotación suave de tarjeta de música
     }
 
     private val sinTable = FloatArray(TABLE_SIZE)
@@ -108,11 +106,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         }
 
         if (animadorActivo && !staticPresentation) {
-            val throttle = when {
-                musicPanelPresentation -> MUSIC_PANEL_THROTTLE_MS
-                canvasMode -> canvasThrottleMs
-                else -> NORMAL_THROTTLE_MS
-            }
+            val throttle = AnimatedGradientAnimationPolicy.frameIntervalMs(canvasMode, canvasThrottleMs)
             postDelayed(animRunnable, throttle)
         }
     }
