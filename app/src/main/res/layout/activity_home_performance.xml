@@ -190,7 +190,7 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent" />
 
-        <com.google.android.material.card.MaterialCardView
+        <com.ruben.launcherruby.ui.home.music.AlbumArtCardView
             android:id="@+id/cardAlbumCruise"
             android:layout_width="100dp"
             android:layout_height="100dp"
@@ -208,7 +208,7 @@
                 android:layout_height="match_parent"
                 android:scaleType="centerCrop"
                 android:contentDescription="Carátula" />
-        </com.google.android.material.card.MaterialCardView>
+        </com.ruben.launcherruby.ui.home.music.AlbumArtCardView>
 
         <ImageButton
             android:id="@+id/btnNextCruise"

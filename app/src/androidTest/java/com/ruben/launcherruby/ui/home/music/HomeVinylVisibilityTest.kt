@@ -12,7 +12,6 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.google.android.material.card.MaterialCardView
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.testing.MotionTestActivity
 import kotlinx.coroutines.cancel
@@ -27,7 +26,7 @@ class HomeVinylVisibilityTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private lateinit var activity: MotionTestActivity
     private lateinit var parent: FrameLayout
-    private lateinit var card: MaterialCardView
+    private lateinit var card: AlbumArtCardView
     private lateinit var scope: LifecycleCoroutineScope
     private lateinit var controller: HomeVinylController
 
@@ -38,7 +37,7 @@ class HomeVinylVisibilityTest {
         ) as MotionTestActivity
         instrumentation.runOnMainSync {
             parent = FrameLayout(activity)
-            card = MaterialCardView(ContextThemeWrapper(activity,
+            card = AlbumArtCardView(ContextThemeWrapper(activity,
                 com.google.android.material.R.style.Theme_MaterialComponents))
             parent.addView(card, FrameLayout.LayoutParams(200, 200))
             activity.setContentView(parent)
@@ -89,6 +88,16 @@ class HomeVinylVisibilityTest {
         assertRotationAdvances()
     }
 
+    @Test fun hiddenFrameBeforeTraversalCannotLoseVisibleRestart() {
+        instrumentation.runOnMainSync {
+            parent.visibility = View.INVISIBLE
+            assertEquals(View.LAYER_TYPE_NONE, card.layerType)
+            parent.visibility = View.VISIBLE
+        }
+        await { card.layerType == View.LAYER_TYPE_HARDWARE }
+        assertRotationAdvances()
+    }
+
     @Test fun pauseAndDestroyRemoveObserversAndCannotRestartFromViewEvents() {
         lateinit var pausedObserver: Any
         instrumentation.runOnMainSync {
@@ -116,11 +125,27 @@ class HomeVinylVisibilityTest {
         assertRotationStaysStill()
     }
 
+    @Test fun rotatingCardDoesNotPollVisibilityOnWindowDraws() {
+        var callbacks = 0
+        lateinit var delegate: (Boolean) -> Unit
+        instrumentation.runOnMainSync {
+            delegate = card.onRenderingVisibilityChanged!!
+            card.onRenderingVisibilityChanged = { visible -> callbacks++; delegate(visible) }
+        }
+        try {
+            assertRotationAdvances()
+            assertRotationAdvances()
+            instrumentation.runOnMainSync { assertEquals(0, callbacks) }
+        } finally {
+            instrumentation.runOnMainSync { card.onRenderingVisibilityChanged = delegate }
+        }
+    }
+
     private fun visibilityWork(): Any? = field(controller, "visibilityWork")
 
     private fun assertObserverRemoved(observer: Any) {
         assertEquals(true, field(observer, "canceled"))
-        assertNull(field(observer, "observer"))
+        assertNull(card.onRenderingVisibilityChanged)
     }
 
     private fun field(target: Any, name: String): Any? =
@@ -151,7 +176,15 @@ class HomeVinylVisibilityTest {
             if (ready) return
             SystemClock.sleep(25L)
         }
-        fail("Vinyl visibility did not reach expected state")
+        var state = ""
+        instrumentation.runOnMainSync {
+            val observer = visibilityWork()
+            state = "attached=${card.isAttachedToWindow} shown=${card.isShown} " +
+                "window=${card.windowVisibility} layer=${card.layerType} " +
+                "controllerVisible=${field(controller, "renderingVisible")} " +
+                "observerActive=${observer != null}"
+        }
+        fail("Vinyl visibility did not reach expected state: $state")
     }
 
     private class TestOwner : LifecycleOwner {

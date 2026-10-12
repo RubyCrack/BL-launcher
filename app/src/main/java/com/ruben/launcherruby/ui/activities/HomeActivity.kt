@@ -520,12 +520,12 @@ class HomeActivity : AppCompatActivity() {
             },
             isReverse = { ultimoReverseActive == true },
             applyRealLocation = { loc ->
-                forwardRadarLocation(loc)
+                forwardRadarLocation(loc, isPrediction = false)
                 nightModeController.onLocation(loc)
                 mapManager?.actualizarPosicion(loc)
             },
             applyPredictedLocation = { loc ->
-                forwardRadarLocation(loc)
+                forwardRadarLocation(loc, isPrediction = true)
                 mapManager?.actualizarPosicion(loc)
             }
         )
@@ -714,7 +714,7 @@ class HomeActivity : AppCompatActivity() {
         HomeVinylController(
             lifecycleScope   = lifecycleScope,
             prefsCache       = prefsCache,
-            cardProvider     = { views.albumCard as? com.google.android.material.card.MaterialCardView },
+            cardProvider     = { views.albumCard as? com.ruben.launcherruby.ui.home.music.AlbumArtCardView },
             stateProvider    = { musicStateCoordinator.currentState },
             timestampProvider = { musicStateCoordinator.lastTimestampMs },
             isActivityDestroyed = { isDestroyed || isFinishing },
@@ -1106,20 +1106,26 @@ class HomeActivity : AppCompatActivity() {
         )
     }
 
-    private fun forwardRadarLocation(location: android.location.Location) {
+    private fun forwardRadarLocation(location: android.location.Location, isPrediction: Boolean) {
         val vehicleSpeedKmh = viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh?.toFloat()
         val sample = RadarMotionSampleResolver.resolve(location, vehicleSpeedKmh)
-        MapSafetyState.setRadarPositionFresh(true)
-        radarRuntimeController?.onLocation(
+        val recoveredGps = !isPrediction && !MapSafetyState.state.value.radarPositionFresh
+        if (!isPrediction) MapSafetyState.setRadarPositionFresh(true)
+        val runtime = radarRuntimeController
+        runtime?.onLocation(
             location,
             sample.bearingDegrees,
             sample.speedKmh,
         )
+        if (recoveredGps && runtime != null) {
+            val snapshot = runtime.state.value
+            MapSafetyState.updateRadar(snapshot.selection, snapshot.status)
+        }
         mapManager?.animateNearbyRadar(location)
     }
 
     private fun onRadarRuntimeStateChanged(snapshot: RadarRuntimeSnapshot) {
-        MapSafetyState.updateRadar(snapshot.records, snapshot.selection, snapshot.status)
+        MapSafetyState.updateRadar(snapshot.selection, snapshot.status)
         radarRecordDeliveryGate.onSnapshot(snapshot)?.let { records ->
             mapManager?.updateRadarRecords(records)
         }
@@ -1142,15 +1148,7 @@ class HomeActivity : AppCompatActivity() {
             publishStartupMapPhase(StartupMapPhase.INFLATE_START)
             com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.map.inflate.start")
             val inflationSucceeded = try {
-                if (dashboardActual == "card") {
-                    inflarComponentesPesados()
-                } else {
-                    val stub = views.stubMapView
-                    if (stub != null) {
-                        stub.inflate()
-                        mapInflated = true
-                    }
-                }
+                inflarComponentesPesados()
                 true
             } catch (error: Exception) {
                 val failureClass = error.javaClass.simpleName

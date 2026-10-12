@@ -138,7 +138,7 @@
                 android:paddingHorizontal="14dp"
                 android:paddingVertical="6dp">
 
-                <com.google.android.material.card.MaterialCardView
+                <com.ruben.launcherruby.ui.home.music.AlbumArtCardView
                     android:id="@+id/cardAlbum"
                     android:layout_width="84dp"
                     android:layout_height="84dp"
@@ -154,7 +154,7 @@
                         android:contentDescription="Carátula"
                         android:scaleType="centerCrop"
                         tools:src="@drawable/ic_music_note" />
-                </com.google.android.material.card.MaterialCardView>
+                </com.ruben.launcherruby.ui.home.music.AlbumArtCardView>
 
                 <com.ruben.launcherruby.ui.views.MiniEqualizerView
                     android:id="@+id/btnSelectorMusica"

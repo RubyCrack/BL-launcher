@@ -736,7 +736,7 @@
                         app:layout_constraintTop_toBottomOf="@id/cardMusicHeaderBottom" app:layout_constraintBottom_toTopOf="@id/radioWaveView"
                         app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent"
                         app:layout_constraintVertical_weight="1">
-                        <com.google.android.material.card.MaterialCardView android:id="@+id/cardAlbum"
+                        <com.ruben.launcherruby.ui.home.music.AlbumArtCardView android:id="@+id/cardAlbum"
                             android:layout_width="0dp" android:layout_height="0dp"
                             android:clipToOutline="true" app:cardCornerRadius="16dp" app:cardElevation="0dp" app:cardUseCompatPadding="false" app:cardPreventCornerOverlap="false"
                             app:layout_constraintDimensionRatio="1:1" app:layout_constraintTop_toTopOf="parent"
@@ -744,7 +744,7 @@
                             app:layout_constraintEnd_toEndOf="parent">
                             <ImageView android:id="@+id/imgAlbum" android:layout_width="match_parent" android:layout_height="match_parent"
                                 android:scaleType="fitCenter" />
-                        </com.google.android.material.card.MaterialCardView>
+                        </com.ruben.launcherruby.ui.home.music.AlbumArtCardView>
                         <LinearLayout android:id="@+id/cardMusicMetadata" android:layout_width="0dp" android:layout_height="wrap_content"
                             android:gravity="center" android:orientation="vertical" app:layout_constraintBottom_toTopOf="@id/cardNextTrackSlot"
                             app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent">

@@ -8,6 +8,30 @@ import org.junit.Test
 
 class HomeVinylControllerTest {
     @Test
+    fun normalCadenceUsesTwentyFramesPerSecondWithoutChangingRotationSpeed() {
+        val fake = FakeVinylPort().apply { state = playingState(duration = 60_000L) }
+        controller(fake).onResume()
+        assertEquals(50L, fake.spinCallbacks.single().invoke())
+        repeat(100) {
+            fake.nowMs += 50L
+            assertEquals(50L, fake.spinCallbacks.single().invoke())
+        }
+        assertEquals(100f, fake.card.rotation, 0.001f)
+    }
+
+    @Test
+    fun schedulingOverheadDoesNotSlowTheVinylButLongStallsStayBounded() {
+        val fake = FakeVinylPort().apply { state = playingState(duration = 60_000L) }
+        controller(fake).onResume()
+        fake.nowMs += 55L
+        fake.runLatestFrame()
+        assertEquals(1.1f, fake.card.rotation, 0.0001f)
+        fake.nowMs += 1_000L
+        fake.runLatestFrame()
+        assertEquals(3.1f, fake.card.rotation, 0.0001f)
+    }
+
+    @Test
     fun hidingTargetCancelsSpinAndHandoffAndShowingReplaysState() {
         val fake = FakeVinylPort().apply { state = playingState(duration = 10_000L) }
         val controller = controller(fake)
