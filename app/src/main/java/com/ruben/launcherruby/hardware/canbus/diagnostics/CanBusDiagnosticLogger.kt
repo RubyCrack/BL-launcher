@@ -177,6 +177,7 @@ object CanBusDiagnosticLogger {
             "No se pudo crear el directorio interno de registros CAN"
         }
         DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true)
+        DiagnosticLogStorage.ensureCanCapacity(logDir)
         val file = DiagnosticFileAllocator.createNewFile(
             directory = logDir,
             prefix = "canbus_${recording.id}"
@@ -298,15 +299,15 @@ object CanBusDiagnosticLogger {
         source: File?,
         result: DiagnosticExportResult
     ) {
-        source?.let {
+        val verified = source?.let {
             if (result.success && result.verified) {
-                appendRecoveryEvent(it, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)
-                appendExportRoutingMarker(it, result)
+                markVerifiedExport(it, result)
             } else {
                 appendRecoveryEvent(it, "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0")
+                false
             }
-        }
-        if (source != null && context != null && result.success && result.verified) {
+        } ?: false
+        if (source != null && context != null && verified) {
             DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(source.name), result)
         }
     }
@@ -376,7 +377,11 @@ object CanBusDiagnosticLogger {
                 prefix = "diagnostic_${LocalDateTime.now().format(FILE_DATE_FORMAT)}"
             )
             file.writeText(content)
-            exportToDestination(contextApp, file).message
+            val result = exportToDestination(contextApp, file)
+            if (result.success && result.verified) {
+                DiagnosticLogStorage.pruneAuxiliaryLogs(logDir, "diagnostic_", file.name)
+            }
+            result.message
         }.getOrElse { error ->
             "Error al exportar diagnóstico: ${error.message ?: error.javaClass.simpleName}"
         }
@@ -781,24 +786,18 @@ object CanBusDiagnosticLogger {
     private fun recoverInterruptedFile(context: Context, file: File) {
         if (!appendRecoveryEvent(file, "SESSION_RECOVERED_AFTER_INTERRUPTION")) return
         val result = exportToDestination(context, file)
-        if (result.success && result.verified) {
+        if (markVerifiedExport(file, result)) {
             appendRecoveryEvent(
                 file,
                 "${DiagnosticSessionMarkers.RECOVERY_EXPORTED} destination=${result.destination}"
             )
-            appendRecoveryEvent(file, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)
-            appendExportRoutingMarker(file, result)
             DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
         }
     }
 
     private fun retryPreferredExport(context: Context, file: File) {
         val result = exportToDestination(context, file)
-        if (result.success && result.verified) {
-            appendRecoveryEvent(file, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)
-        }
-        appendExportRoutingMarker(file, result)
-        if (result.syncedToPreferred) {
+        if (markVerifiedExport(file, result) && result.syncedToPreferred) {
             DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
         }
     }
@@ -806,9 +805,9 @@ object CanBusDiagnosticLogger {
     private fun retryFinalExport(context: Context, file: File, previousAttempt: Int) {
         val result = exportToDestination(context, file)
         if (result.success && result.verified) {
-            appendRecoveryEvent(file, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)
-            appendExportRoutingMarker(file, result)
-            DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
+            if (markVerifiedExport(file, result)) {
+                DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
+            }
         } else {
             appendRecoveryEvent(
                 file,
@@ -829,13 +828,20 @@ object CanBusDiagnosticLogger {
         }
     }
 
-    private fun appendExportRoutingMarker(source: File, result: DiagnosticExportResult) {
+    private fun markVerifiedExport(source: File, result: DiagnosticExportResult): Boolean {
+        if (!result.success || !result.verified) return false
+        // Persist fallback routing before clearing the general retry, including after a power cut.
+        if (!appendExportRoutingMarker(source, result)) return false
+        return appendRecoveryEvent(source, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)
+    }
+
+    private fun appendExportRoutingMarker(source: File, result: DiagnosticExportResult): Boolean {
         val marker = when {
             result.needsPreferredRetry -> DiagnosticSessionMarkers.PREFERRED_PENDING
             result.syncedToPreferred -> DiagnosticSessionMarkers.PREFERRED_SYNCED
-            else -> return
+            else -> return true
         }
-        appendRecoveryEvent(source, marker)
+        return appendRecoveryEvent(source, marker)
     }
 
     private fun exportToDestination(context: Context, source: File, sessionToken: Long? = null): DiagnosticExportResult {

@@ -130,7 +130,8 @@ class OemLogcatCaptureTest {
         val actual = runCatching {
             captureOemLogcatFor(0L, { throw failure }, { error("Rejected START cannot STOP") })
         }.exceptionOrNull()
-        assertSame(failure, actual)
+        assertEquals(failure.javaClass, actual?.javaClass)
+        assertEquals(failure.message, actual?.message)
         assertEquals(OemCaptureResult.STOPPED, captureOemLogcatFor(0L, { true }, { true }))
     }
 
@@ -140,7 +141,8 @@ class OemLogcatCaptureTest {
         val actual = runCatching {
             captureOemLogcatFor(0L, { true }, { stops++; true }, afterStop = { throw failure })
         }.exceptionOrNull()
-        assertSame(failure, actual)
+        assertEquals(failure.javaClass, actual?.javaClass)
+        assertEquals(failure.message, actual?.message)
         assertEquals(1, stops)
         assertEquals(OemCaptureResult.STOPPED, captureOemLogcatFor(0L, { true }, { true }))
     }

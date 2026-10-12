@@ -30,6 +30,8 @@ class SettingsHealthIntegrationContractTest {
 
         val bind = block(healthControllerSource, "fun bind")
         assertEquals(1, "LauncherDiagnostics.collect(".countIn(bind))
+        assertTrue(healthControllerSource.contains("suspend fun bind("))
+        assertTrue(block(bind, "withContext(DispatcherProvider.io)").contains("LauncherDiagnostics.collect("))
         listOf(
             "fun bind(",
             "fun showOnlySection(",
@@ -122,7 +124,8 @@ class SettingsHealthIntegrationContractTest {
         val canLogFlow = liveUpdates.substring(liveUpdates.indexOf("CanBusDiagnosticLogger.state"))
 
         assertTrue(healthFlow.contains(".sample(HEALTH_BIND_THROTTLE_MS)"))
-        assertTrue(healthFlow.contains(".flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)"))
+        assertTrue(liveUpdates.contains("activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED)"))
+        assertTrue(liveUpdates.contains("bind(binding, LauncherEventBus.health.value, page)"))
         assertTrue(healthFlow.contains(".collect { health -> bind(binding, health, page) }"))
         assertTrue(canLogFlow.contains(".flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)"))
         assertTrue(canLogFlow.contains(".collectLatest { state -> onCanLogState(state) }"))
@@ -137,8 +140,8 @@ class SettingsHealthIntegrationContractTest {
         val filter = page.indexOf("healthController.showOnlySection(view, binding, page)")
         val liveJob = page.indexOf("healthController.startLiveUpdates(")
 
-        assertTrue(initialBind >= 0)
-        assertTrue(conditionalCanLog > initialBind)
+        assertEquals(-1, initialBind)
+        assertTrue(conditionalCanLog >= 0)
         assertTrue(filter > conditionalCanLog)
         assertTrue(liveJob > filter)
         assertTrue(page.contains("page == SettingsHealthStatusController.AdvancedPage.LOGS"))

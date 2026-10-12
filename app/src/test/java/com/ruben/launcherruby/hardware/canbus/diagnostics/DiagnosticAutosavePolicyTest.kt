@@ -93,6 +93,21 @@ class DiagnosticAutosavePolicyTest {
     }
 
     @Test
+    fun `fallback route remains protected across general retry completion`() {
+        val lines = mutableListOf("SESSION_START", "EXPORT_RETRY_PENDING attempt=0", "SESSION_STOP_MANUAL")
+        assertTrue(classifyDiagnosticSession(lines.asSequence()).needsExportRetry)
+        lines += "EXPORT_PENDING_PREFERRED"
+        assertTrue(classifyDiagnosticSession(lines.asSequence()).needsPreferredRetry)
+        lines += "EXPORT_RETRY_SUCCEEDED"
+        val completedFallback = classifyDiagnosticSession(lines.asSequence())
+        assertFalse(completedFallback.needsExportRetry)
+        assertTrue(completedFallback.needsPreferredRetry)
+        assertTrue(completedFallback.protectsLocalCopy)
+        lines += "EXPORT_SYNCED_PREFERRED"
+        assertFalse(classifyDiagnosticSession(lines.asSequence()).protectsLocalCopy)
+    }
+
+    @Test
     fun `retry attempt parser normalizes malformed and negative values`() {
         assertEquals(0, classifyDiagnosticSession(sequenceOf("SESSION_START", "EXPORT_RETRY_PENDING")).pendingExportAttempt)
         assertEquals(0, classifyDiagnosticSession(sequenceOf("SESSION_START", "EXPORT_RETRY_PENDING attempt=nope")).pendingExportAttempt)

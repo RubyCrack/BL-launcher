@@ -254,8 +254,13 @@ class SettingsCanLogController(
         if (!file.isFile || file.length() <= 0L) {
             return "Logcat OEM vacío (${if (result == OemCaptureResult.STOPPED) "captura detenida" else "stop no aceptado"})"
         }
-        val status = CanBusDiagnosticLogger.exportFileToDestination(context, file)
-        return "Logcat OEM: $status"
+        val exported = CanBusDiagnosticLogger.exportFileToDestinationResult(context, file)
+        if (exported.success && exported.verified) {
+            file.parentFile?.let { dir ->
+                DiagnosticLogStorage.pruneAuxiliaryLogs(dir, "oem_logcat_", file.name)
+            }
+        }
+        return "Logcat OEM: ${exported.message}"
     }
 
     companion object {

@@ -93,14 +93,12 @@ object LauncherDiagnostics {
         val canBoxConfig: JancarCanBoxConfig
     )
 
-    @Volatile private var cachedStatic: StaticSnapshot? = null
-    @Volatile private var cachedStaticAtMs: Long = 0L
-    @Volatile private var cachedStaticProfile: String? = null
+    private data class StaticCache(val snapshot: StaticSnapshot, val atMs: Long, val profile: String)
+    @Volatile private var cachedStatic: StaticCache? = null
 
     /** Fuerza un re-escaneo completo en la próxima recolección (p. ej. al entrar en Health). */
     fun invalidateStaticCache() {
         cachedStatic = null
-        cachedStaticProfile = null
     }
 
     private fun staticSnapshot(
@@ -110,11 +108,11 @@ object LauncherDiagnostics {
         forceFresh: Boolean
     ): StaticSnapshot {
         val now = SystemClock.elapsedRealtime()
-        val cached = cachedStatic
-        // Un cambio de perfil (PAPA↔RUBEN) afecta a appStates: la caché es por perfil (M3).
-        val sameProfile = cachedStaticProfile == profilePrefs.activeProfile
-        if (!forceFresh && cached != null && sameProfile && now - cachedStaticAtMs < STATIC_TTL_MS) {
-            return cached
+        val entry = cachedStatic
+        val cached = entry?.snapshot
+        val profile = profilePrefs.activeProfile
+        if (!forceFresh && entry != null && entry.profile == profile && now - entry.atMs < STATIC_TTL_MS) {
+            return entry.snapshot
         }
         val appContext = context.applicationContext
         val manager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
@@ -141,9 +139,7 @@ object LauncherDiagnostics {
                 )
             }
         )
-        cachedStatic = fresh
-        cachedStaticAtMs = now
-        cachedStaticProfile = profilePrefs.activeProfile
+        cachedStatic = StaticCache(fresh, now, profile)
         return fresh
     }
 
