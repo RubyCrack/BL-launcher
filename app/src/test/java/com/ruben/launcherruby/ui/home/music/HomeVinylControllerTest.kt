@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.home.music
 
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.music.MusicManager
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,12 +47,12 @@ class HomeVinylControllerTest {
 
         assertTrue(fake.latestSpinWork.cancelled)
         assertTrue(fake.latestHandoffWork.cancelled)
-        assertTrue(fake.hardwareDisabled)
+        assertTrue(fake.spinStopped)
         assertEquals(null, staleFrame())
         assertEquals(rotation, fake.card.rotation)
         fake.setRenderingVisible(true)
         assertEquals(2, fake.spinStarts)
-        assertTrue(fake.card.hardwareLayerEnabled)
+        assertFalse(fake.spinStopped)
     }
 
     @Test
@@ -78,7 +79,7 @@ class HomeVinylControllerTest {
         controller(fake).onResume()
         fake.visibilityCallback!!(false)
         assertTrue(fake.latestSpinWork.cancelled)
-        assertTrue(fake.hardwareDisabled)
+        assertTrue(fake.spinStopped)
     }
 
     @Test
@@ -87,7 +88,7 @@ class HomeVinylControllerTest {
         controller(fake).onResume()
         fake.card.isRenderingVisible = false
         fake.runLatestFrame()
-        assertTrue(fake.hardwareDisabled)
+        assertTrue(fake.spinStopped)
     }
 
     @Test
@@ -114,7 +115,7 @@ class HomeVinylControllerTest {
         controller.onNewAlbumArt(hasBitmap = true)
 
         assertEquals(1, fake.spinStarts)
-        assertTrue(fake.hardwareDisabled)
+        assertTrue(fake.spinStopped)
         assertTrue(fake.handoffCallbacks.isEmpty())
     }
 
@@ -133,7 +134,7 @@ class HomeVinylControllerTest {
 
         assertTrue(fake.latestSpinWork.cancelled)
         assertTrue(fake.latestHandoffWork.cancelled)
-        assertTrue(fake.hardwareDisabled)
+        assertTrue(fake.spinStopped)
     }
 
     @Test
@@ -189,7 +190,7 @@ class HomeVinylControllerTest {
 
         assertTrue(fake.latestSpinWork.cancelled)
         assertTrue(fake.latestHandoffWork.cancelled)
-        assertTrue(fake.hardwareDisabled)
+        assertTrue(fake.spinStopped)
     }
 
     @Test
@@ -212,7 +213,7 @@ class HomeVinylControllerTest {
 
         assertEquals(rotationAtDestroy, fake.card.rotation)
         assertEquals(1, fake.spinStarts)
-        assertTrue(fake.hardwareDisabled)
+        assertTrue(fake.spinStopped)
     }
 
     @Test
@@ -231,7 +232,7 @@ class HomeVinylControllerTest {
         controller(fake).onResume()
 
         assertEquals(0, fake.spinStarts)
-        assertTrue(fake.hardwareDisabled)
+        assertTrue(fake.spinStopped)
     }
 
     @Test
@@ -243,17 +244,17 @@ class HomeVinylControllerTest {
 
         fake.runLatestFrame()
 
-        assertTrue(fake.hardwareDisabled)
+        assertTrue(fake.spinStopped)
     }
 
     @Test
-    fun synchronousSpinCompletionReleasesHardwareAndCannotRemainAssigned() {
+    fun synchronousSpinCompletionCannotRemainAssigned() {
         val fake = FakeVinylPort().apply { finishSpinSynchronously = true }
 
         controller(fake).onResume()
 
         assertEquals(1, fake.spinStarts)
-        assertTrue(fake.hardwareDisabled)
+        assertTrue(fake.spinStopped)
         assertTrue(fake.latestSpinWork.cancelled)
     }
 
@@ -278,7 +279,7 @@ class HomeVinylControllerTest {
 
         assertEquals(2, fake.spinStarts)
         assertEquals(newRotation, fake.card.rotation)
-        assertTrue(fake.card.hardwareLayerEnabled)
+        assertFalse(fake.spinStopped)
     }
 
     @Test
@@ -351,7 +352,7 @@ class HomeVinylControllerTest {
         fake.runLatestFrame()
 
         assertTrue(fake.latestHandoffWork.cancelled)
-        assertTrue(fake.hardwareDisabled)
+        assertTrue(fake.spinStopped)
     }
 
     @Test
@@ -379,19 +380,6 @@ class HomeVinylControllerTest {
             fake.spinCallbacks.last().invoke()
         }
         assertEquals(5f, fake.card.rotation, 0.001f)
-    }
-
-    @Test
-    fun androidHomeVinylCardRotatesLeafArtworkViewDirectly() {
-        val source = java.io.File("src/main/java/com/ruben/launcherruby/ui/home/music/HomeVinylController.kt").readText()
-        assertTrue(
-            "AndroidHomeVinylCard must resolve leaf artworkView (imgAlbum/albumArtCruise)",
-            source.contains("card.findViewById(R.id.imgAlbum)")
-        )
-        assertTrue(
-            "AndroidHomeVinylCard rotation must rotate artworkView rather than MaterialCardView",
-            source.contains("artworkView.rotation = value")
-        )
     }
 
     private fun controller(fake: FakeVinylPort) = HomeVinylController(
@@ -429,7 +417,7 @@ class HomeVinylControllerTest {
         val handoffWorks = mutableListOf<FakeWork>()
         val latestSpinWork get() = spinWorks.last()
         val latestHandoffWork get() = handoffWorks.last()
-        val hardwareDisabled get() = !card.hardwareLayerEnabled
+        val spinStopped get() = spinWorks.none { !it.cancelled && !it.completed }
 
         var visibilityCallback: ((Boolean) -> Unit)? = null
         var visibilityWork: FakeWork? = null
@@ -472,10 +460,6 @@ class HomeVinylControllerTest {
         override val height: Int = 200
         override var radius: Float = 0f
         override var rotation: Float = 0f
-        var hardwareLayerEnabled = false
-        override fun setHardwareLayer(enabled: Boolean) {
-            hardwareLayerEnabled = enabled
-        }
         override fun setRectangularRadius() {
             radius = 24f
         }
@@ -483,10 +467,11 @@ class HomeVinylControllerTest {
 
     private class FakeWork(private val finished: () -> Unit) : HomeVinylWork {
         var cancelled = false
+        var completed = false
         override fun cancel() {
             cancelled = true
             finished()
         }
-        fun complete() = finished()
+        fun complete() { completed = true; finished() }
     }
 }

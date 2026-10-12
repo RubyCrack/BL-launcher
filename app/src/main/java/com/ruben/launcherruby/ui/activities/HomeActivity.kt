@@ -715,6 +715,7 @@ class HomeActivity : AppCompatActivity() {
             lifecycleScope   = lifecycleScope,
             prefsCache       = prefsCache,
             cardProvider     = { views.albumCard as? com.ruben.launcherruby.ui.home.music.AlbumArtCardView },
+            artworkProvider  = { views.imgAlbum },
             stateProvider    = { musicStateCoordinator.currentState },
             timestampProvider = { musicStateCoordinator.lastTimestampMs },
             isActivityDestroyed = { isDestroyed || isFinishing },

@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.lifecycle.LifecycleOwner
@@ -27,6 +28,8 @@ class HomeVinylVisibilityTest {
     private lateinit var activity: MotionTestActivity
     private lateinit var parent: FrameLayout
     private lateinit var card: AlbumArtCardView
+    private lateinit var artwork: ImageView
+    private var vinylEnabled = true
     private lateinit var scope: LifecycleCoroutineScope
     private lateinit var controller: HomeVinylController
 
@@ -39,12 +42,14 @@ class HomeVinylVisibilityTest {
             parent = FrameLayout(activity)
             card = AlbumArtCardView(ContextThemeWrapper(activity,
                 com.google.android.material.R.style.Theme_MaterialComponents))
+            artwork = ImageView(activity)
+            card.addView(artwork, FrameLayout.LayoutParams(200, 200))
             parent.addView(card, FrameLayout.LayoutParams(200, 200))
             activity.setContentView(parent)
             scope = TestOwner().lifecycleScope
             controller = HomeVinylController(
-                port = AndroidHomeVinylPort(scope) { card },
-                vinylEnabled = { true },
+                port = AndroidHomeVinylPort(scope, { card }, { artwork }),
+                vinylEnabled = { vinylEnabled },
                 stateProvider = { MusicManager.MusicState(reproduciendo = true) },
                 timestampProvider = { SystemClock.elapsedRealtime() },
                 isHostAvailable = { !activity.isFinishing }
@@ -52,7 +57,7 @@ class HomeVinylVisibilityTest {
         }
         await { card.isAttachedToWindow && card.isShown }
         instrumentation.runOnMainSync { controller.onResume() }
-        await { card.rotation > 0f && card.layerType == View.LAYER_TYPE_HARDWARE }
+        assertRotationAdvances()
     }
 
     @After fun closeHost() = instrumentation.runOnMainSync {
@@ -64,37 +69,34 @@ class HomeVinylVisibilityTest {
     @Test fun ancestorGoneAndInvisibleStopAndShowingRestartsWithoutMusicEvent() {
         for (hidden in listOf(View.GONE, View.INVISIBLE)) {
             instrumentation.runOnMainSync { parent.visibility = hidden }
-            await { card.layerType == View.LAYER_TYPE_NONE }
+            assertSpinStopped()
             assertRotationStaysStill()
             instrumentation.runOnMainSync { parent.visibility = View.VISIBLE }
-            await { card.layerType == View.LAYER_TYPE_HARDWARE }
             assertRotationAdvances()
         }
     }
 
     @Test fun targetHideAndDetachStopAndReattachRestarts() {
         instrumentation.runOnMainSync { card.visibility = View.GONE }
-        await { card.layerType == View.LAYER_TYPE_NONE }
+        assertSpinStopped()
         assertRotationStaysStill()
         instrumentation.runOnMainSync { card.visibility = View.VISIBLE }
-        await { card.layerType == View.LAYER_TYPE_HARDWARE }
+        assertRotationAdvances()
         instrumentation.runOnMainSync {
             parent.removeView(card)
-            assertEquals(View.LAYER_TYPE_NONE, card.layerType)
+            assertSpinStopped()
         }
         assertRotationStaysStill()
         instrumentation.runOnMainSync { parent.addView(card, FrameLayout.LayoutParams(200, 200)) }
-        await { card.layerType == View.LAYER_TYPE_HARDWARE }
         assertRotationAdvances()
     }
 
     @Test fun hiddenFrameBeforeTraversalCannotLoseVisibleRestart() {
         instrumentation.runOnMainSync {
             parent.visibility = View.INVISIBLE
-            assertEquals(View.LAYER_TYPE_NONE, card.layerType)
+            assertSpinStopped()
             parent.visibility = View.VISIBLE
         }
-        await { card.layerType == View.LAYER_TYPE_HARDWARE }
         assertRotationAdvances()
     }
 
@@ -105,13 +107,13 @@ class HomeVinylVisibilityTest {
             controller.onPause()
             assertNull(visibilityWork())
             assertObserverRemoved(pausedObserver)
-            assertEquals(View.LAYER_TYPE_NONE, card.layerType)
+            assertSpinStopped()
             parent.visibility = View.GONE
             parent.visibility = View.VISIBLE
         }
         assertRotationStaysStill()
         instrumentation.runOnMainSync { controller.onResume() }
-        await { card.layerType == View.LAYER_TYPE_HARDWARE }
+        assertRotationAdvances()
         instrumentation.runOnMainSync {
             val destroyedObserver = visibilityWork()!!
             controller.onDestroy()
@@ -120,12 +122,12 @@ class HomeVinylVisibilityTest {
             parent.removeView(card)
             parent.addView(card)
             controller.onResume()
-            assertEquals(View.LAYER_TYPE_NONE, card.layerType)
+            assertSpinStopped()
         }
         assertRotationStaysStill()
     }
 
-    @Test fun rotatingCardDoesNotPollVisibilityOnWindowDraws() {
+    @Test fun rotatingArtworkDoesNotPollVisibilityOnWindowDraws() {
         var callbacks = 0
         lateinit var delegate: (Boolean) -> Unit
         instrumentation.runOnMainSync {
@@ -134,11 +136,49 @@ class HomeVinylVisibilityTest {
         }
         try {
             assertRotationAdvances()
-            assertRotationAdvances()
             instrumentation.runOnMainSync { assertEquals(0, callbacks) }
         } finally {
             instrumentation.runOnMainSync { card.onRenderingVisibilityChanged = delegate }
         }
+    }
+
+    @Test fun onlyTheExplicitArtworkRotatesAndDisablingVinylResetsIt() {
+        instrumentation.runOnMainSync {
+            assertEquals(0f, card.rotation, 0f)
+            assertEquals(View.LAYER_TYPE_NONE, card.layerType)
+            assertEquals(View.LAYER_TYPE_NONE, artwork.layerType)
+            vinylEnabled = false
+            controller.onPreferenceChanged()
+            assertSpinStopped()
+            assertEquals(0f, artwork.rotation, 0f)
+            assertEquals(24f * card.resources.displayMetrics.density, card.radius, 0.001f)
+        }
+        assertRotationStaysStill()
+    }
+
+    @Test fun missingArtworkNeverFallsBackToRotatingTheCard() {
+        instrumentation.runOnMainSync {
+            val port = AndroidHomeVinylPort(scope, { card }, { null })
+            assertNull(port.card())
+        }
+    }
+
+    @Test fun replacingArtworkOnTheSameCardUpdatesTheRotationTarget() {
+        instrumentation.runOnMainSync {
+            var target = artwork
+            val port = AndroidHomeVinylPort(scope, { card }, { target })
+            port.card()!!.rotation = 30f
+            target = ImageView(activity)
+            card.addView(target)
+            port.card()!!.rotation = 70f
+            assertEquals(30f, artwork.rotation, 0f)
+            assertEquals(70f, target.rotation, 0f)
+            assertEquals(0f, card.rotation, 0f)
+        }
+    }
+
+    private fun assertSpinStopped() {
+        assertNull(field(controller, "activeSpinGeneration"))
     }
 
     private fun visibilityWork(): Any? = field(controller, "visibilityWork")
@@ -153,7 +193,7 @@ class HomeVinylVisibilityTest {
 
     private fun rotation(): Float {
         var result = 0f
-        instrumentation.runOnMainSync { result = card.rotation }
+        instrumentation.runOnMainSync { result = artwork.rotation }
         return result
     }
 
@@ -165,7 +205,7 @@ class HomeVinylVisibilityTest {
 
     private fun assertRotationAdvances() {
         val before = rotation()
-        await { card.rotation != before }
+        await { artwork.rotation != before }
     }
 
     private fun await(condition: () -> Boolean) {

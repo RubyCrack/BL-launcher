@@ -2,8 +2,8 @@ package com.ruben.launcherruby.ui.home.music
 
 import android.os.SystemClock
 import android.view.View
+import android.widget.ImageView
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
@@ -29,7 +29,6 @@ interface HomeVinylCard {
     val isRenderingVisible: Boolean
     var radius: Float
     var rotation: Float
-    fun setHardwareLayer(enabled: Boolean)
     fun setRectangularRadius()
 }
 
@@ -49,12 +48,13 @@ class HomeVinylController(
         lifecycleScope: LifecycleCoroutineScope,
         prefsCache: HomePrefsCache,
         cardProvider: () -> AlbumArtCardView?,
+        artworkProvider: () -> ImageView?,
         stateProvider: () -> MusicManager.MusicState?,
         timestampProvider: () -> Long,
         isActivityDestroyed: () -> Boolean,
         motionAllowed: () -> Boolean = { true }
     ) : this(
-        AndroidHomeVinylPort(lifecycleScope, cardProvider), { prefsCache.vinylEffect }, stateProvider,
+        AndroidHomeVinylPort(lifecycleScope, cardProvider, artworkProvider), { prefsCache.vinylEffect }, stateProvider,
         timestampProvider, { !isActivityDestroyed() }, motionAllowed
     )
 
@@ -177,7 +177,6 @@ class HomeVinylController(
         val generation = ++spinGeneration
         activeSpinGeneration = generation
         activeCard = card
-        card.setHardwareLayer(true)
         vinylLastFrameMs = nowMs()
         val work = port.startSpin({ spinFrame(generation, card) }, { finishSpin(generation, card) })
         // Main.immediate can finish before startSpin returns.
@@ -213,7 +212,6 @@ class HomeVinylController(
         if (activeSpinGeneration != generation) return
         activeSpinGeneration = null
         spinWork = null
-        card.setHardwareLayer(false)
         if (activeCard === card) activeCard = null
     }
 
@@ -224,7 +222,6 @@ class HomeVinylController(
         val work = spinWork
         spinWork = null
         work?.cancel()
-        card?.setHardwareLayer(false)
         activeCard = null
         if (clearHolds) clearHolds()
         if (resetRotation) {
@@ -330,18 +327,16 @@ class HomeVinylController(
 
 internal class AndroidHomeVinylPort(
     private val scope: LifecycleCoroutineScope,
-    private val cardProvider: () -> AlbumArtCardView?
+    private val cardProvider: () -> AlbumArtCardView?,
+    private val artworkProvider: () -> ImageView?
 ) : HomeVinylPort {
     private var cachedCard: AndroidHomeVinylCard? = null
-    private var lastCardView: AlbumArtCardView? = null
 
     override fun card(): HomeVinylCard? {
-        val view = cardProvider() ?: return null
-        if (view !== lastCardView || cachedCard == null) {
-            lastCardView = view
-            cachedCard = AndroidHomeVinylCard(view)
-        }
-        return cachedCard
+        val card = cardProvider() ?: return null
+        val artwork = artworkProvider() ?: return null
+        return cachedCard?.takeIf { it.card === card && it.artwork === artwork }
+            ?: AndroidHomeVinylCard(card, artwork).also { cachedCard = it }
     }
 
     override fun observeRenderingVisibility(onChanged: (Boolean) -> Unit): HomeVinylWork {
@@ -358,14 +353,10 @@ internal class AndroidHomeVinylPort(
         JobHomeVinylWork(scope.launch(DispatcherProvider.mainImmediate) { delay(delayMs); onExpired() })
 }
 
-private class AndroidHomeVinylCard(private val card: AlbumArtCardView) : HomeVinylCard {
-    private var cachedArtwork: View? = null
-    private val artworkView: View
-        get() = cachedArtwork ?: (card.findViewById(R.id.imgAlbum)
-            ?: card.findViewById(R.id.albumArtCruise)
-            ?: card.getChildAt(0)
-            ?: card).also { if (it !== card) cachedArtwork = it }
-
+private class AndroidHomeVinylCard(
+    val card: AlbumArtCardView,
+    val artwork: ImageView
+) : HomeVinylCard {
     override val isRenderingVisible: Boolean
         get() = card.isAttachedToWindow && card.windowVisibility == View.VISIBLE && card.isShown
     override val height: Int
@@ -374,14 +365,10 @@ private class AndroidHomeVinylCard(private val card: AlbumArtCardView) : HomeVin
         get() = card.radius
         set(value) { card.radius = value }
     override var rotation: Float
-        get() = artworkView.rotation
+        get() = artwork.rotation
         set(value) {
-            artworkView.rotation = value
-            if (artworkView !== card && card.rotation != 0f) card.rotation = 0f
+            artwork.rotation = value
         }
-    override fun setHardwareLayer(enabled: Boolean) {
-        // shortcut: leaf ImageView transforms directly on GPU RenderNode; layer on MaterialCardView causes offscreen FBO re-tessellation.
-    }
     override fun setRectangularRadius() { card.radius = 24f * card.resources.displayMetrics.density }
 }
 
