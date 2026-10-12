@@ -54,10 +54,13 @@ internal class MapPositionController(
     fun shouldFollowMovingCamera(
         nowMs: Long,
         calm: Boolean,
-        hasPreviousPosition: Boolean
+        hasPreviousPosition: Boolean,
+        bearingDeltaDegrees: Float = 0f
     ): Boolean {
         val interval = publicationIntervalMs(calm)
-        if (hasPreviousPosition && nowMs - lastCameraFollowFrameMs < interval) {
+        if (hasPreviousPosition && nowMs - lastCameraFollowFrameMs < interval &&
+            bearingDeltaDegrees < cameraBearingThresholdDegrees
+        ) {
             return false
         }
         lastCameraFollowFrameMs = nowMs

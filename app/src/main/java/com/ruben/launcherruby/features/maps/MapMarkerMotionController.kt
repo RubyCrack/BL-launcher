@@ -223,18 +223,30 @@ internal class MapMarkerMotionController(
             return NO_CAMERA_FRAME
         }
         if (marker == null) {
-            marker = markerFactory.create(destination, icon) ?: return NO_CAMERA_FRAME
+            val currentMarker = markerFactory.create(destination, icon) ?: return NO_CAMERA_FRAME
+            marker = currentMarker
+            if (currentMarker.rotation != bearing) {
+                currentMarker.rotation = bearing
+                work?.record(MapWorkEvent.MARKER_ROTATION)
+            }
             from = destination
             target = destination
             fromBearing = bearing
             targetBearing = bearing
             lastRenderedLatitude = destination.latitude
             lastRenderedLongitude = destination.longitude
+            lastRenderedBearing = bearing
             return if (onInitialPosition(destination, bearing)) {
                 CAMERA_FRAME_HANDLED_OR_PENDING
             } else {
                 NO_CAMERA_FRAME
             }
+        }
+
+        if (target == destination && targetBearing == bearing) {
+            return if (shouldFollowCamera() && from != destination &&
+                (destination.latitude != lastRenderedLatitude || destination.longitude != lastRenderedLongitude)
+            ) CAMERA_FRAME_HANDLED_OR_PENDING else NO_CAMERA_FRAME
         }
 
         target?.let { previousTarget ->

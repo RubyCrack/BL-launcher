@@ -68,11 +68,11 @@ class MapCameraPauseTest {
             assertTrue(positions.isEmpty())
             controller.resume()
             assertEquals(17f, positions.last().zoom, 0f)
-            assertEquals(20f, positions.last().tilt, 0f)
+            assertEquals(0f, positions.last().tilt, 0f)
             controller.updateLocation(fix(LATEST, 30f))
         }
         onMain {
-            assertTrue(positions.all { it.zoom == 17f && it.tilt == 20f })
+            assertTrue(positions.all { it.zoom == 17f && it.tilt == 0f })
             controller.pauseAutoCenter(SystemClock.elapsedRealtime())
             val moves = positions.size
             controller.setDynamicZoomEnabled(true)
@@ -198,6 +198,32 @@ class MapCameraPauseTest {
             controller.resume()
             assertEquals(2, positions.size)
         }
+    }
+
+    @Test fun frequentMarkerFramesWaitForCameraBudgetButMeaningfulTurnMovesImmediately() = onMain {
+        controller.setDynamicZoomEnabled(false)
+        controller.resume()
+        controller.attachMap(map, FALLBACK)
+        fun setField(name: String, value: Any) = controller.javaClass.getDeclaredField(name)
+            .apply { isAccessible = true }.set(controller, value)
+        setField("ultimaVelocidadMps", 10f)
+        setField("ultimaCamaraPosicion", FALLBACK)
+        setField("ultimoCamaraBearing", 0f)
+        val policy = controller.javaClass.getDeclaredField("positionController").apply { isAccessible = true }
+            .get(controller) as MapPositionController
+        val follow = controller.javaClass.getDeclaredMethod("moverCamaraSiNecesario", LatLng::class.java, Float::class.javaPrimitiveType)
+            .apply { isAccessible = true }
+        policy.recordCameraFollowFrame(SystemClock.elapsedRealtime())
+        val before = positions.size
+        follow.invoke(controller, LATEST, 0f)
+        follow.invoke(controller, LATEST, 4.9f)
+        assertEquals(before, positions.size)
+        follow.invoke(controller, LATEST, 5f)
+        assertEquals(before + 1, positions.size)
+        assertEquals(5f, positions.last().bearing, 0f)
+        controller.pauseAutoCenter(SystemClock.elapsedRealtime())
+        follow.invoke(controller, LATEST, 20f)
+        assertEquals(before + 1, positions.size)
     }
 
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)

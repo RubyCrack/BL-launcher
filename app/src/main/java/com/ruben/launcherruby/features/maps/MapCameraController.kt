@@ -48,8 +48,10 @@ internal class MapCameraController(
         private const val UMBRAL_CAM_MOVIMIENTO_CALMADO_M = 6.0f
         private const val MARKER_STATIONARY_DEADBAND_M = 2.0f
         private const val UMBRAL_CAM_ROTACION_GRADOS = 5.0f
-        private const val CAMERA_FOLLOW_MIN_FRAME_MS = 50L
-        private const val CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS = 200L
+        private const val CAMERA_FOLLOW_MIN_FRAME_MS = 250L
+        private const val CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS = 500L
+        private const val MARKER_MIN_FRAME_MS = 50L
+        private const val MARKER_MIN_FRAME_CALMADO_MS = 200L
         private const val CAMERA_SMOOTH_MIN_SPEED_MPS = 1.0f
         private const val DURACION_INTERP_MS = 950L
         private const val MPS_TO_KMH = 3.6f
@@ -121,7 +123,9 @@ internal class MapCameraController(
         onCameraFrame = ::moverCamaraSiNecesario,
         movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,
         defaultAnimationDurationMs = DURACION_INTERP_MS,
-        publicationIntervalMs = { positionController.publicationIntervalMs(camaraCalmadaPorTemperatura) },
+        publicationIntervalMs = {
+            if (camaraCalmadaPorTemperatura) MARKER_MIN_FRAME_CALMADO_MS else MARKER_MIN_FRAME_MS
+        },
         work = work
     ).also { it.pause() }
     private val gpsUpdateCoordinator = MapGpsUpdateCoordinator<GpsSnapshot>(
@@ -360,7 +364,8 @@ internal class MapCameraController(
                 !positionController.shouldFollowMovingCamera(
                     now,
                     camaraCalmadaPorTemperatura,
-                    hasPreviousPosition = ultimaCamaraPosicion != null
+                    hasPreviousPosition = ultimaCamaraPosicion != null,
+                    bearingDeltaDegrees = distanciaAngularAbs(bearing, ultimoCamaraBearing)
                 )
             ) return
             ultimaCamaraPosicion = posicion

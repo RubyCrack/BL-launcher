@@ -47,7 +47,7 @@ class HomePerformanceSafetyControllerTest {
         renderer.snapshots.clear()
 
         controller.onMapSafetyState(STATE_WITH_RADAR)
-        controller.onMapSafetyState(STATE_WITH_RADAR.copy(headingLabel = "N"))
+        controller.onMapSafetyState(STATE_WITH_RADAR.copy())
         controller.onRange(300)
         controller.onRange(300)
         controller.onCanLog(true)
@@ -126,9 +126,6 @@ class HomePerformanceSafetyControllerTest {
 
     private companion object {
         val STATE_WITH_RADAR = MapSafetyState.State(
-            headingDegrees = 90f,
-            headingLabel = "E",
-            hasHeading = true,
             radar = MapSafetyState.RadarInfo(
                 title = "RADAR",
                 distanceText = "300 m",

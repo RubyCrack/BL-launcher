@@ -5,44 +5,34 @@ import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
 import com.ruben.launcherruby.features.maps.radar.RadarSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Test
 
 class MapSafetyStateTest {
-    @Test
-    fun expiredPositionHidesDistanceWithoutDiscardingRadarRecords() {
+    @Test fun expiredPositionHidesDistanceAndLateDeliveryCannotRestoreIt() {
         val radar = RadarRecord(7L, 40.4, -3.7, "Radar 50")
-        val records = listOf(radar)
         val selection = RadarSelection(radar, 300f, ahead = true)
-
-        MapSafetyState.setRadarPositionFresh(true)
-        MapSafetyState.updateRadar(records, selection, RadarRuntimeStatus.READY)
-        assertEquals("300 m", MapSafetyState.state.value.radar?.distanceText)
-
-        MapSafetyState.setRadarPositionFresh(false)
-        assertNull(MapSafetyState.state.value.radar)
-        assertNull(MapSafetyState.state.value.radarSelection)
-        assertSame(records, MapSafetyState.state.value.radarRecords)
-        assertEquals(RadarRuntimeStatus.READY, MapSafetyState.state.value.radarStatus)
-
-        // Una entrega tardía de red o caché no debe resucitar la distancia caducada.
-        MapSafetyState.updateRadar(records, selection, RadarRuntimeStatus.STALE_CACHE)
-        assertNull(MapSafetyState.state.value.radar)
-
-        MapSafetyState.setRadarPositionFresh(true)
-        MapSafetyState.updateRadar(records, RadarSelection(radar, 180f, ahead = true), RadarRuntimeStatus.READY)
-        assertEquals("180 m", MapSafetyState.state.value.radar?.distanceText)
-        MapSafetyState.setRadarPositionFresh(false)
+        try {
+            MapSafetyState.setRadarPositionFresh(true)
+            MapSafetyState.updateRadar(selection, RadarRuntimeStatus.READY)
+            assertEquals("300 m", MapSafetyState.state.value.radar?.distanceText)
+            MapSafetyState.setRadarPositionFresh(false)
+            assertNull(MapSafetyState.state.value.radar)
+            assertEquals(RadarRuntimeStatus.READY, MapSafetyState.state.value.radarStatus)
+            MapSafetyState.updateRadar(selection, RadarRuntimeStatus.STALE_CACHE)
+            assertNull(MapSafetyState.state.value.radar)
+            MapSafetyState.setRadarPositionFresh(true)
+            MapSafetyState.updateRadar(selection.copy(distanceMeters = 180f), RadarRuntimeStatus.READY)
+            assertEquals("180 m", MapSafetyState.state.value.radar?.distanceText)
+        } finally { MapSafetyState.setRadarPositionFresh(false) }
     }
 
-    @Test
-    fun selectionUpdatesRetainTheImmutableTwoThousandRecordPublication() {
-        val records = List(2_000) { index ->
-            RadarRecord(index.toLong(), 40.0, -3.0, "Radar $index")
-        }
-
-        MapSafetyState.updateRadar(records, selection = null, status = RadarRuntimeStatus.READY)
-
-        assertSame(records, MapSafetyState.state.value.radarRecords)
+    @Test fun unavailableSelectionClearsTheVisibleRadarWithoutKeepingTheDataset() {
+        MapSafetyState.setRadarPositionFresh(true)
+        try {
+            MapSafetyState.updateRadar(RadarSelection(RadarRecord(1, 0.0, 0.0, "Radar"), 100f, true), RadarRuntimeStatus.READY)
+            MapSafetyState.updateRadar(null, RadarRuntimeStatus.UNAVAILABLE)
+            assertNull(MapSafetyState.state.value.radar)
+            assertEquals(RadarRuntimeStatus.UNAVAILABLE, MapSafetyState.state.value.radarStatus)
+        } finally { MapSafetyState.setRadarPositionFresh(false) }
     }
 }

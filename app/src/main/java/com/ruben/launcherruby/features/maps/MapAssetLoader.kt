@@ -13,7 +13,9 @@ import com.google.android.gms.maps.model.MapStyleOptions
 import com.ruben.launcherruby.R
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal class MapAssetLoader {
+internal class MapAssetLoader(
+    private val descriptorFactory: (Bitmap) -> BitmapDescriptor = BitmapDescriptorFactory::fromBitmap
+) {
     companion object {
         private const val TAG = "MapAssetLoader"
         private const val COCHE_ANCHO_PX = 48
@@ -96,13 +98,17 @@ internal class MapAssetLoader {
         handler.post {
             if (released.get() || !gate.accepts(gen)) return@post
 
+            var ownedBitmap: Bitmap? = null
             val (scaled, desc) = try {
                 val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
                 val original = BitmapFactory.decodeResource(context.resources, R.drawable.ic_c4, opts)
+                ownedBitmap = original
                 val bmp = Bitmap.createScaledBitmap(original, COCHE_ANCHO_PX, COCHE_ALTO_PX, true)
+                ownedBitmap = bmp
                 if (original !== bmp) original.recycle()
-                bmp to BitmapDescriptorFactory.fromBitmap(bmp)
+                bmp to descriptorFactory(bmp)
             } catch (e: Exception) {
+                ownedBitmap?.recycle()
                 MapDiagnostics.markError("Map car icon: ${e.message ?: e.javaClass.simpleName}")
                 Log.e(TAG, "No se pudo cargar ic_c4.png: $e")
                 null to null
@@ -130,7 +136,7 @@ internal class MapAssetLoader {
         ioThread?.quitSafely()
         ioThread = null
         ioHandler = null
-        uiHandler.removeCallbacksAndMessages(null)
+        // Pending deliveries must run their stale guard to recycle decoded, unpublished bitmaps.
 
         cachedBitmap?.recycle()
         cachedBitmap = null

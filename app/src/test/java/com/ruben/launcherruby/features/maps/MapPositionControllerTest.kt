@@ -86,11 +86,11 @@ class MapPositionControllerTest {
         val controller = controller()
 
         assertTrue(controller.shouldFollowMovingCamera(1_000L, calm = false, hasPreviousPosition = true))
-        assertFalse(controller.shouldFollowMovingCamera(1_049L, calm = false, hasPreviousPosition = true))
-        assertTrue(controller.shouldFollowMovingCamera(1_050L, calm = false, hasPreviousPosition = true))
+        assertFalse(controller.shouldFollowMovingCamera(1_249L, calm = false, hasPreviousPosition = true))
+        assertTrue(controller.shouldFollowMovingCamera(1_250L, calm = false, hasPreviousPosition = true))
 
-        assertFalse(controller.shouldFollowMovingCamera(1_249L, calm = true, hasPreviousPosition = true))
-        assertTrue(controller.shouldFollowMovingCamera(1_250L, calm = true, hasPreviousPosition = true))
+        assertFalse(controller.shouldFollowMovingCamera(1_749L, calm = true, hasPreviousPosition = true))
+        assertTrue(controller.shouldFollowMovingCamera(1_750L, calm = true, hasPreviousPosition = true))
     }
 
     @Test
@@ -106,8 +106,8 @@ class MapPositionControllerTest {
 
         controller.recordCameraFollowFrame(1_000L)
 
-        assertFalse(controller.shouldFollowMovingCamera(1_049L, calm = false, hasPreviousPosition = true))
-        assertTrue(controller.shouldFollowMovingCamera(1_050L, calm = false, hasPreviousPosition = true))
+        assertFalse(controller.shouldFollowMovingCamera(1_249L, calm = false, hasPreviousPosition = true))
+        assertTrue(controller.shouldFollowMovingCamera(1_250L, calm = false, hasPreviousPosition = true))
     }
 
     @Test
@@ -121,6 +121,39 @@ class MapPositionControllerTest {
         assertTrue(controller.shouldMoveStationaryCamera(6f, 0f, calm = true))
     }
 
+    @Test
+    fun tenHertzLocationTicksUseOneHundredMillisecondMarkerAnimations() {
+        val controller = controller()
+        controller.resolveTick(1_000L, 10f, 0f)
+        repeat(10) { index ->
+            controller.resolveTick(1_100L + index * 100L, 10f, 1f)
+            assertEquals(100L, controller.animationDurationMs)
+        }
+    }
+
+    @Test
+    fun frequentFramesRespectFourHertzNormalAndTwoHertzCalmCameraBudget() {
+        for ((calm, expectedFrames) in listOf(false to 4, true to 2)) {
+            val controller = controller()
+            val publications = (1_000L until 2_000L step 10L).count { now ->
+                controller.shouldFollowMovingCamera(now, calm, hasPreviousPosition = true)
+            }
+            assertEquals(expectedFrames, publications)
+        }
+    }
+
+    @Test
+    fun meaningfulTurnBypassesCadenceAndStartsTheNextCameraInterval() {
+        for (calm in listOf(false, true)) {
+            val controller = controller()
+            assertTrue(controller.shouldFollowMovingCamera(1_000L, calm, true))
+            assertFalse(controller.shouldFollowMovingCamera(1_010L, calm, true, 4.9f))
+            assertTrue(controller.shouldFollowMovingCamera(1_020L, calm, true, 5f))
+            assertFalse(controller.shouldFollowMovingCamera(1_030L, calm, true, 0f))
+            assertTrue(controller.shouldFollowMovingCamera(1_520L, calm, true, 0f))
+        }
+    }
+
     private fun controller() = MapPositionController(
         maxAccuracyM = 80f,
         movingSpeedThresholdMps = 1f,
@@ -128,8 +161,8 @@ class MapPositionControllerTest {
         cameraMovementThresholdM = 2f,
         calmCameraMovementThresholdM = 6f,
         cameraBearingThresholdDegrees = 5f,
-        cameraFrameIntervalMs = 50L,
-        calmCameraFrameIntervalMs = 200L,
+        cameraFrameIntervalMs = 250L,
+        calmCameraFrameIntervalMs = 500L,
         minAnimationDurationMs = 100L,
         maxAnimationDurationMs = 2_000L
     )

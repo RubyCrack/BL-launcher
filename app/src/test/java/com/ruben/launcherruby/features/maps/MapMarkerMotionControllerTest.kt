@@ -17,6 +17,91 @@ import org.junit.Test
 
 class MapMarkerMotionControllerTest {
     @Test
+    fun firstMarkerUsesInitialBearingWithoutWaitingForAnotherFix() {
+        val registry = MapWorkRegistry()
+        val h = MotionHarness(registry.register())
+
+        h.controller.update(POSITION, 90f, MOVING_SPEED_MPS, 950L)
+
+        assertEquals(90f, h.markers.single().rotation, 0f)
+        assertEquals(0, h.animator.startCount)
+        assertEquals(1L, registry.snapshot(1_000L).counts[MapWorkEvent.MARKER_ROTATION.ordinal])
+        h.controller.update(MOVED_POSITION, 91f, MOVING_SPEED_MPS, 950L)
+        h.animator.render(0.5f)
+        assertEquals(1, h.markers.single().rotationWrites)
+    }
+
+    @Test
+    fun repeatedTargetKeepsRunningAnimationAndPendingCameraFrameEvenAfterStopping() {
+        val h = MotionHarness()
+        val destination = LatLng(POSITION.latitude + 0.0001, POSITION.longitude)
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(destination, 90f, MOVING_SPEED_MPS, 950L)
+        h.animator.render(0.5f)
+        val starts = h.animator.startCount
+        val cancels = h.animator.cancelCount
+
+        val repeated = h.controller.update(destination, 90f, 0f, 100L)
+
+        assertTrue(repeated.cameraFrameHandledOrPending)
+        assertEquals(starts, h.animator.startCount)
+        assertEquals(cancels, h.animator.cancelCount)
+        assertEquals(950L, h.animator.duration)
+        h.animator.render(0.75f)
+        assertEquals(POSITION.latitude + (destination.latitude - POSITION.latitude) * 0.75,
+            h.markers.single().position.latitude, 1e-9)
+        assertEquals(67.5f, h.markers.single().rotation, 0.01f)
+    }
+
+    @Test
+    fun repeatedCompletedTargetDoesNotRestartOrPromiseCameraFrame() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+        h.animator.render(1f)
+        h.animator.finish()
+        val starts = h.animator.startCount
+        val cancels = h.animator.cancelCount
+
+        val repeated = h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+
+        assertFalse(repeated.cameraFrameHandledOrPending)
+        assertEquals(starts, h.animator.startCount)
+        assertEquals(cancels, h.animator.cancelCount)
+    }
+
+    @Test
+    fun repeatedTargetStillPromisesFinalCameraFrameInsideSpatialDeadband() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+        h.animator.render(0.9f)
+        val frames = h.cameraFrames.size
+
+        val repeated = h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+
+        assertTrue(repeated.cameraFrameHandledOrPending)
+        h.animator.render(1f)
+        h.animator.finish()
+        assertEquals(frames + 1, h.cameraFrames.size)
+        assertEquals(MOVED_POSITION, h.cameraFrames.last())
+        assertEquals(1, h.animator.startCount)
+    }
+
+    @Test
+    fun repeatedRunningTargetDoesNotPromiseCameraFrameWhenFollowIsPaused() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+        h.followCamera = false
+
+        val repeated = h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+
+        assertFalse(repeated.cameraFrameHandledOrPending)
+        assertEquals(1, h.animator.startCount)
+    }
+
+    @Test
     fun identicalOrSubthresholdDestinationDoesNotPromiseCameraFrame() {
         val harness = MotionHarness()
         harness.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
@@ -394,6 +479,7 @@ class MapMarkerMotionControllerTest {
         var released = false
         var throwOnCancel = false
         var throwOnRelease = false
+        private var running = false
 
         fun attach(onFrame: (Float) -> Unit, onEnd: () -> Unit, onCancel: () -> Unit) {
             this.onFrame = onFrame
@@ -407,11 +493,18 @@ class MapMarkerMotionControllerTest {
             nowMs = timeMs
             onFrame(fraction)
         }
-        fun finish() = onEnd()
-        override fun start() { startCount++ }
+        fun finish() {
+            running = false
+            onEnd()
+        }
+        override fun start() { startCount++; running = true }
         override fun cancel() {
             cancelCount++
-            onCancel()
+            if (running) {
+                running = false
+                onCancel()
+                onEnd()
+            }
             if (throwOnCancel) throw IllegalStateException("animator cancel")
         }
         override fun release() {
