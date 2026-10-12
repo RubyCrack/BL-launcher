@@ -193,6 +193,7 @@ El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contra
 
 Para información detallada sobre la arquitectura interna, modelos de memoria, protocolos de bus CAN y directrices de ingeniería:
 * [Arquitectura y Guías Técnicas](docs/README.md)
+* [Notas Técnicas de la Versión v3.7.7 (Pre-release)](docs/release_notes_v3_7_7.md)
 * [Notas Técnicas de la Versión v3.7.6 "Jazz" (Oficial)](docs/release_notes_v3_7_6.md)
 * [Notas Técnicas de la Versión v3.7.5](docs/release_notes_v3_7_5.md)
 * [Notas Técnicas de la Versión v3.7.4](docs/release_notes_v3_7_4.md)
