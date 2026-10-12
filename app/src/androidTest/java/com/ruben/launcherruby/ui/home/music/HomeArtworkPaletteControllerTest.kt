@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.home.music
 
 import android.graphics.Color
 import android.widget.ImageView
+import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -18,6 +19,7 @@ class HomeArtworkPaletteControllerTest {
             backgroundGradient = ImageView(InstrumentationRegistry.getInstrumentation().targetContext)
         }
         var mode = Prefs.BG_MODE_MUSIC
+        var style = MusicBackgroundStylePolicy.GRADIENT
         var global = true
         var wallpaper = false
         var destroyed = false
@@ -32,7 +34,7 @@ class HomeArtworkPaletteControllerTest {
             onApplyProgressColor = { calls += "progress:$it" },
             onSyncLeds = { leds += it; calls += "led" }, accentColor = { Color.GREEN },
             onArtworkThemeColorsChanged = { dominant, vibrant -> reports += dominant to vibrant; calls += "report" },
-            decorativeEffectsAllowed = { decorative }, reapplyBackdrop = { calls += "backdrop" })
+            decorativeEffectsAllowed = { decorative }, reapplyBackdrop = { calls += "backdrop" }, backgroundStyle = { style })
         val result = HomePaletteExtractor.Result(Color.CYAN, Color.BLUE, Color.RED, Color.BLUE, Color.CYAN)
     }
 
@@ -101,6 +103,42 @@ class HomeArtworkPaletteControllerTest {
             }
         }
     }
+
+    @Test fun independentGlobalBackgroundRetainsItsStaticPolicyAcrossMusicStyles() {
+        instrumentation.runOnMainSync {
+            val f = Fixture()
+            val global = AnimatedGradientView(instrumentation.targetContext)
+            val local = AnimatedGradientView(instrumentation.targetContext)
+            f.views.animatedBackground = global
+            f.views.musicAnimatedBackground = local
+            global.setStaticPresentation(true)
+            for (style in listOf(MusicBackgroundStylePolicy.PALETTE,
+                MusicBackgroundStylePolicy.GRADIENT, MusicBackgroundStylePolicy.ARTWORK)) {
+                f.style = style
+                f.controller.apply(f.result, true)
+                assertTrue("Global background must retain its independent policy", isStatic(global))
+                assertEquals(style == MusicBackgroundStylePolicy.PALETTE, isStatic(local))
+            }
+        }
+    }
+
+    @Test fun sharedClassicAndCardGradientFollowsMusicPresentation() {
+        instrumentation.runOnMainSync {
+            val f = Fixture()
+            val gradient = AnimatedGradientView(instrumentation.targetContext)
+            f.views.animatedBackground = gradient
+            f.views.musicAnimatedBackground = gradient
+            f.style = MusicBackgroundStylePolicy.PALETTE
+            f.controller.apply(f.result, true)
+            assertTrue(isStatic(gradient))
+            f.style = MusicBackgroundStylePolicy.GRADIENT
+            f.controller.apply(f.result, true)
+            assertFalse(isStatic(gradient))
+        }
+    }
+
+    private fun isStatic(view: AnimatedGradientView) =
+        view.javaClass.getDeclaredField("staticPresentation").apply { isAccessible = true }.getBoolean(view)
 
     @Test fun destroyedOwnerDoesNotApplyOrPublishColors() {
         instrumentation.runOnMainSync {
