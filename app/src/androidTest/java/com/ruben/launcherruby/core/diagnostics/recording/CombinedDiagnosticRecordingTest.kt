@@ -195,7 +195,8 @@ class CombinedDiagnosticRecordingTest {
         assertFalse(PerfProbe.isActive)
         assertFalse(CanBusDiagnosticLogger.isAcceptingEvents)
         val can = canFile().readText()
-        val performance = File(context.filesDir, "perf_logs").listFiles()!!.single { it.name.contains(session.id) }.readText()
+        val performance = File(context.filesDir, "perf_logs").listFiles()!!
+            .single { it.name.contains(session.id) && it.name.endsWith(".txt") }.readText()
         for (report in listOf(can, performance)) {
             assertTrue(report.contains(session.reportLine()))
             assertTrue(report.contains("dashboard=$dashboard"))
@@ -213,6 +214,12 @@ class CombinedDiagnosticRecordingTest {
         assertTrue(can.contains("LOGGER_QUEUE"))
         assertTrue(performance.contains("PERF_CPU"))
         assertTrue(performance.contains("cpuUnit=one_core"))
+        val combinedCpu = Regex("PERF_CPU_SAMPLE sampleElapsedMs=(\\d+) (PERF_CPU [^\\r\\n]+)")
+            .find(can) ?: throw AssertionError("Combined CAN did not receive PerfProbe CPU sample")
+        assertTrue(
+            "Performance export must retain the exact combined CPU sample",
+            performance.contains("sampleMs=${combinedCpu.groupValues[1]} ${combinedCpu.groupValues[2]}")
+        )
         val exports = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
             "BlackBird/CanBusLogs").listFiles()!!.filter { it.name.contains(session.id) }
         assertEquals(2, exports.size)

@@ -1,6 +1,5 @@
 package com.ruben.launcherruby.core.diagnostics.performance
 
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -9,22 +8,16 @@ import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsConte
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsSnapshot
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkDiagnostics
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkSnapshot
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
 import android.os.Build
 import android.os.Debug
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
 import android.os.SystemClock
-import android.provider.Settings
-import android.util.Log
 import android.view.FrameMetrics
 import android.view.Window
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
-import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -45,6 +38,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+
+private typealias Mark = PerformanceRuntimeReport.Mark
+private typealias Decode = PerformanceRuntimeReport.Decode
+private typealias Snapshot = PerformanceRuntimeReport.Snapshot
+
+private typealias PerfSample = PerformanceRuntimeReport.Sample
+private typealias PerfSensors = PerformanceRuntimeReport.Sensors
 
 /**
  * PerfProbe — TEMPORARY diagnostic to explain why BlackBird behaves/renders
@@ -75,20 +75,9 @@ object PerfProbe {
     private const val MAX_MARKS = 256
     private const val MAX_SAMPLES = 120          // primera muestra + ~10 min recientes a 5 s
     private const val MAX_FILES = 10
+    private const val SAMPLER_GRACE_SECONDS = 5L
+    private const val SAMPLER_FORCE_SECONDS = 1L
     private const val PERF_DIR = "perf_logs"
-    private const val VERBOSE_LOG_TAG = "BBird_PerfVerbose"
-
-    /** Drawables most likely to fail to rasterize on old PowerVR/Skia (vectors). */
-    private val SUSPECT_DRAWABLES = listOf(
-        "ic_close", "ic_info_outline", "ic_media_play", "ic_more_vertical",
-        "ic_music_note", "ic_nav_destination", "ic_nav_roundabout", "ic_nav_straight",
-        "ic_nav_turn_left", "ic_nav_turn_right", "ic_nav_uturn", "ic_radio_next",
-        "ic_radio_prev", "ic_repeat_one", "ic_sidebar_connections", "ic_sidebar_display",
-        "ic_sidebar_features", "ic_sidebar_general", "ic_sidebar_theme", "ic_sidebar_user",
-        "glow_papa", "glow_ruben", "bg_album_glow", "custom_progress_bar", "perfil_borde"
-    )
-
-    private val HUMAN_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     private val FILE_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
 
     // ── shared frame thread (quit when no Activity is attached and idle) ──
@@ -99,21 +88,12 @@ object PerfProbe {
     private var startedActivities = 0
 
     // ── always-on collection ──
-    private class Mark(
-        val name: String,
-        val nanos: Long,
-        val over16: Long,
-        val over33: Long,
-        val startupOver16: Long,
-        val startupOver33: Long
-    )
     private val marks = ArrayList<Mark>(64)
     private val startupTimeline = StartupTimeline()
     private val startupMapTrace = StartupMapTrace()
     private val startupMapSamplerLock = Any()
     private var startupMapSampler: ScheduledExecutorService? = null
 
-    private class Decode(val label: String, val w: Int, val h: Int, val fmt: String, val ms: Long)
     private val decodes = ArrayList<Decode>(16)
 
     @Volatile private var completedFrameCounts = PerformanceFrameDiagnostics.Counts()
@@ -132,35 +112,34 @@ object PerfProbe {
     private var gcCountBase = 0L
     private var cpuJiffiesBase = 0L
     private var sampler: ScheduledExecutorService? = null
+    @Volatile private var retiringSampler: RetiringSampler? = null
     private var sessionRefreshRateHz = 60f
     private var sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(60f)
     @Volatile private var sessionFrameDiagnostics: PerformanceFrameDiagnostics? = null
     private val settingsFrameLoadMonitor = SettingsFrameLoadMonitor()
 
-    private class Sample(
-        val elapsedMs: Long, val javaUsedKb: Long, val javaMaxKb: Long,
-        val nativeKb: Long, val pssKb: Long, val gcDelta: Long,
-        val cpuJiffies: Long, val activity: String, val thermal: String,
-        val thermalLevel: String, val decorativeFrameInterval: String,
-        val homeSection: String, val watchdogEnabled: Boolean,
-        val watchdogReading: ThermalWatchdogDiagnostics.Reading?, val watchdogAgeMs: Long?,
-        val sensors: ThermalSensors,
-        val graphics: DiagnosticGraphicsSnapshot,
-        val mapWork: MapWorkSnapshot,
-        val threadCpu: String
-    )
     private class SamplingSession(
         val context: DiagnosticSessionContext,
         val startNanos: Long,
         val gcBase: Long,
+        val journalDirectory: File,
         val cpuSampler: CpuThreadSampler = CpuThreadSampler()
+    ) {
+        @Volatile var journal: PerformanceRuntimeJournal? = null
+        @Volatile var journalFailure: String? = null
+        val runtimeSummary = PerformanceRuntimeReport.Summary()
+        @Volatile var closeIncompleteWhenSampleReturns = false
+    }
+    private class RetiringSampler(
+        val executor: ScheduledExecutorService,
+        val session: SamplingSession,
+        val sessionId: String?
     )
     @Volatile private var samplingSession: SamplingSession? = null
     internal val activeRecordingContext: DiagnosticSessionContext?
         get() = samplingSession?.context.takeIf { active }
 
-    private class ThermalSensors(val maxC: Int?, val maxSensor: String?, val zones: String)
-    private val samples = ArrayList<Sample>(MAX_SAMPLES)
+    private val samples = ArrayList<PerfSample>(MAX_SAMPLES)
     private var droppedSamples = 0               // guarded by `samples` lock
 
     private val exporting = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -192,17 +171,6 @@ object PerfProbe {
 
     fun status(): Status = Status(ENABLED, active, lastSessionId, lastExportStatus)
 
-    /** Immutable copy of session data, taken in stop() so a new start() can't race it. */
-    private class Snapshot(
-        val sessionId: String?, val canFile: String?, val hwAccel: Boolean?,
-        val recordingContext: DiagnosticSessionContext?,
-        val startupTimeline: StartupTimelineSnapshot,
-        val startupMapTrace: StartupMapTraceSnapshot,
-        val marks: List<Mark>, val samples: List<Sample>, val dropped: Int, val cpuBase: Long, val decodes: List<Decode>,
-        val lifeFrames: PerformanceFrameDiagnostics.Counts,
-        val durationMs: Long, val refreshRateHz: Float, val frameBudgetNanos: Long,
-        val frameDiagnostics: PerformanceFrameDiagnostics.Snapshot
-    )
 
     // ───────────────────────── always-on API (no-ops when disabled) ──────────
 
@@ -480,6 +448,11 @@ object PerfProbe {
 
     /** Begin a perf session. No-op if already active. */
     fun start(context: Context, recording: DiagnosticSessionContext? = null): Boolean {
+        val retiring = retiringSampler
+        if (retiring != null) {
+            if (!retiring.executor.isTerminated) return false
+            retiringSampler = null
+        }
         if (!ENABLED || active || isExporting) return false
         val session = recording ?: DiagnosticSessionContext(
             "${LocalDateTime.now().format(FILE_DATE)}_${java.util.UUID.randomUUID().toString().take(8)}",
@@ -499,7 +472,7 @@ object PerfProbe {
         sessionFrameDiagnostics = PerformanceFrameDiagnostics(sessionFrameBudgetNanos, sessionStartNanos)
         gcCountBase = readGcCount()
         cpuJiffiesBase = readProcCpuJiffies()
-        val sampling = SamplingSession(session, sessionStartNanos, gcCountBase)
+        val sampling = SamplingSession(session, sessionStartNanos, gcCountBase, File(context.applicationContext.filesDir, PERF_DIR))
         synchronized(samples) {
             samplingSession = sampling
             samples.clear()
@@ -511,7 +484,14 @@ object PerfProbe {
         sampler = Executors.newSingleThreadScheduledExecutor { r ->
             Thread(r, "perfprobe-sampler").apply { isDaemon = true }
         }.also {
-            it.scheduleWithFixedDelay({ runCatching { sample(app, sampling) } }, 0, SAMPLE_PERIOD_MS, TimeUnit.MILLISECONDS)
+            it.scheduleWithFixedDelay({
+                try {
+                    runCatching { sample(app, sampling) }
+                        .onFailure { sampling.journalFailure = it.javaClass.simpleName }
+                } finally {
+                    if (sampling.closeIncompleteWhenSampleReturns) sampling.journal?.closeIncomplete()
+                }
+            }, 0, SAMPLE_PERIOD_MS, TimeUnit.MILLISECONDS)
         }
         return true
     }
@@ -524,7 +504,8 @@ object PerfProbe {
     fun stop(context: Context, onResult: ((Boolean) -> Unit)? = null) {
         if (!ENABLED || !active) { onResult?.let { cb -> Handler(android.os.Looper.getMainLooper()).post { cb(true) } }; return }
         mark("SESSION_STOP")
-        val recording = samplingSession?.context
+        val sampling = samplingSession
+        val recording = sampling?.context
         synchronized(samples) {
             active = false
             samplingSession = null
@@ -532,7 +513,8 @@ object PerfProbe {
         val frameDiagnostics = requireNotNull(sessionFrameDiagnostics).finish()
         sessionFrameDiagnostics = null
         completedFrameCounts += frameDiagnostics.counts
-        sampler?.shutdownNow()
+        val samplerToStop = sampler
+        samplerToStop?.shutdown()
         sampler = null
         synchronized(frameLock) { maybeQuitFrameThreadLocked() }
         val durationMs = ((SystemClock.elapsedRealtimeNanos() - sessionStartNanos) / 1_000_000L)
@@ -562,28 +544,91 @@ object PerfProbe {
         val app = context.applicationContext
         exporting.value = true
         Thread({
-            val report = runCatching { buildReport(app, snap) }
-                .getOrElse { "PerfProbe build error: ${it.javaClass.simpleName}: ${it.message}" }
-            val exportResult = runCatching { writeAndExport(app, snap.sessionId, report) }
-                .getOrElse { error ->
+            // Never touch the journal while its sampler can still append to it.
+            val terminated = try {
+                samplerToStop == null || samplerToStop.awaitTermination(SAMPLER_GRACE_SECONDS, TimeUnit.SECONDS) ||
+                    samplerToStop.run {
+                        shutdownNow()
+                        awaitTermination(SAMPLER_FORCE_SECONDS, TimeUnit.SECONDS)
+                    }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                false
+            }
+            if (!terminated) {
+                sampling?.closeIncompleteWhenSampleReturns = true
+                if (samplerToStop != null && sampling != null) {
+                    retiringSampler = RetiringSampler(samplerToStop, sampling, snap.sessionId)
+                    if (samplerToStop.isTerminated) sampling.journal?.closeIncomplete()
+                }
+                val pruneWarning = runCatching { pruneRuntimeFiles(app, snap.sessionId) }
+                    .exceptionOrNull()?.let { "Limpieza local pendiente: ${it.javaClass.simpleName}" }
+                finishExport(
+                    snap,
+                    false,
+                    listOfNotNull("Captura incompleta (sampler no terminó); diario local conservado", pruneWarning)
+                        .joinToString("; "),
+                    onResult,
+                    app
+                )
+                return@Thread
+            }
+            sampling?.journal?.finish()
+            val journalFailure = sampling?.journalFailure ?: sampling?.journal?.failure
+            val reportResult = runCatching {
+                PerformanceRuntimeReport.build(app, snap, sampling?.runtimeSummary?.reportLine(), journalFailure, SAMPLE_PERIOD_MS)
+            }
+            val exportResult = reportResult.fold(
+                onSuccess = { report -> runCatching { writeAndExport(app, snap.sessionId, report, sampling?.journal?.file) }
+                    .getOrElse { error ->
+                        DiagnosticExportResult(
+                            success = false, verified = false, destination = DiagnosticExportDestination.DOWNLOADS,
+                            usedFallback = false, preferredConfigured = false,
+                            message = "Error: ${error.javaClass.simpleName}"
+                        )
+                    }
+                },
+                onFailure = { error ->
                     DiagnosticExportResult(
                         success = false,
                         verified = false,
                         destination = DiagnosticExportDestination.DOWNLOADS,
                         usedFallback = false,
                         preferredConfigured = false,
-                        message = "Error: ${error.javaClass.simpleName}"
+                        message = "Error al crear informe: ${error.javaClass.simpleName}"
                     )
                 }
-            val saved = exportResult.success && exportResult.verified
-            lastSessionId = snap.sessionId
-            lastExportStatus = exportResult.message
-            exporting.value = false
-            Handler(android.os.Looper.getMainLooper()).post {
-                if (onResult != null) onResult(saved)
-                else AlertUtils.show(app, if (saved) "Registro terminado" else "No se pudo guardar el registro")
-            }
+            )
+            val saved = exportResult.success && exportResult.verified && journalFailure == null
+            val cleanupWarning = if (saved) runCatching {
+                finalizeVerifiedReport(sampling?.journal?.file)
+                null
+            }.getOrElse { "Limpieza local pendiente: ${it.javaClass.simpleName}" } else null
+            val pruneWarning = runCatching { pruneRuntimeFiles(app, snap.sessionId) }
+                .exceptionOrNull()?.let { "Limpieza local pendiente: ${it.javaClass.simpleName}" }
+            val status = listOfNotNull(
+                if (journalFailure == null) exportResult.message else "Captura incompleta ($journalFailure); ${exportResult.message}",
+                cleanupWarning,
+                pruneWarning
+            ).joinToString("; ")
+            finishExport(snap, saved, status, onResult, app)
         }, "perfprobe-export").apply { isDaemon = true }.start()
+    }
+
+    private fun finishExport(
+        snap: Snapshot,
+        saved: Boolean,
+        status: String,
+        onResult: ((Boolean) -> Unit)?,
+        app: Context
+    ) {
+        lastSessionId = snap.sessionId
+        lastExportStatus = status
+        exporting.value = false
+        Handler(android.os.Looper.getMainLooper()).post {
+            if (onResult != null) onResult(saved)
+            else AlertUtils.show(app, if (saved) "Registro terminado" else "No se pudo guardar el registro")
+        }
     }
 
     // ───────────────────────────── internals ─────────────────────────────────
@@ -707,7 +752,8 @@ object PerfProbe {
         val watchdog = ThermalWatchdogDiagnostics.latest
         val sensors = readThermalSensors()
         val graphics = DiagnosticGraphicsContext.capture(context)
-        val s = Sample(
+        val cpuLine = session.cpuSampler.sampleLine(sensors.maxC)
+        val s = PerfSample(
             (SystemClock.elapsedRealtimeNanos() - session.startNanos) / 1_000_000,
             (rt.totalMemory() - rt.freeMemory()) / 1024,
             rt.maxMemory() / 1024,
@@ -727,15 +773,30 @@ object PerfProbe {
             sensors,
             graphics,
             MapWorkDiagnostics.snapshot(SystemClock.elapsedRealtime()),
-            session.cpuSampler.sampleLine(sensors.maxC)
+            cpuLine
         )
-        synchronized(samples) {
+        val accepted = synchronized(samples) {
             if (!active || samplingSession !== session) return
             if (addRetainingFirstAndLatest(samples, s, MAX_SAMPLES)) droppedSamples++
+            true
+        }
+        if (accepted) {
+            session.runtimeSummary.add(s)
+            val journal = runCatching {
+                session.journal ?: PerformanceRuntimeJournal.open(
+                    session.journalDirectory, session.context.id, session.context.startedAtElapsedMs
+                ).also { session.journal = it }
+            }.getOrElse { error ->
+                session.journalFailure = error.javaClass.simpleName
+                return
+            }
+            journal.appendBatch(PerformanceRuntimeReport.journalLines(s))
+            journal.failure?.let { session.journalFailure = it }
         }
         if (session.context.mode == DiagnosticSessionContext.Mode.COMBINED) {
             CanBusDiagnosticLogger.recordGraphicsContext(session.context.id, graphics)
             CanBusDiagnosticLogger.recordMapWork(session.context.id, s.mapWork)
+            CanBusDiagnosticLogger.recordPerformanceCpu(session.context.id, s.elapsedMs, cpuLine)
         }
     }
 
@@ -747,9 +808,9 @@ object PerfProbe {
         return if (zone != null) "$status/${zone}C" else status
     }
 
-    private fun readThermalSensors(): ThermalSensors {
+    private fun readThermalSensors(): PerfSensors {
         val zones = File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") }
-            ?: return ThermalSensors(null, null, "unreadable")
+            ?: return PerfSensors(null, null, "unreadable")
         var maxC = Int.MIN_VALUE
         var maxSensor: String? = null
         val readings = ArrayList<String>()
@@ -762,7 +823,7 @@ object PerfProbe {
             if (c > maxC) { maxC = c; maxSensor = sensor }
             if (readings.size < 16) readings.add("$sensor:${c}C")
         }
-        return ThermalSensors(maxC.takeUnless { it == Int.MIN_VALUE }, maxSensor,
+        return PerfSensors(maxC.takeUnless { it == Int.MIN_VALUE }, maxSensor,
             readings.joinToString(",").ifEmpty { "unreadable" })
     }
 
@@ -785,226 +846,34 @@ object PerfProbe {
     private fun writeAndExport(
         context: Context,
         id: String?,
-        content: String
+        content: String,
+        runtimeJournal: File?
     ): DiagnosticExportResult {
         val dir = File(context.filesDir, PERF_DIR).apply { mkdirs() }
         val file = File(dir, "performance_${id ?: LocalDateTime.now().format(FILE_DATE)}.txt")
-        file.writeText(content)
-        prune(dir)                       // write first, then prune to MAX_FILES (no off-by-one)
-        return CanBusDiagnosticLogger.exportFileToDestinationResult(context, file)
-    }
-
-    private fun prune(dir: File) {
-        val logs = dir.listFiles { f ->
-            f.isFile && f.name.startsWith("performance_") && f.name.endsWith(".txt")
-        }?.sortedByDescending { it.lastModified() } ?: return
-        logs.drop(MAX_FILES).forEach { runCatching { it.delete() } }
-    }
-
-    // ───────────────────────────── report ────────────────────────────────────
-
-    private fun buildReport(context: Context, s: Snapshot): String = buildString {
-        appendLine("BlackBird PerfProbe - ${LocalDateTime.now().format(HUMAN_DATE)}")
-        s.recordingContext?.let { appendLine(it.reportLine()) }
-        appendLine("session=${s.sessionId ?: "?"} durationMs=${s.durationMs} can_log=${s.canFile ?: "(exclusive/off)"}")
-        if (PerformanceReportPolicy.isTooShort(s.durationMs)) {
-            appendLine("WARNING SESSION_TOO_SHORT minimumMs=60000")
+        file.bufferedWriter().use { writer ->
+            writer.write(content)
+            runtimeJournal?.takeIf { it.isFile }?.forEachLine { line ->
+                if (line.startsWith("SESSION_INCOMPLETE")) writer.appendLine("=== FULL RUNTIME JOURNAL ===")
+                writer.appendLine(line)
+            }
         }
-        appendDevice(context, s)
-        appendAnimation(context)
-        appendStartupTimeline(s.startupTimeline)
-        appendStartupMapTrace(s.startupMapTrace)
-        appendStartup(s)
-        appendFrames(s)
-        appendSamples(s)
-        if (Log.isLoggable(VERBOSE_LOG_TAG, Log.DEBUG)) {
-            appendLine()
-            appendLine("=== GPU ===")
-            appendLine("not collected during live session (unsafe on the shared GE8300 display).")
-            appendRenderCheck(context)
-            appendDecodes(s)
+        val result = CanBusDiagnosticLogger.exportFileToDestinationResult(context, file)
+        return result
+    }
+
+    private fun finalizeVerifiedReport(journal: File?) {
+        if (journal != null && journal.exists() && !journal.delete()) {
+            throw IllegalStateException("No se pudo borrar el diario verificado")
         }
     }
 
-    private fun StringBuilder.appendStartupMapTrace(snapshot: StartupMapTraceSnapshot) {
-        appendLine()
-        appendLine("=== STARTUP MAP TRACE ===")
-        StartupMapTraceReport.lines(snapshot).forEach(::appendLine)
-    }
-
-    private fun StringBuilder.appendDevice(context: Context, s: Snapshot) {
-        appendLine(); appendLine("=== DEVICE ===")
-        val appVer = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "?"
-        appendLine("app ${context.packageName} v$appVer")
-        appendLine("${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
-        appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-        val dm = context.resources.displayMetrics
-        appendLine("density=${dm.density} (${dm.densityDpi}dpi) ${dm.widthPixels}x${dm.heightPixels}")
-        appendLine("hwAccel(window)=${s.hwAccel ?: "unknown"}")
-        appendLine("display=refreshRate=${format(s.refreshRateHz.toDouble())}Hz " +
-            "frameBudget=${format(s.frameBudgetNanos / 1_000_000.0)}ms")
-        // defaultDisplay remains the reliable API 28 path for active/supported modes on this HU.
-        appendLine(runCatching {
-            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            @Suppress("DEPRECATION") val d = wm.defaultDisplay
-            val mode = d.mode
-            "activeMode=%dx%d@%.1f supported=[%s]".format(
-                Locale.US, mode.physicalWidth, mode.physicalHeight, mode.refreshRate,
-                d.supportedModes.joinToString(",") { String.format(Locale.US, "%.0f", it.refreshRate) }
-            )
-        }.getOrDefault("activeMode=unknown"))
-    }
-
-    private fun StringBuilder.appendAnimation(context: Context) {
-        appendLine(); appendLine("=== ANIMATION ===")
-        appendLine("snapshotAt=export historicalGraphics=RUNTIME_SAMPLES")
-        val cr = context.contentResolver
-        fun scale(key: String) =
-            runCatching { Settings.Global.getFloat(cr, key) }.getOrNull()?.toString() ?: "?"
-        appendLine("animator_scale=${scale(Settings.Global.ANIMATOR_DURATION_SCALE)}")
-        appendLine("window_anim_scale=${scale(Settings.Global.WINDOW_ANIMATION_SCALE)}")
-        appendLine("transition_scale=${scale(Settings.Global.TRANSITION_ANIMATION_SCALE)}")
-        appendLine("animatorsEnabled=${ValueAnimator.areAnimatorsEnabled()}")
-        val thermalLevel = LauncherEventBus.health.value.thermalLevel
-        appendLine("thermalRenderLevel=$thermalLevel")
-        appendLine("decorativeFrameIntervalMs=${ThermalRenderBudget.intervalMs(thermalLevel) ?: "off"}")
-        appendLine("note: scale=0 makes every ValueAnimator/animate() snap instantly (no motion).")
-    }
-
-    private fun StringBuilder.appendRenderCheck(context: Context) {
-        appendLine(); appendLine("=== RENDER CHECK (software raster, 64px) ===")
-        appendLine("flags EMPTY/NULL/ERROR (a vector that fails to draw). Monochrome-for-tint")
-        appendLine("icons show a dark avg color; that is normal, not a fault.")
-        val res = context.resources
-        val pkg = context.packageName
-        val size = 64
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val pixels = IntArray(size * size)
-        for (name in SUSPECT_DRAWABLES) {
-            val id = res.getIdentifier(name, "drawable", pkg)
-            if (id == 0) { appendLine("${name.padEnd(22)} MISSING"); continue }
-            val verdict = runCatching {
-                val d = ResourcesCompat.getDrawable(res, id, null) ?: return@runCatching "NULL"
-                bmp.eraseColor(Color.TRANSPARENT)
-                d.setBounds(0, 0, size, size)
-                d.draw(canvas)
-                bmp.getPixels(pixels, 0, size, 0, 0, size, size)
-                classify(pixels)
-            }.getOrElse { "ERROR:${it.javaClass.simpleName}" }
-            appendLine("${name.padEnd(22)} $verdict")
+    private fun pruneRuntimeFiles(context: Context, currentId: String?) {
+        val protected = buildSet {
+            currentId?.let(::add)
+            retiringSampler?.takeIf { !it.executor.isTerminated }?.sessionId?.let(::add)
         }
-        bmp.recycle()
-    }
-
-    /** EMPTY when nothing was drawn; otherwise OK with coverage + average color. */
-    private fun classify(pixels: IntArray): String {
-        var opaque = 0
-        var rSum = 0L; var gSum = 0L; var bSum = 0L
-        for (p in pixels) {
-            val a = (p ushr 24) and 0xFF
-            if (a < 16) continue
-            opaque++
-            rSum += (p ushr 16) and 0xFF
-            gSum += (p ushr 8) and 0xFF
-            bSum += p and 0xFF
-        }
-        if (opaque == 0) return "EMPTY  <-- nothing drawn"
-        val coverage = opaque * 100 / pixels.size
-        val avg = "#%02X%02X%02X".format(rSum / opaque, gSum / opaque, bSum / opaque)
-        return "OK   (cov=${coverage}% avg=$avg)"
-    }
-
-    private fun StringBuilder.appendStartup(s: Snapshot) {
-        appendLine(); appendLine("=== STARTUP / NAVIGATION (ms from first mark) ===")
-        if (s.marks.isEmpty()) { appendLine("(no marks)"); return }
-        val base = s.marks.first().nanos
-        var prev: Mark? = null
-        for (m in s.marks) {
-            val ms = (m.nanos - base) / 1_000_000.0
-            val delta = prev?.let { " [frames>16:${m.over16 - it.over16} >33:${m.over33 - it.over33}]" } ?: ""
-            appendLine("%-34s +%9.1f ms%s".format(m.name, ms, delta))
-            prev = m
-        }
-    }
-
-    private fun StringBuilder.appendStartupTimeline(snapshot: StartupTimelineSnapshot) {
-        appendLine()
-        appendLine("=== STARTUP TIMELINE ===")
-        StartupTimelineReport.lines(snapshot).forEach(::appendLine)
-    }
-
-    private fun StringBuilder.appendFrames(s: Snapshot) {
-        PerformanceFrameReport.lines(
-            s.frameDiagnostics, s.lifeFrames, s.durationMs, s.frameBudgetNanos,
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
-        ).forEach(::appendLine)
-    }
-
-    private fun StringBuilder.appendSamples(s: Snapshot) {
-        appendLine(); appendLine("=== RUNTIME SAMPLES (${SAMPLE_PERIOD_MS / 1000}s; heap KB) ===")
-        if (s.dropped > 0) appendLine("(${s.dropped} intermediate samples omitted; first and latest retained)")
-        if (s.samples.isEmpty()) { appendLine("(none)"); return }
-        appendRuntimeSummary(s)
-        appendLine("cpuJ = process CPU jiffies since previous retained sample (no system total on API 28, so not a %; n/a = unreadable).")
-        appendLine("%-8s %-8s %-8s %-8s %-8s %-4s %-6s %-12s %-7s %-6s %s".format(
-            "t(ms)", "javaU", "javaMax", "native", "pss", "gc", "cpuJ", "thermal", "level", "fxMs", "activity"))
-        var prevCpu = s.cpuBase
-        for (x in s.samples) {
-            val cpuStr = if (x.cpuJiffies < 0L || prevCpu < 0L) "n/a"
-                         else (x.cpuJiffies - prevCpu).coerceAtLeast(0L).toString()
-            if (x.cpuJiffies >= 0L) prevCpu = x.cpuJiffies   // un fallo puntual no contamina el resto
-            appendLine("%-8d %-8d %-8d %-8d %-8d %-4d %-6s %-12s %-7s %-6s %s".format(
-                x.elapsedMs, x.javaUsedKb, x.javaMaxKb, x.nativeKb, x.pssKb, x.gcDelta,
-                cpuStr, x.thermal, x.thermalLevel, x.decorativeFrameInterval, x.activity))
-        }
-        appendLine("=== RUNTIME CONTEXT / THERMAL WATCHDOG ===")
-        s.samples.forEach { x ->
-            x.graphics.lines.forEach { line -> appendLine("sampleMs=${x.elapsedMs} $line") }
-            appendLine("sampleMs=${x.elapsedMs} ${x.mapWork.reportLine()}")
-            appendLine("sampleMs=${x.elapsedMs} ${x.threadCpu}")
-            appendLine("sampleMs=${x.elapsedMs} activity=${x.activity} homeSection=${x.homeSection} " +
-                "watchdogEnabled=${x.watchdogEnabled} watchdogTempC=${x.watchdogReading?.temperatureC ?: "n/a"} " +
-                "watchdogSensor=${diagnosticToken(x.watchdogReading?.sensor)} " +
-                "watchdogReadingAgeMs=${x.watchdogAgeMs ?: "n/a"} " +
-                "maxZoneSensor=${x.sensors.maxSensor ?: "n/a"} zones=${x.sensors.zones}")
-        }
-    }
-
-    private fun StringBuilder.appendRuntimeSummary(s: Snapshot) {
-        val javaMin = s.samples.minOf { it.javaUsedKb }
-        val javaMax = s.samples.maxOf { it.javaUsedKb }
-        val nativePeak = s.samples.maxOf { it.nativeKb }
-        val pssMin = s.samples.minOf { it.pssKb }
-        val pssMax = s.samples.maxOf { it.pssKb }
-        val pssDelta = s.samples.last().pssKb - s.samples.first().pssKb
-        val gcTotal = s.samples.maxOf { it.gcDelta }.coerceAtLeast(0L)
-        val lastCpu = s.samples.lastOrNull { it.cpuJiffies >= 0L }?.cpuJiffies
-        val cpuTotal = if (lastCpu == null || s.cpuBase < 0L) "n/a"
-            else (lastCpu - s.cpuBase).coerceAtLeast(0L).toString()
-        val temperatures = s.samples.mapNotNull { sample ->
-            Regex("/(-?\\d+)C").find(sample.thermal)?.groupValues?.get(1)?.toIntOrNull()
-        }
-        val thermalRange = if (temperatures.isEmpty()) "n/a"
-            else "${temperatures.minOrNull()}..${temperatures.maxOrNull()}C"
-        val thermalLevels = s.samples.map { it.thermalLevel }.distinct().joinToString("->")
-        appendLine("SUMMARY javaKb=$javaMin..$javaMax nativePeakKb=$nativePeak " +
-            "pssKb=$pssMin..$pssMax pssDeltaKb=$pssDelta gc=$gcTotal cpuJ=$cpuTotal " +
-            "thermal=$thermalRange thermalLevels=$thermalLevels")
-    }
-
-    private fun format(value: Double): String =
-        if (value.isFinite()) String.format(Locale.US, "%.2f", value) else "n/a"
-
-    private fun StringBuilder.appendDecodes(s: Snapshot) {
-        appendLine(); appendLine("=== DECODES ===")
-        if (s.decodes.isEmpty()) { appendLine("(none recorded)"); return }
-        for (d in s.decodes) {
-            val dims = if (d.w > 0) "${d.w}x${d.h}" else "?"
-            appendLine("%-24s %-10s %-8s %d ms".format(d.label, dims, d.fmt, d.ms))
-        }
+        PerformanceRuntimeRetention.prune(File(context.filesDir, PERF_DIR), protected, MAX_FILES)
     }
 
     private const val HOME_ACTIVITY_LABEL = "Home"

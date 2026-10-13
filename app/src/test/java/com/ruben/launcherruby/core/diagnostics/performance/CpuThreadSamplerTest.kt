@@ -17,15 +17,16 @@ class CpuThreadSamplerTest {
     @Test fun samplersHaveIndependentCpuBaselines() {
         var now = 1000L
         var cpu = mapOf(1 to 100L)
+        var processCpu = 100L
         fun sampler() = CpuThreadSampler(
-            readCpuTimesMs = { cpu }, nowMs = { now }, nameForTid = { "main" }, readTemperatureC = { null }
+            readCpuTimesMs = { cpu }, readProcessCpuMs = { processCpu }, nowMs = { now }, nameForTid = { "main" }, readTemperatureC = { null }
         )
         val can = sampler()
         val perf = sampler()
         assertEquals(true, can.sampleLine().contains("warming_up=true"))
-        now = 2000L; cpu = mapOf(1 to 200L)
+        now = 2000L; cpu = mapOf(1 to 200L); processCpu = 200L
         assertEquals(true, perf.sampleLine().contains("warming_up=true"))
-        now = 3000L; cpu = mapOf(1 to 400L)
+        now = 3000L; cpu = mapOf(1 to 400L); processCpu = 400L
         assertEquals(true, can.sampleLine().contains("procCpuPct=15"))
         assertEquals(true, perf.sampleLine().contains("procCpuPct=20"))
     }
@@ -33,16 +34,30 @@ class CpuThreadSamplerTest {
     @Test fun unavailableCpuResetsBaselineAndCounterRollbackOrMissingThreadIsIgnored() {
         var now = 1000L
         var cpu: Map<Int, Long>? = null
+        var processCpu: Long? = null
         val sampler = CpuThreadSampler(
-            readCpuTimesMs = { cpu }, nowMs = { now }, nameForTid = { "thread_$it" }, readTemperatureC = { null }
+            readCpuTimesMs = { cpu }, readProcessCpuMs = { processCpu }, nowMs = { now }, nameForTid = { "thread_$it" }, readTemperatureC = { null }
         )
         assertEquals(true, sampler.sampleLine().contains("unavailable=true"))
-        now = 2000L; cpu = mapOf(1 to 300L, 2 to 500L)
+        now = 2000L; cpu = mapOf(1 to 300L, 2 to 500L); processCpu = 800L
         assertEquals(true, sampler.sampleLine().contains("warming_up=true"))
-        now = 3000L; cpu = mapOf(1 to 200L)
-        assertEquals(true, sampler.sampleLine().contains("procCpuPct=0"))
-        now = 4000L; cpu = mapOf(1 to 300L)
+        now = 3000L; cpu = mapOf(1 to 200L); processCpu = 900L
+        assertEquals(true, sampler.sampleLine().contains("procCpuPct=10"))
+        now = 4000L; cpu = mapOf(1 to 300L); processCpu = 1_000L
         assertEquals(true, sampler.sampleLine().contains("thread_1:10"))
+    }
+
+    @Test fun processCounterIncludesNewWorkersAndAllowsMoreThanOneCore() {
+        var now = 1_000L
+        var processCpu = 100L
+        var threads = mapOf(1 to 100L)
+        val sampler = CpuThreadSampler(
+            readCpuTimesMs = { threads }, readProcessCpuMs = { processCpu }, nowMs = { now },
+            nameForTid = { "thread_$it" }, readTemperatureC = { null }
+        )
+        sampler.sampleLine()
+        now = 2_000L; processCpu = 1_600L; threads = mapOf(1 to 100L, 2 to 1_500L)
+        assertEquals(true, sampler.sampleLine().contains("procCpuPct=150"))
     }
 
     // Línea real de /proc/[tid]/stat: campo 2 entre paréntesis, utime=campo 14, stime=campo 15.

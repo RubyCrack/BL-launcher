@@ -20,4 +20,9 @@ class ProcessCpuUsagePolicy {
             null
         }
     }
+
+    fun reset() {
+        previousElapsedMs = null
+        previousProcessCpuMs = null
+    }
 }

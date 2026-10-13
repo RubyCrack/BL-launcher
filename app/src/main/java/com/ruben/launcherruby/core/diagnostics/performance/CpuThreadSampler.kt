@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.core.diagnostics.performance
 
 import android.os.SystemClock
+import android.os.Process
 import android.system.Os
 import android.system.OsConstants
 import java.io.File
@@ -8,39 +9,45 @@ import java.io.File
 /** Per-session CPU deltas. Call off Main; percentages use one core as 100%. */
 class CpuThreadSampler internal constructor(
     private val readCpuTimesMs: () -> Map<Int, Long>? = ::readThreadCpuMs,
+    private val readProcessCpuMs: () -> Long? = { Process.getElapsedCpuTime().takeIf { it >= 0L } },
     private val nowMs: () -> Long = SystemClock::elapsedRealtime,
     private val nameForTid: (Int) -> String = ::threadName,
     private val readTemperatureC: () -> Int? = ::readMaxTempC
 ) {
     private var lastThreadCpuMs: Map<Int, Long> = emptyMap()
     private var lastSampleAtMs: Long? = null
+    private val processCpuUsage = ProcessCpuUsagePolicy()
 
     fun sampleLine(temperatureC: Int? = readTemperatureC()): String {
         val now = nowMs()
         val current = readCpuTimesMs()
+        val processCpuMs = readProcessCpuMs()
         val prefix = "PERF_CPU tempC=${temperatureC ?: "--"} cpuUnit=one_core"
-        if (current == null) {
+        if (processCpuMs == null) {
             lastThreadCpuMs = emptyMap()
             lastSampleAtMs = null
+            processCpuUsage.reset()
             return "$prefix unavailable=true"
         }
         val previousTime = lastSampleAtMs
         val line = if (previousTime == null || now <= previousTime) {
+            processCpuUsage.sample(now, processCpuMs)
             "$prefix warming_up=true"
         } else {
             val wallDeltaMs = now - previousTime
-            val deltas = current.mapNotNull { (tid, cpuMs) ->
+            val deltas = current.orEmpty().mapNotNull { (tid, cpuMs) ->
                 val prev = lastThreadCpuMs[tid] ?: return@mapNotNull null
                 val delta = cpuMs - prev
                 if (delta <= 0L) null else tid to delta
             }.sortedByDescending { it.second }
-            val procPct = deltas.sumOf { it.second } * 100 / wallDeltaMs
+            val procPct = processCpuUsage.sample(now, processCpuMs)?.toInt()
             val top = deltas.take(5).joinToString(",") { (tid, delta) ->
                 "${nameForTid(tid).replace(' ', '_').replace('=', '_')}:${delta * 100 / wallDeltaMs}"
             }
-            "$prefix procCpuPct=$procPct top=${top.ifEmpty { "--" }}"
+            if (procPct == null) "$prefix warming_up=true" else
+                "$prefix procCpuPct=$procPct top=${top.ifEmpty { "--" }}"
         }
-        lastThreadCpuMs = current
+        lastThreadCpuMs = current.orEmpty()
         lastSampleAtMs = now
         return line
     }
