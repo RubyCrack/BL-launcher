@@ -38,6 +38,8 @@ internal class SettingsTabHostController(
 
         policy.recordAccess(cacheKey)?.let(::evict)
         activeJobOwner.replaceFrom { onShow(view) }
+        // A parent may show a cached child from onShow; retain the visible parent after that touch.
+        policy.recordAccess(cacheKey)?.let(::evict)
         val host = hosts[cacheKey] ?: createHost(view).also { hosts[cacheKey] = it }
         if (host.parent !== container) {
             (host.parent as? ViewGroup)?.removeView(host)

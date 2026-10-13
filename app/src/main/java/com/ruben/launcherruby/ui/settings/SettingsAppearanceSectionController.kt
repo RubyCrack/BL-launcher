@@ -154,7 +154,7 @@ internal class SettingsAppearanceSectionController(
     }
 
     private fun showDisplay(container: FrameLayout) {
-        tabHost.show(container, "appearance_display", R.layout.tab_appearance_display) { view ->
+        fun bind(view: View) {
             val group = TabAppearanceDisplayBinding.bind(view)
             fun select(page: String) {
                 displaySubtab = page
@@ -173,10 +173,14 @@ internal class SettingsAppearanceSectionController(
             group.tabScreen.setOnClickListener { select("screen") }
             select(displaySubtab)
         }
+        tabHost.show(
+            container, "appearance_display", R.layout.tab_appearance_display,
+            onShow = { bind(it); null }, init = {}
+        )
     }
 
     private fun showTheme(container: FrameLayout) {
-        tabHost.show(container, "appearance_theme", R.layout.tab_appearance_theme) { view ->
+        fun bind(view: View) {
             val group = TabAppearanceThemeBinding.bind(view)
             fun select(visualTheme: Boolean) {
                 themeSubtab = if (visualTheme) "visual" else "mode"
@@ -193,10 +197,14 @@ internal class SettingsAppearanceSectionController(
             group.tabLightDarkMode.setOnClickListener { select(false) }
             select(themeSubtab != "mode")
         }
+        tabHost.show(
+            container, "appearance_theme", R.layout.tab_appearance_theme,
+            onShow = { bind(it); null }, init = {}
+        )
     }
 
     private fun showEffects(container: FrameLayout) {
-        tabHost.show(container, "appearance_effects", R.layout.tab_appearance_effects) { view ->
+        fun bind(view: View) {
             val group = TabAppearanceEffectsBinding.bind(view)
             fun select(motion: Boolean) {
                 effectsSubtab = if (motion) "motion" else "dashboard"
@@ -213,6 +221,10 @@ internal class SettingsAppearanceSectionController(
             group.tabDashboardEffects.setOnClickListener { select(false) }
             select(effectsSubtab != "dashboard")
         }
+        tabHost.show(
+            container, "appearance_effects", R.layout.tab_appearance_effects,
+            onShow = { bind(it); null }, init = {}
+        )
     }
 
     private fun showDarkMode(container: FrameLayout, cacheKey: String, content: DarkModeContent) {

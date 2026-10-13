@@ -27,6 +27,7 @@ import com.ruben.launcherruby.core.updater.OtaUpdater
 import com.ruben.launcherruby.core.updater.OtaState
 import com.ruben.launcherruby.databinding.TabDisplayBrightnessBinding
 import com.ruben.launcherruby.databinding.TabDisplayGpsBinding
+import com.ruben.launcherruby.databinding.TabAppearanceThemeBinding
 import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
 import com.ruben.launcherruby.databinding.TabGeneralUpdateBinding
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
@@ -116,6 +117,31 @@ class SettingsSectionAuditTest {
             assertEquals(1, invalidations)
             assertEquals(listOf(true, false), rendered)
         } finally { actions.dismissDialogs(); host.clear() }
+    }
+
+    @Test fun retainedAppearanceParentRestoresItsEvictedSelectedChildOnEveryShow() = withIsolatedProfiles { activity, profiles ->
+        val host = SettingsTabHostController(activity, profiles, SettingsUiStyler(activity, profiles), cacheCapacity = 6)
+        val container = FrameLayout(activity)
+        var selectedChildShows = 0
+        fun showTheme() = host.show(
+            container, "appearance_theme", R.layout.tab_appearance_theme,
+            onShow = { parent ->
+                val nested = TabAppearanceThemeBinding.bind(parent).themeContent
+                host.show(nested, "appearance_theme_choices", R.layout.tab_features_dashboard,
+                    onShow = { selectedChildShows++; null }, init = {})
+                null
+            },
+            init = {}
+        )
+        showTheme()
+        // Real inflated Views exercise parent/child hosts while independent entries consume the LRU.
+        listOf("theme_dash", "disp_bright", "appearance_display", "appearance_effects_motion", "appearance_effects")
+            .forEach { key -> host.show(container, key, R.layout.tab_features_dashboard, init = {}) }
+        showTheme()
+        host.show(container, "theme_wall", R.layout.tab_features_wallpaper, init = {})
+        showTheme()
+        assertEquals(3, selectedChildShows)
+        host.clear()
     }
 
     @Test fun anOlderImageFinishingLastCannotReplaceTheNewestPreviewOrItsStyleTag() {
