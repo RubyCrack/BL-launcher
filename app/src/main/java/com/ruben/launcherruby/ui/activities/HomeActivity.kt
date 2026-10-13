@@ -2116,9 +2116,12 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    private val decorativeMotionGate = com.ruben.launcherruby.ui.home.telemetry.HomeDrivingMotionGate()
+
     private fun refreshDrivingMotion() {
         thermalBudgetController.onSpeedChanged(viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh)
-        if (!isTransitionMotionAllowed()) cancelDecorativeTransitions()
+        val allowed = isTransitionMotionAllowed()
+        if (decorativeMotionGate.shouldCancel(allowed)) cancelDecorativeTransitions()
     }
 
     private fun isTransitionMotionAllowed(): Boolean = miniEqualizerHostResumed &&
@@ -2131,6 +2134,7 @@ class HomeActivity : AppCompatActivity() {
         )
 
     private fun cancelDecorativeTransitions() {
+        decorativeMotionGate.forceCancel()
         musicTextController.onStop()
         activeDashboard?.root?.let {
             HomeGraphicsQualityStyler.cancelEntryFeedback(it, dashboardActual ?: Prefs.Default.DASHBOARD_TIPO)
