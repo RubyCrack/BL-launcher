@@ -83,6 +83,19 @@ class TorqueTelemetryParserTest {
     }
 
     @Test
+    fun negativeDrivePidsDoNotReplacePriorValuesButZeroIsValid() {
+        val initial = CarState(obdRpm = 1_700, obdSpeed = 52)
+        val negative = TorqueTelemetryParser.apply(initial, arrayOf("ff100c", "ff100d"), floatArrayOf(-1f, -2f))
+        assertEquals(1_700, negative.obdRpm)
+        assertEquals(52, negative.obdSpeed)
+        assertFalse(TorqueTelemetryParser.hasRpmSample(arrayOf("ff100c"), floatArrayOf(-1f)))
+        assertFalse(TorqueTelemetryParser.hasSpeedSample(arrayOf("ff100d"), floatArrayOf(-1f)))
+        val stopped = TorqueTelemetryParser.apply(initial, arrayOf("ff100c", "ff100d"), floatArrayOf(0f, 0f))
+        assertEquals(0, stopped.obdRpm)
+        assertEquals(0, stopped.obdSpeed)
+    }
+
+    @Test
     fun returnsReadableNamesForKnownPids() {
         assertEquals("RPM", TorqueTelemetryParser.nameFor("FF100C"))
         assertEquals("INST_CONS", TorqueTelemetryParser.nameFor("ff125a"))

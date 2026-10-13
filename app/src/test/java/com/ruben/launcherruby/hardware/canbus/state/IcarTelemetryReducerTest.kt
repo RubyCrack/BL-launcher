@@ -35,6 +35,16 @@ class IcarTelemetryReducerTest {
     }
 
     @Test
+    fun freshObdVoltageKeepsPriorityOverIcar() {
+        val result = IcarTelemetryReducer.reduce(
+            CarState(batteryVoltage = 14.4f, obdTimedOut = false),
+            CarServiceState(batteryVoltage = 12.1f),
+            obdVoltageFresh = true
+        )!!
+        assertEquals(14.4f, result.state.batteryVoltage)
+    }
+
+    @Test
     fun mapsDriveBodyLightsDoorsAndHalfDegreeTemperature() {
         val result = IcarTelemetryReducer.reduce(
             CarState(canTimedOut = true),

@@ -11,6 +11,9 @@ internal object CanBroadcastTelemetryReducer {
     fun hasSpeedSample(extras: CanTelemetryExtras): Boolean =
         extras.firstInt(SPEED_KEYS)?.let { it >= 0 } == true
 
+    fun hasRpmSample(extras: CanTelemetryExtras): Boolean =
+        extras.firstInt(RPM_KEYS)?.let { it >= 0 } == true
+
     fun reduceCarInfo(state: CarState, extras: CanTelemetryExtras): CarState = state.copy(
         canSpeed = extras.firstInt(SPEED_KEYS) ?: state.canSpeed,
         canRpm = extras.firstInt(RPM_KEYS) ?: state.canRpm,

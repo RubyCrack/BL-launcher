@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.hardware.canbus.state
 
+import com.ruben.launcherruby.hardware.canbus.state.CarTelemetryStateReducer.TelemetryClocks
+import com.ruben.launcherruby.hardware.canbus.state.CarTelemetryStateReducer.FallbackSensors
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,10 +21,16 @@ class CarTelemetryStateReducerTest {
     @Test
     fun canSpeedExpiresWithoutExpiringLiveRpmOrOtherCanData() {
         val expired = CarTelemetryStateReducer.applyTimeouts(
-            state = populatedState(), source = CarTelemetryManager.SOURCE_AUTOAI,
-            nowMs = 20_000L, lastCanEventMs = 20_000L,
-            lastCanDriveEventMs = 20_000L, lastCanSpeedEventMs = 10_000L,
-            lastObdEventMs = 20_000L, timeoutMs = 10_000L
+            state = populatedState(),
+            source = CarTelemetryManager.SOURCE_AUTOAI,
+            nowMs = 20_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 20_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 20_000L,
+                obdEventMs = 20_000L
+            ),
+            timeoutMs = 10_000L
         )
         assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.canSpeed)
         assertEquals(0, expired.velocidad)
@@ -88,6 +96,16 @@ class CarTelemetryStateReducerTest {
 
         assertEquals(50, snapshot.speedKmh)
         assertEquals(1_000L, snapshot.sampledAtMs)
+    }
+
+    @Test
+    fun snapshotFallsBackToFreshCanBeforeChoosingAStaleObdPriority() {
+        val snapshot = CarTelemetryStateReducer.resolveSpeedSnapshot(
+            state = stateWithDriveData(), source = CarTelemetryManager.SOURCE_AUTO,
+            lastCanSpeedEventMs = 9_000L, lastObdSpeedEventMs = 1_000L, nowMs = 10_000L
+        )!!
+        assertEquals(50, snapshot.speedKmh)
+        assertEquals(9_000L, snapshot.sampledAtMs)
     }
 
     @Test
@@ -161,12 +179,14 @@ class CarTelemetryStateReducerTest {
             state = populatedState(),
             source = CarTelemetryManager.SOURCE_AUTO,
             nowMs = 10_000L,
-            lastCanEventMs = 10_000L,
-            lastCanDriveEventMs = 10_000L,
-            lastCanSpeedEventMs = 10_000L,
-            lastObdEventMs = 10_000L,
-            timeoutMs = 10_000L,
-            lastObdSpeedEventMs = 0L
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 10_000L,
+                obdSpeedEventMs = 0L
+            ),
+            timeoutMs = 10_000L
         )
 
         assertFalse(expired.obdTimedOut)
@@ -176,15 +196,134 @@ class CarTelemetryStateReducerTest {
     }
 
     @Test
+    fun mappedObdPidDoesNotKeepOtherMappedSignalsFresh() {
+        val expired = CarTelemetryStateReducer.applyTimeouts(
+            state = populatedState().copy(turboBoost = 1.2f, engineLoad = 42f),
+            source = CarTelemetryManager.SOURCE_AUTO,
+            nowMs = 10_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 10_000L,
+                obdSpeedEventMs = 10_000L,
+                obdSignalTimes = mapOf("LOAD" to 10_000L, "BOOST" to 1_000L)
+            ),
+            timeoutMs = 5_000L
+        )
+        assertEquals(42f, expired.engineLoad)
+        assertTrue(expired.turboBoost.isNaN())
+    }
+
+    @Test fun staleSharedObdMetricsUseFreshFallbackOrBecomeUnknown() {
+        val args = mapOf("RPM" to 10_000L, "COOLANT" to 1_000L, "VOLTAGE" to 1_000L)
+        val fallback = CarTelemetryStateReducer.applyTimeouts(
+            state = populatedState(),
+            source = CarTelemetryManager.SOURCE_AUTO,
+            nowMs = 10_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 10_000L,
+                obdSignalTimes = args
+            ),
+            timeoutMs = 5_000L,
+            fallbacks = FallbackSensors(
+                canCoolant = 71,
+                canCoolantAtMs = 10_000L,
+                icarBattery = 14.1f,
+                icarBatteryAtMs = 10_000L
+            )
+        )
+        assertEquals(71, fallback.coolantTemp); assertEquals(14.1f, fallback.batteryVoltage)
+        val unknown = CarTelemetryStateReducer.applyTimeouts(
+            state = populatedState(),
+            source = CarTelemetryManager.SOURCE_AUTO,
+            nowMs = 10_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 10_000L,
+                obdSignalTimes = args
+            ),
+            timeoutMs = 5_000L
+        )
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, unknown.coolantTemp); assertTrue(unknown.batteryVoltage.isNaN())
+    }
+
+    @Test
+    fun globalObdTimeoutKeepsOnlyEnabledFreshSharedFallbacks() {
+        val state = populatedState().copy(obdTimedOut = false)
+        val autoAi = CarTelemetryStateReducer.applyTimeouts(
+            state = state,
+            source = CarTelemetryManager.SOURCE_AUTOAI,
+            nowMs = 10_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 0L
+            ),
+            timeoutMs = 5_000L,
+            fallbacks = FallbackSensors(
+                canCoolant = 72,
+                canCoolantAtMs = 10_000L,
+                icarBattery = 14f,
+                icarBatteryAtMs = 10_000L
+            )
+        )
+        assertEquals(72, autoAi.coolantTemp); assertTrue(autoAi.batteryVoltage.isNaN())
+        val torque = CarTelemetryStateReducer.applyTimeouts(
+            state = state,
+            source = CarTelemetryManager.SOURCE_TORQUE,
+            nowMs = 10_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 0L
+            ),
+            timeoutMs = 5_000L,
+            fallbacks = FallbackSensors(
+                canCoolant = 72,
+                canCoolantAtMs = 10_000L,
+                icarBattery = 14f,
+                icarBatteryAtMs = 10_000L
+            )
+        )
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, torque.coolantTemp); assertTrue(torque.batteryVoltage.isNaN())
+    }
+
+    @Test
     fun canTimeoutTriggersExactlyAtThresholdAndClearsCanFields() {
         val state = populatedState()
         val before = CarTelemetryStateReducer.applyTimeouts(
-            state, CarTelemetryManager.SOURCE_AUTO, 9_999L, 0L, 9_999L, 9_999L, 10_000L, 9_999L
+            state = state,
+            source = CarTelemetryManager.SOURCE_AUTO,
+            nowMs = 9_999L,
+            clocks = TelemetryClocks(
+                canEventMs = 0L,
+                canSpeedEventMs = 9_999L,
+                canRpmEventMs = 9_999L,
+                obdEventMs = 9_999L
+            ),
+            timeoutMs = 10_000L
         )
         assertFalse(before.canTimedOut)
 
         val expired = CarTelemetryStateReducer.applyTimeouts(
-            state, CarTelemetryManager.SOURCE_AUTO, 10_000L, 0L, 10_000L, 10_000L, 10_000L, 10_000L
+            state = state,
+            source = CarTelemetryManager.SOURCE_AUTO,
+            nowMs = 10_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 0L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 10_000L
+            ),
+            timeoutMs = 10_000L
         )
         assertTrue(expired.canTimedOut)
         assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.canRpm)
@@ -200,7 +339,16 @@ class CarTelemetryStateReducerTest {
     fun driveTimeoutClearsOnlyCanDriveValues() {
         val state = populatedState()
         val expired = CarTelemetryStateReducer.applyTimeouts(
-            state, CarTelemetryManager.SOURCE_AUTOAI, 10_000L, 10_000L, 0L, 10_000L, 10_000L, 0L
+            state = state,
+            source = CarTelemetryManager.SOURCE_AUTOAI,
+            nowMs = 10_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 0L,
+                canRpmEventMs = 0L,
+                obdEventMs = 10_000L
+            ),
+            timeoutMs = 10_000L
         )
         assertFalse(expired.canTimedOut)
         assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.canRpm)
@@ -213,7 +361,16 @@ class CarTelemetryStateReducerTest {
     fun obdTimeoutClearsObdMetricsAndReevaluatesPriority() {
         val state = populatedState().copy(throttlePosition = 37f, mapPressure = 112f)
         val expired = CarTelemetryStateReducer.applyTimeouts(
-            state, CarTelemetryManager.SOURCE_AUTO, 10_000L, 10_000L, 10_000L, 0L, 10_000L, 10_000L
+            state = state,
+            source = CarTelemetryManager.SOURCE_AUTO,
+            nowMs = 10_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 0L
+            ),
+            timeoutMs = 10_000L
         )
         assertTrue(expired.obdTimedOut)
         assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.obdRpm)
@@ -236,12 +393,14 @@ class CarTelemetryStateReducerTest {
             state = state,
             source = CarTelemetryManager.SOURCE_AUTO,
             nowMs = 19_999L,
-            lastCanEventMs = 10_000L,
-            lastCanDriveEventMs = 10_000L,
-            lastCanSpeedEventMs = 10_000L,
-            lastObdEventMs = 10_000L,
-            timeoutMs = 10_000L,
-            lastObdSpeedEventMs = 10_000L
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 10_000L,
+                obdSpeedEventMs = 10_000L
+            ),
+            timeoutMs = 10_000L
         )
 
         assertFalse(retained.canTimedOut)
@@ -260,12 +419,14 @@ class CarTelemetryStateReducerTest {
             state = state,
             source = CarTelemetryManager.SOURCE_AUTO,
             nowMs = 20_000L,
-            lastCanEventMs = 10_000L,
-            lastCanDriveEventMs = 10_000L,
-            lastCanSpeedEventMs = 10_000L,
-            lastObdEventMs = 10_000L,
-            timeoutMs = 10_000L,
-            lastObdSpeedEventMs = 10_000L
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 10_000L,
+                obdSpeedEventMs = 10_000L
+            ),
+            timeoutMs = 10_000L
         )
 
         assertTrue(expired.canTimedOut)
@@ -275,6 +436,138 @@ class CarTelemetryStateReducerTest {
         assertEquals(0, expired.velocidad)
         assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.temperaturaExterior)
         assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.rangeKm)
+    }
+
+    @Test
+    fun validNegativeCanCoolantFallsBackUntilItsOwnSampleExpires() {
+        val state = populatedState().copy(coolantTemp = 88, obdTimedOut = true)
+        val fresh = CarTelemetryStateReducer.applyTimeouts(
+            state = state,
+            source = CarTelemetryManager.SOURCE_AUTOAI,
+            nowMs = 10_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 0L
+            ),
+            timeoutMs = 5_000L,
+            fallbacks = FallbackSensors(
+                canCoolant = -5,
+                canCoolantAtMs = 10_000L
+            )
+        )
+        assertEquals(-5, fresh.coolantTemp)
+        val expired = CarTelemetryStateReducer.applyTimeouts(
+            state = fresh,
+            source = CarTelemetryManager.SOURCE_AUTOAI,
+            nowMs = 16_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 16_000L,
+                canSpeedEventMs = 16_000L,
+                canRpmEventMs = 16_000L,
+                obdEventMs = 0L
+            ),
+            timeoutMs = 5_000L,
+            fallbacks = FallbackSensors(
+                canCoolant = -5,
+                canCoolantAtMs = 10_000L
+            )
+        )
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.coolantTemp)
+    }
+
+    @Test
+    fun noObdHistoryStillExpiresSharedFallbacksByTheirOwnClocks() {
+        val state = populatedState().copy(obdTimedOut = true)
+        val fresh = CarTelemetryStateReducer.applyTimeouts(
+            state = state,
+            source = CarTelemetryManager.SOURCE_AUTO,
+            nowMs = 10_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 10_000L
+            ),
+            timeoutMs = 5_000L,
+            fallbacks = FallbackSensors(
+                canCoolant = 70,
+                canCoolantAtMs = 10_000L,
+                icarBattery = 14.1f,
+                icarBatteryAtMs = 10_000L
+            )
+        )
+        assertEquals(70, fresh.coolantTemp)
+        assertEquals(14.1f, fresh.batteryVoltage)
+        val expired = CarTelemetryStateReducer.applyTimeouts(
+            state = fresh,
+            source = CarTelemetryManager.SOURCE_AUTO,
+            nowMs = 16_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 16_000L,
+                canSpeedEventMs = 16_000L,
+                canRpmEventMs = 16_000L,
+                obdEventMs = 16_000L
+            ),
+            timeoutMs = 5_000L,
+            fallbacks = FallbackSensors(
+                canCoolant = 70,
+                canCoolantAtMs = 10_000L,
+                icarBattery = 14.1f,
+                icarBatteryAtMs = 10_000L
+            )
+        )
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, expired.coolantTemp)
+        assertTrue(expired.batteryVoltage.isNaN())
+    }
+
+    @Test
+    fun explicitSourcesIgnoreOldTorqueSharedPidClocks() {
+        val state = populatedState().copy(obdTimedOut = false)
+        val clocks = mapOf("COOLANT" to 10_000L, "VOLTAGE" to 10_000L)
+        val autoAi = CarTelemetryStateReducer.applyTimeouts(
+            state = state,
+            source = CarTelemetryManager.SOURCE_AUTOAI,
+            nowMs = 10_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 10_000L,
+                obdSignalTimes = clocks
+            ),
+            timeoutMs = 5_000L,
+            fallbacks = FallbackSensors(
+                canCoolant = 72,
+                canCoolantAtMs = 10_000L,
+                icarBattery = 14f,
+                icarBatteryAtMs = 10_000L
+            )
+        )
+        assertEquals(72, autoAi.coolantTemp)
+        assertTrue(autoAi.batteryVoltage.isNaN())
+        val icar = CarTelemetryStateReducer.applyTimeouts(
+            state = state,
+            source = CarTelemetryManager.SOURCE_ICAR,
+            nowMs = 10_000L,
+            clocks = TelemetryClocks(
+                canEventMs = 10_000L,
+                canSpeedEventMs = 10_000L,
+                canRpmEventMs = 10_000L,
+                obdEventMs = 10_000L,
+                obdSignalTimes = clocks
+            ),
+            timeoutMs = 5_000L,
+            fallbacks = FallbackSensors(
+                canCoolant = 72,
+                canCoolantAtMs = 10_000L,
+                icarBattery = 14f,
+                icarBatteryAtMs = 10_000L
+            )
+        )
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, icar.coolantTemp)
+        assertEquals(14f, icar.batteryVoltage)
     }
 
     private fun stateWithDriveData() = CarTelemetryManager.CarState(

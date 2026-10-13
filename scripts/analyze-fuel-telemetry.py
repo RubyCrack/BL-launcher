@@ -9,7 +9,7 @@ import pathlib
 import re
 
 
-EVENT = re.compile(r"(?:\+(\d+)ms )?(PSA_TRIP_SAMPLE|PSA_TRIP|CALLBACK_DASHBOARD|GPS_SAMPLE|GPS_RATE_SUMMARY) (.*)")
+EVENT = re.compile(r"(?:\+(\d+)ms(?: queueDelayMs=\d+)? )?(PSA_TRIP_SAMPLE|PSA_TRIP|CALLBACK_DASHBOARD|GPS_SAMPLE|GPS_RATE_SUMMARY) (.*)")
 WALL_TIME = re.compile(r"^(\d{2}):(\d{2}):(\d{2})\.(\d{3}) ")
 FIELD = re.compile(r"(\w+)=([^\s]+)")
 LEGACY_DASHBOARD_FIELDS = {

@@ -318,11 +318,12 @@ object CanBusDiagnosticLogger {
     ): String = if (locallyFinalized) result.message else "Cierre local incompleto; ${result.message}"
 
     fun log(event: String) {
+        val admittedAtMs = SystemClock.elapsedRealtime()
         sessionAdmission.log(event) { token, admittedEvent, droppedEvents ->
             if (droppedEvents > 0L) {
                 writeLine(token, "LOGGER_BACKPRESSURE dropped=$droppedEvents")
             }
-            writeLine(token, admittedEvent)
+            writeLine(token, admittedEvent, admittedAtMs)
         }
     }
 
@@ -346,6 +347,17 @@ object CanBusDiagnosticLogger {
             if (writerRecordingContext?.id != sessionId || writerOwnerToken != token) return@log
             if (dropped > 0) writeLine(token, "LOGGER_BACKPRESSURE dropped=$dropped")
             writeLine(token, snapshot.reportLine())
+        }
+    }
+
+    /** Combined capture owns CPU sampling in PerfProbe; CAN only persists that exact sample. */
+    internal fun recordPerformanceCpu(sessionId: String, elapsedMs: Long, line: String) {
+        if (activeRecordingContext?.id != sessionId) return
+        sessionAdmission.log("PERF_CPU") { token, _, dropped ->
+            if (writerRecordingContext?.id != sessionId || writerOwnerToken != token) return@log
+            if (dropped > 0) writeLine(token, "LOGGER_BACKPRESSURE dropped=$dropped")
+            val occurredAtMs = (writerRecordingContext?.startedAtElapsedMs ?: SystemClock.elapsedRealtime()) + elapsedMs
+            writeLine(token, "PERF_CPU_SAMPLE sampleElapsedMs=$elapsedMs $line", occurredAtMs)
         }
     }
 
@@ -400,18 +412,21 @@ object CanBusDiagnosticLogger {
         file: File
     ): DiagnosticExportResult = exportToDestination(context.applicationContext, file)
 
-    private fun writeLine(token: Long, event: String): Boolean {
+    private fun writeLine(token: Long, event: String, occurredAtMs: Long = SystemClock.elapsedRealtime()): Boolean {
         if (writerOwnerToken != token) return false
         val currentWriter = writer ?: return false
         return runCatching {
             val writeStarted = SystemClock.elapsedRealtimeNanos()
             eventCounter.record(event)
             val date = LocalDateTime.now().format(LINE_DATE_FORMAT)
-            val elapsed = (SystemClock.elapsedRealtime() - sessionStartElapsedMs).toString()
+            val elapsed = (occurredAtMs - sessionStartElapsedMs).coerceAtLeast(0L).toString()
+            val queueDelayMs = (SystemClock.elapsedRealtime() - occurredAtMs).coerceAtLeast(0L)
             currentWriter.append(date)
             currentWriter.append(" +")
             currentWriter.append(elapsed)
-            currentWriter.append("ms ")
+            currentWriter.append("ms queueDelayMs=")
+            currentWriter.append(queueDelayMs.toString())
+            currentWriter.append(' ')
             val limit = minOf(event.length, MAX_EVENT_LENGTH)
             for (i in 0 until limit) {
                 val c = event[i]
@@ -422,7 +437,7 @@ object CanBusDiagnosticLogger {
                 }
             }
             currentWriter.appendLine()
-            writerCost.write(date.length + 2 + elapsed.length + 3 + limit + 1, SystemClock.elapsedRealtimeNanos() - writeStarted)
+            writerCost.write(date.length + 2 + elapsed.length + "ms queueDelayMs=".length + queueDelayMs.toString().length + 1 + limit + 1, SystemClock.elapsedRealtimeNanos() - writeStarted)
             maybeFlush(currentWriter)
             true
         }.getOrElse { error ->
@@ -691,7 +706,9 @@ object CanBusDiagnosticLogger {
         // PERF_CPU: atribución térmica sin adb — temp del SoC + top de hilos del proceso
         // (androidmapsapi-* = mapa, RenderThread = Canvas/GPU, main). Ya estamos en el
         // executor del logger, fuera del Main. Ver CpuThreadSampler.
-        writeLine(token, cpuSampler.sampleLine())
+        if (writerRecordingContext?.mode != DiagnosticSessionContext.Mode.COMBINED) {
+            writeLine(token, cpuSampler.sampleLine())
+        }
     }
 
     private fun buildSessionSummary(token: Long): String {

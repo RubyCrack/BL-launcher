@@ -13,7 +13,13 @@ internal object IcarTelemetryReducer {
         val refreshesCanHealth: Boolean
     )
 
-    fun reduce(state: CarState, sample: CarServiceState): Result? {
+    fun reduce(
+        state: CarState,
+        sample: CarServiceState,
+        obdVoltageFresh: Boolean = !state.obdTimedOut,
+        acceptSpeed: Boolean = sample.speed >= 0,
+        acceptRpm: Boolean = sample.rpm >= 0
+    ): Result? {
         val hasDriveData = sample.rpm != CarTelemetryManager.UNKNOWN_INT ||
             sample.speed != CarTelemetryManager.UNKNOWN_INT
         val outsideTemp = decodeOutsideTempC(sample.outsideTempRaw)
@@ -30,8 +36,8 @@ internal object IcarTelemetryReducer {
 
         return Result(
             state = state.copy(
-                canRpm = sample.rpm.takeIf { it != CarTelemetryManager.UNKNOWN_INT } ?: state.canRpm,
-                canSpeed = sample.speed.takeIf { it != CarTelemetryManager.UNKNOWN_INT } ?: state.canSpeed,
+                canRpm = sample.rpm.takeIf { acceptRpm } ?: state.canRpm,
+                canSpeed = sample.speed.takeIf { acceptSpeed } ?: state.canSpeed,
                 temperaturaExterior = outsideTemp ?: state.temperaturaExterior,
                 puertaAbierta = sample.doorMask
                     .takeIf { it != CarTelemetryManager.UNKNOWN_INT && it != 0 }
@@ -47,7 +53,7 @@ internal object IcarTelemetryReducer {
                 lucesEncendidas = sample.headLightOn.toTelemetryInt(state.lucesEncendidas),
                 lucesLargasActivas = state.lucesLargasActivas,
                 batteryVoltage = sample.batteryVoltage
-                    .takeIf { it.isFinite() }
+                    .takeIf { !obdVoltageFresh && it.isFinite() }
                     ?: state.batteryVoltage,
                 canTimedOut = state.canTimedOut && !classification.refreshesCanHealth,
                 everReceivedCan = state.everReceivedCan || classification.refreshesCanHealth

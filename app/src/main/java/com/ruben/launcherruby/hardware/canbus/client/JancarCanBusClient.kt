@@ -63,6 +63,8 @@ object JancarCanBusClient {
         val fuelValueChangedAtMs: Long = 0L,
         val repeatedFuelCallbacks: Int = 0,
         val lastSpeedAtMs: Long = 0L,
+        val lastRpmAtMs: Long = 0L,
+        val lastCoolantAtMs: Long = 0L,
         val lastLightAtMs: Long = 0L,
         val lastCabinAtMs: Long = 0L,
         val lastEvent: String = "idle"
@@ -414,6 +416,7 @@ object JancarCanBusClient {
         parcel.readInt() // throttle: unavailable for this PSA profile
 
         val now = SystemClock.elapsedRealtime()
+        val coolantTelemetry = coolant.toTelemetryInt()
         val observed = _state.updateAndGet {
             val repeatedFuel = isCallback && it.lastFuelSampleAtMs > 0L &&
                 (instFuel == it.instantFuelSample || (instFuel.isNaN() && it.instantFuelSample.isNaN()))
@@ -424,7 +427,9 @@ object JancarCanBusClient {
                 rpm = rpm.validNonNegativeOr(it.rpm),
                 speed = speed.validNonNegativeOr(it.speed),
                 lastSpeedAtMs = if (speed >= 0) now else it.lastSpeedAtMs,
-                coolantTemp = coolant.toTelemetryInt().knownOr(it.coolantTemp),
+                lastRpmAtMs = if (rpm >= 0) now else it.lastRpmAtMs,
+                lastCoolantAtMs = if (coolantTelemetry != UNKNOWN_INT) now else it.lastCoolantAtMs,
+                coolantTemp = coolantTelemetry.knownOr(it.coolantTemp),
                 ambientTemp = ambient.toExteriorTemperatureInt().knownOr(it.ambientTemp),
                 lastDashboardAtMs = now,
                 instantFuelSample = if (isCallback) instFuel else it.instantFuelSample,

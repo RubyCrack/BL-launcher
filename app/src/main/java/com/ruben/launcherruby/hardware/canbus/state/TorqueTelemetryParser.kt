@@ -40,8 +40,8 @@ internal object TorqueTelemetryParser {
             }
             if (!value.isFinite()) return@repeat
             when (keys[index].lowercase()) {
-                PID_RPM -> { obdRpm = value.toInt(); lastPidName = "RPM" }
-                PID_SPEED -> { obdSpeed = value.toInt(); lastPidName = "SPEED" }
+                PID_RPM -> if (value >= 0f) { obdRpm = value.toInt(); lastPidName = "RPM" }
+                PID_SPEED -> if (value >= 0f) { obdSpeed = value.toInt(); lastPidName = "SPEED" }
                 PID_COOLANT -> { coolantTemp = value.toInt(); lastPidName = "COOLANT" }
                 PID_LOAD -> { engineLoad = value; lastPidName = "LOAD" }
                 PID_BOOST -> { turboBoost = value; lastPidName = "BOOST" }
@@ -88,7 +88,26 @@ internal object TorqueTelemetryParser {
     fun hasSpeedSample(keys: Array<String>, values: FloatArray): Boolean {
         val count = minOf(keys.size, values.size)
         return (0 until count).any { index ->
-            keys[index].equals(PID_SPEED, ignoreCase = true) && values[index].isFinite()
+            keys[index].equals(PID_SPEED, ignoreCase = true) && values[index].isFinite() && values[index] >= 0f
+        }
+    }
+
+    fun hasRpmSample(keys: Array<String>, values: FloatArray): Boolean {
+        val count = minOf(keys.size, values.size)
+        return (0 until count).any { index ->
+            keys[index].equals(PID_RPM, ignoreCase = true) && values[index].isFinite() && values[index] >= 0f
+        }
+    }
+
+    /** Signal names match CarState fields without adding sample timestamps to UI equality. */
+    fun sampledSignalNames(keys: Array<String>, values: FloatArray): Set<String> = buildSet {
+        repeat(minOf(keys.size, values.size)) { index ->
+            val name = nameFor(keys[index]) ?: return@repeat
+            val value = values[index]
+            if (value.isFinite() &&
+                (name != "INST_CONS" || value >= 0f) &&
+                (name != "RPM" && name != "SPEED" || value >= 0f)
+            ) add(name)
         }
     }
 

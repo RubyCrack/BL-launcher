@@ -74,4 +74,15 @@ class NativeCanTelemetryReducerTest {
         assertEquals(20, result.state.temperaturaExterior)
         assertEquals(7, result.state.lightMask)
     }
+
+    @Test
+    fun freshCanCoolantReplacesStaleObdCoolantWithoutChangingRpmOwnership() {
+        val result = NativeCanTelemetryReducer.reduce(
+            state = CarState(coolantTemp = 93, obdTimedOut = false, obdRpm = 1_900),
+            sample = NativeCanState(coolantTemp = 70, speed = 0, lastDashboardAtMs = 1L),
+            obdCoolantFresh = false
+        )!!
+        assertEquals(70, result.state.coolantTemp)
+        assertEquals(1_900, result.state.obdRpm)
+    }
 }

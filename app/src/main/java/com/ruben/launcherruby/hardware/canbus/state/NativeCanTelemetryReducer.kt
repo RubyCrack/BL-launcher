@@ -10,7 +10,13 @@ internal object NativeCanTelemetryReducer {
         val hasDriveData: Boolean
     )
 
-    fun reduce(state: CarState, sample: NativeCanState): Result? {
+    fun reduce(
+        state: CarState,
+        sample: NativeCanState,
+        obdCoolantFresh: Boolean = !state.obdTimedOut,
+        acceptSpeed: Boolean = sample.speed >= 0,
+        acceptRpm: Boolean = sample.rpm >= 0
+    ): Result? {
         val hasDriveData = sample.rpm != CarTelemetryManager.UNKNOWN_INT ||
             sample.speed != CarTelemetryManager.UNKNOWN_INT
         val hasAnyData = hasDriveData ||
@@ -20,12 +26,12 @@ internal object NativeCanTelemetryReducer {
         if (!hasAnyData) return null
 
         val coolantTemp = sample.coolantTemp
-            .takeIf { state.obdTimedOut && it != CarTelemetryManager.UNKNOWN_INT }
+            .takeIf { !obdCoolantFresh && it != CarTelemetryManager.UNKNOWN_INT }
             ?: state.coolantTemp
         return Result(
             state = state.copy(
-                canRpm = sample.rpm.takeIf { it != CarTelemetryManager.UNKNOWN_INT } ?: state.canRpm,
-                canSpeed = sample.speed.takeIf { it != CarTelemetryManager.UNKNOWN_INT } ?: state.canSpeed,
+                canRpm = sample.rpm.takeIf { acceptRpm } ?: state.canRpm,
+                canSpeed = sample.speed.takeIf { acceptSpeed } ?: state.canSpeed,
                 rangeKm = sample.rangeKm.takeIf { it in RANGE_KM_MIN..RANGE_KM_MAX } ?: state.rangeKm,
                 temperaturaExterior = sample.ambientTemp
                     .takeIf { it in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C }

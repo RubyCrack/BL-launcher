@@ -60,6 +60,8 @@ object JancarCarServiceClient {
         val vin: String = "",
         val lastSampleAtMs: Long = 0L,
         val lastSpeedAtMs: Long = 0L,
+        val lastRpmAtMs: Long = 0L,
+        val lastBatteryAtMs: Long = 0L,
         val lastEvent: String = "idle"
     )
 
@@ -358,6 +360,8 @@ object JancarCarServiceClient {
             vin = vin,
             lastSampleAtMs = sampledAtMs,
             lastSpeedAtMs = if (speed >= 0) sampledAtMs else previous.lastSpeedAtMs,
+            lastRpmAtMs = if (rpm >= 0) sampledAtMs else previous.lastRpmAtMs,
+            lastBatteryAtMs = if (batteryVoltage.isFinite()) sampledAtMs else previous.lastBatteryAtMs,
             lastEvent = "sample"
         )
         if (_state.value != next) _state.value = next
@@ -440,7 +444,7 @@ object JancarCarServiceClient {
                     connected = true, speed = v, lastSampleAtMs = now,
                     lastSpeedAtMs = now, lastEvent = "push_speed"
                 )
-                REALTIME_RPM -> it.copy(connected = true, rpm = v, lastSampleAtMs = now, lastEvent = "push_rpm")
+                REALTIME_RPM -> it.copy(connected = true, rpm = v, lastSampleAtMs = now, lastRpmAtMs = now, lastEvent = "push_rpm")
                 REALTIME_STEERING -> it.copy(connected = true, steeringAngle = v, lastSampleAtMs = now, lastEvent = "push_steer")
                 else -> it
             }
@@ -456,7 +460,7 @@ object JancarCarServiceClient {
         val volts = value.toBatteryVoltage()
         if (!volts.isFinite()) return
         val now = SystemClock.elapsedRealtime()
-        _state.update { it.copy(connected = true, batteryVoltage = volts, lastSampleAtMs = now, lastEvent = "push_battery") }
+        _state.update { it.copy(connected = true, batteryVoltage = volts, lastSampleAtMs = now, lastBatteryAtMs = now, lastEvent = "push_battery") }
     }
 
     private fun logGearCandidate(source: String, raw: Float?, speedKmh: Int = UNKNOWN_INT) {
