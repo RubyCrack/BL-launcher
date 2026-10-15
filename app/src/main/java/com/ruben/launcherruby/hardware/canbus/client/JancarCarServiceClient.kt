@@ -29,8 +29,7 @@ import kotlinx.coroutines.launch
 /**
  * Cliente pasivo para com.jancar.services.car.ICar.
  *
- * Solo usa getters verificados en la extracción local de APKs. No escribe en
- * MCU/CAN, no registra callbacks y no modifica estado del coche.
+ * Uses verified getters and callbacks; never sends MCU/CAN controls.
  */
 object JancarCarServiceClient {
 
@@ -76,6 +75,8 @@ object JancarCarServiceClient {
     private var deathRecipient: IBinder.DeathRecipient? = null
     private var appContext: Context? = null
     private var pollJob: Job? = null
+    @Volatile private var metadataBinder: IBinder? = null
+    @Volatile private var metadataReadAtMs = 0L
     private val bindingLock = Any()
     private val generation = ConnectionGeneration()
     private val reconnectGate = BinderReconnectGate()
@@ -128,7 +129,9 @@ object JancarCarServiceClient {
                 return
             }
             publishConnection(true, "service_connected")
-            registerCarCallbacks(service)
+            scope.launch {
+                if (binder === service) registerCarCallbacks(service)
+            }
             startPolling()
         }
 
@@ -266,6 +269,9 @@ object JancarCarServiceClient {
 
     private fun readSnapshot() {
         val currentBinder = binder ?: return
+        val startedAtMs = SystemClock.elapsedRealtime()
+        val readMetadata = metadataBinder !== currentBinder ||
+            startedAtMs - metadataReadAtMs >= METADATA_INTERVAL_MS
         val rpm = readRealTimeInfo(currentBinder, REALTIME_RPM).toTelemetryInt()
         val speed = readRealTimeInfo(currentBinder, REALTIME_SPEED).toTelemetryInt()
         val steer = readRealTimeInfo(currentBinder, REALTIME_STEERING).toTelemetryInt()
@@ -274,8 +280,12 @@ object JancarCarServiceClient {
         val headLight = readBoolean(currentBinder, TRANSACTION_GET_HEAD_LIGHT_STATUS)
         val outsideTemp = readInt(currentBinder, TRANSACTION_GET_OUTSIDE_TEMP_RAW_VALUE)
         val previous = _state.value
-        val carId = readInt(currentBinder, TRANSACTION_GET_CAR_ID)
-        val carModelConfig = readInt(currentBinder, TRANSACTION_GET_CAR_MODEL_CONFIG)
+        val carId = if (readMetadata) {
+            readInt(currentBinder, TRANSACTION_GET_CAR_ID)
+        } else previous.carId
+        val carModelConfig = if (readMetadata) {
+            readInt(currentBinder, TRANSACTION_GET_CAR_MODEL_CONFIG)
+        } else previous.carModelConfig
         val powerStatus = readInt(currentBinder, TRANSACTION_GET_POWER_STATUS)
         val accOn = readBoolean(currentBinder, TRANSACTION_IS_ACC_ON)
         val fastReverse = readBoolean(currentBinder, TRANSACTION_IS_IN_FAST_REVERSE)
@@ -293,23 +303,32 @@ object JancarCarServiceClient {
                 .onSuccess { logGearCandidate("getter", it, speed) }
                 .onFailure { logGearCandidate("getter_error:${it.javaClass.simpleName}", null, speed) }
         }
-        val maintenanceDays = previous.maintenanceDays.takeIfKnown()
-            ?: readInt(currentBinder, TRANSACTION_GET_MAINTENANCE_DAYS)
-        val maintenanceMileage = previous.maintenanceMileage.takeIfKnown()
-            ?: readInt(currentBinder, TRANSACTION_GET_MAINTENANCE_MILEAGE)
-        val protocolMcuVersion = previous.protocolMcuVersion.ifBlank {
+        val maintenanceDays = if (readMetadata) {
+            readInt(currentBinder, TRANSACTION_GET_MAINTENANCE_DAYS)
+        } else previous.maintenanceDays
+        val maintenanceMileage = if (readMetadata) {
+            readInt(currentBinder, TRANSACTION_GET_MAINTENANCE_MILEAGE)
+        } else previous.maintenanceMileage
+        val protocolMcuVersion = if (readMetadata) {
             readString(currentBinder, TRANSACTION_GET_PROTOCOL_MCU_VERSION).orEmpty()
-        }
-        val protocolCanVersion = previous.protocolCanVersion.ifBlank {
+        } else previous.protocolMcuVersion
+        val protocolCanVersion = if (readMetadata) {
             readString(currentBinder, TRANSACTION_GET_PROTOCOL_CAN_VERSION).orEmpty()
-        }
-        val hardwareVersion = previous.hardwareVersion.ifBlank {
+        } else previous.protocolCanVersion
+        val hardwareVersion = if (readMetadata) {
             readString(currentBinder, TRANSACTION_GET_HARDWARE_VERSION_STRING).orEmpty()
-        }
-        val clusterVersion = previous.clusterVersion.ifBlank {
+        } else previous.hardwareVersion
+        val clusterVersion = if (readMetadata) {
             readString(currentBinder, TRANSACTION_GET_CLUSTER_VERSION).orEmpty()
+        } else previous.clusterVersion
+        val vin = if (readMetadata) {
+            readString(currentBinder, TRANSACTION_GET_CAR_VIN).orEmpty()
+        } else previous.vin
+        if (binder !== currentBinder) return
+        if (readMetadata) {
+            metadataBinder = currentBinder
+            metadataReadAtMs = startedAtMs
         }
-        val vin = previous.vin.ifBlank { readString(currentBinder, TRANSACTION_GET_CAR_VIN).orEmpty() }
 
         val hasData = rpm != UNKNOWN_INT ||
             speed != UNKNOWN_INT ||
@@ -593,9 +612,6 @@ object JancarCarServiceClient {
     private fun Int.asLogValue(): String =
         if (this == UNKNOWN_INT) "--" else toString()
 
-    private fun Int.takeIfKnown(): Int? =
-        takeIf { it != UNKNOWN_INT }
-
     private const val SERVICE_PACKAGE = "com.jancar.services"
     private const val ICAR_LOG_HEARTBEAT_MS = 30_000L
     private const val SERVICE_CLASS = "com.jancar.services.car.CarService"
@@ -645,6 +661,7 @@ object JancarCarServiceClient {
     private const val BATTERY_MIN_V = 6f
     private const val BATTERY_MAX_V = 32f
     private const val POLL_INTERVAL_MS = 1_000L
+    private const val METADATA_INTERVAL_MS = 60_000L
     private const val RECONNECT_DELAY_MS = 1_000L
     private const val UNKNOWN_INT = Int.MIN_VALUE
     private val UNKNOWN_FLOAT = Float.NaN

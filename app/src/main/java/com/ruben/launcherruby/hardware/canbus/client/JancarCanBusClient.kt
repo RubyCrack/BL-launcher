@@ -625,6 +625,17 @@ object JancarCanBusClient {
 
         val oemLeftTemp = temperatures[HVAC_LEFT_TEMP]
         val oemRightTemp = temperatures[HVAC_RIGHT_TEMP]
+        val leftUnit = leading[HVAC_LEFT_UNIT]
+        val rightUnit = leading[HVAC_RIGHT_UNIT].takeUnless { it == UNKNOWN_INT } ?: leftUnit
+        val leftMin = temperatures[HVAC_LEFT_MIN]
+        val leftMax = temperatures[HVAC_LEFT_MAX]
+        // PSA leaves right-side metadata unset and the OEM uses the shared front range.
+        val rightMin = temperatures[HVAC_RIGHT_MIN].takeUnless {
+            it == UNKNOWN_INT.toFloat() && rightUnit == leftUnit
+        } ?: leftMin
+        val rightMax = temperatures[HVAC_RIGHT_MAX].takeUnless {
+            it == UNKNOWN_INT.toFloat() && rightUnit == leftUnit
+        } ?: leftMax
 
         val diagnostic = HvacDiagnosticData(
             power = leading[HVAC_POWER],
@@ -635,10 +646,16 @@ object JancarCanBusClient {
             dual = leading[HVAC_DUAL],
             frontDemist = leading[HVAC_FRONT_DEMIST],
             rearDemist = leading[HVAC_REAR_DEMIST],
-            leftTemp = hvacSetpointCalibration.applyTo(oemLeftTemp),
-            rightTemp = hvacSetpointCalibration.applyTo(oemRightTemp),
+            leftTemp = hvacSetpointCalibration.resolve(oemLeftTemp, leftUnit, leftMin, leftMax),
+            rightTemp = hvacSetpointCalibration.resolve(oemRightTemp, rightUnit, rightMin, rightMax),
             oemLeftTemp = oemLeftTemp,
             oemRightTemp = oemRightTemp,
+            leftUnit = leftUnit,
+            rightUnit = rightUnit,
+            leftMin = leftMin,
+            leftMax = leftMax,
+            rightMin = rightMin,
+            rightMax = rightMax,
             fanLevel = airflow[HVAC_FRONT_FAN],
             airflowMode = airflow[HVAC_FRONT_AIRFLOW_MODE],
             outsideTemp = temperatures[HVAC_OUTSIDE_TEMP]
@@ -776,6 +793,12 @@ object JancarCanBusClient {
     private const val HVAC_AUTO_RECIRCULATION = 7
     private const val HVAC_FRONT_DEMIST = 17
     private const val HVAC_REAR_DEMIST = 18
+    private const val HVAC_LEFT_UNIT = 20
+    private const val HVAC_RIGHT_UNIT = 21
+    private const val HVAC_LEFT_MAX = 0
+    private const val HVAC_LEFT_MIN = 1
+    private const val HVAC_RIGHT_MAX = 2
+    private const val HVAC_RIGHT_MIN = 3
     private const val HVAC_LEFT_TEMP = 10
     private const val HVAC_RIGHT_TEMP = 11
     private const val HVAC_OUTSIDE_TEMP = 14

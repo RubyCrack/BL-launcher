@@ -112,8 +112,16 @@ internal data class JancarStatusDiagnosticData(
 internal class PsaHvacSetpointCalibration private constructor(
     private val offsetC: Float
 ) {
-    fun applyTo(oemTemperatureC: Float): Float =
-        if (oemTemperatureC.isKnownTelemetry()) oemTemperatureC - offsetC else UNKNOWN_FLOAT
+    fun resolve(value: Float, unit: Int, min: Float, max: Float): HvacSetpoint {
+        if (!value.isKnownTelemetry() || unit !in 0..1 ||
+            !min.isKnownTelemetry() || !max.isKnownTelemetry() || min >= max
+        ) return HvacSetpoint()
+        // PSA HvacInfo determines LO/HI from its range, before unit conversion or calibration.
+        if (value < min) return HvacSetpoint(limit = HvacSetpoint.Limit.LO)
+        if (value > max) return HvacSetpoint(limit = HvacSetpoint.Limit.HI)
+        val celsius = if (unit == 1) (value - 32f) * 5f / 9f else value
+        return HvacSetpoint(celsius = celsius - offsetC)
+    }
 
     companion object {
         fun from(config: JancarCanBoxConfig): PsaHvacSetpointCalibration {
@@ -129,6 +137,14 @@ internal class PsaHvacSetpointCalibration private constructor(
     }
 }
 
+internal data class HvacSetpoint(
+    val celsius: Float = UNKNOWN_FLOAT,
+    val limit: Limit? = null
+) {
+    enum class Limit { LO, HI }
+    fun toLog(): String = limit?.name ?: celsius.asDiagnosticLogValue()
+}
+
 internal data class HvacDiagnosticData(
     val power: Int = UNKNOWN_INT,
     val ac: Int = UNKNOWN_INT,
@@ -138,10 +154,16 @@ internal data class HvacDiagnosticData(
     val dual: Int = UNKNOWN_INT,
     val frontDemist: Int = UNKNOWN_INT,
     val rearDemist: Int = UNKNOWN_INT,
-    val leftTemp: Float = UNKNOWN_FLOAT,
-    val rightTemp: Float = UNKNOWN_FLOAT,
+    val leftTemp: HvacSetpoint = HvacSetpoint(),
+    val rightTemp: HvacSetpoint = HvacSetpoint(),
     val oemLeftTemp: Float = UNKNOWN_FLOAT,
     val oemRightTemp: Float = UNKNOWN_FLOAT,
+    val leftUnit: Int = UNKNOWN_INT,
+    val rightUnit: Int = UNKNOWN_INT,
+    val leftMin: Float = UNKNOWN_FLOAT,
+    val leftMax: Float = UNKNOWN_FLOAT,
+    val rightMin: Float = UNKNOWN_FLOAT,
+    val rightMax: Float = UNKNOWN_FLOAT,
     val fanLevel: Int = UNKNOWN_INT,
     val airflowMode: Int = UNKNOWN_INT,
     val outsideTemp: Float = UNKNOWN_FLOAT
@@ -152,9 +174,11 @@ internal data class HvacDiagnosticData(
             "autoRecirc=${autoRecirculation.asDiagnosticLogValue()} dual=${dual.asDiagnosticLogValue()} " +
             "frontDemist=${frontDemist.asDiagnosticLogValue()} " +
             "rearDemist=${rearDemist.asDiagnosticLogValue()} " +
-            "leftC=${leftTemp.asDiagnosticLogValue()} rightC=${rightTemp.asDiagnosticLogValue()} " +
-            "oemLeftC=${oemLeftTemp.asDiagnosticLogValue()} " +
-            "oemRightC=${oemRightTemp.asDiagnosticLogValue()} " +
+            "leftC=${leftTemp.toLog()} rightC=${rightTemp.toLog()} " +
+            "oemLeft=${oemLeftTemp.asDiagnosticLogValue()} oemRight=${oemRightTemp.asDiagnosticLogValue()} " +
+            "leftUnit=${leftUnit.asDiagnosticLogValue()} rightUnit=${rightUnit.asDiagnosticLogValue()} " +
+            "leftMin=${leftMin.asDiagnosticLogValue()} leftMax=${leftMax.asDiagnosticLogValue()} " +
+            "rightMin=${rightMin.asDiagnosticLogValue()} rightMax=${rightMax.asDiagnosticLogValue()} " +
             "fan=${fanLevel.asDiagnosticLogValue()} airflow=${airflowMode.asDiagnosticLogValue()} " +
             "outsideC=${outsideTemp.asDiagnosticLogValue()}"
 }

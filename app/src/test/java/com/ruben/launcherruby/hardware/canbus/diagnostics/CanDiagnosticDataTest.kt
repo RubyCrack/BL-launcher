@@ -179,8 +179,8 @@ class CanDiagnosticDataTest {
             )
         )
 
-        assertEquals(18f, calibration.applyTo(20f))
-        assertEquals(18.5f, calibration.applyTo(20.5f))
+        assertEquals(18f, calibration.resolve(20f, 0, 14f, 32f).celsius)
+        assertEquals(18.5f, calibration.resolve(20.5f, 0, 14f, 32f).celsius)
     }
 
     @Test
@@ -194,7 +194,7 @@ class CanDiagnosticDataTest {
             )
         )
 
-        assertEquals(20f, calibration.applyTo(20f))
+        assertEquals(20f, calibration.resolve(20f, 0, 14f, 32f).celsius)
     }
 
     @Test
@@ -208,8 +208,46 @@ class CanDiagnosticDataTest {
             )
         )
 
-        assertTrue(calibration.applyTo(Float.NaN).isNaN())
-        assertTrue(calibration.applyTo(-2.1474836E9f).isNaN())
+        assertTrue(calibration.resolve(Float.NaN, 0, 14f, 32f).celsius.isNaN())
+        assertTrue(calibration.resolve(-2.1474836E9f, 0, 14f, 32f).celsius.isNaN())
+    }
+
+    @Test fun `PSA HVAC extremes must not become calibrated Celsius or RearDisplay sentinels`() {
+        val calibration = PsaHvacSetpointCalibration.from(
+            JancarCanBoxConfig(brand = "Citroen", model = "C4L", year = "2010~2012", canbox = "Raise")
+        )
+        assertTrue(calibration.resolve(0f, 0, 14f, 32f).celsius.isNaN())
+        assertTrue(calibration.resolve(127.5f, 0, 14f, 32f).celsius.isNaN())
+        assertEquals(HvacSetpoint.Limit.LO, calibration.resolve(0f, 0, 14f, 32f).limit)
+        assertEquals(HvacSetpoint.Limit.HI, calibration.resolve(127.5f, 0, 14f, 32f).limit)
+        assertEquals(HvacSetpoint.Limit.LO, calibration.resolve(-2f, 0, 14f, 32f).limit)
+        assertEquals(HvacSetpoint.Limit.LO, calibration.resolve(13.5f, 0, 14f, 32f).limit)
+        assertEquals(HvacSetpoint.Limit.HI, calibration.resolve(32.5f, 0, 14f, 32f).limit)
+        assertEquals(12f, calibration.resolve(14f, 0, 14f, 32f).celsius)
+        assertEquals(30f, calibration.resolve(32f, 0, 14f, 32f).celsius)
+    }
+
+    @Test fun `HVAC Fahrenheit is converted before applying the Celsius calibration`() {
+        val calibration = PsaHvacSetpointCalibration.from(
+            JancarCanBoxConfig(brand = "Citroen", model = "C4L", year = "2010~2012", canbox = "Raise")
+        )
+        assertEquals(18f, calibration.resolve(68f, 1, 57.2f, 89.6f).celsius, 0.001f)
+        assertEquals(HvacSetpoint.Limit.LO, calibration.resolve(32f, 1, 57.2f, 89.6f).limit)
+        assertEquals(HvacSetpoint.Limit.HI, calibration.resolve(261.5f, 1, 57.2f, 89.6f).limit)
+    }
+
+    @Test fun `HVAC missing units bounds and nonfinite values stay unknown`() {
+        val calibration = PsaHvacSetpointCalibration.from(JancarCanBoxConfig())
+        val unknown = HvacSetpoint()
+        assertEquals(unknown, calibration.resolve(20f, 2, 14f, 32f))
+        assertEquals(unknown, calibration.resolve(20f, Int.MIN_VALUE, 14f, 32f))
+        assertEquals(unknown, calibration.resolve(20f, 0, Float.NaN, 32f))
+        assertEquals(unknown, calibration.resolve(20f, 0, Int.MIN_VALUE.toFloat(), 32f))
+        assertEquals(unknown, calibration.resolve(20f, 0, 32f, 14f))
+        assertEquals(unknown, calibration.resolve(Float.POSITIVE_INFINITY, 0, 14f, 32f))
+        assertEquals(unknown, calibration.resolve(Float.NaN, 0, 14f, 32f))
+        assertEquals("--", unknown.toLog())
+        assertTrue(HvacDiagnosticData(outsideTemp = -2f).toLog().contains("outsideC=-2.0"))
     }
 
     @Test
@@ -223,8 +261,8 @@ class CanDiagnosticDataTest {
             dual = 1,
             frontDemist = 0,
             rearDemist = 1,
-            leftTemp = 19.5f,
-            rightTemp = 20f,
+            leftTemp = HvacSetpoint(19.5f),
+            rightTemp = HvacSetpoint(20f),
             oemLeftTemp = 21.5f,
             oemRightTemp = 22f,
             fanLevel = 3,
@@ -235,7 +273,7 @@ class CanDiagnosticDataTest {
         assertEquals(
             "power=1 ac=1 maxAc=0 recirc=1 autoRecirc=0 dual=1 " +
                 "frontDemist=0 rearDemist=1 leftC=19.5 rightC=20.0 " +
-                "oemLeftC=21.5 oemRightC=22.0 fan=3 airflow=6 outsideC=--",
+                "oemLeft=21.5 oemRight=22.0 leftUnit=-- rightUnit=-- leftMin=-- leftMax=-- rightMin=-- rightMax=-- fan=3 airflow=6 outsideC=--",
             log
         )
         assertFalse(log.contains(Int.MIN_VALUE.toString()))
