@@ -1,6 +1,5 @@
 package com.ruben.launcherruby.hardware.jancar.bluetooth
 
-import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -8,10 +7,15 @@ import android.content.ServiceConnection
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * Cliente PASIVO de solo escucha para com.jancar.btservice.bluetooth.IBluetooth (Fase A llamada).
@@ -32,6 +36,7 @@ import kotlinx.coroutines.flow.update
  * (com/jancar/btservice/bluetooth/IBluetooth.java + IBluetoothCallback.java).
  */
 object JancarBluetoothClient {
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
 
     data class BtSnapshot(
         val callStatus: Int = UNKNOWN_INT,
@@ -112,11 +117,15 @@ object JancarBluetoothClient {
                 }
                 CB_ON_A2DP_CONNECT_STATUS -> {
                     data.enforceInterface(CALLBACK_DESCRIPTOR)
-                    val type = data.readInt(); val connected = data.readInt() != 0
+                    val type = data.readInt(); val stopped = data.readInt() != 0
                     update("onA2DPConnectStatus") {
-                        if (connected) it.copy(a2dpConnected = true) else it.withClearedMusic(false)
+                        when (type) {
+                            3, 4 -> it.copy(a2dpConnected = true)
+                            0, 1, 2 -> it.withClearedMusic(false)
+                            else -> it
+                        }
                     }
-                    log("BT_A2DP_STATUS type=$type connected=$connected")
+                    log("BT_A2DP_STATUS type=$type stopped=$stopped")
                     reply?.writeNoException(); true
                 }
                 CB_ON_MUSIC_ID3 -> {
@@ -165,7 +174,9 @@ object JancarBluetoothClient {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             log("IBLUETOOTH_SERVICE_CONNECTED component=$name")
             serviceBinder = service
-            registerListener(service)
+            scope.launch {
+                if (serviceBinder === service) registerListener(service)
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -211,7 +222,10 @@ object JancarBluetoothClient {
         try {
             data.writeInterfaceToken(IBLUETOOTH_DESCRIPTOR)
             data.writeStrongBinder(callback)
-            service.transact(TRANSACTION_REQUEST_LISTENER, data, reply, 0)
+            if (!service.transact(TRANSACTION_REQUEST_LISTENER, data, reply, 0)) {
+                log("IBLUETOOTH_LISTENER_REJECTED")
+                return
+            }
             reply.readException()
             log("IBLUETOOTH_LISTENER_REGISTERED")
         } catch (error: Exception) {

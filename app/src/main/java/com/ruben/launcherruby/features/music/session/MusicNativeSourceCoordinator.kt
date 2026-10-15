@@ -36,6 +36,7 @@ internal class MusicNativeSourceCoordinator(
     private var bluetoothJob: Job? = null
     private var homeForeground = false
     private var lastSource: Int? = null
+    private var lastRadioSnapshot: JancarRadioClient.RadioSnapshot? = null
 
     fun start(generation: Long) {
         stopCollectors()
@@ -125,7 +126,9 @@ internal class MusicNativeSourceCoordinator(
     ) {
         if (generation != null && !isCurrentGeneration(generation)) return
         consumeNativeRadioAutoReturn(source, snapshot, nowMs)
-        if (isRadioSource(source)) onStateRefreshRequested()
+        val changed = lastRadioSnapshot?.samePresentationAs(snapshot) != true
+        lastRadioSnapshot = snapshot
+        if (isRadioSource(source) && changed) onStateRefreshRequested()
     }
 
     private fun consumeNativeRadioAutoReturn(
@@ -171,6 +174,7 @@ internal class MusicNativeSourceCoordinator(
 
     private fun stopCollectors() {
         lastSource = null
+        lastRadioSnapshot = null
         sourceJob?.cancel()
         sourceJob = null
         radioJob?.cancel()

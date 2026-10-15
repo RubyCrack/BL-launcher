@@ -77,10 +77,16 @@ class JancarRadioClientTest {
             JancarRadioClient.RadioSnapshot(freqRaw = 100300).fmFrequencyLabel
         )
         assertEquals(
-            "87.5 MHz",
+            "",
             JancarRadioClient.RadioSnapshot(freqRaw = 8750).fmFrequencyLabel
         )
         assertEquals("", JancarRadioClient.RadioSnapshot(freqRaw = 1000).fmFrequencyLabel)
         assertEquals("", JancarRadioClient.RadioSnapshot().fmFrequencyLabel)
+    }
+
+    @Test fun fmPreservesEuropeanFiftyKhzSteps() {
+        assertEquals("95.45 MHz", JancarRadioClient.RadioSnapshot(freqRaw = 95450).fmFrequencyLabel)
+        assertEquals("95.4 MHz", JancarRadioClient.RadioSnapshot(freqRaw = 95400).fmFrequencyLabel)
+        assertEquals("", JancarRadioClient.RadioSnapshot(freqRaw = 9540).fmFrequencyLabel)
     }
 }

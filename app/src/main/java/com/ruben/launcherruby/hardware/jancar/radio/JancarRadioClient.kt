@@ -1,9 +1,5 @@
 package com.ruben.launcherruby.hardware.jancar.radio
 
-import com.ruben.launcherruby.core.events.DispatcherProvider
-import com.ruben.launcherruby.features.music.policy.RadioMetadataStabilizer
-import com.ruben.launcherruby.features.music.policy.RadioSeekTracker
-import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -11,6 +7,11 @@ import android.content.ServiceConnection
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.features.music.policy.RadioMetadataStabilizer
+import com.ruben.launcherruby.features.music.policy.RadioSeekTracker
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -18,6 +19,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,16 +76,15 @@ object JancarRadioClient {
             "lastEvent=$lastEvent"
         )
 
-        // La unidad real entrega FM en kHz (100300 -> 100.3 MHz). Algunas variantes OEM usan
-        // unidades de 10 kHz (10030), por lo que se aceptan ambas codificaciones plausibles.
+        // IRadio uses kHz, including European 50 kHz steps.
         private fun freqFmGuess(): String {
-            val mhz = when (freqRaw) {
-                in FM_MIN_RAW_KHZ..FM_MAX_RAW_KHZ -> freqRaw / 1_000.0
-                in FM_MIN_RAW_10KHZ..FM_MAX_RAW_10KHZ -> freqRaw / 100.0
-                else -> return "--"
-            }
-            return ((Math.round(mhz * 10.0)) / 10.0).toString()
+            if (freqRaw !in FM_MIN_RAW_KHZ..FM_MAX_RAW_KHZ) return "--"
+            return (freqRaw / 1_000.0).toString()
         }
+
+        internal fun samePresentationAs(other: RadioSnapshot): Boolean =
+            freqRaw == other.freqRaw && band == other.band && stationName == other.stationName &&
+                stereo == other.stereo && seeking == other.seeking
 
         private fun Int.orDash(): String = if (this == UNKNOWN_INT) "--" else toString()
     }
@@ -150,6 +153,7 @@ object JancarRadioClient {
         override fun onBindingDied(name: ComponentName) {
             CanBusDiagnosticLogger.log("IRADIO_BINDING_DIED component=$name")
             binder = null
+            resetTransientState()
             publish(RadioSnapshot(lastEvent = "binding_died"))
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
@@ -158,6 +162,9 @@ object JancarRadioClient {
 
         override fun onNullBinding(name: ComponentName) {
             CanBusDiagnosticLogger.log("IRADIO_NULL_BINDING component=$name")
+            binder = null
+            resetTransientState()
+            publish(RadioSnapshot(lastEvent = "null_binding"))
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
         }
@@ -250,10 +257,15 @@ object JancarRadioClient {
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
-            while (isActive) {
-                readRadio()
-                delay(POLL_INTERVAL_MS)
-            }
+            JancarMediaSourceClient.source
+                .map(JancarMediaSourceClient::isRadioSource)
+                .distinctUntilChanged()
+                .collectLatest { active ->
+                    while (isActive) {
+                        readRadio()
+                        delay(if (active) POLL_INTERVAL_MS else INACTIVE_POLL_INTERVAL_MS)
+                    }
+                }
         }
     }
 
@@ -269,6 +281,7 @@ object JancarRadioClient {
             ""
         }
         val nowMs = android.os.SystemClock.elapsedRealtime()
+        if (binder !== currentBinder) return
         val station = metadataStabilizer.resolve(freq, stationRead)
         val seeking = seekTracker.update(freq, nowMs)
 
@@ -301,6 +314,8 @@ object JancarRadioClient {
     }
 
     private fun resetTransientState() {
+        pollJob?.cancel()
+        pollJob = null
         seekFeedbackJob?.cancel()
         seekFeedbackJob = null
         metadataStabilizer.reset()
@@ -386,8 +401,7 @@ object JancarRadioClient {
     private const val UNKNOWN_INT = -1
     private const val FM_MIN_RAW_KHZ = 65_000
     private const val FM_MAX_RAW_KHZ = 110_000
-    private const val FM_MIN_RAW_10KHZ = 6_500
-    private const val FM_MAX_RAW_10KHZ = 11_000
     private const val POLL_INTERVAL_MS = 1_000L
+    private const val INACTIVE_POLL_INTERVAL_MS = 10_000L
     private const val SEEK_TIMEOUT_MS = 3_000L
 }

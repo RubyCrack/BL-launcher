@@ -1,0 +1,201 @@
+package com.ruben.launcherruby.hardware.jancar
+
+import android.content.ComponentName
+import android.content.ServiceConnection
+import android.os.Binder
+import android.os.IBinder
+import android.os.Looper
+import android.os.Parcel
+import android.os.SystemClock
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
+import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
+import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
+import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class OemClientContractsTest {
+    @Test fun bluetoothRegistrationDoesNotPerformSynchronousIpcOnMain() {
+        val client = JancarBluetoothClient
+        val binderField = field(client, "serviceBinder")
+        val previous = binderField.get(client)
+        val completed = CountDownLatch(1)
+        val mainThread = AtomicBoolean(true)
+        val service = object : Binder() {
+            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                data.enforceInterface("com.jancar.btservice.bluetooth.IBluetooth")
+                assertEquals(38, code)
+                mainThread.set(Looper.myLooper() == Looper.getMainLooper())
+                reply!!.writeNoException()
+                completed.countDown()
+                return true
+            }
+        }
+        try {
+            val connection = field(client, "connection").get(client) as ServiceConnection
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                connection.onServiceConnected(ComponentName("test", "Bluetooth"), service)
+            }
+            assertTrue(completed.await(3, TimeUnit.SECONDS))
+            assertFalse(mainThread.get())
+        } finally { binderField.set(client, previous) }
+    }
+
+    @Test fun radioPollsSlowlyWhenInactiveAndImmediatelyWhenItsSourceBecomesActive() {
+        val client = JancarRadioClient
+        val binderField = field(client, "binder")
+        val jobField = field(client, "pollJob")
+        val originalBinder = binderField.get(client)
+        @Suppress("UNCHECKED_CAST")
+        val source = field(JancarMediaSourceClient, "_source").get(JancarMediaSourceClient) as MutableStateFlow<Int>
+        val originalSource = source.value
+        @Suppress("UNCHECKED_CAST")
+        val snapshot = field(client, "_snapshot").get(client) as MutableStateFlow<JancarRadioClient.RadioSnapshot>
+        val originalSnapshot = snapshot.value
+        val tuner = RadioBinder()
+        assertNull(jobField.get(client))
+        try {
+            source.value = -1
+            binderField.set(client, tuner)
+            client.javaClass.getDeclaredMethod("startPolling").apply { isAccessible = true }.invoke(client)
+            await { tuner.reads.get() >= 1 }
+            SystemClock.sleep(1_250L)
+            assertEquals(1, tuner.reads.get())
+            source.value = 1
+            await { tuner.reads.get() >= 2 }
+            await { tuner.reads.get() >= 3 }
+            assertEquals(0, tuner.commands.get())
+        } finally {
+            runBlocking { (jobField.get(client) as? Job)?.cancelAndJoin() }
+            jobField.set(client, null)
+            binderField.set(client, originalBinder)
+            source.value = originalSource
+            snapshot.value = originalSnapshot
+        }
+    }
+
+    @Test fun a2dpPlaybackAndPauseKeepMetadataUntilActualDisconnection() {
+        val client = JancarBluetoothClient
+        @Suppress("UNCHECKED_CAST")
+        val state = field(client, "_snapshot").get(client) as MutableStateFlow<JancarBluetoothClient.BtSnapshot>
+        val original = state.value
+        val callback = field(client, "callback").get(client) as IBinder
+        try {
+            state.value = JancarBluetoothClient.BtSnapshot(musicTitle = "Track", musicDurationMs = 42_000L)
+            for ((status, stopped) in listOf(4 to false, 3 to true, 4 to true)) {
+                val request = Parcel.obtain()
+                val reply = Parcel.obtain()
+                try {
+                    request.writeInterfaceToken("com.jancar.btservice.bluetooth.IBluetoothCallback")
+                    request.writeInt(status)
+                    request.writeInt(if (stopped) 1 else 0)
+                    assertTrue(callback.transact(4, request, reply, 0))
+                    reply.readException()
+                } finally { request.recycle(); reply.recycle() }
+                assertEquals(true, state.value.a2dpConnected)
+                assertEquals("Track", state.value.musicTitle)
+            }
+            val request = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                request.writeInterfaceToken("com.jancar.btservice.bluetooth.IBluetoothCallback")
+                request.writeInt(0)
+                request.writeInt(1)
+                callback.transact(4, request, reply, 0)
+                reply.readException()
+            } finally { request.recycle(); reply.recycle() }
+            assertEquals(false, state.value.a2dpConnected)
+            assertEquals("", state.value.musicTitle)
+        } finally { state.value = original }
+    }
+
+    @Test fun icarCachesEvenMissingMetadataButStillSamplesLiveSignalsAndReloadsOnReconnect() {
+        val client = JancarCarServiceClient
+        val binderField = field(client, "binder")
+        @Suppress("UNCHECKED_CAST")
+        val state = field(client, "_state").get(client) as MutableStateFlow<JancarCarServiceClient.CarServiceState>
+        val originalBinder = binderField.get(client)
+        val originalState = state.value
+        val metadataBinder = field(client, "metadataBinder")
+        val metadataAt = field(client, "metadataReadAtMs")
+        val originalMetadataBinder = metadataBinder.get(client)
+        val originalMetadataAt = metadataAt.getLong(client)
+        val read = client.javaClass.getDeclaredMethod("readSnapshot").apply { isAccessible = true }
+        val first = CarBinder()
+        val second = CarBinder()
+        try {
+            state.value = JancarCarServiceClient.CarServiceState()
+            binderField.set(client, first)
+            read.invoke(client)
+            read.invoke(client)
+            assertEquals(1, first.calls[2]) // car id
+            assertEquals(1, first.calls[53]) // absent hardware version must not cause a 1 Hz retry
+            assertEquals(2, first.calls[9]?.div(3)) // speed, rpm, steering on both reads
+            assertEquals(2, first.calls[52]) // ACC remains live
+            field(client, "metadataReadAtMs").setLong(client, SystemClock.elapsedRealtime() - 60_001L)
+            read.invoke(client)
+            assertEquals(2, first.calls[53]) // bounded retry still discovers late metadata
+            binderField.set(client, second)
+            read.invoke(client)
+            assertEquals(1, second.calls[2])
+            assertEquals(1, second.calls[53])
+        } finally {
+            binderField.set(client, originalBinder)
+            metadataBinder.set(client, originalMetadataBinder)
+            metadataAt.setLong(client, originalMetadataAt)
+            state.value = originalState
+        }
+    }
+
+    private class RadioBinder : Binder() {
+        val reads = AtomicInteger()
+        val commands = AtomicInteger()
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            data.enforceInterface("com.jancar.services.radio.IRadio")
+            reply!!.writeNoException()
+            when (code) {
+                4 -> { reads.incrementAndGet(); reply.writeInt(95_450) }
+                6, 32 -> reply.writeInt(1)
+                22 -> { data.readInt(); reply.writeString("Station") }
+                else -> commands.incrementAndGet()
+            }
+            return true
+        }
+    }
+
+    private fun await(condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + 2_500L
+        while (!condition() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(20L)
+        assertTrue("Timed out waiting for client", condition())
+    }
+
+    private class CarBinder : Binder() {
+        val calls = mutableMapOf<Int, Int>()
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            data.enforceInterface("com.jancar.services.car.ICar")
+            calls[code] = (calls[code] ?: 0) + 1
+            reply!!.writeNoException()
+            when (code) {
+                1, 40, 53, 63, 66 -> reply.writeString("")
+                9, 26 -> { data.readInt(); reply.writeFloat(12f) }
+                else -> reply.writeInt(1)
+            }
+            return true
+        }
+    }
+
+    private fun field(target: Any, name: String) =
+        target.javaClass.getDeclaredField(name).apply { isAccessible = true }
+}

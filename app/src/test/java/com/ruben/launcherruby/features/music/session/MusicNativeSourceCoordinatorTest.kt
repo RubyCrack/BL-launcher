@@ -10,6 +10,18 @@ import org.junit.Test
 
 class MusicNativeSourceCoordinatorTest {
 
+    @Test fun radioDiagnosticTimestampsDoNotRefreshMusicButTuningAndSeekingDo() {
+        val callbacks = RecordingCallbacks()
+        val coordinator = coordinator(callbacks, source = RADIO_SOURCE)
+        val station = JancarRadioClient.RadioSnapshot(freqRaw = 95_450, lastSampleAtMs = 100L)
+        coordinator.onRadioSnapshotChanged(1L, station, 100L)
+        coordinator.onRadioSnapshotChanged(1L, station.copy(lastSampleAtMs = 200L, lastEvent = "poll"), 200L)
+        assertEquals(1, callbacks.refreshRequests)
+        coordinator.onRadioSnapshotChanged(1L, station.copy(seeking = true), 300L)
+        coordinator.onRadioSnapshotChanged(1L, station.copy(freqRaw = 95_500), 400L)
+        assertEquals(3, callbacks.refreshRequests)
+    }
+
     @Test fun repeatedSourceValueDoesNotRefreshAgain() {
         val callbacks = RecordingCallbacks()
         val coordinator = coordinator(callbacks)
