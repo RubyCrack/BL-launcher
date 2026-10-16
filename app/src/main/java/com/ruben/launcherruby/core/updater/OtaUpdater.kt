@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -16,6 +15,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.Callback
 import okhttp3.Response
 import java.io.IOException
@@ -62,6 +63,9 @@ internal object OtaUpdater {
     private val mutableState = MutableStateFlow(OtaState())
     val state: StateFlow<OtaState> = mutableState
     private val channelLock = Any()
+    private val cacheMutex = Mutex()
+    private val cacheFileName = Regex("^[0-9a-f]{64}\\.(apk|part|json|json\\.tmp)$")
+    private val abandonedFileAgeMs = TimeUnit.DAYS.toMillis(1)
     private var checkInFlight = false
     private var downloadRequested = false
     @Volatile private var selectedChannel = OtaChannel.STABLE
@@ -80,44 +84,41 @@ internal object OtaUpdater {
     }
 
     suspend fun restoreVerifiedApk(context: Context) = withContext(Dispatchers.IO) {
-        if (state.value.phase != OtaState.Phase.IDLE) return@withContext
-        val channel = selectedChannel
-        val metadata = updateDirectory(context).listFiles()
-            ?.firstOrNull { it.name.endsWith(".json") } ?: return@withContext
-        try {
-            val saved = JSONObject(metadata.readText())
-            val prerelease = saved.optBoolean("prerelease", false)
-            if (prerelease && channel == OtaChannel.STABLE) return@withContext
-            val release = OtaReleaseParser.validate(
-                draft = false,
-                prerelease = prerelease,
-                tag = saved.getString("tag"),
-                notes = saved.getString("notes"),
-                assets = listOf(OtaReleaseParser.Asset(
-                    "update.apk", saved.getString("url"), saved.getLong("size"),
-                    "sha256:${saved.getString("sha256")}")),
-                channel = channel
-            )
-            @Suppress("DEPRECATION")
-            val installedCode = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
-            val apk = readyFile(context, release)
-            val verified = release.versionCode > installedCode && verifyFile(apk, release) &&
-                verifyPackage(context, apk, release)
-            if (!verified) {
-                metadata.delete()
-            } else {
+        cacheMutex.withLock {
+            if (state.value.phase != OtaState.Phase.IDLE) return@withLock
+            val channel = selectedChannel
+            try {
+                val releases = cleanCache(context).filter {
+                    channel == OtaChannel.BETA || !it.prerelease
+                }.sortedByDescending { it.versionCode }
+                for (release in releases) {
+                    val apk = readyFile(context, release)
+                    val verified = verifyApk(context, apk, release)
+                    currentCoroutineContext().ensureActive()
+                    if (!verified) {
+                        removeCachedRelease(context, release.sha256)
+                        continue
+                    }
+                    synchronized(channelLock) {
+                        if (!checkInFlight && state.value.phase == OtaState.Phase.IDLE &&
+                            selectedChannel == channel) {
+                            mutableState.value = OtaState(
+                                OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release
+                            )
+                        }
+                    }
+                    break
+                }
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
                 synchronized(channelLock) {
-                    if (!checkInFlight && state.value.phase == OtaState.Phase.IDLE &&
-                        selectedChannel == channel) {
-                        mutableState.value = OtaState(
-                            OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release
+                    if (state.value.phase == OtaState.Phase.IDLE && selectedChannel == channel) {
+                        mutableState.value = state.value.copy(
+                            message = "No se pudo recuperar el APK. Vuelve a comprobar la actualización."
                         )
                     }
                 }
             }
-        } catch (failure: Exception) {
-            if (failure is CancellationException) throw failure
-            metadata.delete()
         }
     }
 
@@ -144,15 +145,11 @@ internal object OtaUpdater {
                 selectBetaRelease()
             } else {
                 val json = fetchReleaseJson(STABLE_RELEASE_URL, 128 * 1024)
-                // Older public releases predate the OTA metadata. A strict three-part tag can
-                // establish that they are already behind this installation without trusting an APK.
-                val remoteTag = JSONObject(json).optString("tag_name")
-                if (OtaReleaseParser.isOlderStableTag(remoteTag, installed.versionName.orEmpty())) {
+                OtaReleaseParser.parseStable(json, installed.versionName.orEmpty()) ?: run {
                     currentCoroutineContext().ensureActive()
                     mutableState.value = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
                     return@withContext
                 }
-                OtaReleaseParser.parse(json)
             }
             val installedVersion = installed.longVersionCode
             currentCoroutineContext().ensureActive()
@@ -160,10 +157,18 @@ internal object OtaUpdater {
                 mutableState.value = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
                 return@withContext
             }
-            pruneOldDownloads(context, release)
-            val ready = readyFile(context, release)
-            val phase = if (ready.exists() && verifyFile(ready, release)) OtaState.Phase.READY
-                else OtaState.Phase.AVAILABLE
+            val phase = cacheMutex.withLock {
+                val ready = readyFile(context, release)
+                if (verifyApk(context, ready, release)) {
+                    currentCoroutineContext().ensureActive()
+                    saveVerifiedMetadata(context, release)
+                    OtaState.Phase.READY
+                } else {
+                    currentCoroutineContext().ensureActive()
+                    removeCachedRelease(context, release.sha256, keepPartial = true)
+                    OtaState.Phase.AVAILABLE
+                }
+            }
             currentCoroutineContext().ensureActive()
             mutableState.value = OtaState(
                 phase,
@@ -213,10 +218,6 @@ internal object OtaUpdater {
                 }
             }
         }
-    }
-
-    fun pauseDownload() {
-        pauseActiveDownload()
     }
 
     fun pauseActiveDownload() = synchronized(channelLock) {
@@ -295,6 +296,7 @@ internal object OtaUpdater {
                         var written = offset
                         var lastPercent = -1
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             if (paused) error("Descarga pausada")
                             val count = stream.read(buffer)
                             if (count < 0) break
@@ -314,23 +316,24 @@ internal object OtaUpdater {
                         output.fd.sync()
                     }
                 }
-                require(verifyFile(partial, release)) { "SHA-256 o tamaño no coinciden" }
-                ready.delete()
-                require(partial.renameTo(ready)) { "No se pudo guardar el APK verificado" }
-                if (!verifyPackage(context, ready, release)) {
-                    ready.delete()
-                    error("APK o firma no coinciden con esta aplicación")
+                cacheMutex.withLock {
+                    require(verifyApk(context, partial, release)) { "APK, tamaño, SHA-256 o firma no válidos" }
+                    currentCoroutineContext().ensureActive()
+                    if (paused) error("Descarga pausada")
+                    require(partial.renameTo(ready)) { "No se pudo guardar el APK verificado" }
+                    saveVerifiedMetadata(context, release)
+                    pruneOldDownloads(context, release)
+                    mutableState.value = OtaState(OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release)
                 }
-                saveVerifiedMetadata(context, release)
-                mutableState.value = OtaState(OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release)
             } catch (failure: Exception) {
-                mutableState.value = OtaState(
-                    if (paused) OtaState.Phase.PAUSED else OtaState.Phase.ERROR,
-                    if (paused) "Descarga pausada. Puedes reanudarla."
-                    else failure.message ?: "Error de descarga",
-                    release = release
+                val interrupted = paused || failure is CancellationException
+                mutableState.value = state.value.copy(
+                    phase = if (interrupted) OtaState.Phase.PAUSED else OtaState.Phase.ERROR,
+                    message = if (interrupted) "Descarga pausada. Puedes reanudarla."
+                    else failure.message ?: "Error de descarga"
                 )
-                if (!paused && partial.length() >= release.size) partial.delete()
+                if (!interrupted && partial.length() >= release.size) partial.delete()
+                if (failure is CancellationException) throw failure
             } finally {
                 activeCall = null
             }
@@ -340,9 +343,10 @@ internal object OtaUpdater {
         val current = state.value
         if (current.phase != OtaState.Phase.READY) return@withContext null
         val release = current.release ?: return@withContext null
-        val file = readyFile(context, release)
-        if (verifyFile(file, release) && verifyPackage(context, file, release) &&
-            isCurrentVerifiedApk(file)) file else null
+        cacheMutex.withLock {
+            val file = readyFile(context, release)
+            if (verifyApk(context, file, release) && isCurrentVerifiedApk(file)) file else null
+        }
     }
 
     fun isCurrentVerifiedApk(file: File): Boolean = synchronized(channelLock) {
@@ -366,9 +370,49 @@ internal object OtaUpdater {
             Uri.parse("package:${context.packageName}"))
 
     fun canInstall(context: Context): Boolean =
-        Build.VERSION.SDK_INT < 26 || context.packageManager.canRequestPackageInstalls()
+        context.packageManager.canRequestPackageInstalls()
 
     private fun updateDirectory(context: Context) = File(context.filesDir, "updates")
+    private fun removeCachedRelease(context: Context, digest: String, keepPartial: Boolean = false) {
+        val extensions = if (keepPartial) listOf("apk", "json", "json.tmp")
+            else listOf("apk", "part", "json", "json.tmp")
+        extensions.forEach { File(updateDirectory(context), "$digest.$it").delete() }
+    }
+
+    private suspend fun cleanCache(context: Context): List<OtaRelease> {
+        @Suppress("DEPRECATION")
+        val installedCode = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+        currentCoroutineContext().ensureActive()
+        val files = updateDirectory(context).listFiles().orEmpty()
+        val releases = files.filter { it.name.endsWith(".json") }.mapNotNull { metadata ->
+            currentCoroutineContext().ensureActive()
+            val release = try {
+                val saved = JSONObject(metadata.readText())
+                OtaReleaseParser.validate(false, saved.optBoolean("prerelease"),
+                    saved.getString("tag"), saved.getString("notes"),
+                    listOf(OtaReleaseParser.Asset("update.apk", saved.getString("url"),
+                        saved.getLong("size"), "sha256:${saved.getString("sha256")}")), OtaChannel.BETA)
+                    .also { require(metadata.name == "${it.sha256}.json") }
+            } catch (failure: Exception) {
+                if (failure is CancellationException || failure is IOException) throw failure
+                metadata.delete()
+                return@mapNotNull null
+            }
+            if (release.versionCode <= installedCode) {
+                removeCachedRelease(context, release.sha256)
+                null
+            } else release
+        }
+        val retainedApks = releases.mapTo(HashSet()) { "${it.sha256}.apk" }
+        val cutoff = System.currentTimeMillis() - abandonedFileAgeMs
+        files.forEach { file ->
+            currentCoroutineContext().ensureActive()
+            if (cacheFileName.matches(file.name) && !file.name.endsWith(".json") &&
+                file.name !in retainedApks && file.lastModified() < cutoff) file.delete()
+        }
+        return releases
+    }
+
     private fun pruneOldDownloads(context: Context, release: OtaRelease) {
         updateDirectory(context).listFiles()?.forEach { file ->
             if (file.name != "${release.sha256}.part" && file.name != "${release.sha256}.apk" &&
@@ -464,12 +508,22 @@ internal object OtaUpdater {
         if (channel == OtaChannel.BETA) "Pulsa COMPROBAR para buscar betas y versiones estables."
         else "Pulsa COMPROBAR para buscar una versión estable."
 
-    private fun verifyFile(file: File, release: OtaRelease): Boolean {
+    private suspend fun verifyApk(context: Context, file: File, release: OtaRelease): Boolean {
+        if (!verifyFile(file, release)) return false
+        currentCoroutineContext().ensureActive()
+        val valid = verifyPackage(context, file, release)
+        currentCoroutineContext().ensureActive()
+        return valid
+    }
+
+    private suspend fun verifyFile(file: File, release: OtaRelease): Boolean {
+        currentCoroutineContext().ensureActive()
         if (!file.isFile || file.length() != release.size) return false
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
             val bytes = ByteArray(32 * 1024)
             while (true) {
+                currentCoroutineContext().ensureActive()
                 val count = input.read(bytes)
                 if (count < 0) break
                 digest.update(bytes, 0, count)

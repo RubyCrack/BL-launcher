@@ -34,6 +34,14 @@ internal object OtaReleaseParser {
     fun parse(json: String, channel: OtaChannel = OtaChannel.STABLE): OtaRelease =
         parse(JSONObject(json), channel)
 
+    fun parseStable(json: String, installedVersionName: String): OtaRelease? {
+        val release = JSONObject(json)
+        // Only pre-OTA releases may fall back to their display tag; malformed metadata fails closed.
+        if (!release.optString("body").contains("versionCode", ignoreCase = true) &&
+            isOlderStableTag(release.optString("tag_name"), installedVersionName)) return null
+        return parse(release, OtaChannel.STABLE)
+    }
+
     fun selectFromCatalog(json: String, channel: OtaChannel): OtaRelease? {
         val releases = JSONArray(json)
         val valid = ArrayList<OtaRelease>(releases.length())

@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
-import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.ruben.launcherruby.ui.activities.SettingsActivity
@@ -83,11 +82,9 @@ internal class OtaDownloadService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Actualización de BlackBird", NotificationManager.IMPORTANCE_LOW)
-            )
-        }
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Actualización de BlackBird", NotificationManager.IMPORTANCE_LOW)
+        )
     }
 
     private fun notification(percent: Int): Notification {
