@@ -19,9 +19,6 @@ import java.io.Reader
 import java.io.StringReader
 import java.security.KeyStore
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.TrustManagerFactory
@@ -63,48 +60,15 @@ internal fun radarCoordinatesOrNull(
     }
 
 /**
- * RadarRepository v6.3 — AC8257 Hardened Edition
- *
- * FIXES v6.3:
- *
- *  FIX-QUERY-ALLOC  consultar() construía el String de la query Overpass con
- *         un literal multilinea + trimIndent() en cada invocación. trimIndent()
- *         itera toda la cadena buscando la indentación mínima. La query es
- *         estática (solo cambian lat/lng), por lo que la plantilla se mueve a
- *         QUERY_TEMPLATE en el companion: trimIndent() se ejecuta una única vez
- *         en class-loading. En runtime solo ocurre String.format con las dos
- *         coordenadas.
- *
- *  FIX-TAGS-ITER  el parser de streaming consume el objeto de tags completo aunque ya
- *         haya encontrado "maxspeed", dejando el lector en estado limpio sin
- *         materializar la respuesta Overpass completa.
- *
- * FIXES heredados de v6.2 / v6.1 / v6.0:
- *
- *  FIX-SIDEEFFECT-VISIBLE  puedeConsultar() tenía un side-effect oculto:
- *         llamaba cancelar() internamente si detectaba un timeout. Una función
- *         llamada puedeConsultar() no debe mutar estado — viola el principio
- *         de menor sorpresa y dificulta el razonamiento del caller.
- *         Solución: puedeConsultar() se mantiene como query pura (sin efectos).
- *         El side-effect de liberación se eleva explícitamente al caller
- *         (MapManager.consultarRadaresSiProcede) mediante liberarSiColgado(),
- *         una función con nombre que comunica su efecto. El caller invoca primero
- *         liberarSiColgado() y luego puedeConsultar(), haciendo el flujo legible
- *         y testeable de forma independiente.
- *
- *  FIX-CALL-IDENTITY  La petición activa contiene su Call y su instante
- *         monotónico de inicio. Los callbacks solo publican o liberan estado
- *         si su propia petición sigue siendo la activa.
- *
- *  FIX-SUBSTR  buildTitulo() una sola pasada con indexOfFirst.
- *  FIX-A  onResultado() invocado en hilo IO de OkHttp, nunca en Main.
- *  FIX-B  contains() con ignoreCase — sin String intermedia.
- *  FIX-C  Concatenación directa con + en lugar de template.
- *  FIX-D  Flag parseOk para no entregar lista parcial si el stream falla.
- *  FIX-E  OkHttpClient singleton de proceso en companion object.
- *  FIX-F  Petición activa registrada mediante CAS ANTES de enqueue.
+ * Consulta Overpass con una única petición activa y backoff compartidos bajo el mismo lock.
+ * Los callbacks y la cancelación de red se ejecutan fuera del lock.
  */
-class RadarRepository : RadarQuerySource {
+class RadarRepository internal constructor(
+    private val callFactory: Call.Factory,
+    private val elapsedRealtimeMs: () -> Long
+) : RadarQuerySource {
+    constructor() : this(clienteHttp, SystemClock::elapsedRealtime)
+
 
     data class RadarInfo(
         val id: Long,
@@ -180,10 +144,10 @@ class RadarRepository : RadarQuerySource {
         val startedAtMs: Long
     )
 
-    private val solicitudActiva = AtomicReference<ActiveRequest?>(null)
-    private val siguienteIntentoPermitidoMs = AtomicLong(0L)
-    // Fallos consecutivos para el backoff exponencial; se resetea a 0 con cada respuesta OK.
-    private val fallosConsecutivos = AtomicInteger(0)
+    private val requestLock = Any()
+    private var solicitudActiva: ActiveRequest? = null
+    private var siguienteIntentoPermitidoMs = 0L
+    private var fallosConsecutivos = 0
 
     /**
      * Libera la llamada activa si lleva más de
@@ -197,13 +161,12 @@ class RadarRepository : RadarQuerySource {
      * @return true si se detectó y liberó una consulta colgada.
      */
     override fun liberarSiColgado(): Boolean {
-        val request = solicitudActiva.get() ?: return false
-        val elapsed = SystemClock.elapsedRealtime() - request.startedAtMs
-        if (elapsed <= TIMEOUT_CONSULTA_MS) return false
-        if (!solicitudActiva.compareAndSet(request, null)) return false
+        val request = synchronized(requestLock) {
+            solicitudActiva?.takeIf { elapsedRealtimeMs() - it.startedAtMs > TIMEOUT_CONSULTA_MS }
+        } ?: return false
+        if (!finalizarSolicitud(request, error = true)) return false
 
-        Log.w(TAG, "Consulta colgada (${elapsed}ms), desbloqueando")
-        bloquearReintentos()
+        Log.w(TAG, "Consulta colgada, cancelando")
         request.call.cancel()
         return true
     }
@@ -214,9 +177,10 @@ class RadarRepository : RadarQuerySource {
      * FIX-SIDEEFFECT-VISIBLE: no tiene side-effects. Llama a liberarSiColgado()
      * antes si quieres el comportamiento de watchdog combinado.
      */
-    override fun puedeConsultar(): Boolean =
-        solicitudActiva.get() == null &&
-                SystemClock.elapsedRealtime() >= siguienteIntentoPermitidoMs.get()
+    override fun puedeConsultar(): Boolean = synchronized(requestLock) { puedeConsultarLocked() }
+
+    private fun puedeConsultarLocked(): Boolean =
+        solicitudActiva == null && elapsedRealtimeMs() >= siguienteIntentoPermitidoMs
 
     /**
      * Ejecuta la consulta Overpass de forma asíncrona.
@@ -246,20 +210,25 @@ class RadarRepository : RadarQuerySource {
             .post(query.toRequestBody("text/plain".toMediaType()))
             .build()
 
-        val call = clienteHttp.newCall(request)
-        val activeRequest = ActiveRequest(call, SystemClock.elapsedRealtime())
-        if (!solicitudActiva.compareAndSet(null, activeRequest)) {
-            Log.d(TAG, "consultar() colisión: otra consulta inició simultáneamente")
+        val call = callFactory.newCall(request)
+        val activeRequest = ActiveRequest(call, elapsedRealtimeMs())
+        val admitted = synchronized(requestLock) {
+            if (!puedeConsultarLocked()) false else {
+                solicitudActiva = activeRequest
+                true
+            }
+        }
+        if (!admitted) {
+            call.cancel()
             return
         }
 
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                if (!call.isCanceled()) {
+                if (finalizarSolicitud(activeRequest, error = true) && !call.isCanceled()) {
                     Log.e(TAG, "Error de red: $e")
                     onError("network_${e.javaClass.simpleName}")
                 }
-                finalizarConError(activeRequest)
             }
 
             override fun onResponse(call: Call, response: Response) {
@@ -267,53 +236,51 @@ class RadarRepository : RadarQuerySource {
                     response.use { resp ->
                         if (!resp.isSuccessful) {
                             Log.w(TAG, "Respuesta HTTP ${resp.code} de Overpass")
-                            onError("http_${resp.code}")
-                            finalizarConError(activeRequest, rateLimited = resp.code == 429)
+                            if (finalizarSolicitud(activeRequest, error = true, rateLimited = resp.code == 429)) {
+                                onError("http_${resp.code}")
+                            }
                             return
                         }
                         val body = resp.body
                         if (body == null) {
-                            onError("empty_body")
-                            finalizarConError(activeRequest)
+                            if (finalizarSolicitud(activeRequest, error = true)) onError("empty_body")
                             return
                         }
                         val radares = mutableListOf<RadarInfo>()
                         InputStreamReader(body.byteStream(), Charsets.UTF_8).use { reader ->
                             procesarStreamRadares(reader, radares)
                         }
-                        if (solicitudActiva.compareAndSet(activeRequest, null)) {
-                            siguienteIntentoPermitidoMs.set(0L)
-                            fallosConsecutivos.set(0) // éxito → reinicia el backoff
+                        if (finalizarSolicitud(activeRequest)) {
                             // En hilo OkHttp IO: el caller cambia a Main antes de tocar vistas.
                             onResultado(radares.map(::toRadarRecord))
                         }
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Error procesando respuesta: $e")
-                    onError("parse_${e.javaClass.simpleName}")
-                    finalizarConError(activeRequest)
+                    if (finalizarSolicitud(activeRequest, error = true)) {
+                        onError("parse_${e.javaClass.simpleName}")
+                    }
                 }
             }
         })
     }
 
-    private fun finalizarConError(request: ActiveRequest, rateLimited: Boolean = false) {
-        if (solicitudActiva.compareAndSet(request, null)) {
-            bloquearReintentos(rateLimited)
+    private fun finalizarSolicitud(
+        request: ActiveRequest, error: Boolean = false, rateLimited: Boolean = false
+    ): Boolean = synchronized(requestLock) {
+        if (solicitudActiva !== request) return false
+        if (error) {
+            fallosConsecutivos++
+            val base = if (rateLimited) RATE_LIMIT_BACKOFF_MS else ERROR_RETRY_DELAY_MS
+            val shift = (fallosConsecutivos - 1).coerceIn(0, MAX_BACKOFF_SHIFT)
+            val backoff = (base shl shift).coerceAtMost(MAX_BACKOFF_MS)
+            siguienteIntentoPermitidoMs = elapsedRealtimeMs() + backoff
+        } else {
+            siguienteIntentoPermitidoMs = 0L
+            fallosConsecutivos = 0
         }
-    }
-
-    /**
-     * Programa el próximo intento con backoff exponencial sobre los fallos consecutivos
-     * (base que dobla hasta MAX_BACKOFF_MS). Un 429 arranca de un suelo mayor por ser un
-     * límite de cuota explícito de Overpass.
-     */
-    private fun bloquearReintentos(rateLimited: Boolean = false) {
-        val fallos = fallosConsecutivos.incrementAndGet()
-        val base = if (rateLimited) RATE_LIMIT_BACKOFF_MS else ERROR_RETRY_DELAY_MS
-        val shift = (fallos - 1).coerceIn(0, MAX_BACKOFF_SHIFT)
-        val backoff = (base shl shift).coerceAtMost(MAX_BACKOFF_MS)
-        siguienteIntentoPermitidoMs.set(SystemClock.elapsedRealtime() + backoff)
+        solicitudActiva = null
+        true
     }
 
     /** Fixture seam that exercises the same streaming parser used by HTTP. */
@@ -357,8 +324,11 @@ class RadarRepository : RadarQuerySource {
     }
 
     override fun cancelar() {
-        siguienteIntentoPermitidoMs.set(0L)
-        solicitudActiva.getAndSet(null)?.call?.cancel()
+        val request = synchronized(requestLock) {
+            siguienteIntentoPermitidoMs = 0L
+            solicitudActiva.also { solicitudActiva = null }
+        }
+        request?.call?.cancel()
     }
 
     /**

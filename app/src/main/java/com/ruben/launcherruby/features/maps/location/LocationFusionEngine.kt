@@ -86,7 +86,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
 
     /** Notifica velocidad de vehículo más reciente (CAN/OBD resuelta), m/s. */
     fun onVehicleSpeed(speedMps: Float?, valid: Boolean) {
-        vehicleSpeedMps = if (valid && speedMps != null && speedMps >= 0f) speedMps else null
+        vehicleSpeedMps = if (valid && speedMps != null && speedMps.isFinite() && speedMps >= 0f) speedMps else null
     }
 
     /**
@@ -98,11 +98,11 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         hasBearing: Boolean, nowMs: Long, quality: GnssFixQuality? = null,
         sampledAtMs: Long = nowMs
     ): Fix? {
-        if (!gpsAdmissionGate.accepts(sampledAtMs, nowMs)) {
-            return if (hasState) {
-                Fix(this.lat, this.lng, headingDeg, 0f, nowMs, Source.HOLD, FusionState.NO_POSITION)
-            } else null
-        }
+        if (lat !in -90.0..90.0 || lng !in -180.0..180.0 ||
+            !accuracyM.isFinite() || accuracyM < 0f ||
+            (hasBearing && bearingDeg?.isFinite() != true) ||
+            !gpsAdmissionGate.accepts(sampledAtMs, nowMs)
+        ) return hold(nowMs)
         val dtS = deltaSeconds(nowMs)
         val gpsDtS = (sampledAtMs - lastGpsSampleAtMs) / 1000.0
         lastNowMs = nowMs
@@ -142,17 +142,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
             )
         }
 
-        if (accuracyM > cfg.accuracyTrustCeilM) {
-            return Fix(
-                this.lat,
-                this.lng,
-                headingDeg,
-                0f,
-                nowMs,
-                Source.HOLD,
-                FusionState.NO_POSITION
-            )
-        }
+        if (accuracyM > cfg.accuracyTrustCeilM) return hold(nowMs)
         lastGpsSampleAtMs = sampledAtMs
 
         // ── Veto C: ¿salto físicamente imposible vs velocidad CAN? ──────────
@@ -215,29 +205,30 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
 
         val dtS = deltaSeconds(nowMs)
         lastNowMs = nowMs
-        if (dtS <= 0.0) {
-            // Salto de reloj hacia atrás o tick duplicado → cero movimiento sintético (T10).
-            return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD, FusionState.NO_POSITION)
+        if (dtS <= 0.0 || lastBearingDeg == null) {
+            // Sin rumbo conocido o sin avance del reloj no hay movimiento sintético.
+            return hold(nowMs)
         }
 
         // Marcha atrás ⇒ HOLD estricto (review-2): congelar es más seguro que interpolar mal.
         if (reverse) {
-            return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD, FusionState.NO_POSITION)
+            return hold(nowMs)
         }
 
         // Ventana acotada G5: sin GPS demasiado tiempo → HOLD, sin punto fugitivo.
         if (lastReliableGpsMs == 0L || nowMs - lastReliableGpsMs > cfg.maxDeadReckonMs) {
-            return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD, FusionState.NO_POSITION)
+            return hold(nowMs)
         }
 
         val speed = speedSample?.takeIf { isSpeedSampleFresh(it, nowMs) }?.speedMps
         if (speed == null || speed <= 0f) {
             // Sin velocidad válida (o parado) → posición congelada, sin deriva (T7).
-            return Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD, FusionState.NO_POSITION)
+            return hold(nowMs)
         }
 
         // ── G6: rumbo desde el volante (modelo bicicleta), endurecido review-3 ──
-        if (steeringAngleDeg != null && steeringSampleAgeMs <= cfg.steeringMaxAgeMs) {
+        if (steeringAngleDeg != null && steeringAngleDeg.isFinite() &&
+            steeringSampleAgeMs in 0..cfg.steeringMaxAgeMs) {
             val roadWheelAngle = steeringAngleDeg / cfg.steeringToRoadWheelRatio
             var yawRate = (speed / cfg.wheelbaseM) * tan(Math.toRadians(roadWheelAngle.toDouble()))
             // Clamp físico: un coche no puede girar más rápido de lo que permite el agarre.
@@ -261,8 +252,11 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         val headingRad = Math.toRadians(headingDeg.toDouble())
         val dNorth = d * cos(headingRad)
         val dEast = d * sin(headingRad)
-        lat += dNorth / R_LAT_M_PER_DEG
-        lng += dEast / (R_LAT_M_PER_DEG * cos(Math.toRadians(lat)))
+        val predictedLat = lat + dNorth / R_LAT_M_PER_DEG
+        val predictedLng = lng + dEast / (R_LAT_M_PER_DEG * cos(Math.toRadians(predictedLat)))
+        if (predictedLat !in -90.0..90.0 || predictedLng !in -180.0..180.0) return hold(nowMs)
+        lat = predictedLat
+        lng = predictedLng
 
         return Fix(
             lat,
@@ -275,8 +269,12 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         )
     }
 
+    private fun hold(nowMs: Long): Fix? = if (hasState) {
+        Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD, FusionState.NO_POSITION)
+    } else null
+
     private fun isSpeedSampleFresh(sample: SpeedSample, nowMs: Long): Boolean {
-        if (sample.speedMps < 0f) return false
+        if (!sample.speedMps.isFinite() || sample.speedMps < 0f) return false
         val ageMs = nowMs - sample.sampledAtMs
         if (ageMs < 0L) return false
         val maxAgeMs = when (sample.source) {

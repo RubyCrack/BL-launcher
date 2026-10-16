@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.home.telemetry
 
+import com.ruben.launcherruby.core.safety.GpsSpeedSnapshot
+
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

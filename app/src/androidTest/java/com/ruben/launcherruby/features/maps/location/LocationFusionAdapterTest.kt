@@ -82,14 +82,43 @@ class LocationFusionAdapterTest {
     }
 
     @Test
-    fun missingGpsBearingIsNotInventedByFusionOrPrediction() = onMain {
+    fun missingGpsBearingHoldsPositionUntilARealHeadingArrives() = onMain {
         var nowMs = 1_000L
         val adapter = LocationFusionAdapter(vehicleSpeedSample = { null }, elapsedRealtimeMs = { nowMs })
         val real = location(1_000L).apply { removeBearing() }
 
         assertFalse(requireNotNull(adapter.fuse(real)).hasBearing())
         nowMs = 1_100L
-        assertFalse(requireNotNull(adapter.predict()).hasBearing())
+        assertNull(adapter.predict())
+        val hold = requireNotNull(adapter.lastFix)
+        assertEquals(LocationFusionEngine.Source.HOLD, hold.source)
+        assertEquals(real.latitude, hold.lat, 0.0)
+        assertEquals(real.longitude, hold.lng, 0.0)
+        nowMs = 1_200L
+        adapter.fuse(location(nowMs, bearing = 90f))
+        nowMs = 1_300L
+        val prediction = requireNotNull(adapter.predict())
+        assertTrue(prediction.hasBearing())
+        assertEquals(90f, prediction.bearing, 0f)
+        assertEquals(real.latitude, prediction.latitude, 1e-9)
+        assertTrue(prediction.longitude > real.longitude)
+    }
+
+    @Test
+    fun nonFiniteGpsSpeedCannotReplaceTheLastHealthySpeedSample() = onMain {
+        for (speed in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            var nowMs = 1_000L
+            val adapter = LocationFusionAdapter(vehicleSpeedSample = { null }, elapsedRealtimeMs = { nowMs })
+            adapter.fuse(location(nowMs, bearing = 90f))
+            nowMs = 1_100L
+            assertEquals(10f, requireNotNull(adapter.fuse(location(nowMs, speed = speed, bearing = 90f))).speed, 0f)
+            nowMs = 1_200L
+            val predicted = requireNotNull(adapter.predict())
+            assertEquals(10f, predicted.speed, 0f)
+            assertTrue(predicted.latitude.isFinite() && predicted.longitude.isFinite())
+            nowMs = 3_001L
+            assertNull(adapter.predict())
+        }
     }
 
     @Test

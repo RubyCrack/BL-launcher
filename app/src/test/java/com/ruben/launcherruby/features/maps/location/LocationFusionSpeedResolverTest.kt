@@ -100,4 +100,15 @@ class LocationFusionSpeedResolverTest {
             )
         )
     }
+    @Test
+    fun nonFiniteSpeedsCannotOverrideAHealthyFallback() {
+        val gps = SpeedSample(10f, SpeedSource.GPS, 2_000L)
+        for (speed in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            assertEquals(gps, LocationFusionSpeedResolver.resolve(
+                SpeedSample(speed, SpeedSource.CAN, 2_000L), gps, 2_000L))
+            assertNull(LocationFusionSpeedResolver.resolve(null,
+                SpeedSample(speed, SpeedSource.GPS, 2_000L), 2_000L))
+        }
+    }
+
 }

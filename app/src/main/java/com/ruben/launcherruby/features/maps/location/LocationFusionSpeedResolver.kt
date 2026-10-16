@@ -25,7 +25,7 @@ internal object LocationFusionSpeedResolver {
         val sample = this ?: return false
         val ageMs = nowMs - sample.sampledAtMs
         return sample.source == expectedSource &&
-            sample.speedMps >= 0f &&
+            sample.speedMps.isFinite() && sample.speedMps >= 0f &&
             ageMs in 0..maxAgeMs
     }
 

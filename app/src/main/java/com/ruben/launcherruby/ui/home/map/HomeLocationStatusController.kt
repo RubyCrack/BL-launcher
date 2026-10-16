@@ -37,7 +37,7 @@ import com.ruben.launcherruby.features.maps.location.GpsIndicatorPolicy
 import com.ruben.launcherruby.features.maps.location.GpsIndicatorState
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import java.util.Locale
-import com.ruben.launcherruby.ui.home.telemetry.GpsSpeedSnapshot
+import com.ruben.launcherruby.core.safety.GpsSpeedSnapshot
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 

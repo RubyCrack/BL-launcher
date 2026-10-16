@@ -56,7 +56,8 @@ class LocationFusionAdapter(
             nowMs
         )
 
-        val incomingSpeed = if (location.hasSpeed() && gpsSampledAtMs > 0L) {
+        val incomingSpeed = if (location.hasSpeed() && gpsSampledAtMs > 0L &&
+            location.speed.isFinite() && location.speed >= 0f) {
             SpeedSample(location.speed, SpeedSource.GPS, gpsSampledAtMs)
         } else null
         val speedSample = LocationFusionSpeedResolver.resolve(vehicleSpeedSample(), incomingSpeed ?: lastGpsSpeed, nowMs)

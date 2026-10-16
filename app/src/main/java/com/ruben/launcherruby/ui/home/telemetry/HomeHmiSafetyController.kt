@@ -5,12 +5,10 @@ import android.os.SystemClock
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.InAppAlertPriority
-import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalWatchdogDiagnostics
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 class HomeHmiSafetyController(
@@ -23,11 +21,7 @@ class HomeHmiSafetyController(
 
     fun checkThermalHealth() {
         lifecycleScope.launch {
-            val reading = withContext(thermalDispatcher) {
-                kotlinx.coroutines.withTimeoutOrNull(2_000L) {
-                    getCpuTemperature()
-                }
-            }
+            val reading = thermalReader.read()
             val tempC = reading?.temperatureC
             ThermalWatchdogDiagnostics.latest = ThermalWatchdogDiagnostics.Reading(
                 tempC, reading?.let { "${it.name ?: "unknown"}:${it.type ?: "unknown"}" },
@@ -50,29 +44,29 @@ class HomeHmiSafetyController(
         }
     }
 
-    private fun getCpuTemperature(): ThermalZonePolicy.Reading? {
-        val dir = File("/sys/class/thermal/")
-        if (!dir.exists()) return null
-
-        try {
-            val zones = dir.listFiles { file -> file.name.startsWith("thermal_zone") } ?: return null
-            return ThermalZonePolicy.selectReading(zones.map(::readThermalZone))
-        } catch (_: Exception) {
-            return null
-        }
-    }
-
-    private fun readThermalZone(zone: File): ThermalZonePolicy.Zone = ThermalZonePolicy.Zone(
-        type = readZoneFile(zone, "type"),
-        rawTemperature = readZoneFile(zone, "temp"),
-        name = zone.name
-    )
-
-    private fun readZoneFile(zone: File, name: String): String? =
-        runCatching { File(zone, name).readText() }.getOrNull()
-
     private companion object {
-        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-        private val thermalDispatcher = DispatcherProvider.io.limitedParallelism(2)
+        val thermalReader = ThermalSensorReader(::getCpuTemperature)
+
+        private fun getCpuTemperature(): ThermalZonePolicy.Reading? {
+            val dir = File("/sys/class/thermal/")
+            if (!dir.exists()) return null
+
+            try {
+                val zones = dir.listFiles { file -> file.name.startsWith("thermal_zone") } ?: return null
+                return ThermalZonePolicy.selectReading(zones.map(::readThermalZone))
+            } catch (_: Exception) {
+                return null
+            }
+        }
+
+        private fun readThermalZone(zone: File): ThermalZonePolicy.Zone = ThermalZonePolicy.Zone(
+            type = readZoneFile(zone, "type"),
+            rawTemperature = readZoneFile(zone, "temp"),
+            name = zone.name
+        )
+
+        private fun readZoneFile(zone: File, name: String): String? =
+            runCatching { File(zone, name).readText() }.getOrNull()
+
     }
 }

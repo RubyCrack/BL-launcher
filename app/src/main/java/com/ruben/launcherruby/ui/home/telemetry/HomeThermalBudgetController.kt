@@ -4,17 +4,7 @@ import android.os.SystemClock
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 
-data class GpsSpeedSnapshot(
-    val lastFixAtMs: Long,
-    val speedKmh: Int
-) {
-    companion object {
-        fun from(speedMps: Float?, sampledAtMs: Long): GpsSpeedSnapshot =
-            if (speedMps != null && speedMps.isFinite() && speedMps >= 0 && sampledAtMs > 0L) {
-                GpsSpeedSnapshot(sampledAtMs, (speedMps * 3.6f).toInt())
-            } else GpsSpeedSnapshot(0L, -1)
-    }
-}
+import com.ruben.launcherruby.core.safety.GpsSpeedSnapshot
 
 /**
  * Presupuesto térmico y de movimiento de Home, extraído de HomeActivity (refactor
