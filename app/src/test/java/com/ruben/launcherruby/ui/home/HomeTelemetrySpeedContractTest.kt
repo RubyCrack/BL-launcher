@@ -19,7 +19,9 @@ class HomeTelemetrySpeedContractTest {
         val source = File("src/main/java/com/ruben/launcherruby/ui/home/HomeViewModel.kt").readText()
 
         assertTrue(source.contains("carManager.resolvedSpeedSnapshot(state)?.speedKmh"))
-        assertTrue(source.contains("speed = speedKmh"))
+        val mapper = File("src/main/java/com/ruben/launcherruby/ui/home/HomeTelemetryUiMapper.kt").readText()
+        assertTrue(mapper.contains("speed = speedKmh"))
+        assertTrue(source.contains("HomeTelemetryUiMapper.map(state, speedKmh"))
     }
 
     @Test

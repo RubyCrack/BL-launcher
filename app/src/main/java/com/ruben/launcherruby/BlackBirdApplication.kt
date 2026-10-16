@@ -23,6 +23,11 @@ import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
 import com.ruben.launcherruby.core.startup.DeferredClientStartupController
 import com.ruben.launcherruby.core.startup.DeferredClientStep
+import com.ruben.launcherruby.core.startup.awaitDeferredClients
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class BlackBirdApplication : Application() {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -43,8 +48,23 @@ class BlackBirdApplication : Application() {
                 PerfProbe.mark("App.deferredClient.${step.reportName}.$event")
             },
             onCompleted = {
-                PerfProbe.startupMilestone(StartupMilestone.DEFERRED_CLIENTS_READY)
-                PerfProbe.mark("App.deferredClients.end")
+                PerfProbe.startupMilestone(StartupMilestone.DEFERRED_CLIENT_REQUESTS_SUBMITTED)
+                PerfProbe.mark("App.deferredClients.requests_submitted")
+                CoroutineScope(SupervisorJob() + DispatcherProvider.default).launch {
+                    val missing = awaitDeferredClients(isReady = { step ->
+                        when (step) {
+                            DeferredClientStep.APP_REGISTRY -> AppRegistryManager.state.value != null
+                            DeferredClientStep.MEDIA_SOURCE -> JancarMediaSourceClient.isStartupReady
+                            DeferredClientStep.RADIO -> JancarRadioClient.isStartupReady
+                            DeferredClientStep.BLUETOOTH -> JancarBluetoothClient.isStartupReady
+                            DeferredClientStep.SYSTEM -> JancarSystemClient.isStartupReady
+                            DeferredClientStep.EXTERN_CAN -> JancarExternCanClient.state.value.connected
+                        }
+                    })
+                    PerfProbe.mark("App.deferredClients.settled missing=${missing.joinToString { it.reportName }}")
+                    PerfProbe.startupMilestone(if (missing.isEmpty()) StartupMilestone.DEFERRED_CLIENTS_READY
+                        else StartupMilestone.DEFERRED_CLIENTS_DEGRADED)
+                }
             }
         )
     }

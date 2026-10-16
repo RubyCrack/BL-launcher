@@ -5,24 +5,26 @@ import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 
 data class TelemetryUiState(
     val status: LauncherEventBus.TelemetryStatus = LauncherEventBus.TelemetryStatus.UNKNOWN,
-    val statusDetail: String = "Iniciando telemetría...",
     val rpm: Int = 0,
     val rpmText: String = "--",
-    val rpmBorderColor: Int = android.graphics.Color.parseColor("#33FFFFFF"),
+    val rpmBorderColor: Int = 0x33FFFFFF,
     val boostText: String = "-- bar",
-    val coolantText: String = "--",
-    val loadText: String = "--",
-    val voltageText: String = "--",
-    val isTimeout: Boolean = false,
     val requiresWeatherFallback: Boolean = false,
-    // Raw values for side-effects (incremental migration)
     /** Velocidad CAN/OBD resuelta; null significa que no existe una muestra válida. */
     val speed: Int? = null,
-    val ambientTemp: Int = -1,
+    val ambientTemp: Int = CarTelemetryManager.UNKNOWN_INT,
     val lightsMask: Int = -1,
     val doorsMask: Int = -1,
     val rangeKm: Int = CarTelemetryManager.UNKNOWN_INT,
-    val rawState: CarTelemetryManager.CarState = CarTelemetryManager.CarState()
+    val turboBoost: Float = Float.NaN,
+    val coolantTemp: Int = CarTelemetryManager.UNKNOWN_INT,
+    val engineLoad: Float = Float.NaN,
+    val intakeTemp: Int = CarTelemetryManager.UNKNOWN_INT,
+    val batteryVoltage: Float = Float.NaN,
+    val oilTemp: Int = CarTelemetryManager.UNKNOWN_INT,
+    val throttlePosition: Float = Float.NaN,
+    val mapPressure: Float = Float.NaN,
+    val avgConsumption: Float = Float.NaN
 )
 
 data class WeatherUiState(

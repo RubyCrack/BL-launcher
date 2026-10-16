@@ -25,6 +25,7 @@ class HomePeriodicTasksControllerTest {
         var thermalTicks = 0
         var thermalEnabled = true
         var tripPauses = 0
+        var weatherRefreshes = 0
         val classicTicks = mutableListOf<Long>()
         val tripTicks = mutableListOf<Long>()
         override fun updateClockNightModeAndMap() { clockTicks++ }
@@ -33,13 +34,14 @@ class HomePeriodicTasksControllerTest {
         override fun updateClassic(nowMillis: Long) { classicTicks += nowMillis }
         override fun updatePerformanceTrip(nowMillis: Long) { tripTicks += nowMillis }
         override fun pausePerformanceTrip() { tripPauses++ }
+        override fun refreshWeather() { weatherRefreshes++ }
     }
     private class Fixture {
         val owner = Owner()
         val port = FakePort()
         var now = 100_000L
         val waits = mutableListOf<Long>()
-        val pulses = listOf(30_000L, 10_000L, 1_000L).associateWith { Channel<Unit>(Channel.UNLIMITED) }
+        val pulses = listOf(30_000L, 10_000L, 1_000L, 60_000L).associateWith { Channel<Unit>(Channel.UNLIMITED) }
         val controller = HomePeriodicTasksController(owner, port, nowMillis = { now }, waitForNextTick = {
             waits += it
             pulses.getValue(it).receive()
@@ -170,5 +172,22 @@ class HomePeriodicTasksControllerTest {
         assertEquals(2, replacement.port.clockTicks)
         assertEquals(2, replacement.port.thermalTicks)
         assertEquals(2, replacement.port.classicTicks.size)
+    }
+
+    @Test fun weatherStartsOnceAfterDelayAndStopsWhilePausedOrDestroyed() {
+        val f = fixture()
+        onMain { repeat(2) { f.controller.startWeather() }; f.state(Lifecycle.State.STARTED) }
+        assertTrue(f.waits.isEmpty())
+        onMain { f.state(Lifecycle.State.RESUMED) }
+        assertEquals(listOf(60_000L), f.waits)
+        assertEquals(0, f.port.weatherRefreshes)
+        onMain { f.pulse(60_000L) }
+        assertEquals(1, f.port.weatherRefreshes)
+        onMain { f.state(Lifecycle.State.STARTED) }
+        assertEquals(2, f.waits.size)
+        onMain { f.state(Lifecycle.State.RESUMED); f.pulse(60_000L) }
+        assertEquals(2, f.port.weatherRefreshes)
+        onMain { f.state(Lifecycle.State.DESTROYED); f.pulse(60_000L) }
+        assertEquals(2, f.port.weatherRefreshes)
     }
 }

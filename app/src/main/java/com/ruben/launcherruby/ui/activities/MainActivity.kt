@@ -316,6 +316,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun cancelarNavegacionPendiente() {
+        if (::profileLaunchController.isInitialized) profileLaunchController.cancelPendingLaunch()
         cancelarAutoLaunchCountdown()
         profileLaunchGate.cancelSelection()
         animando = false

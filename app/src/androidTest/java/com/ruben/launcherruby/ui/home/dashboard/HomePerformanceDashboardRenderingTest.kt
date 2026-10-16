@@ -110,12 +110,12 @@ class HomePerformanceDashboardRenderingTest {
         assertEquals(Color.parseColor("#66FFFFFF"), f.binding.txtThermalStatusPerf.currentTextColor)
     }
 
-    @Test fun canonicalConsumptionExpiresOnTripTickEvenWithAnOldRawFuelValue() = instrumentation.runOnMainSync {
+    @Test fun canonicalConsumptionExpiresOnTripTickIndependentlyOfAverageConsumption() = instrumentation.runOnMainSync {
         val f = fixture()
         f.consumption = com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading(
             6f, com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource.TORQUE
         )
-        val state = TelemetryUiState(rawState = com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.CarState(instantConsumption = 99f))
+        val state = TelemetryUiState(avgConsumption = 99f)
         f.controller.renderTelemetry(state, 1_000L)
         assertTrue(f.binding.txtInstConsPerf.text.toString().contains("6"))
         assertFalse(f.binding.txtInstConsPerf.text.toString().contains("99"))

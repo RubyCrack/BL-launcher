@@ -199,19 +199,18 @@ class HomePerformanceDashboardController(
             cacheBoost = state.boostText
         }
 
-        val s = state.rawState
         // Valor desconocido → NaN → el gauge muestra "--" en vez de un cero falso pegado al mínimo
         // (antes aceite desconocido se veía como 40°C y voltaje como 10V).
         // El arco mantiene su color fijo por gauge; SOLO el texto del valor cambia de
         // color según la zona (frío/normal/precaución/peligro), calibrado para el C4 1.6 HDi.
-        val turbo   = HomeTelemetryFormatter.floatValueOrNaN(s.turboBoost)
-        val coolant = HomeTelemetryFormatter.intValueOrNaN(s.coolantTemp)
-        val load    = HomeTelemetryFormatter.floatValueOrNaN(s.engineLoad)
+        val turbo   = HomeTelemetryFormatter.floatValueOrNaN(state.turboBoost)
+        val coolant = HomeTelemetryFormatter.intValueOrNaN(state.coolantTemp)
+        val load    = HomeTelemetryFormatter.floatValueOrNaN(state.engineLoad)
         // INTAKE (PID 0x0F) y OIL (PID 0x5C) llegan por OBD-II/Torque. Si el vehículo
         // no responde ese PID, el valor queda en UNKNOWN → NaN → gauge "--" y texto neutro.
-        val intake  = HomeTelemetryFormatter.intValueOrNaN(s.intakeTemp)
-        val voltage = HomeTelemetryFormatter.floatValueOrNaN(s.batteryVoltage)
-        val oil     = HomeTelemetryFormatter.intValueOrNaN(s.oilTemp)
+        val intake  = HomeTelemetryFormatter.intValueOrNaN(state.intakeTemp)
+        val voltage = HomeTelemetryFormatter.floatValueOrNaN(state.batteryVoltage)
+        val oil     = HomeTelemetryFormatter.intValueOrNaN(state.oilTemp)
 
         views.gaugeTurbo?.apply { setData(turbo, 0f, 2f, "TURBO", "BAR", COLOR_GAUGE_TURBO); setValueColor(GaugeThresholds.boost(turbo)) }
         views.gaugeCoolant?.apply { setData(coolant, 40f, 120f, "COOLANT", "°C", COLOR_GAUGE_COOLANT); setValueColor(GaugeThresholds.coolant(coolant)) }
@@ -224,8 +223,8 @@ class HomePerformanceDashboardController(
         // THROTTLE (PID 0x11) y MAP (PID 0x0B): estándar OBD-II, solo por Torque —
         // candidatos sin confirmar en captura para este vehículo (ver doc PIDs Torque).
         // Sin coloreado de zona: no son métricas de seguridad, igual que LOAD.
-        val throttle = HomeTelemetryFormatter.floatValueOrNaN(s.throttlePosition)
-        val map      = HomeTelemetryFormatter.floatValueOrNaN(s.mapPressure)
+        val throttle = HomeTelemetryFormatter.floatValueOrNaN(state.throttlePosition)
+        val map      = HomeTelemetryFormatter.floatValueOrNaN(state.mapPressure)
         views.gaugeThrottle?.setData(throttle, 0f, 100f, "THROTTLE", "%", COLOR_GAUGE_THROTTLE)
         views.gaugeMap?.setData(map, 0f, 250f, "MAP", "KPA", COLOR_GAUGE_MAP)
 
@@ -237,7 +236,7 @@ class HomePerformanceDashboardController(
         }
 
         // El consumo medio sigue su contrato Torque independiente.
-        val avgText = formatConsumption(s.avgConsumption)
+        val avgText = formatConsumption(state.avgConsumption)
         if (avgText != cacheAvgCons) {
             binding.txtAvgConsPerf.text = avgText
             cacheAvgCons = avgText

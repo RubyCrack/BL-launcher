@@ -25,10 +25,25 @@ internal class HomePeriodicTasksController(
         fun updateClassic(nowMillis: Long)
         fun updatePerformanceTrip(nowMillis: Long)
         fun pausePerformanceTrip()
+        fun refreshWeather()
     }
     private var clockStarted = false
     private var thermalStarted = false
     private var dashboardStarted = false
+    private var weatherStarted = false
+
+    fun startWeather() {
+        if (weatherStarted) return
+        weatherStarted = true
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (isActive) {
+                    waitForNextTick(WEATHER_INTERVAL_MS)
+                    port.refreshWeather()
+                }
+            }
+        }
+    }
 
     fun startClock() {
         if (clockStarted) return
@@ -84,5 +99,6 @@ internal class HomePeriodicTasksController(
         const val CLOCK_INTERVAL_MS = 30_000L
         const val THERMAL_INTERVAL_MS = 10_000L
         const val DASHBOARD_INTERVAL_MS = 1_000L
+        const val WEATHER_INTERVAL_MS = 60_000L
     }
 }

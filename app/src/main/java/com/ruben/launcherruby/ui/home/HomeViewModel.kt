@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.ui.home
 
 import android.app.Application
-import android.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -16,7 +15,7 @@ import com.ruben.launcherruby.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 
@@ -48,86 +47,29 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun observarCarManager() {
         viewModelScope.launch(DispatcherProvider.default) {
-            carManager.state.collectLatest { state ->
-                val telemetryStatus = resolveTelemetryStatus(state)
-                val statusDetail = HomeTelemetryFormatter.resolveDetail(
-                    state, telemetryStatus, carManager.lastObdEventMs
-                )
-                
-                _telemetryUiState.value = createTelemetryUiState(state, telemetryStatus, statusDetail)
+            var lastHealthAtMs = 0L
+            var lastStatus: LauncherEventBus.TelemetryStatus? = null
+            carManager.state.collect { state ->
+                val speedKmh = carManager.resolvedSpeedSnapshot(state)?.speedKmh
+                val ui = HomeTelemetryUiMapper.map(state, speedKmh, _telemetryUiState.value)
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (ui.status != lastStatus || now - lastHealthAtMs >= 1_000L) {
+                    LauncherEventBus.updateTelemetry(ui.status,
+                        HomeTelemetryFormatter.resolveDetail(state, ui.status, carManager.lastObdEventMs))
+                    lastStatus = ui.status
+                    lastHealthAtMs = now
+                }
+                carManager.resolvedTripSpeedSnapshot(now)?.let {
+                    com.ruben.launcherruby.core.safety.DrivingActionSignals.updateVehicle(it.speedKmh, it.sampledAtMs)
+                }
+                _telemetryUiState.value = ui
             }
         }
     }
 
-    // Caché selectiva: solo String.format (voltaje ~15μs) y formatBoost (~10μs)
-    // Int.toString() y template strings son baratos (~0.5μs) — no necesitan caché.
-    @Volatile private var lastVoltage: Float = Float.NaN
-    @Volatile private var lastVoltageText: String = "--"
-    @Volatile private var lastBoost: Float = Float.NaN
-    @Volatile private var lastBoostText: String = "-- bar"
-
-    private fun createTelemetryUiState(
-        state: CarTelemetryManager.CarState,
-        telemetryStatus: LauncherEventBus.TelemetryStatus,
-        statusDetail: String
-    ): TelemetryUiState {
-        // velocidad resuelta mantiene 0 como valor real de vehículo detenido y null como
-        // ausencia de una muestra CAN/OBD válida. No usar state.velocidad directamente:
-        // resolvePriorities usa 0 como valor de compatibilidad cuando ambas fuentes faltan.
-        val speedKmh = carManager.resolvedSpeedSnapshot(state)?.speedKmh
-        val rpmText = if (state.rpm > 0) state.rpm.toString() else "--"
-        val coolantText = if (HomeTelemetryFormatter.isKnownTelemetry(state.coolantTemp)) "${state.coolantTemp}°C" else "--"
-        val loadText = if (!HomeTelemetryFormatter.isUnknownTelemetry(state.engineLoad)) "${state.engineLoad.toInt()}%" else "--"
-
-        if (state.batteryVoltage != lastVoltage && !(state.batteryVoltage.isNaN() && lastVoltage.isNaN())) {
-            lastVoltageText = if (!HomeTelemetryFormatter.isUnknownTelemetry(state.batteryVoltage)) String.format(java.util.Locale.US, "%.1fv", state.batteryVoltage) else "--"
-            lastVoltage = state.batteryVoltage
-        }
-        if (state.turboBoost != lastBoost && !(state.turboBoost.isNaN() && lastBoost.isNaN())) {
-            lastBoostText = HomeTelemetryFormatter.formatBoost(state.turboBoost)
-            lastBoost = state.turboBoost
-        }
-
-        return TelemetryUiState(
-            status = telemetryStatus,
-            statusDetail = statusDetail,
-            rpm = state.rpm,
-            rpmText = rpmText,
-            rpmBorderColor = resolveRpmBorderColor(state.rpm),
-            boostText = lastBoostText,
-            coolantText = coolantText,
-            loadText = loadText,
-            voltageText = lastVoltageText,
-            isTimeout = state.timeout,
-            requiresWeatherFallback = state.timeout,
-            speed = speedKmh,
-            ambientTemp = state.temperaturaExterior,
-            lightsMask = state.lucesEncendidas,
-            doorsMask = state.puertaAbierta,
-            rangeKm = state.rangeKm,
-            rawState = state
-        )
-    }
-
-    private fun resolveTelemetryStatus(state: CarTelemetryManager.CarState): LauncherEventBus.TelemetryStatus {
-        if (state.timeout && (state.everReceivedCan || state.everReceivedObd)) {
-            return LauncherEventBus.TelemetryStatus.TIMEOUT
-        }
-        return HomeTelemetryFormatter.resolveStatus(state)
-    }
-
-    private fun resolveRpmBorderColor(rpm: Int): Int {
-        return when {
-            rpm >= 4000 -> COLOR_RPM_REDLINE
-            rpm >= 3000 -> COLOR_RPM_POWER
-            else -> COLOR_RPM_NORMAL
-        }
-    }
-
-
     private fun observarWeatherManager() {
         viewModelScope.launch(DispatcherProvider.default) {
-            weatherManager.state.collectLatest { state ->
+            weatherManager.state.collect { state ->
                 _weatherUiState.value = HomeWeatherUiMapper.map(state)
             }
         }
@@ -135,7 +77,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun observarMusicManager() {
         viewModelScope.launch(DispatcherProvider.default) {
-            musicManager.state.collectLatest { state ->
+            musicManager.state.collect { state ->
                 publishMusicUiState(state)
             }
         }
@@ -211,9 +153,4 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         musicManager.liberar()
     }
 
-    companion object {
-        private val COLOR_RPM_REDLINE = Color.parseColor("#FF1744")
-        private val COLOR_RPM_POWER   = Color.parseColor("#FF9100")
-        private val COLOR_RPM_NORMAL  = Color.parseColor("#33FFFFFF")
-    }
 }
