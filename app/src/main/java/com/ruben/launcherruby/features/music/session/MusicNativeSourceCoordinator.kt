@@ -3,6 +3,7 @@ package com.ruben.launcherruby.features.music.session
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
+import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -17,6 +18,7 @@ internal class MusicNativeSourceCoordinator(
     private val scopeProvider: () -> CoroutineScope,
     private val isCurrentGeneration: (Long) -> Boolean,
     private val mediaSource: StateFlow<Int> = JancarMediaSourceClient.source,
+    private val mediaMetadata: () -> StateFlow<JancarMediaSourceClient.MediaMetadataSnapshot> = { JancarMediaSourceClient.metadata },
     private val radioSnapshot: StateFlow<JancarRadioClient.RadioSnapshot> = JancarRadioClient.snapshot,
     private val bluetoothSnapshot: StateFlow<JancarBluetoothClient.BtSnapshot> = JancarBluetoothClient.snapshot,
     private val isRadioSource: (Int) -> Boolean = JancarMediaSourceClient::isRadioSource,
@@ -34,6 +36,7 @@ internal class MusicNativeSourceCoordinator(
     private var sourceJob: Job? = null
     private var radioJob: Job? = null
     private var bluetoothJob: Job? = null
+    private var metadataJob: Job? = null
     private var homeForeground = false
     private var lastSource: Int? = null
     private var lastRadioSnapshot: JancarRadioClient.RadioSnapshot? = null
@@ -47,6 +50,12 @@ internal class MusicNativeSourceCoordinator(
             combine(mediaSource, radioSnapshot) { source, snapshot -> source to snapshot }
                 .distinctUntilChanged()
                 .collect { (source, snapshot) -> onRadioSnapshotChanged(generation, source, snapshot) }
+        }
+        metadataJob = scopeProvider().launch(DispatcherProvider.main) {
+            mediaMetadata().collect {
+                if (isCurrentGeneration(generation) && mediaSource.value == MediaSourceCatalog.SOURCE_MUSIC)
+                    onStateRefreshRequested()
+            }
         }
         bluetoothJob = scopeProvider().launch(DispatcherProvider.main) {
             bluetoothSnapshot
@@ -181,6 +190,8 @@ internal class MusicNativeSourceCoordinator(
         radioJob = null
         bluetoothJob?.cancel()
         bluetoothJob = null
+        metadataJob?.cancel()
+        metadataJob = null
     }
 
     private data class BluetoothMusicSignal(

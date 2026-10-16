@@ -225,6 +225,26 @@ class MusicManagerSourceTransitionsTest {
         } finally { session.release() }
     }
 
+    @Suppress("UNCHECKED_CAST")
+    @Test fun lateFallbackCannotOverwriteOemLocalMetadataFromTheSameSource() = onMain {
+        val metadata = field(JancarMediaSourceClient, "_metadata") as MutableStateFlow<JancarMediaSourceClient.MediaMetadataSnapshot>
+        val previous = metadata.value
+        try {
+            source.value = MediaSourceCatalog.SOURCE_MUSIC
+            metadata.value = JancarMediaSourceClient.MediaMetadataSnapshot()
+            val runner = queueFallback()
+            metadata.value = JancarMediaSourceClient.MediaMetadataSnapshot(mediaType = MediaSourceCatalog.SOURCE_MUSIC,
+                name = "USB song", playState = MediaSourceCatalog.PLAY_STATE_PLAYING)
+            val generation = field(manager, "lifecycleGeneration") as AtomicLong
+            MusicManager::class.java.getDeclaredMethod("publicarEstado", Long::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(manager, generation.get())
+            assertEquals("USB song", manager.state.value.titulo)
+            runner.drain()
+            assertEquals("USB song", manager.state.value.titulo)
+            assertEquals(MetadataOrigin.OEM_LOCAL, manager.state.value.metadataOrigin)
+        } finally { metadata.value = previous }
+    }
+
     private fun queueFallback(): ManualRunner {
         val runner = ManualRunner()
         val generation = field(manager, "lifecycleGeneration") as AtomicLong

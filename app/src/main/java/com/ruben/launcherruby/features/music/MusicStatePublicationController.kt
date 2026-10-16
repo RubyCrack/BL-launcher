@@ -36,17 +36,18 @@ internal class MusicStatePublicationController(
         }
     }
 
-    fun publishNoControllerBluetooth(
+    fun publishWithoutController(
         generation: Long,
         state: MusicManager.MusicState,
-        packageName: String
+        packageName: String,
+        artwork: android.graphics.Bitmap? = null
     ) {
         synchronized(publicationLock) {
             if (generation != currentGeneration()) return
 
             val publishedState = applyOptimism(state)
             stateSink.value = publishedState
-            publishArtwork(packageName, publishedState, null)
+            publishArtwork(packageName, publishedState, artwork)
             logMetadataTransition(packageName, publishedState.metadataOrigin, publishedState.playbackStatus)
         }
     }

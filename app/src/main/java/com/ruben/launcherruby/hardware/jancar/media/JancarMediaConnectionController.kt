@@ -71,7 +71,7 @@ internal class JancarMediaConnectionController(
 
         override fun onNullBinding(name: ComponentName) {
             onDiagnostic("IMEDIA_NULL_BINDING component=$name")
-            disconnect("null_binding", releaseBinding = true, notifyClient = false)
+            disconnect("null_binding", releaseBinding = true, notifyClient = true)
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             reconnect.schedule()
         }

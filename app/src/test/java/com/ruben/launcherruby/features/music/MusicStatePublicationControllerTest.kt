@@ -72,7 +72,7 @@ class MusicStatePublicationControllerTest {
     }
 
     @Test fun bluetoothFallback_clearsArtworkAndLogsPreferredPackage() {
-        publisher.publishNoControllerBluetooth(
+        publisher.publishWithoutController(
             generation = 7L,
             state = MusicManager.MusicState(
                 titulo = "Bt Track",

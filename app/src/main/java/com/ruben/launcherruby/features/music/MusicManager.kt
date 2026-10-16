@@ -4,6 +4,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.artwork.AlbumArtProcessor
+import com.ruben.launcherruby.features.music.artwork.OemAlbumArtProcessor
 import com.ruben.launcherruby.features.music.packageinfo.AndroidMusicPackageBackend
 import com.ruben.launcherruby.features.music.packageinfo.AndroidMusicPackageTaskRunner
 import com.ruben.launcherruby.features.music.packageinfo.MusicPackageMetadataResolver
@@ -34,6 +35,7 @@ import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
+import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
 import android.content.ComponentName
 import android.content.Context
@@ -367,6 +369,7 @@ class MusicManager(
 
     // FIX-BITMAP: escalado/caché de carátula extraído de este God-manager.
     private val albumArt = AlbumArtProcessor()
+    private val oemAlbumArt = OemAlbumArtProcessor(::requestUpdate)
 
     private val paquetePreferidoCache = MusicPreferredPackageCache(
         readStored = { profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF) },
@@ -528,6 +531,7 @@ class MusicManager(
             reproduciendoReal = false
             lastMetadataDiagnostic = null
             albumArt.reset()
+            oemAlbumArt.reset()
             invalidatePerfilCache()
             radioDetector.reset()
         }
@@ -561,7 +565,9 @@ class MusicManager(
             }
             programarRollbackOptimista()
         } else {
-            paquetePreferido?.let { pkg ->
+            val packageToOpen = if (_state.value.metadataOrigin == MetadataOrigin.OEM_LOCAL)
+                OemLocalMusic.PACKAGE_NAME else paquetePreferido
+            packageToOpen?.let { pkg ->
                 seleccionarApp(pkg)
             }
         }
@@ -723,6 +729,8 @@ class MusicManager(
     }
 
     fun getPaqueteActivo(): String? {
+        if (OemLocalMusic.applies(JancarMediaSourceClient.source.value, controladorActivo?.packageName))
+            return OemLocalMusic.PACKAGE_NAME
         val preferred = paquetePreferido
         val active = controladorActivo?.packageName
         if (isBluetoothSourceActive() && active == null) return paqueteBluetoothSinControlador()
@@ -741,6 +749,7 @@ class MusicManager(
     }
 
     fun estaReproduciendo(): Boolean {
+        if (_state.value.metadataOrigin == MetadataOrigin.OEM_LOCAL) return _state.value.reproduciendo
         val ctrl   = controladorActivo ?: return false
         val estado = ctrl.playbackState?.state ?: return false
         val perfil = perfilActual()
@@ -748,6 +757,7 @@ class MusicManager(
     }
 
     fun esRadioActiva(): Boolean {
+        if (OemLocalMusic.applies(JancarMediaSourceClient.source.value, controladorActivo?.packageName)) return false
         val preferred = paquetePreferido
         if (JancarAppCatalog.isNativeRadioPackage(preferred) &&
             JancarAppCatalog.isNativeBluetoothSourcePackage(controladorActivo?.packageName) && !isBluetoothSourceActive()
@@ -954,10 +964,26 @@ class MusicManager(
         )
     }
 
+    private fun localOemMetadata(controllerPackage: String?): JancarMediaSourceClient.MediaMetadataSnapshot? =
+        JancarMediaSourceClient.metadata.value.takeIf {
+            OemLocalMusic.applies(JancarMediaSourceClient.source.value, controllerPackage) &&
+                it.mediaType == MediaSourceCatalog.SOURCE_MUSIC
+        }
+
     private fun publicarEstado(generation: Long) {
         if (generation != lifecycleGeneration.get()) return
         synchronizePlaybackContext()
         val ctrl = controladorActivo
+        val localMetadata = localOemMetadata(ctrl?.packageName)
+        if (localMetadata != null) {
+            playbackSnapshotResolver.reset()
+            albumArt.reset()
+            statePublisher.publishWithoutController(generation,
+                OemLocalMusic.state(localMetadata, playbackContextRevision), OemLocalMusic.PACKAGE_NAME,
+                oemAlbumArt.artwork(localMetadata, scope))
+            return
+        }
+        oemAlbumArt.reset()
         if (ctrl == null) {
             publicarEstadoSinControlador(generation)
             return
@@ -1051,7 +1077,7 @@ class MusicManager(
             )
             val track = snapshot.metadata
             val status = snapshot.playbackStatus
-            statePublisher.publishNoControllerBluetooth(
+            statePublisher.publishWithoutController(
                 generation = generation,
                 state = MusicState(
                     playbackContextRevision = playbackContextRevision,
@@ -1080,7 +1106,7 @@ class MusicManager(
             if (controladorActivo != null || requestedPackage != paquetePreferido.orEmpty() ||
                 requestedSource != JancarMediaSourceClient.source.value ||
                 requestedContextRevision != playbackContextRevision ||
-                playbackProfileId != profilePrefs.activeProfile
+                playbackProfileId != profilePrefs.activeProfile || localOemMetadata(null) != null
             ) return@resolveFallback
             val nativeRadioActive = esRadioFmNativaOem()
             statePublisher.publishNoControllerFallback(

@@ -10,7 +10,7 @@ data class TrackMetadata(
         get() = title.isNotBlank() || artist.isNotBlank() || album.isNotBlank()
 }
 
-enum class MetadataOrigin { MEDIA_SESSION, OEM_BLUETOOTH, CACHE, NONE }
+enum class MetadataOrigin { MEDIA_SESSION, OEM_BLUETOOTH, OEM_LOCAL, CACHE, NONE }
 
 data class ResolvedTrackMetadata(
     val metadata: TrackMetadata = TrackMetadata(),
