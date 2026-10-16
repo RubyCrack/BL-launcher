@@ -15,6 +15,8 @@ internal enum class StartupMilestone(val reportName: String) {
     PERMISSION_FLOW_READY("permission_flow_ready"),
     DECORATIVE_STARTUP_READY("decorative_startup_ready"),
     POST_FRAME_WORK_READY("post_frame_work_ready"),
+    DEFERRED_CLIENT_REQUESTS_SUBMITTED("deferred_client_requests_submitted"),
+    DEFERRED_CLIENTS_DEGRADED("deferred_clients_degraded"),
     DEFERRED_CLIENTS_READY("deferred_clients_ready"),
     OPERATIONAL("operational")
 }
@@ -37,6 +39,7 @@ internal data class StartupTimelineSnapshot(
 
 internal enum class StartupHealthStatus {
     HEALTHY,
+    DEGRADED,
     SLOW,
     INCOMPLETE
 }
@@ -62,12 +65,18 @@ internal object StartupHealthSummaryPolicy {
             if (firstFrameMs == null) add(StartupMilestone.FIRST_FRAME_PRESENTED)
             if (essentialsMs == null) add(StartupMilestone.HOME_ESSENTIALS_READY)
             if (mapMs == null) add(StartupMilestone.MAP_INITIALIZED)
+            if (snapshot.timestampNanos(StartupMilestone.DEFERRED_CLIENT_REQUESTS_SUBMITTED) != null &&
+                snapshot.timestampNanos(StartupMilestone.DEFERRED_CLIENTS_READY) == null &&
+                snapshot.timestampNanos(StartupMilestone.DEFERRED_CLIENTS_DEGRADED) == null) {
+                add(StartupMilestone.DEFERRED_CLIENTS_READY)
+            }
         }
         val slow = firstFrameMs?.let { it > FIRST_FRAME_SLOW_MS } == true ||
             essentialsMs?.let { it > ESSENTIALS_SLOW_MS } == true ||
             mapMs?.let { it > MAP_SLOW_MS } == true
         val status = when {
             missing.isNotEmpty() -> StartupHealthStatus.INCOMPLETE
+            snapshot.timestampNanos(StartupMilestone.DEFERRED_CLIENTS_DEGRADED) != null -> StartupHealthStatus.DEGRADED
             slow -> StartupHealthStatus.SLOW
             else -> StartupHealthStatus.HEALTHY
         }

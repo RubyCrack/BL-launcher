@@ -46,13 +46,13 @@ class StartupStageMarkReportTest {
         assertFalse(
             StartupFrameCapturePolicy.shouldStop(
                 postFrameReady = true,
-                deferredClientsReady = false
+                deferredClientsSettled = false
             )
         )
         assertTrue(
             StartupFrameCapturePolicy.shouldStop(
                 postFrameReady = true,
-                deferredClientsReady = true
+                deferredClientsSettled = true
             )
         )
     }

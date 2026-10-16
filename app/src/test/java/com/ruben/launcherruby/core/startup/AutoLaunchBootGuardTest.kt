@@ -54,10 +54,4 @@ class AutoLaunchBootGuardTest {
         assertFalse(AutoLaunchBootGuard.yaEjecutadoEnEsteArranque(null, null))
     }
 
-    @Test
-    fun `solo persiste el guard si alguna app se lanzo`() {
-        assertFalse(AutoLaunchBootGuard.debeMarcarComoEjecutado(false, false))
-        assertTrue(AutoLaunchBootGuard.debeMarcarComoEjecutado(true, false))
-        assertTrue(AutoLaunchBootGuard.debeMarcarComoEjecutado(false, true))
-    }
 }

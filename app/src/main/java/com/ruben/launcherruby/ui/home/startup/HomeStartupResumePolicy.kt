@@ -41,7 +41,7 @@ internal object HomeStartupResumePolicy {
         essentialsCompleted: Boolean,
         secondaryCompleted: Boolean
     ): HomeStartupResumeMode = when {
-        HomeInitialResumePolicy.shouldApplyImmediately(isSettled) ->
+        isSettled ->
             HomeStartupResumeMode.WARM
         secondaryCompleted -> HomeStartupResumeMode.RESTORE_SECONDARY
         essentialsCompleted -> HomeStartupResumeMode.RESTORE_ESSENTIALS

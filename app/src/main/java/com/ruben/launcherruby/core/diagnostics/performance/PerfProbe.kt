@@ -208,8 +208,9 @@ object PerfProbe {
             StartupFrameCapturePolicy.shouldStop(
                 postFrameReady =
                     snapshot.timestampNanos(StartupMilestone.POST_FRAME_WORK_READY) != null,
-                deferredClientsReady =
-                    snapshot.timestampNanos(StartupMilestone.DEFERRED_CLIENTS_READY) != null
+                deferredClientsSettled =
+                    snapshot.timestampNanos(StartupMilestone.DEFERRED_CLIENTS_READY) != null ||
+                        snapshot.timestampNanos(StartupMilestone.DEFERRED_CLIENTS_DEGRADED) != null
             )
         ) {
             startupFrameCaptureState.requestStop()

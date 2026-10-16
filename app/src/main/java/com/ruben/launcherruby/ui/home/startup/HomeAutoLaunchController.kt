@@ -44,7 +44,10 @@ class HomeAutoLaunchController(
     private val isLauncherForeground: () -> Boolean = { true },
     // True si los Ajustes del launcher están en primer plano al vencer el auto-retorno:
     // el usuario está haciendo cosas → el timer no debe devolverlo al dashboard.
-    private val isUserBusyInSettings: () -> Boolean = { false }
+    private val isUserBusyInSettings: () -> Boolean = { false },
+    private val stillInFirstApp: (String, Long) -> Boolean = { pkg, since ->
+        AutoLaunchForegroundCheck.stillInPackage(appContext, pkg, since)
+    }
 ) {
     // Un único read de /proc (37 bytes) por instancia; el boot id no cambia en vida del proceso.
     private val bootIdActual: String? by lazy(LazyThreadSafetyMode.NONE) {
@@ -52,6 +55,7 @@ class HomeAutoLaunchController(
     }
     private val autoReturnHandler = Handler(Looper.getMainLooper())
     private var launchJob: kotlinx.coroutines.Job? = null
+    private var secondLaunchJob: kotlinx.coroutines.Job? = null
     private var pendingSecondLaunchRunnable: Runnable? = null
     private val pendingBackgroundResumeChecks = mutableSetOf<Runnable>()
     private var autoReturnRunnable: Runnable? = null
@@ -144,6 +148,8 @@ class HomeAutoLaunchController(
     }
 
     fun cancelPendingSecondLaunch() {
+        secondLaunchJob?.cancel()
+        secondLaunchJob = null
         pendingSecondLaunchRunnable?.let(autoReturnHandler::removeCallbacks)
         pendingSecondLaunchRunnable = null
     }
@@ -183,7 +189,7 @@ class HomeAutoLaunchController(
 
     fun scheduleReturnAfterAutoResume(packageName: String) {
         if (overlayReturnController.isManual) return
-        if (!AutoResumeReturnPolicy.shouldReturnHome(autoResumeTriggered = true, packageName = packageName)) return
+        if (packageName.isBlank()) return
         val reason = if (JancarAppCatalog.isNativeRadioPackage(packageName)) {
             "native_radio_ready"
         } else {
@@ -216,25 +222,35 @@ class HomeAutoLaunchController(
         returnMode: String,
         onAnyPackageCompleted: () -> Unit
     ) {
-        val firstLaunched = launchPackage(firstPackage, returnMode, onAnyPackageCompleted)
-        if (AutoLaunchBootGuard.debeMarcarComoEjecutado(firstLaunched, false)) {
+        val sequenceStartedAt = System.currentTimeMillis()
+        var firstOpenedVisually = false
+        val firstLaunched = launchPackage(firstPackage, returnMode, onAnyPackageCompleted) { firstOpenedVisually = true }
+        if (firstLaunched) {
             onAnyPackageCompleted()
         }
 
         cancelPendingSecondLaunch()
         val secondLaunchRunnable = Runnable {
             pendingSecondLaunchRunnable = null
-            if (isActivityUnavailable()) return@Runnable
-            if (isUserBusyInSettings()) {
-                CanBusDiagnosticLogger.log("AUTO_LAUNCH_DEFERRED reason=user_in_settings app=second")
-                return@Runnable
-            }
-            val secondLaunched = launchPackage(secondPackage, returnMode, onAnyPackageCompleted)
-            if (AutoLaunchBootGuard.debeMarcarComoEjecutado(false, secondLaunched)) {
-                onAnyPackageCompleted()
-            }
-            if (firstLaunched || secondLaunched) {
-                scheduleAutoReturn(returnMode)
+            secondLaunchJob = lifecycleScope.launch {
+                if (isActivityUnavailable()) return@launch
+                if (isUserBusyInSettings()) {
+                    CanBusDiagnosticLogger.log("AUTO_LAUNCH_DEFERRED reason=user_in_settings app=second")
+                    return@launch
+                }
+                val allowed = isLauncherForeground() || (firstOpenedVisually && firstPackage != null &&
+                    withContext(DispatcherProvider.io) { stillInFirstApp(firstPackage, sequenceStartedAt) })
+                if (!allowed || isActivityUnavailable() || isUserBusyInSettings()) {
+                    CanBusDiagnosticLogger.log("AUTO_LAUNCH_CANCELLED reason=foreground_changed app=second")
+                    return@launch
+                }
+                val secondLaunched = launchPackage(secondPackage, returnMode, onAnyPackageCompleted)
+                if (secondLaunched) {
+                    onAnyPackageCompleted()
+                }
+                if (firstLaunched || secondLaunched) {
+                    scheduleAutoReturn(returnMode)
+                }
             }
         }
         pendingSecondLaunchRunnable = secondLaunchRunnable
@@ -244,7 +260,8 @@ class HomeAutoLaunchController(
     private fun launchPackage(
         packageName: String?,
         returnMode: String,
-        onAnyPackageCompleted: () -> Unit
+        onAnyPackageCompleted: () -> Unit,
+        onVisualLaunch: () -> Unit = {}
     ): Boolean {
         val clean = packageName?.takeIf { it.isNotBlank() } ?: return false
         // Capa 1: Ya suena esa app → no la relances (devolver false = "no lanzada", así no se
@@ -256,23 +273,27 @@ class HomeAutoLaunchController(
         }
         // Capa 2: play() es asíncrono. Confirmar reproducción antes de darlo por resuelto.
         if (tryResumeInBackground(clean)) {
-            verifyBackgroundResume(clean, returnMode, onAnyPackageCompleted)
+            verifyBackgroundResume(clean, returnMode, onAnyPackageCompleted, onVisualLaunch)
             return false
         }
         // Capa 3: Proceso cerrado / frío → levantar app visualmente
-        return launchVisualPackage(clean)
+        return launchVisualPackage(clean, onVisualLaunch)
     }
 
-    private fun launchVisualPackage(packageName: String): Boolean {
+    private fun launchVisualPackage(packageName: String, onVisualLaunch: () -> Unit = {}): Boolean {
         val launched = JancarAppCatalog.launch(appContext, packageName, Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (launched) onPackageLaunched(packageName)
+        if (launched) {
+            onVisualLaunch()
+            onPackageLaunched(packageName)
+        }
         return launched
     }
 
     private fun verifyBackgroundResume(
         packageName: String,
         returnMode: String,
-        onAnyPackageCompleted: () -> Unit
+        onAnyPackageCompleted: () -> Unit,
+        onVisualLaunch: () -> Unit
     ) {
         val check = object : Runnable {
             override fun run() {
@@ -291,7 +312,7 @@ class HomeAutoLaunchController(
                     BackgroundMusicResumePolicy.Decision.SKIP -> Unit
                     BackgroundMusicResumePolicy.Decision.CONFIRMED -> onAnyPackageCompleted()
                     BackgroundMusicResumePolicy.Decision.OPEN_APP -> {
-                        if (launchVisualPackage(packageName)) {
+                        if (launchVisualPackage(packageName, onVisualLaunch)) {
                             onAnyPackageCompleted()
                             scheduleAutoReturn(returnMode)
                         }

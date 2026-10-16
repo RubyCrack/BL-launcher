@@ -18,7 +18,7 @@ internal data class StartupFrameSummary(
 )
 
 internal object StartupStageMarkReport {
-    private val prefixes = listOf("Home.startup.", "App.deferredClient.")
+    private val prefixes = listOf("Home.startup.", "App.deferredClient.", "App.deferredClients.")
 
     fun lines(originNanos: Long?, marks: List<StartupStageMark>): List<String> {
         val filtered = marks.filter { mark -> prefixes.any(mark.name::startsWith) }
@@ -46,6 +46,6 @@ internal object StartupFrameSummaryReport {
 }
 
 internal object StartupFrameCapturePolicy {
-    fun shouldStop(postFrameReady: Boolean, deferredClientsReady: Boolean): Boolean =
-        postFrameReady && deferredClientsReady
+    fun shouldStop(postFrameReady: Boolean, deferredClientsSettled: Boolean): Boolean =
+        postFrameReady && deferredClientsSettled
 }

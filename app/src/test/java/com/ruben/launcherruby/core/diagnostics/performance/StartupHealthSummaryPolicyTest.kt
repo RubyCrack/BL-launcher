@@ -83,6 +83,24 @@ class StartupHealthSummaryPolicyTest {
         )
     }
 
+    @Test fun submittedRequestsDoNotMeanServicesAreReady() {
+        val pending = timeline(800, 1400, 2200).apply {
+            record(StartupMilestone.DEFERRED_CLIENT_REQUESTS_SUBMITTED, nanos(2300))
+        }
+        val summary = StartupHealthSummaryPolicy.resolve(pending.snapshot())
+        assertEquals(StartupHealthStatus.INCOMPLETE, summary.status)
+        assertEquals(listOf(StartupMilestone.DEFERRED_CLIENTS_READY), summary.missingMilestones)
+    }
+
+    @Test fun deadlineProducesDegradedStatusWithoutAnOperationalMilestone() {
+        val partial = timeline(800, 1400, 2200).apply {
+            record(StartupMilestone.DEFERRED_CLIENT_REQUESTS_SUBMITTED, nanos(2300))
+            record(StartupMilestone.DEFERRED_CLIENTS_DEGRADED, nanos(7300))
+        }
+        assertEquals(StartupHealthStatus.DEGRADED, StartupHealthSummaryPolicy.resolve(partial.snapshot()).status)
+        assertEquals(null, partial.snapshot().timestampNanos(StartupMilestone.OPERATIONAL))
+    }
+
     private fun timeline(
         firstFrameMs: Long,
         essentialsMs: Long,

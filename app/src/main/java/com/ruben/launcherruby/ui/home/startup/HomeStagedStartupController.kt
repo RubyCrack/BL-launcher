@@ -33,14 +33,12 @@ internal class HomeStagedStartupController(
         COMPLETE
     }
 
-    private val gate = HomeSecondaryStartupGate()
     private var pending = Pending.NONE
     private var active = false
     private var destroyed = false
     private var releaseReason: HomeSecondaryReleaseReason? = null
     private var stageNotBeforeMs = 0L
     private var mapDeadlineMs: Long? = null
-    private var mapSignalReceived = false
     private var stageGeneration = 0L
     private var timeoutGeneration = 0L
     private var stageRunnable: Runnable? = null
@@ -102,13 +100,13 @@ internal class HomeStagedStartupController(
     }
 
     fun onMapSignal(reason: HomeSecondaryReleaseReason) {
-        if (destroyed || pending == Pending.COMPLETE) return
-        mapSignalReceived = true
+        if (destroyed || releaseReason != null || isSettled) return
+        releaseReason = reason
         cancelTimeout()
-        val released = gate.onMapSignal(reason) ?: return
-        releaseReason = released
-        pending = Pending.SECONDARY
-        schedulePending()
+        if (pending == Pending.WAITING_MAP) {
+            pending = Pending.SECONDARY
+            schedulePending()
+        }
     }
 
     private fun activate() {
@@ -124,7 +122,7 @@ internal class HomeStagedStartupController(
     }
 
     private fun scheduleTimeoutIfNeeded() {
-        if (!active || destroyed || mapSignalReceived || timeoutRunnable != null) return
+        if (!active || destroyed || releaseReason != null || timeoutRunnable != null) return
         val deadline = mapDeadlineMs ?: return
         val remainingMs = (deadline - scheduler.nowMs()).coerceAtLeast(0L)
         val token = ++timeoutGeneration
@@ -135,7 +133,7 @@ internal class HomeStagedStartupController(
                 timeoutRunnable !== runnable ||
                 !active ||
                 destroyed ||
-                mapSignalReceived
+                releaseReason != null
             ) {
                 return@Runnable
             }
@@ -187,11 +185,9 @@ internal class HomeStagedStartupController(
         when (pending) {
             Pending.ESSENTIALS -> {
                 runStage(stage, runEssentials)
-                val reason = gate.onEssentialsReady()
-                if (reason == null) {
+                if (releaseReason == null) {
                     this.pending = Pending.WAITING_MAP
                 } else {
-                    releaseReason = reason
                     this.pending = Pending.SECONDARY
                     schedulePending()
                 }

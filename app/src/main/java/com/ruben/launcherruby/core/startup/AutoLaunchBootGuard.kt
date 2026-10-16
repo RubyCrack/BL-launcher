@@ -31,6 +31,4 @@ object AutoLaunchBootGuard {
         else -> storedBootId == currentBootId
     }
 
-    fun debeMarcarComoEjecutado(firstLaunchSucceeded: Boolean, secondLaunchSucceeded: Boolean): Boolean =
-        firstLaunchSucceeded || secondLaunchSucceeded
 }

@@ -31,9 +31,9 @@ class HomeAutoLaunchControllerTest {
             instrumentation.runOnMainSync {
                 val callback: () -> Unit = { completed++; f.markCompleted() }
                 val launch = HomeAutoLaunchController::class.java.getDeclaredMethod(
-                    "launchPackage", String::class.java, String::class.java, kotlin.jvm.functions.Function0::class.java
+                    "launchPackage", String::class.java, String::class.java, kotlin.jvm.functions.Function0::class.java, kotlin.jvm.functions.Function0::class.java
                 ).apply { isAccessible = true }
-                assertEquals(false, launch.invoke(f.controller, "com.example.player", "30s", callback))
+                assertEquals(false, launch.invoke(f.controller, "com.example.player", "30s", callback, {}))
                 assertEquals(1, completed)
             }
             assertTrue(f.entered.await(5, TimeUnit.SECONDS))

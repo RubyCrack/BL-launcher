@@ -19,6 +19,8 @@ class StartupMilestoneNamesTest {
             "permission_flow_ready",
             "decorative_startup_ready",
             "post_frame_work_ready",
+            "deferred_client_requests_submitted",
+            "deferred_clients_degraded",
             "deferred_clients_ready",
             "operational"
         )
