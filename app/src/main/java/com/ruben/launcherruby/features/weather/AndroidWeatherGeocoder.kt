@@ -6,32 +6,48 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import java.util.Locale
 
-/** Android adapter kept outside WeatherManager so Binder details stay isolated. */
-internal class AndroidWeatherGeocoder(context: Context) {
-    private val appContext = context.applicationContext
+/** Android Binder stays isolated; the optional web lookup uses only a recent nearby GPS fix. */
+internal class AndroidWeatherGeocoder internal constructor(
+    private val platformLookup: (Double, Double) -> String?,
+    private val webLookup: suspend (Double, Double) -> String?,
+    private val currentGps: () -> WeatherLocationPolicy.Coordinates?
+) {
+    constructor(context: Context, currentGps: () -> WeatherLocationPolicy.Coordinates?) : this(
+        platformLookup = platformLookup(context.applicationContext),
+        webLookup = WeatherWebGeocoder()::resolve,
+        currentGps = currentGps
+    )
 
-    suspend fun resolve(latitude: Double, longitude: Double): String? =
-        try {
-            WeatherGeocoderDispatcher.run(timeoutMs = GEOCODER_TIMEOUT_MS) {
-                val geocoder = Geocoder(appContext, Locale.getDefault())
-                @Suppress("DEPRECATION")
-                val addresses = geocoder.getFromLocation(latitude, longitude, 1)
-                addresses?.firstOrNull()?.let { address ->
-                    address.locality ?: address.subAdminArea ?: address.adminArea
-                }
-            } ?: run {
-                Log.w(TAG, "Geocoder timeout (>3s); keeping last city")
-                null
-            }
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (exception: Exception) {
-            Log.e(TAG, "Geocoder failed: ${exception.message}")
-            null
+    suspend fun resolve(latitude: Double, longitude: Double): String? {
+        val target = WeatherLocationPolicy.Coordinates(latitude, longitude)
+        if (!target.isValid()) return null
+        val lookup = platformLookup
+        val result = WeatherGeocoderDispatcher.run(timeoutMs = 3_000L) {
+            runCatching { lookup(latitude, longitude) }
         }
+        result?.exceptionOrNull()?.let { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Android geocoder failed: ${error.javaClass.simpleName}")
+        }
+        if (result == null) Log.w(TAG, "Android geocoder timeout (>3s)")
+        result?.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        val gps = currentGps()?.takeIf { it.isValid() } ?: return null
+        // A city from a different area must not enrich this weather reading.
+        if (WeatherLocationPolicy.hasMovedBeyond(gps, target, 1_000f)) return null
+        return webLookup(gps.latitude, gps.longitude)
+    }
 
     private companion object {
         const val TAG = "WeatherManager"
-        const val GEOCODER_TIMEOUT_MS = 3_000L
+        fun platformLookup(context: Context): (Double, Double) -> String? = { latitude, longitude ->
+            if (!Geocoder.isPresent()) {
+                Log.i(TAG, "Android geocoder unavailable")
+                null
+            } else {
+                @Suppress("DEPRECATION")
+                val address = Geocoder(context, Locale.getDefault()).getFromLocation(latitude, longitude, 1)?.firstOrNull()
+                address?.locality ?: address?.subAdminArea ?: address?.adminArea
+            }
+        }
     }
 }

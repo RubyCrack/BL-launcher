@@ -6,6 +6,18 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class WeatherCityResolverTest {
+    @org.junit.Test fun restoredCityAvoidsAnotherGeocodeOnlyWithinItsCoordinateCell() = kotlinx.coroutines.runBlocking {
+        var calls = 0
+        val resolver = WeatherCityResolver { _, _ -> calls++; "New city" }
+        resolver.restore(40.0, -3.0, "Madrid")
+        org.junit.Assert.assertEquals("Madrid", resolver.resolve(40.001, -3.001))
+        org.junit.Assert.assertEquals(0, calls)
+        org.junit.Assert.assertEquals("New city", resolver.resolve(41.0, 2.0))
+        org.junit.Assert.assertEquals(1, calls)
+        resolver.restore(42.0, 3.0, "--")
+        org.junit.Assert.assertNull(resolver.cachedCity(42.0, 3.0))
+    }
+
     @Test
     fun cacheLookupNeverCallsGeocoderAndOnlyReturnsMatchingCell() = runBlocking {
         var calls = 0

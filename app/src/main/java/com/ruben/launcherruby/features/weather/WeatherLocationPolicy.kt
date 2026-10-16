@@ -12,6 +12,12 @@ internal object WeatherLocationPolicy {
             latitude in -90.0..90.0 && longitude in -180.0..180.0
     }
 
+    data class GpsFix(val coordinates: Coordinates, val sampledAtElapsedMs: Long) {
+        fun recentCoordinates(nowElapsedMs: Long): Coordinates? = coordinates.takeIf {
+            it.isValid() && sampledAtElapsedMs in 1..nowElapsedMs && nowElapsedMs - sampledAtElapsedMs <= 60_000L
+        }
+    }
+
     fun hasMovedBeyond(
         current: Coordinates,
         previous: Coordinates,

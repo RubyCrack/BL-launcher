@@ -1,10 +1,22 @@
 package com.ruben.launcherruby.features.weather
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeatherLocationPolicyTest {
+    @Test fun webGeocodingAcceptsOnlyRecentMonotonicGpsFixes() {
+        val coordinates = WeatherLocationPolicy.Coordinates(40.0, -3.0)
+        fun eligible(sample: Long) = WeatherLocationPolicy.GpsFix(coordinates, sample).recentCoordinates(100_000L)
+        assertEquals(coordinates, eligible(40_000L))
+        assertEquals(null, eligible(39_999L))
+        assertEquals(null, eligible(0L))
+        assertEquals(null, eligible(100_001L))
+        assertEquals(null, WeatherLocationPolicy.GpsFix(WeatherLocationPolicy.Coordinates(Double.NaN, 0.0),
+            100_000L).recentCoordinates(100_000L))
+    }
+
 
     @Test fun coordinatesRejectNonFiniteAndOutOfRangeValues() {
         for (latitude in listOf(Double.NaN, Double.POSITIVE_INFINITY, -90.1, 90.1)) {

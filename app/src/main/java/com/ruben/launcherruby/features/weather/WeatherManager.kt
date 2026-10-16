@@ -19,7 +19,7 @@ class WeatherManager internal constructor(
     ioDispatcher: CoroutineDispatcher,
     private val mainDispatcher: CoroutineDispatcher,
     private val apiClient: WeatherApiClient,
-    private val cityResolver: WeatherCityResolver,
+    cityResolver: WeatherCityResolver?,
     private val nowMs: () -> Long = System::currentTimeMillis
 ) {
     constructor(
@@ -27,8 +27,7 @@ class WeatherManager internal constructor(
         profilePrefs: ProfilePrefsManager,
         ioDispatcher: CoroutineDispatcher = DispatcherProvider.io,
         mainDispatcher: CoroutineDispatcher = DispatcherProvider.main
-    ) : this(context, profilePrefs, ioDispatcher, mainDispatcher, WeatherApiClient(),
-        createCityResolver(context.applicationContext))
+    ) : this(context, profilePrefs, ioDispatcher, mainDispatcher, WeatherApiClient(), null)
 
 
     // El estado se publica EXCLUSIVAMENTE por [state] (StateFlow). El antiguo WeatherListener era
@@ -53,6 +52,10 @@ class WeatherManager internal constructor(
     )
 
     private val appContext: Context        = context.applicationContext
+    @Volatile private var lastGpsFix: WeatherLocationPolicy.GpsFix? = null
+    private val cityResolver = cityResolver ?: AndroidWeatherGeocoder(appContext) {
+        lastGpsFix?.recentCoordinates(android.os.SystemClock.elapsedRealtime())
+    }.let { geocoder -> WeatherCityResolver(geocoder::resolve) }
     private val cacheStore = WeatherCacheStore(
         appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
     )
@@ -74,7 +77,7 @@ class WeatherManager internal constructor(
     private val requestCoordinator = WeatherRequestCoordinator()
     private val inicializacion = CompletableDeferred<Unit>()
 
-    @Volatile private var lastGpsCoordinates: WeatherLocationPolicy.Coordinates? = null
+    private val lastGpsCoordinates: WeatherLocationPolicy.Coordinates? get() = lastGpsFix?.coordinates
     @Volatile private var lastFetchCoordinates: WeatherLocationPolicy.Coordinates? = null
 
     // A released manager cannot restart work.
@@ -91,11 +94,6 @@ class WeatherManager internal constructor(
     }
 
     companion object {
-        private fun createCityResolver(context: Context): WeatherCityResolver {
-            val geocoder = AndroidWeatherGeocoder(context)
-            return WeatherCityResolver { latitude, longitude -> geocoder.resolve(latitude, longitude) }
-        }
-
         data class WeatherSnapshot(
             val available: Boolean,
             val tempText: String = "--",
@@ -153,7 +151,7 @@ class WeatherManager internal constructor(
         if (liberado.get()) return
         val coordinates = WeatherLocationPolicy.Coordinates(location.latitude, location.longitude)
         if (!coordinates.isValid()) return
-        lastGpsCoordinates = coordinates
+        lastGpsFix = WeatherLocationPolicy.GpsFix(coordinates, location.elapsedRealtimeNanos / 1_000_000L)
         val previous = lastFetchCoordinates
         if (previous == null || WeatherLocationPolicy.hasMovedBeyond(coordinates, previous, 10_000f)) {
             if (WeatherPolicy.puedePedir(nowMs(), ultimaConsultaOkMs,
@@ -346,6 +344,7 @@ class WeatherManager internal constructor(
         ultimaConsultaOkMs = record?.lastFetchMs ?: 0L
         ultimoIntentoMs = cacheStore.lastAttemptMs()
         lastFetchCoordinates = record?.coordinates
+        record?.coordinates?.let { cityResolver.restore(it.latitude, it.longitude, record.cityName) }
         val cached = record?.let {
             WeatherStateFactory.fromCache(it, fahrenheit, isTimestampStale(it.lastFetchMs))
         }
