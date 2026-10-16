@@ -4,6 +4,9 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -13,32 +16,34 @@ import java.io.FileOutputStream
 
 object FileUtils {
 
-    // FIX: withTimeout(10_000L) alrededor de la operación de copia.
-    // En eMMC lento (caso real en AC8257) copyTo() puede bloquearse
-    // indefinidamente, reteniendo el Context y la coroutine sin fin.
-    // 10 s es generoso para cualquier imagen de carátula o foto de perfil.
     suspend fun guardarImagenLocal(
         context: Context,
         uri: Uri,
         fileName: String
     ): String? = withContext(DispatcherProvider.io) {
-        // Escritura atómica: se copia a `<nombre>.tmp` y solo se reemplaza el destino final con
-        // renameTo cuando la copia terminó completa. Así un timeout/cancelación/error a mitad NO
-        // trunca la imagen anterior (contrato: conservar la previa si falla).
         val finalFile = File(context.filesDir, fileName)
-        val tmpFile = File(context.filesDir, "$fileName.tmp")
+        val tmpFile = try {
+            File.createTempFile("image-", ".tmp", context.filesDir)
+        } catch (e: java.io.IOException) {
+            Log.e("FileUtils", "No se pudo crear el temporal de imagen", e)
+            return@withContext null
+        }
         try {
             withTimeout(10_000L) {
                 if (!copyUriToTempFile(context, uri, tmpFile)) {
                     deleteTempFile(tmpFile)
                     return@withTimeout null
                 }
+                currentCoroutineContext().ensureActive()
                 promoteTempFile(tmpFile, finalFile)
             }
         } catch (e: TimeoutCancellationException) {
             deleteTempFile(tmpFile)
             Log.e("FileUtils", "Timeout guardando imagen (eMMC lento): $fileName")
             null
+        } catch (e: CancellationException) {
+            deleteTempFile(tmpFile)
+            throw e
         } catch (e: Exception) {
             deleteTempFile(tmpFile)
             Log.e("FileUtils", "Error guardando imagen: ${e.message}")

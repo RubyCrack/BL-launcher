@@ -287,7 +287,7 @@ class SettingsGeneralController(
                         AlertUtils.show(activity, failure.message ?: "No se pudo iniciar la descarga")
                     }
                 }
-                OtaState.Phase.DOWNLOADING -> OtaUpdater.pauseDownload()
+                OtaState.Phase.DOWNLOADING -> OtaUpdater.pauseActiveDownload()
                 OtaState.Phase.READY -> confirmInstall()
                 else -> Unit
             }
@@ -296,8 +296,13 @@ class SettingsGeneralController(
 
     fun observeUpdate(binding: TabGeneralUpdateBinding): Job = activity.lifecycleScope.launch {
         OtaUpdater.restoreVerifiedApk(activity.applicationContext)
+        var previous: OtaState? = null
+        var renderedChannel: OtaChannel? = null
         OtaUpdater.state.flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED).collect { state ->
-            renderUpdateChannel(binding, state)
+            if (previous?.phase != state.phase || renderedChannel != OtaUpdater.channel) {
+                renderUpdateChannel(binding, state)
+                renderedChannel = OtaUpdater.channel
+            }
             binding.txtUpdateStatus.text = state.message
             binding.btnCheckUpdate.isEnabled = state.phase != OtaState.Phase.CHECKING &&
                 state.phase != OtaState.Phase.DOWNLOADING
@@ -306,16 +311,18 @@ class SettingsGeneralController(
                 if (state.phase == OtaState.Phase.DOWNLOADING || state.phase == OtaState.Phase.PAUSED)
                     View.VISIBLE else View.GONE
             binding.updateProgress.progress = state.progress
-            val displayNotes = state.release?.notes
-                ?.lineSequence()?.filterNot { it.trim().startsWith("versionCode:", ignoreCase = true) }
-                ?.joinToString("\n")?.trim()?.take(1200).orEmpty()
-            binding.txtUpdateNotes.text = displayNotes
-            binding.txtUpdateNotes.visibility = if (displayNotes.isBlank()) View.GONE else View.VISIBLE
-            binding.txtUpdateReleaseHeader.visibility =
-                if (state.release == null) View.GONE else View.VISIBLE
-            binding.txtUpdateReleaseHeader.text = state.release?.let { release ->
-                "${release.versionName}  ·  ${if (release.prerelease) "BETA" else "ESTABLE"}"
-            }.orEmpty()
+            if (previous == null || previous?.release != state.release) {
+                val displayNotes = state.release?.notes
+                    ?.lineSequence()?.filterNot { it.trim().startsWith("versionCode:", ignoreCase = true) }
+                    ?.joinToString("\n")?.trim()?.take(1200).orEmpty()
+                binding.txtUpdateNotes.text = displayNotes
+                binding.txtUpdateNotes.visibility = if (displayNotes.isBlank()) View.GONE else View.VISIBLE
+                binding.txtUpdateReleaseHeader.visibility =
+                    if (state.release == null) View.GONE else View.VISIBLE
+                binding.txtUpdateReleaseHeader.text = state.release?.let { release ->
+                    "${release.versionName}  ·  ${if (release.prerelease) "BETA" else "ESTABLE"}"
+                }.orEmpty()
+            }
             val action = when (state.phase) {
                 OtaState.Phase.AVAILABLE -> "DESCARGAR"
                 OtaState.Phase.DOWNLOADING -> "PAUSAR"
@@ -326,6 +333,7 @@ class SettingsGeneralController(
             }
             binding.btnUpdateAction.visibility = if (action == null) View.GONE else View.VISIBLE
             binding.btnUpdateAction.text = action
+            previous = state
         }
     }
 

@@ -2,6 +2,7 @@ package com.ruben.launcherruby.core.theme
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapRegionDecoder
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
@@ -225,6 +226,7 @@ object LauncherBackgrounds {
      * preparada o null si falla (el caller debe conservar el original). Pesado: llamar SOLO al
      * seleccionar, en IO. Escribe a `.tmp` y renombra para no dejar un archivo a medias.
      */
+    @Suppress("DEPRECATION") // Region decoder overload available on Android 9.
     fun prepareForFramebuffer(context: Context, srcPath: String): String? {
         val (targetW, targetH) = framebufferTarget(context)
 
@@ -232,17 +234,27 @@ object LauncherBackgrounds {
         runCatching { BitmapFactory.decodeFile(srcPath, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-        // inSampleSize con las dimensiones POST-rotación EXIF: una foto vertical guardada en
-        // horizontal con etiqueta de giro 90/270 se decodificaría por debajo del objetivo y
-        // perdería nitidez si se muestrea con las dimensiones crudas.
         val swap = ImageDecode.orientacionIntercambiaDimensiones(srcPath)
-        val effW = if (swap) bounds.outHeight else bounds.outWidth
-        val effH = if (swap) bounds.outWidth else bounds.outHeight
-        val sample = maxOf(1, minOf(effW / targetW, effH / targetH))
-
+        val rawTargetW = if (swap) targetH else targetW
+        val rawTargetH = if (swap) targetW else targetH
+        val crop = WallpaperGeometry.plan(bounds.outWidth, bounds.outHeight, rawTargetW, rawTargetH)
+        val sample = Integer.highestOneBit(maxOf(1, minOf(crop.srcWidth / rawTargetW, crop.srcHeight / rawTargetH)))
         val decoded = runCatching {
+            // Crop before decoding: panoramic originals must not become panoramic bitmaps.
+            val decoder = BitmapRegionDecoder.newInstance(srcPath, false)
+            try {
+                decoder?.decodeRegion(
+                    Rect(crop.srcLeft, crop.srcTop, crop.srcLeft + crop.srcWidth, crop.srcTop + crop.srcHeight),
+                    BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                )
+            } finally { decoder?.recycle() }
+        }.getOrNull() ?: runCatching {
+            // Some formats cannot decode regions; their fallback still has a finite pixel budget.
             BitmapFactory.decodeFile(srcPath, BitmapFactory.Options().apply {
-                inSampleSize = sample
+                inSampleSize = maxOf(sample, WallpaperGeometry.sampleForPixelBudget(bounds.outWidth, bounds.outHeight))
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             })
         }.getOrNull() ?: return null

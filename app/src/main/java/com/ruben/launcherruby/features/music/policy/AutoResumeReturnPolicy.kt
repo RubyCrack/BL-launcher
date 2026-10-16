@@ -8,9 +8,6 @@ internal object AutoResumeReturnPolicy {
         READINESS(1)
     }
 
-    fun shouldReturnHome(autoResumeTriggered: Boolean, packageName: String?): Boolean =
-        autoResumeTriggered && !packageName.isNullOrBlank()
-
     fun shouldReplace(current: Priority?, incoming: Priority): Boolean =
         current == null || incoming.rank >= current.rank
 }

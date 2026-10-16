@@ -5,8 +5,13 @@ import android.content.Intent
 import android.content.SharedPreferences
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.ruben.launcherruby.R
@@ -21,7 +26,19 @@ internal class MainProfileLaunchController(
     private val profilePrefs: ProfilePrefsManager,
     private val sessionCoordinator: ProfileSessionCoordinator
 ) {
-    private var launchInProgress = false
+    private var launchJob: Job? = null
+
+    init {
+        activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onPause(owner: LifecycleOwner) = cancelPendingLaunch()
+            override fun onDestroy(owner: LifecycleOwner) = cancelPendingLaunch()
+        })
+    }
+
+    fun cancelPendingLaunch() {
+        launchJob?.cancel()
+        launchJob = null
+    }
     private val recoveryExecutor = MainProfileLaunchRecoveryExecutor(
         persistInternalPackage = { preferenceKey ->
             withContext(DispatcherProvider.io) {
@@ -45,22 +62,18 @@ internal class MainProfileLaunchController(
         activateSession: Boolean = false
     ): Boolean {
         if (!MainProfileLaunchPolicy.isSupportedProfile(profile)) return false
-        if (launchInProgress) return true
-        launchInProgress = true
-        activity.lifecycleScope.launch(DispatcherProvider.main) {
-            try {
-                val preferenceKey = MainProfileLaunchPolicy.packagePreferenceKey(profile)
-                val configuredPackage = withContext(DispatcherProvider.io) {
-                    profilePrefs.setActiveProfile(profile)
-                    if (activateSession) sessionCoordinator.activate(profile)
-                    prefs.getString(preferenceKey, null)
-                }
-                when (val target = MainProfileLaunchPolicy.resolveTarget(configuredPackage, activity.packageName)) {
-                    MainProfileLaunchTarget.InternalHome -> launchHome(reuseHome)
-                    is MainProfileLaunchTarget.ExternalApp -> launchExternalOrRecover(preferenceKey, target.packageName)
-                }
-            } finally {
-                launchInProgress = false
+        if (launchJob?.isActive == true) return true
+        launchJob = activity.lifecycleScope.launch(DispatcherProvider.main) {
+            val preferenceKey = MainProfileLaunchPolicy.packagePreferenceKey(profile)
+            val configuredPackage = withContext(DispatcherProvider.io) {
+                profilePrefs.setActiveProfile(profile)
+                currentCoroutineContext().ensureActive()
+                if (activateSession) sessionCoordinator.activate(profile)
+                prefs.getString(preferenceKey, null)
+            }
+            when (val target = MainProfileLaunchPolicy.resolveTarget(configuredPackage, activity.packageName)) {
+                MainProfileLaunchTarget.InternalHome -> launchHome(reuseHome)
+                is MainProfileLaunchTarget.ExternalApp -> launchExternalOrRecover(preferenceKey, target.packageName)
             }
         }
         return true
@@ -92,6 +105,7 @@ internal class MainProfileLaunchController(
     }
 
     private fun launchHome(reuseHome: Boolean = false) {
+        if (activity.isFinishing || activity.isDestroyed) return
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("startHome")
         var flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         if (reuseHome) flags = flags or Intent.FLAG_ACTIVITY_SINGLE_TOP

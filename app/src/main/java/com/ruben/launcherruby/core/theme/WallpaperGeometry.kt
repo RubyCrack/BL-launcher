@@ -27,6 +27,16 @@ object WallpaperGeometry {
         val outHeight: Int
     )
 
+    /** At most four framebuffer bitmaps worth of pixels, including decoder rounding. */
+    fun sampleForPixelBudget(width: Int, height: Int, maxPixels: Long = 1280L * 720 * 4): Int {
+        require(width > 0 && height > 0 && maxPixels >= 4)
+        var sample = 1
+        while (((width.toLong() + sample - 1) / sample) * ((height.toLong() + sample - 1) / sample) > maxPixels) {
+            sample *= 2
+        }
+        return sample
+    }
+
     fun plan(srcW: Int, srcH: Int, targetW: Int, targetH: Int): CropPlan {
         val sw = srcW.coerceAtLeast(1)
         val sh = srcH.coerceAtLeast(1)

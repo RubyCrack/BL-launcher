@@ -38,14 +38,15 @@ internal class MainProfilePhotoController(
             return
         }
 
+        jobs[slot.ordinal]?.cancel()
+        jobs[slot.ordinal] = null
+        val ticket = gate.begin(slot, source)
         val cached = cache[slot.ordinal]
         if (cached != null && cached.source == source && !cached.bitmap.isRecycled) {
             if (targetIsCurrent()) imageView.setImageBitmap(cached.bitmap)
             return
         }
 
-        jobs[slot.ordinal]?.cancel()
-        val ticket = gate.begin(slot, source)
         jobs[slot.ordinal] = scope.launch {
             val bitmap = withContext(DispatcherProvider.io) {
                 ImageDecode.decodeForDisplay(source.path, source.targetPx)

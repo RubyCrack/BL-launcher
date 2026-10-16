@@ -1,0 +1,126 @@
+package com.ruben.launcherruby.ui.settings
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.net.Uri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.lifecycleScope
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import kotlinx.coroutines.CoroutineDispatcher
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
+
+@RunWith(AndroidJUnit4::class)
+class SettingsWallpaperSelectionTest {
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
+
+    private class QueuedIo : CoroutineDispatcher() {
+        val tasks = ConcurrentLinkedQueue<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) { tasks.add(block) }
+        fun drain() { while (true) (tasks.poll() ?: return).run() }
+    }
+
+    private inner class Fixture : AutoCloseable {
+        val target = instrumentation.targetContext
+        val prefix = "wallpaper-${UUID.randomUUID()}-"
+        val directory = File(target.cacheDir, prefix).apply { mkdirs() }
+        val context = object : ContextWrapper(target) {
+            override fun getApplicationContext(): Context = this
+            override fun getFilesDir(): File = directory
+            override fun getSharedPreferences(name: String, mode: Int) = target.getSharedPreferences(prefix + name, mode)
+        }
+        val prefs = ProfilePrefsManager(context)
+        val io = QueuedIo()
+        val callbacks = AtomicInteger()
+        val systemWrites = AtomicInteger()
+        lateinit var registry: LifecycleRegistry
+        val owner = object : LifecycleOwner {
+            override val lifecycle: Lifecycle get() = registry
+        }
+        lateinit var controller: SettingsImageController
+        init {
+            onMain {
+                registry = LifecycleRegistry(owner).apply { currentState = Lifecycle.State.RESUMED }
+                prefs.setActiveProfile("PAPA")
+                controller = SettingsImageController(context, prefs, owner.lifecycleScope, io,
+                    { false }, { callbacks.incrementAndGet() }, { systemWrites.incrementAndGet() })
+            }
+        }
+        fun image(name: String, color: Int): Uri {
+            val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+            val file = File(directory, name)
+            try { file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) } }
+            finally { bitmap.recycle() }
+            return Uri.fromFile(file)
+        }
+        fun await(drain: Boolean = true, condition: () -> Boolean) {
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (System.nanoTime() < deadline) {
+                if (drain) io.drain()
+                instrumentation.waitForIdleSync()
+                if (condition()) return
+                Thread.sleep(10)
+            }
+            fail("Wallpaper operation did not finish")
+        }
+        override fun close() {
+            onMain { registry.currentState = Lifecycle.State.DESTROYED }
+            io.drain()
+            instrumentation.waitForIdleSync()
+            io.drain()
+            listOf(Prefs.FILE, "${Prefs.FILE}_profile_papa", "${Prefs.FILE}_profile_ruben").forEach {
+                target.deleteSharedPreferences(prefix + it)
+            }
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun latestSelectionWinsAndCancelledFilesAreRemoved() {
+        Fixture().use { f ->
+            val red = f.image("red.png", Color.RED)
+            val blue = f.image("blue.png", Color.BLUE)
+            onMain { f.controller.processSelectedWallpaper(red, "papa_wallpaper_custom.jpg") }
+            f.await(drain = false) { f.io.tasks.isNotEmpty() }
+            assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            onMain { f.controller.processSelectedWallpaper(blue, "papa_wallpaper_custom.jpg") }
+            f.await { f.callbacks.get() == 1 }
+            f.await { f.directory.listFiles()!!.count { it.name.startsWith("papa_wallpaper_custom_") } == 2 }
+            val original = f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH)!!
+            val prepared = f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH)!!
+            assertTrue(File(prepared).isFile)
+            val bitmap = BitmapFactory.decodeFile(original)
+            try { assertEquals(Color.BLUE, bitmap.getPixel(0, 0)) } finally { bitmap.recycle() }
+            assertEquals(1, f.systemWrites.get())
+        }
+    }
+
+    @Test fun profileSwitchDuringPreparationCannotWriteTheOtherProfile() {
+        Fixture().use { f ->
+            val source = f.image("red.png", Color.RED)
+            onMain { f.controller.processSelectedWallpaper(source, "papa_wallpaper_custom.jpg") }
+            f.await(drain = false) { f.io.tasks.isNotEmpty() }
+            onMain { ProfilePrefsManager(f.context).setActiveProfile("RUBEN") }
+            val papa = f.context.getSharedPreferences("${Prefs.FILE}_profile_papa", Context.MODE_PRIVATE)
+            f.await { papa.contains(Prefs.Key.WALLPAPER_PREPARED_PATH) }
+            assertNotNull(papa.getString(Prefs.Key.WALLPAPER_PATH, null))
+            assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            assertEquals(0, f.callbacks.get())
+            assertEquals(0, f.systemWrites.get())
+        }
+    }
+}

@@ -7,18 +7,8 @@ import org.junit.Test
 
 class AutoResumeReturnPolicyTest {
 
-    @Test fun noAutoResume_noFastReturn() {
-        assertFalse(AutoResumeReturnPolicy.shouldReturnHome(autoResumeTriggered = false, packageName = "com.spotify.music"))
-    }
 
-    @Test fun autoResumeWithoutPackage_noFastReturn() {
-        assertFalse(AutoResumeReturnPolicy.shouldReturnHome(autoResumeTriggered = true, packageName = ""))
-    }
 
-    @Test fun autoResumeWithPackage_schedulesFastReturn() {
-        assertTrue(AutoResumeReturnPolicy.shouldReturnHome(autoResumeTriggered = true, packageName = "com.spotify.music"))
-        assertEquals(3_000L, AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS)
-    }
 
     @Test fun readinessReturnReplacesGeneralReturn() {
         assertTrue(

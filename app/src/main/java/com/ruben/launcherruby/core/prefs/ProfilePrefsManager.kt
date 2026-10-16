@@ -5,7 +5,6 @@ import com.ruben.launcherruby.core.prefs.getSafeString
 import com.ruben.launcherruby.core.prefs.putCoordinate
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.annotation.GuardedBy
 import androidx.annotation.WorkerThread
 import androidx.core.content.edit
 
@@ -14,106 +13,42 @@ class ProfilePrefsManager(context: Context) {
     private val appContext = context.applicationContext
     private val globalPrefs: SharedPreferences =
         appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-    private val lock = Any()
-    private val profileWriteLock = Any()
+    private val activeProfilePrefs: SharedPreferences
+        get() = appContext.getSharedPreferences(profilePrefsFile(activeProfile), Context.MODE_PRIVATE)
 
-    private var currentProfile: String =
-        normalizeProfile(globalPrefs.getString(Prefs.Key.PERFIL_ACTIVO, null))
-    private var activeProfilePrefs: SharedPreferences =
-        appContext.getSharedPreferences(profilePrefsFile(currentProfile), Context.MODE_PRIVATE)
-
-    // FIX 1: refreshActiveProfileLocked() solo se llama aquí (acceso externo poco frecuente).
-    // Los getters internos usan currentProfile directamente — ya es correcto tras setActiveProfile().
     val activeProfile: String
-        get() = synchronized(lock) {
-            syncFromDiskIfChangedLocked()
-            currentProfile
-        }
+        get() = normalizeProfile(globalPrefs.getString(Prefs.Key.PERFIL_ACTIVO, null))
 
     @WorkerThread
     fun setActiveProfile(profileId: String) {
         val normalized = normalizeProfile(profileId)
-        synchronized(profileWriteLock) {
-            val targetPrefs = appContext.getSharedPreferences(profilePrefsFile(normalized), Context.MODE_PRIVATE)
+        synchronized(lock) {
             globalPrefs.edit(commit = true) {
                 putString(Prefs.Key.PERFIL_ACTIVO, normalized)
-            }
-            synchronized(lock) {
-                currentProfile = normalized
-                activeProfilePrefs = targetPrefs
             }
             com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics.invalidateStaticCache()
         }
     }
 
-    // FIX 1: sin refreshActiveProfileLocked() — currentProfile es autoritativo.
-    fun getString(key: String, default: String): String =
-        if (!isProfileKey(key)) {
-            globalPrefs.getSafeString(key, default)
-        } else {
-            synchronized(lock) {
-                if (activeProfilePrefs.contains(key)) {
-                    activeProfilePrefs.getSafeString(key, default)
-                } else {
-                    globalPrefs.getSafeString(key, default)
-                }
-            }
-        }
+    fun getString(key: String, default: String): String = readPrefs(key).getSafeString(key, default)
 
-    fun getNullableString(key: String): String? =
-        if (!isProfileKey(key)) {
-            globalPrefs.getString(key, null)
-        } else {
-            synchronized(lock) {
-                if (activeProfilePrefs.contains(key)) {
-                    activeProfilePrefs.getString(key, null)?.takeIf { it.isNotEmpty() }
-                } else {
-                    globalPrefs.getString(key, null)
-                }
-            }
-        }
+    fun getNullableString(key: String): String? {
+        val source = readPrefs(key)
+        val value = source.getString(key, null)
+        return if (source === globalPrefs) value else value?.takeIf { it.isNotEmpty() }
+    }
 
-    fun getBoolean(key: String, default: Boolean): Boolean =
-        if (!isProfileKey(key)) {
-            globalPrefs.getBoolean(key, default)
-        } else {
-            synchronized(lock) {
-                if (activeProfilePrefs.contains(key)) {
-                    activeProfilePrefs.getBoolean(key, default)
-                } else {
-                    globalPrefs.getBoolean(key, default)
-                }
-            }
-        }
+    fun getBoolean(key: String, default: Boolean): Boolean = readPrefs(key).getBoolean(key, default)
 
-    fun getCoordinate(floatKey: String, stringKey: String, default: Float): Double =
-        if (!isProfileKey(floatKey) && !isProfileKey(stringKey)) {
-            globalPrefs.getSafeCoordinate(floatKey, stringKey, default)
-        } else {
-            synchronized(lock) {
-                if (activeProfilePrefs.contains(stringKey) || activeProfilePrefs.contains(floatKey)) {
-                    activeProfilePrefs.getSafeCoordinate(floatKey, stringKey, default)
-                } else {
-                    globalPrefs.getSafeCoordinate(floatKey, stringKey, default)
-                }
-            }
-        }
+    fun getCoordinate(floatKey: String, stringKey: String, default: Float): Double {
+        val target = if (isProfileKey(floatKey) || isProfileKey(stringKey)) activeProfilePrefs else globalPrefs
+        val source = if (target.contains(stringKey) || target.contains(floatKey)) target else globalPrefs
+        return source.getSafeCoordinate(floatKey, stringKey, default)
+    }
 
-    fun getInt(key: String, default: Int): Int =
-        if (!isProfileKey(key)) {
-            globalPrefs.getInt(key, default)
-        } else synchronized(lock) {
-            if (activeProfilePrefs.contains(key)) activeProfilePrefs.getInt(key, default)
-            else globalPrefs.getInt(key, default)
-        }
+    fun getInt(key: String, default: Int): Int = readPrefs(key).getInt(key, default)
 
-    fun getLong(key: String, default: Long): Long =
-        if (!isProfileKey(key)) {
-            globalPrefs.getLong(key, default)
-        } else synchronized(lock) {
-            if (activeProfilePrefs.contains(key)) activeProfilePrefs.getLong(key, default)
-            else globalPrefs.getLong(key, default)
-        }
+    fun getLong(key: String, default: Long): Long = readPrefs(key).getLong(key, default)
 
     fun putString(key: String, value: String) {
         prefsForKey(key).edit { putString(key, value) }
@@ -144,9 +79,7 @@ class ProfilePrefsManager(context: Context) {
 
     fun putCoordinate(floatKey: String, stringKey: String, value: Double) {
         if (isProfileKey(floatKey) || isProfileKey(stringKey)) {
-            synchronized(lock) {
-                activeProfilePrefs.edit { putCoordinate(floatKey, stringKey, value) }
-            }
+            activeProfilePrefs.edit { putCoordinate(floatKey, stringKey, value) }
         } else {
             globalPrefs.edit { putCoordinate(floatKey, stringKey, value) }
         }
@@ -167,23 +100,21 @@ class ProfilePrefsManager(context: Context) {
     }
 
     private fun prefsForKey(key: String): SharedPreferences =
-        if (isProfileKey(key)) {
-            synchronized(lock) { activeProfilePrefs }
-        } else {
-            globalPrefs
-        }
+        if (isProfileKey(key)) activeProfilePrefs else globalPrefs
 
-    // FIX 1: solo llamada desde activeProfile getter (ruta fría).
-    // Detecta cambios externos al manager (edge case real: proceso externo modifica globalPrefs).
-    @GuardedBy("lock")
-    private fun syncFromDiskIfChangedLocked() {
-        val normalized = normalizeProfile(globalPrefs.getString(Prefs.Key.PERFIL_ACTIVO, null))
-        if (normalized == currentProfile) return
-        currentProfile = normalized
-        activeProfilePrefs = appContext.getSharedPreferences(profilePrefsFile(normalized), Context.MODE_PRIVATE)
+    private fun readPrefs(key: String): SharedPreferences {
+        val target = prefsForKey(key)
+        return if (target === globalPrefs || target.contains(key)) target else globalPrefs
+    }
+
+    /** One transaction bound to the profile selected before asynchronous work began. */
+    internal fun editProfile(profileId: String, action: SharedPreferences.Editor.() -> Unit) {
+        appContext.getSharedPreferences(profilePrefsFile(normalizeProfile(profileId)), Context.MODE_PRIVATE)
+            .edit(action = action)
     }
 
     companion object {
+        private val lock = Any()
         const val PROFILE_PAPA  = "PAPA"
         const val PROFILE_RUBEN = "RUBEN"
         const val PROFILE_NONE  = "NONE"

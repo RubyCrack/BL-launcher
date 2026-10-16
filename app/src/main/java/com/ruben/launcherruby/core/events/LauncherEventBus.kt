@@ -3,6 +3,7 @@ package com.ruben.launcherruby.core.events
 import android.location.Location
 import android.os.SystemClock
 import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.core.safety.GpsSpeedSnapshot
 import com.ruben.launcherruby.core.safety.DrivingActionSignals
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +31,7 @@ object LauncherEventBus {
         val lastGpsAccuracyM: Float? = null,
         val lastGpsProvider: String? = null,
         // Velocidad GPS en km/h para reducir movimiento decorativo cuando no hay CAN/OBD.
-        val lastGpsSpeedKmh: Int = 0
+        val lastGpsSpeedKmh: Int = -1
     )
 
     private val _health = MutableStateFlow(HealthState())
@@ -73,14 +74,15 @@ object LauncherEventBus {
         val now = SystemClock.elapsedRealtime()
         val sampledAtMs = location.elapsedRealtimeNanos / 1_000_000L
         if (sampledAtMs !in 1..now || sampledAtMs <= _health.value.lastGpsFixAtMs) return
-        if (location.hasSpeed()) {
-            DrivingActionSignals.updateGps((location.speed * 3.6f).toInt(), sampledAtMs)
+        val speed = GpsSpeedSnapshot.from(location.takeIf { it.hasSpeed() }?.speed, sampledAtMs)
+        if (speed.lastFixAtMs > 0L) {
+            DrivingActionSignals.updateGps(speed.speedKmh, speed.lastFixAtMs)
         }
         _health.update { previous ->
             if (sampledAtMs <= previous.lastGpsFixAtMs) return@update previous
             val newAccuracy = location.takeIf { it.hasAccuracy() }?.accuracy
             val newProvider = location.provider
-            val newSpeedKmh = if (location.hasSpeed()) (location.speed * 3.6f).toInt() else previous.lastGpsSpeedKmh
+            val newSpeedKmh = speed.speedKmh
 
             previous.copy(
                 lastGpsFixAtMs = sampledAtMs,

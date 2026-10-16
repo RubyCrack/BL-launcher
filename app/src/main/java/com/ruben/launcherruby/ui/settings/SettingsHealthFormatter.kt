@@ -36,14 +36,17 @@ internal object SettingsHealthFormatter {
     fun startup(summary: StartupHealthSummary, locale: Locale): String {
         val status = when (summary.status) {
             StartupHealthStatus.HEALTHY -> "CORRECTO"
+            StartupHealthStatus.DEGRADED -> "PARCIAL"
             StartupHealthStatus.SLOW -> "LENTO"
             StartupHealthStatus.INCOMPLETE -> "INCOMPLETO"
         }
+        if (summary.status == StartupHealthStatus.DEGRADED) return "$status · Servicios OEM no disponibles"
         if (summary.status == StartupHealthStatus.INCOMPLETE) {
             val missing = when (summary.missingMilestones.firstOrNull()) {
                 StartupMilestone.FIRST_FRAME_PRESENTED -> "pantalla"
                 StartupMilestone.HOME_ESSENTIALS_READY -> "funciones"
                 StartupMilestone.MAP_INITIALIZED -> "mapa"
+                StartupMilestone.DEFERRED_CLIENTS_READY -> "servicios"
                 else -> "datos"
             }
             return "$status · Falta $missing"

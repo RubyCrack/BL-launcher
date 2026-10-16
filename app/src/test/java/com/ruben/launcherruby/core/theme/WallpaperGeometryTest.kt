@@ -12,6 +12,16 @@ import org.junit.Test
  */
 class WallpaperGeometryTest {
 
+    @Test fun fallbackDecodeHasABoundedPixelCountEvenForPanoramas() {
+        val budget = 1280L * 720 * 4
+        for ((w, h) in listOf(20000 to 2000, 2000 to 20000, 100000 to 1, Int.MAX_VALUE to Int.MAX_VALUE)) {
+            val sample = WallpaperGeometry.sampleForPixelBudget(w, h)
+            val pixels = ((w.toLong() + sample - 1) / sample) * ((h.toLong() + sample - 1) / sample)
+            assertTrue(pixels <= budget)
+            assertEquals(0, sample and (sample - 1))
+        }
+    }
+
     // Fuente del mismo aspect (16:9) y mayor que el objetivo → sin recorte, downscale a 1280x720.
     @Test
     fun sameAspectLargerSource_downscaledNoCrop() {
