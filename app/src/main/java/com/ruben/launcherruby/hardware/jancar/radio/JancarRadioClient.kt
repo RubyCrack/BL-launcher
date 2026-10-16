@@ -7,6 +7,7 @@ import android.content.ServiceConnection
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
+import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.policy.RadioMetadataStabilizer
 import com.ruben.launcherruby.features.music.policy.RadioSeekTracker
@@ -97,7 +98,16 @@ object JancarRadioClient {
 
     @Volatile private var bound = false
     @Volatile private var binder: IBinder? = null
+    internal val isStartupReady: Boolean get() = binder != null && _snapshot.value.lastSampleAtMs > 0L
     private var appContext: Context? = null
+    private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
+        appContext?.let { context ->
+            if (bound) runCatching { context.unbindService(connection) }
+            bound = false
+            start(context)
+        }
+    }
+
     private var pollJob: Job? = null
     private var seekFeedbackJob: Job? = null
 
@@ -128,18 +138,24 @@ object JancarRadioClient {
         }
     }
 
-    private val deathRecipient = IBinder.DeathRecipient {
-        CanBusDiagnosticLogger.log("IRADIO_BINDER_DIED")
-        binder = null
-        resetTransientState()
-        publish(RadioSnapshot(lastEvent = "binder_died"))
-    }
+    private var deathRecipient: IBinder.DeathRecipient? = null
 
-    private val connection = object : ServiceConnection {
+    private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("IRADIO_SERVICE_CONNECTED component=$name")
+            deathRecipient?.let { recipient -> runCatching { binder?.unlinkToDeath(recipient, 0) } }
             binder = service
-            runCatching { service.linkToDeath(deathRecipient, 0) }
+            val recipient = IBinder.DeathRecipient {
+                if (binder !== service) return@DeathRecipient
+                CanBusDiagnosticLogger.log("IRADIO_BINDER_DIED")
+                binder = null
+            resetTransientState()
+            publish(RadioSnapshot(lastEvent = "binder_died"))
+                reconnect.schedule()
+            }
+            deathRecipient = recipient
+            reconnect.connected()
+            runCatching { service.linkToDeath(recipient, 0) }
             startPolling()
         }
 
@@ -148,6 +164,7 @@ object JancarRadioClient {
             binder = null
             resetTransientState()
             publish(RadioSnapshot(lastEvent = "service_disconnected"))
+            reconnect.schedule()
         }
 
         override fun onBindingDied(name: ComponentName) {
@@ -157,7 +174,7 @@ object JancarRadioClient {
             publish(RadioSnapshot(lastEvent = "binding_died"))
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
-            appContext?.let { start(it) }
+            reconnect.schedule()
         }
 
         override fun onNullBinding(name: ComponentName) {
@@ -167,6 +184,7 @@ object JancarRadioClient {
             publish(RadioSnapshot(lastEvent = "null_binding"))
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
+            reconnect.schedule()
         }
     }
 
@@ -181,6 +199,7 @@ object JancarRadioClient {
             CanBusDiagnosticLogger.log("IRADIO_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
         }.getOrDefault(false)
         CanBusDiagnosticLogger.log("IRADIO_BIND_REQUEST accepted=$bound component=$SERVICE_PACKAGE/$SERVICE_CLASS")
+        if (!bound) reconnect.schedule()
     }
 
     fun captureSnapshot() {

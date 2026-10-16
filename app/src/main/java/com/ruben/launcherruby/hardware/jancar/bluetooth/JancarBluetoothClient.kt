@@ -7,6 +7,7 @@ import android.content.ServiceConnection
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
+import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.CoroutineScope
@@ -82,7 +83,17 @@ object JancarBluetoothClient {
 
     @Volatile private var bound = false
     @Volatile private var serviceBinder: IBinder? = null
+    @Volatile private var listenerReady = false
+    internal val isStartupReady: Boolean get() = serviceBinder != null && listenerReady
     private var appContext: Context? = null
+    private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
+        appContext?.let { context ->
+            if (bound) runCatching { context.unbindService(connection) }
+            bound = false
+            start(context)
+        }
+    }
+
 
     /** Binder de callback que el servicio OEM invoca con los eventos BT. Solo lee y registra. */
     private val callback = object : Binder() {
@@ -170,12 +181,17 @@ object JancarBluetoothClient {
         }
     }
 
-    private val connection = object : ServiceConnection {
+    private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             log("IBLUETOOTH_SERVICE_CONNECTED component=$name")
+            listenerReady = false
             serviceBinder = service
+            reconnect.connected()
             scope.launch {
-                if (serviceBinder === service) registerListener(service)
+                if (serviceBinder === service) {
+                    val ready = registerListener(service)
+                    if (serviceBinder === service) listenerReady = ready
+                }
             }
         }
 
@@ -183,6 +199,7 @@ object JancarBluetoothClient {
             log("IBLUETOOTH_SERVICE_DISCONNECTED component=$name")
             serviceBinder = null
             update("serviceDisconnected") { it.clearedForServiceLoss() }
+            reconnect.schedule()
         }
 
         override fun onBindingDied(name: ComponentName) {
@@ -192,14 +209,17 @@ object JancarBluetoothClient {
             val context = appContext
             bound = false
             context?.let { runCatching { it.unbindService(this) } }
-            context?.let { start(it) }
+            reconnect.schedule()
         }
 
         override fun onNullBinding(name: ComponentName) {
             log("IBLUETOOTH_NULL_BINDING component=$name")
+            serviceBinder = null
+            listenerReady = false
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
             update("nullBinding") { it.clearedForServiceLoss() }
+            reconnect.schedule()
         }
     }
 
@@ -214,9 +234,10 @@ object JancarBluetoothClient {
             log("IBLUETOOTH_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
         }.getOrDefault(false)
         log("IBLUETOOTH_BIND_REQUEST accepted=$bound component=$SERVICE_PACKAGE/$SERVICE_CLASS")
+        if (!bound) reconnect.schedule()
     }
 
-    private fun registerListener(service: IBinder) {
+    private fun registerListener(service: IBinder): Boolean {
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         try {
@@ -224,12 +245,14 @@ object JancarBluetoothClient {
             data.writeStrongBinder(callback)
             if (!service.transact(TRANSACTION_REQUEST_LISTENER, data, reply, 0)) {
                 log("IBLUETOOTH_LISTENER_REJECTED")
-                return
+                return false
             }
             reply.readException()
             log("IBLUETOOTH_LISTENER_REGISTERED")
+            return true
         } catch (error: Exception) {
             log("IBLUETOOTH_LISTENER_ERROR ${error.javaClass.simpleName}:${error.message}")
+            return false
         } finally {
             reply.recycle()
             data.recycle()

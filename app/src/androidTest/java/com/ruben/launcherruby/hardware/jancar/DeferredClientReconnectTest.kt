@@ -1,0 +1,118 @@
+package com.ruben.launcherruby.hardware.jancar
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Binder
+import android.os.Handler
+import android.os.Looper
+import android.os.Parcel
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
+import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
+import com.ruben.launcherruby.hardware.jancar.media.JancarMediaConnectionController
+import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
+import com.ruben.launcherruby.hardware.jancar.system.JancarSystemClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.*
+import org.junit.Assume.assumeFalse
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicInteger
+
+@RunWith(AndroidJUnit4::class)
+class DeferredClientReconnectTest {
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private fun main(block: () -> Unit) = instrumentation.runOnMainSync(block)
+    private fun await(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (System.nanoTime() < deadline) {
+            if (condition()) return
+            Thread.sleep(10)
+        }
+        assertTrue("Client did not recover", condition())
+    }
+
+    private inner class FakeServiceContext(val type: String) : ContextWrapper(instrumentation.targetContext) {
+        val attempts = AtomicInteger()
+        lateinit var connection: ServiceConnection
+        private val handler = Handler(Looper.getMainLooper())
+        private val component = ComponentName("audit", type)
+        private val service = object : Binder() {
+            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                if (type == "radio") return false
+                reply?.writeNoException()
+                if (type == "system") reply?.writeString(null)
+                return true
+            }
+        }
+        override fun getApplicationContext(): Context = this
+        override fun bindService(intent: Intent, conn: ServiceConnection, flags: Int): Boolean {
+            connection = conn
+            if (attempts.incrementAndGet() == 1) return false
+            handler.post { conn.onServiceConnected(component, service) }
+            return true
+        }
+        override fun unbindService(conn: ServiceConnection) = Unit
+        fun nullBinding() = connection.onNullBinding(component)
+    }
+
+    @Test fun radioBluetoothAndSystemRecoverFromRejectedAndNullBindings() {
+        data class Client(val instance: Any, val type: String, val binderField: String,
+            val start: (Context) -> Unit, val ready: () -> Boolean)
+        val clients = listOf(
+            Client(JancarRadioClient, "radio", "binder", JancarRadioClient::start, { JancarRadioClient.isStartupReady }),
+            Client(JancarBluetoothClient, "bluetooth", "serviceBinder", JancarBluetoothClient::start, { JancarBluetoothClient.isStartupReady }),
+            Client(JancarSystemClient, "system", "binder", JancarSystemClient::start, { JancarSystemClient.isStartupReady })
+        )
+        for (client in clients) {
+            val clazz = client.instance.javaClass
+            fun field(name: String) = clazz.getDeclaredField(name).apply { isAccessible = true }
+            assumeFalse("Do not replace a real OEM connection", field("bound").getBoolean(client.instance))
+            val names = listOf("bound", client.binderField, "appContext", "deathRecipient", "pollJob", "initialReadCompleted", "listenerReady")
+            val saved = names.mapNotNull { name -> runCatching { field(name) }.getOrNull() }.associateWith { it.get(client.instance) }
+            @Suppress("UNCHECKED_CAST")
+            val snapshot = runCatching { field("_snapshot").get(client.instance) as MutableStateFlow<Any> }.getOrNull()
+            val originalSnapshot = snapshot?.value
+            val reconnect = field("reconnect").get(client.instance) as ServiceReconnectController
+            val context = FakeServiceContext(client.type)
+            try {
+                main { reconnect.connected(); client.start(context) }
+                await { context.attempts.get() == 2 && client.ready() }
+                main { context.nullBinding() }
+                await { context.attempts.get() == 3 && client.ready() }
+            } finally {
+                main {
+                    reconnect.connected()
+                    runCatching { (field("pollJob").get(client.instance) as? Job)?.cancel() }
+                    saved.forEach { (field, value) -> field.set(client.instance, value) }
+                    if (originalSnapshot != null) snapshot?.value = originalSnapshot
+                }
+            }
+        }
+    }
+
+    @Test fun mediaRecoversAndStopsItsRetriesWhenTheOwnerIsCancelled() {
+        val context = FakeServiceContext("media")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val client = JancarMediaConnectionController(scope, {}, {}, {}, {})
+        try {
+            main { client.start(context) }
+            await { context.attempts.get() == 2 && client.isStartupReady() }
+            main { context.nullBinding() }
+            await { context.attempts.get() == 3 && client.isStartupReady() }
+            main { context.nullBinding(); scope.cancel() }
+            val before = context.attempts.get()
+            Thread.sleep(1200)
+            assertEquals(before, context.attempts.get())
+        } finally { scope.cancel() }
+    }
+}

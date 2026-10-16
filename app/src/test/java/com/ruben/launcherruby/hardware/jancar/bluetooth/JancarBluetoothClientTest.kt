@@ -64,7 +64,7 @@ class JancarBluetoothClientTest {
         assertFalse(source.contains("BT_CALL_PREVIEW status=${'$'}{next.first} name="))
     }
 
-    @Test fun serviceLifecycle_clearsAndRebindsOnlyWhenBindingDies() {
+    @Test fun serviceLifecycle_clearsAndSchedulesBoundedRecovery() {
         val connection = source.substringAfter("private val connection")
         val disconnected = connection.substringAfter("override fun onServiceDisconnected")
             .substringBefore("override fun onBindingDied")
@@ -75,7 +75,8 @@ class JancarBluetoothClientTest {
         assertTrue(bindingDied.contains("clearedForServiceLoss()"))
         assertTrue(bindingDied.contains("bound = false"))
         assertTrue(bindingDied.contains("unbindService(this)"))
-        assertTrue(bindingDied.contains("start(it)"))
+        assertTrue(bindingDied.contains("reconnect.schedule()"))
+        assertTrue(disconnected.contains("reconnect.schedule()"))
     }
 
     @Test fun snapshotDiagnosticLines_sinDatos_todoMarcadoNoDisponible() {

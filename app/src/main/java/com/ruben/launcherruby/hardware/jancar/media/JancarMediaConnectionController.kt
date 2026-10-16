@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.hardware.jancar.media
 
+import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -25,32 +26,54 @@ internal class JancarMediaConnectionController(
     private var binder: IBinder? = null
     private var deathRecipient: IBinder.DeathRecipient? = null
     private var pollJob: Job? = null
+    private var readyBinder: IBinder? = null
+    private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
+        if (!scope.isActive) return@onMainThread
+        appContext?.let { context ->
+            disconnect("retry", releaseBinding = true, notifyClient = true)
+            runCatching { context.unbindService(connection) }
+            start(context)
+        }
+    }
 
-    private val connection = object : ServiceConnection {
+
+    init {
+        scope.coroutineContext[Job]?.invokeOnCompletion { reconnect.connected() }
+    }
+
+    private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             onDiagnostic("IMEDIA_SERVICE_CONNECTED component=$name")
+            reconnect.connected()
             installBinder(service)
             if (gate.onConnected()) startPolling()
             // El callback hace IPC síncrono y no debe ejecutarse en el hilo principal.
-            scope.launch { onBinderReady(service) }
+            scope.launch {
+                if (activeBinder() === service) {
+                    onBinderReady(service)
+                    synchronized(binderLock) { if (binder === service) readyBinder = service }
+                }
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
             onDiagnostic("IMEDIA_SERVICE_DISCONNECTED component=$name")
             disconnect("service_disconnected", releaseBinding = false, notifyClient = true)
+            reconnect.schedule()
         }
 
         override fun onBindingDied(name: ComponentName) {
             onDiagnostic("IMEDIA_BINDING_DIED component=$name")
             disconnect("binding_died", releaseBinding = true, notifyClient = true)
             appContext?.let { context -> runCatching { context.unbindService(this) } }
-            appContext?.let(::start)
+            reconnect.schedule()
         }
 
         override fun onNullBinding(name: ComponentName) {
             onDiagnostic("IMEDIA_NULL_BINDING component=$name")
             disconnect("null_binding", releaseBinding = true, notifyClient = false)
             appContext?.let { context -> runCatching { context.unbindService(this) } }
+            reconnect.schedule()
         }
     }
 
@@ -67,10 +90,13 @@ internal class JancarMediaConnectionController(
             onDiagnostic("IMEDIA_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
         }.getOrDefault(false)
         gate.onBindResult(accepted)
+        if (!accepted) reconnect.schedule()
         onDiagnostic(
             "IMEDIA_BIND_REQUEST accepted=$accepted component=$SERVICE_PACKAGE/$SERVICE_CLASS"
         )
     }
+
+    fun isStartupReady(): Boolean = synchronized(binderLock) { binder != null && readyBinder === binder }
 
     fun activeBinder(): IBinder? = synchronized(binderLock) { binder }
 
@@ -97,6 +123,7 @@ internal class JancarMediaConnectionController(
         val wasActive = synchronized(binderLock) {
             if (binder !== deadBinder) return@synchronized false
             binder = null
+            readyBinder = null
             deathRecipient = null
             true
         }
@@ -105,12 +132,14 @@ internal class JancarMediaConnectionController(
         stopPolling()
         gate.onConnectionLost()
         onBinderLost("binder_died")
+        reconnect.schedule()
     }
 
     private fun disconnect(event: String, releaseBinding: Boolean, notifyClient: Boolean) {
         synchronized(binderLock) {
             unlinkCurrentDeathRecipient()
             binder = null
+            readyBinder = null
             deathRecipient = null
         }
         stopPolling()

@@ -1,0 +1,47 @@
+package com.ruben.launcherruby.hardware.jancar.connection
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ServiceReconnectControllerTest {
+    @Test fun retriesAreSingleAndBoundedWithBackoff() {
+        val tasks = ArrayDeque<Pair<Runnable, Long>>()
+        val waits = mutableListOf<Long>()
+        var attempts = 0
+        lateinit var controller: ServiceReconnectController
+        controller = ServiceReconnectController(
+            schedule = { task, delay -> tasks.add(task to delay) }, cancel = {},
+            reconnect = { attempts++; controller.schedule() })
+        controller.schedule()
+        controller.schedule()
+        assertEquals(1, tasks.size)
+        while (tasks.isNotEmpty()) {
+            val (task, wait) = tasks.removeFirst()
+            waits += wait
+            task.run()
+        }
+        assertEquals(5, attempts)
+        assertEquals(listOf(1000L, 2000L, 4000L, 8000L, 16000L), waits)
+        controller.schedule()
+        assertTrue(tasks.isEmpty())
+    }
+
+    @Test fun connectionCancelsOldRetryAndResetsTheBudget() {
+        val tasks = mutableListOf<Pair<Runnable, Long>>()
+        val cancelled = mutableListOf<Runnable>()
+        var attempts = 0
+        val controller = ServiceReconnectController(
+            schedule = { task, delay -> tasks += task to delay }, cancel = cancelled::add,
+            reconnect = { attempts++ })
+        controller.schedule()
+        val old = tasks.single().first
+        controller.connected()
+        assertEquals(listOf(old), cancelled)
+        old.run()
+        assertEquals(0, attempts)
+        controller.schedule()
+        assertEquals(1000L, tasks.last().second)
+        tasks.last().first.run()
+        assertEquals(1, attempts)
+    }
+}

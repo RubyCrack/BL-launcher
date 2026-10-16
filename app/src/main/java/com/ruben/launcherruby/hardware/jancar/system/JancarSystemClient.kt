@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.hardware.jancar.system
 
+import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import android.content.ComponentName
@@ -42,24 +43,42 @@ object JancarSystemClient {
     private var bound = false
     @Volatile
     private var binder: IBinder? = null
+    @Volatile private var initialReadCompleted = false
+    internal val isStartupReady: Boolean get() = binder != null && initialReadCompleted
     private var appContext: Context? = null
-
-    private val deathRecipient = IBinder.DeathRecipient {
-        CanBusDiagnosticLogger.log("ISYSTEM_BINDER_DIED")
-        binder = null
+    private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
+        appContext?.let { context ->
+            if (bound) runCatching { context.unbindService(connection) }
+            bound = false
+            start(context)
+        }
     }
 
-    private val connection = object : ServiceConnection {
+
+    private var deathRecipient: IBinder.DeathRecipient? = null
+
+    private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("ISYSTEM_SERVICE_CONNECTED component=$name")
+            initialReadCompleted = false
+            deathRecipient?.let { recipient -> runCatching { binder?.unlinkToDeath(recipient, 0) } }
             binder = service
-            runCatching { service.linkToDeath(deathRecipient, 0) }
-            captureMemoryAppPackage()
+            val recipient = IBinder.DeathRecipient {
+                if (binder !== service) return@DeathRecipient
+                CanBusDiagnosticLogger.log("ISYSTEM_BINDER_DIED")
+                binder = null
+                reconnect.schedule()
+            }
+            deathRecipient = recipient
+            reconnect.connected()
+            runCatching { service.linkToDeath(recipient, 0) }
+            captureMemoryAppPackage { if (binder === service) initialReadCompleted = true }
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
             CanBusDiagnosticLogger.log("ISYSTEM_SERVICE_DISCONNECTED component=$name")
             binder = null
+            reconnect.schedule()
         }
 
         override fun onBindingDied(name: ComponentName) {
@@ -67,13 +86,16 @@ object JancarSystemClient {
             binder = null
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
-            appContext?.let { start(it) }
+            reconnect.schedule()
         }
 
         override fun onNullBinding(name: ComponentName) {
             CanBusDiagnosticLogger.log("ISYSTEM_NULL_BINDING component=$name")
+            binder = null
+            initialReadCompleted = false
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
+            reconnect.schedule()
         }
     }
 
@@ -88,6 +110,7 @@ object JancarSystemClient {
             CanBusDiagnosticLogger.log("ISYSTEM_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
         }.getOrDefault(false)
         CanBusDiagnosticLogger.log("ISYSTEM_BIND_REQUEST accepted=$bound action=$SERVICE_ACTION pkg=$SERVICE_PACKAGE")
+        if (!bound) reconnect.schedule()
     }
 
     /**

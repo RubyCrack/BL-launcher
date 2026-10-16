@@ -200,6 +200,8 @@ object JancarMediaSourceClient {
         onDiagnostic = CanBusDiagnosticLogger::log
     )
 
+    internal val isStartupReady: Boolean get() = connectionController.isStartupReady()
+
     fun start(context: Context) = connectionController.start(context)
 
     fun captureSnapshot() {
